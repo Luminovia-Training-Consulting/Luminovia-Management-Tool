@@ -1,4 +1,5 @@
 /** Exercise the existing claim authority and real reviewed scheduler on isolated PostgreSQL. */
+import { takeoverLecturerFixtures } from "./testing/takeover-fixtures.mjs";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { quoteSql as q, withTestDatabase } from "./testing/database.mjs";
@@ -84,6 +85,7 @@ await withTestDatabase("job_publication_window", async ({ sql, actor }) => {
     "cancelled",
   );
   assert.equal(await ownsOffer(cancelled, priority), false);
+  await takeoverLecturerFixtures(sql, [invitee]);
   assert.equal(
     (await rpc(invitee, "claim_job", priority, randomUUID(), 1)).status,
     "confirmed",

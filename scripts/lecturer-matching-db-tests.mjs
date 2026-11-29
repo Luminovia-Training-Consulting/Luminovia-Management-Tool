@@ -1,4 +1,5 @@
 /** Verify teaching preferences, deterministic matching and the actual two allocation guards. */
+import { takeoverLecturerFixtures } from "./testing/takeover-fixtures.mjs";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { quoteSql as q, withTestDatabase } from "./testing/database.mjs";
@@ -27,6 +28,7 @@ await withTestDatabase("lecturer_matching", async ({ sql, actor }) => {
       (${q(job)},'2040-01-02 23:00Z','2040-01-03 01:00Z'),(${q(job)},'2040-01-03 23:00Z','2040-01-04 01:00Z');
     insert into public.job_requirements(job_id,topic_id) values (${q(job)},${q(topic)});
   `);
+  await takeoverLecturerFixtures(sql, [suitable, expired, wrongLanguage, unattested]);
   const rpc = async (who, name, ...args) =>
     JSON.parse(
       await actor(

@@ -127,7 +127,9 @@ export function ManualAssignment({
       not_eligible: de
         ? "Voraussetzungen nicht erfüllt"
         : "Requirements not met",
-      prerequisite_missing: de ? "Vertrag fehlt" : "Contract missing",
+      prerequisite_missing: de
+        ? "Lebenslauf oder passender Vertrag fehlt"
+        : "CV or applicable agreement missing",
       unavailable: de ? "Nicht verfügbar" : "Unavailable",
       terms_changed: de
         ? "Der Auftrag wurde geändert. Öffne die Zuweisung erneut."

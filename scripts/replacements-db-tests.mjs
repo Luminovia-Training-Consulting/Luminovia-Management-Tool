@@ -1,5 +1,6 @@
 /** Real transaction/permission/rollback tests; all data is fictional and disposable. */
 import {rpcResponse} from "./testing/openapi-contract.mjs";
+import { takeoverLecturerFixtures } from "./testing/takeover-fixtures.mjs";
 import assert from "node:assert/strict";
 import {randomUUID} from "node:crypto";
 import {quoteSql as q, withTestDatabase} from "./testing/database.mjs";
@@ -12,6 +13,7 @@ await withTestDatabase("replacement_test", async ({sql, actor}) => {
     await sql(
         `insert into auth.users(id,email) values ${[manager, original, first, second, outsider, inactive].map((id) => `('${id}','${id}@example.invalid')`).join(",")};insert into public.user_roles(user_id,role) values('${manager}','admin'),('${original}','lecturer'),('${first}','lecturer'),('${second}','senior_lecturer'),('${outsider}','participant'),('${inactive}','lecturer');update public.profiles set active=false where id='${inactive}'`,
     );
+    await takeoverLecturerFixtures(sql, [original, first, second]);
     let day = 0,
         checks = 0;
     const create = async (capacity = 1) => {

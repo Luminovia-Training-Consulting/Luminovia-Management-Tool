@@ -452,7 +452,7 @@ export function JobDetail() {
                 ) : (
                   <p>{t("noRequirements")}</p>
                 )}
-                {job.requires_contract && <p>{t("contractRequired")}</p>}
+                {teaching && <p>{t("courseTakeoverRequirements")}</p>}
               </>
             )}
           </section>

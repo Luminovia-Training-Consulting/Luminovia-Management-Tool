@@ -1,4 +1,5 @@
 /** Company request and lecturer claim RPCs through the real transactional outbox. */
+import { takeoverLecturerFixtures } from "./testing/takeover-fixtures.mjs";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { quoteSql as q, withTestDatabase } from "./testing/database.mjs";
@@ -93,6 +94,7 @@ await withTestDatabase("customer_order_mail", async ({ sql, actor }) => {
   const offers = await rpc(lecturer, "public.job_offers()");
   const offer = offers.find(({ id }) => id === job);
   assert.ok(offer);
+  await takeoverLecturerFixtures(sql, [lecturer]);
   const claimKey = randomUUID();
   const claim = () =>
     rpc(

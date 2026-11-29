@@ -1,4 +1,5 @@
 /** Verify course delivery inheritance, venue snapshots and sensitive projections in PostgreSQL. */
+import { takeoverLecturerFixtures } from "./testing/takeover-fixtures.mjs";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { quoteSql, withTestDatabase } from "./testing/database.mjs";
@@ -38,6 +39,7 @@ await withTestDatabase("training_delivery", async ({ sql, actor }) => {
       (${id("one")},${id("run")},now()+interval '1 day',now()+interval '1 day 1 hour'),
       (${id("two")},${id("run")},now()+interval '2 days',now()+interval '2 days 1 hour');
   `);
+  await takeoverLecturerFixtures(sql, [ids.lecturer]);
   const call = (statement, who = "admin") =>
     actor(ids[who], `select ${statement}`, "aal2");
   const venueInput = (details, is_default = false) =>

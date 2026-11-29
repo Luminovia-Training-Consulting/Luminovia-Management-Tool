@@ -1,4 +1,5 @@
 /** Native company ownership through staff offers, lecturer eligibility and customer submissions. */
+import { takeoverLecturerFixtures } from "./testing/takeover-fixtures.mjs";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { quoteSql, withTestDatabase } from "./testing/database.mjs";
@@ -39,6 +40,7 @@ await withTestDatabase("job_company", async ({ actor, sql }) => {
     insert into private.company_lecturer_blocks(organisation_id, lecturer_id, blocked, version) values
       ('${companyTwo}', '${blocked}', true, 1);
   `);
+  await takeoverLecturerFixtures(sql, [lecturer, blocked]);
   const payload = {
     customer_name: "Browser-supplied name",
     title: "Fictional scheduled offer",

@@ -2,6 +2,7 @@
  * Exercises consent, immutable snapshots and invoice composition against the
  * full migration history in a disposable local database with fictional actors.
  */
+import { takeoverLecturerFixtures } from "./testing/takeover-fixtures.mjs";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { quoteSql as q, withTestDatabase } from "./testing/database.mjs";
@@ -50,6 +51,7 @@ await withTestDatabase(
     `);
 
     /** Read or mutate exclusively using the public authenticated contracts. */
+    await takeoverLecturerFixtures(sql, [lecturer]);
     const rpc = async (who, name, parameters = [], rows = false) => {
       const args = parameters
         .map((value) => {

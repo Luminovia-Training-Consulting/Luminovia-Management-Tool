@@ -1,4 +1,5 @@
 /** Real isolated PostgreSQL: notification ownership, current links and preferences. */
+import { takeoverLecturerFixtures } from "./testing/takeover-fixtures.mjs";
 import assert from "node:assert/strict";
 import {randomUUID} from "node:crypto";
 import {quoteSql as q, withTestDatabase} from "./testing/database.mjs";
@@ -430,6 +431,7 @@ await withTestDatabase("notification_test", async ({sql, actor}) => {
                 );
                 await sql("update public.test_matching_attempts set n=0");
                 await sql(`insert into public.user_roles(user_id,role) values (${q(matchingOwner)},'lecturer')`);
+                await takeoverLecturerFixtures(sql, [matchingOwner]);
                 const confirmed = await rpc(matchingOwner, "claim_job", [
                     q(job),
                     q(randomUUID()),
@@ -509,6 +511,10 @@ await withTestDatabase("notification_test", async ({sql, actor}) => {
                 `select public.create_job(${q(JSON.stringify({title: "Critical receipt course", customer_name: "Fictional receipt client", delivery_type: "online", status: "published", amount: 100, total_amount: 100, currency: "EUR", rate_unit: "fixed_total", terms: "Immutable receipt terms", sessions: [{starts_at: "2069-01-01T08:00:00Z", ends_at: "2069-01-01T09:00:00Z"}]}))}::jsonb)`,
                 "aal1",
             );
+            await takeoverLecturerFixtures(sql, [teacher], {contract: false});
+            await sql(`insert into public.contracts(user_id,status,effective_from,version)
+                select ${q(teacher)},'active',now(),coalesce(max(version),0)+1
+                from public.contracts where user_id=${q(teacher)}`);
             const accepted = await rpc(teacher, "claim_job", [
                 q(job),
                 q(randomUUID()),

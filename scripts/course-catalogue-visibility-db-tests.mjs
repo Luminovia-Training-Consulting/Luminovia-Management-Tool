@@ -1,4 +1,5 @@
 /** Compare course rows, workspaces and the marketplace before and after a real claim. */
+import { takeoverLecturerFixtures } from "./testing/takeover-fixtures.mjs";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { quoteSql as q, withTestDatabase } from "./testing/database.mjs";
@@ -52,6 +53,7 @@ await withTestDatabase("scoped_course_catalogue", async ({ actor, sql }) => {
     insert into public.job_sessions(job_id,course_session_id,starts_at,ends_at)
       values(${q(offer)},${q(offerSession)},'2061-04-10T08:00Z','2061-04-10T10:00Z');`);
 
+  await takeoverLecturerFixtures(sql, [winner]);
   const rpc = (who, operation) =>
     actor(who, `select to_jsonb(public.${operation})`).then((result) =>
       result ? JSON.parse(result) : null,

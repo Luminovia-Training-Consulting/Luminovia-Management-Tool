@@ -5,6 +5,7 @@ import {spawn} from "node:child_process";
 import {readdir, readFile} from "node:fs/promises";
 import {withMigrationReplayLock} from "./testing/database.mjs";
 import {randomUUID} from "node:crypto";
+import { takeoverLecturerFixtures } from "./testing/takeover-fixtures.mjs";
 import assert from "node:assert/strict";
 import {assertLmsResponse as assertRpcResponse} from "./testing/premium-lms-contract.mjs";
 
@@ -192,6 +193,7 @@ try {
     await sql(
         `insert into auth.users(id) values('${a}'),('${b}'),('${admin}'),('${admin2}'),('${participant}');insert into public.user_roles(user_id,role) values('${a}','lecturer'),('${b}','senior_lecturer'),('${admin}','admin'),('${admin2}','admin'),('${participant}','participant');update public.profiles set display_name='Fictional commercial user'`,
     );
+    await takeoverLecturerFixtures(sql, [a], {contract: false});
     await check(
         "Executed agreement registration requires management permission and a clean PDF of the correct owner",
         async () => {
@@ -330,6 +332,7 @@ try {
                 addendum,
             );
             claimAud = (await claim(a, await job(2, 300, "AUD"))).claim_id;
+            await takeoverLecturerFixtures(sql, [b]);
             otherClaim = (await claim(b, await job(3, 900, "EUR"))).claim_id;
         },
     );

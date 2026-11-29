@@ -1,4 +1,5 @@
 /** Exercise the native emergency roster transaction through ordinary job discovery and claim. */
+import { takeoverLecturerFixtures } from "./testing/takeover-fixtures.mjs";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { quoteSql as q, withTestDatabase } from "./testing/database.mjs";
@@ -160,6 +161,9 @@ await withTestDatabase("emergency_assignment_days", async ({ actor, sql }) => {
   );
   assert.equal(state.course, course);
 
+  await takeoverLecturerFixtures(sql, [first, second]);
+  assert.equal((await claim(first, urgent)).status, "not_eligible");
+  await sql(`insert into public.lecturer_topics(user_id,topic_id) values(${q(first)},${q(topic)})`);
   const competing = await Promise.all([
     claim(first, urgent),
     claim(second, urgent),

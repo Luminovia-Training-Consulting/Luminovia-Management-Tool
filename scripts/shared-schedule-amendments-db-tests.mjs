@@ -1,4 +1,5 @@
 /** Verify independent shared schedule consent and all-or-nothing application on the migrated database. */
+import { takeoverLecturerFixtures } from "./testing/takeover-fixtures.mjs";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { quoteSql as q, withTestDatabase } from "./testing/database.mjs";
@@ -67,6 +68,7 @@ async function verifySchedule({ sql, actor }, positionsInOneOffer) {
       cross join (values (10), (11)) scheduled(days);
   `);
 
+  await takeoverLecturerFixtures(sql, [first, second]);
   const rpc = async (who, functionName, ...args) => {
     const values = args.map((value) =>
       value === null

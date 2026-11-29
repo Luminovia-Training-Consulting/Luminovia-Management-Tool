@@ -1,3 +1,4 @@
+import { takeoverLecturerFixtures } from "./testing/takeover-fixtures.mjs";
 import assert from "node:assert/strict";
 import {randomUUID} from "node:crypto";
 import {withTestDatabase} from "./testing/database.mjs";
@@ -27,6 +28,7 @@ await withTestDatabase("company_reclaim", async ({sql, actor}) => {
  insert into public.course_runs(id,template_id,organisation_id) values('${run}','${template}','${org}');
  insert into public.jobs(id,course_run_id,title,customer_name,delivery_type,status,capacity,capacity_basis,amount,currency,rate_unit,total_amount,terms) values('${job}','${run}','Fictional offer','Fictional company','online','published',1,'per_position',100,'EUR','fixed_total',100,'Fictional terms');
  insert into public.job_sessions(job_id,starts_at,ends_at) values('${job}',now()+interval '10 days',now()+interval '10 days 1 hour');`);
+    await takeoverLecturerFixtures(sql, [teacher, other]);
     const call = async (user, requestKey) =>
         JSON.parse(
             await actor(user, `select public.claim_job('${job}','${requestKey}',1)`),

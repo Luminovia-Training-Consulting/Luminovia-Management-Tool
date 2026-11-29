@@ -4,6 +4,7 @@
 import {spawn} from "node:child_process";
 import {readdir, readFile} from "node:fs/promises";
 import {randomUUID} from "node:crypto";
+import { takeoverLecturerFixtures } from "./testing/takeover-fixtures.mjs";
 import assert from "node:assert/strict";
 import {withMigrationReplayLock} from "./testing/database.mjs";
 
@@ -877,6 +878,7 @@ try {
                 "0",
             );
             await assert.rejects(value(participant, "create_dm", [outsider]));
+            await takeoverLecturerFixtures(sql, [a]);
             const claimed = JSON.parse(
                 await actor(a, `select public.claim_job('${job}','${randomUUID()}',1)`),
             );

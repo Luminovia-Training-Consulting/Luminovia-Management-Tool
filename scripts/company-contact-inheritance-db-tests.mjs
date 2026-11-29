@@ -1,4 +1,5 @@
 /** Exercise assigned company contact precedence through the regular jobs and dispatch RPCs. */
+import { takeoverLecturerFixtures } from "./testing/takeover-fixtures.mjs";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import {
@@ -32,6 +33,7 @@ await withTestDatabase("company_contact", async ({ sql, actor }) => {
       (${q(latest)},${q(company)},'Newest contact','2020-01-03'),
       (${q(foreign)},${q(otherCompany)},'Other company contact','2020-01-04');
   `);
+  await takeoverLecturerFixtures(sql, [lecturer]);
   const rpc = async (who, name, ...args) =>
     JSON.parse(
       await actor(

@@ -5,6 +5,7 @@
 import {spawn} from "node:child_process";
 import {readdir, readFile} from "node:fs/promises";
 import {randomUUID} from "node:crypto";
+import { takeoverLecturerFixtures } from "./testing/takeover-fixtures.mjs";
 import assert from "node:assert/strict";
 
 const container =
@@ -156,6 +157,8 @@ try {
             .slice(0, 50)
             .map((x) => `('${x}','${topic}',true)`)
             .join(",")};`);
+    await takeoverLecturerFixtures(sql, users.filter((_, i) => i !== 52));
+    await takeoverLecturerFixtures(sql, [users[52]], {contract: false});
     const target = await job({topic_ids: [topic]});
     const keys = users.slice(0, 50).map(() => randomUUID());
     let results;
@@ -212,7 +215,7 @@ try {
             (await rpc(users[51], await job({topic_ids: [topic]}))).status,
             "not_eligible",
         ));
-    await test("One self-declared subject area controls visibility and claims across detailed topics", async () => {
+    await test("A subject area controls visibility while all detailed topics are required to claim", async () => {
         const business = "fbb0c720-bcdf-4c96-aac4-16931325ba02";
         const it = "fbb0c720-bcdf-4c96-aac4-16931325ba01";
         const [payroll, reporting] = [randomUUID(), randomUUID()];
@@ -264,6 +267,8 @@ try {
         assert.equal(await courseVisibility(users[51]), "0");
         assert.equal(await courseVisibility(users[52]), "0");
         assert.equal((await rpc(users[52], offer)).status, "not_eligible");
+        assert.equal((await rpc(users[51], offer)).status, "not_eligible");
+        await sql(`insert into public.lecturer_topics(user_id,topic_id) values ('${users[51]}','${payroll}'),('${users[51]}','${reporting}')`);
         assert.equal((await rpc(users[51], offer)).status, "confirmed");
         assert.equal(await courseVisibility(users[51]), "0");
         const acceptedOffer = JSON.parse(await as(users[51], "select public.job_offers()"))

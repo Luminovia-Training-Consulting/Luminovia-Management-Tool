@@ -1,6 +1,7 @@
 /** Real isolated PostgreSQL withdrawal decisions, privacy and complete-block release.
  * Auth helpers are emulated here; native Auth/HTTP acceptance remains separate. */
 import {rpcResponse} from "./testing/openapi-contract.mjs";
+import { takeoverLecturerFixtures } from "./testing/takeover-fixtures.mjs";
 import assert from "node:assert/strict";
 import {randomUUID} from "node:crypto";
 import {execFile} from "node:child_process";
@@ -16,6 +17,7 @@ await withTestDatabase(
             Array.from({length: 6}, randomUUID);
         await sql(`insert into auth.users(id,email,email_confirmed_at) values ${[admin, manager, teacher, peer, participant, managerTeacher].map((id) => `(${q(id)},${q(id + "@example.invalid")},now())`).join(",")};
     insert into public.user_roles(user_id,role) values(${q(admin)},'admin'),(${q(manager)},'management'),(${q(teacher)},'lecturer'),(${q(peer)},'lecturer'),(${q(participant)},'participant'),(${q(managerTeacher)},'management'),(${q(managerTeacher)},'lecturer');`);
+        await takeoverLecturerFixtures(sql, [teacher, peer, managerTeacher]);
         await actor(
             admin,
             "select public.configure_compensation_policy(31,73,0)",
@@ -1273,6 +1275,7 @@ await withTestDatabase(
                 await sql(
                     `insert into auth.users(id,email) values(${q(source)},${q(source + "@example.invalid")});insert into public.user_roles(user_id,role) values(${q(source)},'lecturer')`,
                 );
+                await takeoverLecturerFixtures(sql, [source]);
                 const fixture = await create({days: 8, who: source});
                 // The dedicated lecturer avoids unrelated allocations at this boundary.
                 // Capture a real quote outside the window; only elapsed wall time changes

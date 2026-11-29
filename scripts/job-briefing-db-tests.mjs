@@ -1,5 +1,6 @@
 /** Real isolated PostgreSQL checks for job references, selectively released
  * contacts, versioned edits and retries. Native Auth/HTTP is verified separately. */
+import { takeoverLecturerFixtures } from "./testing/takeover-fixtures.mjs";
 import assert from "node:assert/strict";
 import {randomUUID} from "node:crypto";
 import {z} from "zod";
@@ -28,6 +29,7 @@ await withTestDatabase("job_briefing", async ({sql, actor}) => {
     await sql(`insert into auth.users(id, email)
                values ${actors.map(([id, role]) => `(${q(id)},${q(`briefing-${role}-${id}@example.invalid`)})`).join(",")};
     insert into public.user_roles(user_id,role) values ${actors.map(([id, role]) => `(${q(id)},${q(role)})`).join(",")};`);
+    await takeoverLecturerFixtures(sql, [teacher, peer]);
     let day = 1;
     /** Each offer owns a future, non-conflicting block, without contract prerequisites. */
     const create = async (status = "published") => {

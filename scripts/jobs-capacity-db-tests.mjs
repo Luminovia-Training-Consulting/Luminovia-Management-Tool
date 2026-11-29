@@ -1,5 +1,6 @@
 /** Real PostgreSQL slot/currency/budget/concurrency checks. */
 import {rpcResponse} from "./testing/openapi-contract.mjs";
+import { takeoverLecturerFixtures } from "./testing/takeover-fixtures.mjs";
 import assert from "node:assert/strict";
 import {randomUUID} from "node:crypto";
 import {quoteSql, withTestDatabase} from "./testing/database.mjs";
@@ -17,6 +18,7 @@ await withTestDatabase("job_capacity", async ({sql, actor}) => {
         values ('${manager}', 'admin'),
                ('${client}', 'client'), ${teachers.map((id) => `('${id}','lecturer')`).join(",")}`,
     );
+    await takeoverLecturerFixtures(sql, teachers);
     await actor(
         manager,
         "select public.configure_compensation_policy(31,73,0)",

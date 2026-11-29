@@ -1,6 +1,7 @@
 /** Real PostgreSQL lifecycle/revenue/availability regression cases. Native
  * Auth, Storage and realtime are verified separately by the actual API suite. */
 import {rpcResponse} from "./testing/openapi-contract.mjs";
+import { takeoverLecturerFixtures } from "./testing/takeover-fixtures.mjs";
 import assert from "node:assert/strict";
 import {randomUUID} from "node:crypto";
 import {quoteSql, withTestDatabase} from "./testing/database.mjs";
@@ -15,6 +16,7 @@ await withTestDatabase("job_lifecycle", async ({sql, actor}) => {
     await sql(
         `insert into auth.users(id,email) values('${admin}','lifecycle-admin@example.invalid'),('${teacher}','lifecycle-teacher@example.invalid'),('${peer}','lifecycle-peer@example.invalid'),('${participant}','lifecycle-participant@example.invalid'),('${lateReader}','lifecycle-late-reader@example.invalid');insert into public.user_roles(user_id,role) values('${admin}','admin'),('${teacher}','lecturer'),('${peer}','lecturer'),('${participant}','participant'),('${lateReader}','lecturer');`,
     );
+    await takeoverLecturerFixtures(sql, [teacher, peer, lateReader]);
     await actor(
         admin,
         "select public.configure_compensation_policy(31,73,0)",

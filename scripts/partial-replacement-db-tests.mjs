@@ -1,4 +1,5 @@
 /** Real isolation and atomic selected-slot checks in a disposable database. */
+import { takeoverLecturerFixtures } from "./testing/takeover-fixtures.mjs";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { quoteSql as q, withTestDatabase } from "./testing/database.mjs";
@@ -62,6 +63,7 @@ await withTestDatabase("partial_replacement", async ({ sql, actor }) => {
       q(randomUUID()) +
       ",600.00,'EUR','fixed_total',600.00,'Fictional source contract terms',1);",
   );
+  await takeoverLecturerFixtures(sql, [target]);
   for (const [slot, courseSlot, days] of [
     [alreadyPast, randomUUID(), -1],
     [selected, selectedCourseSlot, 10],

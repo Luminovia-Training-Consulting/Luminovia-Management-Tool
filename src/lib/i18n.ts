@@ -554,12 +554,12 @@ const pairs: Record<string, [string, string]> = {
     "Check availability again",
   ],
   claim_not_eligible: [
-    "Wähle im Profil einen passenden Themenbereich für diesen Auftrag.",
-    "Choose a matching subject area for this job in your profile.",
+    "Prüfe deine Expertisen im Profil. Für die Übernahme müssen alle geforderten Kursthemen hinterlegt sein und die weiteren fachlichen Anforderungen erfüllt sein.",
+    "Check your expertise in your profile. To accept the assignment, add every required course topic and meet any additional qualification requirements.",
   ],
   claim_prerequisite_missing: [
-    "Ein gültiger Rahmenvertrag wird benötigt.",
-    "A valid master contract is required.",
+    "Für die Übernahme fehlen ein freigegebener Lebenslauf oder ein passender Vertrag. Bei einem Einsatz über das Unternehmen muss dessen Vertrag hinterlegt sein.",
+    "A cleared CV or an applicable agreement is missing. For a company assignment, the company must have an agreement on file.",
   ],
   claim_terms_changed: [
     "Die Konditionen wurden geändert. Lade die Stelle neu und prüfe sie erneut.",
@@ -759,6 +759,10 @@ const pairs: Record<string, [string, string]> = {
   contractRequired: [
     "Gültiger Rahmenvertrag erforderlich",
     "Valid master contract required",
+  ],
+  courseTakeoverRequirements: [
+    "Für die Übernahme sind alle geforderten Expertisen, ein freigegebener Lebenslauf und ein passender Vertrag erforderlich. Bei einem Einsatz über das Unternehmen zählt dessen hinterlegter Vertrag.",
+    "To accept, lecturers need all required topics in their expertise, a cleared CV and an applicable agreement. For a company assignment, the company agreement applies.",
   ],
   safeLogin: ["Ein Konto. Dein Lehralltag.", "One account. Your teaching day."],
   loginStory: [

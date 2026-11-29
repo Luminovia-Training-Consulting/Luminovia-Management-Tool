@@ -1,4 +1,5 @@
 /** Verify the public offer editor against actual job, course and claim records. */
+import { takeoverLecturerFixtures } from "./testing/takeover-fixtures.mjs";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { quoteSql as q, withTestDatabase } from "./testing/database.mjs";
@@ -17,6 +18,7 @@ await withTestDatabase("job_schedule_editor", async ({ sql, actor }) => {
     (${q(lecturer)},${q(originalTopic)},true),(${q(lecturer)},${q(nextTopic)},true);
   `);
 
+  await takeoverLecturerFixtures(sql, [lecturer]);
   const slot = (day, start, end) => ({
     starts_at: `2042-04-${day}T${start}:00:00Z`,
     ends_at: `2042-04-${day}T${end}:00:00Z`,

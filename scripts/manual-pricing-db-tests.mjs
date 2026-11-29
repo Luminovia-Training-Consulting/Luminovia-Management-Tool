@@ -1,4 +1,5 @@
 /** Actual personal-price allocation with immutable accepted snapshots. */
+import { takeoverLecturerFixtures } from "./testing/takeover-fixtures.mjs";
 import assert from "node:assert/strict";
 import {randomUUID} from "node:crypto";
 import {withTestDatabase} from "./testing/database.mjs";
@@ -17,6 +18,7 @@ await withTestDatabase("manual_pricing", async ({sql, actor}) => {
     await sql(
         `insert into auth.users(id) values('${admin}'),('${manager}'),('${teacher}'),('${peer}'),('${senior}');insert into public.user_roles(user_id,role) values('${admin}','admin'),('${manager}','management'),('${teacher}','lecturer'),('${peer}','lecturer'),('${senior}','senior_lecturer')`,
     );
+    await takeoverLecturerFixtures(sql, [teacher, peer, senior]);
     const config = async (user = teacher) =>
         parseCompensation(
             await actor(admin, `select public.lecturer_compensation('${user}')`),

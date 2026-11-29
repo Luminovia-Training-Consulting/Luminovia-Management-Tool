@@ -1,4 +1,5 @@
 /** Exact local migration replay, scoped roles, receipt races and new assignment guards. */
+import { takeoverCompanyFixture, takeoverLecturerFixtures } from "./testing/takeover-fixtures.mjs";
 import assert from "node:assert/strict";
 import { generateKeyPairSync, randomUUID } from "node:crypto";
 import { setTimeout as delay } from "node:timers/promises";
@@ -594,6 +595,8 @@ for (const edition of [
       assert.equal((await call(otherTeacher, "claim_job", `${q(restrictedJob)},${q(randomUUID())},1`)).status, "not_eligible");
       await linkLecturer(staff, false);
       const operation = randomUUID();
+      await takeoverLecturerFixtures(sql, [otherTeacher], {contract: false});
+      await takeoverCompanyFixture(sql, admin, org);
       const internalClaim = await call(otherTeacher, "claim_job", `${q(restrictedJob)},${q(operation)},${detail.terms_version}`);
       assert.equal(internalClaim.status, "confirmed");
       assert.equal(await sql(`select count(*) from private.claim_revenue_ledger where claim_id=${q(internalClaim.claim_id)}`), "0");

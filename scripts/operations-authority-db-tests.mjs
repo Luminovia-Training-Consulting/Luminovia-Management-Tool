@@ -2,6 +2,7 @@
  * owns the caller profile and request gate first; pg_blocking_pids proves the
  * public operation has reached that exact transaction before it commits.
  * Native Auth tokens/Storage/browser acceptance remain separate. */
+import { takeoverLecturerFixtures } from "./testing/takeover-fixtures.mjs";
 import assert from "node:assert/strict";
 import {randomUUID} from "node:crypto";
 import {spawn} from "node:child_process";
@@ -113,6 +114,7 @@ await withTestDatabase("operations_authority", async (fixture) => {
     await sql(
         `insert into auth.users(id,email)values ${[admin, original, successor, manager, requester].map((id) => `(${q(id)},${q(id + "@example.invalid")})`).join(",")};insert into public.user_roles(user_id,role)values(${q(admin)},'admin'),(${q(original)},'lecturer'),(${q(successor)},'lecturer'),(${q(manager)},'management'),(${q(requester)},'lecturer');update public.profiles set active=true where id in (${[admin, original, successor, manager, requester].map(q).join(",")});`,
     );
+    await takeoverLecturerFixtures(sql, [original, successor, requester]);
     const call = (who, expression, aal = "aal1") =>
         actor(who, "select " + expression, aal);
     const json = async (...args) => JSON.parse(await call(...args));

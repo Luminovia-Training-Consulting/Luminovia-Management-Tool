@@ -1,4 +1,5 @@
 /** Verify isolated role grants against actual PostgreSQL claims and invoice routes. */
+import { takeoverLecturerFixtures } from "./testing/takeover-fixtures.mjs";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { quoteSql as q, withTestDatabase } from "./testing/database.mjs";
@@ -41,6 +42,7 @@ await withTestDatabase("lecturer_role_boundary", async ({ sql, actor }) => {
             )
             .join(",")};`);
 
+    await takeoverLecturerFixtures(sql, Object.keys(grants).filter((role) => grants[role].some((grant) => grant === "lecturer" || grant === "senior_lecturer")).map((role) => accounts[role]));
     const assignedCourse = randomUUID();
     const template = randomUUID();
     const courseCompany = randomUUID();

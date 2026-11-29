@@ -2,6 +2,7 @@
 import {spawn} from "node:child_process";
 import {readdir, readFile} from "node:fs/promises";
 import {randomUUID} from "node:crypto";
+import { takeoverLecturerFixtures } from "./testing/takeover-fixtures.mjs";
 import assert from "node:assert/strict";
 import {withMigrationReplayLock} from "./testing/database.mjs";
 import {rpcResponse} from "./testing/openapi-contract.mjs";
@@ -422,6 +423,7 @@ try {
                 Number((await rows(client, "client_requests"))[0].gross_total_amount),
                 120,
             );
+            await takeoverLecturerFixtures(sql, [lecturer, senior, ...candidates]);
             const result = await claim(lecturer, job);
             assert.equal(result.status, "confirmed");
             accepted = result.claim_id;
@@ -690,6 +692,7 @@ try {
                     parseCommercialAccess(await value(who, "commercial_access")).can_submit_invoice,
                     true,
                 );
+                await takeoverLecturerFixtures(sql, [who]);
                 const result = await claim(who, id);
                 assert.equal(result.status, "confirmed");
                 assert.ok(
@@ -780,6 +783,7 @@ try {
     await check(
         "Functional owner still needs declared expertise and executed contract prerequisites; private DM/calendar remain private",
         async () => {
+            await sql(`update public.contracts set status='expired' where user_id='${owner}'`);
             const topic = randomUUID();
             await sql(
                 `insert into public.topics(id,label_de,label_en,kind) values('${topic}','Fictional ownership qualification','Fictional ownership qualification','topic');insert into public.lecturer_topics(user_id,topic_id) values('${owner}','${topic}')`,

@@ -178,7 +178,7 @@ function JobForm({
           rate_unit: "per_day",
           terms: "",
           publish: false,
-          requires_contract: false,
+          requires_contract: !internalOnly,
           claim_deadline: "",
           capacity: 1,
           topic_ids: courseRun?.topic_ids ?? [],
@@ -292,6 +292,7 @@ function JobForm({
       }
       const base = {
         ...rest,
+        requires_contract: !internalOnly,
         sessions,
         claim_deadline: deadline,
         status: publish ? "published" : "draft",
@@ -314,7 +315,7 @@ function JobForm({
             : {
                 currency: values.currency,
                 rate_unit: values.rate_unit,
-                requires_contract: values.requires_contract,
+                requires_contract: true,
                 ...(gross
                   ? { gross_amount: amount, gross_total_amount: total_amount }
                   : { amount, total_amount }),
@@ -925,12 +926,7 @@ function JobForm({
             {...register("claim_deadline")}
           />
         </Field>
-        {!internalOnly && (
-          <label className="checkbox-label">
-            <input type="checkbox" {...register("requires_contract")} />
-            {t("contractRequired")}
-          </label>
-        )}
+        <p>{t("courseTakeoverRequirements")}</p>
       </fieldset>
       {courseRun ? (
         !done && (

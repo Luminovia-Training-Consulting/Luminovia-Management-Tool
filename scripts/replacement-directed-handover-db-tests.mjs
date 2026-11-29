@@ -4,6 +4,7 @@
  * prerequisites fail instead of silently skipping. No product SQL is imported
  * or accepted-main/native Auth status inferred from this SQL-only fixture.
  */
+import { takeoverLecturerFixtures } from "./testing/takeover-fixtures.mjs";
 import assert from "node:assert/strict";
 import {spawn} from "node:child_process";
 import {randomUUID} from "node:crypto";
@@ -45,6 +46,7 @@ await withTestDatabase(
         await sql(`insert into auth.users(id,email) values${[admin, original, marketLecturer, directedLecturer].map((id) => `(${q(id)},${q(`fictional-handover-${id}@example.invalid`)})`).join(",")};
     insert into public.user_roles(user_id,role) values(${q(admin)},'admin'),(${q(original)},'lecturer'),(${q(marketLecturer)},'lecturer'),(${q(directedLecturer)},'senior_lecturer');
     insert into public.organisations(id,name) values(${q(organisation)},'Fictional cross-RPC academy');`);
+        await takeoverLecturerFixtures(sql, [original, marketLecturer, directedLecturer]);
         /** Calls only the public boundary under the actual test actor and current AAL. */
         const rpc = async (who, name, args = [], aal = "aal1", applicationName) => {
             const result = await actor(

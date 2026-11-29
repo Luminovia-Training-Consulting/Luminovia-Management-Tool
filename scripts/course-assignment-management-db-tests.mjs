@@ -1,4 +1,5 @@
 /** Exercise existing and new course/job paths under actual SQL actor permissions. */
+import { takeoverLecturerFixtures } from "./testing/takeover-fixtures.mjs";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { quoteSql as q, withTestDatabase } from "./testing/database.mjs";
@@ -200,6 +201,7 @@ await withTestDatabase(
       20,
     );
     assert.deepEqual(searched.items, []);
+    await takeoverLecturerFixtures(sql, [former, replacement]);
     const original = await rpc(former, "claim_job", job, randomUUID(), 1);
     assert.equal(original.status, "confirmed");
 

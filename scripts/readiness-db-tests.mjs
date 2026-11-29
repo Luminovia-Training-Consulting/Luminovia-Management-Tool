@@ -1,5 +1,6 @@
 /** Actual PostgreSQL preparation projections and authorisation. Native Auth,
  * scanned binary delivery and browser acceptance are separate gates. */
+import { takeoverLecturerFixtures } from "./testing/takeover-fixtures.mjs";
 import assert from "node:assert/strict";
 import {randomUUID} from "node:crypto";
 import {quoteSql, withTestDatabase} from "./testing/database.mjs";
@@ -26,6 +27,7 @@ await withTestDatabase("course_readiness", async ({sql, actor}) => {
                ('${participant}', 'participant'),
                ('${otherCustomer}', 'client');`,
     );
+    await takeoverLecturerFixtures(sql, [teacher, peer]);
     const topic = randomUUID();
     await sql(
         `insert into public.topics(id, label_de, label_en, kind)

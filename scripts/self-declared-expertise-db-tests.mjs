@@ -1,4 +1,5 @@
 /** Real atomic allocations and replacement handovers accept self-declared expertise. */
+import { takeoverLecturerFixtures } from "./testing/takeover-fixtures.mjs";
 import assert from "node:assert/strict";
 import {randomUUID} from "node:crypto";
 import {withTestDatabase} from "./testing/database.mjs";
@@ -12,6 +13,8 @@ await withTestDatabase("declared_expertise", async ({sql, actor}) => {
     await sql(
         `insert into auth.users(id) values('${teacher}'),('${candidate}'),('${missing}'),('${expired}');insert into public.user_roles(user_id,role) values('${teacher}','lecturer'),('${candidate}','lecturer'),('${missing}','lecturer'),('${expired}','lecturer');insert into public.topics(id,label_de,label_en,kind) values('${topic}','Fiktive Expertise','Fictional expertise','topic');`,
     );
+    await takeoverLecturerFixtures(sql, [teacher, expired]);
+    await takeoverLecturerFixtures(sql, [candidate], {contract: false});
     for (const user of [teacher, candidate])
         await actor(
             user,
@@ -59,6 +62,7 @@ await withTestDatabase("declared_expertise", async ({sql, actor}) => {
         (await claim(candidate, contract)).status,
         "prerequisite_missing",
     );
+    await sql(`insert into public.contracts(user_id,status,effective_from,version) values('${candidate}','active','2000-01-01Z',1)`);
     const offer = await actor(
         teacher,
         `select public.request_replacement('${accepted.claim_id}','Fictional handover','open','{}'::uuid[],false,'${randomUUID()}')`,

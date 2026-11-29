@@ -1,4 +1,5 @@
 /** Real PostgreSQL checks for component pricing, tenant-scoped presets and immutable claim evidence. */
+import { takeoverLecturerFixtures } from "./testing/takeover-fixtures.mjs";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { quoteSql, withTestDatabase } from "./testing/database.mjs";
@@ -34,6 +35,7 @@ await withTestDatabase("training_commercial", async ({ sql, actor }) => {
       ('${job}','2040-01-01 04:00Z','2040-01-01 06:00Z'),
       ('${job}','2040-01-02 01:00Z','2040-01-02 03:00Z');
   `);
+  await takeoverLecturerFixtures(sql, [lecturer]);
   await actor(admin, `select public.set_job_commission('${job}',2000,2000,20)`);
   const readOffers = async (user) =>
     JSON.parse(await actor(user, "select public.job_offers()"));

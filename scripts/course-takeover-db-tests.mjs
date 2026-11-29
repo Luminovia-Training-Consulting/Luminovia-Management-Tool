@@ -1,0 +1,148 @@
+/** Exercise the real claim RPC and staff confirmation with isolated prerequisite fixtures. */
+import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
+import { quoteSql as q, withTestDatabase } from "./testing/database.mjs";
+import { takeoverCompanyFixture } from "./testing/takeover-fixtures.mjs";
+
+await withTestDatabase("course_takeover", async ({ sql, actor }) => {
+  const [
+    lecturer,
+    companyLecturer,
+    manager,
+    company,
+    unrelated,
+    template,
+    run,
+    direct,
+    companyJob,
+    subject,
+    secondSubject,
+    cv,
+    cvVersion,
+    contract,
+  ] = Array.from({ length: 14 }, randomUUID);
+  const ids = [lecturer, companyLecturer, manager];
+  await sql(`
+    insert into auth.users(id,email,email_confirmed_at) values
+      ${ids.map((id) => `(${q(id)},${q(id + "@example.invalid")},now())`).join(",")};
+    insert into public.user_roles(user_id,role) values
+      (${q(lecturer)},'lecturer'),(${q(companyLecturer)},'lecturer'),(${q(manager)},'admin');
+    insert into public.organisations(id,name) values
+      (${q(company)},'Fictional teaching company'),(${q(unrelated)},'Fictional unrelated company');
+    insert into private.company_lecturers(organisation_id,lecturer_id) values
+      (${q(company)},${q(companyLecturer)}),(${q(unrelated)},${q(companyLecturer)});
+    insert into public.topics(id,label_de,label_en,kind) values
+      (${q(subject)},'Fiktives Thema 1','Fictional topic 1','topic'),(${q(secondSubject)},'Fiktives Thema 2','Fictional topic 2','topic');
+    insert into public.course_templates(id,title) values (${q(template)},'Fictional course');
+    insert into public.course_template_topics(template_id,topic_id) values (${q(template)},${q(secondSubject)});
+    insert into public.course_runs(id,template_id,organisation_id,own_lecturers_only)
+      values (${q(run)},${q(template)},${q(company)},true);
+    insert into public.jobs(id,course_run_id,title,customer_name,delivery_type,status,amount,currency,rate_unit,total_amount,terms,requires_contract,company_internal)
+    values
+      (${q(direct)},null,'Direct example','Fictional','online','published',100,'EUR','fixed_total',100,'Terms',false,false),
+      (${q(companyJob)},${q(run)},'Company example','Fictional','online','published',0,'EUR','fixed_total',0,'Terms',false,true);
+    insert into public.job_requirements(job_id,topic_id) values
+      (${q(direct)},${q(subject)}),(${q(direct)},${q(secondSubject)}),(${q(companyJob)},${q(subject)});
+    insert into public.job_sessions(job_id,starts_at,ends_at) values
+      (${q(direct)},'2040-01-10 09:00Z','2040-01-10 10:00Z'),
+      (${q(companyJob)},'2040-01-11 09:00Z','2040-01-11 10:00Z');
+    insert into public.lecturer_topics(user_id,topic_id) values
+      (${q(lecturer)},${q(subject)}),(${q(companyLecturer)},${q(subject)});
+  `);
+
+  const cleanCv = async (owner, document, version, clean) => {
+    const request = randomUUID();
+    await sql(`
+      insert into public.documents(id,owner_id,uploaded_by,scope,kind,original_name,mime_type,size_bytes,status,client_id)
+        values (${q(document)},${q(owner)},${q(owner)},'personal','cv','CV.pdf','application/pdf',1,${q(clean ? "clean" : "quarantined")},${q(request)});
+      insert into public.document_versions(id,document_id,uploaded_by,client_id,version,object_path,original_name,mime_type,size_bytes,status)
+        values (${q(version)},${q(document)},${q(owner)},${q(request)},1,${q(owner + "/" + version)},'CV.pdf','application/pdf',1,${q(clean ? "clean" : "quarantined")});
+      update public.documents set current_version_id = ${q(version)} where id = ${q(document)};
+    `);
+  };
+  const claim = async (who, job, request = randomUUID()) =>
+    JSON.parse(
+      await actor(who, `select public.claim_job(${q(job)},${q(request)},1)`),
+    );
+  const assign = async (who, job) =>
+    JSON.parse(
+      await actor(
+        manager,
+        `select public.manual_assign_job(${q(job)},${q(who)},1,1,${q(randomUUID())})`,
+      ),
+    );
+  const selectSecondTopic = (who) =>
+    sql(
+      `insert into public.lecturer_topics(user_id,topic_id) values (${q(who)},${q(secondSubject)})`,
+    );
+
+  assert.equal((await claim(lecturer, direct)).status, "not_eligible");
+  await selectSecondTopic(lecturer);
+  assert.equal((await claim(lecturer, direct)).status, "prerequisite_missing");
+  await sql(`insert into public.contracts(id,user_id,status,effective_from,version)
+    values (${q(contract)},${q(lecturer)},'active','2039-01-01Z',1)`);
+  assert.equal((await assign(lecturer, direct)).status, "prerequisite_missing");
+  await cleanCv(lecturer, cv, cvVersion, false);
+  assert.equal((await claim(lecturer, direct)).status, "prerequisite_missing");
+  await sql(`update public.document_versions set status='clean' where id=${q(cvVersion)};
+    update public.documents set status='clean' where id=${q(cv)};
+    update public.contracts set status='expired' where id=${q(contract)}`);
+  assert.equal((await claim(lecturer, direct)).status, "prerequisite_missing");
+  assert.equal(await sql("select count(*) from public.job_claims"), "0");
+  assert.equal(
+    await sql("select count(*) from public.assignment_sessions"),
+    "0",
+  );
+
+  await sql(
+    `update public.contracts set status='active' where id=${q(contract)}`,
+  );
+  const request = randomUUID();
+  const accepted = await claim(lecturer, direct, request);
+  assert.equal(accepted.status, "confirmed");
+  assert.equal(
+    await sql(
+      `select contract_id from public.job_claims where id=${q(accepted.claim_id)}`,
+    ),
+    contract,
+  );
+  await sql(`update public.documents set deleted_at=now() where id=${q(cv)}`);
+  assert.deepEqual(await claim(lecturer, direct, request), accepted);
+
+  // Course template topics remain required even when the advert omitted one.
+  await cleanCv(companyLecturer, randomUUID(), randomUUID(), true);
+  await takeoverCompanyFixture(sql, manager, unrelated);
+  assert.equal(
+    (await claim(companyLecturer, companyJob)).status,
+    "not_eligible",
+  );
+  await selectSecondTopic(companyLecturer);
+  // A personal contract cannot cover work on behalf of the linked company.
+  await sql(`insert into public.contracts(user_id,status,effective_from,version)
+    values (${q(companyLecturer)},'active','2039-01-01Z',1)`);
+  assert.equal(
+    (await claim(companyLecturer, companyJob)).status,
+    "prerequisite_missing",
+  );
+  assert.equal(
+    (await assign(companyLecturer, companyJob)).status,
+    "prerequisite_missing",
+  );
+  await sql(`update public.contracts set status='expired' where user_id=${q(companyLecturer)}`);
+  await takeoverCompanyFixture(sql, manager, company);
+  const companyAccepted = await assign(companyLecturer, companyJob);
+  assert.equal(companyAccepted.status, "confirmed");
+  assert.equal(
+    await sql(
+      `select (contract_id is null)::text from public.job_claims where id=${q(companyAccepted.claim_id)}`,
+    ),
+    "true",
+  );
+  assert.equal(
+    await sql("select count(*) from public.assignment_sessions"),
+    "2",
+  );
+  console.log(
+    "PASS exact course expertise, CV scan, direct and scoped company contracts, staff assignment and idempotent claim",
+  );
+});

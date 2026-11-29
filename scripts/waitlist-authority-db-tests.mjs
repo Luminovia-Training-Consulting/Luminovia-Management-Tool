@@ -4,6 +4,7 @@
  * The explicit vulnerable control reinstalls only the original private routine
  * to prove the same suspension test rejects its pre-lock-only authorization.
  */
+import { takeoverLecturerFixtures } from "./testing/takeover-fixtures.mjs";
 import assert from "node:assert/strict";
 import {randomUUID} from "node:crypto";
 import {readFile} from "node:fs/promises";
@@ -79,6 +80,7 @@ insert into public.job_sessions(job_id,starts_at,ends_at)values(${q(job)},'2055-
         await sql(
             `insert into auth.users(id,email)values(${q(lecturer)},${q(lecturer + "@example.invalid")});insert into public.user_roles(user_id,role)values(${q(lecturer)},'lecturer');`,
         );
+        await takeoverLecturerFixtures(sql, [lecturer]);
         const receipt = JSON.parse(
             await actor(
                 lecturer,

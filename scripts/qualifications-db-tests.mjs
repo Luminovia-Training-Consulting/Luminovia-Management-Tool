@@ -1,4 +1,5 @@
 /** Real PostgreSQL exact-version grants, legacy history, ownership and lock races. */
+import { takeoverLecturerFixtures } from "./testing/takeover-fixtures.mjs";
 import assert from "node:assert/strict";
 import {randomUUID} from "node:crypto";
 import {z} from "zod";
@@ -382,6 +383,7 @@ await withTestDatabase("qualification", async ({sql, actor}) => {
                                                                                                                                                                join public.job_claims c on c.id = a.claim_id
                                                                                                                                                       where c.job_id = ${q(job)}))`,
         );
+    await takeoverLecturerFixtures(sql, [teacher]);
     let accepted;
     await check(
         "Evidence-reviewed eligibility confirms a real whole-block claim with immutable accepted snapshot",
