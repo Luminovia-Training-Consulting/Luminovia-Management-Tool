@@ -1,7 +1,7 @@
 import {expect, type Page, test} from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
 import {randomUUID} from "node:crypto";
-import {actor, adminLogin, api, checked, login,} from "./helpers/accounts-support";
+import {actor, adminLogin, api, bookableLecturer, checked, login,} from "./helpers/accounts-support";
 
 test.skip(
     process.env.PORTAL_TEST_MODE !== "1",
@@ -34,7 +34,7 @@ test("management preparation and assigned lecturer acknowledgements update actua
     const service = api(process.env.SUPABASE_SERVICE_ROLE_KEY!),
         manager = await actor("Fictional readiness UI manager", "admin"),
         backup = await actor("Fictional readiness UI backup", "management"),
-        teacher = await actor("Fictional readiness UI lecturer", "lecturer"),
+        teacher = await bookableLecturer("Fictional readiness UI lecturer"),
         peer = await actor("Fictional readiness UI outsider", "lecturer");
     const template = randomUUID(),
         run = randomUUID(),

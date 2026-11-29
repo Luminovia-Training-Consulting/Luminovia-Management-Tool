@@ -5,7 +5,7 @@
 import {expect, type Page, test} from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
 import {assertPointerReady} from "./helpers/pointer-readiness";
-import {actor, assertPasswordOnly, login} from "./helpers/accounts-support";
+import {actor, assertPasswordOnly, bookableLecturer, login} from "./helpers/accounts-support";
 import {createClient} from "@supabase/supabase-js";
 import {randomUUID} from "node:crypto";
 import {DateTime} from "luxon";
@@ -330,7 +330,7 @@ test("course editor publishes and withdraws the linked marketplace offer", async
 test("course workspace reviews and publishes a nonbillable company-only offer", async ({page, browser}, testInfo) => {
     test.setTimeout(90000);
     const admin = await actor("Fictional internal staffing admin", "admin");
-    const teacher = await actor("Fictional internal staffing lecturer", "lecturer");
+    const teacher = await bookableLecturer("Fictional internal staffing lecturer");
     const outsider = await actor("Fictional external lecturer", "lecturer");
     const service = api(process.env.SUPABASE_SERVICE_ROLE_KEY!);
     const apiAs = async (email: string) => {

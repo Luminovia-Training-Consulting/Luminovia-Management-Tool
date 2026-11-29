@@ -8,7 +8,7 @@ import {
 } from "@playwright/test";
 import { randomUUID } from "node:crypto";
 import { DateTime } from "luxon";
-import { actor, api, checked, login } from "./helpers/accounts-support";
+import { actor, api, bookableLecturer, checked, login } from "./helpers/accounts-support";
 
 test.skip(
   process.env.PORTAL_TEST_MODE !== "1",
@@ -33,8 +33,8 @@ async function sharedSchedule(
 ) {
   test.setTimeout(120_000);
   const manager = await actor("Fictional schedule manager", "admin");
-  const first = await actor("Fictional first lecturer", "lecturer");
-  const second = await actor("Fictional second lecturer", "lecturer");
+  const first = await bookableLecturer("Fictional first lecturer");
+  const second = await bookableLecturer("Fictional second lecturer");
   const service = api(process.env.SUPABASE_SERVICE_ROLE_KEY!);
   async function signedIn(user: { email: string }) {
     const client = api(process.env.SUPABASE_ANON_KEY!);

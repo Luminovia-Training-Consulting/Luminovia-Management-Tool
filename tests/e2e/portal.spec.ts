@@ -6,7 +6,7 @@ import {expect, type Page, test} from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
 import {createClient} from "@supabase/supabase-js";
 import {randomUUID} from "node:crypto";
-import {actor, api, assertPasswordOnly, checked, signOut} from "./helpers/accounts-support";
+import {actor, api, assertPasswordOnly, bookableLecturer, checked, signOut} from "./helpers/accounts-support";
 
 const configured = Boolean(
     process.env.SUPABASE_URL &&
@@ -256,7 +256,7 @@ test("dual-role finance keeps personal and platform reports separate", async ({p
 });
 
 test("finance earnings render the next batch when their own list is scrolled", async ({page}) => {
-    const lecturer = await actor("Fictional finance paging lecturer", "lecturer");
+    const lecturer = await bookableLecturer("Fictional finance paging lecturer");
     await login(page, lecturer.email);
     const earnings = Array.from({length: 25}, (_, index) => ({
         claim_id: randomUUID(),

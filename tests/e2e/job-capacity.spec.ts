@@ -5,7 +5,7 @@
 import {expect, test} from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
 import {randomUUID} from "node:crypto";
-import {actor, adminLogin, api, checked, login,} from "./helpers/accounts-support";
+import {actor, adminLogin, api, bookableLecturer, checked, login,} from "./helpers/accounts-support";
 
 test.skip(
     process.env.PORTAL_TEST_MODE !== "1",
@@ -18,7 +18,7 @@ test("per-position creation, authorized keyboard/pointer board and partial accep
     test.setTimeout(90000);
     const service = api(process.env.SUPABASE_SERVICE_ROLE_KEY!),
         manager = await actor("Fictional capacity UI manager", "admin"),
-        teacher = await actor("Fictional capacity UI teacher", "lecturer");
+        teacher = await bookableLecturer("Fictional capacity UI teacher");
     // A real tall draft column reproduces the CI failure even on an empty board.
     // Keyboard movement must not depend on ten-pixel steps or a test arrow limit.
     await checked(

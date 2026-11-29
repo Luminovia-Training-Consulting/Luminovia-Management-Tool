@@ -3,7 +3,7 @@
 import {expect, test} from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
 import {randomUUID} from "node:crypto";
-import {actor, adminLogin, api, checked, login,} from "./helpers/accounts-support";
+import {actor, adminLogin, api, bookableLecturer, checked, login,} from "./helpers/accounts-support";
 
 test.skip(
     process.env.PORTAL_TEST_MODE !== "1",
@@ -16,7 +16,7 @@ test("early assignments keep customer data hidden until the configured disclosur
     test.setTimeout(120000);
     const service = api(process.env.SUPABASE_SERVICE_ROLE_KEY!);
     const manager = await actor("Fictional briefing administration", "admin");
-    const teacher = await actor("Fictional briefing lecturer", "lecturer");
+    const teacher = await bookableLecturer("Fictional briefing lecturer");
     const template = randomUUID(),
         run = randomUUID(),
         job = randomUUID(),

@@ -5,7 +5,7 @@
 import {expect, test} from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
 import {randomUUID} from "node:crypto";
-import {actor, adminLogin, api, checked, login,} from "./helpers/accounts-support";
+import {actor, adminLogin, api, bookableLecturer, checked, login,} from "./helpers/accounts-support";
 
 test.skip(
     process.env.PORTAL_TEST_MODE !== "1",
@@ -18,7 +18,7 @@ test("reasoned cancellation, automatic reopening, same-page reclaim and safe cop
     test.setTimeout(90000);
     const service = api(process.env.SUPABASE_SERVICE_ROLE_KEY!),
         manager = await actor("Fictional lifecycle manager", "admin"),
-        teacher = await actor("Fictional lifecycle lecturer", "lecturer");
+        teacher = await bookableLecturer("Fictional lifecycle lecturer");
     const template = randomUUID(),
         run = randomUUID(),
         job = randomUUID(),

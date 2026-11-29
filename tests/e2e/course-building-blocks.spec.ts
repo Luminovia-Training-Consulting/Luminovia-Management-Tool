@@ -6,7 +6,7 @@ import {expect, type Page, test} from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
 import {assertPointerReady} from "./helpers/pointer-readiness";
 import {randomUUID} from "node:crypto";
-import {actor, adminLogin, api, checked, login,} from "./helpers/accounts-support";
+import {actor, adminLogin, api, bookableLecturer, checked, login,} from "./helpers/accounts-support";
 
 test.skip(
     process.env.PORTAL_TEST_MODE !== "1",
@@ -41,7 +41,7 @@ test("Course source template plans ten real sessions and one linked net-only tea
     test.setTimeout(120000);
     const tag = randomUUID().slice(0, 8),
         admin = await actor(`Course Administration ${tag}`, "admin"),
-        teacher = await actor(`Course Lecturer ${tag}`, "lecturer");
+        teacher = await bookableLecturer(`Course Lecturer ${tag}`);
     const adminApi = api(process.env.SUPABASE_ANON_KEY!);
     expect(
         (

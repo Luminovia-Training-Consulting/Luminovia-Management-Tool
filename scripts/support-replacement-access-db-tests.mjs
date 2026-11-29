@@ -193,6 +193,15 @@ values(${q(version)},${q(document)},${q(owner)},${q(randomUUID())},1,${q(path)},
 update public.documents set current_version_id=${q(version)}where id=${q(document)}`);
                 return {document, version, path};
             };
+            // The replacement path now enforces the same CV and agreement gates
+            // as ordinary claims. Keep this access suite's real claim setup valid
+            // without weakening those production checks.
+            for (const lecturer of [source, target]) {
+                await file(lecturer, {kind: "cv"});
+            }
+            await sql(`insert into public.contracts(user_id,status,effective_from,expires_at,version)
+values(${q(source)},'active','2000-01-01T00:00:00Z','2100-01-01T00:00:00Z',1),
+      (${q(target)},'active','2000-01-01T00:00:00Z','2100-01-01T00:00:00Z',1);`);
             /** Match both metadata reads the authenticated file gateway performs. */
             const fileAccess = async (who, item, allowed, aal = "aal1") => {
                 assert.equal(

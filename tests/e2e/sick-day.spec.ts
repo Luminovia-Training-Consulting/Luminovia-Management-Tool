@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test";
 import { randomUUID } from "node:crypto";
 import { DateTime } from "luxon";
-import { actor, api, checked, login, signOut } from "./helpers/accounts-support";
+import { actor, api, bookableLecturer, checked, login, signOut } from "./helpers/accounts-support";
 
 test.skip(process.env.PORTAL_TEST_MODE !== "1", "Use the isolated portal.");
 
@@ -13,9 +13,9 @@ test("a sick day returns only that day's sessions to the top of normal job disco
     "Fictional sick-day administrator",
     "admin",
   );
-  const lecturer = await actor("Fictional sick-day lecturer", "lecturer");
-  const available = await actor("Fictional replacement lecturer", "lecturer");
-  const blocked = await actor("Fictional restricted lecturer", "lecturer");
+  const lecturer = await bookableLecturer("Fictional sick-day lecturer");
+  const available = await bookableLecturer("Fictional replacement lecturer");
+  const blocked = await bookableLecturer("Fictional restricted lecturer");
   const service = api(process.env.SUPABASE_SERVICE_ROLE_KEY!);
   const org = randomUUID(),
     template = randomUUID(),

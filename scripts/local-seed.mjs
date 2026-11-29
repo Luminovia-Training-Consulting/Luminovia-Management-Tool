@@ -228,6 +228,51 @@ for (const account of lecturers.filter((account) => account.created)) {
         }),
         "Seed fictional local contract",
     );
+    const documentId = stableId(`lecturer-cv-${lecturer}`);
+    const versionId = stableId(`lecturer-cv-version-${lecturer}`);
+    const clientId = stableId(`lecturer-cv-client-${lecturer}`);
+    await checked(
+        service.from("documents").upsert(
+            {
+                id: documentId,
+                owner_id: lecturer,
+                uploaded_by: lecturer,
+                scope: "personal",
+                kind: "cv",
+                original_name: "Fictional local lecturer CV.pdf",
+                mime_type: "application/pdf",
+                size_bytes: 1,
+                status: "clean",
+                client_id: clientId,
+            },
+            {onConflict: "id", ignoreDuplicates: true},
+        ),
+        "Seed fictional local CV metadata",
+    );
+    await checked(
+        service.from("document_versions").upsert(
+            {
+                id: versionId,
+                document_id: documentId,
+                uploaded_by: lecturer,
+                client_id: clientId,
+                version: 1,
+                object_path: `${lecturer}/${versionId}`,
+                original_name: "Fictional local lecturer CV.pdf",
+                mime_type: "application/pdf",
+                size_bytes: 1,
+                sha256: "a".repeat(64),
+                scanner_version: "fictional-local-seed",
+                status: "clean",
+            },
+            {onConflict: "id", ignoreDuplicates: true},
+        ),
+        "Seed fictional local CV scan result",
+    );
+    await checked(
+        service.from("documents").update({current_version_id: versionId}).eq("id", documentId),
+        "Select fictional local CV version",
+    );
 }
 const start = new Date();
 start.setUTCDate(start.getUTCDate() + 7);

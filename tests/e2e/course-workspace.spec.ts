@@ -1157,7 +1157,7 @@ test("current instructor publishes a meeting link for a consented participant", 
     const response = page.waitForResponse((item) =>
         item.url().endsWith("/rpc/set_course_meeting_link") && item.request().method() === "POST" && item.ok());
     await publish.click();
-    expect(await (await response).json()).toEqual({url: classroom, version: 1, can_edit: true});
+    expect(await (await response).json()).toEqual({url: classroom, version: 1, can_edit: true, company_platform: false});
     await expect(page.getByRole("link", {name: "Unterrichtslink öffnen", exact: true})).toHaveAttribute("href", classroom);
 
     const context = await browser.newContext();

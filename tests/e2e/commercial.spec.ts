@@ -8,6 +8,7 @@ import {createClient} from "@supabase/supabase-js";
 import {createHash, randomUUID} from "node:crypto";
 import {readFile} from "node:fs/promises";
 import {DateTime} from "luxon";
+import {seedLecturerBookingRequirements} from "./helpers/accounts-support";
 
 test.skip(
     process.env.PORTAL_TEST_MODE !== "1",
@@ -139,6 +140,7 @@ async function acceptedJob(
     requiresContract = true,
     otherDays: number[] = [],
 ) {
+    await seedLecturerBookingRequirements(user.id);
     const id = randomUUID();
     const title = `QA ${currency} ${id.slice(0, 8)}`;
     expect(
@@ -1226,6 +1228,10 @@ test("coordinated commercial amendment preserves the agreement through corrected
     test.setTimeout(300_000);
     const lecturer = await account("lecturer", "amendment-teacher");
     const colleague = await account("lecturer", "amendment-colleague");
+    await Promise.all([
+        seedLecturerBookingRequirements(lecturer.id, {contract: false}),
+        seedLecturerBookingRequirements(colleague.id, {contract: false}),
+    ]);
     const manager = await account("admin", "amendment-reviewer");
     const managerContext = await browser.newContext(testInfo.project.use);
     const colleagueContext = await browser.newContext(testInfo.project.use);

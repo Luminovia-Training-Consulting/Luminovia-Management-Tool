@@ -4,7 +4,7 @@ import AxeBuilder from "@axe-core/playwright";
 import {randomUUID} from "node:crypto";
 import {execFileSync} from "node:child_process";
 import {readFileSync} from "node:fs";
-import {actor, adminLogin, api, checked, login,} from "./helpers/accounts-support";
+import {actor, adminLogin, api, bookableLecturer, checked, login,} from "./helpers/accounts-support";
 
 /** Normalize equivalent Postgres timestamptz spellings and row order for exact interval checks. */
 function canonicalIntervals(
@@ -98,7 +98,7 @@ test("short-notice withdrawal remains assigned until Management reviews it, with
                                                                                                                 }, testInfo) => {
     test.setTimeout(120000);
     const service = api(process.env.SUPABASE_SERVICE_ROLE_KEY!);
-    const teacher = await actor("Fictional withdrawal lecturer", "lecturer");
+    const teacher = await bookableLecturer("Fictional withdrawal lecturer");
     const manager = await actor("Fictional withdrawal manager", "management");
     const owner = api(process.env.SUPABASE_ANON_KEY!);
     const job = randomUUID();

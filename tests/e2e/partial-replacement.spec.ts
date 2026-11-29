@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { randomUUID } from "node:crypto";
-import { actor, adminLogin, api, checked } from "./helpers/accounts-support";
+import { actor, adminLogin, api, bookableLecturer, checked } from "./helpers/accounts-support";
 
 const day = 86400000;
 
@@ -16,8 +16,8 @@ test("staff assigns one future teaching session at a reviewed fee", async ({
   const tag = randomUUID().slice(0, 8);
   const name = `Fictional cover ${tag}`;
   const manager = await actor(`Fictional manager ${tag}`, "admin");
-  const source = await actor(`Fictional source ${tag}`, "lecturer");
-  const target = await actor(name, "lecturer");
+  const source = await bookableLecturer(`Fictional source ${tag}`);
+  const target = await bookableLecturer(name);
   const service = api(process.env.SUPABASE_SERVICE_ROLE_KEY!);
   const job = randomUUID();
   const claim = randomUUID();

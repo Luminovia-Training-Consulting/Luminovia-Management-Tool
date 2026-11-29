@@ -92,6 +92,63 @@ export async function actor(name: string, role: string) {
     return {id, email, name};
 }
 
+/** Adds fictional clean CV metadata and an active agreement for booking workflow fixtures. */
+export async function seedLecturerBookingRequirements(
+    lecturerId: string,
+    {contract = true}: {contract?: boolean} = {},
+) {
+    const service = api(process.env.SUPABASE_SERVICE_ROLE_KEY!);
+    const documents = await checked(service.from("documents").select("id")
+        .eq("owner_id", lecturerId).eq("kind", "cv").eq("status", "clean").is("deleted_at", null).limit(1));
+    const contracts = await checked(service.from("contracts").select("id")
+        .eq("user_id", lecturerId).eq("status", "active").limit(1));
+    if (documents?.length && (!contract || contracts?.length)) return;
+    const documentId = randomUUID();
+    const versionId = randomUUID();
+    const clientId = randomUUID();
+    if (!documents?.length) await checked(service.from("documents").insert({
+        id: documentId,
+        owner_id: lecturerId,
+        uploaded_by: lecturerId,
+        scope: "personal",
+        kind: "cv",
+        original_name: "Fictional booking-ready lecturer CV.pdf",
+        mime_type: "application/pdf",
+        size_bytes: 1,
+        status: "clean",
+        client_id: clientId,
+    }));
+    if (!documents?.length) await checked(service.from("document_versions").insert({
+        id: versionId,
+        document_id: documentId,
+        uploaded_by: lecturerId,
+        client_id: clientId,
+        version: 1,
+        object_path: `test-fixtures/cv/${versionId}.pdf`,
+        original_name: "Fictional booking-ready lecturer CV.pdf",
+        mime_type: "application/pdf",
+        size_bytes: 1,
+        sha256: "a".repeat(64),
+        scanner_version: "isolated-e2e-fixture",
+        status: "clean",
+    }));
+    if (!documents?.length) await checked(service.from("documents").update({current_version_id: versionId}).eq("id", documentId));
+    if (contract && !contracts?.length) await checked(service.from("contracts").insert({
+        user_id: lecturerId,
+        status: "active",
+        effective_from: "2000-01-01T00:00:00Z",
+        expires_at: "2100-01-01T00:00:00Z",
+        version: 1,
+    }));
+}
+
+/** Creates a fictional lecturer whose scanned CV and active agreement satisfy job booking gates. */
+export async function bookableLecturer(name: string) {
+    const lecturer = await actor(name, "lecturer");
+    await seedLecturerBookingRequirements(lecturer.id);
+    return lecturer;
+}
+
 /** Signs this test actor in through the visible form and waits for confirmed navigation. */
 export async function login(page: Page, email: string, landing = /\/$/) {
     const identifier = page.getByLabel(/^(E-Mail|Email)$/, {exact: true});

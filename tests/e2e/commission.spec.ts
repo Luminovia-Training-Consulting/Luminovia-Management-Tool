@@ -7,7 +7,7 @@ import AxeBuilder from "@axe-core/playwright";
 import {createClient} from "@supabase/supabase-js";
 import {randomUUID} from "node:crypto";
 import {readFile} from "node:fs/promises";
-import {checked} from "./helpers/accounts-support";
+import {checked, seedLecturerBookingRequirements} from "./helpers/accounts-support";
 
 test.skip(
     process.env.PORTAL_TEST_MODE !== "1",
@@ -138,6 +138,7 @@ test("client full-fee request becomes a net-only lecturer assignment with immuta
     const customer = await account("client", "Customer");
     const outsider = await account("client", "OtherCustomer");
     const lecturer = await account("lecturer", "Teacher");
+    await seedLecturerBookingRequirements(lecturer.id);
     const owner = await account("admin", "Owner");
     const ownerApi = await signedIn(owner);
     expect(

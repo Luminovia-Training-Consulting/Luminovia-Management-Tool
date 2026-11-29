@@ -1,14 +1,14 @@
 /** Waiting for an ordinary vacancy must never create an allocation. */
 import { expect, test } from "@playwright/test";
 import { randomUUID } from "node:crypto";
-import { actor, api, checked, login } from "./helpers/accounts-support";
+import { api, bookableLecturer, checked, login } from "./helpers/accounts-support";
 
 test("a lecturer can join and leave the waitlist for a filled offer", async ({
   page,
 }) => {
   const service = api(process.env.SUPABASE_SERVICE_ROLE_KEY!);
-  const assigned = await actor("Fictional assigned lecturer", "lecturer");
-  const waiting = await actor("Fictional waiting lecturer", "lecturer");
+  const assigned = await bookableLecturer("Fictional assigned lecturer");
+  const waiting = await bookableLecturer("Fictional waiting lecturer");
   const assignedApi = api(process.env.SUPABASE_ANON_KEY!);
   await checked(
     assignedApi.auth.signInWithPassword({
