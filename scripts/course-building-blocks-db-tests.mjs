@@ -4,6 +4,7 @@ import {randomUUID} from "node:crypto";
 import {readFileSync} from "node:fs";
 import {setTimeout as delay} from "node:timers/promises";
 import {quoteSql as q, withTestDatabase} from "./testing/database.mjs";
+import {takeoverLecturerFixtures} from "./testing/takeover-fixtures.mjs";
 import {renderCatalogueSql} from "./course-catalogue.mjs";
 import {assertLmsResponse} from "./testing/premium-lms-contract.mjs";
 import {portalOpenApi} from "../src/features/developer-api/contract.ts";
@@ -43,6 +44,7 @@ await withTestDatabase("course_test", async ({sql, actor}) => {
                 `(${q(id)},${q(name === "stranger" ? "participant" : name)})`,
         )
         .join(",")};`);
+    await takeoverLecturerFixtures(sql, [ids.lecturer]);
     /** Calls the business database API under the fixture's controlled identity/permission claims. */
     const rpc = async (who, name, args = [], aal = "aal1") => {
         const invocation = `public.${name}(${args.map((v) => (v === null ? "null" : typeof v === "number" || typeof v === "boolean" ? String(v) : q(typeof v === "object" ? JSON.stringify(v) : v))).join(",")})`;
