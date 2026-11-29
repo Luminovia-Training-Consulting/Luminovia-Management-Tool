@@ -988,6 +988,7 @@ const checkCourseAccess = async ({ sql, actor }, edition) => {
     url: initialLink,
     version: 1,
     can_edit: true,
+    company_platform: false,
   });
   assert.deepEqual((await workspace(participant, run)).meeting_link, {
     url: initialLink,
@@ -1003,6 +1004,7 @@ const checkCourseAccess = async ({ sql, actor }, edition) => {
     url: updatedLink,
     version: 2,
     can_edit: true,
+    company_platform: false,
   });
   assert.deepEqual(
     (await workspaces(teacher)).map(({ id }) => id),
@@ -1278,6 +1280,7 @@ const checkCourseAccess = async ({ sql, actor }, edition) => {
     url: null,
     version: 3,
     can_edit: true,
+    company_platform: false,
   });
   await sql(configure(installation, nextRelease, false));
   await assert.rejects(workspace(admin, run), /42501/);
