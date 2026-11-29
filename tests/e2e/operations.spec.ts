@@ -5,7 +5,7 @@
 import {expect, type Page, test} from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
 import {assertPointerReady} from "./helpers/pointer-readiness";
-import {actor, assertPasswordOnly, bookableLecturer, login} from "./helpers/accounts-support";
+import {actor, assertPasswordOnly, bookableLecturer, login, seedCompanyBookingRequirements} from "./helpers/accounts-support";
 import {createClient} from "@supabase/supabase-js";
 import {randomUUID} from "node:crypto";
 import {DateTime} from "luxon";
@@ -347,6 +347,7 @@ test("course workspace reviews and publishes a nonbillable company-only offer", 
         expect(error?.message).toBeUndefined();
     };
     await write("organisations", {id: organisation, name: title + " company"});
+    seedCompanyBookingRequirements(admin.id, organisation);
     await write("course_templates", {id: template, title});
     await write("course_runs", {id: run, template_id: template, organisation_id: organisation});
     await write("course_sessions", {

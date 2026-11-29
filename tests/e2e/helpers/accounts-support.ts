@@ -3,6 +3,7 @@
  * API clients are restricted to the canonical local random test project; callers own fixture cleanup.
  */
 import {expect, type Page} from "@playwright/test";
+import {execFileSync} from "node:child_process";
 import {createClient} from "@supabase/supabase-js";
 import {randomUUID} from "node:crypto";
 import {readFileSync} from "node:fs";
@@ -147,6 +148,37 @@ export async function bookableLecturer(name: string) {
     const lecturer = await actor(name, "lecturer");
     await seedLecturerBookingRequirements(lecturer.id);
     return lecturer;
+}
+
+/** Seeds a fictional scanner-cleared company agreement for internal company-only booking tests. */
+export function seedCompanyBookingRequirements(ownerId: string, organisationId: string) {
+    const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+    if (process.env.PORTAL_TEST_MODE !== "1" || !uuid.test(ownerId) || !uuid.test(organisationId))
+        throw new Error("Company booking fixtures require canonical fictional IDs");
+    const project = /^project_id\s*=\s*"(luminovia-portal-test-[a-f0-9]+)"/m.exec(
+        readFileSync("supabase/config.toml", "utf8"),
+    )?.[1];
+    if (!project) throw new Error("Company booking fixtures require the disposable test project");
+    const container = process.env.PORTAL_DB_CONTAINER ?? `supabase_db_${project}`;
+    if (container !== `supabase_db_${project}`)
+        throw new Error("Company booking fixtures refuse an unrelated database container");
+    const documentId = randomUUID();
+    const versionId = randomUUID();
+    const clientId = randomUUID();
+    const digest = "a".repeat(64);
+    const sql = `begin;
+insert into public.documents(id,owner_id,uploaded_by,scope,kind,original_name,mime_type,size_bytes,status,client_id)
+values('${documentId}','${ownerId}','${ownerId}','personal','organisation_contract','Fictional company agreement.pdf','application/pdf',1,'clean','${clientId}');
+insert into public.document_versions(id,document_id,uploaded_by,client_id,version,object_path,original_name,mime_type,size_bytes,status,sha256,scanner_version)
+values('${versionId}','${documentId}','${ownerId}','${clientId}',1,'${ownerId}/${versionId}','Fictional company agreement.pdf','application/pdf',1,'clean','${digest}','ClamAV isolated fixture');
+update public.documents set current_version_id='${versionId}' where id='${documentId}';
+insert into private.organisation_contract_files(document_id,version_id,organisation_id,expected_sha256,retained_at)
+values('${documentId}','${versionId}','${organisationId}','${digest}',clock_timestamp());
+commit;`;
+    execFileSync("docker", [
+        "exec", "-i", container, "psql", "-U", "postgres", "-d", "postgres",
+        "-X", "-q", "-v", "ON_ERROR_STOP=1",
+    ], {input: sql, stdio: ["pipe", "pipe", "pipe"], timeout: 20_000});
 }
 
 /** Signs this test actor in through the visible form and waits for confirmed navigation. */
