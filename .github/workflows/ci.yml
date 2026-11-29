@@ -213,7 +213,7 @@ jobs:
         run: npm ci
       - name: Install native browser libraries
         if: needs.scope.outputs.profile == 'full'
-        timeout-minutes: 10
+        timeout-minutes: 30
         run: |
           # The runner's regional HTTP mirror stalled while fetching WebKit dependencies.
           sudo sed -i 's|mirror+file:/etc/apt/apt-mirrors.txt|https://archive.ubuntu.com/ubuntu/|g' /etc/apt/sources.list.d/ubuntu.sources

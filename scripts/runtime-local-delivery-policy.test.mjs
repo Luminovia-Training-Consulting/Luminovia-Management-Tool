@@ -191,6 +191,7 @@ test("Draft checks are bounded while ready events and main/manual retain complet
         step.run?.includes("playwright install-deps"),
     );
     assert.equal(libraries.if, browser.if);
+    assert.equal(libraries["timeout-minutes"], "30");
     assert.match(libraries.run, /for attempt in 1 2 3/);
     assert.match(libraries.run, /playwright install-deps chromium webkit/);
     assert.match(libraries.run, /playwright install-deps chromium; then exit 0/);
