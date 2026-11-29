@@ -51,6 +51,76 @@ for (let index = 1; index <= 11; index++)
     );
 const admin = await signIn("admin@example.invalid");
 const participant = await signIn("participant@example.invalid");
+const takeoverContracts = [];
+const takeoverDocuments = users.map((actor) => ({
+    documentId: randomUUID(),
+    versionId: randomUUID(),
+    clientId: randomUUID(),
+    ownerId: actor.user.id,
+}));
+await checked(
+    service.from("documents").insert(takeoverDocuments.map((fixture) => ({
+        id: fixture.documentId,
+        owner_id: fixture.ownerId,
+        uploaded_by: fixture.ownerId,
+        scope: "personal",
+        kind: "cv",
+        original_name: "Fictional local lecturer CV.pdf",
+        mime_type: "application/pdf",
+        size_bytes: 1,
+        status: "clean",
+        client_id: fixture.clientId,
+    }))),
+    "Create clean CV fixtures for local claim race",
+);
+await checked(
+    service.from("document_versions").insert(takeoverDocuments.map((fixture) => ({
+        id: fixture.versionId,
+        document_id: fixture.documentId,
+        uploaded_by: fixture.ownerId,
+        client_id: fixture.clientId,
+        version: 1,
+        object_path: `local-fixtures/cv/${fixture.versionId}.pdf`,
+        original_name: "Fictional local lecturer CV.pdf",
+        mime_type: "application/pdf",
+        size_bytes: 1,
+        sha256: "c".repeat(64),
+        scanner_version: "isolated-api-fixture",
+        status: "clean",
+    }))),
+    "Create scanned CV versions for local claim race",
+);
+for (const fixture of takeoverDocuments)
+    await checked(
+        service.from("documents").update({current_version_id: fixture.versionId}).eq("id", fixture.documentId),
+        "Select current local lecturer CV",
+    );
+const existingContracts = await checked(
+    service.from("contracts").select("user_id,version").in("user_id", users.map((actor) => actor.user.id)),
+    "Read versions for local claim race agreements",
+);
+for (const actor of users) {
+    const version = Math.max(
+        0,
+        ...existingContracts
+            .filter((contract) => contract.user_id === actor.user.id)
+            .map((contract) => contract.version),
+    ) + 1;
+    const id = randomUUID();
+    await checked(
+        service.from("contracts").insert({
+            id,
+            user_id: actor.user.id,
+            status: "active",
+            effective_from: "2000-01-01T00:00:00Z",
+            expires_at: "2100-01-01T00:00:00Z",
+            version,
+            title: "Fictional local API test agreement",
+        }),
+        "Create active contract for local claim race",
+    );
+    takeoverContracts.push(id);
+}
 const jobId = randomUUID();
 const starts = new Date(
     Date.UTC(2040, 0, 1) + Math.floor(Math.random() * 365) * 86_400_000,
@@ -339,6 +409,22 @@ await checked(
 await checked(
     service.from("jobs").delete().eq("id", jobId),
     "Remove own test job",
+);
+await checked(
+    service.from("contracts").delete().in("id", takeoverContracts),
+    "Remove own test lecturer agreements",
+);
+await checked(
+    service.from("documents").update({current_version_id: null}).in("id", takeoverDocuments.map((fixture) => fixture.documentId)),
+    "Release own local CV pointers",
+);
+await checked(
+    service.from("document_versions").delete().in("id", takeoverDocuments.map((fixture) => fixture.versionId)),
+    "Remove own local CV versions",
+);
+await checked(
+    service.from("documents").delete().in("id", takeoverDocuments.map((fixture) => fixture.documentId)),
+    "Remove own local CV documents",
 );
 await checked(
     users[0].client.from("personal_events").delete().eq("id", ownEvent.id),

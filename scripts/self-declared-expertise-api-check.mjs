@@ -3,11 +3,13 @@ import assert from "node:assert/strict";
 import {randomUUID} from "node:crypto";
 import {withApiFixture} from "./testing/api.mjs";
 
-await withApiFixture(async ({actor, service, checked, sql, defer}) => {
+await withApiFixture(async ({actor, service, checked, sql, defer, seedActiveContract, seedCleanCv}) => {
     const teacher = await actor("declared-expertise-teacher", "lecturer"),
         peer = await actor("declared-expertise-peer", "lecturer"),
         topic = randomUUID(),
         job = randomUUID();
+    await seedCleanCv(teacher.id);
+    await seedActiveContract(teacher.id);
     defer(() =>
         sql(
             `delete from public.notifications where user_id in('${teacher.id}','${peer.id}');delete from public.chat_members where room_id in(select id from public.chat_rooms where job_id='${job}');delete from public.chat_rooms where job_id='${job}';delete from public.claim_events where claim_id in(select id from public.job_claims where job_id='${job}');delete from public.assignment_sessions where claim_id in(select id from public.job_claims where job_id='${job}');delete from public.job_claims where job_id='${job}';delete from public.job_requirements where job_id='${job}';delete from public.job_sessions where job_id='${job}';delete from public.jobs where id='${job}';delete from public.lecturer_topics where topic_id='${topic}';delete from public.topics where id='${topic}';`,

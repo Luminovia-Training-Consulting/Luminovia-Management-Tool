@@ -20,6 +20,8 @@ import {assertPasswordOnly} from "./password-only.mjs";
 /** @typedef {object} ApiFixture
  * @property {SupabaseClient} service Service-role client scoped to the disposable project.
  * @property {(name: string, role: string) => Promise<TestActor>} actor Creates and signs in one fictional role fixture.
+ * @property {(ownerId: string) => Promise<string>} seedActiveContract Creates a clean active contract fixture for a fictional lecturer.
+ * @property {(ownerId: string) => Promise<void>} seedCleanCv Creates clean personal CV metadata for a fictional lecturer.
  * @property {PasswordOnlyAssertion} passwordOnly Confirms the supported password-only Auth state.
  * @property {(text: string) => Promise<string>} sql Runs SQL in the owned disposable database.
  * @property {(callback: () => unknown | Promise<unknown>) => void} defer Registers dependent-resource cleanup.
@@ -161,6 +163,30 @@ export async function withApiFixture(run) {
             });
             child.stdin.end(text);
         });
+    /** Creates a disposable active agreement row for isolated claim API fixtures. */
+    /** @param {string} ownerId @returns {Promise<string>} */
+    const seedActiveContract = async (ownerId) => {
+        const id = randomUUID();
+        await checked(
+            service.from("contracts").insert({
+                id,
+                user_id: ownerId,
+                status: "active",
+                effective_from: "2000-01-01T00:00:00Z",
+                expires_at: "2100-01-01T00:00:00Z",
+                version: 1,
+                title: "Fictional isolated API test agreement",
+            }),
+            "Create disposable active contract fixture",
+        );
+        cleanups.push(async () => {
+            await checked(
+                service.from("contracts").delete().eq("id", id),
+                "Remove disposable active contract fixture",
+            );
+        });
+        return id;
+    };
     /** Creates a fictional Auth identity, assigns its fixture role and signs in a separate nonpersistent client. */
     /** @param {string} name @param {string} role @returns {Promise<TestActor>} */
     const actor = async (name, role) => {
@@ -198,6 +224,63 @@ export async function withApiFixture(run) {
         );
         return {id: result.user.id, email, client};
     };
+    /** Creates a disposable, scanner-clean CV metadata fixture for claim API tests. */
+    /** @param {string} ownerId */
+    const seedCleanCv = async (ownerId) => {
+        const documentId = randomUUID();
+        const versionId = randomUUID();
+        const clientId = randomUUID();
+        await checked(
+            service.from("documents").insert({
+                id: documentId,
+                owner_id: ownerId,
+                uploaded_by: ownerId,
+                scope: "personal",
+                kind: "cv",
+                original_name: "Fictional verified lecturer CV.pdf",
+                mime_type: "application/pdf",
+                size_bytes: 1,
+                status: "clean",
+                client_id: clientId,
+            }),
+            "Create disposable lecturer CV fixture",
+        );
+        await checked(
+            service.from("document_versions").insert({
+                id: versionId,
+                document_id: documentId,
+                uploaded_by: ownerId,
+                client_id: clientId,
+                version: 1,
+                object_path: `test-fixtures/cv/${versionId}.pdf`,
+                original_name: "Fictional verified lecturer CV.pdf",
+                mime_type: "application/pdf",
+                size_bytes: 1,
+                sha256: "a".repeat(64),
+                scanner_version: "isolated-api-fixture",
+                status: "clean",
+            }),
+            "Create disposable scanned CV version fixture",
+        );
+        await checked(
+            service.from("documents").update({current_version_id: versionId}).eq("id", documentId),
+            "Set current disposable CV version",
+        );
+        cleanups.push(async () => {
+            await checked(
+                service.from("documents").update({current_version_id: null}).eq("id", documentId),
+                "Release disposable CV version reference",
+            );
+            await checked(
+                service.from("document_versions").delete().eq("id", versionId),
+                "Remove disposable CV version",
+            );
+            await checked(
+                service.from("documents").delete().eq("id", documentId),
+                "Remove disposable CV fixture",
+            );
+        });
+    };
     /** Confirms privileged role fixtures use password-only sessions and have no enrolled MFA factors. */
     /** @type {PasswordOnlyAssertion} */
     const passwordOnly = assertPasswordOnly;
@@ -209,6 +292,8 @@ export async function withApiFixture(run) {
         result = await run({
             service,
             actor,
+            seedActiveContract,
+            seedCleanCv,
             passwordOnly,
             sql,
             defer: (callback) => cleanups.push(callback),

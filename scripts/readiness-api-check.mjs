@@ -5,11 +5,13 @@ import {randomUUID} from "node:crypto";
 import {withApiFixture} from "./testing/api.mjs";
 
 await withApiFixture(
-    async ({service, actor, passwordOnly, checked, sql, defer, url}) => {
+    async ({service, actor, passwordOnly, checked, sql, defer, url, seedActiveContract, seedCleanCv}) => {
         const teacher = await actor("readiness-teacher", "lecturer"),
             peer = await actor("readiness-peer", "lecturer"),
             admin = await actor("readiness-admin", "admin"),
             participant = await actor("readiness-participant", "participant");
+        await seedCleanCv(teacher.id);
+        await seedActiveContract(teacher.id);
         let job, run, organisation, template, document;
         const people = [teacher.id, peer.id, admin.id, participant.id]
             .map((id) => `'${id}'`)
@@ -325,6 +327,18 @@ await withApiFixture(
             }),
         );
         state = await snapshot(teacher);
+        assert.equal(state.prepared_days.length, 2);
+        assert.ok(state.prepared_days.every((day) => !day.prepared));
+        for (const day of state.prepared_days)
+            await checked(
+                teacher.client.rpc("mark_course_day_prepared", {
+                    p_run_id: run,
+                    p_day: day.day,
+                    p_schedule_key: day.schedule_key,
+                }),
+                "Confirm assigned lecturer preparation for the exact teaching day",
+            );
+        state = await snapshot(teacher);
         assert.equal(state.status, "ready");
         assert.equal(state.percentage, 100);
         assert.ok(
@@ -342,11 +356,16 @@ await withApiFixture(
                 p_request_id: randomUUID(),
             }),
         );
+        const revised = await snapshot(teacher);
         assert.equal(
-            (await snapshot(teacher)).checks.find(
-                (item) => item.code === "instructions",
-            ).complete,
+            revised.checks.find((item) => item.code === "instructions").complete,
+            true,
+            "Teaching-day preparation remains valid when only the written instructions change",
+        );
+        assert.equal(
+            revised.lecturers.find((person) => person.id === teacher.id).acknowledged,
             false,
+            "The separate versioned instruction receipt becomes stale",
         );
         const staleAcknowledgement = await teacher.client.rpc("acknowledge_course_instructions", {
             p_course_run_id: run,

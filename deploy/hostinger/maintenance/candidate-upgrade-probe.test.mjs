@@ -561,6 +561,11 @@ function apiFixture({commissions = true, failure} = {}) {
             return {data, error: null};
         },
     };
+    const cvDocument = {
+        id: id(30),
+        versionId: id(31),
+        sha256: "c".repeat(64),
+    };
     return {
         trace,
         options: {
@@ -580,11 +585,16 @@ function apiFixture({commissions = true, failure} = {}) {
                     kind,
                     subject,
                 });
-                const doc =
-                    kind === "contract" ? state.contractDocument : state.invoiceDocument;
+                const doc = kind === "cv"
+                    ? cvDocument
+                    : kind === "contract"
+                      ? state.contractDocument
+                      : state.invoiceDocument;
                 doc.sha256 = hash(bytes);
-                state.database.versions.find((row) => row.id === doc.versionId).sha256 =
-                    doc.sha256;
+                if (kind !== "cv")
+                    state.database.versions.find(
+                        (row) => row.id === doc.versionId,
+                    ).sha256 = doc.sha256;
                 return doc;
             },
             collect: async (skeleton) => {
@@ -601,6 +611,7 @@ test("pre-upgrade creation uses scanned evidence, real business callers and the 
     assertFinancialWitness(before);
     const names = trace.map((row) => row.name);
     assert.deepEqual(names, [
+        "upload",
         "upload",
         "register_executed_contract",
         "acknowledge_contract",
@@ -624,6 +635,12 @@ test("pre-upgrade creation uses scanned evidence, real business callers and the 
     assert.equal(
         trace.find(({name}) => name === "delivery-elapsed").endsAt,
         sessions.at(-1)[1],
+    );
+    assert.equal(
+        trace.find((row) => row.name === "upload" && row.kind === "cv")
+            .actor,
+        "lecturer",
+        "claim eligibility requires a scanned CV uploaded by its owner",
     );
     assert.equal(
         trace.find((row) => row.name === "upload" && row.kind === "contract")

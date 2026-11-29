@@ -7,11 +7,13 @@ import {randomUUID} from "node:crypto";
 import {withApiFixture} from "./testing/api.mjs";
 import {quoteSql as q} from "./testing/database.mjs";
 
-await withApiFixture(async ({actor, service, checked, sql, defer, passwordOnly}) => {
+await withApiFixture(async ({actor, service, checked, sql, defer, passwordOnly, seedActiveContract, seedCleanCv}) => {
     const admin = await actor("recipient-admin", "admin"),
         regular = await actor("recipient-regular", "lecturer"),
         senior = await actor("recipient-senior", "senior_lecturer"),
         candidate = await actor("recipient-candidate", "lecturer");
+    await Promise.all([regular, senior, candidate].map((user) => seedCleanCv(user.id)));
+    await Promise.all([regular, senior, candidate].map((user) => seedActiveContract(user.id)));
     const users = [admin.id, regular.id, senior.id, candidate.id],
         org = randomUUID(),
         jobs = [],

@@ -5,12 +5,16 @@ import {withApiFixture} from "./testing/api.mjs";
 import {quoteSql as q} from "./testing/database.mjs";
 import {assertLmsResponse as assertRpcResponse} from "./testing/premium-lms-contract.mjs";
 
-await withApiFixture(async ({actor, service, checked, sql, defer}) => {
+await withApiFixture(async ({actor, service, checked, sql, defer, seedActiveContract, seedCleanCv}) => {
     const original = await actor("handover-original", "lecturer"),
         replacement = await actor("handover-replacement", "lecturer"),
         peer = await actor("handover-peer", "lecturer"),
         participant = await actor("handover-private-peer", "participant"),
         admin = await actor("handover-admin", "admin");
+    await seedCleanCv(original.id);
+    await seedCleanCv(replacement.id);
+    await seedActiveContract(original.id);
+    await seedActiveContract(replacement.id);
     const users = [
             original.id,
             replacement.id,

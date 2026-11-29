@@ -3,11 +3,13 @@ import assert from "node:assert/strict";
 import {randomUUID} from "node:crypto";
 import {withApiFixture} from "./testing/api.mjs";
 
-await withApiFixture(async ({service, actor, passwordOnly, sql, defer, checked}) => {
+await withApiFixture(async ({service, actor, passwordOnly, sql, defer, checked, seedActiveContract, seedCleanCv}) => {
     const manager = await actor("lifecycle-manager", "admin"),
         teacher = await actor("lifecycle-teacher", "lecturer"),
         peer = await actor("lifecycle-peer", "lecturer"),
         learner = await actor("lifecycle-learner", "participant");
+    await Promise.all([teacher, peer].map((user) => seedCleanCv(user.id)));
+    await Promise.all([seedActiveContract(teacher.id), seedActiveContract(peer.id)]);
     const users = [manager, teacher, peer, learner].map((x) => x.id),
         jobs = [],
         runs = [],

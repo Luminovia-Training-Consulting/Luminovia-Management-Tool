@@ -541,6 +541,8 @@ const unacceptedMainMigrations = new Set([
   "20261128124000_bound_encrypted_chat_history.sql",
     "20261128124100_notification_defaults_and_scoped_delivery.sql",
     "20261128124200_notification_channel_matrix.sql",
+    "20261129024658_enforce_course_takeover_requirements.sql",
+    "20261129030244_course_preparation_and_company_platform.sql",
 ]);
 
 /** Build the last accepted baseline, excluding only migrations that never passed candidate acceptance. */

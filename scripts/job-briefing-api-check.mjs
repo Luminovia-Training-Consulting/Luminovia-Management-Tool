@@ -6,12 +6,14 @@ import {withApiFixture} from "./testing/api.mjs";
 import {quoteSql as q} from "./testing/database.mjs";
 
 await withApiFixture(
-    async ({service, actor, passwordOnly, sql, defer, checked, url}) => {
+    async ({service, actor, passwordOnly, sql, defer, checked, url, seedActiveContract, seedCleanCv}) => {
         const manager = await actor("briefing-manager", "admin"),
             teacher = await actor("briefing-teacher", "lecturer"),
             peer = await actor("briefing-peer", "lecturer"),
             learner = await actor("briefing-learner", "participant"),
             customer = await actor("briefing-client", "client");
+        await seedCleanCv(teacher.id);
+        await seedActiveContract(teacher.id);
         const users = [manager, teacher, peer, learner, customer].map(
             (user) => user.id,
         );

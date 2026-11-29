@@ -27,6 +27,10 @@ test("only exact unaccepted migrations are deferred from the previous deployment
     const unacceptedNotificationDelivery =
         "20261128124100_notification_defaults_and_scoped_delivery.sql";
     const unacceptedNotificationMatrix = "20261128124200_notification_channel_matrix.sql";
+    const unacceptedTakeoverRequirements =
+        "20261129024658_enforce_course_takeover_requirements.sql";
+    const unacceptedCoursePreparation =
+        "20261129030244_course_preparation_and_company_platform.sql";
     const previousBaseline = [old];
     const repairedBaseline = [old, broken, repair, unknown];
     assert.equal(baselineFixtureMigrations(previousBaseline), previousBaseline);
@@ -43,6 +47,7 @@ test("only exact unaccepted migrations are deferred from the previous deployment
             old, unacceptedPredecessor, unaccepted, unacceptedRepair,
             unacceptedExpenseDates, unacceptedFinancialSummary, unacceptedChatHistory,
             unacceptedNotificationDelivery, unacceptedNotificationMatrix,
+            unacceptedTakeoverRequirements, unacceptedCoursePreparation,
         ]),
         [old],
     );

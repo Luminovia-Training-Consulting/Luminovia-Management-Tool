@@ -96,6 +96,60 @@ async function passwordOnly(actor) {
     await assertPasswordOnly(actor.client);
 }
 
+/** Adds disposable clean-CV and active-agreement metadata for a lecturer claim fixture. */
+async function seedTakeoverPrerequisites(actor) {
+    const documentId = randomUUID(),
+        versionId = randomUUID(),
+        clientId = randomUUID();
+    await checked(
+        service.from("documents").insert({
+            id: documentId,
+            owner_id: actor.id,
+            uploaded_by: actor.id,
+            scope: "personal",
+            kind: "cv",
+            original_name: "Fictional commission lecturer CV.pdf",
+            mime_type: "application/pdf",
+            size_bytes: 1,
+            status: "clean",
+            client_id: clientId,
+        }),
+        "Create clean CV for commissioned lecturer fixture",
+    );
+    await checked(
+        service.from("document_versions").insert({
+            id: versionId,
+            document_id: documentId,
+            uploaded_by: actor.id,
+            client_id: clientId,
+            version: 1,
+            object_path: `commission-fixtures/cv/${versionId}.pdf`,
+            original_name: "Fictional commission lecturer CV.pdf",
+            mime_type: "application/pdf",
+            size_bytes: 1,
+            sha256: "b".repeat(64),
+            scanner_version: "isolated-api-fixture",
+            status: "clean",
+        }),
+        "Create clean CV version for commissioned lecturer fixture",
+    );
+    await checked(
+        service.from("documents").update({current_version_id: versionId}).eq("id", documentId),
+        "Set commissioned lecturer CV current version",
+    );
+    await checked(
+        service.from("contracts").insert({
+            user_id: actor.id,
+            status: "active",
+            effective_from: "2000-01-01T00:00:00Z",
+            expires_at: "2100-01-01T00:00:00Z",
+            version: 1,
+            title: "Fictional commission test agreement",
+        }),
+        "Create active commissioned lecturer agreement",
+    );
+}
+
 /** Creates this module's fictional inputs; authoritative validation remains on the server. */
 const payload = (day = 0, gross = 100.01, currency = "EUR") => ({
     title: `Fictional commissioned course ${suffix} ${day}`,
@@ -483,6 +537,7 @@ try {
         ).can_manage_gross,
         false,
     );
+    await Promise.all([seedTakeoverPrerequisites(lecturer), seedTakeoverPrerequisites(senior)]);
     const teacherQuote = (
             await checked(lecturer.client.rpc("job_offers"), "Own teacher quote")
         ).find((row) => row.id === job),
@@ -701,6 +756,7 @@ try {
         service.from("user_roles").insert({user_id: owner.id, role: "lecturer"}),
         "Grant the owner an explicit lecturer role",
     );
+    await seedTakeoverPrerequisites(owner);
     const ownOffer = (
         await checked(
             owner.client.rpc("job_offers"),
@@ -919,6 +975,10 @@ try {
                 "Clean scoped templates",
             );
         }
+        await checked(
+            service.from("contracts").delete().in("user_id", users),
+            "Clean scoped lecturer agreements",
+        );
         const docs = await checked(
             service.from("documents").select("id").in("owner_id", users),
             "Read scoped PDFs",

@@ -8,7 +8,7 @@ import {withApiFixture} from "./testing/api.mjs";
 import {quoteSql as q} from "./testing/database.mjs";
 import {enablePremiumAndLinkParticipant} from "./testing/company-participant.mjs";
 
-await withApiFixture(async ({actor, checked, defer, passwordOnly, service, sql}) => {
+await withApiFixture(async ({actor, checked, defer, passwordOnly, service, sql, seedActiveContract, seedCleanCv}) => {
     const orgs = [];
     const templates = [];
     const runs = [];
@@ -33,6 +33,8 @@ await withApiFixture(async ({actor, checked, defer, passwordOnly, service, sql})
         lecturer = await actor("operations-lecturer", "lecturer"),
         participant = await actor("operations-participant", "participant"),
         company = await actor("operations-company", "client");
+    await seedCleanCv(lecturer.id);
+    await seedActiveContract(lecturer.id);
     defer(() => cleanupOperationFixtures({
         service, checked, sql, jobs, runs, templates, orgs,
         companyId: company.id, participantId: participant.id,
@@ -138,6 +140,25 @@ await withApiFixture(async ({actor, checked, defer, passwordOnly, service, sql})
             "Read fixture topic",
         )
     )[0]?.id;
+    if (topic) {
+        await checked(
+            lecturer.client.from("lecturer_topics").insert({
+                user_id: lecturer.id,
+                topic_id: topic,
+            }),
+            "Declare own expertise for the scheduled topic",
+        );
+        defer(async () => {
+            await checked(
+                service
+                    .from("lecturer_topics")
+                    .delete()
+                    .eq("user_id", lecturer.id)
+                    .eq("topic_id", topic),
+                "Remove own course expertise fixture",
+            );
+        });
+    }
     const course = {
         title: `Fictional course ${tag}`,
         description: "Reusable course description",

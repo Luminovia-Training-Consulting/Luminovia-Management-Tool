@@ -1,9 +1,9 @@
 /** Mocked component/adapter regressions for readiness. Real authentication, PostgreSQL, scanner and browser acceptance are exercised by the separate isolated integration suites. */
 import { beforeEach, expect, it, vi } from "vitest";
 import {
-  acknowledgeCourseInstructions,
   completeReadinessTask,
   confirmCourseSessions,
+  markCourseDayPrepared,
   meetingHref,
   saveReadinessSettings,
   saveReadinessTask,
@@ -22,7 +22,7 @@ beforeEach(() => {
   state.rpc.mockReset();
   state.rpc.mockResolvedValue({ data: id, error: null });
 });
-it("all readiness mutations require online confirmation before reaching the API", () => {
+it("all readiness mutations require online confirmation before reaching the API", async () => {
   state.online = false;
   const settings = {
     materials_required: true,
@@ -52,9 +52,11 @@ it("all readiness mutations require online confirmation before reaching the API"
         id,
       ),
     () => completeReadinessTask(id, true, 1, id),
-    () => acknowledgeCourseInstructions(id, 1, id),
   ])
     expect(write).toThrow("offline");
+  await expect(
+    markCourseDayPrepared(id, "2030-01-01", "schedule"),
+  ).rejects.toThrow("offline");
   expect(state.rpc).not.toHaveBeenCalled();
 });
 it("does not return success for rejected or malformed server responses", async () => {

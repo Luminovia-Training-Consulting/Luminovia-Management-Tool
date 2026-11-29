@@ -3,12 +3,14 @@ import assert from "node:assert/strict";
 import {randomUUID} from "node:crypto";
 import {withApiFixture} from "./testing/api.mjs";
 
-await withApiFixture(async ({service, actor, sql, defer, checked}) => {
+await withApiFixture(async ({service, actor, sql, defer, checked, seedActiveContract, seedCleanCv}) => {
     const teacher = await actor("withdrawal-teacher", "lecturer"),
         peer = await actor("withdrawal-peer", "lecturer"),
         admin = await actor("withdrawal-admin", "admin"),
         manager = await actor("withdrawal-management", "management"),
         other = await actor("withdrawal-without-topic", "lecturer");
+    await seedCleanCv(teacher.id);
+    await seedActiveContract(teacher.id);
     const users = [teacher, peer, admin, manager, other].map((item) => item.id);
     const jobs = [];
     const topic = randomUUID(), peerTopic = randomUUID();

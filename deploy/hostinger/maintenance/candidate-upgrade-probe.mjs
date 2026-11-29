@@ -363,6 +363,12 @@ export async function createFinancialWitness({
         !rolePricingAvailable || offerProjectionAvailable,
         "Role-priced baselines require their actor quote API; raw sentinel values are never a fallback",
     );
+    const cvBytes = financialProbePdf(
+        "Fictional lecturer CV - native upgrade witness only.",
+    );
+    // Current claim eligibility requires an owner-uploaded, clean personal CV.
+    // Create it through the same authenticated gateway/scanner as every other file.
+    await upload(lecturer, cvBytes, "cv");
     const contractBytes = financialProbePdf(
         "Fictional executed agreement - native upgrade witness only.",
     );

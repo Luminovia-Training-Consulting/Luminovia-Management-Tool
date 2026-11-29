@@ -221,6 +221,12 @@ try {
         ),
         "Commercial picker reveals names and IDs only",
     );
+    await upload(
+        a,
+        accountingTestPdf("Fictional lecturer CV for claim eligibility - QA only."),
+        "cv",
+        a.id,
+    );
     const original = accountingTestPdf("Fictional externally executed contract - QA only.");
     const contractDoc = await upload(a, original, "contract", a.id);
     assert.equal(

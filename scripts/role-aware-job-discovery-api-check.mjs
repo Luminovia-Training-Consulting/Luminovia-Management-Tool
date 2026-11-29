@@ -5,11 +5,13 @@ import {withApiFixture} from "./testing/api.mjs";
 import {quoteSql as q} from "./testing/database.mjs";
 
 await withApiFixture(
-    async ({actor, passwordOnly, checked, sql, defer, service, suffix}) => {
+    async ({actor, passwordOnly, checked, sql, defer, service, suffix, seedActiveContract, seedCleanCv}) => {
         const regular = await actor("discovery-role-regular", "lecturer"),
             senior = await actor("discovery-role-senior", "senior_lecturer"),
             manager = await actor("discovery-role-manager", "management"),
             admin = await actor("discovery-role-admin", "admin");
+        await Promise.all([regular, senior].map((user) => seedCleanCv(user.id)));
+        await Promise.all([regular, senior].map((user) => seedActiveContract(user.id)));
         await passwordOnly(manager.client);
         await passwordOnly(admin.client);
         for (const [lecturer, percent] of [

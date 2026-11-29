@@ -10,12 +10,14 @@ import {enablePremiumAndLinkParticipant} from "./testing/company-participant.mjs
 import {assertLmsResponse} from "./testing/premium-lms-contract.mjs";
 
 await withApiFixture(
-    async ({service, actor, passwordOnly, sql, defer, checked}) => {
+    async ({service, actor, passwordOnly, sql, defer, checked, seedActiveContract, seedCleanCv}) => {
         const admin = await actor("course-admin", "admin"),
             manager = await actor("course-manager", "management"),
             teacher = await actor("course-teacher", "lecturer"),
             learner = await actor("course-participant", "participant"),
             client = await actor("course-client", "client");
+        await seedCleanCv(teacher.id);
+        await seedActiveContract(teacher.id);
         const runs = [],
             templates = [],
             orgs = [];

@@ -6,12 +6,14 @@ import {quoteSql as q} from "./testing/database.mjs";
 import {documentedRpc} from "./testing/openapi-contract.mjs";
 
 await withApiFixture(
-    async ({service, actor, passwordOnly, sql, defer, checked, suffix}) => {
+    async ({service, actor, passwordOnly, sql, defer, checked, suffix, seedActiveContract, seedCleanCv}) => {
         const admin = await actor("capacity-admin", "admin"),
             client = await actor("capacity-client", "client"),
             teachers = [];
         for (let i = 0; i < 10; i++)
             teachers.push(await actor(`capacity-teacher-${i}`, "lecturer"));
+        await Promise.all(teachers.map((teacher) => seedCleanCv(teacher.id)));
+        await Promise.all(teachers.map((teacher) => seedActiveContract(teacher.id)));
         const users = [
                 admin.id,
                 client.id,
