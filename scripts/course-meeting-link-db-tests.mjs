@@ -125,6 +125,7 @@ await withTestDatabase("course_meeting_link", async ({ actor, sql }) => {
     url: firstUrl,
     version: 1,
     can_edit: true,
+    company_platform: false,
   });
   assert.deepEqual((await workspace(learner)).meeting_link, {
     url: firstUrl,
@@ -200,6 +201,7 @@ await withTestDatabase("course_meeting_link", async ({ actor, sql }) => {
     url: null,
     version: 3,
     can_edit: true,
+    company_platform: false,
   });
   assert.deepEqual((await workspace(learner)).meeting_link, {
     url: null,
