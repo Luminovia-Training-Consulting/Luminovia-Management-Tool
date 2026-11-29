@@ -64,6 +64,32 @@ test("built PWA WebKit activates the app worker and serves an offline deep link"
     }
 });
 
+test("built PWA WebKit offers home-screen installation on Apple mobile", {tag: "@pwa-webkit"}, async ({page}) => {
+    await page.addInitScript(() => {
+        Object.defineProperty(navigator, "maxTouchPoints", {value: 5});
+    });
+    await page.goto("/login");
+    await expect(page.locator('meta[name="apple-mobile-web-app-capable"]')).toHaveAttribute("content", "yes");
+    await expect(page.locator('meta[name="apple-mobile-web-app-title"]')).toHaveAttribute("content", "Luminovia");
+    const icon = await page.request.get("/icons/apple-touch-icon.png");
+    expect(icon.ok()).toBe(true);
+    expect(icon.headers()["content-type"]).toContain("image/png");
+
+    const guide = page.getByText(/Auf iPhone oder iPad installieren|Install on iPhone or iPad/);
+    await guide.press("Enter");
+    await expect(page.getByText(/Zu Home-Bildschirm hinzufügen|Add to Home Screen/)).toBeVisible();
+    await expect(page.getByRole("button", {name: /^(App installieren|Install app)$/})).toHaveCount(0);
+    await page.getByRole("button", {name: /^(Später|Later)$/}).click();
+    await expect(guide).toHaveCount(0);
+
+    await page.addInitScript(() => {
+        Object.defineProperty(navigator, "standalone", {value: true});
+    });
+    await page.reload();
+    await expect(page.locator("#email")).toBeVisible();
+    await expect(guide).toHaveCount(0);
+});
+
 test("built PWA WebKit refuses notification permission without registering a device", {tag: "@pwa-webkit"}, async ({page}) => {
     const lecturer = await actor("Fictional WebKit push lecturer", "lecturer");
     const service = api(process.env.SUPABASE_SERVICE_ROLE_KEY!);

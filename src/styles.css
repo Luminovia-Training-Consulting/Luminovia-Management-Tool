@@ -962,6 +962,30 @@ legend {
   min-height: 44px;
 }
 
+.pwa-install-guide {
+  max-inline-size: 32rem;
+  min-inline-size: 0;
+}
+
+.pwa-install-guide summary {
+  cursor: pointer;
+  padding-block: 0.65rem;
+  min-block-size: 44px;
+  font-weight: 600;
+}
+
+.pwa-install-guide p {
+  margin: 0 0 0.65rem;
+  color: var(--muted);
+}
+
+.portal-version {
+  display: block;
+  padding: 0.25rem 0.75rem;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
 /* Personal dashboard heading and distinct brand hero composition. */
 
 .hero {

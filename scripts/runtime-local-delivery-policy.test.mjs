@@ -432,7 +432,11 @@ test("automatic CMS publication only consumes trusted exact-main push completion
     const [checkout, gate] = job.steps;
     assert.equal(gate.id, "gate");
     assert.match(checkout.uses, /^actions\/checkout@[a-f0-9]{40}$/);
-    assert.deepEqual(checkout.with, {ref: "${{ github.sha }}", "persist-credentials": "false"});
+    assert.deepEqual(checkout.with, {
+        ref: "${{ github.sha }}",
+        "persist-credentials": "false",
+        "fetch-depth": "0",
+    });
     assert.match(gate.run, /test "\$\(git rev-parse HEAD\)" = "\$TARGET_SHA"\nif bash scripts\/verify-cms-release\.sh/);
     for (const step of job.steps.slice(2))
         assert.equal(step.if, "steps.gate.outputs.publish == 'true'");

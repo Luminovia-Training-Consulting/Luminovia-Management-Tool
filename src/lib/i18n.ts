@@ -15,6 +15,16 @@ export const accountIdentifierLabels: [string, string] = portalInternalEdition
 const pairs: Record<string, [string, string]> = {
   appInstallation: ["App-Installation", "App installation"],
   installApp: ["App installieren", "Install app"],
+  appleInstallGuide: [
+    "Auf iPhone oder iPad installieren",
+    "Install on iPhone or iPad",
+  ],
+  appleInstallInstructions: [
+    "Öffne das Portal in Safari. Wähle „Teilen“ → „Zu Home-Bildschirm hinzufügen“. Aktiviere „Als Web-App öffnen“, falls die Option angezeigt wird, und tippe auf „Hinzufügen“.",
+    "Open the portal in Safari. Tap Share → Add to Home Screen. Enable Open as Web App if offered, then tap Add.",
+  ],
+  portalVersion: ["Version", "Version"],
+  portalBuild: ["Build", "Build"],
   assignmentChanges: ["Auftragsänderungen", "Assignment changes"],
   courseReadiness: ["Kursbereitschaft", "Course readiness"],
   helpSupport: ["Hilfe & Support", "Help & support"],

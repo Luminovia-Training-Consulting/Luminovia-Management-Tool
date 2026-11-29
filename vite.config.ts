@@ -5,6 +5,7 @@
 import { defineConfig } from "vitest/config";
 import { loadEnv, type Connect } from "vite";
 import { validatePublicConfig } from "./scripts/public-config.ts";
+import { portalBuildVersion } from "./scripts/portal-build-version.ts";
 import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
 import { VitePWA } from "vite-plugin-pwa";
@@ -58,6 +59,7 @@ export default defineConfig(({ mode }) => {
     short_name: brand.shortName,
     description: internal ? "Training & Consulting · Portal" : brand.name,
     lang: brand.defaultLanguage,
+    id: "/",
     start_url: "/",
     scope: "/",
     display: "standalone" as const,
@@ -117,6 +119,7 @@ export default defineConfig(({ mode }) => {
       ),
     },
     define: {
+      __PORTAL_BUILD_VERSION__: JSON.stringify(portalBuildVersion()),
       __PORTAL_INSTALLATION_BRAND__: JSON.stringify(brand),
       __PORTAL_INTERNAL_EDITION__: JSON.stringify(internal),
       __PORTAL_ACADEMY_EXPLORER__: JSON.stringify(academyExplorer),
@@ -173,6 +176,10 @@ export default defineConfig(({ mode }) => {
               `<title>${escapeHtml(brand.name)}</title>`,
             )
             .replace('content="#172b4b"', `content="${brand.themeColor}"`)
+            .replace(
+              'content="Luminovia" name="apple-mobile-web-app-title"',
+              `content="${escapeHtml(brand.shortName)}" name="apple-mobile-web-app-title"`,
+            )
             .replace(
               "Luminovia Portal – gemeinsam lehren, lernen und organisieren.",
               escapeHtml(description),

@@ -34,6 +34,7 @@ jobs:
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
+          fetch-depth: 0
       - name: Require current main, merged PR and successful push suites
         id: gate
         env:

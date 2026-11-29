@@ -1,5 +1,12 @@
 # Luminovia Portal
 
+<img src="public/brand/luminovia-logo-full.webp" alt="Luminovia Training &amp; Consulting" width="240">
+
+[![CMS and LMS](https://img.shields.io/badge/CMS%20%2F%20LMS-172b4b)](#what-the-application-covers)
+[![Installable PWA](https://img.shields.io/badge/Installable-PWA-172b4b)](#install-the-app)
+[![Languages: German and English](https://img.shields.io/badge/Languages-DE%20%2F%20EN-172b4b)](#what-the-application-covers)
+[![Self-hosted](https://img.shields.io/badge/Deployment-Self--hosted-172b4b)](#documentation)
+
 A bilingual German/English management application for Luminovia Training & Consulting. The React/TypeScript PWA connects teaching offers and atomic whole-block claims with courses, calendars, private collaboration, scanned documents and contract/invoice tracking.
 
 This repository contains the application and its local/self-hosted tooling. The public [Luminovia website](https://luminovia.org/) is a separate brand reference. Development acceptance does not establish production readiness.
@@ -34,6 +41,14 @@ The development API uses port `54321`. Private runtime state and credentials sta
 ```
 
 Open [the separate preview](http://127.0.0.1:5373); its API uses `56321`. It preserves its own accounts and files and leaves normal development data alone. `./portal github test` checks freshly fetched main in a separate QA checkout. Fetch failures and migrations requiring review stop explicitly.
+
+## Install the app
+
+On iPhone or iPad, open the portal in Safari and choose **Share → Add to Home Screen**. If Safari shows **Open as Web App**, leave it on, then tap **Add**. The portal also shows these steps in the browser. [Apple’s Safari guide](https://support.apple.com/guide/iphone/open-as-web-app-iphea86e5236/27/ios/27)
+
+Web Push on iPhone and iPad requires iOS or iPadOS 16.4 or later and a home-screen installation. Open the installed app and enable Push for the device in your account settings. [WebKit guidance](https://webkit.org/blog/13878/web-push-for-web-apps-on-ios-and-ipados/)
+
+Open **More** on mobile or expand the sidebar on desktop to see the version of the loaded frontend. The first release with this display is **v31**. The number advances with the first-parent history of `main` and is embedded in the build. A checkout with incomplete Git history can display the short commit ID instead.
 
 ## What the application covers
 

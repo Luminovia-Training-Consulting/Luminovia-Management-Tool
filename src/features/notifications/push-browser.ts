@@ -1,5 +1,7 @@
 // Persist only the opaque push binding; identity generations fence asynchronous
 // IndexedDB and browser operations when Auth switches accounts or logs out.
+import { isAppleMobile, isStandaloneWebApp } from "../../lib/pwa-platform";
+
 interface Binding {
   actor: string;
   token: string;
@@ -80,13 +82,7 @@ export function pushSupported() {
 }
 
 export function pushCapability() {
-  const ios =
-    /iPad|iPhone|iPod/.test(navigator.userAgent) ||
-    (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
-  const standalone =
-    window.matchMedia?.("(display-mode: standalone)").matches ||
-    (navigator as Navigator & { standalone?: boolean }).standalone === true;
-  if (ios && !standalone) return "install" as const;
+  if (isAppleMobile() && !isStandaloneWebApp()) return "install" as const;
   if (!pushSupported()) return "unsupported" as const;
   if (Notification.permission === "denied") return "blocked" as const;
   return "ready" as const;

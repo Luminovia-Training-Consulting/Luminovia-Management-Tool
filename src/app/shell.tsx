@@ -43,6 +43,7 @@ import {
   PortalNavigation,
   type PortalNavigationItem,
 } from "../components/portal-navigation";
+import { PortalVersion } from "../components/portal-version";
 import { useDismissibleDisclosure } from "../components/use-dismissible-disclosure";
 import { NotificationsMenu } from "../features/notifications/notifications-menu";
 import {
@@ -437,6 +438,7 @@ export function Shell() {
                   onItemClick={() => closeMobileMore(true)}
                 />
                 <div className="mobile-menu-footer">
+                  <PortalVersion />
                   {signoutFailed && (
                     <Notice kind="error">{t("signOutFailed")}</Notice>
                   )}
@@ -624,6 +626,7 @@ function Sidebar({
           }}
         />
         <div className="sidebar-bottom">
+          {!collapsed && <PortalVersion />}
           <Button
             variant="ghost"
             className="sidebar-signout"

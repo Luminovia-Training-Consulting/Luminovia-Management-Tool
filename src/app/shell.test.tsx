@@ -353,6 +353,9 @@ describe("server-confirmed logout", () => {
     const panel = more.querySelector<HTMLElement>(".mobile-menu-panel");
     if (!panel) throw new Error("Mobile navigation panel is missing");
     expect(panel.lastElementChild).toHaveClass("mobile-menu-footer");
+    expect(
+      within(panel).getByText(/^(Version v\d+|Build(?: [a-f0-9]+)?)$/),
+    ).toBeVisible();
     const signout = within(panel).getByRole("button", { name: "Abmelden" });
     await user.click(signout);
     expect(await within(panel).findByRole("alert")).toBeVisible();

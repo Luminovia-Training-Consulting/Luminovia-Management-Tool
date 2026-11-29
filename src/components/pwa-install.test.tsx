@@ -4,7 +4,10 @@ import { afterEach, expect, it, vi } from "vitest";
 import "../lib/i18n";
 import { PwaInstallOffer } from "./pwa-install";
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
 
 function browserOffer() {
   const prompt = vi.fn(async () => undefined);
@@ -50,4 +53,30 @@ it("lets the user dismiss the offer and hides it after browser installation", as
   });
   expect(next.prompt).not.toHaveBeenCalled();
   expect(install()).toBeNull();
+});
+
+it("shows the manual installation steps on an iPad with a desktop user agent", async () => {
+  vi.stubGlobal("navigator", { userAgent: "Macintosh", maxTouchPoints: 5 });
+  render(<PwaInstallOffer enabled />);
+  const guide = screen.getByText(
+    /Auf iPhone oder iPad installieren|Install on iPhone or iPad/,
+  );
+  const details = guide.closest("details");
+  expect(details).not.toHaveAttribute("open");
+  await userEvent.click(guide);
+  expect(details).toHaveAttribute("open");
+  expect(
+    screen.getByText(/Zu Home-Bildschirm hinzufügen|Add to Home Screen/),
+  ).toBeVisible();
+  expect(install()).toBeNull();
+  await userEvent.click(
+    screen.getByRole("button", { name: /^(Later|Später)$/ }),
+  );
+  expect(guide).not.toBeInTheDocument();
+});
+
+it("omits the installation guide inside the installed Apple web app", () => {
+  vi.stubGlobal("navigator", { userAgent: "iPhone", standalone: true });
+  render(<PwaInstallOffer enabled />);
+  expect(screen.queryByRole("group")).toBeNull();
 });

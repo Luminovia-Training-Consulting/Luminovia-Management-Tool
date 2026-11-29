@@ -1,14 +1,18 @@
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { isAppleMobile, isStandaloneWebApp } from "../lib/pwa-platform";
 import { Button } from "./ui/button";
 
 type InstallPrompt = Event & { prompt: () => Promise<unknown> };
 
-/** Offer the browser's install dialog only when the browser has made it available. */
+/** Offer the native install prompt or the Apple home-screen instructions. */
 export function PwaInstallOffer({ enabled }: { enabled: boolean }) {
   const { t } = useTranslation();
   const request = useRef<InstallPrompt>(null);
   const [available, setAvailable] = useState(false);
+  const [showAppleGuide, setShowAppleGuide] = useState(
+    () => isAppleMobile() && !isStandaloneWebApp(),
+  );
   useEffect(() => {
     const ready = (event: Event) => {
       if (!("prompt" in event) || typeof event.prompt !== "function") return;
@@ -19,6 +23,7 @@ export function PwaInstallOffer({ enabled }: { enabled: boolean }) {
     const installed = () => {
       request.current = null;
       setAvailable(false);
+      setShowAppleGuide(false);
     };
     window.addEventListener("beforeinstallprompt", ready);
     window.addEventListener("appinstalled", installed);
@@ -28,10 +33,11 @@ export function PwaInstallOffer({ enabled }: { enabled: boolean }) {
     };
   }, []);
 
-  if (!available || !enabled) return null;
+  if (!enabled || (!available && !showAppleGuide)) return null;
   function clear() {
     request.current = null;
     setAvailable(false);
+    setShowAppleGuide(false);
   }
   function install() {
     const prompt = request.current;
@@ -45,9 +51,16 @@ export function PwaInstallOffer({ enabled }: { enabled: boolean }) {
       role="group"
       aria-label={t("appInstallation")}
     >
-      <Button variant="secondary" onClick={install}>
-        {t("installApp")}
-      </Button>
+      {available ? (
+        <Button variant="secondary" onClick={install}>
+          {t("installApp")}
+        </Button>
+      ) : (
+        <details className="pwa-install-guide">
+          <summary>{t("appleInstallGuide")}</summary>
+          <p>{t("appleInstallInstructions")}</p>
+        </details>
+      )}
       <Button variant="ghost" onClick={clear}>
         {t("later")}
       </Button>
