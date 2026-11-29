@@ -40,6 +40,10 @@ test("calendar jumps to a civil date, keeps the view and restores keyboard focus
 
     const tools = page.locator(".calendar-tools");
     const toolsToggle = tools.locator("summary").first();
+    const displayZone = page.getByRole("combobox", {
+      name: "Kalenderanzeige in",
+    });
+    await expect(displayZone).toBeHidden();
     await expect(tools.locator("details")).toHaveCount(0);
     if (page.viewportSize()!.width <= 640) {
       expect((await toolsToggle.boundingBox())!.height).toBeGreaterThanOrEqual(
@@ -50,7 +54,11 @@ test("calendar jumps to a civil date, keeps the view and restores keyboard focus
     await expect(
       tools.locator(".calendar-tools-content > details"),
     ).toHaveCount(5);
+    await expect(
+      tools.getByRole("combobox", { name: "Kalenderanzeige in" }),
+    ).toBeVisible();
     await toolsToggle.press("Enter");
+    await expect(displayZone).toBeHidden();
     await expect(tools).not.toHaveAttribute("open");
     await expect(
       tools.locator(".calendar-tools-content > details"),
@@ -75,9 +83,11 @@ test("calendar jumps to a civil date, keeps the view and restores keyboard focus
     await expect(dayView).toHaveAttribute("aria-pressed", "true");
     const column = page.locator('.fc-timegrid-col[data-date="2030-10-27"]');
     await expect(column).toBeVisible();
-    await page
-      .locator("#calendar-display-zone")
-      .selectOption("Australia/Brisbane");
+    await toolsToggle.press("Enter");
+    await displayZone.selectOption("Australia/Brisbane");
+    await toolsToggle.press("Enter");
+    await toolsToggle.press("Enter");
+    await expect(displayZone).toHaveValue("Australia/Brisbane");
     await expect(column).toBeVisible();
     await expect(dayView).toHaveAttribute("aria-pressed", "true");
     expect(

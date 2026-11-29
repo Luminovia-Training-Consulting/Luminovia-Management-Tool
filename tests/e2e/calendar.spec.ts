@@ -55,6 +55,7 @@ test("calendar rejects invalid DST intervals, persists create/edit/delete and pr
     await page.reload();
     await expect(zoneSelect).toHaveValue(profileZone);
     await page.goto("/calendar");
+    await page.getByText("Kalenderfunktionen", {exact: true}).press("Enter");
     const displayZone = page.getByLabel("Kalenderanzeige in", {exact: true});
     await expect(displayZone.locator("option:checked")).toHaveText(
         `Profilzeitzone (${profileZone})`,
@@ -610,6 +611,7 @@ test("selects an appointment directly on the calendar using mouse or touch and w
     const client = await signedIn(owner);
     await login(page, owner.email);
     await page.goto("/calendar");
+    await page.getByText("Kalenderfunktionen", {exact: true}).press("Enter");
     await page.getByLabel("Kalenderanzeige in", {exact: true}).selectOption("Australia/Brisbane");
 
     const panel = page.locator(".calendar-panel");

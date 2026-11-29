@@ -345,6 +345,7 @@ it("keeps calendar tools collapsed until explicitly opened and preserves the dis
   expect(summary.tagName).toBe("SUMMARY");
   const tools = summary.closest("details");
   expect(tools).not.toHaveAttribute("open");
+  expect(screen.queryByLabelText("Kalenderanzeige in")).not.toBeInTheDocument();
   expect(
     tools?.querySelectorAll(".calendar-tools-content > details"),
   ).toHaveLength(0);
@@ -365,6 +366,9 @@ it("keeps calendar tools collapsed until explicitly opened and preserves the dis
     await i18n.changeLanguage("en");
   });
   expect(screen.getByText("Calendar tools")).toBeInTheDocument();
+  expect(
+    screen.getByRole("combobox", { name: "Show calendar in" }),
+  ).toBeVisible();
   expect(tools).toHaveAttribute("open", "");
   client.clear();
 });
@@ -1024,6 +1028,7 @@ it("switches calendar zones without writing and preserves the original DST-fold 
     </QueryClientProvider>,
   );
   const user = userEvent.setup();
+  await user.click(await screen.findByText("Kalenderfunktionen"));
   const select = await screen.findByLabelText("Kalenderanzeige in");
   await screen.findByTestId("calendar-engine");
   expect(state.displayedZone).toBe("Europe/Berlin");
@@ -1543,6 +1548,7 @@ it("uses the clicked clock time in the display zone and leaves the read-only glo
       </MemoryRouter>
     </QueryClientProvider>,
   );
+  await user.click(await screen.findByText("Kalenderfunktionen"));
   await user.selectOptions(
     await screen.findByLabelText("Kalenderanzeige in"),
     "Australia/Brisbane",
@@ -1589,6 +1595,7 @@ it("opens a course draft from a selected calendar slot without saving a calendar
       </MemoryRouter>
     </QueryClientProvider>,
   );
+  await user.click(await screen.findByText("Kalenderfunktionen"));
   await user.selectOptions(
     await screen.findByLabelText("Kalenderanzeige in"),
     "Australia/Brisbane",

@@ -388,6 +388,12 @@
   margin-top: 12px;
 }
 
+.calendar-tools-content > .field {
+  max-inline-size: min(100%, 22rem);
+  min-inline-size: 0;
+  margin: 0;
+}
+
 .calendar-tools-content > details {
   min-width: 0;
   margin: 0;

@@ -98,6 +98,7 @@ test("retained course editing preserves exact timestamps and reviewed schedule c
             .selectOption("de");
         await expect(page.locator("html")).toHaveAttribute("lang", "de");
         await page.goto("/calendar");
+        await page.getByText("Kalenderfunktionen", {exact: true}).press("Enter");
         await page.getByLabel("Kalenderanzeige in").selectOption("Australia/Brisbane");
         await page.getByText("Kurs aus dem Kalender planen", {exact: true}).press("Enter");
         await page.getByLabel("Unterrichtstag", {exact: true}).fill("2030-11-03");
