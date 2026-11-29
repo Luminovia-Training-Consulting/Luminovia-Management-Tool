@@ -31,6 +31,8 @@ test("only exact unaccepted migrations are deferred from the previous deployment
         "20261129024658_enforce_course_takeover_requirements.sql";
     const unacceptedCoursePreparation =
         "20261129030244_course_preparation_and_company_platform.sql";
+    const unacceptedMeetingLinkResponse =
+        "20261129044000_course_meeting_response_platform_flag.sql";
     const previousBaseline = [old];
     const repairedBaseline = [old, broken, repair, unknown];
     assert.equal(baselineFixtureMigrations(previousBaseline), previousBaseline);
@@ -41,6 +43,7 @@ test("only exact unaccepted migrations are deferred from the previous deployment
     assert.deepEqual(baselineFixtureMigrations([old, unacceptedPredecessor, unaccepted]), [old]);
     assert.deepEqual(baselineFixtureMigrations([old, unacceptedRepair]), [old]);
     assert.deepEqual(baselineFixtureMigrations([old, unacceptedExpenseDates]), [old]);
+    assert.deepEqual(baselineFixtureMigrations([old, unacceptedMeetingLinkResponse]), [old]);
     assert.deepEqual(baselineFixtureMigrations([old, broken, unaccepted]), [old]);
     assert.deepEqual(
         acceptedBaselineMigrations([
@@ -48,6 +51,7 @@ test("only exact unaccepted migrations are deferred from the previous deployment
             unacceptedExpenseDates, unacceptedFinancialSummary, unacceptedChatHistory,
             unacceptedNotificationDelivery, unacceptedNotificationMatrix,
             unacceptedTakeoverRequirements, unacceptedCoursePreparation,
+            unacceptedMeetingLinkResponse,
         ]),
         [old],
     );
