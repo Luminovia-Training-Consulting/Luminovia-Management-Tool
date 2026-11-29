@@ -1694,6 +1694,19 @@ const companyLecturerRosterSchema = object({
   can_add: boolean,
 });
 
+const acknowledgeCourseInstructionsPath = rpc(
+  "acknowledgeCourseInstructions",
+  "Course readiness",
+  "Acknowledge the current course instructions",
+  "Requires a current confirmed lecturer assignment and nonempty authored instructions. Acknowledges the exact instruction version and returns the receipt ID. An identical actor-bound retry and repeat acknowledgement of that version return the same ID. An obsolete instruction version returns HTTP 409.",
+  {
+    ...readinessRun,
+    p_instruction_version: { ...version, minimum: 1 },
+    ...idempotency,
+  },
+  readinessReceipt,
+);
+
 const nativePaths = {
   "/rest/v1/rpc/academy_customer_setup": rpc(
     "academyCustomerSetup",
@@ -3253,18 +3266,17 @@ const nativePaths = {
     { p_task_id: uuid, p_completed: boolean, ...readinessVersion },
     readinessReceipt,
   ),
-  "/rest/v1/rpc/acknowledge_course_instructions": rpc(
-    "acknowledgeCourseInstructions",
-    "Course readiness",
-    "Acknowledge the current course instructions",
-    "Requires a current confirmed lecturer assignment and nonempty authored instructions. Acknowledges the exact instruction version and returns the receipt ID. An identical actor-bound retry and repeat acknowledgement of that version return the same ID. An obsolete instruction version returns HTTP 409.",
-    {
-      ...readinessRun,
-      p_instruction_version: { ...version, minimum: 1 },
-      ...idempotency,
+  "/rest/v1/rpc/acknowledge_course_instructions": {
+    post: {
+      ...acknowledgeCourseInstructionsPath.post,
+      "x-luminovia-rest-gate": {
+        postgresRole: "authenticated",
+        operationalSession: true,
+        participantSession: false,
+        guestSession: false,
+      },
     },
-    readinessReceipt,
-  ),
+  },
   "/rest/v1/rpc/assignment_changes": {
     post: {
       ...listAssignmentChanges.post,
