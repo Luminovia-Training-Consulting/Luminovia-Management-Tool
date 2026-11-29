@@ -3,6 +3,7 @@ import {randomUUID} from "node:crypto";
 import {readFile} from "node:fs/promises";
 import {withTestDatabase} from "./testing/database.mjs";
 import {rpcResponse} from "./testing/openapi-contract.mjs";
+import {takeoverLecturerFixtures} from "./testing/takeover-fixtures.mjs";
 
 const parseDecisions = rpcResponse("company_lecturer_decisions");
 const parseInvoiceReviews = rpcResponse("company_invoice_reviews");
@@ -184,6 +185,7 @@ await withTestDatabase("company_decision", async ({sql, actor}) => {
         `select item->>'terms_version' from jsonb_array_elements(public.job_offers()) item where item->>'id'='${job}'`,
     );
     assert.match(version, /^[1-9][0-9]*$/);
+    await takeoverLecturerFixtures(sql, [teacher3, teacher4]);
     const replacement = JSON.parse(
         await actor(
             teacher3,
