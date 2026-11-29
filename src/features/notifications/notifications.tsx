@@ -19,6 +19,7 @@ import { PushSettings } from "./push-settings";
 import { usePreferenceEditorData } from "./preference-read";
 import { PreferenceSaveControls } from "./preference-save-controls";
 import { useAuth } from "../auth/auth-context";
+import { DashboardCustomization } from "../dashboard/layout-settings";
 import { AuthenticatorSettings } from "../auth/authenticator";
 import { Button } from "../../components/ui/button";
 import {
@@ -372,9 +373,10 @@ export function SettingsPage() {
       <Link className="text-link" to="/api/docs">
         {de ? "API-Dokumentation" : "API documentation"}
       </Link>
-      <section className="panel settings-section">
+      <section className="panel settings-section section-stack">
         <h2>{de ? "Darstellung & Sprache" : "Appearance & language"}</h2>
         <Preferences onSave={saveUiPreferences} />
+        <DashboardCustomization key={actor} actor={actor} />
       </section>
       <section className="panel settings-section">
         <h2>{de ? "Mein Konto" : "My account"}</h2>

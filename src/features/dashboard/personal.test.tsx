@@ -11,11 +11,8 @@ import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import i18n from "../../lib/i18n";
-import {
-  DashboardCustomization,
-  PersonalizedWidgets,
-  TeachingDayWidget,
-} from "./personal";
+import { DashboardCustomization } from "./layout-settings";
+import { PersonalizedWidgets, TeachingDayWidget } from "./personal";
 import {
   defaultDashboardPreferences,
   teachingDaySchema,

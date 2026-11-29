@@ -17,6 +17,7 @@ import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import i18n from "../../lib/i18n";
 import { NotificationsPage, SettingsPage } from "./notifications";
+import { defaultDashboardPreferences } from "../dashboard/personal-api";
 import { NotificationsMenu } from "./notifications-menu";
 import {
   mergeNotificationPages,
@@ -135,6 +136,8 @@ beforeEach(async () => {
         };
       else if (name === "notification_preferences")
         result.data = { ...initialPreferences };
+      else if (name === "dashboard_preferences")
+        result.data = defaultDashboardPreferences;
       else if (name === "notification_channel_preferences")
         result.data = state.channels;
       else if (name === "save_notification_channel_preferences") {
@@ -425,6 +428,26 @@ describe("connected notification inbox", () => {
     ).toHaveLength(0);
   });
 });
+it("opens the dashboard layout editor from the personal appearance settings", async () => {
+  view(<SettingsPage />);
+  const user = userEvent.setup();
+  const appearance = (
+    await screen.findByRole("heading", {
+      name: "Darstellung & Sprache",
+    })
+  ).closest("section")!;
+  const customize = within(appearance).getByRole("button", {
+    name: "Dashboard anpassen",
+  });
+  await waitFor(() => expect(customize).toBeEnabled());
+  await user.click(customize);
+  expect(
+    screen.getByRole("dialog", { name: "Dashboard anpassen" }),
+  ).toBeVisible();
+  await user.keyboard("{Escape}");
+  expect(customize).toHaveFocus();
+});
+
 describe("notification delivery by category", () => {
   it("saves email and push changes independently and retains them across language changes", async () => {
     view(<SettingsPage />);

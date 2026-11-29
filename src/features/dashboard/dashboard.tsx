@@ -30,7 +30,6 @@ import {
   DashboardShortcuts,
   DashboardWidgets,
 } from "./widgets";
-import { DashboardCustomization } from "./personal";
 import { notificationPreviewQuery } from "../notifications/api";
 import { DashboardReadinessWidget } from "../readiness/widget";
 import "../jobs/removal-appeals-i18n";
@@ -98,10 +97,6 @@ export function Dashboard() {
           </h1>
           <p>{dashboard("workspaceIntro")}</p>
         </div>
-        <DashboardCustomization
-          actor={session!.user.id}
-          key={session!.user.id}
-        />
       </header>
       {teaching &&
         removals.map((item) => (

@@ -175,23 +175,23 @@ test("personal cards and teaching preparation persist in the real account across
         }),
     );
     await login(page, teacher.email);
-    const welcome = page.locator(".dashboard-welcome");
-    const customize = welcome.getByRole("button", {name: "Dashboard anpassen", exact: true});
+    const customizeName = {name: "Dashboard anpassen", exact: true};
+    await expect(page.getByRole("button", customizeName)).toHaveCount(0);
+    await page.locator(".account-menu summary").click();
+    await page.getByRole("link", {name: "Persönliche Einstellungen", exact: true}).click();
+    await expect(page).toHaveURL(/\/settings$/);
+    const appearance = page.locator("section").filter({
+        has: page.getByRole("heading", {name: "Darstellung & Sprache", exact: true}),
+    });
+    const customize = appearance.getByRole("button", customizeName);
     await expect(customize).toBeEnabled();
-    const viewport = page.viewportSize()!;
-    const button = (await customize.boundingBox())!;
-    const heading = (await welcome.getByRole("heading").boundingBox())!;
-    if (viewport.width <= 520) {
-        expect(button.y).toBeGreaterThan(heading.y + heading.height);
-    } else {
-        expect(button.x).toBeGreaterThan(heading.x + heading.width);
-    }
-    await customize.click();
+    await customize.press("Enter");
     const editor = page.getByRole("dialog", {name: "Dashboard anpassen"});
     await expect(editor).toBeVisible();
     await page.keyboard.press("Escape");
     await expect(editor).toHaveCount(0);
     await expect(customize).toBeFocused();
+    await page.goto("/");
     const teachingDisclosure = page.locator(".dashboard-teaching-details");
     await teachingDisclosure.locator("summary").click();
     await expect(teachingDisclosure).toHaveJSProperty("open", true);
@@ -240,9 +240,8 @@ test("personal cards and teaching preparation persist in the real account across
     await ready.click();
     await expect(ready).toBeEnabled();
     await expect(ready).toBeChecked();
-    await page
-        .getByRole("button", {name: "Dashboard anpassen", exact: true})
-        .click();
+    await page.goto("/settings");
+    await customize.click();
     await page
         .getByRole("checkbox", {
             name: "Zuletzt hinzugefügte Dateien",
@@ -271,7 +270,7 @@ test("personal cards and teaching preparation persist in the real account across
             hiddenFileReads.push(url.pathname);
         }
     });
-    await page.reload();
+    await page.goto("/");
     await teachingDisclosure.locator("summary").click();
     teaching = page.getByRole("region", {
         name: "Mein Unterrichtstag",

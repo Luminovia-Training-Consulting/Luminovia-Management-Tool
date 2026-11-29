@@ -180,7 +180,7 @@ Participants open their enrolled courses from the learning area and see their ow
 
 ## Personal dashboard
 
-**Direkt weiter / Quick links** sits immediately below the dashboard metrics. Use **Dashboard anpassen / Customize dashboard** to show/hide and reorder preview cards, then save online. Choices belong to your current account and persist across devices. A concurrent change requires loading the latest saved layout. Hiding a card changes presentation, not resource permissions. The contract preview shows up to three current receipts still awaiting your acknowledgement. The expertise tile counts your complete topic selection.
+**Direkt weiter / Quick links** sits immediately below the dashboard metrics. In the account menu, open **Persönliche Einstellungen / Personal settings**. Under **Darstellung & Sprache / Appearance & language**, choose **Dashboard anpassen / Customize dashboard** to show or hide and reorder preview cards, then save online. Choices belong to your current account and persist across devices. A concurrent change requires loading the latest saved layout. Hiding a card changes presentation, not resource permissions. The contract preview shows up to three current receipts still awaiting your acknowledgement. The expertise tile counts your complete topic selection.
 
 **Mein Unterrichtstag / My teaching day** lists your own current confirmed, unreleased sessions overlapping today in your saved profile zone. It offers the safe teaching link or venue, the deliberately selected course customer contact and safe email/phone actions. No first directory contact or private profile data is substituted when no contact has been selected.
 
