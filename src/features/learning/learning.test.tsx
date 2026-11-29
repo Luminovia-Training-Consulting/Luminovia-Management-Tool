@@ -152,7 +152,8 @@ beforeEach(async () => {
                         error: fake.error,
                       }),
                     )
-                  : name === "set_course_meeting_link"
+                  : name === "set_course_meeting_link" ||
+                      name === "set_course_company_platform"
                     ? Promise.resolve(fake.pending).then((data) => {
                         if (!fake.meetingError && data) {
                           fake.workspace = {
@@ -418,6 +419,43 @@ describe("connected course workspace", () => {
       await screen.findByRole("heading", { name: "Fictional course" }),
     ).toBeVisible();
     expect(screen.queryByLabelText("Datei auswählen")).toBeNull();
+  });
+  it("publishes the company platform and suppresses a previously available direct link", async () => {
+    fake.workspace.ended = false;
+    fake.workspace.meeting_link = { url: null, version: 2, can_edit: true };
+    fake.pending = Promise.resolve({
+      url: null,
+      version: 3,
+      can_edit: true,
+      company_platform: true,
+    });
+    const user = userEvent.setup();
+    setup();
+    await user.click(
+      await screen.findByRole("button", { name: "Meetinglink bearbeiten" }),
+    );
+    await user.selectOptions(
+      screen.getByRole("combobox", { name: "Online-Kursraum" }),
+      "company",
+    );
+    expect(
+      screen.queryByRole("textbox", { name: "Meetinglink (HTTPS)" }),
+    ).not.toBeInTheDocument();
+    await user.click(
+      screen.getByRole("button", { name: "Meetinglink veröffentlichen" }),
+    );
+    expect(
+      await screen.findByText("Unternehmen – eigene Plattform", {
+        exact: true,
+      }),
+    ).toBeVisible();
+    expect(
+      screen.queryByRole("link", { name: "Unterrichtslink öffnen" }),
+    ).not.toBeInTheDocument();
+    expect(fake.rpc).toHaveBeenCalledWith("set_course_company_platform", {
+      p_run_id: "course-a",
+      p_expected_version: 2,
+    });
   });
   it("publishes and clears the instructor's complete meeting URL after server confirmation", async () => {
     fake.workspace.ended = false;

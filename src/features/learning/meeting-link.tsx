@@ -5,10 +5,12 @@ import { Field, Notice } from "../../components/common";
 import { Button } from "../../components/ui/button";
 import { requireOnline } from "../../lib/online";
 import { db } from "../../lib/supabase";
+import { portalInternalEdition } from "../../lib/installation-brand";
 import { courseWorkspaceKey, type CourseWorkspace } from "./api";
 import { isMeetingUrl, maxMeetingUrlLength } from "./meeting-url";
 
 type MeetingLink = NonNullable<CourseWorkspace["meeting_link"]>;
+type MeetingDraft = { url: string; version: number; companyPlatform: boolean };
 
 export function CourseMeetingLinkEditor({
   actor,
@@ -22,18 +24,21 @@ export function CourseMeetingLinkEditor({
   const { t } = useTranslation("learning");
   const client = useQueryClient();
   const key = courseWorkspaceKey(actor, courseId);
-  const [draft, setDraft] = useState<{ url: string; version: number } | null>(
-    null,
-  );
+  const [draft, setDraft] = useState<MeetingDraft | null>(null);
   const [confirmed, setConfirmed] = useState(false);
   const save = useMutation({
-    mutationFn: async (input: { url: string; version: number }) => {
+    mutationFn: async (input: MeetingDraft) => {
       requireOnline();
-      const { data, error } = await db().rpc("set_course_meeting_link", {
+      const versionedCourse = {
         p_run_id: courseId,
-        p_url: input.url || null,
         p_expected_version: input.version,
-      });
+      };
+      const { data, error } = input.companyPlatform
+        ? await db().rpc("set_course_company_platform", versionedCourse)
+        : await db().rpc("set_course_meeting_link", {
+            ...versionedCourse,
+            p_url: input.url || null,
+          });
       if (error) throw error;
       return data as MeetingLink;
     },
@@ -45,6 +50,10 @@ export function CourseMeetingLinkEditor({
       setDraft(null);
       setConfirmed(true);
       void client.invalidateQueries({ queryKey: key });
+      void client.invalidateQueries({ queryKey: ["readiness"] });
+      void client.invalidateQueries({
+        queryKey: ["training-delivery", actor, courseId],
+      });
     },
     onError: () => void client.invalidateQueries({ queryKey: key }),
   });
@@ -52,7 +61,10 @@ export function CourseMeetingLinkEditor({
   const conflicting =
     stale ||
     (save.isError && (save.error as { code?: string }).code === "PT409");
-  const invalid = !!draft?.url.trim() && !isMeetingUrl(draft.url.trim());
+  const invalid =
+    !!draft?.url.trim() &&
+    !draft.companyPlatform &&
+    !isMeetingUrl(draft.url.trim());
   return (
     <div className="course-meeting-link">
       {draft ? (
@@ -64,24 +76,47 @@ export function CourseMeetingLinkEditor({
             }
           }}
         >
-          <Field
-            id="course-meeting-link"
-            label={t("meetingLinkLabel")}
-            hint={t(invalid ? "meetingLinkInvalid" : "meetingLinkHint")}
-          >
-            <input
+          {portalInternalEdition && (
+            <Field
+              id="course-meeting-platform"
+              label={t("meetingPlatformLabel")}
+            >
+              <select
+                id="course-meeting-platform"
+                value={draft.companyPlatform ? "company" : "link"}
+                disabled={save.isPending}
+                onChange={(event) =>
+                  setDraft({
+                    ...draft,
+                    companyPlatform: event.target.value === "company",
+                  })
+                }
+              >
+                <option value="link">{t("meetingLinkLabel")}</option>
+                <option value="company">{t("meetingCompanyPlatform")}</option>
+              </select>
+            </Field>
+          )}
+          {!draft.companyPlatform && (
+            <Field
               id="course-meeting-link"
-              inputMode="url"
-              autoComplete="off"
-              spellCheck={false}
-              maxLength={maxMeetingUrlLength}
-              value={draft.url}
-              disabled={save.isPending}
-              onChange={(event) =>
-                setDraft({ ...draft, url: event.target.value })
-              }
-            />
-          </Field>
+              label={t("meetingLinkLabel")}
+              hint={t(invalid ? "meetingLinkInvalid" : "meetingLinkHint")}
+            >
+              <input
+                id="course-meeting-link"
+                inputMode="url"
+                autoComplete="off"
+                spellCheck={false}
+                maxLength={maxMeetingUrlLength}
+                value={draft.url}
+                disabled={save.isPending}
+                onChange={(event) =>
+                  setDraft({ ...draft, url: event.target.value })
+                }
+              />
+            </Field>
+          )}
           {conflicting && (
             <Notice kind="error">{t("meetingLinkChanged")}</Notice>
           )}
@@ -113,7 +148,11 @@ export function CourseMeetingLinkEditor({
             onClick={() => {
               save.reset();
               setConfirmed(false);
-              setDraft({ url: current.url ?? "", version: current.version });
+              setDraft({
+                url: current.url ?? "",
+                version: current.version,
+                companyPlatform: current.company_platform === true,
+              });
             }}
           >
             {t("meetingLinkEdit")}

@@ -17,6 +17,7 @@ node scripts/training-delivery-db-tests.mjs
 node scripts/training-control-db-tests.mjs
 node scripts/lecturer-matching-db-tests.mjs
 node scripts/course-takeover-db-tests.mjs
+node scripts/course-preparation-db-tests.mjs
 node scripts/assignment-removal-appeals-db-tests.mjs
 node scripts/delivery-data-boundaries-db-tests.mjs
 node scripts/person-rating-db-tests.mjs

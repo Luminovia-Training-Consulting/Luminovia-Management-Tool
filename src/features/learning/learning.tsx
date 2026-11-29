@@ -419,7 +419,11 @@ function CourseContact({
           )}
         </div>
       ) : (
-        <p>{course.venue}</p>
+        <p>
+          {course.meeting_link?.company_platform
+            ? t("meetingCompanyPlatform")
+            : course.venue}
+        </p>
       )}
       {canEditMeeting && course.meeting_link && (
         <CourseMeetingLinkEditor

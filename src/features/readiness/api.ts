@@ -124,6 +124,22 @@ export function acknowledgeCourseInstructions(
   );
 }
 
+/** Confirm preparation for the actor's own current allocation on this teaching day. */
+export async function markCourseDayPrepared(
+  run: string,
+  day: string,
+  scheduleKey: string,
+) {
+  requireOnline();
+  const { error } = await db().rpc("mark_course_day_prepared", {
+    p_run_id: run,
+    p_day: day,
+    p_schedule_key: scheduleKey,
+  });
+  if (error) throw error;
+  return day;
+}
+
 /** Re-fetch derived readiness and associated course state after confirmed operations. */
 export async function refreshReadiness(client: QueryClient) {
   await client.invalidateQueries({ queryKey: ["readiness"] });

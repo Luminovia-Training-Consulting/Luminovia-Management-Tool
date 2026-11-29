@@ -3200,6 +3200,18 @@ const nativePaths = {
     z.toJSONSchema(readinessListSchema),
     ["p_course_run_id"],
   ),
+  "/rest/v1/rpc/mark_course_day_prepared": rpc(
+    "markCourseDayPrepared",
+    "Course readiness",
+    "Confirm material preparation for one teaching date",
+    "Requires the current lecturer to have a confirmed allocation on the given course date. Supply the current schedule fingerprint. A changed allocation returns HTTP 409.",
+    {
+      p_run_id: uuid,
+      p_day: { type: "string", format: "date" },
+      p_schedule_key: { type: "string", pattern: "^[0-9a-f]{32}$" },
+    },
+    { type: "string", format: "date" },
+  ),
   "/rest/v1/rpc/save_readiness_settings": rpc(
     "saveReadinessSettings",
     "Course readiness",
@@ -5717,6 +5729,14 @@ const nativePaths = {
     "On an active Premium course, an enrolled participant can withdraw their own file while submissions are open. Course management and authorised contacts of the course company can withdraw a file in their course. The version stops appearing in all active course views.",
     { ...course, p_version_id: uuid },
     boolean,
+  ),
+  "/rest/v1/rpc/set_course_company_platform": rpc(
+    "setCourseCompanyPlatform",
+    "Course readiness",
+    "Use the company's own online platform",
+    "Uses the same course-specific write authority and revision as the meeting link. No meeting URL is published in this mode.",
+    { ...course, p_expected_version: version },
+    meetingLinkResult,
   ),
   "/rest/v1/rpc/set_course_meeting_link": rpc(
     "setCourseMeetingLink",

@@ -1869,6 +1869,8 @@ attachment/download boundary; no reusable signed Storage URL or offline cache is
 
 Queries refresh on focus/reconnect and every 30 seconds while the centre is open. The dashboard shares the same cache without another timer. A denied refresh removes retained preparation content. Mutation handlers invalidate readiness only after server success; database recomputation remains authoritative regardless of browser invalidation. The implementation preserves DE/EN interface strings, authored content, intended IANA time zones, system/light/dark tokens and responsive layouts.
 
+Open **Kursbereitschaft / Course readiness** to confirm preparation for each of your assigned days. A complete staffing check is hidden. Administrators teaching on their own account are exempt from takeover prerequisites and their agreement and qualification checks do not block readiness. Managers can open **Materialanforderung bearbeiten / Edit material requirement** and record that no materials are supplied. This setting leaves each lecturer’s daily preparation confirmation in place. In the meeting-link editor, **Unternehmen – eigene Plattform / Company’s own platform** satisfies the online location requirement and suppresses the portal link.
+
 <a id="section-course-readiness-api-and-schema"></a>
 
 ## API and schema
@@ -1882,7 +1884,9 @@ The additive `20261116121554_course_readiness.sql` migration creates five privat
 | `confirm_course_sessions(run, expected_version, request_id)`                | Confirm the current source schedule fingerprint.                                                                                                                             |
 | `save_readiness_task(run, task_id?, payload, expected_version, request_id)` | Create/edit/archive a responsible task.                                                                                                                                      |
 | `complete_readiness_task(task, completed, expected_version, request_id)`    | Record or revoke completion with history.                                                                                                                                    |
-| `acknowledge_course_instructions(run, instruction_version, request_id)`     | Own exact-version instruction receipt.                                                                                                                                       |
+| `mark_course_day_prepared(run, day, schedule_key)` | Assigned lecturers confirm their material preparation for the local teaching day. Changes to that day’s intervals require a new confirmation. |
+| `set_course_company_platform(run, expected_version)` | Eligible course managers and contacts of the exact company select the company’s platform through the same versioned editor as the meeting link. |
+| `acknowledge_course_instructions(run, instruction_version, request_id)`     | Historical instruction receipt API. The readiness checklist uses day preparation now.                                                                                                                                       |
 
 Preparation events keep detailed before/after records privately. Company-wide audit rows contain only safe action and course identifiers, without authored instructions or private contract content. The general audit viewer's reviewed action allowlist is a separate integration boundary.
 

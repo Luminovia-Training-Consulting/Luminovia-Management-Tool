@@ -34,6 +34,7 @@ const platforms: Record<(typeof meetingPlatforms)[number], string> = {
   meet: "Google Meet",
   webex: "Webex",
   other: "HTTPS",
+  company: "",
 };
 
 function configInput({ venue, ...config }: DeliveryConfig) {
@@ -121,11 +122,13 @@ function DeliveryFields({
           }}
         >
           <option value="">{t(inherit ? "inherit" : "choose")}</option>
-          {meetingPlatforms.map((platform) => (
-            <option key={platform} value={platform}>
-              {platforms[platform]}
-            </option>
-          ))}
+          {meetingPlatforms
+            .filter((platform) => platform !== "company")
+            .map((platform) => (
+              <option key={platform} value={platform}>
+                {platforms[platform]}
+              </option>
+            ))}
         </select>
       </Field>
       {(
@@ -370,6 +373,9 @@ function DeliveryFacts({ data, zone }: { data: DeliveryView; zone: string }) {
                         ),
                     )}
                   </>
+                )}
+                {effective.meeting_platform === "company" && (
+                  <p>{t("companyPlatform")}</p>
                 )}
                 {effective.meeting_url?.startsWith("https://") && (
                   <p>

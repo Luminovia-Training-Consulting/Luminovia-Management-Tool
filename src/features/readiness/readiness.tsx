@@ -3,7 +3,7 @@ import { useRequestKey } from "../../lib/request-key";
 import { useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useForm } from "react-hook-form";
+import { useForm, useWatch } from "react-hook-form";
 import { z } from "zod";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useTranslation } from "react-i18next";
@@ -31,7 +31,7 @@ import {
   TextLink,
 } from "../../components/common";
 import {
-  acknowledgeCourseInstructions,
+  markCourseDayPrepared,
   completeReadinessTask,
   confirmCourseSessions,
   type CourseReadiness,
@@ -51,11 +51,9 @@ import { CourseStartPanel } from "./course-start";
 import "./readiness.css";
 
 const flags = [
-  "materials_required",
   "customer_required",
   "contact_required",
   "agreement_required",
-  "instructions_required",
 ] as const;
 const settingsFormSchema = z.object({
   ...readinessSettingsInputSchema.shape,
@@ -175,6 +173,8 @@ function SettingsForm({
   const [timeError, setTimeError] = useState(false);
   const {
     register,
+    control,
+    setValue,
     handleSubmit,
     formState: { errors },
   } = useForm<z.infer<typeof settingsFormSchema>>({
@@ -187,6 +187,7 @@ function SettingsForm({
       ),
     },
   });
+  const materialsRequired = useWatch({ control, name: "materials_required" });
   const save = useMutation({
     mutationFn: async (values: z.infer<typeof settingsFormSchema>) => {
       setTimeError(false);
@@ -215,6 +216,17 @@ function SettingsForm({
       <p className="muted">{t("policyHint")}</p>
       <fieldset className="readiness-options">
         <legend>{t("settings")}</legend>
+        <label className="checkbox-label">
+          <input
+            type="checkbox"
+            role="switch"
+            checked={!materialsRequired}
+            onChange={(event) =>
+              setValue("materials_required", !event.target.checked)
+            }
+          />
+          {t("noCourseMaterials")}
+        </label>
         {flags.map((flag) => (
           <label key={flag} className="checkbox-label">
             <input type="checkbox" {...register(flag)} />
@@ -405,10 +417,7 @@ function CourseDetail({
     complete: course.completed_count,
     total: course.applicable_count,
   });
-  const href = meetingHref(course.meeting_url);
-  const ownReceipt = course.lecturers.find(
-    (person) => person.id === actor,
-  )?.acknowledged;
+  const href = course.company_platform ? null : meetingHref(course.meeting_url);
   return (
     <>
       <div className="readiness-detail-header panel">
@@ -464,56 +473,71 @@ function CourseDetail({
             <ClipboardCheck aria-hidden="true" />
           </div>
           <ul>
-            {course.checks.map((check) => (
-              <li
-                key={check.code}
-                className={
-                  check.applicable && !check.complete
-                    ? "readiness-check-missing"
-                    : ""
-                }
-              >
-                <div className="readiness-check-label">
-                  <span
-                    className={`readiness-check-icon ${check.applicable && check.complete ? "readiness-check-ok" : ""}`}
-                    aria-hidden="true"
-                  >
-                    {check.applicable && check.complete ? (
-                      <Check size={18} />
-                    ) : check.applicable ? (
-                      <CircleAlert size={18} />
-                    ) : (
-                      "—"
-                    )}
-                  </span>
-                  <div>
-                    <strong>{t(`requirements.${check.code}`)}</strong>
-                    <small>
-                      {t("responsible", { name: t(check.responsible) })}
-                    </small>
-                  </div>
-                </div>
-                <div className="readiness-check-result">
-                  <span>
-                    {t(
-                      !check.applicable
-                        ? "notApplicable"
-                        : check.complete
-                          ? "complete"
-                          : "missing",
-                    )}
-                  </span>
-                  {check.applicable && !check.complete && check.href && (
-                    <Link
-                      to={check.href}
-                      aria-label={`${t("openRequirement")}: ${t(`requirements.${check.code}`)}`}
+            {course.checks
+              .filter((check) => check.code !== "lecturer" || !check.complete)
+              .map((check) => (
+                <li
+                  key={check.code}
+                  className={
+                    check.applicable && !check.complete
+                      ? "readiness-check-missing"
+                      : ""
+                  }
+                >
+                  <div className="readiness-check-label">
+                    <span
+                      className={`readiness-check-icon ${check.applicable && check.complete ? "readiness-check-ok" : ""}`}
+                      aria-hidden="true"
                     >
-                      <ArrowRight size={18} aria-hidden="true" />
-                    </Link>
-                  )}
-                </div>
-              </li>
-            ))}
+                      {check.applicable && check.complete ? (
+                        <Check size={18} />
+                      ) : check.applicable ? (
+                        <CircleAlert size={18} />
+                      ) : (
+                        "—"
+                      )}
+                    </span>
+                    <div>
+                      <strong>{t(`requirements.${check.code}`)}</strong>
+                      <small>
+                        {t("responsible", { name: t(check.responsible) })}
+                      </small>
+                    </div>
+                  </div>
+                  <div className="readiness-check-result">
+                    <span>
+                      {t(
+                        !check.applicable
+                          ? "notApplicable"
+                          : check.complete
+                            ? "complete"
+                            : "missing",
+                      )}
+                    </span>
+                    {check.code === "materials" && course.can_manage ? (
+                      <Button
+                        type="button"
+                        variant="secondary"
+                        disabled={!online}
+                        onClick={() => setSettingsEdit(course)}
+                      >
+                        {t("materialSettings")}
+                      </Button>
+                    ) : (
+                      check.applicable &&
+                      !check.complete &&
+                      check.href && (
+                        <Link
+                          to={check.href}
+                          aria-label={`${t("openRequirement")}: ${t(`requirements.${check.code}`)}`}
+                        >
+                          <ArrowRight size={18} aria-hidden="true" />
+                        </Link>
+                      )
+                    )}
+                  </div>
+                </li>
+              ))}
           </ul>
           <p className="muted">{t("sessionsHint")}</p>
           {course.can_manage && (
@@ -566,6 +590,7 @@ function CourseDetail({
                 {course.venue}
               </p>
             )}
+            {course.company_platform && <p>{t("companyPlatform")}</p>}
             {href && (
               <a
                 className="text-link"
@@ -620,37 +645,44 @@ function CourseDetail({
         <p className="readiness-authored">
           {course.settings.instructions || t("noInstructions")}
         </p>
-        <h3>{t("people")}</h3>
-        <ul className="readiness-people">
-          {course.lecturers.map((person) => (
-            <li key={person.id}>
-              <span>{person.display_name}</span>
-              <span>
-                {t(person.acknowledged ? "acknowledged" : "awaiting")}
-              </span>
-            </li>
-          ))}
-        </ul>
-        {course.can_acknowledge &&
-          Boolean(course.settings.instructions) &&
-          !ownReceipt && (
-            <>
-              <p className="muted">{t("acknowledgeHint")}</p>
-              <Action
-                key={`ack-${course.settings.instruction_version}`}
-                write={(request) =>
-                  acknowledgeCourseInstructions(
-                    course.id,
-                    course.settings.instruction_version,
-                    request,
-                  )
-                }
-              >
-                {t("acknowledge")}
-              </Action>
-            </>
-          )}
       </section>
+      {Boolean(course.prepared_days?.length) && (
+        <section
+          className="panel readiness-instructions"
+          aria-label={t("preparedDays")}
+        >
+          <h2>{t("preparedDays")}</h2>
+          <ul className="readiness-people">
+            {course.prepared_days?.map((day) => (
+              <li key={day.lecturer_id + day.day + day.schedule_key}>
+                <span>
+                  {DateTime.fromISO(day.day, { zone: course.time_zone })
+                    .setLocale(i18n.language)
+                    .toLocaleString(DateTime.DATE_FULL)}
+                  {course.can_manage && ` · ${day.display_name}`}
+                </span>
+                {day.prepared ? (
+                  <span>{t("prepared")}</span>
+                ) : day.lecturer_id === actor ? (
+                  <Action
+                    write={() =>
+                      markCourseDayPrepared(
+                        course.id,
+                        day.day,
+                        day.schedule_key,
+                      )
+                    }
+                  >
+                    {t("confirmPrepared")}
+                  </Action>
+                ) : (
+                  <span>{t("missing")}</span>
+                )}
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
       <section className="panel readiness-tasks" aria-label={t("tasks")}>
         <div className="section-heading">
           <h2>{t("tasks")}</h2>

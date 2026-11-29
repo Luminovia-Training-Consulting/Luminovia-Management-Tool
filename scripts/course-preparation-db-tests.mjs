@@ -1,0 +1,135 @@
+/** Exercise date-based readiness, exact company access and the personal admin waiver. */
+import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
+import { quoteSql as q, withTestDatabase } from "./testing/database.mjs";
+
+await withTestDatabase("course_preparation", async ({ sql, actor }) => {
+  const [
+    admin,
+    staff,
+    teacher,
+    client,
+    foreignClient,
+    company,
+    foreignCompany,
+    run,
+    template,
+    job,
+    topic,
+    first,
+    second,
+  ] = Array.from({ length: 13 }, randomUUID);
+  const accounts = [admin, staff, teacher, client, foreignClient];
+  await sql(`
+    insert into auth.users(id,email,email_confirmed_at) values
+    ${accounts.map((id) => `(${q(id)},${q(id + "@example.invalid")},now())`).join(",")};
+    insert into public.user_roles(user_id,role) values
+      (${q(admin)},'admin'),(${q(admin)},'lecturer'),(${q(staff)},'management'),
+      (${q(teacher)},'lecturer'),(${q(client)},'client'),(${q(foreignClient)},'client');
+    insert into public.organisations(id,name) values (${q(company)},'Fixture company'),(${q(foreignCompany)},'Foreign company');
+    insert into public.client_organisation_memberships(user_id,organisation_id)
+      values (${q(client)},${q(company)}),(${q(foreignClient)},${q(foreignCompany)});
+    insert into private.company_premium_settings(organisation_id,enabled) values (${q(company)},true);
+    insert into public.topics(id,label_de,label_en,kind) values (${q(topic)},'Fiktive Expertise','Fictional expertise','topic');
+    insert into public.course_templates(id,title) values (${q(template)},'Fixture training');
+    insert into public.course_runs(id,template_id,organisation_id,delivery_type,time_zone,venue)
+      values (${q(run)},${q(template)},${q(company)},'online','Australia/Brisbane','https://legacy.example.invalid/join');
+    insert into public.course_sessions(id,course_run_id,starts_at,ends_at)
+      values (${q(first)},${q(run)},'2040-01-01T23:00Z','2040-01-02T01:00Z'),
+        (${q(second)},${q(run)},'2040-01-03T23:00Z','2040-01-04T01:00Z');
+    insert into public.jobs(id,course_run_id,title,customer_name,delivery_type,status,amount,currency,rate_unit,total_amount,terms,requires_contract)
+      values (${q(job)},${q(run)},'Fixture offer','Fixture company','online','published',100,'EUR','fixed_total',100,'Terms',true);
+    insert into public.job_requirements(job_id,topic_id) values (${q(job)},${q(topic)});
+    insert into public.job_sessions(job_id,course_session_id,starts_at,ends_at)
+      select ${q(job)},id,starts_at,ends_at from public.course_sessions where course_run_id=${q(run)};
+  `);
+  const call = (who, expression) =>
+    actor(who, `select to_jsonb(public.${expression})`).then(JSON.parse);
+  const readiness = (who) =>
+    call(who, `course_readiness(${q(run)})`).then(([course]) => course);
+  const check = (course, code) =>
+    course.checks.find((item) => item.code === code);
+  const claim = (who) => call(who, `claim_job(${q(job)},${q(randomUUID())},1)`);
+  assert.equal((await claim(teacher)).status, "not_eligible");
+  assert.equal((await claim(admin)).status, "confirmed");
+
+  const state = await readiness(staff);
+  assert.equal(check(state, "agreement").applicable, false);
+  assert.equal(check(state, "qualification").applicable, false);
+  assert.equal(check(state, "lecturer").applicable, false);
+  assert.equal(check(state, "instructions").complete, false);
+  assert.deepEqual(
+    state.prepared_days.map(({ day }) => day),
+    ["2040-01-02", "2040-01-04"],
+  );
+
+  const [day, next] = state.prepared_days;
+  const confirm = (who, date, fingerprint = date.schedule_key) =>
+    call(
+      who,
+      `mark_course_day_prepared(${q(run)},${q(date.day)},${q(fingerprint)})`,
+    );
+  await assert.rejects(confirm(teacher, day), /42501/);
+  await assert.rejects(confirm(admin, day, "a".repeat(32)), /PT409/);
+  assert.equal(await confirm(admin, day), day.day);
+  assert.equal(await confirm(admin, day), day.day);
+  assert.equal(check(await readiness(staff), "instructions").complete, false);
+  assert.equal(await confirm(admin, next), next.day);
+  assert.equal(check(await readiness(staff), "instructions").complete, true);
+  await sql(`update public.assignment_sessions set ends_at=ends_at+interval '5 minutes'
+    where claim_id in (select id from public.job_claims where job_id=${q(job)})
+      and starts_at='2040-01-01T23:00Z';`);
+  const revised = await readiness(staff);
+  assert.deepEqual(
+    revised.prepared_days.map(({ prepared }) => prepared),
+    [false, true],
+  );
+  await assert.rejects(confirm(admin, day), /PT409/);
+  assert.equal(await confirm(admin, revised.prepared_days[0]), day.day);
+
+  const settings = {
+    materials_required: false,
+    customer_required: true,
+    contact_required: true,
+    agreement_required: true,
+    instructions_required: false,
+    instructions: "",
+    meeting_url: "",
+    preparation_deadline: null,
+  };
+  const saveMaterials = (who) =>
+    call(
+      who,
+      `save_readiness_settings(${q(run)},
+    ${q(JSON.stringify(settings))}::jsonb,0,${q(randomUUID())})`,
+    );
+  await assert.rejects(saveMaterials(client), /42501/);
+  await saveMaterials(staff);
+  assert.equal(check(await readiness(staff), "materials").applicable, false);
+
+  const saveCompanyPlatform = (who, version) =>
+    call(who, `set_course_company_platform(${q(run)},${version})`);
+  await assert.rejects(saveCompanyPlatform(foreignClient, 0), /42501/);
+  const selected = await saveCompanyPlatform(client, 0);
+  assert.deepEqual(selected, {
+    url: null,
+    version: 1,
+    can_edit: true,
+    company_platform: true,
+  });
+  const workspace = await call(client, `course_workspace(${q(run)})`);
+  assert.equal(workspace.meeting_link.company_platform, true);
+  const ownPlatform = await readiness(staff);
+  assert.equal(ownPlatform.company_platform, true);
+  assert.equal(ownPlatform.meeting_url, "");
+  assert.equal(check(ownPlatform, "delivery").complete, true);
+  await assert.rejects(saveCompanyPlatform(client, 0), /PT409/);
+  await call(
+    staff,
+    `set_course_meeting_link(${q(run)},'https://example.invalid/join',1)`,
+  );
+  assert.equal((await readiness(staff)).company_platform, false);
+  console.log(
+    "PASS personal admin waiver, daily actor-scoped readiness, and versioned same-company meeting mode",
+  );
+});

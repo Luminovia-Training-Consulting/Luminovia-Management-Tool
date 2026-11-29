@@ -49,7 +49,7 @@ const de = {
   assignee: "Zuständige Person",
   responsible: "Verantwortlich: {{name}}",
   requirements: {
-    lecturer: "Dozent:innen vollständig und bestätigt zugeteilt",
+    lecturer: "Unterrichtstermine besetzen",
     agreement: "Gültige, dokumentierte Vereinbarungen",
     qualification: "Passender Themenbereich im Profil",
     materials: "Saubere Lehrmaterialien für zugeteilte Dozent:innen verfügbar",
@@ -57,8 +57,7 @@ const de = {
     customer: "Aktives Unternehmen vorhanden",
     contact: "Aktiver Unternehmenskontakt mit E-Mail oder Telefon",
     sessions: "Aktuellen Unterrichtsplan ausdrücklich bestätigt",
-    instructions:
-      "Aktuelle Hinweise von allen zugeteilten Dozent:innen bestätigt",
+    instructions: "Unterrichtsmaterial für jeden zugeteilten Tag vorbereitet",
     tasks: "Erforderliche Vorbereitungsaufgaben erledigt",
   },
   missingHelp:
@@ -74,6 +73,13 @@ const de = {
     "Die Daten wurden zwischenzeitlich geändert. Lade den aktuellen Stand und prüfe deine Eingabe erneut.",
   offline:
     "Du bist offline. Statusänderungen benötigen eine bestätigte Serverantwort.",
+  noCourseMaterials:
+    "Für diesen Kurs gibt es keine bereitgestellten Materialien",
+  materialSettings: "Materialanforderung bearbeiten",
+  companyPlatform: "Unternehmen – eigene Plattform",
+  preparedDays: "Unterrichtsmaterial pro Tag",
+  prepared: "Vorbereitet",
+  confirmPrepared: "Materialvorbereitung bestätigen",
   materials_required: "Lehrmaterialien sind erforderlich",
   customer_required: "Unternehmen ist erforderlich",
   contact_required: "Unternehmenskontakt ist erforderlich",
@@ -174,7 +180,7 @@ const en = {
   assignee: "Responsible person",
   responsible: "Responsible: {{name}}",
   requirements: {
-    lecturer: "All lecturer positions assigned and confirmed",
+    lecturer: "Teaching dates staffed",
     agreement: "Valid documented lecturer agreements",
     qualification: "Matching subject area in the profile",
     materials: "Clean teaching materials available to assigned lecturers",
@@ -182,8 +188,7 @@ const en = {
     customer: "Active company recorded",
     contact: "Active company contact with email or phone",
     sessions: "Current teaching schedule explicitly confirmed",
-    instructions:
-      "Current instructions acknowledged by every assigned lecturer",
+    instructions: "Teaching material prepared for each assigned day",
     tasks: "Required preparation tasks completed",
   },
   missingHelp:
@@ -197,11 +202,17 @@ const en = {
   stale:
     "These records have changed. Load the current version and review your input again.",
   offline: "You are offline. Changes require a confirmed server response.",
+  noCourseMaterials: "No course materials are supplied",
+  materialSettings: "Edit material requirement",
+  companyPlatform: "Company’s own platform",
+  preparedDays: "Teaching material by date",
+  prepared: "Prepared",
+  confirmPrepared: "Confirm material preparation",
   materials_required: "Teaching materials are required",
   customer_required: "A company is required",
   contact_required: "A company contact is required",
   agreement_required: "A documented agreement is required",
-  instructions_required: "Course instructions must be acknowledged",
+  instructions_required: "Teaching material preparation is pending",
   policyHint:
     "Management selects applicable requirements. An assignment's contractual prerequisites remain mandatory independently.",
   meeting: "Online meeting (HTTPS)",

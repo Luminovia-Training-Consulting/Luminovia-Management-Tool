@@ -43,6 +43,16 @@ function course(): CourseReadiness {
     completed_count: 3,
     can_manage: true,
     can_acknowledge: true,
+    prepared_days: [
+      {
+        lecturer_id: teacher,
+        display_name: "Fictional teacher",
+        day: "2039-01-01",
+        schedule_key: "a".repeat(32),
+        prepared: false,
+      },
+    ],
+
     settings: {
       version: 3,
       materials_required: false,
@@ -154,38 +164,26 @@ it("renders derived requirements as literal authored text and excludes inapplica
     data[0].meeting_url,
   );
 });
-it("submits only the displayed instruction version and awaits a confirmed server mutation", async () => {
+it("confirms only the displayed teaching date and renders the saved result", async () => {
   mount();
   const user = userEvent.setup();
-  await screen.findByRole("button", {
-    name: "Diese Version gelesen und verstanden",
+  const action = await screen.findByRole("button", {
+    name: "Materialvorbereitung bestätigen",
   });
   state.rpc.mockImplementation((name) => {
-    if (name === "acknowledge_course_instructions") {
-      data[0].lecturers[0].acknowledged = true;
-      return response(run);
+    if (name === "mark_course_day_prepared") {
+      data[0].prepared_days![0].prepared = true;
+      return response("2039-01-01");
     }
     return response(structuredClone(data));
   });
-  await user.click(
-    screen.getByRole("button", {
-      name: "Diese Version gelesen und verstanden",
-    }),
-  );
-  await waitFor(() =>
-    expect(state.rpc).toHaveBeenCalledWith("acknowledge_course_instructions", {
-      p_course_run_id: run,
-      p_instruction_version: 4,
-      p_request_id: expect.any(String),
-    }),
-  );
-  await waitFor(() =>
-    expect(
-      screen.queryByRole("button", {
-        name: "Diese Version gelesen und verstanden",
-      }),
-    ).not.toBeInTheDocument(),
-  );
+  await user.click(action);
+  expect(await screen.findByText("Vorbereitet", { exact: true })).toBeVisible();
+  expect(state.rpc).toHaveBeenCalledWith("mark_course_day_prepared", {
+    p_run_id: run,
+    p_day: "2039-01-01",
+    p_schedule_key: "a".repeat(32),
+  });
 });
 it("a denied refresh removes retained private preparation instead of showing stale records", async () => {
   mount();
@@ -322,7 +320,7 @@ it("does not expose management controls to an assigned lecturer and disables onl
   ).not.toBeInTheDocument();
   expect(
     screen.getByRole("button", {
-      name: "Diese Version gelesen und verstanden",
+      name: "Materialvorbereitung bestätigen",
     }),
   ).toBeDisabled();
   expect(screen.getByRole("button", { name: "Aktualisieren" })).toBeDisabled();

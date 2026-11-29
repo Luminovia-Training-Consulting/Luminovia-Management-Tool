@@ -107,6 +107,7 @@ export interface CourseWorkspace {
     url: string | null;
     version: number;
     can_edit: boolean;
+    company_platform?: boolean;
   } | null;
   contact: { name: string; email: string; phone: string } | null;
   selected_contact_id?: string | null;

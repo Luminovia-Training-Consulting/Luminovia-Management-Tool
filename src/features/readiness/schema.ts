@@ -77,6 +77,18 @@ const readinessSchema = z.object({
   completed_count: z.number().int().nonnegative(),
   can_manage: z.boolean(),
   can_acknowledge: z.boolean(),
+  company_platform: z.boolean().optional(),
+  prepared_days: z
+    .array(
+      z.object({
+        lecturer_id: uuid,
+        display_name: z.string(),
+        day: z.string().date(),
+        schedule_key: z.string().regex(/^[0-9a-f]{32}$/),
+        prepared: z.boolean(),
+      }),
+    )
+    .optional(),
   settings: readinessSettingsSchema,
   checks: z.array(
     z.object({

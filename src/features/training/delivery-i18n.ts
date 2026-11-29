@@ -34,6 +34,7 @@ const text = {
   noVenue: ["Kein Lernort", "No venue"],
   historicVenue: ["Hinterlegter Lernort", "Retained venue"],
   meeting_platform: ["Meeting-Plattform", "Meeting platform"],
+  companyPlatform: ["Unternehmen – eigene Plattform", "Company’s own platform"],
   meeting_url: ["Einwahllink", "Joining link"],
   meeting_id: ["Meeting-ID", "Meeting ID"],
   meeting_access: [

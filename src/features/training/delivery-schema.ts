@@ -47,6 +47,7 @@ export const meetingPlatforms = [
   "meet",
   "webex",
   "other",
+  "company",
 ] as const;
 
 export const deliveryConfig = z.object({

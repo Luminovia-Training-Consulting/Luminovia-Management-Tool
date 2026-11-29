@@ -597,6 +597,11 @@ const pairs: Record<string, [string, string]> = {
   joinClassroom: ["Virtuellen Kursraum öffnen", "Open virtual classroom"],
   meetingLinkEdit: ["Meetinglink bearbeiten", "Edit meeting link"],
   meetingLinkLabel: ["Meetinglink (HTTPS)", "Meeting link (HTTPS)"],
+  meetingPlatformLabel: ["Online-Kursraum", "Online classroom"],
+  meetingCompanyPlatform: [
+    "Unternehmen – eigene Plattform",
+    "Company’s own platform",
+  ],
   meetingLinkHint: [
     "Berechtigte Kursteilnehmende sehen den veröffentlichten Link. Lasse das Feld leer, um wieder den hinterlegten Kursort zu verwenden.",
     "Authorised course participants can see the published link. Leave the field empty to use the configured course venue again.",

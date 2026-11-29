@@ -123,6 +123,7 @@ await withTestDatabase("course_readiness", async ({sql, actor}) => {
     let day = 1;
     const create = async ({
                               claimed = true,
+                              prepared = true,
                               material = true,
                               contact = true,
                               configured = true,
@@ -210,6 +211,12 @@ await withTestDatabase("course_readiness", async ({sql, actor}) => {
                 ),
             );
             assert.equal(claim.status, "confirmed");
+            if (prepared) {
+                for (const item of (await snap(run, teacher)).prepared_days) {
+                    await actor(teacher, `select public.mark_course_day_prepared('${run}','${item.day}','${item.schedule_key}')`);
+                }
+            }
+
         }
         const document = material
             ? await file(admin, {scope: "job_after", kind: "material", job})
@@ -519,9 +526,9 @@ await withTestDatabase("course_readiness", async ({sql, actor}) => {
         },
     );
     await check(
-        "Instruction acknowledgements bind the exact version and current assignment",
+        "Legacy acknowledgements remain versioned but cannot confirm today's preparation",
         async () => {
-            const {run} = await create();
+            const {run} = await create({prepared: false});
             await save(
                 run,
                 settings({
@@ -543,7 +550,7 @@ await withTestDatabase("course_readiness", async ({sql, actor}) => {
             const first = await ack(teacher);
             assert.equal(await ack(teacher), first);
             assert.equal(await ack(teacher, version, randomUUID()), first);
-            assert.equal(testCheck(await snap(run), "instructions").complete, true);
+            assert.equal(testCheck(await snap(run), "instructions").complete, false);
             await save(
                 run,
                 settings({
@@ -667,7 +674,8 @@ await withTestDatabase("course_readiness", async ({sql, actor}) => {
             );
             let state = await snap(run);
             assert.equal(state.percentage, 100);
-            assert.equal(state.applicable_count, 3);
+            assert.deepEqual(state.checks.filter((c) => c.applicable).map((c) => c.code),
+                ["delivery", "sessions", "instructions"]);
             const strict = await create();
             await save(strict.run, settings({agreement_required: false}));
             state = await snap(strict.run);

@@ -371,11 +371,15 @@ export const meetingUrl = nullable({
   pattern: "^https://",
   maxLength: 2048,
 });
-export const meetingLinkResult = record({
-  url: meetingUrl,
-  version: integer,
-  can_edit: boolean,
-});
+export const meetingLinkResult = record(
+  {
+    url: meetingUrl,
+    version: integer,
+    can_edit: boolean,
+    company_platform: boolean,
+  },
+  ["url", "version", "can_edit"],
+);
 
 /** Only staff see answer indices, and learner projections have no roster or attendance history. */
 const workspaceFields = {
