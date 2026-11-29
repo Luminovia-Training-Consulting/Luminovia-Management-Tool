@@ -191,6 +191,10 @@ test("Draft checks are bounded while ready events and main/manual retain complet
         step.run?.includes("playwright install-deps"),
     );
     assert.equal(libraries.if, browser.if);
+    assert.match(libraries.run, /for attempt in 1 2 3/);
+    assert.match(libraries.run, /playwright install-deps chromium webkit/);
+    assert.match(libraries.run, /playwright install-deps chromium; then exit 0/);
+    assert.match(libraries.run, /sleep "\$\(\(attempt \* 10\)\)"/);
     assert.ok(browserJob.steps.indexOf(libraries) < browserJob.steps.indexOf(browser));
     assert.equal(browser.env.PORTAL_BROWSER_SYSTEM_DEPS_READY, "1");
     const guards = ci.jobs.verify.steps.find(

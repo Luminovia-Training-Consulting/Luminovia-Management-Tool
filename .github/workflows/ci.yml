@@ -217,11 +217,18 @@ jobs:
         run: |
           # The runner's regional HTTP mirror stalled while fetching WebKit dependencies.
           sudo sed -i 's|mirror+file:/etc/apt/apt-mirrors.txt|https://archive.ubuntu.com/ubuntu/|g' /etc/apt/sources.list.d/ubuntu.sources
-          if test "$PORTAL_BROWSER_PROJECT" = desktop-chromium; then
-            npx --no-install playwright install-deps chromium webkit
-          else
-            npx --no-install playwright install-deps chromium
-          fi
+          for attempt in 1 2 3; do
+            if test "$PORTAL_BROWSER_PROJECT" = desktop-chromium; then
+              if npx --no-install playwright install-deps chromium webkit; then exit 0; fi
+            else
+              if npx --no-install playwright install-deps chromium; then exit 0; fi
+            fi
+            if test "$attempt" -lt 3; then
+              echo "Browser dependency installation failed on attempt $attempt; retrying." >&2
+              sleep "$((attempt * 10))"
+            fi
+          done
+          exit 1
       - name: Complete isolated browser acceptance
         id: browser
         if: needs.scope.outputs.profile == 'full'
