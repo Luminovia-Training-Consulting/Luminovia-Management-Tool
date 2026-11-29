@@ -148,8 +148,13 @@ test("management preparation and assigned lecturer acknowledgements update actua
         await configure.focus();
         await page.keyboard.press("Enter");
         const dialog = page.getByRole("dialog");
+        await dialog
+            .getByRole("switch", {
+                name: "Für diesen Kurs gibt es keine bereitgestellten Materialien",
+                exact: true,
+            })
+            .check();
         for (const label of [
-            "Lehrmaterialien sind erforderlich",
             "Unternehmen ist erforderlich",
             "Unternehmenskontakt ist erforderlich",
             "Dokumentierte Vereinbarung ist erforderlich",

@@ -6,7 +6,7 @@ import {expect, type Page, test} from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
 import {assertPointerReady} from "./helpers/pointer-readiness";
 import {randomUUID} from "node:crypto";
-import {actor, adminLogin, api, bookableLecturer, checked, login,} from "./helpers/accounts-support";
+import {actor, adminLogin, api, bookableLecturer, checked, login, seedCompanyBookingRequirements,} from "./helpers/accounts-support";
 
 test.skip(
     process.env.PORTAL_TEST_MODE !== "1",
@@ -79,6 +79,7 @@ test("Course source template plans ten real sessions and one linked net-only tea
             .from("organisations")
             .insert({id: org, name: `Fictional Course UI ${tag}`}),
     );
+    seedCompanyBookingRequirements(admin.id, org);
     await adminLogin(page, admin);
     await page.goto("/courses");
     await page
@@ -206,9 +207,6 @@ test("Course source template plans ten real sessions and one linked net-only tea
     await page
         .getByLabel("Konditionen (optional)", {exact: true})
         .fill(`Fictional Course complete-block terms ${tag}`);
-    await page
-        .getByLabel("Gültiger Rahmenvertrag erforderlich", {exact: true})
-        .uncheck();
     await page.getByRole("button", {name: "Speichern und Ausschreibung prüfen", exact: true}).click();
     const offerReview = page.getByRole("dialog", {name: "Ausschreibung prüfen"});
     await expect(offerReview.getByText("Lehrauftrag mit Abrechnung", {exact: true})).toBeVisible();

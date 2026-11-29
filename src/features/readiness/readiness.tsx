@@ -54,6 +54,7 @@ const flags = [
   "customer_required",
   "contact_required",
   "agreement_required",
+  "instructions_required",
 ] as const;
 const settingsFormSchema = z.object({
   ...readinessSettingsInputSchema.shape,

@@ -25,10 +25,12 @@ test("password-only authentication global publication, descriptions/HTTPS links,
         description = "Fictional <script> lesson description stays text.";
     const viewerContext = await browser.newContext(),
         viewer = await viewerContext.newPage();
-    const eventDate = new Date(Date.now() + 2 * 24 * 60 * 60 * 1000);
+    // Keep the event in the currently visible calendar day. Mobile defaults to
+    // a day view and the management list intentionally follows that range.
+    const eventDate = new Date(Date.now() + 60 * 60 * 1000);
     const day = `${eventDate.getUTCFullYear()}-${String(eventDate.getUTCMonth() + 1).padStart(2, "0")}-${String(eventDate.getUTCDate()).padStart(2, "0")}`,
-        start = `${day}T12:00`,
-        end = `${day}T14:00`;
+        start = eventDate.toISOString().slice(0, 16),
+        end = new Date(eventDate.getTime() + 2 * 60 * 60 * 1000).toISOString().slice(0, 16);
     try {
         await adminLogin(page, admin);
         await page.goto("/calendar");

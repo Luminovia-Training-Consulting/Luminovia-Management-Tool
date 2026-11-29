@@ -71,7 +71,20 @@ function cleanupWithdrawal(job: string, users: string[]) {
     where id = '${job}';
     delete
     from public.audit_events
-    where actor_id in (${owners});`;
+    where actor_id in (${owners});
+    update public.documents
+    set current_version_id = null
+    where owner_id in (${owners}) or uploaded_by in (${owners});
+    delete
+    from public.document_versions
+    where document_id in (select id from public.documents where owner_id in (${owners}) or uploaded_by in (${owners}))
+       or uploaded_by in (${owners});
+    delete
+    from public.documents
+    where owner_id in (${owners}) or uploaded_by in (${owners});
+    delete
+    from public.contracts
+    where user_id in (${owners});`;
     execFileSync(
         "docker",
         [

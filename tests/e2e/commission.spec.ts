@@ -7,7 +7,7 @@ import AxeBuilder from "@axe-core/playwright";
 import {createClient} from "@supabase/supabase-js";
 import {randomUUID} from "node:crypto";
 import {readFile} from "node:fs/promises";
-import {checked, seedLecturerBookingRequirements} from "./helpers/accounts-support";
+import {checked, seedCompanyBookingRequirements, seedLecturerBookingRequirements} from "./helpers/accounts-support";
 
 test.skip(
     process.env.PORTAL_TEST_MODE !== "1",
@@ -172,6 +172,7 @@ test("client full-fee request becomes a net-only lecturer assignment with immuta
         .select("id")
         .single();
     expect(org.error).toBeNull();
+    seedCompanyBookingRequirements(owner.id, org.data!.id);
     expect(
         (
             await service()
@@ -260,9 +261,6 @@ test("client full-fee request becomes a net-only lecturer assignment with immuta
         await dialog
             .getByLabel("Konditionen", {exact: true})
             .fill("Fictional lecturer assignment terms.");
-        await dialog
-            .getByLabel("Gültiger Rahmenvertrag erforderlich", {exact: true})
-            .uncheck();
         await dialog
             .getByRole("button", {
                 name: "Als Lehrauftrag veröffentlichen",
