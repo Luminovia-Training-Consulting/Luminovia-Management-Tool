@@ -2,6 +2,7 @@
 import assert from "node:assert/strict";
 import {randomUUID} from "node:crypto";
 import {quoteSql as q, withTestDatabase} from "./testing/database.mjs";
+import {takeoverLecturerFixtures} from "./testing/takeover-fixtures.mjs";
 
 let checks = 0;
 await withTestDatabase("job_discovery", async ({sql, actor}) => {
@@ -15,6 +16,7 @@ await withTestDatabase("job_discovery", async ({sql, actor}) => {
     await sql(
         `insert into auth.users(id,email)values${people.map((id, i) => `('${id}','discovery-${i}@example.invalid')`).join(",")};insert into public.user_roles(user_id,role)values('${manager}','admin'),('${teacher}','lecturer'),('${peer}','lecturer'),('${client}','client'),('${learner}','participant');insert into public.topics(id,label_de,label_en,kind,aliases)values('${topic}','Fiktives Werkzeug','Fictional tool','tool',array['Exact%_Alias'])`,
     );
+    await takeoverLecturerFixtures(sql, [teacher]);
     const check = async (name, run) => {
         await run();
         checks++;

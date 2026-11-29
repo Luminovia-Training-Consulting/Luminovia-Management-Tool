@@ -3,6 +3,7 @@
 import assert from "node:assert/strict";
 import {readFile} from "node:fs/promises";
 import {applyPasswordOnlyPermissionPolicy, quoteSql, withTestDatabase,} from "./testing/database.mjs";
+import {takeoverLecturerFixtures} from "./testing/takeover-fixtures.mjs";
 
 const admin = "b5000000-0000-4000-8000-000000000001";
 const teacher = "b5000000-0000-4000-8000-000000000002";
@@ -57,6 +58,7 @@ const scopedCounts = `select jsonb_build_object('organisations',(select count(*)
 await withTestDatabase("schedule_finite", async ({sql, actor}) => {
     await applyPasswordOnlyPermissionPolicy(sql);
     await seed(sql);
+    await takeoverLecturerFixtures(sql, [teacher]);
     /** Submits the controlled job as AAL1 management through create_job so real interval constraints apply. */
     const create = async (values = payload) =>
         await actor(
