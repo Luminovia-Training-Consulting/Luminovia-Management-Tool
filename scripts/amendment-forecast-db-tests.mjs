@@ -105,6 +105,37 @@ insert into public.organisations(id,name)values(${q(org)},'Fictional effective f
                 `public.save_lecturer_compensation(${q(teacher)},'percent',37,200,'AUD',1)`,
                 "aal1",
             );
+            const [cvDocument, cvVersion, cvClient, contract] = Array.from(
+                {length: 4},
+                randomUUID,
+            );
+            await sql(`
+              insert into public.documents(
+                id,owner_id,uploaded_by,scope,kind,original_name,mime_type,
+                size_bytes,status,client_id
+              ) values (
+                ${q(cvDocument)},${q(teacher)},${q(teacher)},'personal','cv',
+                'Fictional verified lecturer CV.pdf','application/pdf',1,'clean',
+                ${q(cvClient)}
+              );
+              insert into public.document_versions(
+                id,document_id,uploaded_by,client_id,version,object_path,
+                original_name,mime_type,size_bytes,status,sha256,scanner_version
+              ) values (
+                ${q(cvVersion)},${q(cvDocument)},${q(teacher)},${q(cvClient)},1,
+                ${q(`test-fixtures/cv/${cvVersion}.pdf`)},
+                'Fictional verified lecturer CV.pdf','application/pdf',1,'clean',
+                repeat('a',64),'isolated-database-fixture'
+              );
+              update public.documents set current_version_id=${q(cvVersion)}
+                where id=${q(cvDocument)};
+              insert into public.contracts(
+                id,user_id,status,effective_from,expires_at,version,title
+              ) values (
+                ${q(contract)},${q(teacher)},'active','2050-01-01T00:00:00Z',
+                '2099-01-01T00:00:00Z',1,'Fictional amendment forecast test agreement'
+              );
+            `);
             /** Normal online publication/claim captures the original immutable charge. */
             const make = async ({
                                     currency = "AUD",
