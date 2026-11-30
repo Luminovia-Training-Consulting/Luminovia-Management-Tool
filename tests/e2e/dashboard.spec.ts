@@ -142,13 +142,13 @@ test("dashboard previews show actual own activity, scanned files and private app
     await expect(
         files.getByRole("link", {name: filename, exact: true}),
     ).toBeVisible();
-    await files.getByRole("link", {name: filename, exact: true}).click();
-    await expect(page).toHaveURL(
-        new RegExp(`/files\\?q=${filename.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`),
-    );
-    await expect(
-        page.getByRole("searchbox", {name: "Dateien suchen", exact: true}),
-    ).toHaveValue(filename);
+    const documentLink = files.getByRole("link", {name: filename, exact: true});
+    const documentHref = await documentLink.getAttribute("href");
+    expect(documentHref).toMatch(/^\/files#document=[0-9a-f-]{36}$/);
+    const documentId = documentHref!.slice("/files#document=".length);
+    await documentLink.click();
+    await expect(page).toHaveURL(new RegExp(`/files#document=${documentId}$`));
+    await expect(page.getByText(filename, {exact: true})).toBeVisible();
     await page.goto("/");
     await expect(page.getByText(ownTitle, {exact: true})).toBeVisible();
     // Use the actual reduced-motion preference for a stable accessibility
