@@ -3683,6 +3683,8 @@ One immutable version has at most one active writer lease. Existing objects are 
 
 Shared SQL upload contract: `deletion_upload_begin(p_document_id,p_version_id)` service-only returns lease UUID after checking the document is not fenced; `deletion_upload_end(p_lease_id)` releases only server-owned lease after all awaited writes/cleanup. `_deletion_work` reports pending leases. Private document/Storage fence helpers must cover exact reserved paths; tests include a delayed promotion racing deletion and post-completion download404.
 
+The deletion worker validates the complete correlated work receipt and every exact bucket/path before its first Storage removal. It also requires a matching completed receipt before reporting success; malformed or incomplete privileged responses fail closed.
+
 <a id="section-permanent-deletion-ui-and-verification"></a>
 
 ## UI and verification
