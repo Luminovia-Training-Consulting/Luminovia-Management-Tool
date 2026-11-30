@@ -162,6 +162,16 @@ it("expiry makes the snapshot unreadable and removes its stored data", async () 
   ).toBeNull();
   expect(await raw()).toBeUndefined();
 });
+it("does not clear a fresh save queued while an expired snapshot is being read", async () => {
+  const expired = await refreshOfflineSchedule(owner);
+  const reading = readOfflineSchedule(owner, Date.parse(expired.expires_at));
+  response([{ ...event, title: "Refreshed fictional session" }]);
+  const saving = refreshOfflineSchedule(owner);
+  expect(await reading).toBeNull();
+  const fresh = await saving;
+  expect(await readOfflineSchedule(owner)).toEqual(fresh);
+  expect(fresh.items[0].title).toBe("Refreshed fictional session");
+});
 it("explicit deletion cancels an in-flight opt-in and prevents its late write", async () => {
   let finish: (value: unknown) => void = () => {};
   mocks.rpc.mockReturnValue({

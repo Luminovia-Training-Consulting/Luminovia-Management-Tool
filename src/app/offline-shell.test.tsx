@@ -151,6 +151,17 @@ it("shows only the explicit teaching snapshot while a fresh profile query is pau
   ).toBeNull();
   expect(state.profile).not.toHaveBeenCalled();
 });
+it("hides teaching details immediately when the storage owner changes", async () => {
+  show();
+  expect(await screen.findByText("Fictional Brisbane teaching")).toBeVisible();
+  act(() => {
+    synchronizeOfflineActor("22222222-2222-4222-8222-222222222222");
+  });
+  expect(screen.queryByText("Fictional Brisbane teaching")).toBeNull();
+  await waitFor(async () =>
+    expect(await readOfflineSchedule(actor)).toBeNull(),
+  );
+});
 it.each([{ active: false }, null])(
   "hides and clears the snapshot for a known unavailable profile %j",
   async (profile) => {
