@@ -151,6 +151,7 @@ test("Course source template plans ten real sessions and one linked net-only tea
         runDialog.getByLabel("Kursvorlage", {exact: true}),
     ).toHaveValue(block.default_template_id);
     await expect(runDialog.getByLabel("Organisation", {exact: true})).toHaveValue("");
+    await runDialog.getByRole("button", {name: "Weiter", exact: true}).click();
     await runDialog
         .getByLabel("Erster Unterrichtstag", {exact: true})
         .fill("2037-07-06");
@@ -164,6 +165,7 @@ test("Course source template plans ten real sessions and one linked net-only tea
     await runDialog
         .getByLabel("Ort / Zugangslink", {exact: true})
         .fill(venue);
+    await runDialog.getByRole("button", {name: "Weiter", exact: true}).click();
     await runDialog
         .getByRole("button", {name: "Entwurf speichern", exact: true})
         .click();
@@ -334,14 +336,17 @@ test("Company portal authors a template and saves an unpublished run", async ({p
     const run = page.getByRole("dialog", {name: "Neuen Kursentwurf starten", exact: true});
     await expect(run.getByLabel("Organisation", {exact: true})).toHaveValue(organisationId);
     await expect(run.getByRole("button", {name: /Kurskatalog anzeigen|Auftrag für die Stellenbörse erstellen/})).toHaveCount(0);
+    await run.getByRole("button", {name: "Weiter", exact: true}).click();
     await run.getByLabel("Beginn 1", {exact: true}).fill("2037-07-06T09:00");
     await run.getByLabel("Ende 1", {exact: true}).fill("2037-07-06T16:00");
     await run.getByRole("button", {name: "Zwischenstand speichern", exact: true}).click();
     await expect(run.getByText("Entwurf auf dem Server gespeichert.")).toBeVisible();
     await page.reload();
+    await run.getByRole("button", {name: "Termine und Durchführung", exact: true}).click();
     await expect(run.getByLabel("Beginn 1", {exact: true})).toHaveValue("2037-07-06T09:00");
     await expect(run.getByLabel("Ende 1", {exact: true})).toHaveValue("2037-07-06T16:00");
 
+    await run.getByRole("button", {name: "Weiter", exact: true}).click();
     await run.getByRole("button", {name: "Entwurf speichern", exact: true}).click();
     await expect(run).toBeHidden({timeout: 20000});
     await expect(

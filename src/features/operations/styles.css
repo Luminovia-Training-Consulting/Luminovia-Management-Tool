@@ -688,3 +688,36 @@
   white-space: normal;
   overflow-wrap: anywhere;
 }
+
+/* Only the current creation step is shown. Hidden controls keep their form state. */
+.course-create-step:not([hidden]) {
+  display: grid;
+  min-width: 0;
+  gap: 1rem;
+}
+
+.course-create-step > :is(h3, .field, .form-row, .form-actions, .muted) {
+  margin: 0;
+}
+
+.course-create-steps ol {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 11rem), 1fr));
+  gap: 0.5rem;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.course-create-steps .button {
+  justify-content: flex-start;
+  text-align: start;
+  width: 100%;
+  min-height: 44px;
+  white-space: normal;
+}
+
+.course-create-steps .button[aria-current="step"] {
+  border: 1px solid var(--brand);
+  font-weight: 700;
+}

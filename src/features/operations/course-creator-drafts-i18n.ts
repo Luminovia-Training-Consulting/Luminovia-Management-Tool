@@ -74,10 +74,14 @@ const labels = {
     "Review the imported text for private details before creating the course.",
   ],
   schedule: ["Termine und Durchführung", "Schedule and delivery"],
-  review: [
-    "Kurs anlegen und nächsten Schritt wählen",
-    "Create the course and choose the next step",
+  steps: ["Schritte der Kursplanung", "Course planning steps"],
+  reviewStep: ["Prüfen und speichern", "Review and save"],
+  reviewSchedule: [
+    "{{count}} geplant · {{zone}}",
+    "{{count}} planned · {{zone}}",
   ],
+  nextStep: ["Weiter", "Next"],
+  previousStep: ["Zurück", "Back"],
   offerHint: [
     "Die Vergütung und Freigabe folgen im Lehrauftrag. Teilnehmendenzugriff wird separat eingerichtet.",
     "Configure remuneration and publication in the teaching offer. Participant access is configured separately.",

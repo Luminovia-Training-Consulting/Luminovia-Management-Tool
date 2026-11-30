@@ -4,6 +4,8 @@ import {
   useEffect,
   useRef,
   useState,
+  useId,
+  useLayoutEffect,
   type ReactNode,
 } from "react";
 import { Link } from "react-router-dom";
@@ -369,6 +371,10 @@ export function TemplateForm({
   );
 }
 
+/** Keep the same registered inputs and draft across all creation steps. */
+const courseSteps = ["information", "schedule", "review"] as const;
+type CourseStep = (typeof courseSteps)[number];
+
 /** Plan a run from a template with specific local times, customer and delivery mode. */
 export function RunForm({
   original,
@@ -416,6 +422,23 @@ export function RunForm({
   const { t, i18n } = useTranslation("operations");
   const creatorText = useTranslation("courseCreator").t;
   const draftOnly = Boolean(initialTemplateId) && !original && !creator;
+  const stepId = useId();
+  const [step, setStep] = useState<CourseStep>(
+    focusTarget === "schedule" ? "schedule" : "information",
+  );
+  const stepHeadings = useRef<Partial<Record<CourseStep, HTMLHeadingElement>>>(
+    {},
+  );
+  const pendingStepFocus = useRef<CourseStep | "schedule-error" | undefined>(
+    undefined,
+  );
+  function goToStep(next: CourseStep) {
+    if (next === step) stepHeadings.current[next]?.focus();
+    else {
+      pendingStepFocus.current = next;
+      setStep(next);
+    }
+  }
   const { session } = useAuth();
   const actor = session!.user.id;
   const draftSaver = useCourseCreatorDraftSaver(
@@ -470,6 +493,7 @@ export function RunForm({
         ? newCourseSchema.extend({ organisation_id: z.uuid() })
         : newCourseSchema,
     ),
+    shouldFocusError: Boolean(original),
     defaultValues: creator?.saved?.payload?.run ?? {
       template_id: original?.template_id ?? initialTemplateId ?? "",
       organisation_id:
@@ -519,6 +543,19 @@ export function RunForm({
     (entry) => entry.starts_at || entry.ends_at,
   ).length;
   const schedule = useRef<HTMLFieldSetElement>(null);
+  function focusScheduleError() {
+    if (original || step === "schedule") schedule.current?.focus();
+    else {
+      pendingStepFocus.current = "schedule-error";
+      setStep("schedule");
+    }
+  }
+  useLayoutEffect(() => {
+    const target = pendingStepFocus.current;
+    pendingStepFocus.current = undefined;
+    if (target === "schedule-error") schedule.current?.focus();
+    else if (target) stepHeadings.current[target]?.focus();
+  }, [step]);
   useEffect(() => {
     if (!focusTarget) return;
     const frame = requestAnimationFrame(() => {
@@ -699,7 +736,7 @@ export function RunForm({
       );
       if (!sessions) {
         setTimeError(true);
-        schedule.current?.focus();
+        focusScheduleError();
         throw new Error("time");
       }
       if (creator) {
@@ -864,24 +901,86 @@ export function RunForm({
   });
 
   const submitRun = (offer = false) =>
-    handleSubmit(async (values) => {
-      if (save.isPending || (offer && !activeOrganisation)) return;
-      const draft = !values.template_id
-        ? await content.trigger(undefined, { shouldFocus: true })
-        : true;
-      if (!draft) return;
-      const fields = !values.template_id
-        ? templateSchema.parse(content.getValues())
-        : undefined;
-      save.mutate({
-        kind: "run",
-        values,
-        content: fields,
-        offer,
-      });
-    });
+    handleSubmit(
+      async (values) => {
+        if (save.isPending || (offer && !activeOrganisation)) return;
+        const draft = !values.template_id
+          ? await content.trigger(undefined, { shouldFocus: true })
+          : true;
+        if (!draft) {
+          if (!original) goToStep("information");
+          return;
+        }
+        const fields = !values.template_id
+          ? templateSchema.parse(content.getValues())
+          : undefined;
+        save.mutate({
+          kind: "run",
+          values,
+          content: fields,
+          offer,
+        });
+      },
+      (invalid) => {
+        if (original) return;
+        const scheduleInvalid =
+          invalid.sessions ||
+          invalid.time_zone ||
+          invalid.venue ||
+          invalid.delivery_type;
+        if (invalid.sessions) setTimeError(true);
+        goToStep(scheduleInvalid ? "schedule" : "information");
+      },
+    );
+  const stepTitle = (item: CourseStep) =>
+    creatorText(item === "review" ? "reviewStep" : item);
+  const heading = (item: CourseStep) =>
+    !original && (
+      <h3
+        id={`${stepId}-${item}-title`}
+        tabIndex={-1}
+        ref={(node) => {
+          if (node) stepHeadings.current[item] = node;
+          else delete stepHeadings.current[item];
+        }}
+      >
+        {stepTitle(item)}
+      </h3>
+    );
+  const stepIndex = courseSteps.indexOf(step);
+  const nextStep = courseSteps[stepIndex + 1];
+  const previousStep = courseSteps[stepIndex - 1];
+  async function advance() {
+    if (!nextStep || save.isPending) return;
+    if (step === "information" && needsContent) {
+      if (!(await content.trigger(undefined, { shouldFocus: true }))) return;
+    }
+    if (step === "schedule") {
+      const dates = resolveCourseSessions(
+        getValues("sessions"),
+        zone,
+        sessionOrigins.current,
+      );
+      setTimeError(!dates);
+      if (!dates) {
+        focusScheduleError();
+        return;
+      }
+    }
+    goToStep(nextStep);
+  }
+
   return (
-    <form className="course-run-editor" noValidate onSubmit={submitRun()}>
+    <form
+      className="course-run-editor"
+      noValidate
+      onSubmit={(event) => {
+        if (!original && nextStep) {
+          event.preventDefault();
+          void advance();
+        } else void submitRun()(event);
+      }}
+    >
       {linked && (
         <Notice>
           <p>
@@ -898,224 +997,283 @@ export function RunForm({
           </ul>
         </Notice>
       )}
-      {creator && <h3>{creatorText("information")}</h3>}
-      {canEditCourseDetails && !linked && !academy && !companyOnly && (
-        <Field id="run-teaching-language" label={t("teachingLanguage")}>
-          <select id="run-teaching-language" {...register("teaching_language")}>
-            <option value="">{t("teachingLanguageUnset")}</option>
-            <option value="de">{t("teachingLanguageGerman")}</option>
-            <option value="en">{t("teachingLanguageEnglish")}</option>
-          </select>
-        </Field>
+      {!original && (
+        <nav aria-label={creatorText("steps")} className="course-create-steps">
+          <ol>
+            {courseSteps.map((item, index) => (
+              <li key={item}>
+                <Button
+                  type="button"
+                  variant={step === item ? "secondary" : "ghost"}
+                  aria-current={step === item ? "step" : undefined}
+                  aria-controls={`${stepId}-${item}`}
+                  onClick={() => goToStep(item)}
+                >
+                  <span aria-hidden="true">{index + 1}</span>
+                  {stepTitle(item)}
+                </Button>
+              </li>
+            ))}
+          </ol>
+        </nav>
       )}
-      {sourceSearch}
-      <div className="course-run-source-fields">
-        {(!canEditCourseDetails || !canEditCompany) && (
-          <dl className="course-run-retained-details">
-            {!canEditCourseDetails && (
-              <>
+      <div
+        className="course-create-step"
+        id={`${stepId}-information`}
+        role={original ? undefined : "group"}
+        aria-labelledby={original ? undefined : `${stepId}-information-title`}
+        hidden={!original && step !== "information"}
+      >
+        {heading("information")}
+        {canEditCourseDetails && !linked && !academy && !companyOnly && (
+          <Field id="run-teaching-language" label={t("teachingLanguage")}>
+            <select
+              id="run-teaching-language"
+              {...register("teaching_language")}
+            >
+              <option value="">{t("teachingLanguageUnset")}</option>
+              <option value="de">{t("teachingLanguageGerman")}</option>
+              <option value="en">{t("teachingLanguageEnglish")}</option>
+            </select>
+          </Field>
+        )}
+        {sourceSearch}
+        <div className="course-run-source-fields">
+          {(!canEditCourseDetails || !canEditCompany) && (
+            <dl className="course-run-retained-details">
+              {!canEditCourseDetails && (
+                <>
+                  <div>
+                    <dt>{t("template")}</dt>
+                    <dd>
+                      {selectedTemplate?.title ?? t("courseRecordUnavailable")}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt>{t("timezone")}</dt>
+                    <dd>{zone}</dd>
+                  </div>
+                  <div>
+                    <dt>{t("delivery")}</dt>
+                    <dd>{t(original!.delivery_type)}</dd>
+                  </div>
+                </>
+              )}
+              {!canEditCompany && (
                 <div>
-                  <dt>{t("template")}</dt>
+                  <dt>{t("organisation")}</dt>
                   <dd>
-                    {selectedTemplate?.title ?? t("courseRecordUnavailable")}
+                    {currentOrganisation?.name ??
+                      t(
+                        original?.organisation_id
+                          ? "courseRecordUnavailable"
+                          : "none",
+                      )}
                   </dd>
                 </div>
-                <div>
-                  <dt>{t("timezone")}</dt>
-                  <dd>{zone}</dd>
-                </div>
-                <div>
-                  <dt>{t("delivery")}</dt>
-                  <dd>{t(original!.delivery_type)}</dd>
-                </div>
-              </>
-            )}
-            {!canEditCompany && (
-              <div>
-                <dt>{t("organisation")}</dt>
-                <dd>
-                  {currentOrganisation?.name ??
-                    t(
-                      original?.organisation_id
-                        ? "courseRecordUnavailable"
-                        : "none",
-                    )}
-                </dd>
-              </div>
-            )}
-          </dl>
-        )}
-        {canEditCourseDetails && (
-          <Field
-            id="run-template"
-            label={t("template")}
-            error={Boolean(errors.template_id)}
-          >
-            <select
-              id="run-template"
-              {...register("template_id", {
-                onChange: (event) => {
-                  // Company planning is already bound to the selected company.
-                  if (companyOnly || creator?.saved?.from_enquiry) return;
-                  const owner = templates.find(
-                    ({ id }) => id === event.target.value,
-                  )?.owner_organisation_id;
-                  if (owner) setValue("organisation_id", owner);
-                },
-              })}
-            >
-              {!original && !companyOnly && (
-                <option value="">{t("newCourseContent")}</option>
               )}
-              {original &&
-                !templates.some(
-                  (template) => template.id === original.template_id,
-                ) && (
-                  <option value={original.template_id}>
+            </dl>
+          )}
+          {canEditCourseDetails && (
+            <Field
+              id="run-template"
+              label={t("template")}
+              error={Boolean(errors.template_id)}
+            >
+              <select
+                id="run-template"
+                {...register("template_id", {
+                  onChange: (event) => {
+                    // Company planning is already bound to the selected company.
+                    if (companyOnly || creator?.saved?.from_enquiry) return;
+                    const owner = templates.find(
+                      ({ id }) => id === event.target.value,
+                    )?.owner_organisation_id;
+                    if (owner) setValue("organisation_id", owner);
+                  },
+                })}
+              >
+                {!original && !companyOnly && (
+                  <option value="">{t("newCourseContent")}</option>
+                )}
+                {original &&
+                  !templates.some(
+                    (template) => template.id === original.template_id,
+                  ) && (
+                    <option value={original.template_id}>
+                      {t("courseRecordUnavailable")}
+                    </option>
+                  )}
+                {templates
+                  .filter(
+                    (template) =>
+                      (!template.archived_at ||
+                        template.id === original?.template_id) &&
+                      (!creator?.saved?.from_enquiry ||
+                        !template.owner_organisation_id ||
+                        template.owner_organisation_id ===
+                          selectedOrganisationId),
+                  )
+                  .map((template) => (
+                    <option value={template.id} key={template.id}>
+                      {template.title}
+                    </option>
+                  ))}
+              </select>
+            </Field>
+          )}
+          {creator?.saved?.from_enquiry && needsContent && (
+            <p className="muted">{creatorText("enquirySourceReview")}</p>
+          )}
+          {creator?.saved?.from_enquiry && (
+            <div className="field">
+              <input type="hidden" {...register("organisation_id")} />
+              <strong>{t("organisation")}</strong>
+              <span>
+                {organisations.find(({ id }) => id === selectedOrganisationId)
+                  ?.name ?? t("courseRecordUnavailable")}
+              </span>
+            </div>
+          )}
+          {canEditCompany && !creator?.saved?.from_enquiry && (
+            <Field
+              id="run-org"
+              label={t("organisation")}
+              error={Boolean(errors.organisation_id)}
+              hint={
+                focusTarget === "organisation"
+                  ? t("offerOrganisationRequired")
+                  : undefined
+              }
+            >
+              <select id="run-org" {...register("organisation_id")}>
+                {!selectedTemplate?.owner_organisation_id &&
+                  (!linked || !original?.organisation_id) && (
+                    <option value="" disabled={linked || academy}>
+                      {t(academy ? "learning:choose" : "none")}
+                    </option>
+                  )}
+                {original?.organisation_id && !currentOrganisation && (
+                  <option value={original.organisation_id}>
                     {t("courseRecordUnavailable")}
                   </option>
                 )}
-              {templates
-                .filter(
-                  (template) =>
-                    (!template.archived_at ||
-                      template.id === original?.template_id) &&
-                    (!creator?.saved?.from_enquiry ||
-                      !template.owner_organisation_id ||
-                      template.owner_organisation_id ===
-                        selectedOrganisationId),
-                )
-                .map((template) => (
-                  <option value={template.id} key={template.id}>
-                    {template.title}
-                  </option>
-                ))}
-            </select>
-          </Field>
-        )}
-        {creator?.saved?.from_enquiry && needsContent && (
-          <p className="muted">{creatorText("enquirySourceReview")}</p>
-        )}
-        {creator?.saved?.from_enquiry && (
-          <div className="field">
-            <input type="hidden" {...register("organisation_id")} />
-            <strong>{t("organisation")}</strong>
-            <span>
-              {organisations.find(({ id }) => id === selectedOrganisationId)
-                ?.name ?? t("courseRecordUnavailable")}
-            </span>
-          </div>
-        )}
-        {canEditCompany && !creator?.saved?.from_enquiry && (
-          <Field
-            id="run-org"
-            label={t("organisation")}
-            error={Boolean(errors.organisation_id)}
-            hint={
-              focusTarget === "organisation"
-                ? t("offerOrganisationRequired")
-                : undefined
-            }
-          >
-            <select id="run-org" {...register("organisation_id")}>
-              {!selectedTemplate?.owner_organisation_id &&
-                (!linked || !original?.organisation_id) && (
-                  <option value="" disabled={linked || academy}>
-                    {t(academy ? "learning:choose" : "none")}
-                  </option>
-                )}
-              {original?.organisation_id && !currentOrganisation && (
-                <option value={original.organisation_id}>
-                  {t("courseRecordUnavailable")}
-                </option>
-              )}
-              {organisations
-                .filter(
-                  (org) =>
-                    (!selectedTemplate?.owner_organisation_id ||
-                      org.id === selectedTemplate.owner_organisation_id) &&
-                    (!org.archived_at || org.id === original?.organisation_id),
-                )
-                .map((org) => (
-                  <option
-                    value={org.id}
-                    key={org.id}
-                    disabled={Boolean(org.archived_at)}
-                  >
-                    {org.name}
-                  </option>
-                ))}
-            </select>
-          </Field>
-        )}
-        {creator &&
-          !academy &&
-          !companyOnly &&
-          activeOrganisation &&
-          selectedOrganisationId && (
-            <Suspense fallback={null}>
-              <OperationalPresetPicker
-                key={selectedOrganisationId}
-                actor={actor}
-                organisation={selectedOrganisationId}
-                applied={matchingPreset}
-                dirtyZone={Boolean(dirtyFields.time_zone || initialSchedule)}
-                dirtyDelivery={Boolean(
-                  dirtyFields.delivery_type || dirtyFields.venue,
-                )}
-                disabled={save.isPending}
-                onApply={(preset, inheritZone, inheritDelivery) => {
-                  const config = preset.config;
-                  if (config.time_zone && inheritZone)
-                    changeZone(config.time_zone);
-                  if (config.delivery && inheritDelivery)
+                {organisations
+                  .filter(
+                    (org) =>
+                      (!selectedTemplate?.owner_organisation_id ||
+                        org.id === selectedTemplate.owner_organisation_id) &&
+                      (!org.archived_at ||
+                        org.id === original?.organisation_id),
+                  )
+                  .map((org) => (
+                    <option
+                      value={org.id}
+                      key={org.id}
+                      disabled={Boolean(org.archived_at)}
+                    >
+                      {org.name}
+                    </option>
+                  ))}
+              </select>
+            </Field>
+          )}
+          {creator &&
+            !academy &&
+            !companyOnly &&
+            activeOrganisation &&
+            selectedOrganisationId && (
+              <Suspense fallback={null}>
+                <OperationalPresetPicker
+                  key={selectedOrganisationId}
+                  actor={actor}
+                  organisation={selectedOrganisationId}
+                  applied={matchingPreset}
+                  dirtyZone={Boolean(dirtyFields.time_zone || initialSchedule)}
+                  dirtyDelivery={Boolean(
+                    dirtyFields.delivery_type || dirtyFields.venue,
+                  )}
+                  disabled={save.isPending}
+                  onApply={(preset, inheritZone, inheritDelivery) => {
+                    const config = preset.config;
+                    if (config.time_zone && inheritZone)
+                      changeZone(config.time_zone);
+                    if (config.delivery && inheritDelivery)
+                      setValue(
+                        "delivery_type",
+                        config.delivery.mode === "onsite" ? "onsite" : "online",
+                        { shouldDirty: true },
+                      );
                     setValue(
-                      "delivery_type",
-                      config.delivery.mode === "onsite" ? "onsite" : "online",
+                      "operational_preset",
+                      {
+                        id: preset.id,
+                        revision: preset.revision,
+                        organisation_id: selectedOrganisationId,
+                        apply_delivery: Boolean(
+                          config.delivery && inheritDelivery,
+                        ),
+                        starts_at: config.starts_at,
+                        ends_at: config.ends_at,
+                      },
                       { shouldDirty: true },
                     );
-                  setValue(
-                    "operational_preset",
-                    {
-                      id: preset.id,
-                      revision: preset.revision,
-                      organisation_id: selectedOrganisationId,
-                      apply_delivery: Boolean(
-                        config.delivery && inheritDelivery,
-                      ),
-                      starts_at: config.starts_at,
-                      ends_at: config.ends_at,
-                    },
-                    { shouldDirty: true },
-                  );
-                }}
-                onClear={() =>
-                  setValue("operational_preset", null, { shouldDirty: true })
+                  }}
+                  onClear={() =>
+                    setValue("operational_preset", null, { shouldDirty: true })
+                  }
+                />
+              </Suspense>
+            )}
+          {needsContent &&
+            (!academy && topics.isPending ? (
+              <Loading />
+            ) : !academy && topics.isError ? (
+              <ErrorState retry={() => void topics.refetch()} />
+            ) : (
+              <CourseContentFields
+                register={content.register}
+                errors={content.formState.errors}
+                topics={topics.data ?? []}
+                selectedTopicIds={topicIds}
+                onTopicsChange={(ids) =>
+                  content.setValue("topic_ids", ids, { shouldDirty: true })
                 }
               />
-            </Suspense>
-          )}
-        {needsContent &&
-          (!academy && topics.isPending ? (
-            <Loading />
-          ) : !academy && topics.isError ? (
-            <ErrorState retry={() => void topics.refetch()} />
-          ) : (
-            <CourseContentFields
-              register={content.register}
-              errors={content.formState.errors}
-              topics={topics.data ?? []}
-              selectedTopicIds={topicIds}
-              onTopicsChange={(ids) =>
-                content.setValue("topic_ids", ids, { shouldDirty: true })
-              }
-            />
-          ))}
-        {canReadBlockPlanning &&
-          selectedTemplate?.building_block_id &&
-          blockPlanning.isError && (
-            <ErrorState retry={() => void blockPlanning.refetch()} />
-          )}
+            ))}
+          {canReadBlockPlanning &&
+            selectedTemplate?.building_block_id &&
+            blockPlanning.isError && (
+              <ErrorState retry={() => void blockPlanning.refetch()} />
+            )}
+        </div>
+        {needsContent && !creator && (
+          <div className="form-actions">
+            <Button
+              type="button"
+              variant="secondary"
+              disabled={!online || save.isPending || !topicsReady}
+              onClick={content.handleSubmit((values) =>
+                save.mutate({
+                  kind: "template",
+                  content: values,
+                  owner: selectedOrganisationId,
+                }),
+              )}
+            >
+              {t("saveAsTemplate")}
+            </Button>
+          </div>
+        )}
+      </div>
+      <div
+        className="course-create-step"
+        id={`${stepId}-schedule`}
+        role={original ? undefined : "group"}
+        aria-labelledby={original ? undefined : `${stepId}-schedule-title`}
+        hidden={!original && step !== "schedule"}
+      >
+        {heading("schedule")}
         {canEditCourseDetails && (
           <div className="form-row">
             <Field
@@ -1157,199 +1315,202 @@ export function RunForm({
             </Field>
           </div>
         )}
-      </div>
-      {creator && <h3>{creatorText("schedule")}</h3>}
-      <Field id="run-venue" label={t("venue")} error={Boolean(errors.venue)}>
-        <input
-          id="run-venue"
-          {...register("venue", {
-            onChange: () =>
-              matchingPreset?.apply_delivery &&
-              setValue(
-                "operational_preset",
-                { ...matchingPreset, apply_delivery: false },
-                { shouldDirty: true },
-              ),
-          })}
-        />
-      </Field>
-      <fieldset
-        className="operations-topic-field"
-        ref={schedule}
-        tabIndex={-1}
-        aria-describedby={timeError ? "run-schedule-error" : undefined}
-      >
-        <legend>{t("sessions")}</legend>
-        {timeError && (
-          <div id="run-schedule-error">
-            <Notice kind="error">{t("timeInvalid")}</Notice>
-          </div>
-        )}
-        {canEditSchedule ? (
-          <>
-            <CourseSchedulePlanner
-              zone={zone}
-              suggestedDays={selectedBlock?.duration_days}
-              suggestedStart={matchingPreset?.starts_at ?? undefined}
-              suggestedEnd={matchingPreset?.ends_at ?? undefined}
-              editedSessionCount={editedSessionCount}
-              disabled={!online || save.isPending}
-              onApply={replace}
-            />
-            {editedSessionCount > 1 && (
-              <CourseSessionBulkEdit
-                entries={fields.flatMap(({ id }, index) =>
-                  editedSessions[index]
-                    ? [{ id, row: editedSessions[index] }]
-                    : [],
-                )}
+        <Field id="run-venue" label={t("venue")} error={Boolean(errors.venue)}>
+          <input
+            id="run-venue"
+            {...register("venue", {
+              onChange: () =>
+                matchingPreset?.apply_delivery &&
+                setValue(
+                  "operational_preset",
+                  { ...matchingPreset, apply_delivery: false },
+                  { shouldDirty: true },
+                ),
+            })}
+          />
+        </Field>
+        <fieldset
+          className="operations-topic-field"
+          ref={schedule}
+          tabIndex={-1}
+          aria-describedby={timeError ? "run-schedule-error" : undefined}
+        >
+          <legend>{t("sessions")}</legend>
+          {timeError && (
+            <div id="run-schedule-error">
+              <Notice kind="error">{t("timeInvalid")}</Notice>
+            </div>
+          )}
+          {canEditSchedule ? (
+            <>
+              <CourseSchedulePlanner
                 zone={zone}
+                suggestedDays={selectedBlock?.duration_days}
+                suggestedStart={matchingPreset?.starts_at ?? undefined}
+                suggestedEnd={matchingPreset?.ends_at ?? undefined}
+                editedSessionCount={editedSessionCount}
                 disabled={!online || save.isPending}
-                canApply={(rows) =>
-                  Boolean(
-                    resolveCourseSessions(
-                      rows.filter(
-                        ({ starts_at, ends_at }) => starts_at || ends_at,
+                onApply={replace}
+              />
+              {editedSessionCount > 1 && (
+                <CourseSessionBulkEdit
+                  entries={fields.flatMap(({ id }, index) =>
+                    editedSessions[index]
+                      ? [{ id, row: editedSessions[index] }]
+                      : [],
+                  )}
+                  zone={zone}
+                  disabled={!online || save.isPending}
+                  canApply={(rows) =>
+                    Boolean(
+                      resolveCourseSessions(
+                        rows.filter(
+                          ({ starts_at, ends_at }) => starts_at || ends_at,
+                        ),
+                        zone,
+                        sessionOrigins.current,
                       ),
-                      zone,
-                      sessionOrigins.current,
-                    ),
+                    )
+                  }
+                  onApply={(changes) => {
+                    const byId = new Map(
+                      changes.map((entry) => [entry.id, entry.row]),
+                    );
+                    fields.forEach(({ id }, index) => {
+                      const adjusted = byId.get(id);
+                      if (!adjusted) return;
+                      setValue(
+                        `sessions.${index}.starts_at`,
+                        adjusted.starts_at,
+                        { shouldDirty: true, shouldValidate: true },
+                      );
+                      setValue(`sessions.${index}.ends_at`, adjusted.ends_at, {
+                        shouldDirty: true,
+                        shouldValidate: true,
+                      });
+                    });
+                  }}
+                />
+              )}
+              <SessionScroll label={t("sessions")}>
+                {fields.map((field, index) => (
+                  <div className="session-form-row" key={field.id}>
+                    <Field
+                      id={`run-start-${index}`}
+                      label={`${t("start")} ${index + 1}`}
+                      error={Boolean(errors.sessions?.[index]?.starts_at)}
+                    >
+                      <input
+                        id={`run-start-${index}`}
+                        type="datetime-local"
+                        {...register(`sessions.${index}.starts_at`)}
+                      />
+                    </Field>
+                    <Field
+                      id={`run-end-${index}`}
+                      label={`${t("end")} ${index + 1}`}
+                      error={Boolean(errors.sessions?.[index]?.ends_at)}
+                    >
+                      <input
+                        id={`run-end-${index}`}
+                        type="datetime-local"
+                        {...register(`sessions.${index}.ends_at`)}
+                      />
+                    </Field>
+                    <Button
+                      type="button"
+                      size="icon"
+                      variant="ghost"
+                      aria-label={`${t("remove")} ${index + 1}`}
+                      disabled={fields.length < 2}
+                      onClick={() => {
+                        remove(index);
+                        const next = Math.min(index, fields.length - 2);
+                        requestAnimationFrame(() =>
+                          setFocus(`sessions.${next}.starts_at`),
+                        );
+                      }}
+                    >
+                      <Trash2 size={18} />
+                    </Button>
+                  </div>
+                ))}
+              </SessionScroll>
+              {original && fields.length === 1 && (
+                <p className="muted">{t("deleteLastRunSession")}</p>
+              )}
+              <Button
+                type="button"
+                variant="secondary"
+                disabled={fields.length >= 60}
+                onClick={() =>
+                  append(
+                    { starts_at: "", ends_at: "" },
+                    {
+                      focusName: `sessions.${fields.length}.starts_at`,
+                    },
                   )
                 }
-                onApply={(changes) => {
-                  const byId = new Map(
-                    changes.map((entry) => [entry.id, entry.row]),
-                  );
-                  fields.forEach(({ id }, index) => {
-                    const adjusted = byId.get(id);
-                    if (!adjusted) return;
-                    setValue(
-                      `sessions.${index}.starts_at`,
-                      adjusted.starts_at,
-                      { shouldDirty: true, shouldValidate: true },
-                    );
-                    setValue(`sessions.${index}.ends_at`, adjusted.ends_at, {
-                      shouldDirty: true,
-                      shouldValidate: true,
-                    });
-                  });
-                }}
-              />
-            )}
-            <SessionScroll label={t("sessions")}>
-              {fields.map((field, index) => (
-                <div className="session-form-row" key={field.id}>
-                  <Field
-                    id={`run-start-${index}`}
-                    label={`${t("start")} ${index + 1}`}
-                    error={Boolean(errors.sessions?.[index]?.starts_at)}
-                  >
-                    <input
-                      id={`run-start-${index}`}
-                      type="datetime-local"
-                      {...register(`sessions.${index}.starts_at`)}
-                    />
-                  </Field>
-                  <Field
-                    id={`run-end-${index}`}
-                    label={`${t("end")} ${index + 1}`}
-                    error={Boolean(errors.sessions?.[index]?.ends_at)}
-                  >
-                    <input
-                      id={`run-end-${index}`}
-                      type="datetime-local"
-                      {...register(`sessions.${index}.ends_at`)}
-                    />
-                  </Field>
-                  <Button
-                    type="button"
-                    size="icon"
-                    variant="ghost"
-                    aria-label={`${t("remove")} ${index + 1}`}
-                    disabled={fields.length < 2}
-                    onClick={() => {
-                      remove(index);
-                      const next = Math.min(index, fields.length - 2);
-                      requestAnimationFrame(() =>
-                        setFocus(`sessions.${next}.starts_at`),
-                      );
-                    }}
-                  >
-                    <Trash2 size={18} />
-                  </Button>
+              >
+                {t("addSession")}
+              </Button>
+              {lastSession && (
+                <CourseSessionRecurrence
+                  anchor={lastSession}
+                  zone={zone}
+                  sessionCount={fields.length}
+                  disabled={!online || save.isPending}
+                  onAppend={(entries) =>
+                    append(entries, {
+                      focusName: `sessions.${fields.length}.starts_at`,
+                    })
+                  }
+                />
+              )}
+            </>
+          ) : (
+            <>
+              <ol className="course-run-retained-sessions">
+                {[...(original?.course_sessions ?? [])]
+                  .sort(
+                    (a, b) =>
+                      compareScheduleInstants(a.starts_at, b.starts_at) ?? 0,
+                  )
+                  .map((slot) => (
+                    <li key={slot.id}>
+                      <time dateTime={slot.starts_at}>
+                        {dateTime(slot.starts_at, i18n.language, zone)}
+                      </time>
+                      {" – "}
+                      <time dateTime={slot.ends_at}>
+                        {dateTime(slot.ends_at, i18n.language, zone)}
+                      </time>
+                    </li>
+                  ))}
+              </ol>
+              {scheduleCandidates.length > 0 && (
+                <div className="form-actions">
+                  {scheduleCandidates.map((candidate) => (
+                    <Button
+                      asChild
+                      variant="secondary"
+                      key={candidate.claim_id}
+                    >
+                      <Link to={`/changes?claim=${candidate.claim_id}&new=1`}>
+                        {scheduleCandidates.length === 1
+                          ? t("proposeLinkedSchedule")
+                          : t("proposeLinkedScheduleFor", {
+                              name: candidate.lecturer_name,
+                            })}
+                      </Link>
+                    </Button>
+                  ))}
                 </div>
-              ))}
-            </SessionScroll>
-            {original && fields.length === 1 && (
-              <p className="muted">{t("deleteLastRunSession")}</p>
-            )}
-            <Button
-              type="button"
-              variant="secondary"
-              disabled={fields.length >= 60}
-              onClick={() =>
-                append(
-                  { starts_at: "", ends_at: "" },
-                  {
-                    focusName: `sessions.${fields.length}.starts_at`,
-                  },
-                )
-              }
-            >
-              {t("addSession")}
-            </Button>
-            {lastSession && (
-              <CourseSessionRecurrence
-                anchor={lastSession}
-                zone={zone}
-                sessionCount={fields.length}
-                disabled={!online || save.isPending}
-                onAppend={(entries) =>
-                  append(entries, {
-                    focusName: `sessions.${fields.length}.starts_at`,
-                  })
-                }
-              />
-            )}
-          </>
-        ) : (
-          <>
-            <ol className="course-run-retained-sessions">
-              {[...(original?.course_sessions ?? [])]
-                .sort(
-                  (a, b) =>
-                    compareScheduleInstants(a.starts_at, b.starts_at) ?? 0,
-                )
-                .map((slot) => (
-                  <li key={slot.id}>
-                    <time dateTime={slot.starts_at}>
-                      {dateTime(slot.starts_at, i18n.language, zone)}
-                    </time>
-                    {" – "}
-                    <time dateTime={slot.ends_at}>
-                      {dateTime(slot.ends_at, i18n.language, zone)}
-                    </time>
-                  </li>
-                ))}
-            </ol>
-            {scheduleCandidates.length > 0 && (
-              <div className="form-actions">
-                {scheduleCandidates.map((candidate) => (
-                  <Button asChild variant="secondary" key={candidate.claim_id}>
-                    <Link to={`/changes?claim=${candidate.claim_id}&new=1`}>
-                      {scheduleCandidates.length === 1
-                        ? t("proposeLinkedSchedule")
-                        : t("proposeLinkedScheduleFor", {
-                            name: candidate.lecturer_name,
-                          })}
-                    </Link>
-                  </Button>
-                ))}
-              </div>
-            )}
-          </>
-        )}
-      </fieldset>
+              )}
+            </>
+          )}
+        </fieldset>
+      </div>
       {original && (
         <fieldset className="course-run-archive">
           <legend>{t("courseArchive")}</legend>
@@ -1364,80 +1525,122 @@ export function RunForm({
         </fieldset>
       )}
       {creator && (
-        <>
-          <h3>{creatorText("review")}</h3>
-          {canPrepareOffer && (
-            <p className="muted">{creatorText("offerHint")}</p>
-          )}
-          <Suspense fallback={<Loading />}>
-            <CourseCreatorDraftSaveBar
-              snapshot={{
-                run: {
-                  ...getValues(),
-                  ...creatorRunValues,
-                  operational_preset: getValues("operational_preset"),
-                  sessions: getValues("sessions"),
-                },
-                content: { ...content.getValues(), ...creatorContentValues },
-              }}
-              saver={draftSaver}
-              busy={save.isPending}
-              onReload={() => reloadCreator?.()}
-            />
-          </Suspense>
-        </>
+        <Suspense fallback={<Loading />}>
+          <CourseCreatorDraftSaveBar
+            snapshot={{
+              run: {
+                ...getValues(),
+                ...creatorRunValues,
+                operational_preset: getValues("operational_preset"),
+                sessions: getValues("sessions"),
+              },
+              content: { ...content.getValues(), ...creatorContentValues },
+            }}
+            saver={draftSaver}
+            busy={save.isPending}
+            onReload={() => reloadCreator?.()}
+          />
+        </Suspense>
       )}
-      <div className="form-actions">
-        {needsContent && !creator && (
-          <Button
-            type="button"
-            variant="secondary"
-            disabled={!online || save.isPending || !topicsReady}
-            onClick={content.handleSubmit((values) =>
-              save.mutate({
-                kind: "template",
-                content: values,
-                owner: selectedOrganisationId,
-              }),
-            )}
-          >
-            {t("saveAsTemplate")}
-          </Button>
-        )}
-        <Button
-          type="submit"
-          variant={focusTarget === "organisation" ? "secondary" : "default"}
-          disabled={
-            !online ||
-            save.isPending ||
-            draftSaver.status === "conflict" ||
-            (needsContent && !topicsReady)
-          }
-        >
-          {t(original ? "save" : "saveRunDraft")}
-        </Button>
-        {!original?.archived_at &&
-          !draftOnly &&
-          !linkedJobs.some(({ status }) =>
-            ["draft", "published", "filled"].includes(status),
-          ) &&
-          canPrepareOffer &&
-          (activeOrganisation || focusTarget === "organisation") && (
+      {!original && (
+        <div className="form-actions course-step-actions">
+          {previousStep && (
             <Button
               type="button"
-              variant={focusTarget === "organisation" ? "default" : "secondary"}
-              disabled={
-                !online ||
-                !activeOrganisation ||
-                save.isPending ||
-                draftSaver.status === "conflict" ||
-                (needsContent && !topicsReady)
-              }
-              onClick={submitRun(true)}
+              variant="secondary"
+              onClick={() => goToStep(previousStep)}
             >
-              {t("saveAndPrepareOffer")}
+              {creatorText("previousStep")}
             </Button>
           )}
+          {nextStep && (
+            <Button type="button" onClick={() => void advance()}>
+              {creatorText("nextStep")}
+            </Button>
+          )}
+        </div>
+      )}
+      <div
+        className="course-create-step"
+        id={`${stepId}-review`}
+        role={original ? undefined : "group"}
+        aria-labelledby={original ? undefined : `${stepId}-review-title`}
+        hidden={!original && step !== "review"}
+      >
+        {heading("review")}
+        {!original && step === "review" && (
+          <>
+            <dl className="course-run-retained-details">
+              <div>
+                <dt>{t("title")}</dt>
+                <dd>
+                  {selectedTemplate?.title ||
+                    content.getValues("title") ||
+                    t("none")}
+                </dd>
+              </div>
+              <div>
+                <dt>{t("organisation")}</dt>
+                <dd>
+                  {organisations.find(({ id }) => id === selectedOrganisationId)
+                    ?.name ?? t("none")}
+                </dd>
+              </div>
+              <div>
+                <dt>{t("sessions")}</dt>
+                <dd>
+                  {creatorText("reviewSchedule", {
+                    count: editedSessionCount,
+                    zone,
+                  })}
+                </dd>
+              </div>
+            </dl>
+            <p className="muted">
+              {creatorText(
+                canPrepareOffer ? "offerHint" : "courseDraftDescription",
+              )}
+            </p>
+          </>
+        )}
+        <div className="form-actions">
+          <Button
+            type="submit"
+            variant={focusTarget === "organisation" ? "secondary" : "default"}
+            disabled={
+              !online ||
+              save.isPending ||
+              draftSaver.status === "conflict" ||
+              (needsContent && !topicsReady)
+            }
+          >
+            {t(original ? "save" : "saveRunDraft")}
+          </Button>
+          {!original?.archived_at &&
+            !draftOnly &&
+            !linkedJobs.some(({ status }) =>
+              ["draft", "published", "filled"].includes(status),
+            ) &&
+            canPrepareOffer &&
+            (activeOrganisation || focusTarget === "organisation") && (
+              <Button
+                type="button"
+                variant={
+                  focusTarget === "organisation" ? "default" : "secondary"
+                }
+                disabled={
+                  !online ||
+                  !activeOrganisation ||
+                  save.isPending ||
+                  draftSaver.status === "conflict" ||
+                  (needsContent && !topicsReady)
+                }
+                onClick={(event) => void submitRun(true)(event)}
+              >
+                {t("saveAndPrepareOffer")}
+              </Button>
+            )}
+        </div>
       </div>
       {original &&
         !original.archived_at &&

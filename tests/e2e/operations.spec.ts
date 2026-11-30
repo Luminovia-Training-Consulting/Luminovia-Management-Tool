@@ -154,6 +154,8 @@ test("admin persists private customer/contact, course template/run and safe unpu
     await dialog
         .getByLabel("Voraussetzungen", {exact: true})
         .fill("Linux Grundlagen");
+    await dialog.getByText(/Themen, Tools und Programmiersprachen/).press("Enter");
+    await dialog.getByRole("searchbox").fill("Linux");
     await dialog.getByRole("checkbox", {name: "Linux", exact: true}).check();
     await dialog.getByRole("button", {name: "Als Vorlage speichern", exact: true}).click();
     await expect(dialog).toBeHidden();
@@ -174,6 +176,7 @@ test("admin persists private customer/contact, course template/run and safe unpu
     await dialog
         .getByLabel("Organisation", {exact: true})
         .selectOption({label: company});
+    await dialog.getByRole("button", {name: "Weiter", exact: true}).click();
     await dialog
         .getByLabel("Ort / Zugangslink", {exact: true})
         .fill("Fiktiver Schulungsraum");
@@ -196,6 +199,8 @@ test("admin persists private customer/contact, course template/run and safe unpu
     await dialog
         .getByLabel("Ende 2", {exact: true})
         .fill(first.plus({days: 1, hours: 5}).toFormat("yyyy-MM-dd'T'HH:mm"));
+    await dialog.getByRole("button", {name: "Weiter", exact: true}).click();
+    await expect(dialog.getByRole("group", {name: "Prüfen und speichern"})).toBeVisible();
     await dialog.getByRole("button", {name: "Entwurf speichern", exact: true}).click();
     await expect(dialog).toBeHidden();
     await page.getByLabel("Suchen", {exact: true}).fill(title);

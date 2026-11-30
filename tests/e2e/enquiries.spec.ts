@@ -176,6 +176,7 @@ test("private incoming enquiry triage, explicit customer creation and course pla
                 const courseDescription = form.getByLabel("Beschreibung", {exact: true});
                 await expect(courseDescription).toHaveValue(payload.message);
                 await courseDescription.fill("Reviewed course outline for the company.");
+                await form.getByRole("button", {name: "Weiter", exact: true}).click();
                 const start = new Date(Date.now() + 90 * 86400000);
                 start.setUTCHours(9, 0, 0, 0);
                 const end = new Date(start.getTime() + 3600000);
@@ -192,7 +193,9 @@ test("private incoming enquiry triage, explicit customer creation and course pla
                 await page.reload();
                 await expect(form.getByLabel("Beschreibung", {exact:true}))
                     .toHaveValue("Reviewed course outline for the company.");
+                await form.getByRole("button", {name: "Termine und Durchführung", exact: true}).click();
                 await expect(form.getByLabel("Beginn 1", {exact:true})).toHaveValue(start.toISOString().slice(0,16));
+                await form.getByRole("button", {name: "Weiter", exact: true}).click();
                 const draftRoute = page.url();
                 await form
                     .getByRole("button", {name: "Speichern und zum Auftrag", exact: true})

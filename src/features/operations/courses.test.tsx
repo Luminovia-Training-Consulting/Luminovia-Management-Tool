@@ -202,6 +202,17 @@ async function newRun(useExistingTemplate = true) {
   return dialog;
 }
 
+/** Switch the visible step through the shared editor navigation. */
+async function courseStep(
+  dialog: ReturnType<typeof within>,
+  step:
+    "Kursinformationen" | "Termine und Durchführung" | "Prüfen und speichern",
+) {
+  await userEvent.click(
+    dialog.getByRole("button", { name: step, exact: true }),
+  );
+}
+
 /** Change only the requested row's minute inputs, keeping React Hook Form ownership. */
 function interval(dialog: HTMLElement, start: string, end: string, index = 1) {
   fireEvent.change(
@@ -365,6 +376,7 @@ it("recovers a server-saved creator draft and confirms the course with its recor
   expect(within(recovered).getByLabelText("Kursvorlage")).toHaveValue(
     templateId,
   );
+  await courseStep(within(recovered), "Prüfen und speichern");
   await userEvent.click(
     within(recovered).getByRole("button", { name: "Entwurf speichern" }),
   );
@@ -659,6 +671,7 @@ it.each([
     expect(
       dialog.queryByText(/Themen, Tools und Programmiersprachen/),
     ).toBeNull();
+    await courseStep(dialog, "Prüfen und speichern");
     expect(
       dialog.getByRole("button", { name: "Speichern und zum Auftrag" }),
     ).toBeVisible();
@@ -817,6 +830,7 @@ it("resumes an unpublished company draft started from an authorised company temp
   expect(await within(dialog).findByLabelText("Beginn 1")).toHaveValue(
     "2030-04-01T09:00",
   );
+  await courseStep(within(dialog), "Prüfen und speichern");
   await userEvent.click(
     within(dialog).getByRole("button", { name: "Entwurf speichern" }),
   );
@@ -1115,6 +1129,7 @@ it("saves the run before opening the separate marketplace offer form", async () 
   });
   const dialog = await newRun();
   interval(dialog, "2030-04-01T09:00", "2030-04-01T10:00");
+  await courseStep(within(dialog), "Prüfen und speichern");
   await userEvent.click(
     within(dialog).getByRole("button", {
       name: "Speichern und zum Auftrag",
@@ -1185,10 +1200,12 @@ it("saves only reusable fields from the shared form without requiring dates", as
     within(dialog).getByLabelText("Titel", { exact: true }),
     "Fictional spreadsheet",
   );
+  await courseStep(within(dialog), "Termine und Durchführung");
   await userEvent.type(
     within(dialog).getByLabelText("Ort / Zugangslink"),
     "Private classroom",
   );
+  await courseStep(within(dialog), "Kursinformationen");
   await userEvent.click(
     within(dialog).getByRole("button", { name: "Als Vorlage speichern" }),
   );
@@ -1226,6 +1243,7 @@ it("saves a new run as a draft and retries a failed run without duplicating the 
     "Fictional training",
   );
   interval(dialog, "2030-04-01T09:00", "2030-04-01T10:00");
+  await courseStep(within(dialog), "Prüfen und speichern");
   const saveDraft = within(dialog).getByRole("button", {
     name: "Entwurf speichern",
   });
@@ -1251,6 +1269,7 @@ it("appends an editable series to the last course session and preserves the loca
   const user = userEvent.setup();
   const dialog = await newRun();
   const form = within(dialog);
+  await user.click(form.getByRole("button", { name: "Weiter" }));
   interval(dialog, "2030-03-17T09:00", "2030-03-17T10:00");
   await user.click(form.getByRole("button", { name: "Termin ergänzen" }));
   interval(dialog, "2030-03-24T09:00", "2030-03-24T10:00", 2);
@@ -1269,6 +1288,7 @@ it("appends an editable series to the last course session and preserves the loca
   fireEvent.change(form.getByLabelText("Ende 3"), {
     target: { value: "2030-03-31T10:15" },
   });
+  await user.click(form.getByRole("button", { name: "Weiter" }));
   await user.click(form.getByRole("button", { name: "Entwurf speichern" }));
   await waitFor(() =>
     expect(state.rpc).toHaveBeenCalledWith("save_course_run", {
@@ -1305,6 +1325,7 @@ describe("course form failure and confirmation boundaries", () => {
       renderCourses();
       const dialog = await newRun();
       interval(dialog, start, end);
+      await courseStep(within(dialog), "Prüfen und speichern");
       await userEvent.click(
         within(dialog).getByRole("button", {
           name: /^(Speichern|Entwurf speichern)$/,
@@ -1314,7 +1335,7 @@ describe("course form failure and confirmation boundaries", () => {
       expect(await within(schedule).findByRole("alert")).toHaveTextContent(
         "Beginn und Ende müssen eindeutig sein.",
       );
-      expect(schedule).toHaveFocus();
+      await waitFor(() => expect(schedule).toHaveFocus());
       expect(schedule).toHaveAccessibleDescription(
         expect.stringContaining("Beginn und Ende müssen eindeutig sein."),
       );
@@ -1338,11 +1359,13 @@ describe("course form failure and confirmation boundaries", () => {
       within(dialog).getByLabelText("Unterrichtssprache"),
       "en",
     );
+    await courseStep(within(dialog), "Termine und Durchführung");
     interval(dialog, "2030-03-30T09:00", "2030-03-30T10:00");
     await userEvent.click(
       within(dialog).getByRole("button", { name: "Termin ergänzen" }),
     );
     interval(dialog, "2030-03-31T02:30", "2030-03-31T04:00", 2);
+    await courseStep(within(dialog), "Prüfen und speichern");
     await userEvent.click(
       within(dialog).getByRole("button", {
         name: /^(Speichern|Entwurf speichern)$/,
@@ -1354,6 +1377,7 @@ describe("course form failure and confirmation boundaries", () => {
       within(dialog).getByLabelText("Beginn 1", { exact: true }),
     ).toHaveValue("2030-03-30T09:00");
     interval(dialog, "2030-04-01T09:00", "2030-04-01T10:00", 2);
+    await courseStep(within(dialog), "Prüfen und speichern");
     await userEvent.click(
       within(dialog).getByRole("button", {
         name: /^(Speichern|Entwurf speichern)$/,
@@ -1390,10 +1414,12 @@ describe("course form failure and confirmation boundaries", () => {
     renderCourses();
     const editor = await newRun();
     const dialog = within(editor);
+    await courseStep(dialog, "Termine und Durchführung");
     interval(editor, "2030-04-01T09:00", "2030-04-01T10:00");
     await userEvent.selectOptions(dialog.getByLabelText("Zeitzone"), "UTC");
     expect(dialog.getByLabelText("Beginn 1")).toHaveValue("2030-04-01T07:00");
     expect(dialog.getByLabelText("Ende 1")).toHaveValue("2030-04-01T08:00");
+    await courseStep(dialog, "Prüfen und speichern");
     await userEvent.click(
       dialog.getByRole("button", { name: "Entwurf speichern" }),
     );
@@ -1419,6 +1445,7 @@ describe("course form failure and confirmation boundaries", () => {
       within(dialog).getByLabelText("Beginn 1", { exact: true }),
       { target: { value: "2030-04-01T09:00" } },
     );
+    await courseStep(within(dialog), "Prüfen und speichern");
     await userEvent.click(
       within(dialog).getByRole("button", {
         name: /^(Speichern|Entwurf speichern)$/,
@@ -1528,6 +1555,7 @@ describe("course form failure and confirmation boundaries", () => {
     renderCourses();
     const dialog = await newRun();
     interval(dialog, "2030-04-01T09:00", "2030-04-01T10:00");
+    await courseStep(within(dialog), "Prüfen und speichern");
     const save = within(dialog).getByRole("button", {
       name: /^(Speichern|Entwurf speichern)$/,
     });
@@ -1557,6 +1585,7 @@ describe("course form failure and confirmation boundaries", () => {
       state.online = false;
       window.dispatchEvent(new Event("offline"));
     });
+    await courseStep(within(dialog), "Prüfen und speichern");
     const save = within(dialog).getByRole("button", {
       name: /^(Speichern|Entwurf speichern)$/,
     });
