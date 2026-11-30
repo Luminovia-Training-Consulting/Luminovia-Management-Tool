@@ -36,6 +36,7 @@ await withTestDatabase("job_material_archive", async ({ sql, actor }) => {
   const before = await reserve("job_before", job);
   const after = await reserve("job_after", job);
   const unrelatedOffer = await reserve("job_before", otherJob);
+  const unrelatedAfter = await reserve("job_after", otherJob);
   const personal = await reserve("personal");
   const edit = (user, file, archive, name = "Different name.txt") =>
     actor(
@@ -62,6 +63,7 @@ await withTestDatabase("job_material_archive", async ({ sql, actor }) => {
   `);
   assert.equal(await canRead(lecturer, after), "t");
   assert.equal(await canRead(lecturer, unrelatedOffer), "t");
+  assert.equal(await canRead(lecturer, unrelatedAfter), "f");
 
   await assert.rejects(edit(lecturer, before, true), /42501/);
   await assert.rejects(edit(company, before, true), /42501/);

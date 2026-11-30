@@ -366,7 +366,15 @@ async function downloadFile(
   if (!response.ok) {
     let code = "download_failed";
     try {
-      code = (await response.json()).error ?? code;
+      const payload: unknown = await response.json();
+      if (
+        payload &&
+        typeof payload === "object" &&
+        "error" in payload &&
+        typeof payload.error === "string" &&
+        /^[a-z][a-z0-9_]{0,63}$/.test(payload.error)
+      )
+        code = payload.error;
     } catch {
       /* safe fallback */
     }
@@ -465,6 +473,7 @@ export async function downloadDocument(
   versionId?: string | null,
   signal?: AbortSignal,
 ) {
+  if (versionId === null) throw new Error("file_not_clean");
   return downloadFile(
     { action: "download", id, version_id: versionId },
     signal,

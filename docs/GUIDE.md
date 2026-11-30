@@ -615,6 +615,8 @@ Use a document’s actions to download it, inspect its versions, rename it, add 
 offline.
 Closing a preview aborts the browser request and prevents late responses from creating an object URL; aborting the browser request cannot guarantee that already-started server work stops.
 
+File downloads distinguish lost access, a version that is not ready, a missing Storage object and temporary service failure. A clean scan label describes the recorded scan result. The download still checks current access and retrieves the exact version from private Storage.
+
 Management with current `jobs.manage` can attach **Vor der Übernahme sichtbar / Visible before claiming** or **Nach der Übernahme sichtbar / Visible after claiming** material. Opening a nonpersonal upload scope starts the bounded offer picker; ordinary browsing/personal uploads do not. Apply a literal search, load another page if needed and choose the offer. The uploader appears after the server confirms that exact selection. This does not claim a job, expose financial fields or authorize a
 different task. After-claim resources require a current confirmed allocation or explicit management permission; room files inherit current membership. See [Scoped choices](GUIDE.md#section-job-pickers).
 

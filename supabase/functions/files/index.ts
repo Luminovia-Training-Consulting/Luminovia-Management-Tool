@@ -643,11 +643,19 @@ Deno.serve(async (request: Request) => {
         if (data.action !== 'download' || !uuid(data.id) || (data.version_id !== undefined && !uuid(data.version_id))) return json(400, {error: 'invalid_request'});
         const doc = await visible(data.id);
         // Bind the requested version to the currently visible document and require clean status.
-        const version = await user.from('document_versions').select('id,object_path,status,original_name,mime_type').eq('id', data.version_id ?? doc.current_version_id).eq('document_id', doc.id).maybeSingle();
-        if (version.error || !version.data || version.data.status !== 'clean') return json(409, {error: 'file_not_clean'});
+        const versionId = data.version_id ?? doc.current_version_id;
+        if (!versionId) return json(409, {error: 'file_not_clean'});
+        const version = await user.from('document_versions').select('id,object_path,status,original_name,mime_type').eq('id', versionId).eq('document_id', doc.id).maybeSingle();
+        if (version.error) return json(503, {error: 'download_unavailable'});
+        if (!version.data || version.data.status !== 'clean') return json(409, {error: 'file_not_clean'});
         const file = await service.storage.from('portal-clean').download(version.data.object_path);
-        if (file.error || !file.data) return json(404, {error: 'file_not_found'});
-        const current = await visible(doc.id); // Recheck revocation immediately before returning any bytes.
+        const current = await visible(doc.id);
+        if (file.error || !file.data) {
+            const storageCode = file.error?.statusCode == null
+                ? String(file.error?.status ?? '') : String(file.error.statusCode);
+            const missing = storageCode === '404' || storageCode === 'NoSuchKey';
+            return missing ? json(404, {error: 'file_not_found'}) : json(503, {error: 'download_unavailable'});
+        }
         if (['personal', 'job_before', 'job_after'].includes(current.scope) &&
             ['material', 'invoice', 'participant_submission'].includes(current.kind)) {
             const receipt = await service.rpc('record_admin_file_download', {p_actor_id: actor, p_resource_id: doc.id});
@@ -656,6 +664,12 @@ Deno.serve(async (request: Request) => {
             const audit = await service.from('audit_events').insert({actor_id: actor, action: 'document.downloaded', resource_id: doc.id});
             if (audit.error) return json(503, {error: 'download_unavailable'});
         }
+        // The receipt itself is another network round trip. Recheck the exact
+        // version after it, since access or scan status may have changed.
+        const latest = await user.from('document_versions').select('id').eq('id', versionId)
+            .eq('document_id', doc.id).eq('status', 'clean').maybeSingle();
+        if (latest.error) return json(503, {error: 'download_unavailable'});
+        if (!latest.data) throw new Error('access_denied');
         return new Response(file.data, {headers: {...headers, 'Content-Type': version.data.mime_type, 'Content-Disposition': downloadDisposition(version.data.original_name), 'Content-Security-Policy': "default-src 'none'; sandbox"}});
         // Return only allowed stable error codes, not Storage paths, tokens or internal provider responses.
     } catch (error) {
