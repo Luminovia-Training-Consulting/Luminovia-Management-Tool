@@ -4,10 +4,8 @@ import { randomUUID } from "node:crypto";
 import { quoteSql as q, withTestDatabase } from "./testing/database.mjs";
 
 await withTestDatabase("job_material_archive", async ({ sql, actor }) => {
-  const [creator, manager, lecturer, company, job, otherJob] = Array.from(
-    { length: 6 },
-    () => randomUUID(),
-  );
+  const [creator, manager, lecturer, company, job, otherJob, claim] =
+    Array.from({ length: 7 }, () => randomUUID());
   await sql(`
     insert into auth.users(id, email) values
       ${[creator, manager, lecturer, company]
@@ -50,6 +48,20 @@ await withTestDatabase("job_material_archive", async ({ sql, actor }) => {
     actor(user, `select private.can_access_document(${q(file.document_id)})`);
   assert.equal(await canRead(lecturer, before), "t");
   assert.equal(await canRead(lecturer, after), "f");
+
+  // A confirmed takeover unlocks after-claim materials for that lecturer while
+  // preserving the pre-takeover boundary on every other offer.
+  await sql(`
+    insert into public.job_claims(
+      id, job_id, lecturer_id, status, idempotency_key, amount, total_amount,
+      currency, rate_unit, terms, terms_version
+    ) values (
+      ${q(claim)}, ${q(job)}, ${q(lecturer)}, 'confirmed', ${q(randomUUID())},
+      100, 100, 'EUR', 'fixed_total', 'Fictional accepted terms', 1
+    );
+  `);
+  assert.equal(await canRead(lecturer, after), "t");
+  assert.equal(await canRead(lecturer, unrelatedOffer), "t");
 
   await assert.rejects(edit(lecturer, before, true), /42501/);
   await assert.rejects(edit(company, before, true), /42501/);
