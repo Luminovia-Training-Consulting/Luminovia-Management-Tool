@@ -215,8 +215,9 @@ jobs:
         if: needs.scope.outputs.profile == 'full'
         timeout-minutes: 30
         run: |
-          # The runner's regional HTTP mirror stalled while fetching WebKit dependencies.
-          sudo sed -i 's|mirror+file:/etc/apt/apt-mirrors.txt|https://archive.ubuntu.com/ubuntu/|g' /etc/apt/sources.list.d/ubuntu.sources
+          # Use the Azure-hosted Ubuntu mirror from these runners and retry transient archive fetch failures.
+          sudo sed -i 's|mirror+file:/etc/apt/apt-mirrors.txt|https://azure.archive.ubuntu.com/ubuntu/|g' /etc/apt/sources.list.d/ubuntu.sources
+          printf 'Acquire::Retries "3";\nAcquire::https::Timeout "60";\nAcquire::http::Timeout "60";\n' | sudo tee /etc/apt/apt.conf.d/99-luminovia-ci-retries >/dev/null
           for attempt in 1 2 3; do
             if test "$PORTAL_BROWSER_PROJECT" = desktop-chromium; then
               if npx --no-install playwright install-deps chromium webkit; then exit 0; fi
