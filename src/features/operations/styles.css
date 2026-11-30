@@ -297,6 +297,22 @@
   overflow-wrap: anywhere;
 }
 
+.operations-topic-picker {
+  min-width: 0;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+
+.operations-topic-picker > summary {
+  font-weight: 650;
+  cursor: pointer;
+}
+
+.operations-topic-picker > .field {
+  margin-block: 12px;
+}
+
 .operations-topic-groups {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));

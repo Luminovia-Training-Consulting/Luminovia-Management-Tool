@@ -1620,9 +1620,11 @@ export function CoursesPage() {
         }}
         closeDisabled={runSaving}
         title={creatorText(manage ? "start" : "startCourse")}
-        description={creatorText(
-          manage ? "offerHint" : "courseDraftDescription",
-        )}
+        description={
+          manage
+            ? t("createRunDraftDescription")
+            : creatorText("courseDraftDescription")
+        }
       >
         {creatorId &&
           (!online && !creatorRecord && !creatorFresh ? (
@@ -1716,7 +1718,7 @@ export function CoursesPage() {
         description={
           editedRun
             ? (findTemplate(editedRun)?.title ?? t("courseRecordUnavailable"))
-            : t("publishedHint")
+            : t("createRunDraftDescription")
         }
       >
         <Suspense fallback={<Loading />}>

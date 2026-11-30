@@ -135,14 +135,32 @@ function CourseContentFields({
   errors,
   topics,
   selectedTopicIds,
+  onTopicsChange,
 }: {
   register: UseFormRegister<TemplateValues>;
   errors: FieldErrors<TemplateValues>;
   topics: Topic[];
   selectedTopicIds: string[];
+  onTopicsChange: (ids: string[]) => void;
 }) {
   const { t, i18n } = useTranslation("operations");
-  const availableTopics = selectableTopics(topics, selectedTopicIds);
+  const [search, setSearch] = useState("");
+  const [opened, setOpened] = useState(false);
+  const query = search.trim().toLocaleLowerCase(i18n.language);
+  const de = i18n.language.startsWith("de");
+  const label = (topic: Topic) => (de ? topic.label_de : topic.label_en);
+  const selected = new Set(selectedTopicIds);
+  const available = selectableTopics(topics, selectedTopicIds);
+  // RHF owns the selection independently of the visible search results.
+  const availableTopics = opened
+    ? available
+        .filter((topic) =>
+          [topic.label_de, topic.label_en].some((value) =>
+            value.toLocaleLowerCase(i18n.language).includes(query),
+          ),
+        )
+        .sort((a, b) => label(a).localeCompare(label(b), i18n.language))
+    : [];
   const topicGroups = (["topic", "tool", "language"] as const)
     .map((kind) => ({
       kind,
@@ -172,31 +190,73 @@ function CourseContentFields({
           />
         </Field>
       ))}
-      {topicGroups.length > 0 && (
-        <div className="operations-topic-groups">
-          {topicGroups.map(({ kind, entries }) => (
-            <fieldset className="operations-topic-field" key={kind}>
-              <legend>{t(`courseCatalogueKind.${kind}`)}</legend>
-              <div className="operations-topic-options">
-                {entries.map((topic) => (
-                  <label className="checkbox-label" key={topic.id}>
-                    <input
-                      type="checkbox"
-                      value={topic.id}
-                      {...register("topic_ids")}
-                    />
-                    <span>
-                      {i18n.language.startsWith("de")
-                        ? topic.label_de
-                        : topic.label_en}
-                      {topic.archived_at && <> ({t("taxonomy:archived")})</>}
-                    </span>
-                  </label>
+      {available.length > 0 && (
+        <details
+          className="operations-topic-picker"
+          onToggle={(event) => {
+            if (
+              event.target === event.currentTarget &&
+              event.currentTarget.open
+            )
+              setOpened(true);
+          }}
+        >
+          <summary>
+            {t("courseTaxonomyPicker", { count: selectedTopicIds.length })}
+          </summary>
+          {opened && (
+            <>
+              <Field
+                id="template-taxonomy-search"
+                label={t("courseTaxonomySearch")}
+              >
+                <input
+                  id="template-taxonomy-search"
+                  type="search"
+                  value={search}
+                  onChange={(event) => setSearch(event.currentTarget.value)}
+                />
+              </Field>
+              {topicGroups.length === 0 && (
+                <p role="status" className="muted">
+                  {t("courseTaxonomyEmpty")}
+                </p>
+              )}
+              <div className="operations-topic-groups">
+                {topicGroups.map(({ kind, entries }) => (
+                  <fieldset className="operations-topic-field" key={kind}>
+                    <legend>{t(`courseCatalogueKind.${kind}`)}</legend>
+                    <div className="operations-topic-options">
+                      {entries.map((topic) => (
+                        <label className="checkbox-label" key={topic.id}>
+                          <input
+                            type="checkbox"
+                            checked={selected.has(topic.id)}
+                            onChange={(event) =>
+                              onTopicsChange(
+                                event.currentTarget.checked
+                                  ? [...selectedTopicIds, topic.id]
+                                  : selectedTopicIds.filter(
+                                      (id) => id !== topic.id,
+                                    ),
+                              )
+                            }
+                          />
+                          <span>
+                            {label(topic)}
+                            {topic.archived_at && (
+                              <> ({t("taxonomy:archived")})</>
+                            )}
+                          </span>
+                        </label>
+                      ))}
+                    </div>
+                  </fieldset>
                 ))}
               </div>
-            </fieldset>
-          ))}
-        </div>
+            </>
+          )}
+        </details>
       )}
     </>
   );
@@ -226,6 +286,7 @@ export function TemplateForm({
   const {
     register,
     control,
+    setValue,
     handleSubmit,
     formState: { errors },
   } = useForm<z.infer<typeof templateSchema>>({
@@ -282,6 +343,9 @@ export function TemplateForm({
         errors={errors}
         topics={topics.data}
         selectedTopicIds={selectedTopicIds}
+        onTopicsChange={(ids) =>
+          setValue("topic_ids", ids, { shouldDirty: true })
+        }
       />
       <label className="checkbox-label">
         <input type="checkbox" {...register("archived")} />
@@ -1042,6 +1106,9 @@ export function RunForm({
               errors={content.formState.errors}
               topics={topics.data ?? []}
               selectedTopicIds={topicIds}
+              onTopicsChange={(ids) =>
+                content.setValue("topic_ids", ids, { shouldDirty: true })
+              }
             />
           ))}
         {canReadBlockPlanning &&

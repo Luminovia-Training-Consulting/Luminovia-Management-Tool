@@ -917,6 +917,19 @@ const pairs: Record<string, [string, string]> = {
   ],
   openMarketplaceDraft: ["Entwurf öffnen: {{title}}", "Open draft: {{title}}"],
   openListedOffer: ["Ausschreibung öffnen: {{title}}", "Open offer: {{title}}"],
+  createRunDraftDescription: [
+    "Plane den Kurs und speichere ihn als Entwurf. Einen Lehrauftrag kannst du separat vorbereiten.",
+    "Plan the course and save it as a draft. You can prepare a teaching offer separately.",
+  ],
+  courseTaxonomyPicker: [
+    "Themen, Tools und Programmiersprachen ({{count}} ausgewählt)",
+    "Topics, tools and programming languages ({{count}} selected)",
+  ],
+  courseTaxonomySearch: [
+    "Themen, Tools und Sprachen suchen",
+    "Search topics, tools and languages",
+  ],
+  courseTaxonomyEmpty: ["Keine passenden Einträge.", "No matching entries."],
   publishedHint: [
     "Wenn du den Lehrauftrag in der Stellenbörse veröffentlichst, können berechtigte Dozierende ihn sehen und übernehmen.",
     "Publishing the teaching offer in the marketplace lets eligible lecturers see and claim it.",

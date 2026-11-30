@@ -654,6 +654,12 @@ it.each([
     expect(await dialog.findByLabelText("Kursvorlage")).toHaveValue(templateId);
     expect(dialog.getByLabelText("Organisation")).toHaveValue(companyId);
     expect(
+      dialog.getByText(/Plane den Kurs und speichere ihn als Entwurf/),
+    ).toBeVisible();
+    expect(
+      dialog.queryByText(/Themen, Tools und Programmiersprachen/),
+    ).toBeNull();
+    expect(
       dialog.getByRole("button", { name: "Speichern und zum Auftrag" }),
     ).toBeVisible();
     expect(state.rpc).not.toHaveBeenCalledWith(
@@ -1152,16 +1158,29 @@ it("saves only reusable fields from the shared form without requiring dates", as
   ];
   renderCourses({ templates: [], topics });
   const dialog = await newRun(false);
+  expect(
+    within(dialog).queryByRole("checkbox", { name: "Netzwerke" }),
+  ).toBeNull();
+  await userEvent.click(
+    within(dialog).getByText(/Themen, Tools und Programmiersprachen/),
+  );
+  const search = await within(dialog).findByRole("searchbox");
   for (const [name, topic] of [
     ["Themen", topics[0]],
     ["Tools", topics[1]],
     ["Programmiersprachen", topics[2]],
   ] as const) {
+    await userEvent.clear(search);
+    await userEvent.type(search, topic.label_en);
     const group = within(dialog).getByRole("group", { name });
     await userEvent.click(
       within(group).getByRole("checkbox", { name: topic.label_de }),
     );
   }
+  expect(within(dialog).getByText(/3 ausgewählt/)).toBeVisible();
+  expect(
+    within(dialog).queryByRole("checkbox", { name: "Netzwerke" }),
+  ).toBeNull();
   await userEvent.type(
     within(dialog).getByLabelText("Titel", { exact: true }),
     "Fictional spreadsheet",
