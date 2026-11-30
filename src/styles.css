@@ -39,6 +39,7 @@
   --brand-hover: #0648c2;
   --blue-soft: #e8efff;
   --navy: #102345;
+  --brand-blue: #1749b5;
   --coral: #ffae9a;
   --peach: #ffc68e;
   --yellow: #ffdb76;
@@ -60,7 +61,7 @@
   --surface-raised: #fffdf8;
   --surface-muted: #fffdf8;
   --input-border: #d8dfeb;
-  --focus-ring: #1749b5;
+  --focus-ring: var(--brand-blue);
   --status-success-surface: #dce9da;
   --status-success-ink: #254a32;
   --status-warning-surface: #fff0c5;
