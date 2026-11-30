@@ -38,10 +38,16 @@ for (const edition of ["customer-self-hosted", "customer-managed"]) {
     };
     await prepareAcademyInstallation(options, sql);
     await configureAcademyCourseAccess({ ...options, enabled: true }, sql);
-    const [org, template, source, destination, module, lesson] = Array.from(
-      { length: 6 },
-      randomUUID,
-    );
+    const [
+      org,
+      template,
+      source,
+      destination,
+      module,
+      lesson,
+      reactivationRun,
+      reactivationUser,
+    ] = Array.from({ length: 8 }, randomUUID);
     const published = {
       modules: [
         {
@@ -62,15 +68,35 @@ for (const edition of ["customer-self-hosted", "customer-managed"]) {
     };
     await sql(`
       insert into auth.users(id,email,email_confirmed_at)
-      values (${q(user)},${q(user + "@example.invalid")},now()), (${q(manager)},${q(manager + "@example.invalid")},now());
-      insert into public.user_roles(user_id,role) values (${q(user)},'participant'), (${q(manager)},'admin');
+      values (${q(user)},${q(user + "@example.invalid")},now()), (${q(manager)},${q(manager + "@example.invalid")},now()),
+        (${q(reactivationUser)},${q(reactivationUser + "@example.invalid")},now());
+      insert into public.user_roles(user_id,role) values (${q(user)},'participant'), (${q(manager)},'admin'),
+        (${q(reactivationUser)},'participant');
       insert into public.organisations(id,name) values (${q(org)},'Fictional Academy');
       insert into public.course_templates(id,title) values (${q(template)},'Fictional curriculum');
       insert into public.course_runs(id,template_id,organisation_id,published) values
-        (${q(source)},${q(template)},${q(org)},true), (${q(destination)},${q(template)},${q(org)},true);
+        (${q(source)},${q(template)},${q(org)},true), (${q(destination)},${q(template)},${q(org)},true),
+        (${q(reactivationRun)},${q(template)},${q(org)},true);
       insert into private.course_content_revisions(course_run_id,version,content,published_by)
         values (${q(source)},1,${q(JSON.stringify(published))},${q(manager)});
     `);
+
+    // An enrolment completed before the first publication has no pinned
+    // version. Reactivating it later must bind it to the current publication.
+    await sql(`insert into public.course_enrolments(course_run_id,user_id,status,enrolled_by)
+      values (${q(reactivationRun)},${q(reactivationUser)},'completed',${q(manager)});`);
+    const beforeReactivation = JSON.parse(await sql(`select json_build_object(
+      'course_content_version', course_content_version)
+      from public.course_enrolments where course_run_id=${q(reactivationRun)} and user_id=${q(reactivationUser)};`));
+    assert.equal(beforeReactivation.course_content_version, null);
+    await sql(`insert into private.course_content_revisions(course_run_id,version,content,published_by)
+      values (${q(reactivationRun)},1,${q(JSON.stringify(published))},${q(manager)});
+      update public.course_enrolments set status='enrolled'
+      where course_run_id=${q(reactivationRun)} and user_id=${q(reactivationUser)};`);
+    const afterReactivation = JSON.parse(await sql(`select json_build_object(
+      'course_content_version', course_content_version)
+      from public.course_enrolments where course_run_id=${q(reactivationRun)} and user_id=${q(reactivationUser)};`));
+    assert.equal(afterReactivation.course_content_version, 1);
 
     const gate = (path, method) =>
       actor(
