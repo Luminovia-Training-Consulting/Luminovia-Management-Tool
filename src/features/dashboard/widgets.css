@@ -12,7 +12,7 @@
 .dashboard-widget {
   min-width: 0;
   padding: 22px;
-  border-top: 5px solid var(--mint);
+  --widget-accent: var(--accent-mint);
 }
 
 .dashboard-widget-slot {
@@ -92,21 +92,33 @@
   margin: 0 0 14px;
 }
 
-/* Distinguish feature previews with pastel borders within a shared card geometry. */
 .dashboard-calendar {
-  border-top-color: var(--yellow);
+  --widget-accent: var(--accent-amber);
 }
 
 .dashboard-contracts {
-  border-top-color: var(--peach);
+  --widget-accent: var(--accent-peach);
 }
 
 .dashboard-files {
-  border-top-color: var(--lilac);
+  --widget-accent: var(--accent-violet);
 }
 
 .dashboard-followups {
-  border-top-color: var(--coral);
+  --widget-accent: var(--accent-coral);
+}
+
+:is(.dashboard-widget, .dashboard-assignments) {
+  background: linear-gradient(
+    155deg,
+    color-mix(in srgb, var(--widget-accent) var(--accent-wash), var(--surface)),
+    var(--surface) 10rem
+  );
+  border-top: 2px solid var(--widget-accent);
+}
+
+:is(.dashboard-widget, .dashboard-assignments) .section-heading svg {
+  color: var(--widget-accent);
 }
 
 /* Wrap long titles within short bounded preview lists rather than clipping horizontally. */

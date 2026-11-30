@@ -141,6 +141,7 @@ export function PageHeading({
   action,
   headingRef,
   headingTabIndex,
+  tone,
 }: {
   eyebrow?: string;
   title: string;
@@ -148,9 +149,10 @@ export function PageHeading({
   action?: ReactNode;
   headingRef?: Ref<HTMLHeadingElement>;
   headingTabIndex?: number;
+  tone?: "blue" | "mint" | "peach" | "amber" | "violet" | "coral";
 }) {
   return (
-    <div className="page-heading">
+    <div className="page-heading" data-tone={tone}>
       <div>
         {eyebrow && <div className="eyebrow">{eyebrow}</div>}
         <h1 ref={headingRef} tabIndex={headingTabIndex}>

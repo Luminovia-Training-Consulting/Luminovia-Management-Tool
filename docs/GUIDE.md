@@ -102,7 +102,7 @@ Use **Send me a test email** to send a message through the saved SMTP transport 
 
 ## Language, theme and profile
 
-Use the language control to switch German/English without translating authored course/profile text. Choose light/dark/system appearance. These non-sensitive preferences may be stored locally.
+Use the language control to switch German/English without translating authored course/profile text. Choose light, dark or system appearance. Both themes use section colours to distinguish shortcuts and navigation. Labels, selected states and status text remain visible independently of colour. These non-sensitive preferences may be stored locally.
 
 At `/profile`, edit your permitted self-service fields, display zone and declared expertise, then save and wait for confirmation. You can edit the German and English biographies independently. Shared profiles and directory cards use the reader’s language when that biography is available. The separate **Öffentliche Profilangaben / Public profile details** form records country, spoken languages, teaching experience and your own comma-separated labels. These details are visible only to authorised portal members. A save error means the server has not confirmed the change. Labels describe you; they do not grant roles, verify
 qualifications or set commercial prices. Expertise verification, account roles and contract status are controlled separately by authorised management.

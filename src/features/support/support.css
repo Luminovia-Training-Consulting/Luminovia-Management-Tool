@@ -110,9 +110,13 @@
 }
 
 .support-thread .support-internal {
-  border-left: 4px solid #ffdb76;
+  border-inline-start: 4px solid var(--accent-amber);
   padding: 18px;
-  background: var(--surface);
+  background: color-mix(
+    in srgb,
+    var(--accent-amber) var(--accent-wash),
+    var(--surface)
+  );
 }
 
 .support-thread p,

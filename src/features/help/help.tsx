@@ -17,6 +17,15 @@ import helpCatalogue from "@edition-help";
 import { type GuideArea, type GuideModule, guideText } from "./guide";
 import "./help.css";
 
+const helpTones = [
+  "blue",
+  "mint",
+  "peach",
+  "violet",
+  "amber",
+  "coral",
+] as const;
+
 const labels = {
   title: { de: "Hilfe & Anleitungen", en: "Help & guides" },
   subtitle: {
@@ -159,7 +168,11 @@ export function HelpCenter({ embedded = false }: { embedded?: boolean }) {
         </header>
       )}
       <Content id="help-main" className="help-main" tabIndex={-1}>
-        <section className="help-hero" aria-labelledby="help-title">
+        <section
+          className="help-hero section-banner"
+          data-tone="mint"
+          aria-labelledby="help-title"
+        >
           <h1 id="help-title">{text(labels.title)}</h1>
           <p>
             {text(
@@ -210,6 +223,8 @@ export function HelpCenter({ embedded = false }: { embedded?: boolean }) {
         <ApiNavigation>
           {topic ? (
             <SectionButton
+              className="tone-card"
+              data-tone="mint"
               title={text(labels.overview)}
               description={text({
                 de: "Zur Suche und zu allen Anleitungen.",
@@ -222,6 +237,8 @@ export function HelpCenter({ embedded = false }: { embedded?: boolean }) {
             />
           ) : (
             <SectionButton
+              className="tone-card"
+              data-tone="amber"
               title={text(labels.problems)}
               description={text({
                 de: "Häufige Fehler Schritt für Schritt beheben.",
@@ -276,6 +293,7 @@ export function HelpCenter({ embedded = false }: { embedded?: boolean }) {
         {troubleshooting && !needle && (
           <section
             className="help-recovery"
+            data-tone="amber"
             aria-labelledby="help-recovery-title"
           >
             <h2 id="help-recovery-title" ref={articleHeading} tabIndex={-1}>
@@ -287,7 +305,7 @@ export function HelpCenter({ embedded = false }: { embedded?: boolean }) {
                   visibleHelpModules.some(({ id }) => id === topic),
                 )
                 .map((item) => (
-                  <article key={item.title.en}>
+                  <article key={item.title.en} className="tone-card">
                     <h3>{text(item.title)}</h3>
                     <p>{text(item.body)}</p>
                     <Link
@@ -325,9 +343,14 @@ export function HelpCenter({ embedded = false }: { embedded?: boolean }) {
           </p>
           {results.length ? (
             <div className="help-grid">
-              {results.map((module, index) => (
+              {results.map((module) => (
                 <Link
-                  className={`help-card help-accent-${index % 7}`}
+                  className="help-card tone-card"
+                  data-tone={
+                    helpTones[
+                      visibleHelpModules.indexOf(module) % helpTones.length
+                    ]
+                  }
                   key={module.id}
                   to={topicLink(module.id)}
                   onClick={() => setQuery("")}

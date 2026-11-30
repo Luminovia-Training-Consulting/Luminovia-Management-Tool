@@ -233,6 +233,7 @@ function TicketList({
   return (
     <>
       <PageHeading
+        tone="mint"
         title={t("title")}
         description={t("description")}
         action={
@@ -299,7 +300,11 @@ function TicketList({
         <>
           <ul className="support-ticket-list">
             {tickets.data.items.map((ticket) => (
-              <li key={ticket.id} className="panel support-ticket-card">
+              <li
+                key={ticket.id}
+                className="panel support-ticket-card tone-card"
+                data-tone="mint"
+              >
                 <div>
                   <span className="badge">{t(ticket.category)}</span>{" "}
                   <span className="badge">{t(ticket.status)}</span>
@@ -808,6 +813,7 @@ function TicketDetail({
         {t("back")}
       </Link>
       <PageHeading
+        tone="mint"
         title={row.title}
         description={`${t(row.category)} · ${t(row.status)}`}
         action={

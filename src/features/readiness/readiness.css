@@ -298,10 +298,6 @@
   font-weight: 600;
 }
 
-.readiness-widget {
-  border-top: 4px solid var(--peach);
-}
-
 .readiness-completion-hint {
   font-size: 0.85rem;
   max-width: 75ch;

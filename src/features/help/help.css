@@ -48,7 +48,7 @@
 }
 
 .help-header-actions > a {
-  color: var(--ink);
+  color: var(--accent-blue);
 }
 
 .help-main {
@@ -59,31 +59,7 @@
 
 .help-hero {
   padding: clamp(1.5rem, 4vw, 3rem);
-  border: 1px solid var(--line);
   border-radius: 2rem 2rem 2rem 0.5rem;
-  background: var(--surface);
-  border-top: 7px solid #1749b5;
-  position: relative;
-  overflow: hidden;
-}
-
-.help-hero::before {
-  content: "";
-  position: absolute;
-  top: 0;
-  left: 0;
-  right: 0;
-  height: 5px;
-  background: linear-gradient(
-    to right,
-    #ffae9a 0% 14.28%,
-    #ffc68e 14.28% 28.56%,
-    #ffdb76 28.56% 42.84%,
-    #b8edd9 42.84% 57.12%,
-    #1749b5 57.12% 71.4%,
-    #7d88d8 71.4% 85.68%,
-    #ded2fa 85.68%
-  );
 }
 
 .help-hero h1 {
@@ -170,10 +146,14 @@
 }
 
 .help-problem {
-  border-left: 4px solid #7d88d8;
+  border-inline-start: 4px solid var(--accent-violet);
   padding: 0.2rem 1rem;
   margin: 1.5rem 0;
-  background: var(--paper);
+  background: color-mix(
+    in srgb,
+    var(--accent-violet) var(--accent-wash),
+    var(--surface)
+  );
 }
 
 .help-result-count {
@@ -192,13 +172,14 @@
   align-content: start;
   gap: 0.65rem;
   padding: 1.4rem;
-  border: 1px solid var(--line);
-  border-top: 5px solid var(--help-accent);
   border-radius: 1.2rem 1.2rem 1.2rem 0.4rem;
   color: var(--ink);
-  background: var(--surface);
   text-decoration: none;
   min-width: 0;
+}
+
+.help-card > svg {
+  color: var(--section-accent);
 }
 
 .help-card h3,
@@ -215,37 +196,8 @@
   line-height: 1.65;
 }
 
-.help-card:hover {
-  outline: 2px solid var(--help-accent);
-  outline-offset: 2px;
-}
-
-.help-accent-0 {
-  --help-accent: #ffae9a;
-}
-
-.help-accent-1 {
-  --help-accent: #ffc68e;
-}
-
-.help-accent-2 {
-  --help-accent: #ffdb76;
-}
-
-.help-accent-3 {
-  --help-accent: #b8edd9;
-}
-
-.help-accent-4 {
-  --help-accent: #1749b5;
-}
-
-.help-accent-5 {
-  --help-accent: #7d88d8;
-}
-
-.help-accent-6 {
-  --help-accent: #ded2fa;
+.help-recovery h2 {
+  color: var(--section-accent);
 }
 
 .help-recovery-grid {
@@ -256,9 +208,7 @@
 
 .help-recovery-grid article {
   padding: 1rem;
-  border: 1px solid var(--line);
   border-radius: 1rem;
-  background: var(--paper);
 }
 
 .help-recovery-grid h3 {

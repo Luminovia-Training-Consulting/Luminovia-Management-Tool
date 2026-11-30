@@ -2,21 +2,25 @@ import { financeWorkspaceAccess } from "../../app/finance-access";
 
 export const administrationAreas = {
   operations: {
+    tone: "peach",
     to: "/admin/operations",
     label: "adminOperations",
     description: "adminOperationsDescription",
   },
   directory: {
+    tone: "mint",
     to: "/admin/directory",
     label: "adminDirectory",
     description: "adminDirectoryDescription",
   },
   finance: {
+    tone: "amber",
     to: "/admin/finance",
     label: "platformFinance",
     description: "platformFinanceDescription",
   },
   platform: {
+    tone: "violet",
     to: "/admin/platform",
     label: "adminPlatform",
     description: "adminPlatformDescription",

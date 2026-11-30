@@ -1,7 +1,4 @@
-/**
- * Compact operational layout for the dashboard feature. Brand colors remain
- * owned by the Luminovia theme tokens; these rules only define arrangement.
- */
+/* Dashboard geometry and theme-aware operational accents. */
 .dashboard-page {
   display: grid;
   gap: 24px;
@@ -24,7 +21,6 @@
   min-height: 92px;
   padding: 16px 18px;
   border-radius: 14px;
-  color: var(--navy);
   transition: transform 0.15s ease;
 }
 
@@ -59,23 +55,6 @@
   grid-area: 1 / 2;
   align-self: start;
   justify-self: end;
-  opacity: 0.65;
-}
-
-.dashboard-metric--mint {
-  background: var(--mint);
-}
-
-.dashboard-metric--peach {
-  background: var(--peach);
-}
-
-.dashboard-metric--yellow {
-  background: var(--yellow);
-}
-
-.dashboard-metric--lilac {
-  background: var(--lilac);
 }
 
 .dashboard-account-destination {
@@ -135,58 +114,14 @@
   }
 }
 
-/* Pastel summary cards follow the supplied design while retaining actual counts. */
 .dashboard-metric {
   min-height: 104px;
-  border: 5px solid var(--surface);
-  outline: 1px solid var(--line);
-  border-radius: 20px;
-  box-shadow: var(--shadow);
+  border-radius: 18px;
+  box-shadow: none;
 }
 
-.dashboard-metric--mint {
-  background: color-mix(in srgb, var(--mint) 65%, var(--surface));
-}
-
-.dashboard-metric--peach {
-  background: color-mix(in srgb, var(--peach) 50%, var(--surface));
-}
-
-.dashboard-metric--yellow {
-  background: color-mix(in srgb, var(--yellow) 50%, var(--surface));
-}
-
-.dashboard-metric--lilac {
-  background: color-mix(in srgb, var(--lilac) 75%, var(--surface));
-}
-
-[data-theme="dark"] .dashboard-metric {
-  color: var(--ink);
-  background: color-mix(
-    in srgb,
-    var(--metric-accent, var(--brand)) 9%,
-    var(--surface)
-  );
-  box-shadow:
-    inset 0 2px var(--metric-accent, var(--brand)),
-    var(--shadow);
-  border: 1px solid var(--line);
-}
-
-[data-theme="dark"] .dashboard-metric--mint {
-  --metric-accent: var(--mint);
-}
-
-[data-theme="dark"] .dashboard-metric--peach {
-  --metric-accent: var(--peach);
-}
-
-[data-theme="dark"] .dashboard-metric--yellow {
-  --metric-accent: var(--yellow);
-}
-
-[data-theme="dark"] .dashboard-metric--lilac {
-  --metric-accent: var(--lilac);
+.dashboard-metric > svg {
+  color: var(--card-accent);
 }
 
 .dashboard-metric-arrow {
@@ -205,28 +140,6 @@
   align-items: flex-start;
   justify-content: space-between;
   gap: 16px 24px;
-  border: 1px solid #fff9;
-  border-radius: 22px;
-  background:
-    radial-gradient(
-      ellipse 160px 145px at 103% 150%,
-      var(--lilac) 99%,
-      transparent
-    ),
-    radial-gradient(ellipse 140px 140px at 88% 160%, #0758e8 99%, transparent),
-    radial-gradient(
-      ellipse 140px 140px at 77% 185%,
-      var(--mint) 99%,
-      transparent
-    ),
-    radial-gradient(
-      ellipse 180px 160px at 80% 180%,
-      var(--yellow) 99%,
-      transparent
-    ),
-    linear-gradient(110deg, #ffe0df, #fff5ec);
-  color: #14233b;
-  box-shadow: var(--shadow);
 }
 
 .dashboard-welcome-copy {
@@ -261,21 +174,18 @@
 }
 
 .dashboard-assignments {
-  border-top: 5px solid var(--coral);
+  --widget-accent: var(--accent-peach);
 }
 
 .dashboard-assignments .dashboard-preview-list li {
   padding: 12px;
   border-radius: 12px;
-  background: color-mix(in srgb, var(--blue-soft) 45%, var(--surface));
-}
-
-.dashboard-assignments .dashboard-preview-list li:nth-child(2) {
-  background: color-mix(in srgb, var(--lilac) 30%, var(--surface));
-}
-
-.dashboard-assignments .dashboard-preview-list li:nth-child(3) {
-  background: color-mix(in srgb, var(--mint) 30%, var(--surface));
+  border-inline-start: 3px solid var(--widget-accent);
+  background: color-mix(
+    in srgb,
+    var(--widget-accent) var(--accent-wash),
+    var(--surface)
+  );
 }
 
 .dashboard-assignments .dashboard-preview-list small {
@@ -290,18 +200,6 @@
 
 .dashboard-page .dashboard-widgets {
   margin-top: 0;
-}
-
-[data-theme="dark"]
-  .dashboard-page
-  :is(.dashboard-overview > .panel, .dashboard-widget) {
-  border-top-width: 2px;
-}
-
-[data-theme="dark"] .dashboard-welcome {
-  color: var(--ink);
-  border-color: var(--line);
-  background: var(--dark-welcome);
 }
 
 @media (min-width: 761px) {
@@ -355,22 +253,14 @@
   align-items: center;
   justify-content: space-between;
   padding: 12px 14px;
-  border: 1px solid var(--line);
   border-radius: 11px;
-  background: var(--blue-soft);
-  color: var(--ink);
+  color: var(--card-accent);
   min-height: 46px;
 }
 
 .dashboard-page .dashboard-shortcuts a::after {
   content: "→";
   margin-inline-start: 8px;
-}
-
-.dashboard-page .dashboard-shortcuts a:first-of-type {
-  background: #0758e8;
-  border-color: #0758e8;
-  color: #fff;
 }
 
 /* Keep operational summaries visible before secondary offers and finance on real accounts. */

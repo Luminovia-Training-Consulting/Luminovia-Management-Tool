@@ -108,13 +108,17 @@ export function AdminNavigation() {
         <nav className="section-navigation" aria-label={t("admin")}>
           <SectionLink
             to="/admin"
+            className="tone-card"
+            data-tone="blue"
             title={t("adminOverview")}
             description={t("adminOverviewDescription")}
             aria-current={overview && !legacyAssignment ? "page" : undefined}
           />
-          {areaLinks.map(([area, { to, label, description }]) => (
+          {areaLinks.map(([area, { to, label, description, tone }]) => (
             <SectionLink
               key={to}
+              className="tone-card"
+              data-tone={tone}
               to={to}
               title={t(label)}
               description={t(description)}
@@ -142,8 +146,10 @@ export function AdministrationSection({ area }: { area?: AdministrationArea }) {
     useOutletContext<AdministrationContext>();
   if (failed) return <ErrorState retry={retry} />;
   if (pending) return <Loading />;
-  const items: { to: string; label: string; description: string }[] = area
-    ? links.filter((item) => item.area === area)
+  const items = area
+    ? links
+        .filter((item) => item.area === area)
+        .map((item) => ({ ...item, tone: administrationAreas[item.area].tone }))
     : Object.entries(administrationAreas)
         .filter(([key]) => links.some((item) => item.area === key))
         .map(([, item]) => item);
@@ -155,11 +161,19 @@ export function AdministrationSection({ area }: { area?: AdministrationArea }) {
 
   return (
     <>
-      <PageHeading title={title} description={description} />
+      <PageHeading
+        title={title}
+        description={description}
+        tone={area && administrationAreas[area].tone}
+      />
       <ul className="administration-destinations">
         {items.map((item) => (
           <li key={item.to}>
-            <Link to={item.to} className="panel">
+            <Link
+              to={item.to}
+              className="panel tone-card"
+              data-tone={item.tone}
+            >
               <span>
                 <strong className="administration-destination-label">
                   {item.to === "/control-center" && (

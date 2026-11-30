@@ -34,19 +34,29 @@
   --surface: #fffdf8;
   --ink: #14233b;
   --muted: #4f5b70;
-  --line: #ccd6e3;
-  --brand: #1749b5;
-  --brand-hover: #123a92;
-  --blue-soft: #dce8ff;
-  --navy: #172b4b;
+  --line: #e4dedc;
+  --brand: #0758e8;
+  --brand-hover: #0648c2;
+  --blue-soft: #e8efff;
+  --navy: #102345;
   --coral: #ffae9a;
   --peach: #ffc68e;
   --yellow: #ffdb76;
   --mint: #b8edd9;
   --indigo: #7d88d8;
   --lilac: #ded2fa;
-  --shadow: 0 5px 18px #172b4b05;
+  --shadow: 0 2px 6px #382b2510;
   --radius: 18px;
+  /* Foreground accents are distinct from the pastel brand artwork tokens. */
+  --accent-blue: #174bb9;
+  --accent-mint: #08664e;
+  --accent-peach: #9b4519;
+  --accent-amber: #805100;
+  --accent-violet: #6643ac;
+  --accent-coral: #a43c51;
+  --accent-wash: 11%;
+  --accent-wash-strong: 18%;
+  --heading-wash: 13%;
   --surface-raised: #fffdf8;
   --surface-muted: #fffdf8;
   --input-border: #d8dfeb;
@@ -79,25 +89,30 @@
 /* The dark palette separates the canvas, work panels and raised controls. */
 :root[data-theme="dark"] {
   color-scheme: dark;
-  --paper: #15171e;
-  --surface: #1e222c;
-  --surface-raised: #282d3a;
-  --surface-muted: #191d26;
-  --ink: #f1f3f8;
-  --muted: #b6c0d1;
-  --line: #3e475a;
-  --input-border: #707d96;
-  --brand: #a3beff;
-  --brand-hover: #c4d4ff;
-  --on-brand: #182541;
-  --blue-soft: #2a3956;
-  --navy: #121620;
-  --focus-ring: #f4cb86;
-  --shadow: 0 5px 18px #06080f44;
-  --dark-banner: linear-gradient(110deg, #272d3e, #202635 65%, #232d42);
-  --dark-welcome:
-    radial-gradient(ellipse at 100% 125%, #3a507b 0%, transparent 65%),
-    linear-gradient(120deg, #2b3043, #242b3c 62%, #293550);
+  --paper: #181c28;
+  --surface: #232938;
+  --surface-raised: #2d3547;
+  --surface-muted: #1d2433;
+  --ink: #f4f6fc;
+  --muted: #c1cde1;
+  --line: #49556c;
+  --input-border: #77869f;
+  --brand: #a8c6ff;
+  --brand-hover: #c9dcff;
+  --on-brand: #122341;
+  --blue-soft: #30446d;
+  --navy: #141d30;
+  --focus-ring: #ffd483;
+  --shadow: 0 2px 6px #1015223d;
+  --accent-blue: #9ebdff;
+  --accent-mint: #72eac6;
+  --accent-peach: #ffb985;
+  --accent-amber: #ffd57b;
+  --accent-violet: #cfb6ff;
+  --accent-coral: #ffa5b7;
+  --accent-wash: 13%;
+  --accent-wash-strong: 21%;
+  --heading-wash: 19%;
   --status-success-surface: #203c35;
   --status-success-ink: #ace5cb;
   --status-warning-surface: #423723;
@@ -1063,7 +1078,7 @@ legend {
 }
 
 [data-theme="dark"] .hero {
-  background: var(--dark-welcome);
+  background: linear-gradient(120deg, #293955, var(--surface) 76%);
   border-color: var(--line);
 }
 
@@ -2602,17 +2617,13 @@ legend {
 
 .administration-destinations a svg {
   flex: none;
-  color: var(--brand);
+  color: var(--section-accent, var(--accent-blue));
 }
 
 .administration-destinations a small {
   display: block;
   margin-top: 4px;
   color: var(--muted);
-}
-
-.administration-destinations a:hover {
-  border-color: var(--brand);
 }
 
 @media (max-width: 760px) {
@@ -3144,20 +3155,6 @@ legend {
 }
 
 /* Luminovia workspace refresh: consistent, customer-scoped work surfaces. */
-:root {
-  --paper: #f6f7fb;
-  --surface: #ffffff;
-  --ink: #101b34;
-  --muted: #59657a;
-  --line: #e1e6ef;
-  --brand: #0758e8;
-  --brand-hover: #0648c2;
-  --blue-soft: #e8efff;
-  --navy: #0d1d3b;
-  --shadow: 0 3px 12px #15264a0a;
-  --radius: 15px;
-}
-
 body {
   background: var(--paper);
 }
@@ -3429,45 +3426,47 @@ tr + tr td {
   }
 }
 
-/* Supplied portal design: warm paper, navy navigation and overlapping brand arcs.
- * Decorative backgrounds carry no data; operational content remains server-derived. */
-:root {
-  --paper: #f8f5ee;
-  --surface: #fffdf8;
-  --ink: #14233b;
-  --muted: #4f5b70;
-  --line: #e4dedc;
-  --brand: #0758e8;
-  --brand-hover: #0648c2;
-  --navy: #102345;
-  --shadow: 0 3px 9px #382b2510;
-  --radius: 18px;
+/* Section colours use readable accents on restrained, theme-aware surfaces. */
+[data-tone="blue"] {
+  --section-accent: var(--accent-blue);
+}
+[data-tone="mint"] {
+  --section-accent: var(--accent-mint);
+}
+[data-tone="peach"] {
+  --section-accent: var(--accent-peach);
+}
+[data-tone="amber"] {
+  --section-accent: var(--accent-amber);
+}
+[data-tone="violet"] {
+  --section-accent: var(--accent-violet);
+}
+[data-tone="coral"] {
+  --section-accent: var(--accent-coral);
 }
 
 .page-heading,
-.dashboard-page > h1 {
-  background:
-    radial-gradient(
-      ellipse 135px 135px at 100% 140%,
-      var(--lilac) 99%,
-      transparent
+.dashboard-page > h1,
+.section-banner {
+  background: linear-gradient(
+    115deg,
+    color-mix(
+      in srgb,
+      var(--section-accent, var(--accent-blue)) var(--heading-wash),
+      var(--surface)
     ),
-    radial-gradient(ellipse 120px 120px at 88% 160%, #0758e8 99%, transparent),
-    radial-gradient(
-      ellipse 120px 120px at 78% 175%,
-      var(--mint) 99%,
-      transparent
-    ),
-    radial-gradient(
-      ellipse 170px 160px at 83% 170%,
-      var(--yellow) 99%,
-      transparent
-    ),
-    linear-gradient(110deg, #ffe0df, #fff5ec);
-  border-color: #fff9;
+    var(--surface) 68%
+  );
+  border: 1px solid
+    color-mix(
+      in srgb,
+      var(--section-accent, var(--accent-blue)) 34%,
+      var(--line)
+    );
   border-radius: 22px;
-  box-shadow: var(--shadow);
-  color: #14233b;
+  box-shadow: none;
+  color: var(--ink);
 }
 
 .page-heading > div,
@@ -3476,18 +3475,32 @@ tr + tr td {
 }
 
 .page-heading p {
-  color: #273853;
+  color: var(--muted);
 }
 
-[data-theme="dark"] .page-heading,
-[data-theme="dark"] .dashboard-page > h1 {
-  background: var(--dark-banner);
-  border-color: var(--line);
+.tone-card {
+  --card-accent: var(--section-accent, var(--accent-blue));
+  background: color-mix(
+    in srgb,
+    var(--card-accent) var(--accent-wash),
+    var(--surface)
+  );
+  border: 1px solid color-mix(in srgb, var(--card-accent) 35%, var(--line));
   color: var(--ink);
 }
 
-[data-theme="dark"] .page-heading p {
-  color: var(--muted);
+.tone-card:is(a, button):hover,
+.tone-card[aria-current] {
+  background: color-mix(
+    in srgb,
+    var(--card-accent) var(--accent-wash-strong),
+    var(--surface)
+  );
+  border-color: var(--card-accent);
+}
+
+.tone-card[aria-current] {
+  box-shadow: inset 0 -3px var(--card-accent);
 }
 
 .sidebar {
@@ -3521,21 +3534,9 @@ tr + tr td {
   box-shadow: 0 4px 9px #001b6c38;
 }
 
-@media (max-width: 760px) {
-  .page-heading {
-    background:
-      radial-gradient(
-        ellipse 80px 70px at 104% 110%,
-        #ded2fa99 99%,
-        transparent
-      ),
-      linear-gradient(110deg, #ffe0df, #fff5ec);
-  }
-}
-
 /* Dark workspace controls have distinct borders and a consistent selected state. */
 [data-theme="dark"] .sidebar {
-  background: linear-gradient(155deg, #1b2233, var(--navy) 66%);
+  background: linear-gradient(155deg, #263653, var(--navy) 72%);
   border-inline-end: 1px solid var(--line);
 }
 
@@ -3549,7 +3550,7 @@ tr + tr td {
   background: var(--blue-soft);
   color: var(--status-filled-ink);
   transition: none;
-  box-shadow: inset 0 0 0 1px #536e9b;
+  box-shadow: inset 3px 0 var(--accent-blue);
 }
 
 [data-theme="dark"] .sidebar nav a.active svg {
@@ -3573,6 +3574,24 @@ tr + tr td {
   background: var(--blue-soft);
 }
 
+:is(.page-heading, .help-actions) .button-secondary {
+  color: var(--section-accent, var(--accent-blue));
+  background: color-mix(
+    in srgb,
+    var(--section-accent, var(--accent-blue)) var(--accent-wash),
+    var(--surface)
+  );
+  border-color: var(--input-border);
+}
+
+:is(.page-heading, .help-actions) .button-secondary:hover:not(:disabled) {
+  background: color-mix(
+    in srgb,
+    var(--section-accent, var(--accent-blue)) var(--accent-wash-strong),
+    var(--surface)
+  );
+}
+
 [data-theme="dark"] .button-danger {
   background: var(--status-danger-surface);
   color: var(--status-danger-ink);
@@ -3593,7 +3612,7 @@ tr + tr td {
 }
 
 [data-theme="dark"] .login-story {
-  background: var(--dark-welcome);
+  background: linear-gradient(120deg, #293955, var(--surface) 76%);
   color: var(--ink);
 }
 
@@ -3652,7 +3671,7 @@ tr + tr td {
   min-height: 44px;
   border-radius: 50%;
   background: var(--blue-soft);
-  color: var(--ink);
+  color: var(--accent-blue);
 }
 
 .header-global-search input {
@@ -3694,8 +3713,12 @@ tr + tr td {
   padding: 0;
   border: 1px solid var(--line);
   border-radius: 13px;
-  background: var(--surface);
-  color: var(--ink);
+  background: color-mix(
+    in srgb,
+    var(--accent-violet) var(--accent-wash),
+    var(--surface)
+  );
+  color: var(--accent-violet);
   cursor: pointer;
 }
 
@@ -3710,7 +3733,11 @@ tr + tr td {
 
 .topbar-actions > .notification-menu > summary:hover,
 .topbar-actions > .notification-menu[open] > summary {
-  background: var(--blue-soft);
+  background: color-mix(
+    in srgb,
+    var(--accent-violet) var(--accent-wash-strong),
+    var(--surface)
+  );
 }
 
 .topbar-actions > .notification-menu > .notification-popover {
@@ -3969,19 +3996,22 @@ summary:focus-visible {
   text-align: start;
   overflow-wrap: anywhere;
   padding: 0.72rem 0.9rem;
-  border: 1px solid var(--line);
   border-radius: 0.75rem;
-  background: var(--surface);
   color: var(--ink);
   text-decoration: none;
 }
 
-.section-navigation > :is(a, button):hover,
-.section-navigation > :is(a, button)[aria-current] {
+.section-navigation > :is(a, button):not(.tone-card) {
+  background: var(--surface);
+  border: 1px solid var(--line);
+}
+
+.section-navigation > :is(a, button):not(.tone-card):hover,
+.section-navigation > :is(a, button):not(.tone-card)[aria-current] {
   border-color: var(--brand);
 }
 
-.section-navigation > :is(a, button)[aria-current] {
+.section-navigation > :is(a, button):not(.tone-card)[aria-current] {
   background: var(--blue-soft);
 }
 

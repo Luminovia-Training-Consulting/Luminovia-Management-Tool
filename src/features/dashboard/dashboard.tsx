@@ -88,7 +88,7 @@ export function Dashboard() {
       : "Europe/Berlin";
   return (
     <section className="dashboard-page" aria-label={t("workspace")}>
-      <header className="dashboard-welcome">
+      <header className="dashboard-welcome section-banner" data-tone="violet">
         <div className="dashboard-welcome-copy">
           <h1>
             {t("greeting", {
@@ -135,14 +135,14 @@ export function Dashboard() {
               label: "nextSessions",
               number: jobSummary?.next_session_count,
               icon: CalendarDays,
-              color: "yellow",
+              color: "amber",
               to: "/calendar",
             },
             {
               label: "expertise",
               number: expertiseCount,
               icon: Sparkles,
-              color: "lilac",
+              color: "violet",
               to: "/profile",
             },
           ]
@@ -153,7 +153,8 @@ export function Dashboard() {
             .map(({ label, number, icon: Icon, color, to }) => (
               <Link
                 key={label}
-                className={`dashboard-metric dashboard-metric--${color}`}
+                className="dashboard-metric tone-card"
+                data-tone={color}
                 to={to}
               >
                 <span>{t(label)}</span>
