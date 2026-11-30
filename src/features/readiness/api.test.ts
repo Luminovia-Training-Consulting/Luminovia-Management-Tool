@@ -2,6 +2,7 @@
 import { beforeEach, expect, it, vi } from "vitest";
 import {
   completeReadinessTask,
+  acknowledgeCourseInstructions,
   confirmCourseSessions,
   markCourseDayPrepared,
   meetingHref,
@@ -52,6 +53,7 @@ it("all readiness mutations require online confirmation before reaching the API"
         id,
       ),
     () => completeReadinessTask(id, true, 1, id),
+    () => acknowledgeCourseInstructions(id, 1, id),
   ])
     expect(write).toThrow("offline");
   await expect(

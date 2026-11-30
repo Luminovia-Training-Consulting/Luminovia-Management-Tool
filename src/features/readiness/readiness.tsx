@@ -38,6 +38,7 @@ import {
 import {
   markCourseDayPrepared,
   completeReadinessTask,
+  acknowledgeCourseInstructions,
   confirmCourseSessions,
   type CourseReadiness,
   meetingHref,
@@ -703,6 +704,27 @@ function CourseDetail({
         <p className="readiness-authored">
           {course.settings.instructions || t("noInstructions")}
         </p>
+        {course.can_acknowledge &&
+          course.settings.instructions.trim() &&
+          (course.lecturers.find((lecturer) => lecturer.id === actor)
+            ?.acknowledged ? (
+            <p className="muted" role="status">
+              {t("acknowledged")}
+            </p>
+          ) : (
+            <Action
+              key={`instructions-${course.settings.instruction_version}`}
+              write={(request) =>
+                acknowledgeCourseInstructions(
+                  course.id,
+                  course.settings.instruction_version,
+                  request,
+                )
+              }
+            >
+              {t("acknowledge")}
+            </Action>
+          ))}
       </section>
       {Boolean(course.prepared_days?.length) && (
         <section

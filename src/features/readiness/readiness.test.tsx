@@ -282,6 +282,32 @@ it("does not render readiness returned for a different course", async () => {
   ).not.toBeInTheDocument();
 });
 
+it("records the current instruction version and replaces the acknowledgement action with its receipt", async () => {
+  mount();
+  const user = userEvent.setup();
+  const acknowledge = await screen.findByRole("button", {
+    name: "Diese Version gelesen und verstanden",
+  });
+  state.rpc.mockImplementation((name) => {
+    if (name === "acknowledge_course_instructions") {
+      data[0].lecturers[0].acknowledged = true;
+      return response("e8000000-0000-4000-8000-000000000012");
+    }
+    return response(structuredClone(data));
+  });
+  await user.click(acknowledge);
+  expect(await screen.findByText("Bestätigt", { exact: true })).toBeVisible();
+  expect(
+    screen.queryByRole("button", {
+      name: "Diese Version gelesen und verstanden",
+    }),
+  ).not.toBeInTheDocument();
+  expect(state.rpc).toHaveBeenCalledWith("acknowledge_course_instructions", {
+    p_course_run_id: run,
+    p_instruction_version: 4,
+    p_request_id: expect.any(String),
+  });
+});
 it("a denied refresh removes retained private preparation instead of showing stale records", async () => {
   mount();
   await screen.findByText(data[0].settings.instructions, { exact: true });

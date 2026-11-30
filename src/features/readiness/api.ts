@@ -108,6 +108,22 @@ export function completeReadinessTask(
   );
 }
 
+/** Record the assigned lecturer's receipt for the exact published instruction version. */
+export function acknowledgeCourseInstructions(
+  run: string,
+  version: number,
+  request: string,
+) {
+  requireOnline();
+  return result(
+    db().rpc("acknowledge_course_instructions", {
+      p_course_run_id: run,
+      p_instruction_version: version,
+      p_request_id: request,
+    }),
+  );
+}
+
 /** Confirm preparation for the actor's own current allocation on this teaching day. */
 export async function markCourseDayPrepared(
   run: string,
