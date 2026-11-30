@@ -58,6 +58,15 @@
   --accent-wash: 11%;
   --accent-wash-strong: 18%;
   --heading-wash: 13%;
+  /* Card pigments control surface colour independently from text contrast. */
+  --pigment-blue: #4480fa;
+  --pigment-mint: #31c69b;
+  --pigment-peach: #f58b52;
+  --pigment-amber: #e8a52a;
+  --pigment-violet: #aa76ed;
+  --pigment-coral: #f36a8b;
+  --card-wash: 20%;
+  --card-wash-strong: 28%;
   --surface-raised: #fffdf8;
   --surface-muted: #fffdf8;
   --input-border: #d8dfeb;
@@ -114,6 +123,14 @@
   --accent-wash: 13%;
   --accent-wash-strong: 21%;
   --heading-wash: 19%;
+  --pigment-blue: #154eb8;
+  --pigment-mint: #007b62;
+  --pigment-peach: #b05a2a;
+  --pigment-amber: #94620b;
+  --pigment-violet: #7546bb;
+  --pigment-coral: #a93561;
+  --card-wash: 43%;
+  --card-wash-strong: 53%;
   --status-success-surface: #203c35;
   --status-success-ink: #ace5cb;
   --status-warning-surface: #423723;
@@ -3430,21 +3447,27 @@ tr + tr td {
 /* Section colours use readable accents on restrained, theme-aware surfaces. */
 [data-tone="blue"] {
   --section-accent: var(--accent-blue);
+  --section-pigment: var(--pigment-blue);
 }
 [data-tone="mint"] {
   --section-accent: var(--accent-mint);
+  --section-pigment: var(--pigment-mint);
 }
 [data-tone="peach"] {
   --section-accent: var(--accent-peach);
+  --section-pigment: var(--pigment-peach);
 }
 [data-tone="amber"] {
   --section-accent: var(--accent-amber);
+  --section-pigment: var(--pigment-amber);
 }
 [data-tone="violet"] {
   --section-accent: var(--accent-violet);
+  --section-pigment: var(--pigment-violet);
 }
 [data-tone="coral"] {
   --section-accent: var(--accent-coral);
+  --section-pigment: var(--pigment-coral);
 }
 
 .page-heading,
@@ -3481,9 +3504,10 @@ tr + tr td {
 
 .tone-card {
   --card-accent: var(--section-accent, var(--accent-blue));
+  --card-pigment: var(--section-pigment, var(--pigment-blue));
   background: color-mix(
     in srgb,
-    var(--card-accent) var(--accent-wash),
+    var(--card-pigment) var(--card-wash),
     var(--surface)
   );
   border: 1px solid color-mix(in srgb, var(--card-accent) 35%, var(--line));
@@ -3494,7 +3518,7 @@ tr + tr td {
 .tone-card[aria-current] {
   background: color-mix(
     in srgb,
-    var(--card-accent) var(--accent-wash-strong),
+    var(--card-pigment) var(--card-wash-strong),
     var(--surface)
   );
   border-color: var(--card-accent);

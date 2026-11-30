@@ -86,9 +86,10 @@ for (const [theme, declarations] of [
     const surface = srgb(tokens.surface);
     for (const tone of ["blue", "mint", "peach", "amber", "violet", "coral"]) {
         const accent = tokens[`accent-${tone}`];
-        for (const fill of ["accent-wash", "accent-wash-strong", "heading-wash"]) {
+        for (const fill of ["accent-wash", "accent-wash-strong", "heading-wash", "card-wash", "card-wash-strong"]) {
             const amount = Number.parseInt(tokens[fill], 10) / 100;
-            const background = srgb(accent).map(
+            const pigment = fill.startsWith("card-") ? tokens[`pigment-${tone}`] : accent;
+            const background = srgb(pigment).map(
                 (channel, index) => channel * amount + surface[index] * (1 - amount),
             );
             for (const foreground of ["ink", "muted", `accent-${tone}`])

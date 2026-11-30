@@ -183,7 +183,7 @@
   border-inline-start: 3px solid var(--widget-accent);
   background: color-mix(
     in srgb,
-    var(--widget-accent) var(--accent-wash),
+    var(--pigment-peach) var(--card-wash),
     var(--surface)
   );
 }
@@ -192,6 +192,10 @@
   display: block;
   margin-top: 7px;
   color: var(--muted);
+}
+
+.dashboard-assignments .dashboard-preview-list a {
+  color: var(--widget-accent);
 }
 
 .dashboard-offers {

@@ -219,7 +219,7 @@
   display: inline-flex;
   align-items: center;
   gap: 0.4rem;
-  color: var(--brand);
+  color: var(--section-accent);
 }
 
 .help-support {
