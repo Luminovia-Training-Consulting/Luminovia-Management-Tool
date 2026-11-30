@@ -147,3 +147,34 @@ it("links an authorised chat search result to its exact message", async () => {
     await screen.findByRole("link", { name: /Fictional match/ }),
   ).toHaveAttribute("href", `/chats?room=room-a&message=${id}`);
 });
+
+it("opens the exact file result without including its filename in the URL", async () => {
+  const id = "9c05dfad-a359-49be-b391-7837bb03de53";
+  const response = Promise.resolve({
+    data: {
+      items: [
+        {
+          id,
+          title: "Fictional private file.pdf",
+          detail: "",
+          kind: "files",
+          url: "/files?q=Fictional%20private%20file.pdf",
+        },
+      ],
+      has_more: false,
+      next_cursor: null,
+    },
+    error: null,
+  });
+  fake.rpc.mockReturnValueOnce(
+    Object.assign(response, { abortSignal: () => response }),
+  );
+  const router = page();
+  const link = await screen.findByRole("link", {
+    name: /Fictional private file/,
+  });
+  expect(link).toHaveAttribute("href", `/files#document=${id}`);
+  await userEvent.click(link);
+  expect(router.state.location.search).toBe("");
+  expect(router.state.location.hash).toBe(`#document=${id}`);
+});

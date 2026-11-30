@@ -36,10 +36,12 @@ import "./i18n";
 
 export function DocumentExplorer({
   actor,
+  legacySearch,
   archiveAction,
   children,
 }: {
   actor: string;
+  legacySearch: string | null;
   archiveAction: ReactNode;
   children: (
     files: PortalDocument[],
@@ -53,9 +55,7 @@ export function DocumentExplorer({
     id = useId(),
     online = useOnline(),
     client = useQueryClient();
-  const [search, setSearch] = useState(
-      () => new URLSearchParams(window.location.search).get("q") ?? "",
-    ),
+  const [search, setSearch] = useState(legacySearch ?? ""),
     [tag, setTag] = useState(""),
     [folder, setFolder] = useState(""),
     [unfiled, setUnfiled] = useState(false);
@@ -66,9 +66,17 @@ export function DocumentExplorer({
   }));
   const searchInput = useRef<HTMLInputElement>(null);
   const hasDraft = Boolean(search || tag || folder || unfiled);
+  const activeFilters =
+    Number(Boolean(filters.tag)) + Number(filters.folder !== null);
   const isFiltered = Boolean(
     filters.search.trim() || filters.tag || filters.folder !== null,
   );
+  // Adopt a new legacy link once. Replacing its URL leaves the active draft in memory.
+  const [lastLinkSearch, setLastLinkSearch] = useState(legacySearch);
+  if (legacySearch !== lastLinkSearch) {
+    setLastLinkSearch(legacySearch);
+    if (legacySearch !== null) setSearch(legacySearch);
+  }
   useEffect(() => {
     const timer = setTimeout(
       () =>
@@ -134,52 +142,67 @@ export function DocumentExplorer({
             </Button>
           </div>
         </div>
-        <div className="file-discovery-filters">
-          <Field id={`${id}-tag`} label={t("tagFilter")}>
-            <input
-              maxLength={60}
-              aria-describedby={`${id}-exact-filter`}
-              value={tag}
-              onChange={(e) => setTag(e.target.value)}
-            />
-          </Field>
-          <Field id={`${id}-folder`} label={t("folderFilter")}>
-            <input
-              maxLength={80}
-              aria-describedby={`${id}-exact-filter`}
-              disabled={unfiled}
-              value={folder}
-              onChange={(e) => setFolder(e.target.value)}
-            />
-          </Field>
-          <label className="checkbox-label">
-            <input
-              type="checkbox"
-              checked={unfiled}
-              onChange={(e) => setUnfiled(e.target.checked)}
-            />
-            {t("unfiledOnly")}
-          </label>
-          <div className="file-discovery-filter-help">
-            <small id={`${id}-exact-filter`}>{t("exactFilter")}</small>
-            {hasDraft && (
-              <Button
-                type="button"
-                variant="ghost"
-                size="sm"
-                onClick={() => {
-                  setSearch("");
-                  setTag("");
-                  setFolder("");
-                  setUnfiled(false);
-                  setFilters({ search: "", tag: "", folder: null });
-                  searchInput.current?.focus();
-                }}
+        <div className="file-discovery-options">
+          <details className="file-discovery-disclosure">
+            <summary>
+              {t("filterOptions")}
+              {activeFilters > 0 && (
+                <span className="muted">
+                  {t("activeFilters", { count: activeFilters })}
+                </span>
+              )}
+            </summary>
+            <div className="file-discovery-filters">
+              <Field id={`${id}-tag`} label={t("tagFilter")}>
+                <input
+                  maxLength={60}
+                  aria-describedby={`${id}-exact-filter`}
+                  value={tag}
+                  onChange={(e) => setTag(e.target.value)}
+                />
+              </Field>
+              <Field id={`${id}-folder`} label={t("folderFilter")}>
+                <input
+                  maxLength={80}
+                  aria-describedby={`${id}-exact-filter`}
+                  disabled={unfiled}
+                  value={folder}
+                  onChange={(e) => setFolder(e.target.value)}
+                />
+              </Field>
+              <label className="checkbox-label">
+                <input
+                  type="checkbox"
+                  checked={unfiled}
+                  onChange={(e) => setUnfiled(e.target.checked)}
+                />
+                {t("unfiledOnly")}
+              </label>
+              <small
+                className="file-discovery-filter-help"
+                id={`${id}-exact-filter`}
               >
-                {t("clearFilters")}
-              </Button>
-            )}
-          </div>
+                {t("exactFilter")}
+              </small>
+            </div>
+          </details>
+          {hasDraft && (
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              onClick={() => {
+                setSearch("");
+                setTag("");
+                setFolder("");
+                setUnfiled(false);
+                setFilters({ search: "", tag: "", folder: null });
+                searchInput.current?.focus();
+              }}
+            >
+              {t("clearFilters")}
+            </Button>
+          )}
         </div>
       </section>
       {!online && <Notice kind="error">{t("discoveryOffline")}</Notice>}

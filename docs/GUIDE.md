@@ -2884,7 +2884,7 @@ The file centre at `/files` searches server-side across all documents the curren
 
 ## Search and loading
 
-`document_discovery` uses literal filename search, optional owner/category/job filters and personal tag/folder filters. `%` and `_` are ordinary search characters. The interface waits 250 ms after input, aborts superseded transports and preserves input focus. The existing `/files?q=…` entry point, for example from the dashboard, remains available.
+`document_discovery` uses literal filename search, optional owner/category/job filters and personal tag/folder filters. `%` and `_` are ordinary search characters. The interface waits 250 ms after input, aborts superseded transports and preserves input focus. Open **Ordner und Tags filtern / Filter by folder and tags** for personal folders, tags and unfiled items. The collapsed control shows how many filters are active. Portal search links open the exact file. The file identifier stays in the URL fragment, which browsers omit from page requests. Old search bookmarks still prefill the file search. After opening one, the portal removes its search term from the address bar.
 
 A page contains 40 rows; the API permits at most 100. The cursor contains `created_at` **and** the document UUID. Equal timestamps therefore do not lose or duplicate entries. **Load more files** actually loads the next server page and merges IDs without duplicates. There is no invented global result total; the display counts loaded files. Every fetch rechecks `private.can_access_document` and the current active account. An empty job/owner filter grants no additional access.
 

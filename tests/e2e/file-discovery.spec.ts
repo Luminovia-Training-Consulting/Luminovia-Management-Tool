@@ -41,6 +41,7 @@ test("file discovery pages, scans, privately organises and downloads unchanged b
     try {
         await login(page, owner.email);
         await page.goto(`/files?q=${prefix}`);
+        await expect(page).toHaveURL(/\/files$/);
         await expect(
             page.getByRole("searchbox", {name: "Dateien suchen", exact: true}),
         ).toHaveValue(prefix);
@@ -166,6 +167,7 @@ test("file discovery pages, scans, privately organises and downloads unchanged b
         const other = await peerContext.newPage();
         await login(other, peer.email);
         await other.goto("/files");
+        await other.getByText("Ordner und Tags filtern", {exact: true}).click();
         await other.getByLabel("Eigenes Tag filtern", {exact: true}).fill(tag);
         await expect(
             other.getByText("Keine Dateien für diese Suche oder Filter gefunden.", {exact: true}),

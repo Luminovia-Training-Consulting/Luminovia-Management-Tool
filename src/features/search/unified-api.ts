@@ -30,6 +30,9 @@ export const unifiedSearchQuery = (
       return {
         ...page,
         items: page.items.map((item) => {
+          if (item.kind === "files") {
+            return { ...item, url: `/files#document=${item.id}` };
+          }
           if (item.kind === "wiki" && item.url.startsWith("/wiki?")) {
             return {
               ...item,

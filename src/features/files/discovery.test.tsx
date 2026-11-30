@@ -15,7 +15,7 @@ import {
   QueryClientProvider,
 } from "@tanstack/react-query";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { MemoryRouter } from "react-router-dom";
+import { Link, MemoryRouter, useLocation } from "react-router-dom";
 import i18n from "../../lib/i18n";
 import { documentDiscoveryQuery } from "./discovery-api";
 import { FilesPage, JobDocuments, SubjectDocuments } from "./files";
@@ -123,6 +123,11 @@ function item(index = 0) {
   };
 }
 
+function CurrentLocation() {
+  const { pathname, search, hash } = useLocation();
+  return <output aria-label="Current URL">{pathname + search + hash}</output>;
+}
+
 function mount(view = <FilesPage />, path = "/") {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
@@ -132,7 +137,10 @@ function mount(view = <FilesPage />, path = "/") {
     client,
     ...render(
       <QueryClientProvider client={client}>
-        <MemoryRouter initialEntries={[path]}>{view}</MemoryRouter>
+        <MemoryRouter initialEntries={[path]}>
+          {view}
+          <CurrentLocation />
+        </MemoryRouter>
       </QueryClientProvider>,
     ),
   };
@@ -149,6 +157,16 @@ it("opens the exact linked file without searching by the shared filename", async
     "href",
     "/files",
   );
+});
+
+it("moves a legacy document identifier into the fragment without changing the linked file", async () => {
+  const linked = documents[1000];
+  mount(<FilesPage />, `/files?document=${linked.id}&view=files`);
+  expect(await screen.findByText(linked.original_name)).toBeVisible();
+  expect(screen.getByLabelText("Current URL")).toHaveTextContent(
+    `/files?view=files#document=${linked.id}`,
+  );
+  expect(state.exact).toHaveBeenCalledWith(linked.id);
 });
 
 it("does not show file metadata when the exact linked file is unavailable", async () => {
@@ -179,7 +197,6 @@ it("shows the invoice document kind only while the actor has a teaching role", a
 });
 
 it("finds an authorized old file beyond the actual 1000-row list-response contract through its q deep link", async () => {
-  window.history.replaceState({}, "", "/files?q=Older-needle");
   state.rpc.mockImplementation((_name, args) => {
     const data = {
       items: documents
@@ -200,22 +217,41 @@ it("finds an authorized old file beyond the actual 1000-row list-response contra
     const promise = Promise.resolve({ data, error: null });
     return Object.assign(promise, { abortSignal: () => promise });
   });
-  const client = new QueryClient({
-    defaultOptions: { queries: { retry: false } },
-  });
-  clients.push(client);
-  render(
-    <QueryClientProvider client={client}>
-      <MemoryRouter>
-        <FilesPage />
-      </MemoryRouter>
-    </QueryClientProvider>,
+  mount(<FilesPage />, "/files?q=Older-needle");
+  expect(screen.getByLabelText("Current URL")).toHaveTextContent(/^\/files$/);
+  expect(screen.getByRole("searchbox", { name: "Dateien suchen" })).toHaveValue(
+    "Older-needle",
   );
   expect(
     await screen.findByText("Older-needle-handout.txt"),
   ).toBeInTheDocument();
   expect(state.reads).not.toHaveBeenCalled();
 });
+it("adopts a legacy search link while the file catalogue is open", async () => {
+  state.rpc.mockReturnValue(
+    response({ items: [], has_more: false, next_cursor: null }),
+  );
+  mount(
+    <>
+      <FilesPage />
+      <Link to="/files?q=Fictional-tag">Old bookmark</Link>
+    </>,
+    "/files",
+  );
+  const search = screen.getByRole("searchbox", { name: "Dateien suchen" });
+  await userEvent.click(screen.getByRole("link", { name: "Old bookmark" }));
+  expect(search).toHaveValue("Fictional-tag");
+  expect(screen.getByLabelText("Current URL")).toHaveTextContent(/^\/files$/);
+  await waitFor(() =>
+    expect(state.rpc).toHaveBeenLastCalledWith(
+      "document_discovery",
+      expect.objectContaining({
+        p_search: "Fictional-tag",
+      }),
+    ),
+  );
+});
+
 it("requests an actual returned tuple cursor and deduplicates a row across loaded pages", async () => {
   const cursor = { at: item(1).created_at, id: item(1).id };
   state.rpc.mockImplementation((_name, args) =>
@@ -250,6 +286,9 @@ it("shows unfiled files instead of the selected folder until the option is clear
   );
   mount();
   const user = userEvent.setup();
+  await user.click(
+    screen.getByText("Ordner und Tags filtern", { exact: true }),
+  );
   const folder = screen.getByRole("textbox", {
     name: "Eigenen Ordner filtern",
   });
@@ -331,6 +370,10 @@ it("clears the search and combined private filters in one keyboard action", asyn
   await screen.findByText(item().original_name);
   const user = userEvent.setup();
   const search = screen.getByRole("searchbox", { name: "Dateien suchen" });
+  const filters = screen.getByText("Ordner und Tags filtern", { exact: true });
+  expect(filters.parentElement).not.toHaveAttribute("open");
+  await user.click(filters);
+  expect(filters.parentElement).toHaveAttribute("open");
   const tag = screen.getByLabelText("Eigenes Tag filtern");
   const folder = screen.getByLabelText("Eigenen Ordner filtern");
   const unfiled = screen.getByRole("checkbox", {
@@ -345,6 +388,10 @@ it("clears the search and combined private filters in one keyboard action", asyn
       "Keine Dateien für diese Suche oder Filter gefunden.",
     ),
   ).toBeInTheDocument();
+  expect(await screen.findByText("2 Filter aktiv")).toBeVisible();
+  await user.click(filters);
+  expect(filters.parentElement).not.toHaveAttribute("open");
+  expect(screen.getByText("2 Filter aktiv")).toBeVisible();
   const clear = screen.getByRole("button", {
     name: "Suche und Filter zurücksetzen",
   });

@@ -266,6 +266,13 @@ test("real portal search combines authorized sources, excludes foreign private r
     await expect(
         results.locator(`a[href="/chats/forum?thread=${thread}"]`),
     ).toBeVisible();
+    const fileResult = data.items.find(
+        (item: {kind: string; title: string}) => item.kind === "files" && item.title === fileName,
+    );
+    expect(fileResult?.id).toEqual(expect.any(String));
+    await expect(results.getByRole("link").filter({hasText: fileName})).toHaveAttribute(
+        "href", `/files#document=${fileResult.id}`,
+    );
     const message = data.items.find(
         (item: {kind: string; title: string}) => item.kind === "chats" && item.title === visibleMessage,
     );

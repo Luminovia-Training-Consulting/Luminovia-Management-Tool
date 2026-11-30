@@ -95,6 +95,9 @@ const pairs: Record<string, [string, string]> = {
   ],
   clearFilters: ["Suche und Filter zurücksetzen", "Clear search and filters"],
   search: ["Dateien suchen", "Search files"],
+  filterOptions: ["Ordner und Tags filtern", "Filter by folder and tags"],
+  activeFilters_one: ["1 Filter aktiv", "1 active filter"],
+  activeFilters_other: ["{{count}} Filter aktiv", "{{count}} active filters"],
   tagFilter: ["Eigenes Tag filtern", "Filter by your tag"],
   folderFilter: ["Eigenen Ordner filtern", "Filter by your folder"],
   exactFilter: [

@@ -21,7 +21,7 @@ import {
 } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { z } from "zod";
-import { Link, useLocation } from "react-router-dom";
+import { Link, useLocation, useNavigate } from "react-router-dom";
 import {
   FileDown,
   FileUp,
@@ -1163,11 +1163,37 @@ function LinkedDocument({ actor, id }: { actor: string; id: string }) {
 export function FilesPage() {
   const { t } = useTranslation("files");
   const { session } = useAuth();
-  const { hash, search } = useLocation();
-  // The fragment keeps the document identifier out of page requests.
+  const { pathname, hash, search, state } = useLocation();
+  const navigate = useNavigate();
+  const query = new URLSearchParams(search);
+  const legacyDocument = query.get("document");
+  const legacySearch = query.get("q")?.slice(0, 160) ?? null;
+  // Recognise old bookmarks, then replace their history entry with the private form.
   const documentId =
-    new URLSearchParams(hash.slice(1)).get("document") ??
-    new URLSearchParams(search).get("document");
+    new URLSearchParams(hash.slice(1)).get("document") ?? legacyDocument;
+  useEffect(() => {
+    const params = new URLSearchParams(search);
+    if (!params.has("q") && !params.has("document")) return;
+    params.delete("q");
+    params.delete("document");
+    const fragment = new URLSearchParams(hash.slice(1));
+    const migrateDocument =
+      legacyDocument !== null && !fragment.has("document");
+    if (migrateDocument) {
+      fragment.set(
+        "document",
+        z.uuid().safeParse(legacyDocument).success ? legacyDocument : "",
+      );
+    }
+    void navigate(
+      {
+        pathname,
+        search: params.toString(),
+        hash: migrateDocument ? fragment.toString() : hash,
+      },
+      { replace: true, state, preventScrollReset: true },
+    );
+  }, [hash, legacyDocument, navigate, pathname, search, state]);
   const permissions = useQuery(permissionsQuery(session!.user.id));
   const roles = useQuery(userRolesQuery(session!.user.id));
   const teaching = roles.isSuccess && hasTeachingRole(roles.data);
@@ -1218,6 +1244,7 @@ export function FilesPage() {
           <DocumentExplorer
             key={session!.user.id}
             actor={session!.user.id}
+            legacySearch={legacySearch}
             archiveAction={
               <ArchivedPersonalMaterials actor={session!.user.id} />
             }
