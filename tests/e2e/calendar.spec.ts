@@ -135,6 +135,22 @@ test("calendar rejects invalid DST intervals, persists create/edit/delete and pr
         .click();
     await expect(dialog).toBeHidden();
     await expect(page.getByRole("status")).toHaveText("Termin gespeichert.");
+    // The browser can cross a month boundary while this lifecycle is running.
+    // The agenda view lists only its selected month, so explicitly visit the
+    // persisted appointment date before asserting its rendered local time.
+    await page
+        .getByRole("button", {name: "Datum wählen", exact: true})
+        .click();
+    const dateDialog = page.getByRole("dialog", {
+        name: "Datum wählen",
+        exact: true,
+    });
+    await dateDialog
+        .getByLabel("Datum", {exact: true})
+        .fill(local(start).slice(0, 10));
+    await dateDialog
+        .getByRole("button", {name: "Datum anzeigen", exact: true})
+        .click();
     const original = (await checked(
         service
             .from("personal_events")
