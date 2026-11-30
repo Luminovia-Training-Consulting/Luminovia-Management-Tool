@@ -1,7 +1,12 @@
 /** Course preparation derives status from scoped server records; the browser edits requirements and receipts, never an authoritative readiness percentage. Components render pending, denied and committed outcomes separately and preserve reviewed form state. */
 import { useRequestKey } from "../../lib/request-key";
 import { useState } from "react";
-import { Link, useParams } from "react-router-dom";
+import {
+  Link,
+  useLocation,
+  useParams,
+  useSearchParams,
+} from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useForm, useWatch } from "react-hook-form";
 import { z } from "zod";
@@ -796,9 +801,34 @@ function CourseDetail({
 /** Filter and present already-authorised course snapshots without manufacturing a writable readiness score. */
 function Overview({ courses }: { courses: CourseReadiness[] }) {
   const { t, i18n } = useTranslation("readiness");
-  const [search, setSearch] = useState("");
-  const [status, setStatus] = useState("");
-  const [past, setPast] = useState(false);
+  const [filters, setFilters] = useSearchParams();
+  const statuses = [
+    "ready",
+    "attention_required",
+    "blocked",
+    "completed",
+  ] as const;
+  const search = filters.get("q") ?? "";
+  const status =
+    statuses.find((value) => value === filters.get("status")) ?? "";
+  const past = filters.get("past") === "1";
+  const filteredView = Boolean(search || status || past);
+  function setFilter(key: "q" | "status" | "past", value: string) {
+    setFilters(
+      (previous) => {
+        const next = new URLSearchParams(previous);
+        if (value) next.set(key, value);
+        else next.delete(key);
+        return next;
+      },
+      { replace: true },
+    );
+  }
+  const filterQuery = new URLSearchParams();
+  if (search) filterQuery.set("q", search);
+  if (status) filterQuery.set("status", status);
+  if (past) filterQuery.set("past", "1");
+  const detailSearch = filterQuery.toString();
   const [openedAt] = useState(() => Date.now());
   const now = Math.max(
     openedAt,
@@ -821,19 +851,17 @@ function Overview({ courses }: { courses: CourseReadiness[] }) {
             type="search"
             id="readiness-search"
             value={search}
-            onChange={(event) => setSearch(event.target.value)}
+            onChange={(event) => setFilter("q", event.target.value)}
           />
         </Field>
         <Field id="readiness-filter" label={t("filter")}>
           <select
             id="readiness-filter"
             value={status}
-            onChange={(event) => setStatus(event.target.value)}
+            onChange={(event) => setFilter("status", event.target.value)}
           >
             <option value="">{t("all")}</option>
-            {(
-              ["ready", "attention_required", "blocked", "completed"] as const
-            ).map((value) => (
+            {statuses.map((value) => (
               <option key={value} value={value}>
                 {t(value)}
               </option>
@@ -844,10 +872,21 @@ function Overview({ courses }: { courses: CourseReadiness[] }) {
           <input
             type="checkbox"
             checked={past}
-            onChange={(event) => setPast(event.target.checked)}
+            onChange={(event) =>
+              setFilter("past", event.target.checked ? "1" : "")
+            }
           />
           {t("includePast")}
         </label>
+        {filteredView && (
+          <Button
+            variant="ghost"
+            className="readiness-clear-filters"
+            onClick={() => setFilters({}, { replace: true })}
+          >
+            {t("clearFilters")}
+          </Button>
+        )}
       </section>
       {!courses.length ? (
         <section className="panel">
@@ -866,7 +905,14 @@ function Overview({ courses }: { courses: CourseReadiness[] }) {
                 <Status value={course.status} />
               </div>
               <h2>
-                <Link to={`/readiness/${course.id}`}>{course.title}</Link>
+                <Link
+                  to={{
+                    pathname: `/readiness/${course.id}`,
+                    search: detailSearch,
+                  }}
+                >
+                  {course.title}
+                </Link>
               </h2>
               <p className="muted">
                 {course.organisation_name ?? t("noCustomer")}
@@ -908,6 +954,7 @@ export function CourseReadinessPage() {
   const { t } = useTranslation("readiness");
   const { session } = useAuth();
   const { id } = useParams<{ id: string }>();
+  const { search } = useLocation();
   const valid = !id || z.string().uuid().safeParse(id).success;
   const online = useOnline();
   const courses = useQuery({
@@ -937,7 +984,10 @@ export function CourseReadinessPage() {
       />
       {!online && <Notice kind="error">{t("offline")}</Notice>}
       {id && (
-        <Link className="text-link readiness-back" to="/readiness">
+        <Link
+          className="text-link readiness-back"
+          to={{ pathname: "/readiness", search }}
+        >
           <ArrowLeft size={16} aria-hidden="true" />
           {t("overview")}
         </Link>

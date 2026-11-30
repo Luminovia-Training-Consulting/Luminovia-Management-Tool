@@ -950,6 +950,13 @@ export function RunForm({
   const stepIndex = courseSteps.indexOf(step);
   const nextStep = courseSteps[stepIndex + 1];
   const previousStep = courseSteps[stepIndex - 1];
+  const reviewSessions =
+    !original && step === "review"
+      ? resolveCourseSessions(editedSessions, zone, {
+          zone,
+          sessions: new Map(),
+        })
+      : null;
   async function advance() {
     if (!nextStep || save.isPending) return;
     if (step === "information" && needsContent) {
@@ -1542,7 +1549,7 @@ export function RunForm({
           />
         </Suspense>
       )}
-      {!original && (
+      {!original && nextStep && (
         <div className="form-actions course-step-actions">
           {previousStep && (
             <Button
@@ -1553,11 +1560,9 @@ export function RunForm({
               {creatorText("previousStep")}
             </Button>
           )}
-          {nextStep && (
-            <Button type="button" onClick={() => void advance()}>
-              {creatorText("nextStep")}
-            </Button>
-          )}
+          <Button type="button" onClick={() => void advance()}>
+            {creatorText("nextStep")}
+          </Button>
         </div>
       )}
       <div
@@ -1590,12 +1595,31 @@ export function RunForm({
                 <dt>{t("sessions")}</dt>
                 <dd>
                   {creatorText("reviewSchedule", {
-                    count: editedSessionCount,
+                    count: reviewSessions?.length ?? 0,
                     zone,
                   })}
                 </dd>
               </div>
+              <div>
+                <dt>{t("delivery")}</dt>
+                <dd>{t(legacyDelivery)}</dd>
+              </div>
             </dl>
+            {reviewSessions ? (
+              <details className="operations-topic-picker">
+                <summary>{creatorText("reviewDates")}</summary>
+                <ol>
+                  {reviewSessions.map(({ starts_at, ends_at }, index) => (
+                    <li key={fields[index]?.id ?? index}>
+                      {dateTime(starts_at, i18n.language, zone)} –{" "}
+                      {dateTime(ends_at, i18n.language, zone)}
+                    </li>
+                  ))}
+                </ol>
+              </details>
+            ) : (
+              <Notice kind="error">{t("timeInvalid")}</Notice>
+            )}
             <p className="muted">
               {creatorText(
                 canPrepareOffer ? "offerHint" : "courseDraftDescription",
@@ -1603,7 +1627,20 @@ export function RunForm({
             </p>
           </>
         )}
-        <div className="form-actions">
+        <div
+          className={
+            original ? "form-actions" : "form-actions course-step-actions"
+          }
+        >
+          {!original && previousStep && (
+            <Button
+              type="button"
+              variant="secondary"
+              onClick={() => goToStep(previousStep)}
+            >
+              {creatorText("previousStep")}
+            </Button>
+          )}
           <Button
             type="submit"
             variant={focusTarget === "organisation" ? "secondary" : "default"}

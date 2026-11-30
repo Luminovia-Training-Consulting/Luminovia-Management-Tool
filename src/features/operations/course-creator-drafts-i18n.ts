@@ -76,6 +76,7 @@ const labels = {
   schedule: ["Termine und Durchführung", "Schedule and delivery"],
   steps: ["Schritte der Kursplanung", "Course planning steps"],
   reviewStep: ["Prüfen und speichern", "Review and save"],
+  reviewDates: ["Geplante Termine ansehen", "View scheduled sessions"],
   reviewSchedule: [
     "{{count}} geplant · {{zone}}",
     "{{count}} planned · {{zone}}",

@@ -445,7 +445,7 @@ describe("role-aware dashboard previews", () => {
     expect(await screen.findByText("My private preparation")).toBeVisible();
     expect(await screen.findByText("Fictional handout.txt")).toHaveAttribute(
       "href",
-      "/files?q=Fictional%20handout.txt",
+      "/files?document=file-a",
     );
     expect(await screen.findByText("Personal receipt pending")).toBeVisible();
     expect(

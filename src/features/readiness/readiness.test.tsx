@@ -340,6 +340,22 @@ it("filters the overview and offers honest empty and no-match states in both lan
   expect(screen.getByLabelText("Filter by status")).toHaveValue("ready");
   expect(screen.getByText("No courses match these filters.")).toBeVisible();
 });
+it("keeps readiness filters when returning from a course and can clear them", async () => {
+  mount("/readiness?q=Fictional&status=attention_required&past=1");
+  const user = userEvent.setup();
+  await user.click(await screen.findByRole("link", { name: data[0].title }));
+  await screen.findByRole("heading", { name: data[0].title });
+  await user.click(screen.getByRole("link", { name: "Alle Vorbereitungen" }));
+  const search = await screen.findByLabelText("Kurs oder Organisation suchen");
+  expect(search).toHaveValue("Fictional");
+  expect(screen.getByLabelText("Status filtern")).toHaveValue(
+    "attention_required",
+  );
+  await user.click(screen.getByRole("button", { name: "Filter zurücksetzen" }));
+  expect(search).toHaveValue("");
+  expect(screen.getByLabelText("Status filtern")).toHaveValue("");
+});
+
 it("rejects invalid destinations and unsafe meeting links returned by malformed API data", async () => {
   data[0].meeting_url = "javascript:alert(1)";
   mount();

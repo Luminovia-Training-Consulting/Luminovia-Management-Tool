@@ -283,7 +283,7 @@ function RecentDocuments({ actor, zone }: { actor: string; zone: string }) {
           <ul className="dashboard-preview-list">
             {files.data.map((file) => (
               <li key={file.id}>
-                <Link to={`/files?q=${encodeURIComponent(file.original_name)}`}>
+                <Link to={`/files?document=${encodeURIComponent(file.id)}`}>
                   {file.original_name}
                 </Link>
                 <small>{dateTime(file.created_at, i18n.language, zone)}</small>

@@ -1289,6 +1289,8 @@ it("appends an editable series to the last course session and preserves the loca
     target: { value: "2030-03-31T10:15" },
   });
   await user.click(form.getByRole("button", { name: "Weiter" }));
+  await user.click(form.getByText("Geplante Termine ansehen"));
+  expect(form.getByText(/31\.03\.2030.*10:15/)).toBeVisible();
   await user.click(form.getByRole("button", { name: "Entwurf speichern" }));
   await waitFor(() =>
     expect(state.rpc).toHaveBeenCalledWith("save_course_run", {

@@ -1,3 +1,4 @@
+import { MemoryRouter } from "react-router-dom";
 import { afterEach, expect, it, vi } from "vitest";
 import {
   act,
@@ -381,7 +382,11 @@ it("rejects invalid cursor/commercial DTOs and cross-purpose selected metadata",
 it("the Files upload dialog never loads jobs for browsing/personal uploads and connects only a confirmed selection to the existing uploader", async () => {
   mockPicker();
   state.upload.mockResolvedValue({ id: "document" });
-  setup(<FilesPage />);
+  setup(
+    <MemoryRouter initialEntries={["/files"]}>
+      <FilesPage />
+    </MemoryRouter>,
+  );
   const user = userEvent.setup();
   await user.click(
     await screen.findByRole("button", { name: "Datei hochladen" }),
@@ -469,7 +474,11 @@ it("topic group creation does not request offers and participant creation submit
 it("ordinary file accounts and topic-only group dialogs never query a privileged picker", async () => {
   state.permissions = [];
   mockPicker();
-  setup(<FilesPage />);
+  setup(
+    <MemoryRouter initialEntries={["/files"]}>
+      <FilesPage />
+    </MemoryRouter>,
+  );
   await userEvent.click(
     await screen.findByRole("button", { name: "Datei hochladen" }),
   );

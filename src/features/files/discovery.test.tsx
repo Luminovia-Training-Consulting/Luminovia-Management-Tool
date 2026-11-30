@@ -123,7 +123,7 @@ function item(index = 0) {
   };
 }
 
-function mount(view = <FilesPage />) {
+function mount(view = <FilesPage />, path = "/") {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
@@ -132,11 +132,34 @@ function mount(view = <FilesPage />) {
     client,
     ...render(
       <QueryClientProvider client={client}>
-        <MemoryRouter>{view}</MemoryRouter>
+        <MemoryRouter initialEntries={[path]}>{view}</MemoryRouter>
       </QueryClientProvider>,
     ),
   };
 }
+
+it("opens the exact linked file without searching by the shared filename", async () => {
+  const linked = documents[1000];
+  state.exact.mockResolvedValue(response(linked));
+  mount(<FilesPage />, `/files?document=${linked.id}`);
+  expect(await screen.findByText(linked.original_name)).toBeVisible();
+  expect(state.exact).toHaveBeenCalledWith(linked.id);
+  expect(state.reads).not.toHaveBeenCalled();
+  expect(screen.getByRole("link", { name: "Alle Dateien" })).toHaveAttribute(
+    "href",
+    "/files",
+  );
+});
+
+it("does not show file metadata when the exact linked file is unavailable", async () => {
+  const linked = documents[1000];
+  state.exact.mockResolvedValue(response(null));
+  mount(<FilesPage />, `/files?document=${linked.id}`);
+  expect(
+    await screen.findByText("Diese Datei ist nicht verfügbar."),
+  ).toBeVisible();
+  expect(screen.queryByText(linked.original_name)).toBeNull();
+});
 
 it("shows the invoice document kind only while the actor has a teaching role", async () => {
   state.roles = ["client"];

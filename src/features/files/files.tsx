@@ -20,7 +20,8 @@ import {
   useQueryClient,
 } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
-import { Link, useLocation } from "react-router-dom";
+import { z } from "zod";
+import { Link, useLocation, useSearchParams } from "react-router-dom";
 import {
   FileDown,
   FileUp,
@@ -1119,10 +1120,51 @@ export function JobDocuments({
   );
 }
 
-/** Filter the currently loaded file set by name/context; complete server-side discovery remains separate work. */
+/** Resolve a dashboard file link by ID under the current actor's document policy. */
+function LinkedDocument({ actor, id }: { actor: string; id: string }) {
+  const { t } = useTranslation("files");
+  const valid = z.uuid().safeParse(id).success;
+  const online = useOnline();
+  const document = useQuery({
+    ...documentQuery(actor, id),
+    enabled: valid && online,
+    staleTime: 0,
+    refetchOnMount: "always",
+  });
+  const file = document.data;
+  return (
+    <>
+      <Link className="text-link" to="/files">
+        {t("allFiles")}
+      </Link>
+      {!valid ? (
+        <Notice>{t("documentUnavailable")}</Notice>
+      ) : !online ? (
+        <Notice>{t("translation:offline")}</Notice>
+      ) : document.isFetching && !document.isSuccess ? (
+        <Loading />
+      ) : document.isError && !isDatabasePermissionDenied(document.error) ? (
+        <ErrorState retry={() => void document.refetch()} />
+      ) : !document.isSuccess ||
+        !file ||
+        file.id !== id ||
+        file.deleted_at !== null ? (
+        <Notice>{t("documentUnavailable")}</Notice>
+      ) : document.isFetching ? (
+        <Loading />
+      ) : (
+        <DocumentList files={[file]} />
+      )}
+    </>
+  );
+}
+
+/** Browse the server-backed file catalogue or open one authorised linked file. */
 export function FilesPage() {
   const { t } = useTranslation("files");
   const { session } = useAuth();
+  const [params] = useSearchParams();
+  const documentId = params.get("document");
   const permissions = useQuery(permissionsQuery(session!.user.id));
   const roles = useQuery(userRolesQuery(session!.user.id));
   const teaching = roles.isSuccess && hasTeachingRole(roles.data);
@@ -1167,21 +1209,27 @@ export function FilesPage() {
         }
       />
       <section className="panel">
-        <DocumentExplorer
-          key={session!.user.id}
-          actor={session!.user.id}
-          archiveAction={<ArchivedPersonalMaterials actor={session!.user.id} />}
-        >
-          {(rows, pending, epoch, renewalEpoch, emptyMessage) => (
-            <DocumentList
-              files={rows}
-              pending={pending}
-              emptyMessage={emptyMessage}
-              verificationEpoch={epoch}
-              renewalEpoch={renewalEpoch}
-            />
-          )}
-        </DocumentExplorer>
+        {documentId !== null ? (
+          <LinkedDocument actor={session!.user.id} id={documentId} />
+        ) : (
+          <DocumentExplorer
+            key={session!.user.id}
+            actor={session!.user.id}
+            archiveAction={
+              <ArchivedPersonalMaterials actor={session!.user.id} />
+            }
+          >
+            {(rows, pending, epoch, renewalEpoch, emptyMessage) => (
+              <DocumentList
+                files={rows}
+                pending={pending}
+                emptyMessage={emptyMessage}
+                verificationEpoch={epoch}
+                renewalEpoch={renewalEpoch}
+              />
+            )}
+          </DocumentExplorer>
+        )}
       </section>
       <Dialog
         open={open}

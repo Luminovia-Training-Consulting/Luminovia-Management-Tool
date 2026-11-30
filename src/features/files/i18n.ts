@@ -83,6 +83,11 @@ const pairs: Record<string, [string, string]> = {
   scanning: ["Wird geprüft", "Scanning"],
   scan_error: ["Prüfung ausstehend", "Scan pending"],
   rejected: ["Gesperrt", "Rejected"],
+  allFiles: ["Alle Dateien", "All files"],
+  documentUnavailable: [
+    "Diese Datei ist nicht verfügbar.",
+    "This file is unavailable.",
+  ],
   empty: ["Noch keine Dateien vorhanden.", "No files yet."],
   noMatches: [
     "Keine Dateien für diese Suche oder Filter gefunden.",
