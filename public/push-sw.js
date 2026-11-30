@@ -68,13 +68,10 @@ self.addEventListener("notificationclick", (event) => {
                 type: "window",
                 includeUncontrolled: true,
             });
-            const existing = windows.find((client) =>
-                client.url.startsWith(self.location.origin + "/"),
-            );
-            if (existing) {
-                await existing.navigate(destination);
-                await existing.focus();
-            } else await self.clients.openWindow(destination);
+            // Reuse an inbox tab without replacing open forms or other unsaved work.
+            const existing = windows.find((client) => client.url === destination);
+            if (existing) await existing.focus();
+            else await self.clients.openWindow(destination);
         })(),
     );
 });

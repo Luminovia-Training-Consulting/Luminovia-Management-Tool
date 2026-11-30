@@ -14,7 +14,12 @@ const mocks = vi.hoisted(() => ({
   status: {
     enabled: true,
     public_key: "B".repeat(87),
-    devices: [] as { id: string; label: string; device_token: string }[],
+    devices: [] as {
+      id: string;
+      label: string;
+      device_token: string;
+      expires_at: string;
+    }[],
   },
   register: vi.fn(),
   remove: vi.fn(),
@@ -147,7 +152,12 @@ it("blocks subscription while offline", async () => {
 });
 it("allows renewed consent when server device remains but native subscription was lost", async () => {
   mocks.status.devices = [
-    { id: "stale-native", label: "Old browser", device_token: "old-token" },
+    {
+      id: "stale-native",
+      label: "Old browser",
+      device_token: "old-token",
+      expires_at: "2099-01-01T00:00:00Z",
+    },
   ];
   show();
   expect(
@@ -160,6 +170,46 @@ it("allows renewed consent when server device remains but native subscription wa
   );
   await waitFor(() => expect(mocks.subscribe).toHaveBeenCalledOnce());
 });
+it("renews the current device only on request and retains its binding on a failed renewal", async () => {
+  const unsubscribe = vi.fn().mockResolvedValue(true);
+  mocks.subscribe.mockResolvedValue({ toJSON: () => ({}), unsubscribe });
+  mocks.register.mockRejectedValueOnce(new Error("network"));
+  mocks.token = "current-token";
+  mocks.status.devices = [
+    {
+      id: "own",
+      label: "Fictional",
+      device_token: mocks.token,
+      expires_at: new Date(Date.now() + 86400_000).toISOString(),
+    },
+  ];
+  show();
+  const renew = await screen.findByRole("button", {
+    name: "Push auf diesem Gerät verlängern",
+  });
+  expect(
+    screen.getByText(/Die Freigabe für dieses Gerät läuft bald ab/),
+  ).toBeVisible();
+  expect(screen.getByText(/Aktiv bis/)).toBeVisible();
+  expect(mocks.subscribe).not.toHaveBeenCalled();
+  fireEvent.click(renew);
+  await screen.findByText(/Push konnte nicht geändert werden/);
+  expect(unsubscribe).not.toHaveBeenCalled();
+  expect(mocks.bind).not.toHaveBeenCalled();
+
+  fireEvent.click(renew);
+  expect(await screen.findByText("Push-Einstellung bestätigt.")).toBeVisible();
+  expect(mocks.register).toHaveBeenLastCalledWith(
+    {},
+    "current-token",
+    "Dieses Gerät",
+  );
+  expect(mocks.bind).toHaveBeenCalledWith(
+    "11111111-1111-4111-8111-111111111111",
+    "current-token",
+  );
+});
+
 it("explains denied permissions and iPhone installation without requesting consent", async () => {
   mocks.capability = "blocked";
   const view = show();
@@ -177,7 +227,12 @@ it("explains denied permissions and iPhone installation without requesting conse
 });
 it("only removes an own device after server confirmation", async () => {
   mocks.status.devices = [
-    { id: "own", label: "Fictional", device_token: "token" },
+    {
+      id: "own",
+      label: "Fictional",
+      device_token: "token",
+      expires_at: "2099-01-01T00:00:00Z",
+    },
   ];
   mocks.remove.mockResolvedValue(false);
   show();
@@ -192,7 +247,12 @@ it("only removes an own device after server confirmation", async () => {
 it("does not clear another login when current-device removal finishes after unmount", async () => {
   mocks.token = "token";
   mocks.status.devices = [
-    { id: "own", label: "Fictional", device_token: "token" },
+    {
+      id: "own",
+      label: "Fictional",
+      device_token: "token",
+      expires_at: "2099-01-01T00:00:00Z",
+    },
   ];
   let complete: (value: boolean) => void = () => {};
   mocks.remove.mockImplementation(

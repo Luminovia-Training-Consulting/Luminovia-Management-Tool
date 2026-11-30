@@ -271,6 +271,7 @@ test("service worker requires current binding and opens fixed portal path", asyn
     const handlers = {},
         shown = [],
         opened = [];
+    let windows = [];
     let current = {token: row.device_token};
     const database = {
         transaction: () => ({
@@ -308,7 +309,7 @@ test("service worker requires current binding and opens fixed portal path", asyn
             location: {origin: "https://cms.example.invalid"},
             registration: {showNotification: async (...args) => shown.push(args)},
             clients: {
-                matchAll: async () => [],
+                matchAll: async () => windows,
                 openWindow: async (url) => opened.push(url),
             },
         },
@@ -340,18 +341,33 @@ test("service worker requires current binding and opens fixed portal path", asyn
     current = null;
     await push({id: row.id, token: row.device_token, locale: "de"});
     assert.equal(shown.length, 1);
-    let pending;
-    handlers.notificationclick({
-        notification: {
-            close: () => {
-            }, data: {url: "https://evil.invalid"}
-        },
-        waitUntil: (promise) => {
-            pending = promise;
-        },
-    });
-    await pending;
-    assert.deepEqual(opened, ["https://cms.example.invalid/notifications"]);
+    let closed = 0;
+    async function clickNotification() {
+        let pending;
+        handlers.notificationclick({
+            notification: {
+                close: () => { closed++; },
+                data: {url: "https://example.invalid/untrusted"},
+            },
+            waitUntil: (promise) => { pending = promise; },
+        });
+        await pending;
+    }
+
+    const inbox = "https://cms.example.invalid/notifications";
+    windows = [{
+        url: "https://cms.example.invalid/courses",
+        navigate: () => assert.fail("A course editor draft must keep its current page"),
+        focus: () => assert.fail("An unrelated tab is not the inbox"),
+    }];
+    await clickNotification();
+    assert.deepEqual(opened, [inbox]);
+    let focused = 0;
+    windows.push({url: inbox, focus: async () => { focused++; }});
+    await clickNotification();
+    assert.equal(closed, 2);
+    assert.equal(focused, 1);
+    assert.deepEqual(opened, [inbox]);
 
     // The same worker in a signed Academy package uses its published short name.
     const shortName = 'Example "A" & Co';

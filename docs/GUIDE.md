@@ -3220,7 +3220,7 @@ and [Workbox generateSW](https://developer.chrome.com/docs/workbox/modules/workb
 
 ## Data and consent
 
-Migration20261116091013 adds private RLS-protected configuration, device subscriptions and committed-event outbox. Authenticated browser RPCs derive the owner from current `auth.uid()` and an active profile: `my_push_devices`, `register_push_device`, `remove_push_device`. A browser supplies no authorising role/user ID. Admin rights do not expose foreign devices, provider endpoints or encryption keys. Each owner has at most five active devices, with a90-day consent lease. Removing a device
+Migration20261116091013 adds private RLS-protected configuration, device subscriptions and committed-event outbox. Authenticated browser RPCs derive the owner from current `auth.uid()` and an active profile: `my_push_devices`, `register_push_device`, `remove_push_device`. A browser supplies no authorising role/user ID. Admin rights do not expose foreign devices, provider endpoints or encryption keys. Each owner has at most five active devices, with a 90-day consent lease. The account settings show the expiration date and offer explicit renewal during the last seven days. Removing a device
 prevents new delivery; a provider may already hold a generic message with a300-second TTL.
 
 Subscription URLs are restricted to exact HTTPS origins `fcm.googleapis.com`, `updates.push.services.mozilla.com` and `web.push.apple.com`, with no credentials/custom port/query/fragment. Other provider endpoints are refused, rather than treated as arbitrary server fetch destinations. Native P-256/auth keys are validated; ownership of an existing endpoint cannot be reassigned to another account. Configuration/key changes are service-only; rotating the public application key revokes existing
@@ -3229,7 +3229,7 @@ registrations, requiring renewed device registration.
 In the service worker, a push is shown only if its opaque per-device token matches the current browser binding. The binding database contains only the account identifier and an opaque random token; it stores no authentication token, message/file content or private schedule. Logout/actor transitions clear the binding, unsubscribe the browser and close displayed notifications. Reloading the same account preserves consent. The most recent account transition in this browser origin controls its one
 push binding; private cross-account notifications are never retained as a fallback.
 
-`public/push-sw.js` is imported by the existing Workbox `generateSW`, preserving the existing precache/offline/update behavior. It accepts only a bounded generic payload identity/locale/token and shows a fixed German/English portal update. It ignores payload-supplied text or destinations. Clicking always opens same-origin `/notifications`, where normal authentication and current-resource authorisation apply. No signed/private link is delivered, and no API/private-file runtime cache is
+`public/push-sw.js` is imported by the existing Workbox `generateSW`, preserving the existing precache/offline/update behavior. It accepts only a bounded generic payload identity/locale/token and shows a fixed German/English portal update. It ignores payload-supplied text or destinations. Clicking focuses an existing inbox tab or opens the same-origin inbox in a new tab, so open forms stay in place. Normal authentication and current-resource authorisation apply. No signed/private link is delivered, and no API/private-file runtime cache is
 introduced.
 
 <a id="section-web-push-server-delivery"></a>

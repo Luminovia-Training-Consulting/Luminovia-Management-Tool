@@ -20,6 +20,7 @@ import {
   registerPushDevice,
   removePushDevice,
 } from "./push-api";
+import { dateTime } from "../../lib/dates";
 import i18n from "../../lib/i18n";
 
 const de = {
@@ -31,6 +32,10 @@ const de = {
     "Push ist auf diesem Server noch nicht für den Versand eingerichtet.",
   enable: "Push auf diesem Gerät aktivieren",
   enabled: "Dieses Gerät ist verbunden.",
+  renew: "Push auf diesem Gerät verlängern",
+  expiry: "Aktiv bis {{date}}",
+  expiresSoon:
+    "Die Freigabe für dieses Gerät läuft bald ab. Verlängere sie hier, wenn du weiter Push erhalten möchtest.",
   remove: "Gerät entfernen",
   current: "Dieses Gerät",
   error:
@@ -52,6 +57,10 @@ const en: Record<keyof typeof de, string> = {
   unavailable: "Push delivery has not been configured on this server yet.",
   enable: "Enable push on this device",
   enabled: "This device is connected.",
+  renew: "Renew push on this device",
+  expiry: "Active until {{date}}",
+  expiresSoon:
+    "Consent for this device expires soon. Renew it here to keep receiving push alerts.",
   remove: "Remove device",
   current: "This device",
   error:
@@ -69,13 +78,22 @@ i18n.addResourceBundle("de", "push", de);
 i18n.addResourceBundle("en", "push", en);
 
 export function PushSettings({ actor }: { actor: string }) {
-  const { t } = useTranslation("push");
+  const { t, i18n: locale } = useTranslation("push");
   const client = useQueryClient();
   const online = useOnline();
   const capability = pushCapability();
   const query = useQuery(pushDevicesQuery(actor));
   const [token, setToken] = useState<string | null>(null);
   const [tokenError, setTokenError] = useState(false);
+  const [openedAt] = useState(Date.now);
+  const currentDevice = query.data?.devices.find(
+    (device) => device.device_token === token,
+  );
+  const expiresSoon =
+    currentDevice !== undefined &&
+    Date.parse(currentDevice.expires_at) <=
+      Math.max(openedAt, query.dataUpdatedAt) + 7 * 86400_000;
+
   const liveActor = useRef<string | null>(actor);
   useEffect(() => {
     liveActor.current = actor;
@@ -107,7 +125,8 @@ export function PushSettings({ actor }: { actor: string }) {
       const key = query.data?.public_key;
       if (!query.data?.enabled || !key) throw new Error("push_unavailable");
       const subscription = await browserSubscription(key);
-      const deviceToken = crypto.randomUUID();
+      // Keep the existing device binding usable while an explicit renewal is in flight.
+      const deviceToken = currentDevice?.device_token ?? crypto.randomUUID();
       if (liveActor.current !== actor) {
         await subscription.unsubscribe();
         throw new Error("push_actor_changed");
@@ -123,7 +142,8 @@ export function PushSettings({ actor }: { actor: string }) {
         if (liveActor.current !== actor) throw new Error("push_actor_changed");
         setToken(deviceToken);
       } catch (error) {
-        await subscription.unsubscribe();
+        if (!currentDevice || liveActor.current !== actor)
+          await subscription.unsubscribe();
         throw error;
       }
     },
@@ -156,20 +176,20 @@ export function PushSettings({ actor }: { actor: string }) {
           {!query.data.enabled ? (
             <p>{t("unavailable")}</p>
           ) : capability === "ready" ? (
-            <Button
-              disabled={
-                !online ||
-                enable.isPending ||
-                Boolean(
-                  query.data.devices.find(
-                    (device) => device.device_token === token,
-                  ),
-                )
-              }
-              onClick={() => enable.mutate()}
-            >
-              {t("enable")}
-            </Button>
+            <>
+              {expiresSoon && <p>{t("expiresSoon")}</p>}
+              <Button
+                disabled={
+                  !online ||
+                  enable.isPending ||
+                  remove.isPending ||
+                  Boolean(currentDevice && !expiresSoon)
+                }
+                onClick={() => enable.mutate()}
+              >
+                {t(expiresSoon ? "renew" : "enable")}
+              </Button>
+            </>
           ) : null}
           {query.data.devices.length > 0 && (
             <>
@@ -183,9 +203,18 @@ export function PushSettings({ actor }: { actor: string }) {
                         ? ` · ${t("enabled")}`
                         : ""}
                     </span>{" "}
+                    <small className="muted">
+                      {t("expiry", {
+                        date: dateTime(
+                          device.expires_at,
+                          locale.language,
+                          Intl.DateTimeFormat().resolvedOptions().timeZone,
+                        ),
+                      })}
+                    </small>{" "}
                     <Button
                       variant="ghost"
-                      disabled={!online || remove.isPending}
+                      disabled={!online || remove.isPending || enable.isPending}
                       onClick={() =>
                         remove.mutate({
                           id: device.id,
