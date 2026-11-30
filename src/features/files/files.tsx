@@ -21,7 +21,7 @@ import {
 } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { z } from "zod";
-import { Link, useLocation, useSearchParams } from "react-router-dom";
+import { Link, useLocation } from "react-router-dom";
 import {
   FileDown,
   FileUp,
@@ -1163,8 +1163,11 @@ function LinkedDocument({ actor, id }: { actor: string; id: string }) {
 export function FilesPage() {
   const { t } = useTranslation("files");
   const { session } = useAuth();
-  const [params] = useSearchParams();
-  const documentId = params.get("document");
+  const { hash, search } = useLocation();
+  // The fragment keeps the document identifier out of page requests.
+  const documentId =
+    new URLSearchParams(hash.slice(1)).get("document") ??
+    new URLSearchParams(search).get("document");
   const permissions = useQuery(permissionsQuery(session!.user.id));
   const roles = useQuery(userRolesQuery(session!.user.id));
   const teaching = roles.isSuccess && hasTeachingRole(roles.data);

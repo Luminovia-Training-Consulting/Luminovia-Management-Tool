@@ -341,9 +341,18 @@ it("filters the overview and offers honest empty and no-match states in both lan
   expect(screen.getByText("No courses match these filters.")).toBeVisible();
 });
 it("keeps readiness filters when returning from a course and can clear them", async () => {
-  mount("/readiness?q=Fictional&status=attention_required&past=1");
+  mount("/readiness?status=attention_required&past=1");
   const user = userEvent.setup();
-  await user.click(await screen.findByRole("link", { name: data[0].title }));
+  await user.type(
+    await screen.findByLabelText("Kurs oder Organisation suchen"),
+    "Fictional",
+  );
+  const courseLink = await screen.findByRole("link", { name: data[0].title });
+  expect(courseLink).toHaveAttribute(
+    "href",
+    `/readiness/${run}?status=attention_required&past=1`,
+  );
+  await user.click(courseLink);
   await screen.findByRole("heading", { name: data[0].title });
   await user.click(screen.getByRole("link", { name: "Alle Vorbereitungen" }));
   const search = await screen.findByLabelText("Kurs oder Organisation suchen");

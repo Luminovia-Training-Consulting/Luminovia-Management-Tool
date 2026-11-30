@@ -141,7 +141,7 @@ function mount(view = <FilesPage />, path = "/") {
 it("opens the exact linked file without searching by the shared filename", async () => {
   const linked = documents[1000];
   state.exact.mockResolvedValue(response(linked));
-  mount(<FilesPage />, `/files?document=${linked.id}`);
+  mount(<FilesPage />, `/files#document=${linked.id}`);
   expect(await screen.findByText(linked.original_name)).toBeVisible();
   expect(state.exact).toHaveBeenCalledWith(linked.id);
   expect(state.reads).not.toHaveBeenCalled();
@@ -154,7 +154,7 @@ it("opens the exact linked file without searching by the shared filename", async
 it("does not show file metadata when the exact linked file is unavailable", async () => {
   const linked = documents[1000];
   state.exact.mockResolvedValue(response(null));
-  mount(<FilesPage />, `/files?document=${linked.id}`);
+  mount(<FilesPage />, `/files#document=${linked.id}`);
   expect(
     await screen.findByText("Diese Datei ist nicht verfügbar."),
   ).toBeVisible();

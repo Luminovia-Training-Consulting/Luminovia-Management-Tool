@@ -799,7 +799,15 @@ function CourseDetail({
 }
 
 /** Filter and present already-authorised course snapshots without manufacturing a writable readiness score. */
-function Overview({ courses }: { courses: CourseReadiness[] }) {
+function Overview({
+  courses,
+  privateSearch,
+  actor,
+}: {
+  courses: CourseReadiness[];
+  privateSearch: string;
+  actor: string;
+}) {
   const { t, i18n } = useTranslation("readiness");
   const [filters, setFilters] = useSearchParams();
   const statuses = [
@@ -808,7 +816,7 @@ function Overview({ courses }: { courses: CourseReadiness[] }) {
     "blocked",
     "completed",
   ] as const;
-  const search = filters.get("q") ?? "";
+  const search = privateSearch;
   const status =
     statuses.find((value) => value === filters.get("status")) ?? "";
   const past = filters.get("past") === "1";
@@ -817,15 +825,23 @@ function Overview({ courses }: { courses: CourseReadiness[] }) {
     setFilters(
       (previous) => {
         const next = new URLSearchParams(previous);
-        if (value) next.set(key, value);
-        else next.delete(key);
+        // A search can contain a customer name. Keep it out of request URLs.
+        next.delete("q");
+        if (key !== "q") {
+          if (value) next.set(key, value);
+          else next.delete(key);
+        }
         return next;
       },
-      { replace: true },
+      {
+        replace: true,
+        state: {
+          readinessSearch: { actor, value: key === "q" ? value : search },
+        },
+      },
     );
   }
   const filterQuery = new URLSearchParams();
-  if (search) filterQuery.set("q", search);
   if (status) filterQuery.set("status", status);
   if (past) filterQuery.set("past", "1");
   const detailSearch = filterQuery.toString();
@@ -882,7 +898,7 @@ function Overview({ courses }: { courses: CourseReadiness[] }) {
           <Button
             variant="ghost"
             className="readiness-clear-filters"
-            onClick={() => setFilters({}, { replace: true })}
+            onClick={() => setFilters({}, { replace: true, state: null })}
           >
             {t("clearFilters")}
           </Button>
@@ -910,6 +926,11 @@ function Overview({ courses }: { courses: CourseReadiness[] }) {
                     pathname: `/readiness/${course.id}`,
                     search: detailSearch,
                   }}
+                  state={
+                    search
+                      ? { readinessSearch: { actor, value: search } }
+                      : undefined
+                  }
                 >
                   {course.title}
                 </Link>
@@ -954,7 +975,13 @@ export function CourseReadinessPage() {
   const { t } = useTranslation("readiness");
   const { session } = useAuth();
   const { id } = useParams<{ id: string }>();
-  const { search } = useLocation();
+  const { search, state } = useLocation();
+  const actor = session!.user.id;
+  const savedSearch: unknown = state?.readinessSearch?.value;
+  const privateSearch =
+    state?.readinessSearch?.actor === actor && typeof savedSearch === "string"
+      ? savedSearch
+      : "";
   const valid = !id || z.string().uuid().safeParse(id).success;
   const online = useOnline();
   const courses = useQuery({
@@ -987,6 +1014,11 @@ export function CourseReadinessPage() {
         <Link
           className="text-link readiness-back"
           to={{ pathname: "/readiness", search }}
+          state={
+            privateSearch
+              ? { readinessSearch: { actor, value: privateSearch } }
+              : undefined
+          }
         >
           <ArrowLeft size={16} aria-hidden="true" />
           {t("overview")}
@@ -995,7 +1027,11 @@ export function CourseReadinessPage() {
       {id ? (
         <CourseDetail course={course!} actor={session!.user.id} />
       ) : (
-        <Overview courses={courses.data} />
+        <Overview
+          courses={courses.data}
+          privateSearch={privateSearch}
+          actor={actor}
+        />
       )}
     </>
   );
