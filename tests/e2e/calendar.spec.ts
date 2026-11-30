@@ -32,6 +32,23 @@ async function eventDialog(page: Page, title: string) {
     return dialog;
 }
 
+/** Load the appointment's actual month before asserting agenda rows across a boundary. */
+async function visitCalendarDate(page: Page, date: DateTime) {
+    await page
+        .getByRole("button", {name: "Datum wählen", exact: true})
+        .click();
+    const dateDialog = page.getByRole("dialog", {
+        name: "Datum wählen",
+        exact: true,
+    });
+    await dateDialog
+        .getByLabel("Datum", {exact: true})
+        .fill(date.toFormat("yyyy-MM-dd"));
+    await dateDialog
+        .getByRole("button", {name: "Datum anzeigen", exact: true})
+        .click();
+}
+
 test("calendar rejects invalid DST intervals, persists create/edit/delete and preserves privacy against lecturers and an administrator", async ({
                                                                                                                                                     page,
                                                                                                                                                     context,
@@ -136,21 +153,8 @@ test("calendar rejects invalid DST intervals, persists create/edit/delete and pr
     await expect(dialog).toBeHidden();
     await expect(page.getByRole("status")).toHaveText("Termin gespeichert.");
     // The browser can cross a month boundary while this lifecycle is running.
-    // The agenda view lists only its selected month, so explicitly visit the
-    // persisted appointment date before asserting its rendered local time.
-    await page
-        .getByRole("button", {name: "Datum wählen", exact: true})
-        .click();
-    const dateDialog = page.getByRole("dialog", {
-        name: "Datum wählen",
-        exact: true,
-    });
-    await dateDialog
-        .getByLabel("Datum", {exact: true})
-        .fill(local(start).slice(0, 10));
-    await dateDialog
-        .getByRole("button", {name: "Datum anzeigen", exact: true})
-        .click();
+    // The agenda view lists only its selected month, so visit the saved date.
+    await visitCalendarDate(page, start);
     const original = (await checked(
         service
             .from("personal_events")
@@ -505,7 +509,10 @@ test("calendar search and event type filter the current user's loaded events", a
     const owner = await actor("Fictional calendar search owner", "lecturer");
     const client = await signedIn(owner);
     const marker = randomUUID().slice(0, 8);
-    const start = DateTime.now().startOf("day").plus({hours: 10});
+    const start = DateTime.now()
+        .setZone("Europe/Berlin")
+        .startOf("day")
+        .plus({hours: 10});
     await checked(
         client.from("personal_events").insert([
             {
@@ -526,6 +533,9 @@ test("calendar search and event type filter the current user's loaded events", a
     );
     await login(page, owner.email);
     await page.goto("/calendar");
+    // The fixture is constructed in the profile zone; explicitly load that
+    // appointment date in case the browser and calendar cross a month boundary.
+    await visitCalendarDate(page, start);
     const alpha = page
         .locator(".fc-event")
         .filter({hasText: `Fictional alpha ${marker}`});
