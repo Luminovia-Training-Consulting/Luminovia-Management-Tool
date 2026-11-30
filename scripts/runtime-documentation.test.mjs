@@ -189,6 +189,7 @@ test("documentation retains the approved project records and published materials
         "LMS-BACKLOG.md",
         "LMS-PACKAGES.md",
         "PRODUCTION-READINESS.md",
+        "SECURITY-REVIEW-2026-11-30.md",
         "design-qa.md",
         "customer-handoff",
         "sales",
