@@ -750,6 +750,15 @@ describe("online, authenticated document transfers", () => {
     );
   });
 
+  it("does not substitute a current version for a selected file with no reviewed version", async () => {
+    const fetch = vi.fn();
+    vi.stubGlobal("fetch", fetch);
+    await expect(downloadDocument("fictional-file", null)).rejects.toThrow(
+      "file_not_clean",
+    );
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
   it.each([
     new Response(JSON.stringify({ error: "document_forbidden" }), {
       status: 403,

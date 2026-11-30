@@ -167,6 +167,26 @@ const pairs: Record<string, [string, string]> = {
     "Die Dateianfrage ist fehlgeschlagen oder der Zugriff wurde entzogen.",
     "The file request failed or access was revoked.",
   ],
+  file_not_found: [
+    "Diese Dateiversion wurde im Speicher nicht gefunden. Bitte wende dich an die Verwaltung.",
+    "This file version was not found in storage. Contact your administrator.",
+  ],
+  file_not_clean: [
+    "Diese Dateiversion steht noch nicht zum Download bereit.",
+    "This file version is not ready for download.",
+  ],
+  download_unavailable: [
+    "Der Dateidienst ist vorübergehend nicht verfügbar. Bitte versuche es erneut.",
+    "The file service is temporarily unavailable. Try again.",
+  ],
+  download_access_denied: [
+    "Du hast keinen Zugriff mehr auf diese Datei.",
+    "You no longer have access to this file.",
+  ],
+  download_sign_in: [
+    "Bitte melde dich erneut an und versuche den Download noch einmal.",
+    "Sign in again, then retry the download.",
+  ],
   replace: ["Neue Version hochladen", "Upload a new version"],
   uploaded: ["Hochgeladen", "Uploaded"],
   noPreview: [

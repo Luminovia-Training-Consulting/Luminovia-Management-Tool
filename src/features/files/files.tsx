@@ -80,6 +80,24 @@ function fileError(error: unknown) {
     : "error";
 }
 
+/** Show actionable gateway failures without displaying provider messages. */
+function downloadError(error: unknown) {
+  const code = error instanceof Error ? error.message : "";
+  switch (code) {
+    case "file_not_found":
+    case "file_not_clean":
+    case "download_unavailable":
+      return code;
+    case "access_denied":
+      return "download_access_denied";
+    case "authentication_required":
+    case "account_changed":
+      return "download_sign_in";
+    default:
+      return "error";
+  }
+}
+
 /** Keep file selection and retry identity together; clear the draft only after successful upload/scan completion. */
 export function FileUpload({
   context,
@@ -279,7 +297,7 @@ function Preview({
   const { t } = useTranslation("files");
   const objectUrl = useRef("");
   const [url, setUrl] = useState("");
-  const [failed, setFailed] = useState(false);
+  const [failure, setFailure] = useState("");
   useEffect(
     () => () => {
       if (objectUrl.current) URL.revokeObjectURL(objectUrl.current);
@@ -295,16 +313,16 @@ function Preview({
       .then((blob) => {
         if (controller.signal.aborted) return;
         objectUrl.current = URL.createObjectURL(blob);
-        setFailed(false);
+        setFailure("");
         setUrl(objectUrl.current);
       })
-      .catch(() => {
-        if (!controller.signal.aborted) setFailed(true);
+      .catch((error: unknown) => {
+        if (!controller.signal.aborted) setFailure(downloadError(error));
       });
     return () => controller.abort();
   }, [file.id, file.current_version_id, authorised]);
   if (!authorised) return null;
-  if (failed) return <Notice kind="error">{t("error")}</Notice>;
+  if (failure) return <Notice kind="error">{t(failure)}</Notice>;
   if (!url) return <Loading />;
   return file.mime_type.startsWith("image/") ? (
     <img className="file-preview-image" src={url} alt={file.original_name} />
@@ -324,7 +342,7 @@ function Preview({
 function Versions({ file, actor }: { file: PortalDocument; actor: string }) {
   const { t, i18n } = useTranslation("files");
   const online = useOnline();
-  const [failed, setFailed] = useState(false);
+  const [failure, setFailure] = useState("");
   const [busy, setBusy] = useState(false);
   const versions = useQuery({
     queryKey: ["document-versions", file.id, actor],
@@ -369,12 +387,12 @@ function Versions({ file, actor }: { file: PortalDocument; actor: string }) {
               aria-label={`${t("download")} ${t("version", { number: v.version })}`}
               disabled={!online || busy || v.status !== "clean"}
               onClick={async () => {
-                setFailed(false);
+                setFailure("");
                 setBusy(true);
                 try {
                   await saveDownload(file.id, v.original_name, v.id);
-                } catch {
-                  setFailed(true);
+                } catch (error) {
+                  setFailure(downloadError(error));
                 } finally {
                   setBusy(false);
                 }
@@ -385,7 +403,7 @@ function Versions({ file, actor }: { file: PortalDocument; actor: string }) {
           </li>
         ))}
       </ul>
-      {failed && <Notice kind="error">{t("error")}</Notice>}
+      {failure && <Notice kind="error">{t(failure)}</Notice>}
     </>
   );
 }
@@ -566,7 +584,7 @@ const DocumentList = memo(function DocumentList({
     id: null,
     value: "",
   });
-  const [failed, setFailed] = useState(false);
+  const [failure, setFailure] = useState("");
   const [busy, setBusy] = useState(false);
   const [organising, setOrganising] = useState<PortalDocument | null>(null);
   // Filter loading may remove the row DOM. Retain only one presentation ID;
@@ -656,18 +674,18 @@ const DocumentList = memo(function DocumentList({
   });
   const select = (file: PortalDocument, value: typeof mode) => {
     change.reset();
-    setFailed(false);
+    setFailure("");
     setName({ id: file.id, value: file.original_name });
     setMode(value);
     setSelected(file);
   };
   async function downloadFile(file: PortalDocument) {
     setBusy(true);
-    setFailed(false);
+    setFailure("");
     try {
       await saveDownload(file.id, file.original_name, file.current_version_id);
-    } catch {
-      setFailed(true);
+    } catch (error) {
+      setFailure(downloadError(error));
     } finally {
       setBusy(false);
     }
@@ -856,7 +874,7 @@ const DocumentList = memo(function DocumentList({
           </li>
         ))}
       </ul>
-      {failed && <Notice kind="error">{t("error")}</Notice>}
+      {failure && <Notice kind="error">{t(failure)}</Notice>}
       {organising && (
         <CapturedDocumentGuard
           key={`organisation:${organising.id}:${organising.personal_version}`}

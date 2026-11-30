@@ -10,6 +10,7 @@ import {readFileSync} from "node:fs";
 import {createClient} from "@supabase/supabase-js";
 import {assertPasswordOnly} from "./testing/password-only.mjs";
 import {portalJsonResponse} from "./testing/openapi-contract.mjs";
+import {accountingTestPdf} from "./testing/accounting-pdf.mjs";
 
 process.loadEnvFile(".env.test.local");
 const url = process.env.SUPABASE_URL;
@@ -27,6 +28,7 @@ const make = (key) =>
 const service = make(process.env.SUPABASE_SERVICE_ROLE_KEY),
     users = [],
     rooms = [];
+let materialJob, materialClaim;
 /** Requires actual SDK success before returning the response data. */
 const checked = async (request, label) => {
     const {data, error} = await request;
@@ -162,6 +164,67 @@ try {
     assert.equal(own.headers.get("cache-control"), "no-store, private");
     assert.equal(own.headers.get("x-content-type-options"), "nosniff");
     assert.match(own.headers.get("content-disposition"), /^attachment/);
+
+    const cvBytes = accountingTestPdf("Fictional lecturer CV");
+    const cvUpload = await upload(a, cvBytes, "Fictional CV.pdf", {kind: "cv"});
+    assert.equal(cvUpload.status, 200, JSON.stringify(cvUpload.body));
+    const cv = cvUpload.body.document;
+    const ownCv = await download(a, cv.id, cv.current_version_id);
+    assert.equal(ownCv.status, 200);
+    assert.deepEqual(Buffer.from(await ownCv.arrayBuffer()), Buffer.from(cvBytes));
+    assert.equal((await download(b, cv.id, cv.current_version_id)).status, 403);
+
+    const jobId = randomUUID();
+    await checked(
+        service.from("jobs").insert({
+            id: jobId, title: "Fictional material download", customer_name: "Fictional company",
+            delivery_type: "online", status: "published", created_by: admin.id,
+            amount: 100, total_amount: 100, currency: "EUR", rate_unit: "fixed_total",
+            terms: "Fictional test terms",
+        }),
+        "Create scoped teaching offer",
+    );
+    materialJob = jobId;
+    const handout = await upload(admin, bytes, "handout.txt", {
+        scope: "job_after", job_id: jobId,
+    });
+    assert.equal(handout.status, 200, JSON.stringify(handout.body));
+    const material = handout.body.document;
+    const getHandout = (who) => download(who, material.id, material.current_version_id);
+    assert.equal((await getHandout(a)).status, 403, "No download before acceptance");
+    const claimId = randomUUID();
+    await checked(
+        service.from("job_claims").insert({
+            id: claimId, job_id: jobId, lecturer_id: a.id, status: "confirmed",
+            idempotency_key: randomUUID(), amount: 100, total_amount: 100,
+            currency: "EUR", rate_unit: "fixed_total", terms: "Fictional test terms",
+            terms_version: 1,
+        }),
+        "Record confirmed assignment fixture",
+    );
+    materialClaim = claimId;
+    const assigned = await getHandout(a);
+    assert.equal(assigned.status, 200, await assigned.clone().text());
+    assert.deepEqual(new Uint8Array(await assigned.arrayBuffer()), bytes);
+    assert.equal((await getHandout(b)).status, 403, "Peer cannot download assigned material");
+
+    const storedVersion = await checked(
+        service.from("document_versions").select("object_path").eq("id", material.current_version_id).single(),
+        "Locate the fixture's clean object",
+    );
+    await checked(service.storage.from("portal-clean").remove([storedVersion.object_path]),
+        "Remove the isolated clean object while retaining its metadata");
+    const missing = await getHandout(a);
+    assert.equal(missing.status, 404);
+    assert.deepEqual(await missing.json(), {error: "file_not_found"});
+    assert.equal((await getHandout(b)).status, 403, "Object absence is private");
+    await checked(
+        admin.client.rpc("rename_document", {
+            p_id: material.id, p_name: "handout.txt", p_delete: true,
+        }),
+        "Archive the scoped handout",
+    );
+    assert.equal((await getHandout(a)).status, 403, "Archiving revokes download immediately");
     for (const actor of [b, admin]) {
         assert.deepEqual(
             await checked(
@@ -488,6 +551,10 @@ try {
                 "Clean scoped rooms",
             );
         }
+        if (materialClaim)
+            await checked(service.from("job_claims").delete().eq("id", materialClaim), "Clean scoped claim");
+        if (materialJob)
+            await checked(service.from("jobs").delete().eq("id", materialJob), "Clean scoped job");
         await checked(
             service.from("audit_events").delete().in("actor_id", users),
             "Clean scoped audit fixtures",
