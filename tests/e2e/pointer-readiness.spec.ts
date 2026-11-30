@@ -89,3 +89,25 @@ test("pointer readiness rejects a visible covered control and confirms a real cl
     await distant.click();
     await expect(distant).toHaveAttribute("data-clicked", "yes");
 });
+test("the course card leaves the readiness ring link clickable", async ({page}) => {
+    const styles = readFileSync("src/features/readiness/readiness.css", "utf8");
+    await page.setContent(`<!doctype html><meta name="viewport" content="width=device-width, initial-scale=1">
+    <style>${styles}</style>
+    <article class="readiness-card">
+      <h2><a href="#course">Fictional course</a></h2>
+      <a class="readiness-progress" href="#progress" aria-label="Open course progress">
+        <div class="readiness-ring" role="progressbar" aria-label="Preparation checklist" aria-valuenow="75">
+          <strong>75%</strong>
+        </div>
+        <span>3 of 4 requirements complete</span>
+      </a>
+    </article>`);
+    const ring = page.getByRole("link", {name: "Open course progress"});
+    await assertPointerReady(ring, "course card readiness ring");
+    await ring.click();
+    await expect.poll(() => page.evaluate(() => location.hash)).toBe("#progress");
+
+    const title = page.getByRole("link", {name: "Fictional course", exact: true});
+    await title.click();
+    await expect.poll(() => page.evaluate(() => location.hash)).toBe("#course");
+});

@@ -1,5 +1,12 @@
 /** Mocked component/adapter regressions for readiness. Real authentication, PostgreSQL, scanner and browser acceptance are exercised by the separate isolated integration suites. */
-import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
+import {
+  act,
+  cleanup,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
@@ -164,6 +171,86 @@ it("renders derived requirements as literal authored text and excludes inapplica
     data[0].meeting_url,
   );
 });
+it("opens the readiness ring and switches between open and completed checks by keyboard", async () => {
+  data[0].checks.push({
+    code: "sessions",
+    applicable: true,
+    complete: true,
+    blocking: false,
+    responsible: "management",
+    href: null,
+  });
+  mount("/readiness");
+  const user = userEvent.setup();
+  const entry = await screen.findByRole("link", {
+    name: `Fortschritt für ${data[0].title} öffnen`,
+  });
+  expect(within(entry).getByRole("progressbar")).toHaveAttribute(
+    "aria-valuenow",
+    "75",
+  );
+  await user.click(entry);
+  const checklist = within(
+    await screen.findByRole("region", { name: "Vorbereitungscheckliste" }),
+  );
+  const open = screen.getByRole("button", { name: "Offene Punkte anzeigen" });
+  open.focus();
+  await user.keyboard("{Enter}");
+  expect(checklist.getByRole("heading")).toHaveFocus();
+  expect(checklist.getByRole("button", { name: "Offen" })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  expect(checklist.getAllByRole("listitem")).toHaveLength(1);
+  expect(checklist.getByRole("listitem")).toHaveTextContent(
+    "Unterrichtsmaterial für jeden zugeteilten Tag vorbereitet",
+  );
+  expect(checklist.queryByText("Nicht erforderlich")).not.toBeInTheDocument();
+
+  const completed = screen.getByRole("button", {
+    name: "Erledigte Punkte anzeigen",
+  });
+  completed.focus();
+  await user.keyboard(" ");
+  expect(checklist.getByRole("button", { name: "Erledigt" })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  expect(checklist.getByRole("listitem")).toHaveTextContent("Erfüllt");
+  expect(
+    checklist.queryByText(
+      "Unterrichtsmaterial für jeden zugeteilten Tag vorbereitet",
+    ),
+  ).not.toBeInTheDocument();
+
+  await user.click(checklist.getByRole("button", { name: "Alle" }));
+  expect(checklist.getAllByRole("listitem")).toHaveLength(3);
+  expect(checklist.getByText("Nicht erforderlich")).toBeVisible();
+  expect(screen.getByRole("progressbar")).toHaveAttribute(
+    "aria-valuenow",
+    "75",
+  );
+  expect(
+    state.rpc.mock.calls.every(
+      ([name]) =>
+        name === "course_readiness" || name === "course_start_planning",
+    ),
+  ).toBe(true);
+});
+
+it("explains an empty checklist filter in English", async () => {
+  await i18n.changeLanguage("en");
+  mount();
+  const checklist = within(
+    await screen.findByRole("region", { name: "Preparation checklist" }),
+  );
+  await userEvent.click(checklist.getByRole("button", { name: "Completed" }));
+  expect(checklist.getByRole("status")).toHaveTextContent(
+    "No requirements completed yet.",
+  );
+  expect(checklist.queryByRole("listitem")).not.toBeInTheDocument();
+});
+
 it("confirms only the displayed teaching date and renders the saved result", async () => {
   mount();
   const user = userEvent.setup();
@@ -185,6 +272,16 @@ it("confirms only the displayed teaching date and renders the saved result", asy
     p_schedule_key: "a".repeat(32),
   });
 });
+it("does not render readiness returned for a different course", async () => {
+  const anotherRun = "e8000000-0000-4000-8000-000000000020";
+  mount(`/readiness/${anotherRun}`);
+  expect(await screen.findByRole("alert")).toBeVisible();
+  expect(screen.queryByText(data[0].title)).not.toBeInTheDocument();
+  expect(
+    screen.queryByText(data[0].settings.instructions),
+  ).not.toBeInTheDocument();
+});
+
 it("a denied refresh removes retained private preparation instead of showing stale records", async () => {
   mount();
   await screen.findByText(data[0].settings.instructions, { exact: true });

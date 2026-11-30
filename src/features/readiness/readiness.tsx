@@ -1,6 +1,6 @@
 /** Course preparation derives status from scoped server records; the browser edits requirements and receipts, never an authoritative readiness percentage. Components render pending, denied and committed outcomes separately and preserve reviewed form state. */
 import { useRequestKey } from "../../lib/request-key";
-import { useState } from "react";
+import { useId, useRef, useState } from "react";
 import {
   Link,
   useLocation,
@@ -108,25 +108,34 @@ function Status({ value }: { value: CourseReadiness["status"] }) {
   );
 }
 
-/** Display the server-calculated denominator; missing or inapplicable requirements are not inferred locally. */
-function Progress({ course }: { course: CourseReadiness }) {
+/** Display the same server-calculated progress in the overview and detail. */
+function ProgressRing({ course }: { course: CourseReadiness }) {
   const { t } = useTranslation("readiness");
   return (
-    <div className="readiness-progress">
-      <div>
-        <strong>{t("percent", { value: course.percentage })}</strong>
-        <span>
-          {t("progress", {
-            complete: course.completed_count,
-            total: course.applicable_count,
-          })}
-        </span>
-      </div>
-      <progress
-        max={100}
-        value={course.percentage}
-        aria-label={t("percent", { value: course.percentage })}
-      />
+    <div
+      className="readiness-ring"
+      role="progressbar"
+      aria-label={t("checklist")}
+      aria-valuenow={course.percentage}
+      aria-valuetext={`${t("percent", { value: course.percentage })}. ${t(
+        "progress",
+        {
+          complete: course.completed_count,
+          total: course.applicable_count,
+        },
+      )}`}
+    >
+      <svg viewBox="0 0 44 44" aria-hidden="true">
+        <circle cx="22" cy="22" r="18" />
+        <circle
+          cx="22"
+          cy="22"
+          r="18"
+          pathLength="100"
+          strokeDasharray={`${course.percentage} 100`}
+        />
+      </svg>
+      <strong>{t("percentValue", { value: course.percentage })}</strong>
     </div>
   );
 }
@@ -404,6 +413,12 @@ function TaskForm({
   );
 }
 
+const checklistFilters = [
+  "allChecks",
+  "openChecks",
+  "completedChecks",
+] as const;
+
 /** Join visible requirements, exact material gateways, task actions and versioned instructions without exposing contract records. */
 function CourseDetail({
   course,
@@ -414,6 +429,20 @@ function CourseDetail({
 }) {
   const { t, i18n } = useTranslation("readiness");
   const online = useOnline();
+  const [checklistFilter, setChecklistFilter] =
+    useState<(typeof checklistFilters)[number]>("allChecks");
+  const checklistId = useId();
+  const checklistHeading = useRef<HTMLHeadingElement>(null);
+  const nextFilter =
+    checklistFilter === "openChecks" ? "completedChecks" : "openChecks";
+  const visibleChecks = course.checks.filter((check) => {
+    if (check.code === "lecturer" && check.complete) return false;
+    if (checklistFilter === "allChecks") return true;
+    return (
+      check.applicable &&
+      check.complete === (checklistFilter === "completedChecks")
+    );
+  });
   const [settingsEdit, setSettingsEdit] = useState<CourseReadiness>();
   const [taskEdit, setTaskEdit] = useState<{
     course: CourseReadiness;
@@ -427,24 +456,23 @@ function CourseDetail({
   return (
     <>
       <div className="readiness-detail-header panel">
-        <div
-          className="readiness-ring"
-          role="progressbar"
-          aria-label={t("checklist")}
-          aria-valuenow={course.percentage}
-          aria-valuetext={progress}
-        >
-          <svg viewBox="0 0 44 44" aria-hidden="true">
-            <circle cx="22" cy="22" r="18" />
-            <circle
-              cx="22"
-              cy="22"
-              r="18"
-              pathLength="100"
-              strokeDasharray={`${course.percentage} 100`}
-            />
-          </svg>
-          <strong>{t("percentValue", { value: course.percentage })}</strong>
+        <div className="readiness-ring-control">
+          <ProgressRing course={course} />
+          <button
+            type="button"
+            className="readiness-ring-trigger"
+            aria-controls={checklistId}
+            onClick={() => {
+              setChecklistFilter(nextFilter);
+              checklistHeading.current?.focus();
+            }}
+          >
+            {t(
+              nextFilter === "openChecks"
+                ? "showOpenChecks"
+                : "showCompletedChecks",
+            )}
+          </button>
         </div>
         <div className="readiness-detail-summary">
           <h2>{t("checklist")}</h2>
@@ -475,13 +503,32 @@ function CourseDetail({
           aria-label={t("checklist")}
         >
           <div className="section-heading">
-            <h2>{t("requirementsTitle")}</h2>
+            <h2 ref={checklistHeading} tabIndex={-1}>
+              {t("requirementsTitle")}
+            </h2>
             <ClipboardCheck aria-hidden="true" />
           </div>
-          <ul>
-            {course.checks
-              .filter((check) => check.code !== "lecturer" || !check.complete)
-              .map((check) => (
+          <div
+            className="readiness-checklist-filters"
+            role="group"
+            aria-label={t("filterChecks")}
+          >
+            {checklistFilters.map((filter) => (
+              <Button
+                key={filter}
+                type="button"
+                variant={checklistFilter === filter ? "default" : "secondary"}
+                aria-pressed={checklistFilter === filter}
+                aria-controls={checklistId}
+                onClick={() => setChecklistFilter(filter)}
+              >
+                {t(filter)}
+              </Button>
+            ))}
+          </div>
+          {visibleChecks.length ? (
+            <ul id={checklistId}>
+              {visibleChecks.map((check) => (
                 <li
                   key={check.code}
                   className={
@@ -544,7 +591,12 @@ function CourseDetail({
                   </div>
                 </li>
               ))}
-          </ul>
+            </ul>
+          ) : (
+            <p id={checklistId} role="status" className="muted">
+              {t(`${checklistFilter}Empty`)}
+            </p>
+          )}
           <p className="muted">{t("sessionsHint")}</p>
           {course.can_manage && (
             <div className="page-actions readiness-checklist-actions">
@@ -914,56 +966,74 @@ function Overview({
         </section>
       ) : (
         <div className="readiness-cards">
-          {filtered.map((course) => (
-            <article className="panel readiness-card" key={course.id}>
-              <div className="section-heading">
-                <ClipboardCheck className="blue" aria-hidden="true" />
-                <Status value={course.status} />
-              </div>
-              <h2>
-                <Link
-                  to={{
-                    pathname: `/readiness/${course.id}`,
-                    search: detailSearch,
-                  }}
-                  state={
-                    search
-                      ? { readinessSearch: { actor, value: search } }
-                      : undefined
-                  }
-                >
-                  {course.title}
-                </Link>
-              </h2>
-              <p className="muted">
-                {course.organisation_name ?? t("noCustomer")}
-              </p>
-              <p>
-                {course.starts_at
-                  ? dateTime(course.starts_at, i18n.language, course.time_zone)
-                  : t("noDate")}
-              </p>
-              <Progress course={course} />
-              <ul className="readiness-missing-preview">
-                {course.checks
-                  .filter((check) => check.applicable && !check.complete)
-                  .slice(0, 3)
-                  .map((check) => (
-                    <li key={check.code}>{t(`requirements.${check.code}`)}</li>
-                  ))}
-              </ul>
-              {course.settings.preparation_deadline && (
+          {filtered.map((course) => {
+            const detailRoute = {
+              pathname: `/readiness/${course.id}`,
+              search: detailSearch,
+            };
+            const detailState = search
+              ? { readinessSearch: { actor, value: search } }
+              : undefined;
+            return (
+              <article className="panel readiness-card" key={course.id}>
+                <div className="section-heading">
+                  <ClipboardCheck className="blue" aria-hidden="true" />
+                  <Status value={course.status} />
+                </div>
+                <h2>
+                  <Link to={detailRoute} state={detailState}>
+                    {course.title}
+                  </Link>
+                </h2>
                 <p className="muted">
-                  {t("deadline")}:{" "}
-                  {dateTime(
-                    course.settings.preparation_deadline,
-                    i18n.language,
-                    course.time_zone,
-                  )}
+                  {course.organisation_name ?? t("noCustomer")}
                 </p>
-              )}
-            </article>
-          ))}
+                <p>
+                  {course.starts_at
+                    ? dateTime(
+                        course.starts_at,
+                        i18n.language,
+                        course.time_zone,
+                      )
+                    : t("noDate")}
+                </p>
+                <Link
+                  className="readiness-progress"
+                  to={detailRoute}
+                  state={detailState}
+                  aria-label={t("openProgress", { title: course.title })}
+                >
+                  <ProgressRing course={course} />
+                  <span>
+                    {t("progress", {
+                      complete: course.completed_count,
+                      total: course.applicable_count,
+                    })}
+                  </span>
+                </Link>
+                <ul className="readiness-missing-preview">
+                  {course.checks
+                    .filter((check) => check.applicable && !check.complete)
+                    .slice(0, 3)
+                    .map((check) => (
+                      <li key={check.code}>
+                        {t(`requirements.${check.code}`)}
+                      </li>
+                    ))}
+                </ul>
+                {course.settings.preparation_deadline && (
+                  <p className="muted">
+                    {t("deadline")}:{" "}
+                    {dateTime(
+                      course.settings.preparation_deadline,
+                      i18n.language,
+                      course.time_zone,
+                    )}
+                  </p>
+                )}
+              </article>
+            );
+          })}
         </div>
       )}
     </>
@@ -985,10 +1055,10 @@ export function CourseReadinessPage() {
   const valid = !id || z.string().uuid().safeParse(id).success;
   const online = useOnline();
   const courses = useQuery({
-    ...readinessQuery(session!.user.id, id),
+    ...readinessQuery(actor, id),
     enabled: valid,
   });
-  const course = courses.data?.[0];
+  const course = id ? courses.data?.find((item) => item.id === id) : undefined;
   if (!valid || courses.isError)
     return <ErrorState retry={() => void courses.refetch()} />;
   if (courses.isPending) return <Loading />;
@@ -1025,7 +1095,11 @@ export function CourseReadinessPage() {
         </Link>
       )}
       {id ? (
-        <CourseDetail course={course!} actor={session!.user.id} />
+        <CourseDetail
+          key={`${actor}:${course!.id}`}
+          course={course!}
+          actor={actor}
+        />
       ) : (
         <Overview
           courses={courses.data}
