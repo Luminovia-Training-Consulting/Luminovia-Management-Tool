@@ -28,9 +28,10 @@ test("password-only authentication global publication, descriptions/HTTPS links,
     // Keep the event in the currently visible calendar day. Mobile defaults to
     // a day view and the management list intentionally follows that range.
     const eventDate = new Date(Date.now() + 60 * 60 * 1000);
-    const day = `${eventDate.getUTCFullYear()}-${String(eventDate.getUTCMonth() + 1).padStart(2, "0")}-${String(eventDate.getUTCDate()).padStart(2, "0")}`,
+    const eventEnd = new Date(eventDate.getTime() + 2 * 60 * 60 * 1000),
+        day = `${eventDate.getUTCFullYear()}-${String(eventDate.getUTCMonth() + 1).padStart(2, "0")}-${String(eventDate.getUTCDate()).padStart(2, "0")}`,
         start = eventDate.toISOString().slice(0, 16),
-        end = new Date(eventDate.getTime() + 2 * 60 * 60 * 1000).toISOString().slice(0, 16);
+        end = eventEnd.toISOString().slice(0, 16);
     try {
         await adminLogin(page, admin);
         await page.goto("/calendar");
@@ -114,9 +115,12 @@ test("password-only authentication global publication, descriptions/HTTPS links,
         ]);
         expect(download.suggestedFilename()).toBe("luminovia-event.ics");
         const content = await readFile((await download.path())!, "utf8");
-        const date = day.replaceAll("-", "");
-        expect(content).toContain(`DTSTART:${date}T120000Z\r\n`);
-        expect(content).toContain(`DTEND:${date}T140000Z\r\n`);
+        const date = day.replaceAll("-", ""),
+            startTime = eventDate.toISOString().slice(11, 16).replace(":", ""),
+            endDate = end.slice(0, 10).replaceAll("-", ""),
+            endTime = eventEnd.toISOString().slice(11, 16).replace(":", "");
+        expect(content).toContain(`DTSTART:${date}T${startTime}00Z\r\n`);
+        expect(content).toContain(`DTEND:${endDate}T${endTime}00Z\r\n`);
         expect(content).toContain(`SUMMARY:${title}\r\n`);
         expect(content).not.toContain(description);
         expect(content).not.toContain("https://example.invalid/lesson");

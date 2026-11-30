@@ -224,6 +224,13 @@ test("management preparation and assigned lecturer acknowledgements update actua
                 exact: true,
             }),
         ).toHaveCount(0);
+        const materialPreparation = lecturer.getByRole("button", {
+            name: "Materialvorbereitung bestätigen",
+            exact: true,
+        });
+        await expect(materialPreparation).toHaveCount(2);
+        await materialPreparation.first().click();
+        await materialPreparation.first().click();
         await lecturer
             .getByRole("button", {name: "Als erledigt bestätigen", exact: true})
             .click();
