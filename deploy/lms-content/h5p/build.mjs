@@ -4,6 +4,7 @@ import { cp, mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Uint8ArrayReader, Uint8ArrayWriter, ZipReader } from "@zip.js/zip.js";
+import { downloadOfficialPackage } from "./download.mjs";
 
 const root = dirname(fileURLToPath(import.meta.url));
 const dist = join(root, "dist");
@@ -24,39 +25,14 @@ async function officialPackage(library, expectedHash) {
   const cache = process.env.LUMINOVIA_H5P_BUILD_ARCHIVE_DIRECTORY;
   const bytes = cache
     ? await readFile(join(cache, `${library}.h5p`))
-    : await (async () => {
-        const response = await fetch(
-          `https://api.h5p.org/v1/content-types/${library}`,
-          {
-            redirect: "error",
-            signal: AbortSignal.timeout(30_000),
-          },
-        );
-        if (!response.ok)
-          throw new Error(`Upstream H5P package ${library} is unavailable`);
-        const reader = response.body.getReader();
-        const buffers = [];
-        let count = 0;
-        try {
-          while (true) {
-            const chunk = await reader.read();
-            if (chunk.done) break;
-            count += chunk.value.byteLength;
-            if (count > 8 * 1024 * 1024)
-              throw new Error("Upstream package exceeds build bounds");
-            buffers.push(chunk.value);
-          }
-        } finally {
-          await reader.cancel();
-        }
-        return Buffer.concat(buffers);
-      })();
+    : await downloadOfficialPackage(library);
   if (createHash("sha256").update(bytes).digest("hex") !== expectedHash)
     throw new Error(`Pinned H5P release content changed for ${library}`);
   return bytes;
 }
 
-const libraryFolder = /^(?:H5P(?:Editor)?\.[A-Za-z0-9]+|FontAwesome|jQuery\.ui)-\d+\.\d+$/;
+const libraryFolder =
+  /^(?:H5P(?:Editor)?\.[A-Za-z0-9]+|FontAwesome|jQuery\.ui)-\d+\.\d+$/;
 const safePart = /^[a-zA-Z0-9._-]+$/;
 const catalogue = new Set();
 const written = new Map();

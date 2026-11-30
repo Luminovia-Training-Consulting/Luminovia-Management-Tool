@@ -25,7 +25,7 @@ export default tseslint.config(
     js.configs.recommended,
     ...tseslint.configs.recommended,
     {
-        files: ["scripts/**/*.mjs", "deploy/hostinger/**/*.mjs", "deploy/lms-content/h5p/{build,serve}.mjs", "*.{js,ts}"],
+        files: ["scripts/**/*.mjs", "deploy/hostinger/**/*.mjs", "deploy/lms-content/h5p/{build,download,serve}.mjs", "*.{js,ts}"],
         // Maintenance and test programs run in Node, not in the browser.
         languageOptions: {globals: globals.node},
     },
