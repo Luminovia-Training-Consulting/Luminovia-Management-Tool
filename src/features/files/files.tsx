@@ -645,7 +645,9 @@ const DocumentList = memo(function DocumentList({
       // Cancel pre-commit reads explicitly so their older snapshot cannot
       // restore an archived row or an earlier filename after this write.
       await client.cancelQueries({ queryKey: ["documents"] });
+      await client.cancelQueries({ queryKey: ["document"] });
       await client.invalidateQueries({ queryKey: ["documents"] });
+      await client.invalidateQueries({ queryKey: ["document"] });
       setSelected((previous) => (previous?.id === input.id ? null : previous));
     },
     onError: (error, input) => {

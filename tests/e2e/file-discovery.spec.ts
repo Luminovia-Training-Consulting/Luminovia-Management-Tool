@@ -128,6 +128,7 @@ test("file discovery pages, scans, privately organises and downloads unchanged b
             await page.keyboard.press("Escape");
             await expect(editor).not.toBeVisible();
         }
+        await page.getByText("Filter by folder and tags", {exact: true}).click();
         await page.getByLabel("Filter by your tag", {exact: true}).fill(tag);
         await page
             .getByLabel("Filter by your folder", {exact: true})
@@ -191,6 +192,7 @@ test("file discovery pages, scans, privately organises and downloads unchanged b
         ).toBeDisabled();
         await context.setOffline(false);
         await page.reload();
+        await page.getByText("Filter by folder and tags", {exact: true}).click();
         await page.getByLabel("Filter by your tag", {exact: true}).fill(tag);
         // The tag already exists on the unfiltered row. Wait for the actual
         // debounced filter result before beginning a separate archive gesture.

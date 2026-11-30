@@ -127,9 +127,15 @@ test("real private upload exposes authorized scan and current-version details, d
     // real poll timer registered on the remounted /files query.
     page.on("request", countReads);
     await page.clock.install();
+    const fileResultHref = await result.getAttribute("href");
+    expect(fileResultHref).toMatch(/^\/files#document=[0-9a-f-]{36}$/);
+    const fileResultId = fileResultHref!.slice("/files#document=".length);
     await result.click();
     await expect(page).toHaveURL(
-        (url) => url.pathname === "/files" && url.searchParams.get("q") === renamed,
+        (url) =>
+            url.pathname === "/files" &&
+            url.hash === `#document=${fileResultId}` &&
+            url.search === "",
     );
     const foundFile = page
         .getByRole("listitem")
@@ -188,6 +194,7 @@ test("real private upload exposes authorized scan and current-version details, d
         .getByRole("button", {name: "Archivieren", exact: true})
         .click();
     await expect(page.getByText(renamed, {exact: true})).toHaveCount(0);
+    await page.getByRole("link", {name: "Alle Dateien", exact: true}).click();
     await page
         .getByRole("button", {
             name: "Archivierte eigene Materialien",
