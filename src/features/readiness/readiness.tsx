@@ -1,6 +1,6 @@
 /** Course preparation derives status from scoped server records; the browser edits requirements and receipts, never an authoritative readiness percentage. Components render pending, denied and committed outcomes separately and preserve reviewed form state. */
 import { useRequestKey } from "../../lib/request-key";
-import { useId, useRef, useState } from "react";
+import { useId, useRef, useState, type PointerEvent } from "react";
 import {
   Link,
   useLocation,
@@ -420,6 +420,120 @@ const checklistFilters = [
   "completedChecks",
 ] as const;
 
+type ChecklistFilter = (typeof checklistFilters)[number];
+type RingFilter = Exclude<ChecklistFilter, "allChecks">;
+
+/** Convert a directional drag into a checklist filter while preserving native button activation. */
+function ReadinessRingControl({
+  course,
+  checklistId,
+  nextFilter,
+  onSelect,
+}: {
+  course: CourseReadiness;
+  checklistId: string;
+  nextFilter: RingFilter;
+  onSelect: (filter: RingFilter) => void;
+}) {
+  const { t } = useTranslation("readiness");
+  const ring = useRef<HTMLDivElement>(null);
+  const gesture = useRef<{
+    pointer: number;
+    centerX: number;
+    centerY: number;
+    previousAngle: number;
+    rotation: number;
+  } | null>(null);
+  const ignorePointerClick = useRef(false);
+  const hintId = useId();
+
+  function start(event: PointerEvent<HTMLButtonElement>) {
+    if (!event.isPrimary || event.button !== 0) return;
+    ignorePointerClick.current = false;
+    const bounds = ring.current?.getBoundingClientRect();
+    if (!bounds) return;
+    const centerX = bounds.left + bounds.width / 2;
+    const centerY = bounds.top + bounds.height / 2;
+    const x = event.clientX - centerX;
+    const y = event.clientY - centerY;
+    const radius = Math.hypot(x, y);
+    // Only start a rotation near the arc. The center and text are simple tap targets.
+    if (radius < bounds.width / 4 || radius > bounds.width / 2) return;
+    event.currentTarget.setPointerCapture(event.pointerId);
+    gesture.current = {
+      pointer: event.pointerId,
+      centerX,
+      centerY,
+      previousAngle: Math.atan2(y, x),
+      rotation: 0,
+    };
+  }
+
+  function track(event: PointerEvent<HTMLButtonElement>) {
+    const active = gesture.current;
+    if (!active || active.pointer !== event.pointerId) return;
+    const x = event.clientX - active.centerX;
+    const y = event.clientY - active.centerY;
+    if (Math.hypot(x, y) < 12) {
+      ignorePointerClick.current = true;
+      gesture.current = null;
+      return;
+    }
+    const angle = Math.atan2(y, x);
+    const delta = angle - active.previousAngle;
+    // Use the shortest signed step when the pointer crosses the angle seam.
+    active.rotation += Math.atan2(Math.sin(delta), Math.cos(delta));
+    active.previousAngle = angle;
+  }
+
+  function finish(event: PointerEvent<HTMLButtonElement>) {
+    track(event);
+    const active = gesture.current;
+    if (!active || active.pointer !== event.pointerId) return;
+    gesture.current = null;
+    if (Math.abs(active.rotation) < Math.PI / 5) return;
+    ignorePointerClick.current = true;
+    onSelect(active.rotation > 0 ? "completedChecks" : "openChecks");
+  }
+
+  function cancel(event: PointerEvent<HTMLButtonElement>) {
+    if (gesture.current?.pointer === event.pointerId) gesture.current = null;
+  }
+
+  return (
+    <div className="readiness-ring-control">
+      <div ref={ring}>
+        <ProgressRing course={course} />
+      </div>
+      <button
+        type="button"
+        className="readiness-ring-trigger"
+        aria-controls={checklistId}
+        aria-describedby={hintId}
+        onPointerDown={start}
+        onPointerMove={track}
+        onPointerUp={finish}
+        onPointerCancel={cancel}
+        onLostPointerCapture={cancel}
+        onClick={(event) => {
+          if (event.detail === 0 || !ignorePointerClick.current)
+            onSelect(nextFilter);
+          ignorePointerClick.current = false;
+        }}
+      >
+        {t(
+          nextFilter === "openChecks"
+            ? "showOpenChecks"
+            : "showCompletedChecks",
+        )}
+      </button>
+      <small className="muted" id={hintId}>
+        {t("ringDragHint")}
+      </small>
+    </div>
+  );
+}
+
 /** Join visible requirements, exact material gateways, task actions and versioned instructions without exposing contract records. */
 function CourseDetail({
   course,
@@ -431,7 +545,7 @@ function CourseDetail({
   const { t, i18n } = useTranslation("readiness");
   const online = useOnline();
   const [checklistFilter, setChecklistFilter] =
-    useState<(typeof checklistFilters)[number]>("allChecks");
+    useState<ChecklistFilter>("allChecks");
   const checklistId = useId();
   const checklistHeading = useRef<HTMLHeadingElement>(null);
   const nextFilter =
@@ -457,24 +571,15 @@ function CourseDetail({
   return (
     <>
       <div className="readiness-detail-header panel">
-        <div className="readiness-ring-control">
-          <ProgressRing course={course} />
-          <button
-            type="button"
-            className="readiness-ring-trigger"
-            aria-controls={checklistId}
-            onClick={() => {
-              setChecklistFilter(nextFilter);
-              checklistHeading.current?.focus();
-            }}
-          >
-            {t(
-              nextFilter === "openChecks"
-                ? "showOpenChecks"
-                : "showCompletedChecks",
-            )}
-          </button>
-        </div>
+        <ReadinessRingControl
+          course={course}
+          checklistId={checklistId}
+          nextFilter={nextFilter}
+          onSelect={(filter) => {
+            setChecklistFilter(filter);
+            checklistHeading.current?.focus();
+          }}
+        />
         <div className="readiness-detail-summary">
           <h2>{t("checklist")}</h2>
           <p>{progress}</p>

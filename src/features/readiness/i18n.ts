@@ -47,6 +47,8 @@ const de = {
   completedChecks: "Erledigt",
   showOpenChecks: "Offene Punkte anzeigen",
   showCompletedChecks: "Erledigte Punkte anzeigen",
+  ringDragHint:
+    "Für erledigte Punkte im Uhrzeigersinn drehen, für offene in Gegenrichtung.",
   allChecksEmpty: "Keine Anforderungen vorhanden.",
   openChecksEmpty: "Keine offenen Anforderungen.",
   completedChecksEmpty: "Noch keine Anforderungen erledigt.",
@@ -189,6 +191,8 @@ const en = {
   completedChecks: "Completed",
   showOpenChecks: "Show open items",
   showCompletedChecks: "Show completed items",
+  ringDragHint:
+    "Drag clockwise for completed checks or counterclockwise for open checks.",
   allChecksEmpty: "No requirements to display.",
   openChecksEmpty: "No open requirements.",
   completedChecksEmpty: "No requirements completed yet.",

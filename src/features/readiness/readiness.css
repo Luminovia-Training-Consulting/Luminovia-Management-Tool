@@ -428,6 +428,7 @@
 }
 
 .readiness-ring-trigger {
+  touch-action: none;
   border: 0;
   padding: 0.25rem;
   background: transparent;
@@ -441,9 +442,21 @@
 
 .readiness-ring-trigger::before {
   position: absolute;
-  inset: 0;
-  border-radius: 0.75rem;
+  inset: 0 0 auto;
+  inline-size: 7rem;
+  aspect-ratio: 1;
+  margin-inline: auto;
+  border-radius: 50%;
+  cursor: grab;
   content: "";
+}
+
+.readiness-ring-trigger:active::before {
+  cursor: grabbing;
+}
+
+.readiness-ring-control small {
+  text-align: center;
 }
 
 .readiness-ring-trigger:focus-visible::before,

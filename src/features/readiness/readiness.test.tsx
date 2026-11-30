@@ -2,6 +2,7 @@
 import {
   act,
   cleanup,
+  fireEvent,
   render,
   screen,
   waitFor,
@@ -236,6 +237,64 @@ it("opens the readiness ring and switches between open and completed checks by k
         name === "course_readiness" || name === "course_start_planning",
     ),
   ).toBe(true);
+});
+
+it("selects checklist filters by rotation without treating the drag as another click", async () => {
+  mount();
+  const control = await screen.findByRole("button", {
+    name: "Offene Punkte anzeigen",
+  });
+  const ring = screen.getByRole("progressbar").parentElement!;
+  vi.spyOn(ring, "getBoundingClientRect").mockReturnValue(
+    new DOMRect(0, 0, 112, 112),
+  );
+  const capture = vi.fn();
+  Object.assign(control, { setPointerCapture: capture });
+  const pointer = { pointerId: 1, isPrimary: true, button: 0 };
+  const top = { ...pointer, clientX: 56, clientY: 12 };
+  const right = { ...pointer, clientX: 100, clientY: 56 };
+  const left = { ...pointer, clientX: 12, clientY: 56 };
+
+  fireEvent.pointerDown(control, top);
+  fireEvent.pointerMove(control, right);
+  fireEvent.pointerUp(control, right);
+  fireEvent.click(control, { detail: 1 });
+  expect(capture).toHaveBeenCalledWith(1);
+  expect(screen.getByRole("button", { name: "Erledigt" })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+
+  fireEvent.pointerDown(control, top);
+  fireEvent.pointerMove(control, left);
+  fireEvent.pointerUp(control, left);
+  fireEvent.click(control, { detail: 1 });
+  expect(screen.getByRole("button", { name: "Offen" })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  expect(screen.getByRole("progressbar")).toHaveAttribute(
+    "aria-valuenow",
+    "75",
+  );
+
+  const center = { ...pointer, clientX: 56, clientY: 56 };
+  fireEvent.pointerDown(control, top);
+  fireEvent.pointerMove(control, center);
+  fireEvent.pointerUp(control, center);
+  fireEvent.click(control, { detail: 1 });
+  expect(screen.getByRole("button", { name: "Offen" })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+
+  fireEvent.pointerDown(control, top);
+  fireEvent.pointerCancel(control, pointer);
+  fireEvent.pointerUp(control, right);
+  expect(screen.getByRole("button", { name: "Offen" })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
 });
 
 it("explains an empty checklist filter in English", async () => {
