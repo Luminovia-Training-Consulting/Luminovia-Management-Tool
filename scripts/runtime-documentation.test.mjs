@@ -253,6 +253,17 @@ test("account HTTP reference covers the published OpenAPI routes", async () => {
     assert.deepEqual(actual, expected);
 });
 
+// Keep the API contract honest about the current file checks: format and
+// integrity validation do not provide malware detection.
+test("API reference states that uploads are not malware-scanned", async () => {
+    const reference = await readFile("API_REFERENCE.md", "utf8");
+    const files = reference
+        .split("## Files and printable documents")[1]
+        .split("## ")[0];
+    assert.match(files, /actual byte and format validation/i);
+    assert.match(files, /files are not scanned for malware/i);
+});
+
 // The A–N summary is maintained prose, but every RPC name it recommends must
 // exist in the same freshly replayed inventory. This prevents a guide-only
 // feature label from appearing to be an executable API.

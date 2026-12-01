@@ -210,7 +210,7 @@ export function CourseRunOfferLink({
   );
 }
 
-/** A reference can download only its exact, scanned PDF attached to this job. */
+/** A reference can download only its exact, format-validated PDF attached to this job. */
 function JobSourceDownload({
   jobId,
   source,

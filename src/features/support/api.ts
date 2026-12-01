@@ -1,4 +1,4 @@
-/** Ticket ownership and current support capability govern replies, internal notes and dedicated scanned attachments; support never grants unrelated private-resource access. Actor-scoped memory queries validate server projections; online mutations carry reviewed versions and retry identities. */
+/** Ticket ownership and current support capability govern replies, internal notes and dedicated format-validated attachments; support never grants unrelated private-resource access. Actor-scoped memory queries validate server projections; online mutations carry reviewed versions and retry identities. */
 import { queryOptions } from "@tanstack/react-query";
 import { z } from "zod";
 import { db } from "../../lib/supabase";

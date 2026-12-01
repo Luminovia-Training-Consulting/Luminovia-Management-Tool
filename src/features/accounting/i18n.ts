@@ -253,7 +253,7 @@ const en: typeof de = {
     "Tax net/gross amounts and VAT have not been recorded. The recorded total is exported unchanged; missing tax fields remain empty.",
   register: "Record an external invoice to a company",
   registerHint:
-    "Record an already issued invoice with a dedicated scanned PDF and its actual values. Associated accepted agreements with companies remain unchanged.",
+    "Record an already issued invoice with a dedicated format-validated PDF and its actual values. Files are not scanned for malware. Associated accepted agreements with companies remain unchanged.",
   claims: "Accepted agreements with companies",
   noClaims: "No uninvoiced accepted agreements with companies are available.",
   pdf: "Upload the PDF of the invoice issued to the company",
@@ -284,7 +284,7 @@ const en: typeof de = {
   partially_paid: "Partially paid",
   paidStatus: "Paid",
   creditedStatus: "Fully credited",
-  document: "Download scanned invoice PDF",
+  document: "Download validated invoice PDF",
   exportReady: "Export {{id}} confirmed · {{count}} invoices",
   hash: "Checksum",
   noTaxClaim:

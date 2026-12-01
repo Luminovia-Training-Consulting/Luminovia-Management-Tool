@@ -328,26 +328,26 @@ export const guideModules: GuideModule[] = [
     steps: {
       de: [
         "Wähle den richtigen Dokumentkontext und prüfe die Freigabe.",
-        "Lade eine Datei im erlaubten Format und Größenlimit hoch; warte auf die Sicherheitsprüfung.",
+        "Lade eine Datei im erlaubten Format und Größenlimit hoch. Format und Inhalt werden geprüft; Dateien werden nicht auf Malware gescannt.",
         "Öffne die freigegebene Version oder ersetze sie über die Versionsfunktion.",
       ],
       en: [
         "Choose the correct document context and review its visibility.",
-        "Upload a permitted format within the size limit; wait for security scanning.",
+        "Upload a permitted format within the size limit. Format and content are checked; files are not scanned for malware.",
         "Open the released version or replace it through the version workflow.",
       ],
     },
     problem: {
-      de: "Eine Datei ist gesperrt, in Prüfung oder ein Downloadlink ist abgelaufen.",
-      en: "A file is blocked, awaiting scanning or its download link has expired.",
+      de: "Eine Datei ist gesperrt, wird geprüft oder ein Downloadlink ist abgelaufen.",
+      en: "A file is blocked, awaiting validation or its download link has expired.",
     },
     resolution: {
       de: [
-        "Prüfe Format, Größe und Prüfstatus. Eine Datei in Quarantäne darf nicht geöffnet werden.",
+        "Prüfe Format, Größe und Validierungsstatus. Eine Datei in Quarantäne darf nicht geöffnet werden.",
         "Öffne den Download erneut aus dem Portal, um die aktuelle Berechtigung zu prüfen. Teile keine privaten Downloadlinks als dauerhafte Freigabe.",
       ],
       en: [
-        "Check the format, size and scanning status. Quarantined files cannot be opened.",
+        "Check the format, size and validation status. Files are not scanned for malware. Quarantined files cannot be opened.",
         "Open the download again from the portal to check current access. Do not use private download links as permanent sharing links.",
       ],
     },
@@ -1172,8 +1172,8 @@ const recovery = [
   {
     title: { de: "Datei noch nicht verfügbar", en: "File not yet available" },
     body: {
-      de: "Prüfe Größenlimit, zulässigen Dateityp und Prüfstatus. Warte auf die Sicherheitsprüfung. Öffne einen abgelaufenen Download erneut aus dem Portal; umgehe keine Quarantäne oder Berechtigungsprüfung.",
-      en: "Check the size limit, allowed file type and scanning status. Wait for security scanning. Reopen an expired download from the portal; never bypass quarantine or permission checks.",
+      de: "Prüfe Größenlimit, zulässigen Dateityp und Validierungsstatus. Dateien werden nicht auf Malware gescannt. Öffne einen abgelaufenen Download erneut aus dem Portal; umgehe keine Quarantäne oder Berechtigungsprüfung.",
+      en: "Check the size limit, allowed file type and validation status. Files are not scanned for malware. Reopen an expired download from the portal; never bypass quarantine or permission checks.",
     },
     topic: "files",
   },

@@ -141,7 +141,7 @@ it("requires a saved schedule for a new student exam paper", async () => {
   expect(fake.upload).not.toHaveBeenCalled();
 });
 
-it("publishes only the scanner-confirmed exact version through the editor RPC", async () => {
+it("publishes only the server-validated exact version through the editor RPC", async () => {
   const user = userEvent.setup();
   fake.rpc.mockResolvedValue({ data: "published-exam", error: null });
   show(
@@ -177,7 +177,7 @@ it("retries internal publication without uploading the PDF a second time", async
     .mockResolvedValueOnce({ data: null, error: { code: "network_error" } })
     .mockResolvedValueOnce({ data: "published-exam", error: null });
   show(course(true, true, false));
-  expect(screen.getByText(/as soon as its scan succeeds/i)).toBeVisible();
+  expect(screen.getByText(/after format validation/i)).toBeVisible();
   const paper = new File(["%PDF-1.7 fictional"], "Retry exam.pdf", {
     type: "application/pdf",
   });
@@ -189,7 +189,9 @@ it("retries internal publication without uploading the PDF a second time", async
     await screen.findByText(/retry publishing the same version/i),
   ).toBeVisible();
   await user.click(
-    screen.getByRole("button", { name: "Retry publishing scanned exam paper" }),
+    screen.getByRole("button", {
+      name: "Retry publishing format-validated exam paper",
+    }),
   );
   expect(await screen.findByText("Change confirmed.")).toBeVisible();
   expect(fake.upload).toHaveBeenCalledExactlyOnceWith(paper, {
@@ -249,7 +251,7 @@ it("requires replacing the internal attachment when changing its publication aud
   });
 });
 
-it("keeps the internal reservation on a scan retry and rejects a quarantined scan", async () => {
+it("keeps the internal reservation on a validation retry and rejects an unconfirmed file", async () => {
   const user = userEvent.setup();
   fake.upload
     .mockRejectedValueOnce(new Error("scan response lost"))
@@ -267,13 +269,17 @@ it("keeps the internal reservation on a scan retry and rejects a quarantined sca
   await user.click(
     screen.getByRole("button", { name: "Upload and share PDF" }),
   );
-  expect(await screen.findByText(/scan could not be confirmed/i)).toBeVisible();
+  expect(
+    await screen.findByText(/format validation could not be confirmed/i),
+  ).toBeVisible();
   await user.click(
     screen.getByRole("button", { name: "Upload and share PDF" }),
   );
   await waitFor(() => expect(fake.upload).toHaveBeenCalledTimes(2));
   expect(fake.upload.mock.calls[1]).toEqual(fake.upload.mock.calls[0]);
-  expect(await screen.findByText(/scan could not be confirmed/i)).toBeVisible();
+  expect(
+    await screen.findByText(/format validation could not be confirmed/i),
+  ).toBeVisible();
   expect(fake.rpc).not.toHaveBeenCalled();
 });
 
@@ -309,7 +315,7 @@ it("hides staff answer keys and editing from a company contact in grace", () => 
   expect(screen.queryByLabelText("New student exam paper (PDF)")).toBeNull();
 });
 
-it("publishes only the selected previously scanned student PDF, without an upload or answer-key control", async () => {
+it("publishes only the selected previously validated student PDF, without an upload or answer-key control", async () => {
   const user = userEvent.setup();
   fake.rpc.mockImplementation((name) =>
     name === "academy_student_exam_pdf_options"
@@ -332,7 +338,7 @@ it("publishes only the selected previously scanned student PDF, without an uploa
     name: "Retained paper.pdf · Version 2",
   });
   await user.selectOptions(
-    screen.getByLabelText("Previously scanned exam paper"),
+    screen.getByLabelText("Previously format-validated exam paper"),
     choice,
   );
   await user.click(screen.getByRole("button", { name: "Publish exam paper" }));
@@ -349,7 +355,7 @@ it("publishes only the selected previously scanned student PDF, without an uploa
   expect(fake.upload).not.toHaveBeenCalled();
 });
 
-it("retries publishing the exact scanned exam PDF for a company editor without uploading it again", async () => {
+it("retries publishing the exact validated exam PDF for a company editor without uploading it again", async () => {
   const user = userEvent.setup();
   const publish = vi
     .fn()
@@ -373,15 +379,17 @@ it("retries publishing the exact scanned exam PDF for a company editor without u
     paper,
   );
   await user.click(
-    screen.getByRole("button", { name: "Scan and publish exam paper" }),
+    screen.getByRole("button", { name: "Validate and publish exam paper" }),
   );
   expect(
     await screen.findByText(
-      "The PDF was scanned. Retry publishing the same version.",
+      "The PDF format was validated. Retry publishing the same version.",
     ),
   ).toBeVisible();
   await user.click(
-    screen.getByRole("button", { name: "Retry publishing scanned exam paper" }),
+    screen.getByRole("button", {
+      name: "Retry publishing format-validated exam paper",
+    }),
   );
   expect(await screen.findByText("Change confirmed.")).toBeVisible();
   expect(fake.uploadExam).toHaveBeenCalledExactlyOnceWith(
@@ -402,7 +410,7 @@ it("retries publishing the exact scanned exam PDF for a company editor without u
   );
 });
 
-it("keeps the staff answer key separate and publishes the exact scanned version to staff", async () => {
+it("keeps the staff answer key separate and publishes the exact validated version to staff", async () => {
   const user = userEvent.setup();
   fake.rpc.mockImplementation((method) =>
     method === "academy_student_exam_pdf_options"
@@ -426,14 +434,18 @@ it("keeps the staff answer key separate and publishes the exact scanned version 
     "exam_staff",
   );
   expect(
-    screen.getByRole("button", { name: "Scan and publish for course staff" }),
+    screen.getByRole("button", {
+      name: "Validate and publish for course staff",
+    }),
   ).toBeDisabled();
   const answer = new File(["%PDF-1.7 fictional answers"], "Answer key.pdf", {
     type: "application/pdf",
   });
   await user.upload(screen.getByLabelText("New answer key (PDF)"), answer);
   await user.click(
-    screen.getByRole("button", { name: "Scan and publish for course staff" }),
+    screen.getByRole("button", {
+      name: "Validate and publish for course staff",
+    }),
   );
   expect(await screen.findByText("Change confirmed.")).toBeVisible();
   expect(fake.uploadAnswer).toHaveBeenCalledExactlyOnceWith(

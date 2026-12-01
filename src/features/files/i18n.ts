@@ -20,7 +20,7 @@ const pairs: Record<string, [string, string]> = {
   ],
   jobRemoveDescription: [
     "{{name}} wird vom Auftrag entfernt. Die geprüften Versionen bleiben im Archiv erhalten.",
-    "{{name}} will be removed from the job. Existing scanned versions are retained in the archive.",
+    "{{name}} will be removed from the job. Existing format-validated versions are retained in the archive.",
   ],
   upload: ["Datei hochladen", "Upload file"],
   contractsReference: ["Verträge öffnen", "Open contracts"],
@@ -28,12 +28,12 @@ const pairs: Record<string, [string, string]> = {
   chooseAnother: ["Andere Datei auswählen", "Choose another file"],
   removeSelection: ["Auswahl entfernen", "Remove selection"],
   types: [
-    "PDF, Bilder, TXT und Office-Dateien · bis 100 MiB. Jede Datei wird vor der Freigabe geprüft.",
-    "PDF, images, TXT and Office files · up to 100 MiB. Every file is scanned before release.",
+    "PDF, Bilder, TXT und Office-Dateien · bis 100 MiB. Format und Inhalt werden geprüft; kein Malware-Scan.",
+    "PDF, images, TXT and Office files · up to 100 MiB. Format and content are checked; files are not scanned for malware.",
   ],
   sourceTypes: [
-    "Nur die Original-PDF mit der Prüfsumme dieser Quelle. Die Datei wird vor der Freigabe geprüft.",
-    "Use the original PDF matching this source checksum. The file is scanned before release.",
+    "Nur die Original-PDF mit der Prüfsumme dieser Quelle. Das Format wird geprüft; es erfolgt kein Malware-Scan.",
+    "Use the original PDF matching this source checksum. Its format is checked; it is not scanned for malware.",
   ],
   source_mismatch: [
     "Diese PDF gehört zu einer anderen Dateiversion. Wähle die Originaldatei dieser Quelle.",
@@ -60,7 +60,7 @@ const pairs: Record<string, [string, string]> = {
   detailsSize: ["Dateigröße", "File size"],
   detailsBytes: ["Byte", "bytes"],
   detailsVersion: ["Aktuelle Version", "Current version"],
-  detailsScan: ["Prüfstatus", "Scan status"],
+  detailsScan: ["Formatprüfung", "Format check"],
   detailsLoading: ["Wird geladen …", "Loading…"],
   detailsUnavailable: ["Nicht verfügbar", "Unavailable"],
   rename: ["Umbenennen", "Rename"],
@@ -78,10 +78,10 @@ const pairs: Record<string, [string, string]> = {
   ],
   versions: ["Versionen", "Versions"],
   version: ["Version {{number}}", "Version {{number}}"],
-  clean: ["Geprüft", "Scanned"],
+  clean: ["Format geprüft", "Format checked"],
   quarantined: ["In Quarantäne", "Quarantined"],
-  scanning: ["Wird geprüft", "Scanning"],
-  scan_error: ["Prüfung ausstehend", "Scan pending"],
+  scanning: ["Wird geprüft", "Checking"],
+  scan_error: ["Prüfung ausstehend", "Check pending"],
   rejected: ["Gesperrt", "Rejected"],
   allFiles: ["Alle Dateien", "All files"],
   documentUnavailable: [
@@ -143,10 +143,10 @@ const pairs: Record<string, [string, string]> = {
     "Reload current organisation and close draft",
   ],
   uploading: [
-    "Übertragung {{percent}} % · anschließend Sicherheitsprüfung",
-    "Uploading {{percent}}% · security scan follows",
+    "Übertragung {{percent}} % · anschließend Formatprüfung",
+    "Uploading {{percent}}% · format check follows",
   ],
-  saved: ["Datei gespeichert und geprüft.", "File stored and scanned."],
+  saved: ["Datei gespeichert; Format geprüft.", "File stored; format checked."],
   file_size: [
     "Die Datei muss zwischen 1 Byte und 100 MiB groß sein.",
     "Files must be between 1 byte and 100 MiB.",
@@ -156,12 +156,12 @@ const pairs: Record<string, [string, string]> = {
     "The file type or content is not supported.",
   ],
   scan_rejected: [
-    "Die Sicherheitsprüfung hat diese Datei gesperrt. Sie kann nicht heruntergeladen werden.",
-    "The security scan rejected this file. It cannot be downloaded.",
+    "Die Datei hat die Format- oder Inhaltsprüfung nicht bestanden und kann nicht heruntergeladen werden.",
+    "The file failed format or content validation and cannot be downloaded.",
   ],
   scanner_unavailable: [
-    "Die Sicherheitsprüfung ist nicht erreichbar. Die Datei bleibt in Quarantäne. Bitte später erneut versuchen.",
-    "The scanner is unavailable. The file remains quarantined. Please retry later.",
+    "Die Dateiprüfung konnte nicht abgeschlossen werden. Die Datei bleibt gesperrt. Bitte später erneut versuchen.",
+    "File validation could not be completed. The file remains unavailable. Please retry later.",
   ],
   error: [
     "Die Dateianfrage ist fehlgeschlagen oder der Zugriff wurde entzogen.",

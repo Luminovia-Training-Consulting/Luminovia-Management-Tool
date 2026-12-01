@@ -150,7 +150,7 @@ export async function bookableLecturer(name: string) {
     return lecturer;
 }
 
-/** Seeds a fictional scanner-cleared company agreement for internal company-only booking tests. */
+/** Seeds a format-validated company agreement for internal company-only booking tests. */
 export function seedCompanyBookingRequirements(ownerId: string, organisationId: string) {
     const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
     if (process.env.PORTAL_TEST_MODE !== "1" || !uuid.test(ownerId) || !uuid.test(organisationId))

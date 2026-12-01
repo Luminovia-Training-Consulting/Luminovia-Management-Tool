@@ -1,4 +1,4 @@
-/** Customer request brief editor, explicit scanned-version sharing and immutable history. */
+/** Customer request brief editor, explicit validated-version sharing and immutable history. */
 import { useRef, useState } from "react";
 import {
   useInfiniteQuery,

@@ -64,7 +64,7 @@ describe("confirmed chat composer", () => {
     });
     expect(screen.getByLabelText("Deine Nachricht")).toHaveValue("");
   });
-  it("cannot send an attachment until its upload and scanner are confirmed", async () => {
+  it("cannot send an attachment until its upload and format check are confirmed", async () => {
     const user = userEvent.setup();
     let clean: (value: { id: string; original_name: string }) => void = () =>
       undefined;
@@ -80,7 +80,7 @@ describe("confirmed chat composer", () => {
       type: "text/plain",
     });
     await user.upload(screen.getByLabelText("Datei anhängen"), file);
-    await screen.findByText(/Datei wird hochgeladen und geprüft/);
+    await screen.findByText(/Datei wird hochgeladen und auf Format geprüft/);
     expect(
       screen.getByRole("button", { name: "Nachricht senden" }),
     ).toBeDisabled();

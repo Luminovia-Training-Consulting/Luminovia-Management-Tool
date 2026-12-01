@@ -1,4 +1,4 @@
-/** Shared course files use the existing scanned, versioned document pipeline. */
+/** Shared course files use the existing validated, versioned document pipeline. */
 import { Link } from "react-router-dom";
 import { useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";

@@ -318,7 +318,7 @@ describe("structured conversation mentions", () => {
       screen.queryByRole("button", { name: "Nachrichtentext kopieren" }),
     ).not.toBeInTheDocument();
   });
-  it("uses the existing scanner for a dropped file and blocks send until clean", async () => {
+  it("checks a dropped file's format and blocks send until upload confirmation", async () => {
     let clean!: (value: unknown) => void;
     fake.uploadDocument.mockImplementation(
       () =>
@@ -340,7 +340,7 @@ describe("structured conversation mentions", () => {
       },
     );
     expect(
-      await screen.findByText(/Datei wird hochgeladen und geprüft/),
+      await screen.findByText(/Datei wird hochgeladen und auf Format geprüft/),
     ).toBeVisible();
     expect(
       screen.getByRole("button", { name: "Nachricht senden" }),

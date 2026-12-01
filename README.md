@@ -7,7 +7,7 @@
 [![Languages: German and English](https://img.shields.io/badge/Languages-DE%20%2F%20EN-172b4b)](#what-the-application-covers)
 [![Self-hosted](https://img.shields.io/badge/Deployment-Self--hosted-172b4b)](#documentation)
 
-A bilingual German/English management application for Luminovia Training & Consulting. The React/TypeScript PWA connects teaching offers and atomic whole-block claims with courses, calendars, private collaboration, scanned documents and contract/invoice tracking.
+A bilingual German/English management application for Luminovia Training & Consulting. The React/TypeScript PWA connects teaching offers and atomic whole-block claims with courses, calendars, private collaboration, format-validated private files and contract/invoice tracking. Files are not scanned for malware.
 
 This repository contains the application and its local/self-hosted tooling. The public [Luminovia website](https://luminovia.org/) is a separate brand reference. Development acceptance does not establish production readiness.
 
@@ -21,7 +21,7 @@ cd Luminovia-Management-Tool
 ./portal start
 ```
 
-Open [the local portal](http://127.0.0.1:5173). The launcher installs locked dependencies when needed and starts PostgreSQL, Supabase Auth/Storage/Realtime, Edge Functions, Mailpit, the scanner and Vite. It preserves existing data. First initialization seeds fictional accounts; use `./portal credentials` to list the fictional email addresses and verify each available local password. Local authentication emails go to [Mailpit](http://127.0.0.1:54324).
+Open [the local portal](http://127.0.0.1:5173). The launcher installs locked dependencies when needed and starts PostgreSQL, Supabase Auth/Storage/Realtime, Edge Functions, Mailpit and Vite. It preserves existing data. First initialization seeds fictional accounts; use `./portal credentials` to list the fictional email addresses and verify each available local password. Local authentication emails go to [Mailpit](http://127.0.0.1:54324).
 
 ```sh
 ./portal status
@@ -59,13 +59,13 @@ See the [feature catalogue](docs/FEATURES.md) for the full inventory across edit
 | Teaching offers, filters, saved views, confirmed claims, cancellation and handover | [Jobs](docs/GUIDE.md#section-job-discovery), [lifecycle](docs/GUIDE.md#section-job-lifecycle), [handover](docs/GUIDE.md#section-assignment-handover)                                                                                                         |
 | Templates, customer runs, learning resources, readiness and teaching delivery      | [Courses](docs/GUIDE.md#section-course-building-blocks), [workspace](docs/GUIDE.md#section-course-learning-workspace), [readiness](docs/GUIDE.md#section-course-readiness), [delivery](docs/GUIDE.md#section-teaching-delivery)                                   |
 | Personal/global calendar, availability, ICS and read-only connections              | [Calendar](docs/GUIDE.md#section-calendar), [availability](docs/GUIDE.md#section-availability), [connections](docs/GUIDE.md#section-calendar-connections)                                                                                                    |
-| Private chat, scanned files, wiki/forum and scoped search                          | [Chat](docs/GUIDE.md#section-chat), [files](docs/GUIDE.md#section-files), [knowledge](docs/GUIDE.md#section-user-guide-wiki-and-forum)                                                                                                                       |
+| Private chat, format-validated files, wiki/forum and scoped search                 | [Chat](docs/GUIDE.md#section-chat), [files](docs/GUIDE.md#section-files), [knowledge](docs/GUIDE.md#section-user-guide-wiki-and-forum)                                                                                                                       |
 | Accounts, qualifications, private compensation, contracts and finance              | [Accounts API](API_REFERENCE.md#account-http-facade), [qualifications](docs/GUIDE.md#section-qualifications), [pricing](docs/GUIDE.md#section-delegated-roles-pricing), [finance](docs/GUIDE.md#section-user-guide-earnings-invoices-and-recorded-payments)  |
 | Dashboard, inbox, preferences, announcements and operational tools                 | [Dashboard](docs/GUIDE.md#section-personal-dashboard), [notifications](docs/GUIDE.md#section-notifications), [support](docs/GUIDE.md#section-support-desk), [private enquiries](docs/GUIDE.md#section-website-enquiries), [workbench](docs/GUIDE.md#section-workbench) |
 
 Public `/help` provides searchable bilingual guidance. Signed-in users have a separate welcome guide and permission-aware tour. Start with the [user guide](docs/GUIDE.md#section-user-guide) or complete [project guides](README.md#documentation).
 
-PostgreSQL permissions and current resource membership are authoritative. Claims require online confirmation of all sessions, and accepted terms and compensation remain immutable. Private DMs, calendars and contracts have no blanket administrator read bypass. Files pass quarantine/scanning before authorized exact-version access. The browser receives only the public Supabase configuration, never service credentials.
+PostgreSQL permissions and current resource membership are authoritative. Claims require online confirmation of all sessions, and accepted terms and compensation remain immutable. Private DMs, calendars and contracts have no blanket administrator read bypass. Files pass format/content validation and quarantine before authorized exact-version access; they are not malware-scanned. The browser receives only the public Supabase configuration, never service credentials.
 
 ## Develop and verify
 

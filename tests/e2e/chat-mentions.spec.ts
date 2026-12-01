@@ -37,7 +37,7 @@ async function a11y(page: Page) {
     ).toBe(true);
 }
 
-test("profile opens an actual DM, current member mentions and a dropped scanned file persist safely", async ({
+test("profile opens an actual DM, current member mentions and a dropped validated file persist safely", async ({
                                                                                                                  page,
                                                                                                              }, testInfo) => {
     test.setTimeout(100000);
@@ -98,7 +98,7 @@ test("profile opens an actual DM, current member mentions and a dropped scanned 
     await expect(
         row.getByRole("list", {name: "Erwähnte Personen", exact: true}),
     ).toContainText(target.name);
-    await expect(row.getByText("Geprüft", {exact: true})).toBeVisible();
+    await expect(row.getByText("Format geprüft", {exact: true})).toBeVisible();
     expect(await row.locator("script").count()).toBe(0);
     const history = await checked(
         authorApi.rpc("chat_messages_with_mentions", {p_room_id: room}),

@@ -1,4 +1,4 @@
-/** Real file discovery, quarantine scan, exact bytes and private organisation in the canonical disposable stack. */
+/** Real file discovery, format validation, exact bytes and private organisation in the canonical disposable stack. */
 import {expect, test} from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
 import {randomUUID} from "node:crypto";
@@ -9,7 +9,7 @@ test.skip(
     process.env.PORTAL_TEST_MODE !== "1",
     "File discovery fixtures require the canonical disposable stack.",
 );
-test("file discovery pages, scans, privately organises and downloads unchanged bytes in both languages", async ({
+test("file discovery pages, validates formats, privately organises and downloads unchanged bytes in both languages", async ({
                                                                                                                     page,
                                                                                                                     browser,
                                                                                                                     context,
@@ -20,9 +20,9 @@ test("file discovery pages, scans, privately organises and downloads unchanged b
         peer = await actor("Fictional file discovery peer", "lecturer"),
         token = randomUUID().slice(0, 8),
         prefix = `Discovery-${token}`,
-        name = `${prefix}-scanned.txt`,
+        name = `${prefix}-validated.txt`,
         contents = Buffer.from(
-            "Fictional scanned course handout; personal tags must not change these bytes.",
+            "Fictional course handout; personal tags must not change these bytes.",
         );
     const rows = Array.from({length: 84}, (_, i) => ({
         id: randomUUID(),
@@ -87,7 +87,7 @@ test("file discovery pages, scans, privately organises and downloads unchanged b
             page
                 .getByRole("listitem")
                 .filter({has: page.getByText(name, {exact: true})});
-        await expect(file().getByText("Geprüft", {exact: true})).toBeVisible();
+        await expect(file().getByText("Format geprüft", {exact: true})).toBeVisible();
         await file()
             .getByRole("button", {
                 name: `Persönlich organisieren: ${name}`,

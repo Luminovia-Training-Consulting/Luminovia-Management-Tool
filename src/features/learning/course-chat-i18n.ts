@@ -62,8 +62,8 @@ const pairs: Record<string, [string, string]> = {
   ],
   removeAttachment: ["Anhang entfernen", "Remove attachment"],
   scanProgress: [
-    "Datei wird übertragen und geprüft ({{progress}} %).",
-    "Uploading and scanning file ({{progress}}%).",
+    "Datei wird übertragen und auf Format geprüft ({{progress}} %). Kein Malware-Scan.",
+    "Uploading and checking file format ({{progress}}%). No malware scan.",
   ],
   uploadFailed: [
     "Der Anhang wurde nicht freigegeben.",

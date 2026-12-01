@@ -419,7 +419,7 @@ export async function courseAction(
   };
 }
 
-/** Publish the exact scan-confirmed version through the dedicated teaching permission. */
+/** Publish the exact server-validated version through the dedicated teaching permission. */
 export async function shareAcademyCourseMaterial(
   run: string,
   version: string,

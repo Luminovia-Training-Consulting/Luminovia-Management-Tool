@@ -277,8 +277,8 @@ const pairs: Record<string, [string, string]> = {
     "PDF, images, Office or text · up to 100 MiB",
   ],
   attachmentScanning: [
-    "Datei wird hochgeladen und geprüft … {{progress}} %",
-    "Uploading and checking file … {{progress}}%",
+    "Datei wird hochgeladen und auf Format geprüft … {{progress}} %",
+    "Uploading and checking file format … {{progress}}%",
   ],
   attachmentFailed: [
     "Die Datei konnte nicht freigegeben werden. Versuche eine zulässige Datei erneut hochzuladen.",

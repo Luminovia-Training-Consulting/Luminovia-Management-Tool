@@ -1,6 +1,6 @@
 /**
  * Authenticated file transfer, exact document versions and status-dependent metadata queries.
- * Complete uploads only after a clean server response; fetch private bytes with no-store outside
+ * Complete uploads only after a server-confirmed validation response; fetch private bytes with no-store outside
  * the PWA cache.
  */
 import { isDatabasePermissionDenied } from "../../lib/database-errors";
@@ -28,7 +28,7 @@ export interface UploadContext {
   courseChat?: boolean;
 }
 
-/** Guide the browser file picker; the server independently checks MIME type, magic bytes, size and scanning. */
+/** Guide the browser file picker; the server independently checks MIME type, magic bytes and size, without malware scanning. */
 export const acceptedFiles =
   ".pdf,.png,.jpg,.jpeg,.webp,.txt,.docx,.xlsx,.pptx";
 /** Early 100 MiB browser limit; the gateway additionally enforces authoritative upload bounds. */
@@ -157,7 +157,7 @@ export function uploadAcademyCourseMaterial(
   );
 }
 
-/** Upload one scanner-bound draft for a dedicated participant channel. */
+/** Upload one format-validated draft for a dedicated participant channel. */
 export function uploadAcademyCourseChatAttachment(
   file: File,
   roomId: string,
@@ -175,7 +175,7 @@ export function uploadAcademyCourseChatAttachment(
   );
 }
 
-/** Dedicated course learning archives return only the exact version after scanning. */
+/** Dedicated course learning archives return only the exact version after file validation. */
 export async function uploadCourseArchive(
   format: "scorm" | "h5p",
   file: File,
@@ -254,7 +254,7 @@ function uploadAcademyExamFile(
   return transferUpload(form, endpoint() + "?mode=" + mode);
 }
 
-/** Send portfolio evidence through the authenticated scanner and its dedicated reservation. */
+/** Send portfolio evidence through authenticated validation and its dedicated reservation. */
 export async function uploadPortfolioEvidence(file: File, clientId: string) {
   if (file.size < 1 || file.size > learningSubmissionMaxBytes)
     throw new Error("file_size");
@@ -270,7 +270,7 @@ export async function uploadPortfolioEvidence(file: File, clientId: string) {
   return document.current_version_id;
 }
 
-/** Use the dedicated expense upload reservation and require the scanned version. */
+/** Use the dedicated expense upload reservation and require the validated version. */
 export async function uploadExpenseReceipt(
   file: File,
   clientId: string,
@@ -312,8 +312,8 @@ async function transferUpload(
     xhr.timeout = 90000;
     for (const [key, value] of Object.entries(headers))
       xhr.setRequestHeader(key, value);
-    // Transferred bytes do not include completion of the server-side scan, so cap
-    // progress at 95% until the server explicitly returns clean.
+    // Transferred bytes do not include server-side validation, so cap progress at
+    // 95% until the server explicitly returns the accepted version.
     xhr.upload.onprogress = (e) => {
       if (e.lengthComputable)
         onProgress?.(Math.min(95, Math.round((e.loaded / e.total) * 95)));
@@ -323,8 +323,8 @@ async function transferUpload(
     xhr.onload = async () => {
       try {
         const result = JSON.parse(xhr.responseText);
-        // Neither HTTP 2xx nor an existing document row alone grants scan clearance.
-        // Only the explicit clean status clears the scan requirement and completes the upload.
+        // Neither HTTP 2xx nor an existing document row alone confirms validation.
+        // Only the explicit validated status completes the upload.
         if (
           xhr.status >= 200 &&
           xhr.status < 300 &&
@@ -409,7 +409,7 @@ export async function saveCoursePeerAttachment(
   saveBlob(blob, name);
 }
 
-/** Fetch the same scanned bytes after a live learner or staff grant. */
+/** Fetch the same validated bytes after a live learner or staff grant. */
 export function downloadCourseScormPackage(
   run: string,
   version: string,

@@ -634,7 +634,7 @@ it("opens the branded register deep link and reloads the exact server-confirmed 
       p_expected_version: 0,
     }),
   );
-  expect(screen.getByLabelText("Choose scanned PDF evidence")).toBeVisible();
+  expect(screen.getByLabelText("Choose validated PDF evidence")).toBeVisible();
   expect(screen.getByText("Import attendance from CSV or XLSX")).toBeVisible();
 });
 

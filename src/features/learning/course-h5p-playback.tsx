@@ -1,4 +1,4 @@
-/** Publish scanned H5P packages and launch them on a separate cookie-free site. */
+/** Publish format-validated H5P packages and launch them on a separate cookie-free site. */
 import "./h5p-playback-i18n";
 import { useEffect, useId, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";

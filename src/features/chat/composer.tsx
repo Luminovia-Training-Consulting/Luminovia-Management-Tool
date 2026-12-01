@@ -1,6 +1,6 @@
 /**
  * Message drafts with validated text, attachments and confirmed sending. Retain request IDs for
- * retry and reference uploaded documents only after scan clearance.
+ * retry and reference uploaded documents only after server-confirmed file validation.
  */
 import { useRequestKey } from "../../lib/request-key";
 import { useRef, useState } from "react";
@@ -22,7 +22,7 @@ import "./i18n";
 
 /** Validate form input locally; the server independently enforces permissions, references and business-state constraints. */
 const messageSchema = z.object({ body: z.string().max(8000) });
-/** Guide the browser file picker; the server independently checks MIME type, magic bytes, size and scanning. */
+/** Guide the browser file picker; the server independently checks MIME type, magic bytes and size, without malware scanning. */
 const acceptedFiles = ".pdf,.png,.jpg,.jpeg,.webp,.txt,.docx,.xlsx,.pptx";
 
 /** Send text and clean attachments as a retryable operation; retain local input until confirmation. */

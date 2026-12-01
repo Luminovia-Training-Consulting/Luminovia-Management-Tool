@@ -359,7 +359,7 @@ describe("connected course workspace", () => {
       "participants",
     );
     fireEvent.submit(fileInput.form!);
-    expect(await screen.findByText(/Die Datei ist geprüft/)).toBeVisible();
+    expect(await screen.findByText(/Dateiprüfung ist bestätigt/)).toBeVisible();
     fake.shareError = null;
     fireEvent.submit(fileInput.form!);
     expect(
@@ -849,7 +849,7 @@ describe("connected course workspace", () => {
       ),
     );
   });
-  it("retries an unconfirmed lecturer share with the same audience and scanned version", async () => {
+  it("retries an unconfirmed lecturer share with the same audience and checked version", async () => {
     fake.upload.mockResolvedValue({
       status: "clean",
       current_version_id: "new-clean-version",
@@ -871,7 +871,7 @@ describe("connected course workspace", () => {
     );
     await user.selectOptions(audience, "participants");
     fireEvent.submit(fileInput.form!);
-    expect(await screen.findByText(/Die Datei ist geprüft/)).toBeVisible();
+    expect(await screen.findByText(/Dateiprüfung ist bestätigt/)).toBeVisible();
     expect(audience).toBeDisabled();
 
     fake.shareError = null;
@@ -967,7 +967,7 @@ describe("connected course workspace", () => {
       ),
     );
   });
-  it("does not create a course share when the scanner rejects an upload", async () => {
+  it("does not create a course share when file validation rejects an upload", async () => {
     fake.upload.mockRejectedValue(new Error("scan_rejected"));
     const user = userEvent.setup();
     setup();
@@ -981,7 +981,9 @@ describe("connected course workspace", () => {
       (screen.getByLabelText("Datei auswählen") as HTMLInputElement).form!,
     );
     expect(
-      await screen.findByText(/Die Dateiprüfung wurde nicht bestätigt/),
+      await screen.findByText(
+        /Format- und Inhaltsprüfung wurde nicht bestätigt/,
+      ),
     ).toBeVisible();
     expect(
       fake.rpc.mock.calls.some(

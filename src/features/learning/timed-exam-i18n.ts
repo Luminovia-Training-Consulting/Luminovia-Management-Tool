@@ -38,8 +38,8 @@ const copy = {
   file: ["Ausgefüllte Klausur", "Completed exam"],
   stage: ["Datei hochladen", "Upload file"],
   scanReady: [
-    "Datei geprüft. Bestätige jetzt die Abgabe.",
-    "File checked. Confirm the submission now.",
+    "Dateiformat geprüft. Bestätige jetzt die Abgabe. Es erfolgt kein Malware-Scan.",
+    "File format checked. Confirm the submission now. Files are not scanned for malware.",
   ],
   submit: ["Verbindlich abgeben", "Submit exam"],
   submitted: ["Abgegeben am {{date}}", "Submitted on {{date}}"],

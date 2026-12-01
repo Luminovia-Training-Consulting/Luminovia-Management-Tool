@@ -30,8 +30,8 @@ afterEach(async () => {
   await i18n.changeLanguage("de");
 });
 it.each([
-  ["de", "Dateityp", "Aktuelle Version", "Geprüft"],
-  ["en", "File type", "Current version", "Scanned"],
+  ["de", "Dateityp", "Aktuelle Version", "Format geprüft"],
+  ["en", "File type", "Current version", "Format checked"],
 ])("shows fresh details in %s", async (language, type, version, scan) => {
   await i18n.changeLanguage(language);
   const maybeSingle = vi
@@ -58,6 +58,14 @@ it.each([
   expect(eq).toHaveBeenCalledWith("document_id", "file");
   expect(eq).toHaveBeenCalledWith("id", "v2");
   client.clear();
+});
+it.each([
+  ["de", "kein Malware-Scan"],
+  ["en", "files are not scanned for malware"],
+])("discloses the file-validation limit in %s", async (language, notice) => {
+  await i18n.changeLanguage(language);
+  const copy = i18n.t("types", { ns: "files" });
+  expect(copy.toLowerCase()).toContain(notice.toLowerCase());
 });
 it("does not reuse another version when the authorized lookup fails", async () => {
   const eq = vi.fn().mockReturnThis();

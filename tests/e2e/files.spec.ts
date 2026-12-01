@@ -1,5 +1,5 @@
 /**
- * Browser workflows for scanned private bytes, previews and exact document versions.
+ * Browser workflows for format-validated private bytes, previews and exact document versions.
  * Rendered workflows are checked in isolation; this does not replace manual device/platform acceptance.
  */
 import {expect, type Request, test} from "@playwright/test";
@@ -25,7 +25,7 @@ test.beforeEach(async ({page}) => {
     await expect(page.locator("html")).toHaveAttribute("lang", "de");
 });
 
-test("real private upload exposes authorized scan and current-version details, downloads and archives", async ({
+test("real private upload exposes format validation and current-version details, downloads and archives", async ({
                                                                                                                    page,
                                                                                                                }, testInfo) => {
     test.setTimeout(65_000);
@@ -46,8 +46,8 @@ test("real private upload exposes authorized scan and current-version details, d
     const row = page
         .getByRole("listitem")
         .filter({has: page.getByText(name, {exact: true})});
-    await expect(row.getByText("Geprüft", {exact: true})).toBeVisible();
-    // Both configured Chromium layouts exercise this real scanned upload and
+    await expect(row.getByText("Format geprüft", {exact: true})).toBeVisible();
+    // Both configured Chromium layouts exercise this real format-validated upload and
     // the authorized exact-current-version read, without a mocked backend.
     await row
         .getByRole("button", {name: `Dateidetails: ${name}`, exact: true})
@@ -62,8 +62,8 @@ test("real private upload exposes authorized scan and current-version details, d
         details.locator("dt", {hasText: "Aktuelle Version"}).locator("+ dd"),
     ).toHaveText("1");
     await expect(
-        details.locator("dt", {hasText: "Prüfstatus"}).locator("+ dd"),
-    ).toHaveText("Geprüft");
+        details.locator("dt", {hasText: "Formatprüfung"}).locator("+ dd"),
+    ).toHaveText("Format geprüft");
     await details.getByRole("button", {name: "Schließen", exact: true}).click();
     const received = page.waitForEvent("download");
     await row
@@ -213,7 +213,7 @@ test("real private upload exposes authorized scan and current-version details, d
     await confirmation
         .getByRole("button", {name: `${renamed} wiederherstellen`, exact: true})
         .click();
-    // The scan list refresh may show a loading status alongside the receipt.
+    // The file list refresh may show a loading status alongside the receipt.
     await expect(archive.getByRole("status").filter({
         hasText: /^Material wiederhergestellt\.$/,
     })).toBeVisible();
@@ -241,7 +241,7 @@ test("a clean private image preview loads authenticated bytes without caching a 
     const row = page
         .getByRole("listitem")
         .filter({has: page.getByText(name, {exact: true})});
-    await expect(row.getByText("Geprüft", {exact: true})).toBeVisible();
+    await expect(row.getByText("Format geprüft", {exact: true})).toBeVisible();
     await row
         .getByRole("button", {name: `Vorschau: ${name}`, exact: true})
         .click();
@@ -256,7 +256,7 @@ test("a clean private image preview loads authenticated bytes without caching a 
         .toBeGreaterThan(0);
     await expect(image).toHaveAttribute("src", /^blob:/);
 });
-test("qualification evidence uses a real private scanned upload from the profile", async ({
+test("qualification evidence uses a real private format-validated upload from the profile", async ({
                                                                                               page,
                                                                                           }) => {
     await page.goto("/profile");
@@ -280,9 +280,9 @@ test("qualification evidence uses a real private scanned upload from the profile
     const evidence = section.getByRole("listitem").filter({
         has: page.getByText(name, {exact: true}),
     });
-    await expect(evidence.getByText("Geprüft", {exact: true})).toBeVisible({
+    await expect(evidence.getByText("Format geprüft", {exact: true})).toBeVisible({
         timeout: 45000,
     });
     await page.reload();
-    await expect(evidence.getByText("Geprüft", {exact: true})).toBeVisible();
+    await expect(evidence.getByText("Format geprüft", {exact: true})).toBeVisible();
 });

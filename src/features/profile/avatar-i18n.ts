@@ -13,8 +13,8 @@ const pairs: Record<string, [string, string]> = {
   choose: ["Profilbild auswählen", "Choose profile picture"],
   remove: ["Profilbild entfernen", "Remove profile picture"],
   busy: [
-    "Bild wird verarbeitet und geprüft …",
-    "Processing and scanning image…",
+    "Bild wird verarbeitet und auf Format geprüft …",
+    "Processing and checking image format…",
   ],
   saved: ["Profilbild gespeichert.", "Profile picture saved."],
   removed: ["Profilbild entfernt.", "Profile picture removed."],

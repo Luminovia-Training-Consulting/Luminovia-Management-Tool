@@ -95,11 +95,11 @@ it("retries the same file reservation and withdraws only the confirmed exact ver
   await user.upload(await screen.findByLabelText("Choose file"), file);
   await user.click(screen.getByRole("button", { name: "Submit file" }));
   expect(await screen.findByRole("alert")).toHaveTextContent(
-    /temporarily unavailable/,
+    /validation could not be completed/i,
   );
   await user.click(screen.getByRole("button", { name: "Submit file" }));
   expect(
-    await screen.findByText("The scanned file was submitted."),
+    await screen.findByText("The format-validated file was submitted."),
   ).toBeVisible();
   const first = mocks.upload.mock.calls[0];
   expect(first.slice(0, 2)).toEqual([file, courseId]);

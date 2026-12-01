@@ -1,7 +1,7 @@
 import { financeRoots, type FinanceScope } from "../../app/finance-access";
 import { Link, useSearchParams } from "react-router-dom";
 import { commercialAccessQuery } from "../commercial/api";
-/** Accounting UI: scoped invoice selection, scanned external evidence and
+/** Accounting UI: scoped invoice selection, format-validated external evidence and
  * server-confirmed exports; business mutations require an online response. */
 import { isDatabasePermissionDenied } from "../../lib/database-errors";
 import { mergeCursorItems } from "../../lib/cursor-rows";

@@ -1,7 +1,7 @@
 /**
  * Version-bound avatar selection, authenticated byte reads and bounded image preparation. Check
  * encoded dimensions before browser decode; rerasterized PNG uploads still require server
- * scanning.
+ * structural validation. The file gateway does not scan images for malware.
  */
 import { queryOptions } from "@tanstack/react-query";
 import { db } from "../../lib/supabase";
@@ -206,7 +206,7 @@ export async function prepareAvatar(file: File): Promise<File> {
     );
     if (blob.size >= 1_000_000) throw new Error("avatar_file_too_large");
     // New PNG bytes copy neither the original filename nor EXIF metadata.
-    // The result is still an unverified upload until the actual server scan succeeds.
+    // The result remains a local draft until server-side PNG structure and integrity validation succeeds.
     return new File([blob], "avatar.png", { type: "image/png" });
   } finally {
     image.close();

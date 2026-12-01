@@ -86,7 +86,7 @@ export function Avatar({
   );
 }
 
-/** Combine local image preparation, actual scanned upload and version-bound own-avatar selection. */
+/** Combine local image preparation, server-validated upload and version-bound own-avatar selection. */
 export function AvatarEditor({ name }: { name: string }) {
   const { session } = useAuth();
   const { t } = useTranslation("avatar");
