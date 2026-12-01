@@ -1,5 +1,5 @@
 /**
- * Browser workflows for canonical scanned avatars after actual image processing.
+ * Browser workflows for canonical avatars after actual image processing and file validation.
  * Rendered workflows are checked in isolation; this does not replace manual device/platform acceptance.
  */
 import {expect, test} from "@playwright/test";

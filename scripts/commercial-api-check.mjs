@@ -83,7 +83,7 @@ async function fixture(name, role) {
     return {client, id: auth.user.id};
 }
 
-/** Sends real fixture bytes through the authenticated file endpoint; scanning and release remain server responsibilities. */
+/** Sends real fixture bytes through the authenticated file endpoint; format validation and release remain server responsibilities. */
 async function upload(actor, bytes, kind, owner, replace) {
     const form = new FormData();
     form.set(
@@ -105,7 +105,7 @@ async function upload(actor, bytes, kind, owner, replace) {
     assert.equal(
         response.status,
         200,
-        `Actual scanned ${kind} upload: ${body.error ?? "unexpected response"}`,
+        `Actual format-validated ${kind} upload: ${body.error ?? "unexpected response"}`,
     );
     assert.equal(body.document.status, "clean");
     return body.document;
@@ -263,7 +263,7 @@ try {
             .select("*")
             .eq("id", contractDoc.current_version_id)
             .single(),
-        "Read scanned contract version",
+        "Read format-validated contract version",
     );
     assert.equal(version.scanner_version, "Luminovia file format validation v1");
     assert.equal(
@@ -285,7 +285,7 @@ try {
     };
     const contract = await checked(
         admin.client.rpc("register_executed_contract", args),
-        "Register actual scanned executed agreement",
+        "Register actual uploaded executed agreement",
     );
     assert.equal(
         await checked(
@@ -712,7 +712,7 @@ try {
         "Linked executed evidence cannot be hidden by ordinary file deletion",
     );
     console.log(
-        "PASS: actual Auth, real password-only authentication, Storage/file format validation-scanned PDF versions: externally executed contract registration, exact-hash receipt-not-signature, names-only commercial directory/password-only authentication isolation, optional qualification provenance, self-declared topic and contract status-gated claims, original-fee invoice derivation/idempotency/privacy, password-only authentication partial/full payment+audited correction and immutable old-version download after replacement.",
+        "PASS: actual Auth, real password-only authentication, Storage/file format-validated PDF versions: externally executed contract registration, exact-hash receipt-not-signature, names-only commercial directory/password-only authentication isolation, optional qualification provenance, self-declared topic and contract status-gated claims, original-fee invoice derivation/idempotency/privacy, password-only authentication partial/full payment+audited correction and immutable old-version download after replacement.",
     );
 } finally {
     for (const client of clients) await client.removeAllChannels();

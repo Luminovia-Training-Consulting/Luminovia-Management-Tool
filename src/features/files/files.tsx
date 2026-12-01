@@ -98,7 +98,7 @@ function downloadError(error: unknown) {
   }
 }
 
-/** Keep file selection and retry identity together; clear the draft only after successful upload/scan completion. */
+/** Keep file selection and retry identity together; clear the draft only after successful upload and file validation. */
 export function FileUpload({
   context,
   sourceSha256,

@@ -169,7 +169,7 @@ async function show(
           data = [
             {
               version_id: `scan-${args?.p_user_id}`,
-              file_name: "Scanned contract.pdf",
+              file_name: "Format-validated contract.pdf",
             },
           ];
           break;
@@ -242,7 +242,9 @@ it("avoids a platform-wide contract history read and scopes addendum parents to 
   const registration = await openRegistration(user, within(document.body));
   const fileField = registration.getByLabelText("Hochgeladene Vertragsdatei");
   const save = registration.getByRole("button", { name: "Vertrag speichern" });
-  await registration.findByRole("option", { name: "Scanned contract.pdf" });
+  await registration.findByRole("option", {
+    name: "Format-validated contract.pdf",
+  });
   await user.selectOptions(fileField, `scan-${target}`);
   expect(save).toBeEnabled();
   expect(
@@ -371,7 +373,7 @@ async function openRegistration(
   );
 }
 
-it("registers only the selected lecturer and offers only their parent contracts and scanned files", async () => {
+it("registers only the selected lecturer and offers only their parent contracts and validated files", async () => {
   await show(true, true);
   const user = userEvent.setup();
   const context = await openContext(user);
@@ -392,7 +394,9 @@ it("registers only the selected lecturer and offers only their parent contracts 
     within(parent).queryByRole("option", { name: /Other person's contract/ }),
   ).toBeNull();
   await user.selectOptions(parent, "delegated");
-  await registration.findByRole("option", { name: "Scanned contract.pdf" });
+  await registration.findByRole("option", {
+    name: "Format-validated contract.pdf",
+  });
   expect(fake.rpc).toHaveBeenCalledWith("contract_registration_candidates", {
     p_user_id: target,
   });

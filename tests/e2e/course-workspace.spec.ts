@@ -911,7 +911,7 @@ test("real shared preparation, explicitly agreed contact and scanned file versio
         .click();
     const dialog = page.getByRole("dialog");
     const name = `Agreed-${f.token}.txt`,
-        bytes = Buffer.from("Fictional malware-scanned agreed course material.");
+        bytes = Buffer.from("Fictional agreed course material with supported text content.");
     await dialog
         .getByLabel("Datei auswählen", {exact: true})
         .setInputFiles({name, mimeType: "text/plain", buffer: bytes});

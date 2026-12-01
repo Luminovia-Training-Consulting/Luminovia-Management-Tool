@@ -1,5 +1,5 @@
 /**
- * Real Auth/HTTP checks for scanned avatars and current viewing permissions.
+ * Real Auth/HTTP checks for validated avatars and current viewing permissions.
  * Separate fictional identities verify actual API results and denied access; responses are not browser mocks.
  */
 import assert from "node:assert/strict";
@@ -46,7 +46,7 @@ await withApiFixture(async ({service, actor, passwordOnly, defer, checked, sql, 
         });
     }
 
-    /** Sends real fixture bytes through the authenticated file endpoint; scanning and release remain server responsibilities. */
+    /** Sends real fixture bytes through the authenticated file endpoint; format validation and release remain server responsibilities. */
     async function upload(who, bytes, mime = "image/png", name = "avatar.png") {
         const form = new FormData();
         form.set("file", new File([bytes], name, {type: mime}));
@@ -190,7 +190,7 @@ await withApiFixture(async ({service, actor, passwordOnly, defer, checked, sql, 
             .select("*")
             .eq("id", doc.current_version_id)
             .single(),
-        "Read own actual scanned image version",
+        "Read own actual format-validated image version",
     );
     assert.equal(version.scanner_version, "Luminovia file format validation v1");
     assert.equal(version.sha256, createHash("sha256").update(png).digest("hex"));

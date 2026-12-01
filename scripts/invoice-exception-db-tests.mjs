@@ -322,7 +322,7 @@ await withTestDatabase("invoice_exception", async ({ sql, actor }) => {
     "90.25|invoiced",
   );
   console.log(
-    "PASS cancelled settlement, executed contract scope, scanned PDF, concurrent retries and exact due date, partial payment",
+    "PASS cancelled settlement, executed contract scope, format-validated PDF, concurrent retries and exact due date, partial payment",
   );
 
   const partialOptions = await rpc(finance, "invoice_exception_options", [

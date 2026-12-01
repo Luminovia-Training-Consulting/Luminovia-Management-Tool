@@ -72,7 +72,7 @@ async function headers(actor) {
     };
 }
 
-/** Sends real fixture bytes through the authenticated file endpoint; scanning and release remain server responsibilities. */
+/** Sends real fixture bytes through the authenticated file endpoint; format validation and release remain server responsibilities. */
 async function upload(
     actor,
     bytes,
@@ -131,7 +131,7 @@ try {
     const promotions = await checked(
         service.from("audit_events").select("actor_id")
             .eq("action", "document.scan_clean").eq("resource_id", doc.id),
-        "Read the audit entry for the actual scanned document",
+        "Read the audit entry for the actual format-validated document",
     );
     assert.deepEqual(promotions, [{actor_id: a.id}], "The successful upload and its retry record one promotion");
     const changedBytes = bytes.slice();

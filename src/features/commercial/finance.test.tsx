@@ -2,7 +2,7 @@
  * Exercise the invoice/payment UI through real React Hook Form and
  * QueryClient state. Only Auth, RPC responses and document transport are mocked;
  * fictional fees protect retry, currency and confirmation boundaries without
- * claiming database, scanned-byte, banking or native browser acceptance.
+ * claiming database, uploaded-byte, banking or native browser acceptance.
  */
 import {
   act,
@@ -399,7 +399,7 @@ it.each(["management", "client", "participant", "admin", "owner"])(
   },
 );
 
-/** Prepare an owned scanned-PDF fixture and one real claim selection. */
+/** Prepare an owned format-validated PDF fixture and one real claim selection. */
 async function invoiceForm({ open = true } = {}) {
   if (open) {
     await userEvent.click(

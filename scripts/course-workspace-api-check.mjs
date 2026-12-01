@@ -231,7 +231,7 @@ await withApiFixture(
             !JSON.stringify((await workspace(learner)).contact).includes("notes"),
         );
         const bytes = new TextEncoder().encode(
-            "Fictional agreed, malware-scanned course material.",
+            "Fictional agreed course material with a supported PDF signature.",
         );
         const origin = new URL(process.env.E2E_BASE_URL).origin;
 

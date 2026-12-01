@@ -1,4 +1,4 @@
-/** Real unified-search journey across Auth/RPC/scanned files: six authorised fixture sources and their result links, with foreign private records excluded. Uses only canonical fictional actors. */
+/** Real unified-search journey across Auth/RPC/format-validated files: six authorised fixture sources and their result links, with foreign private records excluded. Uses only canonical fictional actors. */
 import {expect, test} from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
 import {randomUUID} from "node:crypto";

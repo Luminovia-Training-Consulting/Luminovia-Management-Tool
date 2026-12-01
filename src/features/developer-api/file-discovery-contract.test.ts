@@ -85,7 +85,7 @@ describe("internal file discovery and own file administration", () => {
     });
   });
 
-  it("describes the exact file and archive projections without exposing storage or scanning credentials", () => {
+  it("describes exact file and archive projections without exposing storage or service credentials", () => {
     const row = {
       id,
       owner_id: id,

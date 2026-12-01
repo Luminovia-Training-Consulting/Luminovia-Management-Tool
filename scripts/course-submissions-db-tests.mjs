@@ -1,4 +1,4 @@
-/** Exercises the real migrations, caller grants, version locks and scanner state transitions. */
+/** Exercises the real migrations, caller grants, version locks and file-validation state transitions. */
 import assert from "node:assert/strict";
 import {randomUUID} from "node:crypto";
 import {quoteSql as q, withTestDatabase} from "./testing/database.mjs";
