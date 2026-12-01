@@ -88,6 +88,7 @@ import { Dialog } from "../../components/ui/dialog";
 import { Button } from "../../components/ui/button";
 import { CalendarDisplayZone } from "./display-zone";
 import { TimeZoneOptions } from "../../components/time-zone-options";
+import { readPreference, writePreference } from "../../lib/preferences";
 import { calendarEventTimeLabels } from "./display-time";
 import {
   ErrorState,
@@ -626,7 +627,11 @@ export function CalendarPage() {
   const publicationText = useTranslation("calendarPublications").t;
   const permissions = useQuery(permissionsQuery(session!.user.id));
   const online = useOnline();
-  const [displayZone, setDisplayZone] = useState("");
+  const displayZonePreference = `calendar-display-zone.${actor}` as const;
+  const [displayZone, setDisplayZone] = useState(() => {
+    const saved = readPreference(displayZonePreference);
+    return saved && validZone(saved) ? saved : "";
+  });
   const accountZone = profile.data?.time_zone ?? "";
   const profileZone = validZone(accountZone) ? accountZone : "Europe/Berlin";
   const zone = displayZone || profileZone;
@@ -1120,6 +1125,7 @@ export function CalendarPage() {
             const date = currentCalendarDate();
             if (date) setViewAnchor({ assignment, date });
             setDisplayZone(nextZone);
+            writePreference(displayZonePreference, nextZone);
           }}
         />
       </div>

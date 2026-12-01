@@ -320,6 +320,7 @@ beforeEach(async () => {
   state.displayedZone = undefined;
 });
 afterEach(() => {
+  localStorage.removeItem("luminovia.calendar-display-zone.actor");
   cleanup();
   state.claims = [];
   state.permissions = [];
@@ -1069,6 +1070,17 @@ it("switches calendar zones without writing and preserves the original DST-fold 
     await i18n.changeLanguage("en");
   });
   expect(screen.getByLabelText("Show calendar in")).toHaveValue(
+    "Australia/Brisbane",
+  );
+  cleanup();
+  render(
+    <QueryClientProvider client={client}>
+      <MemoryRouter>
+        <CalendarPage />
+      </MemoryRouter>
+    </QueryClientProvider>,
+  );
+  expect(await screen.findByLabelText("Show calendar in")).toHaveValue(
     "Australia/Brisbane",
   );
   await user.selectOptions(screen.getByLabelText("Show calendar in"), "");

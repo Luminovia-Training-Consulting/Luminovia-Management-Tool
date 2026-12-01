@@ -3,7 +3,11 @@
  * active UI; Auth persistence follows the separate Supabase SDK contract.
  */
 /** Non-sensitive UI preferences only, never Auth or business-data storage. */
-type Preference = "language" | "theme" | `chat-directory.${string}`;
+type Preference =
+  | "language"
+  | "theme"
+  | `chat-directory.${string}`
+  | `calendar-display-zone.${string}`;
 export type UiPreferenceField = "language" | "theme" | "sidebar_collapsed";
 export const uiLocalChangeEvent = "luminovia-ui-local-change";
 
