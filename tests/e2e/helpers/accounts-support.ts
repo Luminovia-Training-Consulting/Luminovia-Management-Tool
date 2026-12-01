@@ -150,7 +150,7 @@ export async function bookableLecturer(name: string) {
     return lecturer;
 }
 
-/** Seeds a fictional scanner-cleared company agreement for internal company-only booking tests. */
+/** Seeds a format-validated company agreement for internal company-only booking tests. */
 export function seedCompanyBookingRequirements(ownerId: string, organisationId: string) {
     const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
     if (process.env.PORTAL_TEST_MODE !== "1" || !uuid.test(ownerId) || !uuid.test(organisationId))
@@ -170,7 +170,7 @@ export function seedCompanyBookingRequirements(ownerId: string, organisationId: 
 insert into public.documents(id,owner_id,uploaded_by,scope,kind,original_name,mime_type,size_bytes,status,client_id)
 values('${documentId}','${ownerId}','${ownerId}','personal','organisation_contract','Fictional company agreement.pdf','application/pdf',1,'clean','${clientId}');
 insert into public.document_versions(id,document_id,uploaded_by,client_id,version,object_path,original_name,mime_type,size_bytes,status,sha256,scanner_version)
-values('${versionId}','${documentId}','${ownerId}','${clientId}',1,'${ownerId}/${versionId}','Fictional company agreement.pdf','application/pdf',1,'clean','${digest}','file format validation isolated fixture');
+values('${versionId}','${documentId}','${ownerId}','${clientId}',1,'${ownerId}/${versionId}','Fictional company agreement.pdf','application/pdf',1,'clean','${digest}','Luminovia file format validation v1');
 update public.documents set current_version_id='${versionId}' where id='${documentId}';
 insert into private.organisation_contract_files(document_id,version_id,organisation_id,expected_sha256,retained_at)
 values('${documentId}','${versionId}','${organisationId}','${digest}',clock_timestamp());

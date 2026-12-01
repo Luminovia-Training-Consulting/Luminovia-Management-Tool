@@ -534,7 +534,7 @@ test("Premium exam switching and scanned bytes follow real access across two com
         await expect(examRegion(companyPage).getByText(/sofort herunterladen/)).toBeVisible();
         await upload(companyPage, "Invalid fictional exam.pdf", Buffer.from("Not a PDF."));
         await expect(
-            examRegion(companyPage).getByText(/Die Dateiprüfung konnte nicht bestätigt werden/),
+            examRegion(companyPage).getByText(/Die Formatprüfung konnte nicht bestätigt werden/),
         ).toBeVisible({timeout: 45_000});
         expect((await exams()).documents).toEqual([]);
         const bytes = accountingTestPdf();
@@ -1356,7 +1356,7 @@ test("Private course submission uses the real scanner, current staff access and 
             name: filename, mimeType: "text/plain", buffer: fileBytes,
         });
         await submissions.getByRole("button", {name: "Datei abgeben", exact: true}).click();
-        await expect(submissions.getByText("Die geprüfte Datei wurde abgegeben.", {exact: true})).toBeVisible();
+        await expect(submissions.getByText("Die auf Format und Inhalt geprüfte Datei wurde abgegeben.", {exact: true})).toBeVisible();
         await expect(submissions.getByText(filename, {exact: true})).toBeVisible();
 
         const reviewer = await reviewerContext.newPage();

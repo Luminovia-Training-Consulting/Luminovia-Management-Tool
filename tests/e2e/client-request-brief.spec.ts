@@ -163,7 +163,7 @@ test("customer records teaching units, revises the brief, shares scanned bytes a
             .setInputFiles({name: filename, mimeType: "text/plain", buffer: bytes});
         await card
             .getByRole("button", {
-                name: "Geprüfte Datei hochladen und freigeben",
+                name: "Datei prüfen, hochladen und freigeben",
                 exact: true,
             })
             .click();

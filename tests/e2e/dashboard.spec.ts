@@ -24,7 +24,7 @@ function appointment(user: string, title: string) {
     };
 }
 
-test("dashboard previews show actual own activity, scanned files and private appointments in both languages", async ({
+test("dashboard previews show actual own activity, validated files and private appointments in both languages", async ({
                                                                                                                          page,
                                                                                                                      }, testInfo) => {
     test.setTimeout(90000);
@@ -132,7 +132,7 @@ test("dashboard previews show actual own activity, scanned files and private app
         page
             .getByRole("listitem")
             .filter({has: page.getByText(filename, {exact: true})})
-            .getByText("Geprüft", {exact: true}),
+            .getByText("Format geprüft", {exact: true}),
     ).toBeVisible();
     await page.goto("/");
     const files = page.getByRole("region", {

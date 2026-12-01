@@ -356,7 +356,7 @@ test("real private DM persists, delivers realtime, edits/deletes safely and deni
         const attachment = receiver
             .locator(".document-attachment")
             .filter({hasText: attachmentName});
-        await expect(attachment.getByText("Geprüft", {exact: true})).toBeVisible({
+        await expect(attachment.getByText("Format geprüft", {exact: true})).toBeVisible({
             timeout: 10000,
         });
         const received = receiver.waitForEvent("download");
