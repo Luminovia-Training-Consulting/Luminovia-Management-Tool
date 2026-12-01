@@ -10,6 +10,7 @@ import {
   fireEvent,
   render,
   screen,
+  within,
   waitFor,
 } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -298,7 +299,9 @@ it.each([
     expect(heading).toHaveFocus();
     expect(screen.getByLabelText("Current location")).toHaveTextContent(path);
     expect(
-      screen.getByRole("link", { name: /Zur Übersicht|Go to overview/ }),
+      within(screen.getByRole("main")).getByRole("link", {
+        name: /Zur Übersicht|Go to overview/,
+      }),
     ).toHaveAttribute("href", "/");
     expect(
       screen.getByRole("link", { name: /Hilfe öffnen|Open help/ }),

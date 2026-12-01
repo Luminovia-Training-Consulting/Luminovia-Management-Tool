@@ -18,7 +18,9 @@ test("offers a readable recovery path after a route download fails", async ({
     page.getByText(/Failed to fetch dynamically imported module/),
   ).toHaveCount(0);
   await expect(
-    page.getByRole("link", { name: /Zur Übersicht|Back to overview/ }),
+    page
+      .getByRole("main")
+      .getByRole("link", { name: /Zur Übersicht|Back to overview/ }),
   ).toBeVisible();
   const retry = page.getByRole("button", {
     name: /Erneut versuchen|Try again/,
