@@ -70,8 +70,11 @@ test("course draft import corrects a rejected row and does not duplicate the fir
   const importName = "Kursentwürfe mit einem Termin importieren";
   const importDialog = page.getByRole("dialog", { name: importName });
   await expect(importDialog).toBeHidden();
-  await expect(page.locator(".course-tools")).not.toHaveAttribute("open", "");
-  await page.getByRole("button", { name: importName }).click();
+  const tools = page.locator(".course-tools");
+  await expect(tools).not.toHaveAttribute("open", "");
+  await expect(page.getByRole("button", { name: importName })).toBeHidden();
+  await tools.locator("summary").click();
+  await tools.getByRole("button", { name: importName }).click();
   await expect(importDialog).toBeVisible();
   await importDialog.getByLabel("CSV- oder XLSX-Datei").setInputFiles({
     name: "fictional-course-drafts.csv",

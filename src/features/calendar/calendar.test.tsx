@@ -345,7 +345,7 @@ it("keeps calendar tools collapsed until explicitly opened and preserves the dis
   expect(summary.tagName).toBe("SUMMARY");
   const tools = summary.closest("details");
   expect(tools).not.toHaveAttribute("open");
-  expect(screen.queryByLabelText("Kalenderanzeige in")).not.toBeInTheDocument();
+  expect(screen.getByLabelText("Kalenderanzeige in")).toBeVisible();
   expect(
     tools?.querySelectorAll(".calendar-tools-content > details"),
   ).toHaveLength(0);
@@ -1028,8 +1028,8 @@ it("switches calendar zones without writing and preserves the original DST-fold 
     </QueryClientProvider>,
   );
   const user = userEvent.setup();
-  await user.click(await screen.findByText("Kalenderfunktionen"));
   const select = await screen.findByLabelText("Kalenderanzeige in");
+  expect(select).toBeVisible();
   await screen.findByTestId("calendar-engine");
   expect(state.displayedZone).toBe("Europe/Berlin");
   const originalInstance = (await screen.findByTestId("calendar-engine"))

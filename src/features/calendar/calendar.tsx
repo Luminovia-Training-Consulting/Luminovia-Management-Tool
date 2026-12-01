@@ -14,7 +14,6 @@ import {
 import { calendarCourseRunsQuery } from "../operations/data";
 import {
   memo,
-  type ReactNode,
   useCallback,
   useDeferredValue,
   useEffect,
@@ -531,15 +530,7 @@ function EventForm({
 }
 
 /** Mount secondary actions on first use and retain their state when collapsed. */
-function CalendarTools({
-  actor,
-  zone,
-  children,
-}: {
-  actor: string;
-  zone: string;
-  children: ReactNode;
-}) {
+function CalendarTools({ actor, zone }: { actor: string; zone: string }) {
   const { t } = useTranslation();
   const [used, setUsed] = useState(false);
   return (
@@ -553,7 +544,6 @@ function CalendarTools({
       <summary>{t("calendarTools")}</summary>
       {used && (
         <div className="calendar-tools-content">
-          {children}
           <CalendarSubscriptions
             key={`subscriptions-${actor}`}
             actor={actor}
@@ -1085,17 +1075,7 @@ export function CalendarPage() {
       />
       <div className="calendar-utilities">
         <CalendarInvitationOverview actor={session!.user.id} />
-        <CalendarTools actor={session!.user.id} zone={zone}>
-          <CalendarDisplayZone
-            profileZone={profileZone}
-            value={displayZone}
-            onChange={(nextZone) => {
-              const date = currentCalendarDate();
-              if (date) setViewAnchor({ assignment, date });
-              setDisplayZone(nextZone);
-            }}
-          />
-        </CalendarTools>
+        <CalendarTools actor={session!.user.id} zone={zone} />
         <CalendarColorPreferences actor={session!.user.id} />
       </div>
       <div className="calendar-controls">
@@ -1133,6 +1113,15 @@ export function CalendarPage() {
             {publicationText("global")}
           </Button>
         </div>
+        <CalendarDisplayZone
+          profileZone={profileZone}
+          value={displayZone}
+          onChange={(nextZone) => {
+            const date = currentCalendarDate();
+            if (date) setViewAnchor({ assignment, date });
+            setDisplayZone(nextZone);
+          }}
+        />
       </div>
       <details className="calendar-filter-menu">
         <summary>

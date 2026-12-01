@@ -202,6 +202,7 @@ export function CoursesPage() {
   const client = useQueryClient();
   const online = useOnline();
   const [search, setSearch] = useState("");
+  const [toolsUsed, setToolsUsed] = useState(false);
   const searchField = useRef<HTMLInputElement>(null);
   const needle = useDeferredValue(search).trim().toLowerCase();
   const [phase, setPhase] = useState<CoursePhaseSelection>("all");
@@ -883,92 +884,116 @@ export function CoursesPage() {
                 <Link to="/learning">{t("translation:myCourses")}</Link>
               </Button>
             )}
-            {manage &&
-              tab === "runs" &&
-              visibleTemplates.some((template) => !template.archived_at) && (
-                <TableImport
-                  inDialog
-                  label={
-                    i18n.language.startsWith("de")
-                      ? "Kursentwürfe mit einem Termin importieren"
-                      : "Import course drafts with one session"
-                  }
-                  filename="course-drafts"
-                  columns={[
-                    "template_title",
-                    "company_name",
-                    "time_zone",
-                    "delivery_type",
-                    "venue",
-                    "starts_at",
-                    "ends_at",
-                  ]}
-                  example={[
-                    "Excel Grundlagen",
-                    "",
-                    "Europe/Berlin",
-                    "online",
-                    "",
-                    "2027-01-11T09:00",
-                    "2027-01-11T12:00",
-                  ]}
-                  parse={(row) => {
-                    const matchingTemplates = visibleTemplates.filter(
-                      (item) =>
-                        !item.archived_at &&
-                        item.title === row.template_title.trim(),
-                    );
-                    const companyName = row.company_name.trim();
-                    const companies = directoryOrganisations.filter(
-                      (item) => !item.archived_at && item.name === companyName,
-                    );
-                    if (
-                      matchingTemplates.length !== 1 ||
-                      (companyName && companies.length !== 1)
-                    )
-                      throw new Error("ambiguous course references");
-                    const values = runSchema.parse({
-                      template_id: matchingTemplates[0].id,
-                      organisation_id: companyName ? companies[0].id : "",
-                      time_zone: row.time_zone,
-                      delivery_type: row.delivery_type,
-                      venue: row.venue,
-                      published: false,
-                      archived: false,
-                      sessions: [
-                        { starts_at: row.starts_at, ends_at: row.ends_at },
-                      ],
-                    });
-                    const starts_at = zonedInstantForScheduleEdit(
-                      row.starts_at,
-                      values.time_zone,
-                    );
-                    const ends_at = zonedInstantForScheduleEdit(
-                      row.ends_at,
-                      values.time_zone,
-                    );
-                    if (
-                      !starts_at ||
-                      !ends_at ||
-                      (compareScheduleInstants(ends_at, starts_at) ?? 0) <= 0
-                    )
-                      throw new Error("invalid course session");
-                    return {
-                      ...values,
-                      sessions: [{ starts_at, ends_at }],
-                    };
-                  }}
-                  save={(row, key) => importTableRow(key, "course-draft", row)}
-                  refresh={() =>
-                    client.invalidateQueries({ queryKey: ["operations"] })
-                  }
-                />
-              )}
-            <details className="course-tools">
+            <details
+              className="course-tools"
+              onToggle={(event) => {
+                if (
+                  event.target === event.currentTarget &&
+                  event.currentTarget.open
+                )
+                  setToolsUsed(true);
+              }}
+            >
               <summary className="button button-secondary">
                 {t("courseTools")} <ChevronDown size={16} aria-hidden="true" />
               </summary>
               <div className="course-tools-actions">
+                {manage && tab === "runs" && (
+                  <Button
+                    variant="secondary"
+                    disabled={!online}
+                    onClick={startCreator}
+                  >
+                    {creatorText("start")}
+                  </Button>
+                )}
+                {manage &&
+                  tab === "runs" &&
+                  visibleTemplates.some(
+                    (template) => !template.archived_at,
+                  ) && (
+                    <TableImport
+                      inDialog
+                      label={
+                        i18n.language.startsWith("de")
+                          ? "Kursentwürfe mit einem Termin importieren"
+                          : "Import course drafts with one session"
+                      }
+                      filename="course-drafts"
+                      columns={[
+                        "template_title",
+                        "company_name",
+                        "time_zone",
+                        "delivery_type",
+                        "venue",
+                        "starts_at",
+                        "ends_at",
+                      ]}
+                      example={[
+                        "Excel Grundlagen",
+                        "",
+                        "Europe/Berlin",
+                        "online",
+                        "",
+                        "2027-01-11T09:00",
+                        "2027-01-11T12:00",
+                      ]}
+                      parse={(row) => {
+                        const matchingTemplates = visibleTemplates.filter(
+                          (item) =>
+                            !item.archived_at &&
+                            item.title === row.template_title.trim(),
+                        );
+                        const companyName = row.company_name.trim();
+                        const companies = directoryOrganisations.filter(
+                          (item) =>
+                            !item.archived_at && item.name === companyName,
+                        );
+                        if (
+                          matchingTemplates.length !== 1 ||
+                          (companyName && companies.length !== 1)
+                        )
+                          throw new Error("ambiguous course references");
+                        const values = runSchema.parse({
+                          template_id: matchingTemplates[0].id,
+                          organisation_id: companyName ? companies[0].id : "",
+                          time_zone: row.time_zone,
+                          delivery_type: row.delivery_type,
+                          venue: row.venue,
+                          published: false,
+                          archived: false,
+                          sessions: [
+                            { starts_at: row.starts_at, ends_at: row.ends_at },
+                          ],
+                        });
+                        const starts_at = zonedInstantForScheduleEdit(
+                          row.starts_at,
+                          values.time_zone,
+                        );
+                        const ends_at = zonedInstantForScheduleEdit(
+                          row.ends_at,
+                          values.time_zone,
+                        );
+                        if (
+                          !starts_at ||
+                          !ends_at ||
+                          (compareScheduleInstants(ends_at, starts_at) ?? 0) <=
+                            0
+                        )
+                          throw new Error("invalid course session");
+                        return {
+                          ...values,
+                          sessions: [{ starts_at, ends_at }],
+                        };
+                      }}
+                      save={(row, key) =>
+                        importTableRow(key, "course-draft", row)
+                      }
+                      refresh={() =>
+                        client.invalidateQueries({ queryKey: ["operations"] })
+                      }
+                    />
+                  )}
                 {canPlanSeries && (
                   <Button
                     variant="secondary"
@@ -1020,21 +1045,22 @@ export function CoursesPage() {
                   />
                 )}
               </div>
+              {toolsUsed &&
+                (manage ? tab === "runs" : Boolean(templateCompanyId)) && (
+                  <Suspense fallback={null}>
+                    <CourseCreatorDraftLibrary
+                      actor={actor}
+                      courseOnly={!manage}
+                      hideWhenEmpty
+                      onOpen={openCreator}
+                      onContinue={continueCreator}
+                    />
+                  </Suspense>
+                )}
             </details>
           </div>
         }
       />
-      {(manage ? tab === "runs" : Boolean(templateCompanyId)) && (
-        <Suspense fallback={<Loading />}>
-          <CourseCreatorDraftLibrary
-            actor={actor}
-            courseOnly={!manage}
-            onStart={manage ? startCreator : undefined}
-            onOpen={openCreator}
-            onContinue={continueCreator}
-          />
-        </Suspense>
-      )}
       <section className="panel course-toolbar" aria-label={t("catalogue")}>
         <div className="course-toolbar-header">
           <div
