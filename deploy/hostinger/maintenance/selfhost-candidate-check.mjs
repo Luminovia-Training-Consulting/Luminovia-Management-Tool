@@ -957,7 +957,7 @@ export async function checkCandidate({
             identity.join(":") +
             " /candidate-data; chmod 0700 /candidate-data",
         ]);
-        await compose(["up", "-d", "--wait", "--wait-timeout", "600"], {
+        await compose(["up", "-d", "--remove-orphans", "--wait", "--wait-timeout", "600"], {
             timeout: 660000,
         });
         const authContainer = await owned(await compose(["ps", "-q", "auth"]));
@@ -1121,8 +1121,20 @@ export async function checkCandidate({
         );
         await compose(["pull", "--quiet"], {timeout: 600000});
         await compose(
-            ["up", "-d", "--wait", "--wait-timeout", "600", "--force-recreate"],
+            ["up", "-d", "--remove-orphans", "--wait", "--wait-timeout", "600", "--force-recreate"],
             {timeout: 660000},
+        );
+        assert.equal(
+            await docker([
+                "ps",
+                "-aq",
+                "--filter",
+                "label=com.docker.compose.project=" + project,
+                "--filter",
+                "label=com.docker.compose.service=clamav",
+            ]),
+            "",
+            "The retired scanner service remains in the candidate Compose project.",
         );
         for (const name of Object.keys(configuration.services).sort()) {
             const value = await owned(await compose(["ps", "-q", name]));
