@@ -184,7 +184,7 @@ for (const edition of ["customer-self-hosted", "customer-managed"]) {
       genericShare,
       unsafeShare,
     ] = Array.from({ length: 7 }, randomUUID);
-    const scanner = "ClamAV fictional receipt";
+    const scanner = "Luminovia file format validation v1";
     await sql(`insert into public.documents(id,owner_id,uploaded_by,scope,kind,original_name,mime_type,size_bytes,status,client_id)
       values(${q(own)},${q(teacher)},${q(teacher)},'personal','material','latest.pdf','application/pdf',32,'clean',${q(randomUUID())}),
         (${q(companyDoc)},${q(client)},${q(client)},'personal','material','company.pdf','application/pdf',32,'clean',${q(randomUUID())});

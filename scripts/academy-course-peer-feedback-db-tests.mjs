@@ -115,7 +115,7 @@ for (const edition of ["customer-self-hosted", "customer-managed"]) {
       ),
     );
     await sql(`
-      update public.document_versions set status='clean', sha256=${q(attachmentDigest)}, scanner_version='ClamAV fixture'
+      update public.document_versions set status='clean', sha256=${q(attachmentDigest)}, scanner_version='Luminovia file format validation v1'
         where id=${q(attachment.version_id)};
       update public.documents set status='clean', current_version_id=${q(attachment.version_id)}
         where id=${q(attachment.document_id)};
@@ -178,7 +178,7 @@ for (const edition of ["customer-self-hosted", "customer-managed"]) {
     await assert.rejects(scormWrite(admin, "publish", publish), /42501/);
     // Seed the already-scanned fixture state here. Native Chromium exercises the scanner.
     await sql(`
-      update public.document_versions set status='clean', sha256=${q(sha)}, scanner_version='ClamAV fixture'
+      update public.document_versions set status='clean', sha256=${q(sha)}, scanner_version='Luminovia file format validation v1'
         where id=${q(reservation.version_id)};
       update public.documents set status='clean', current_version_id=${q(reservation.version_id)}
         where id=(select document_id from public.document_versions where id=${q(reservation.version_id)});

@@ -20,13 +20,11 @@ import {
 } from "./runtime-network.mjs";
 
 const supabaseOwner = "com.supabase.cli.project";
-const scannerOwner = "org.luminovia.portal";
 const supportedProject = /^luminovia-portal(?:-test-[a-f0-9]{8})?$/;
 const generatedRuntimeFiles = [
   "ACCOUNTS.txt",
   "ADMIN-DEMO.txt",
   "bootstrap.json",
-  "clamd.conf",
   "functions.env",
   "runtime.json",
   "runtime.log",
@@ -217,7 +215,6 @@ const names = (output) => rows(output).map((line) => line.split(" "));
 const containerNamePrefix = "supabase_";
 
 async function inventory(docker, project, mayStopRunning) {
-  const scanner = `portal_scanner_${project}`;
   const suffix = `_${project}`;
   const belongs = (name) =>
     name.startsWith(containerNamePrefix) && name.endsWith(suffix);
@@ -238,8 +235,8 @@ async function inventory(docker, project, mayStopRunning) {
   );
   const owned = new Set();
   for (const [id, name] of candidates) {
-    if (!(labelled.has(id) || belongs(name) || name === scanner)) continue;
-    if (name !== scanner && !(belongs(name) && labelled.has(id)))
+    if (!(labelled.has(id) || belongs(name))) continue;
+    if (!(belongs(name) && labelled.has(id)))
       throw new Error(
         "An unexpected container shares the selected local project namespace.",
       );
@@ -248,15 +245,14 @@ async function inventory(docker, project, mayStopRunning) {
     const actual = JSON.parse(
       await docker(["container", "inspect", "--format", format, id]),
     );
-    const isScanner = name === scanner;
-    if (actual.Labels?.[isScanner ? scannerOwner : supabaseOwner] !== project)
+    if (actual.Labels?.[supabaseOwner] !== project)
       throw new Error("Refusing to reset an unowned Docker service.");
     if (actual.Running) {
       if (!mayStopRunning)
         throw new Error(
           "Stop the running project from its owning portal checkout before resetting it.",
         );
-      assertContainerBindings(actual, project, { scanner: isScanner });
+      assertContainerBindings(actual, project);
     }
     owned.add(id);
   }
@@ -276,30 +272,18 @@ async function inventory(docker, project, mayStopRunning) {
   }
 
   const volumes = [];
-  const scannerVolume = `portal_clamav_${project}`;
   for (const line of rows(
     await docker(["volume", "ls", "--format", "{{json .}}"]),
   )) {
     const { Name: name, Labels: reported } = JSON.parse(line);
-    if (!(
-      name === scannerVolume ||
-      belongs(name) ||
-      reported?.split(",").includes(`${supabaseOwner}=${project}`)
-    ))
+    if (!(belongs(name) || reported?.split(",").includes(`${supabaseOwner}=${project}`)))
       continue;
     const [volume] = JSON.parse(await docker(["volume", "inspect", name]));
     const labels = volume.Labels ?? {};
-    // Existing scanner volumes were created without labels. The exact scanner name
-    // and absence of foreign attachments are required even for that legacy case.
-    const matches =
-      name === scannerVolume
-        ? (Object.keys(labels).length === 0 ||
-            labels[scannerOwner] === project) &&
-          !labels[supabaseOwner]
-        : belongs(name) &&
-          labels[supabaseOwner] === project &&
-          (!labels["com.docker.compose.project"] ||
-            labels["com.docker.compose.project"] === project);
+    const matches = belongs(name) &&
+      labels[supabaseOwner] === project &&
+      (!labels["com.docker.compose.project"] ||
+        labels["com.docker.compose.project"] === project);
     if (
       !matches ||
       volume.Name !== name ||

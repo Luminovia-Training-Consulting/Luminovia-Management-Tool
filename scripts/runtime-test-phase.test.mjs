@@ -154,7 +154,6 @@ async function runFixture({
                 ];
             if (path.endsWith("deploy/hostinger/updates"))
                 return ["package.test.mjs"];
-            if (path.endsWith("deploy/hostinger/scanner")) return ["scan.test.mjs"];
             if (path.endsWith("deploy/hostinger/selfhost"))
                 return ["compose.yml", "course-documents.test.mjs"];
             if (path.endsWith("deploy/hostinger/backups")) return ["crypto.test.mjs"];

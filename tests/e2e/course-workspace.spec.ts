@@ -1842,7 +1842,7 @@ test.describe("separate HTTPS H5P player", () => {
                 expect(scope.packages[0].practice).toBe(premium ? undefined : true);
                 const version = scope.packages[0].id;
                 const scan = await checked(f.service.from("document_versions").select("scanner_version,status").eq("id", version).single());
-                expect(scan).toMatchObject({status: "clean", scanner_version: expect.stringMatching(/^ClamAV /)});
+                expect(scan).toMatchObject({status: "clean", scanner_version: "Luminovia file format validation v1"});
 
                 const learnerContext = await browser.newContext(session);
                 const participant = await learnerContext.newPage();

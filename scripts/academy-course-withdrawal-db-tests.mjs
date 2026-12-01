@@ -166,7 +166,7 @@ for (const edition of ["customer-self-hosted", "customer-managed"]) {
       insert into public.documents(id,owner_id,uploaded_by,scope,kind,original_name,mime_type,size_bytes,status,client_id)
         values(${q(document)},${q(manager)},${q(manager)},'personal','material','fictional handbook.pdf','application/pdf',25,'clean',${q(randomUUID())});
       insert into public.document_versions(id,document_id,uploaded_by,client_id,version,object_path,original_name,mime_type,size_bytes,status,sha256,scanner_version)
-        values(${q(version)},${q(document)},${q(manager)},${q(randomUUID())},1,'fictional/handbook.pdf','fictional handbook.pdf','application/pdf',25,'clean',${q("a".repeat(64))},'ClamAV fictional');
+        values(${q(version)},${q(document)},${q(manager)},${q(randomUUID())},1,'fictional/handbook.pdf','fictional handbook.pdf','application/pdf',25,'clean',${q("a".repeat(64))},'Luminovia file format validation v1');
       insert into private.course_resources(id,run_id,version_id,audience,category,created_by)
         values(${q(share)},${q(course)},${q(version)},'participants','material',${q(manager)});`);
       const scope = await window(learner, course, "GET");

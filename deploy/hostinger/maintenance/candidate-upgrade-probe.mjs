@@ -111,7 +111,7 @@ function cents(value) {
     return BigInt(whole) * 100n + BigInt(fraction.padEnd(2, "0"));
 }
 
-/** A small genuine PDF for the existing quarantine/scanning gateway, never renamed text. */
+/** A small genuine PDF for the existing private upload gateway, never renamed text. */
 export function financialProbePdf(text) {
     assert.match(text, /^[A-Za-z0-9 .!-]+$/);
     const stream = `BT /F1 12 Tf 30 100 Td (${text}) Tj ET\n`;
@@ -347,7 +347,7 @@ async function waitForSessionEnd(endsAt) {
     await delay(Math.max(0, endsAt - Date.now() + 250));
 }
 
-/** Create retained business evidence through real caller-authenticated RPCs and the scanned upload gateway. */
+/** Create retained business evidence through real caller-authenticated RPCs and the authenticated upload gateway. */
 export async function createFinancialWitness({
                                                  actorId,
                                                  lecturer,
@@ -367,7 +367,7 @@ export async function createFinancialWitness({
         "Fictional lecturer CV - native upgrade witness only.",
     );
     // Current claim eligibility requires an owner-uploaded, clean personal CV.
-    // Create it through the same authenticated gateway/scanner as every other file.
+    // Create it through the same authenticated gateway as every other file.
     await upload(lecturer, cvBytes, "cv");
     const contractBytes = financialProbePdf(
         "Fictional executed agreement - native upgrade witness only.",
@@ -600,7 +600,7 @@ export async function runUpgradeProbe(mode) {
         assert.equal(
             result.status,
             200,
-            "Retained financial PDF upload must pass the real gateway/scanner",
+            "Retained financial PDF upload must pass the real gateway",
         );
         const document = (await result.json()).document;
         assert.equal(document.status, "clean");
@@ -783,7 +783,7 @@ export async function runUpgradeProbe(mode) {
                 .single(),
         );
         const bytes = new TextEncoder().encode(
-            "Existing private scanned candidate file " + id,
+            "Existing private candidate file " + id,
         );
         const form = new FormData();
         form.set(
@@ -809,7 +809,7 @@ export async function runUpgradeProbe(mode) {
         if (response.status !== 200) {
             // Keep raw response bodies and private document identifiers out of CI logs.
             const body = await response.json().catch(() => null);
-            const knownErrors = ["scanner_unavailable", "upload_failed", "deletion_unavailable"];
+            const knownErrors = ["upload_failed", "deletion_unavailable"];
             const reason = knownErrors.includes(body?.error)
               ? body.error
               : "unrecognized gateway response";

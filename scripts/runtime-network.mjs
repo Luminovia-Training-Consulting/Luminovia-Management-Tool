@@ -163,14 +163,9 @@ async function inspectContainers(ids) {
     return lines.map((line) => JSON.parse(line));
 }
 
-/** Requires exactly one owned network and only permitted host bindings; scanner ports stay internal. */
-export function assertContainerBindings(
-    container,
-    project,
-    {scanner = false} = {},
-) {
-    const label = scanner ? ownerLabel : "com.supabase.cli.project";
-    if (container.Labels?.[label] !== project)
+/** Requires exactly one owned network and loopback-only host bindings. */
+export function assertContainerBindings(container, project) {
+    if (container.Labels?.["com.supabase.cli.project"] !== project)
         throw new Error("Refusing to inspect an unowned local service.");
     const networks = Object.keys(container.Networks ?? {});
     if (networks.length !== 1 || networks[0] !== networkName(project))
@@ -179,7 +174,7 @@ export function assertContainerBindings(
         );
     for (const bindings of Object.values(container.Ports ?? {})) {
         for (const binding of bindings ?? []) {
-            if (scanner || !["127.0.0.1", "::1"].includes(binding.HostIp))
+            if (!["127.0.0.1", "::1"].includes(binding.HostIp))
                 throw new Error(
                     `Local service ${container.Name} publishes a port outside loopback.`,
                 );
@@ -199,10 +194,10 @@ export async function stackNeedsNetworkMigration(project) {
     });
 }
 
-/** Checks actual running services and the required database/gateway/Edge/scanner boundaries. */
+/** Checks actual running services and the required database/gateway/Edge boundaries. */
 export async function verifyLoopbackBindings(
     project,
-    {scanner = false, edge = false} = {},
+    {edge = false} = {},
 ) {
     const network = await inspectNetwork(project);
     if (!network) throw new Error("The owned Docker network is missing.");
@@ -220,11 +215,5 @@ export async function verifyLoopbackBindings(
             )
         )
             throw new Error(`Expected local service ${service} is not running.`);
-    }
-    if (scanner) {
-        const [container] = await inspectContainers([`portal_scanner_${project}`]);
-        if (!container.Running)
-            throw new Error("The internal scanner is not running.");
-        assertContainerBindings(container, project, {scanner: true});
     }
 }

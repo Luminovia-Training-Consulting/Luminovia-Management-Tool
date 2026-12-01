@@ -846,7 +846,7 @@ try {
         [],
     );
     console.log(
-        "PASS: actual Auth/password-only authentication/REST/ClamAV commission: client request cancellation/idempotent audit and published-offer safeguards, cross-org isolation and revocation, private fictional role-policy rounding, hidden gross, atomic claims/revenue, exact accepted-history repricing refusal with unchanged deal/revenue, immutable net invoice+labels, separate EUR/AUD, explicit lecturer role for claims and uploads, immediate role revocation and private-calendar boundary.",
+        "PASS: actual Auth/password-only authentication/REST/file format validation commission: client request cancellation/idempotent audit and published-offer safeguards, cross-org isolation and revocation, private fictional role-policy rounding, hidden gross, atomic claims/revenue, exact accepted-history repricing refusal with unchanged deal/revenue, immutable net invoice+labels, separate EUR/AUD, explicit lecturer role for claims and uploads, immediate role revocation and private-calendar boundary.",
     );
 } finally {
     for (const client of clients) await client.removeAllChannels();

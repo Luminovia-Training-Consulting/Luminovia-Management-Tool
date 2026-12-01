@@ -1513,8 +1513,8 @@ describe("documented Premium course and spending operations", () => {
     expect(documentHandler).toContain(
       'const attendance = kind === "attendance" || kind === "attendance_session";',
     );
-    expect(source("supabase/functions/files/index.ts")).toContain(
-      "request.headers.get('content-type')?.split(';', 1)[0].trim().toLowerCase() === 'multipart/form-data'",
+    expect(source("supabase/functions/files/index.ts")).toMatch(
+      /request\.headers\.get\("content-type"\)\?\.split\(";", 1\)\[0\]\.trim\(\)\s*\.toLowerCase\(\) === "multipart\/form-data"/,
     );
     expect(requestSchema("/functions/v1/course-documents").oneOf).toMatchObject(
       [

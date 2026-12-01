@@ -6,7 +6,7 @@
 | --- | --- | --- |
 | Infrastruktur, Netzwerk, Domain und TLS | [Kundenbetreiber und Ausnahmen] | [benannter Betreiber, DNS-Inhaber und Ausnahmen] |
 | Instanzzugriff, Rollen, Daten und Inhalte | [Kundenadministrator] | [Kundenadministrator und begrenzter Betreiberzugriff] |
-| SMTP, Webhook, Dateiscanner und Monitoring | [Verantwortliche und Eskalation] | [Verantwortliche und Eskalation] |
+| SMTP, Webhook, Datei-Upload und Formatprüfung und Monitoring | [Verantwortliche und Eskalation] | [Verantwortliche und Eskalation] |
 | Updates, Verschlüsselung und Sicherungen | [Owner, Freigabe, Aufbewahrung] | [Owner, Freigabe, Aufbewahrung] |
 | Wiederherstellung und Betriebskontinuität | [Zielzeiten und verantwortliche Personen] | [Zielzeiten und verantwortliche Personen] |
 

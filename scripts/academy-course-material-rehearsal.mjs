@@ -202,7 +202,7 @@ for (const edition of editions) {
     const edgeEnv = join(directory, "edge.env");
     privateWrite(
       edgeEnv,
-      `PORTAL_ACADEMY_FILE_VALIDATION=format-only\nPORTAL_ALLOWED_ORIGINS=${origin}\nPORTAL_APP_ORIGIN=${origin}\n${checkAuthMail ? "PORTAL_INVITES_ENABLED=true\n" : ""}`,
+      `PORTAL_ALLOWED_ORIGINS=${origin}\nPORTAL_APP_ORIGIN=${origin}\n${checkAuthMail ? "PORTAL_INVITES_ENABLED=true\n" : ""}`,
     );
     edge = run(
       cli,

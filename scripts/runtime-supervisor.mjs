@@ -1,9 +1,9 @@
 /**
  * Owns the local service group and records its confirmed lifecycle.
- * Migrations, scanner, Edge and Vite start in order and stop without resetting persistent data.
+ * Migrations, Edge and Vite start in order and stop without resetting persistent data.
  */
 import {spawn} from "node:child_process";
-import {appendFileSync, existsSync} from "node:fs";
+import {appendFileSync} from "node:fs";
 import {join} from "node:path";
 import {cleanEnvironment, command, localEdgeOrigins, migrationDigest, privateDirectory, privateWrite, projectConfig, readEnvFile, redact, root, runtimeDir, runtimeVersion, supabase, waitForHttp, writeState,} from "./runtime-lib.mjs";
 import {assertLocalPortalPortAvailable, assertNoRunningProject, ensureLoopbackNetwork, removeLoopbackNetwork, stackNeedsNetworkMigration, verifyLoopbackBindings,} from "./runtime-network.mjs";
@@ -22,7 +22,6 @@ const startedAt = new Date().toISOString();
 let phase = "starting";
 let stopping = false;
 let stackTouched = false;
-let scannerTouched = false;
 let migrations;
 let network;
 const children = new Set();
@@ -74,17 +73,6 @@ async function stop(exitCode = 0, failureMessage) {
     // Startup commands can otherwise recreate services while Docker cleanup runs.
     await startupFinished.promise;
     await Promise.all(closing);
-    try {
-        if (scannerTouched && existsSync(join(root, "scripts/local-scanner.mjs")))
-            await command(process.execPath, ["scripts/local-scanner.mjs", "stop"], {
-                quiet: true,
-                log,
-                timeoutMs: 120000,
-            });
-    } catch (error) {
-        log(error.message + "\n");
-        exitCode = 1;
-    }
     try {
         if (stackTouched)
             await supabase(["stop", "--project-id", config.id], {
@@ -154,12 +142,6 @@ try {
         stage(
             "Switching existing local services to loopback binding while preserving data …",
         );
-        if (existsSync(join(root, "scripts/local-scanner.mjs")))
-            await command(process.execPath, ["scripts/local-scanner.mjs", "stop"], {
-                quiet: true,
-                log,
-                signal,
-            });
         await supabase(["stop", "--project-id", config.id], {
             quiet: true,
             log,
@@ -215,16 +197,6 @@ try {
         signal.throwIfAborted();
         await ensurePreviewAdmin(root);
     }
-    if (existsSync(join(root, "scripts/local-scanner.mjs"))) {
-        stage("Starting the local malware scanner for file uploads …");
-        scannerTouched = true;
-        await command(process.execPath, ["scripts/local-scanner.mjs", "start"], {
-            quiet: true,
-            log,
-            timeoutMs: 300000,
-            signal,
-        });
-    }
     signal.throwIfAborted();
     const origin = config.site;
     const extra = readEnvFile(join(runtimeDir, "services.env"));
@@ -267,10 +239,7 @@ try {
         env: cleanEnvironment({PORTAL_APP_ORIGIN: origin}),
         signal,
     });
-    await verifyLoopbackBindings(config.id, {
-        scanner: scannerTouched,
-        edge: true,
-    });
+    await verifyLoopbackBindings(config.id, {edge: true});
     stage("Starting React/Vite …");
     const publicEnv = readEnvFile(join(root, ".env.local"));
     background(

@@ -93,7 +93,7 @@ for (const edition of [
     );
     await sql(`
       update public.document_versions set status='clean', sha256=${q(digest)}, scanner_version=${q(edition === "internal"
-        ? "ClamAV fixture"
+        ? "Luminovia file format validation v1"
         : "Academy file validation v1 (no malware scan)")}
         where id=${q(version)};
       update public.documents set status='clean', current_version_id=${q(version)}
@@ -243,7 +243,7 @@ for (const edition of [
           `select public.reserve_course_scorm_package(${q(run)},'fixture-static.zip',418,${q(randomUUID())},${q(digest)})`,
       ));
       await sql(`
-        update public.document_versions set status='clean', sha256=${q(digest)}, scanner_version='ClamAV fixture'
+        update public.document_versions set status='clean', sha256=${q(digest)}, scanner_version='Luminovia file format validation v1'
           where id=${q(staticVersion)};
         update public.documents set status='clean', current_version_id=${q(staticVersion)}
           where id=(select document_id from public.document_versions where id=${q(staticVersion)});

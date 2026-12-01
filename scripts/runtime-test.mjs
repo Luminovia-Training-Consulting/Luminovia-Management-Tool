@@ -412,9 +412,6 @@ try {
                 ...readdirSync(join(hosting, "updates"))
                     .filter((name) => name.endsWith(".test.mjs"))
                     .map((name) => `deploy/hostinger/updates/${name}`),
-                ...readdirSync(join(hosting, "scanner"))
-                    .filter((name) => name.endsWith(".test.mjs"))
-                    .map((name) => `deploy/hostinger/scanner/${name}`),
                 ...readdirSync(join(hosting, "selfhost"))
                     .filter((name) => name.endsWith(".test.mjs"))
                     .map((name) => `deploy/hostinger/selfhost/${name}`),
@@ -650,15 +647,6 @@ try {
             );
         } catch (error) {
             failure ??= error;
-        }
-        try {
-            await command("docker", ["volume", "rm", `portal_clamav_${project}`], {
-                env,
-                quiet: true,
-                timeoutMs: 20000,
-            });
-        } catch {
-            /* scanner may not have started */
         }
     }
     try {

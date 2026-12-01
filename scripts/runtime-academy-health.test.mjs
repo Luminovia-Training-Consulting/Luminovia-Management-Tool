@@ -155,10 +155,6 @@ function setup(t, changes = {}) {
           args[4],
           /with index \.State "Health".*json \.Status.*else}}null/,
         );
-        assert.match(
-          args[4],
-          /range \.Config\.Env.*PORTAL_ACADEMY_FILE_VALIDATION=format-only/,
-        );
         assert.doesNotMatch(args[4], /json \.Config\.Env|\.State\.Health\.Log/);
         assert.deepEqual(
           args.slice(5),
@@ -233,7 +229,6 @@ test("licensed dedicated self-hosted and managed reports are exact, read-only an
       api_requests_per_minute: 80,
     });
     assert.equal(report.file_validation, "format-only");
-    assert.equal(report.services.clamav, undefined);
     assert.deepEqual(report.backup, {
       state: "fresh",
       age_minutes: 60,
@@ -302,19 +297,11 @@ test("exact staged licence drift, read-only grace and a missing ledger are disti
   assert.equal((await fixture.monitor()).database.state, "target_mismatch");
 });
 
-test("missing ingress, unconfigured file validation and orphan services degrade health", async (t) => {
+test("missing ingress and orphan services degrade health", async (t) => {
   const fixture = setup(t);
-  fixture.observed.find(({ service }) => service === "functions").formatOnly =
-    false;
-  const unconfigured = await fixture.monitor();
-  assert.equal(unconfigured.file_validation, "unverified");
-  assert.equal(unconfigured.topology, "recognised");
-  assert.equal(unconfigured.status, "degraded");
-  fixture.observed.find(({ service }) => service === "functions").formatOnly =
-    true;
   fixture.observed.push({
     ...fixture.observed[0],
-    service: "clamav",
+    service: "unknown-worker",
     id: "d".repeat(64),
   });
   const report = await fixture.monitor({ expectIngress: true });

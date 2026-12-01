@@ -163,7 +163,7 @@ await withTestDatabase("course_assignments", async ({ sql, actor }) => {
     );
   const promote = async (version, verdict) => {
     const lease = await scan(version, "begin", null, digest, null);
-    await scan(version, verdict, lease, digest, "ClamAV test fixture");
+    await scan(version, verdict, lease, digest, "Luminovia file format validation v1");
     await scan(version, "end", lease, null, null);
   };
   const rejected = await reserve(learner);

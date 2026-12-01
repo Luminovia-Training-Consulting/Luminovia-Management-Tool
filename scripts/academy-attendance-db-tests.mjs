@@ -325,7 +325,7 @@ for (const edition of ["customer-self-hosted", "customer-managed"]) {
     );
     assert.equal(await uploadStatus(client, draftFromCompany), null);
     await assert.rejects(
-      scan(draftFromCompany, "clean", companyLease, sha, "ClamAV fixture"),
+      scan(draftFromCompany, "clean", companyLease, sha, "Luminovia file format validation v1"),
       /42501/,
     );
     await scan(draftFromCompany, "end", companyLease);

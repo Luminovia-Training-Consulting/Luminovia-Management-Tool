@@ -180,6 +180,8 @@ def validate_manifest(value):
     for item in images:
         if not isinstance(item, dict) or not re.fullmatch(r"[a-z][a-z0-9-]*", str(item.get("service", ""))):
             raise UpdateError("invalid_image_inventory")
+        if item["service"] == "clamav":
+            raise UpdateError("retired_runtime_service")
         if item["service"] in seen or not IMAGE.fullmatch(str(item.get("image", ""))):
             raise UpdateError("unpinned_or_duplicate_runtime_image")
         seen.add(item["service"])
@@ -892,14 +894,12 @@ class Updater:
         forced = []
         if "deploy/hostinger/Caddyfile" in changed:
             forced.append("web")
-        if "deploy/hostinger/clamd.conf" in changed:
-            forced.append("clamav")
-        normal = [service for service in ("web", "clamav") if service not in forced]
+        normal = [service for service in ("web",) if service not in forced]
         if normal:
-            self.compose("web", ["up", "-d", "--wait", *normal])
+            self.compose("web", ["up", "-d", "--remove-orphans", "--wait", *normal])
         if forced:
             # File bind mounts keep their old inode after atomic source copying.
-            self.compose("web", ["up", "-d", "--wait", "--force-recreate", "--no-deps", *forced])
+            self.compose("web", ["up", "-d", "--remove-orphans", "--wait", "--force-recreate", "--no-deps", *forced])
 
     # Replace the updater with a verified private copy only after successful activation.
     def install_controller(self, tree):
@@ -1066,9 +1066,9 @@ class Updater:
         specification.loader.exec_module(module)
         return module
 
-    # Delegate physical capture to the verified helper with an explicit scanner-restart decision.
-    def create_checkpoint(self, tree, *, include_clamav):
-        return self.runtime_helper(tree, "atomic_recovery").create_checkpoint(self, include_clamav=include_clamav)
+    # Delegate physical capture to the verified helper.
+    def create_checkpoint(self, tree):
+        return self.runtime_helper(tree, "atomic_recovery").create_checkpoint(self)
 
     # Delegate rollback with the public API fenced and explicit checks of the previous runtime/health.
     def restore_checkpoint(self, tree, checkpoint, *, public_unblocked, restart_old_runtime, verify_health):
@@ -1081,7 +1081,7 @@ class Updater:
 
     # Check container state, public JWKS and exact index bytes; use only the owned private gateway during maintenance.
     def health(self, env, expected_index=None, *, private_api=False):
-        for project, services in (("luminovia-supabase", (*WRITERS, *self.mail_relay(), "db", "mailpit")), ("luminovia-portal", ("web", "clamav"))):
+        for project, services in (("luminovia-supabase", (*WRITERS, *self.mail_relay(), "db", "mailpit")), ("luminovia-portal", ("web",))):
             for service in services:
                 state = json.loads(self.command(["docker", "inspect", "--format", "{{json .State}}", project + "-" + service + "-1"]))
                 if state.get("Running") is not True or state.get("Paused") is True or state.get("OOMKilled") is True or (service != "web" and state.get("Health", {}).get("Status") != "healthy"):
@@ -1182,7 +1182,7 @@ class Updater:
                 atomic_json(self.state_file, self.state)
                 rollback = backup / "runtime-before"
                 private_directory(rollback)
-                checkpoint = self.create_checkpoint(stage, include_clamav="deploy/hostinger/clamd.conf" in changed or "clamav" in getattr(self, "changed_image_services", set()))
+                checkpoint = self.create_checkpoint(stage)
                 if database_changed:
                     self.state["lastPostgresPreflight"] = self.postgres_preflight(stage, manifest)
                     atomic_json(self.state_file, self.state)
@@ -1246,7 +1246,7 @@ class Updater:
                     def restart_old_runtime():
                         self.compose("backend", ["up", "-d", "--wait", "--force-recreate", "db", "mailpit"])
                         self.compose("backend", ["up", "-d", "--wait", "--force-recreate", "--no-deps", *self.mail_relay(), *WRITERS])
-                        self.compose("web", ["up", "-d", "--wait", "--force-recreate", "--no-deps", "web", *(("clamav",) if "clamav" in getattr(self, "changed_image_services", set()) or "deploy/hostinger/clamd.conf" in changed else ())])
+                        self.compose("web", ["up", "-d", "--wait", "--force-recreate", "--no-deps", "web"])
 
                     self.restore_checkpoint(stage, checkpoint, public_unblocked=False, restart_old_runtime=restart_old_runtime, verify_health=lambda: self.health(env, private_api=True))
                     if not recovering:
@@ -1259,11 +1259,11 @@ class Updater:
                 try:
                     self.rollback_runtime(original, rollback)
                     # A checkpoint/preflight failure can leave db/mailpit
-                    # stopped or the web/scanner paused, even before copying
+                    # stopped or the web paused, even before copying
                     # source. Reconcile these before restarting API writers.
                     self.compose("backend", ["up", "-d", "--wait", "db", "mailpit"])
                     self.compose("backend", ["up", "-d", "--wait", "--force-recreate", "--no-deps", *self.mail_relay(), *WRITERS])
-                    self.compose("web", ["up", "-d", "--wait", "--force-recreate", "--no-deps", "web", *(("clamav",) if "clamav" in getattr(self, "changed_image_services", set()) or "deploy/hostinger/clamd.conf" in changed else ())])
+                    self.compose("web", ["up", "-d", "--wait", "--force-recreate", "--no-deps", "web"])
                     self.health(env, private_api=True)
                     if not recovering:
                         self.maintenance.unlink(missing_ok=True)

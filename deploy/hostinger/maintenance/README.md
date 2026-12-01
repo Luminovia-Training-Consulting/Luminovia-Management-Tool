@@ -41,7 +41,7 @@ gross/platform/net ledger, contract receipt, invoice/item/status/payment rows an
 exact PDF hashes/bytes. Own RLS and business projections are compared with a
 read-only physical snapshot. A separate lecturer must still receive no guessed
 claim/invoice rows or contract/invoice metadata/bytes. Existing password,
-roles, private-event and scanned-file checks also remain required. Credentials
+roles, private-event and file format checks also remain required. Credentials
 and captured records stay in the owned scratch directory's private ledger;
 published summaries contain only anonymous counts, completed-check flags and the
 canonical snapshot digest, never credentials or captured rows.
@@ -58,7 +58,7 @@ Focused contract/orchestration cases run with
 `node --test deploy/hostinger/maintenance/candidate-upgrade-probe.test.mjs` and are
 discovered by the canonical maintenance-test inventory. They use controlled SDK
 fixtures; **the new combined native retained-data run remains required** before
-claiming this witness passed on real Auth, PostgreSQL, Storage and the scanner.
+claiming this witness passed on real Auth, PostgreSQL and Storage.
 
 The current accepted baseline is main
 `1de544d872706eebc95a942a1956254ed87ae40d`, with **36** released migration files.
@@ -83,7 +83,7 @@ upgrade check, not proof of a PostgreSQL image-version upgrade.
 
 PostgreSQL stays on the supported Supabase 17 series. A future 17.x pin needs a real retained-data candidate proof bound to both image digests and the exact migration inventory. PostgreSQL 18 requires a separately designed major migration. An unavailable or incompatible latest candidate is held visibly rather than labelled installed.
 
-For full updates the server closes the public API, stops all six backend writers and makes its existing update backup. `atomic_recovery.py` then captures a private physical checkpoint of the stopped PostgreSQL cluster and its keys, Storage, Mailpit and affected persistent runtime volumes. Caddy is briefly paused for coherent TLS/config capture; unchanged ClamAV stays running. Exact Compose labels, known mount paths, same-device layout, free space and copy hashes are required. The privileged
+For full updates the server closes the public API, stops all six backend writers and makes its existing update backup. `atomic_recovery.py` then captures a private physical checkpoint of the stopped PostgreSQL cluster and its keys, Storage, Mailpit and affected persistent runtime volumes. Caddy is briefly paused for coherent TLS/config capture. Exact Compose labels, known mount paths, same-device layout, free space and copy hashes are required. The privileged
 Docker controller uses ProtectSystem=full (read-only /usr, /etc and /boot); separate writable bind-mount carve-outs would break cross-directory atomic renames even on one filesystem. The helper itself accepts only the fixed owned mount paths.
 
 An engine change additionally runs `pg_preflight.py`: while the public API is fenced, it copies a stopped whole cluster, resumes the old engine, and starts the candidate only against the private copy, with no network or published ports. All connectable databases, data/role/policy/function digests and actual collation versions must agree. The development gate currently caps this physical probe at 1 GiB PGDATA; larger clusters require reviewed capacity work.

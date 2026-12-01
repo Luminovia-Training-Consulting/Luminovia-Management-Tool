@@ -1,4 +1,5 @@
 import { validateAvatar } from "./avatar.ts";
+import { fileValidationReceipt } from "./file-validation-receipt.ts";
 
 export const logoMaxBytes = 256 * 1024;
 
@@ -23,19 +24,11 @@ export function academyAssetVersion(
 
 export async function verifyAcademyLogo(
   bytes: Uint8Array,
-  scanner: (buffer: Uint8Array) => Promise<{ clean: boolean; version: string }>,
 ) {
   try {
     await validateAvatar(bytes, logoMaxBytes + 1);
   } catch {
     return 415;
   }
-  try {
-    const result = await scanner(bytes);
-    if (!result.clean) return 422;
-    if (!result.version || result.version.length > 160) return 503;
-    return { version: result.version };
-  } catch {
-    return 503;
-  }
+  return { version: fileValidationReceipt };
 }

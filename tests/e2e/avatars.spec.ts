@@ -87,7 +87,7 @@ test("profile picture is rasterised, scanned, retained across reload and visible
             .single(),
         {requireData: true},
     );
-    expect(version.scanner_version).toMatch(/^ClamAV /);
+    expect(version.scanner_version).toBe("Luminovia file format validation v1");
     expect(version.mime_type).toBe("image/png");
     const stored = await checked(
         service.storage.from("portal-clean").download(version.object_path),

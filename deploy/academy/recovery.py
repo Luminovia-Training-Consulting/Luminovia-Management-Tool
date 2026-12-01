@@ -24,7 +24,7 @@ OPTIONAL_RUNTIME_FILES = ("runtime.env.webhooks.env", "runtime-handoff.json")
 RUNTIME_DIRS = ("browser", "data")
 VOLUMES = ("db-config", "caddy_data", "caddy_config")
 CACHE_VOLUMES = ("deno-cache",)
-# Existing deployments can retain this disposable cache after the scanner is removed.
+# Ignore the obsolete disposable cache left by earlier Academy releases.
 LEGACY_CACHE_VOLUMES = ("clamav_signatures",)
 EDITION = {"customer-managed", "customer-self-hosted"}
 REVISION = re.compile(r"[0-9a-f]{40}")

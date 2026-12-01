@@ -18,7 +18,7 @@ export async function sha256FileHex(
   ).join("");
 }
 
-/** Verify the stored upload with one bounded buffer for the scanner and promotion. */
+/** Verify the stored upload with one bounded buffer before immutable promotion. */
 export async function readMatchingFileBytes(
   stream: ReadableStream<Uint8Array>,
   size: number,

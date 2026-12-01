@@ -798,13 +798,13 @@ const checkCourseAccess = async ({ sql, actor }, edition) => {
   await enrol(admin, participant, "removed");
   assert.equal(await status(participant, draft), null);
   await assert.rejects(
-    scan(draft, "clean", scanLease, digest, "ClamAV fixture"),
+    scan(draft, "clean", scanLease, digest, "Luminovia file format validation v1"),
     /42501/,
   );
   await scan(draft, "end", scanLease);
   await enrol(admin, participant);
   const freshLease = await scan(draft, "begin", null, digest);
-  await scan(draft, "clean", freshLease, digest, "ClamAV fixture");
+  await scan(draft, "clean", freshLease, digest, "Luminovia file format validation v1");
   await scan(draft, "end", freshLease);
   assert.equal(
     (await status(participant, draft)).document.current_version_id,

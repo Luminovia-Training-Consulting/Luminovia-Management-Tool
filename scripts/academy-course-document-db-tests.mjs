@@ -487,7 +487,7 @@ for (const edition of ["customer-self-hosted", "customer-managed"]) {
       "rejected",
       rejectedLease,
       digest,
-      "ClamAV fictional scanner receipt",
+      "Luminovia file format validation v1",
     );
     await worker(rejected, "end", rejectedLease);
     assert.equal(
@@ -733,7 +733,7 @@ for (const edition of ["customer-self-hosted", "customer-managed"]) {
     await assert.rejects(portfolioEdit(learner, "link", {version_id: evidence.version_id}, 1), /42501/);
     await sql(`update public.documents set status='clean' where id=${q(evidence.document_id)};
       update public.document_versions set status='clean', sha256=${q(evidenceDigest)},
-        scanner_version='ClamAV fictional fixture' where id=${q(evidence.version_id)};`);
+        scanner_version='Luminovia file format validation v1' where id=${q(evidence.version_id)};`);
     await portfolioEdit(learner, "link", {version_id: evidence.version_id}, 1);
     const receipt = await portfolioEdit(learner, "share", {course_id: run, teacher_id: teacher}, 2);
     const academyEvidence = (who, target, shared) => actor(who, gate("/rpc/learning_portfolio_evidence_access") +

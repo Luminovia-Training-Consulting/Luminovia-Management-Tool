@@ -1,6 +1,10 @@
-import { boundedFormData, RequestBodyTooLarge } from "../_shared/bounded-body.ts";
+import {
+  boundedFormData,
+  RequestBodyTooLarge,
+} from "../_shared/bounded-body.ts";
 import { academyAssetVersion } from "./academy-logo.ts";
 import { validateAvatar } from "./avatar.ts";
+import { fileValidationReceipt } from "./file-validation-receipt.ts";
 
 const variants = [
   { name: "icon_192", edge: 192, limit: 262_144 },
@@ -21,7 +25,6 @@ interface ScannedIcons {
 }
 interface Dependencies {
   check: (version: number) => PromiseLike<{ error: { code: string } | null }>;
-  scan: (bytes: Uint8Array) => Promise<{ clean: boolean; version: string }>;
   publish: (version: number, icons: ScannedIcons) => PromiseLike<{
     data: unknown;
     error: { code: string } | null;
@@ -57,8 +60,8 @@ export async function uploadAcademyPwaIcon(
     error.code === "PT409"
       ? json(409, { error: "icon_changed" })
       : error.code === "42501"
-        ? json(403, { error: "access_denied" })
-        : json(503, { error: "upload_failed" });
+      ? json(403, { error: "access_denied" })
+      : json(503, { error: "upload_failed" });
   const before = await dependencies.check(version);
   if (before.error) return authorization(before.error);
 
@@ -97,22 +100,6 @@ export async function uploadAcademyPwaIcon(
     images.push(bytes);
   }
 
-  const scanners: string[] = [];
-  try {
-    for (const bytes of images) {
-      const verdict = await dependencies.scan(bytes);
-      if (!verdict.clean) return json(422, { error: "scan_rejected" });
-      if (
-        !verdict.version || verdict.version.length > 160 ||
-        /[\u0000-\u001f\u007f]/.test(verdict.version)
-      ) {
-        return json(503, { error: "scanner_unavailable" });
-      }
-      scanners.push(verdict.version);
-    }
-  } catch {
-    return json(503, { error: "scanner_unavailable" });
-  }
   const after = await dependencies.check(version);
   if (after.error) return authorization(after.error);
   const [icon_192, icon_512, maskable_512] = images.map(base64);
@@ -120,7 +107,7 @@ export async function uploadAcademyPwaIcon(
     icon_192,
     icon_512,
     maskable_512,
-    scanners,
+    scanners: Array(3).fill(fileValidationReceipt),
   });
   if (published.error) {
     return ["PT409", "42501"].includes(published.error.code)

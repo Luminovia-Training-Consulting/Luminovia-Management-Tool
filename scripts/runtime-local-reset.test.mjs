@@ -23,7 +23,6 @@ import {
 const project = "luminovia-portal";
 const projectLabel = "com.supabase.cli.project";
 const db = `supabase_db_${project}`;
-const scanner = `portal_clamav_${project}`;
 const outsider = "supabase_db_fictional-other";
 
 function checkout(t, name = project) {
@@ -52,7 +51,6 @@ function runtime(root) {
   const calls = [];
   const volumes = new Map([
     [db, { [projectLabel]: project }],
-    [scanner, {}],
     [outsider, { [projectLabel]: "fictional-other" }],
   ]);
   const state = {
@@ -198,7 +196,7 @@ test("complete reset deletes only the verified project's persistent volumes and 
   const root = checkout(t);
   const { calls, operations, volumes } = runtime(root);
   await resetLocalPortal(operations);
-  assert.deepEqual(calls, ["stop", db, scanner]);
+  assert.deepEqual(calls, ["stop", db]);
   assert.deepEqual([...volumes.keys()], [outsider]);
   for (const file of [".env.local", ".env.test.local", ".local/ADMIN-DEMO.txt"])
     assert.equal(existsSync(join(root, file)), false);
@@ -244,7 +242,7 @@ test("reset stops before volume removal and reports deletion failures", async (t
     resetLocalPortal(shutdown.operations),
     /fixture stop failed/,
   );
-  assert.equal(shutdown.volumes.size, 3);
+  assert.equal(shutdown.volumes.size, 2);
   assert.ok(existsSync(join(root, ".env.test.local")));
   const removal = runtime(root);
   removal.state.volumeError = true;
@@ -253,7 +251,7 @@ test("reset stops before volume removal and reports deletion failures", async (t
     /fixture volume removal failed/,
   );
   assert.deepEqual(removal.calls, ["stop", db]);
-  assert.equal(removal.volumes.size, 3);
+  assert.equal(removal.volumes.size, 2);
   assert.ok(existsSync(join(root, ".env.test.local")));
 });
 

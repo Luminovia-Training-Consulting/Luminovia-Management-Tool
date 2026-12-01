@@ -30,7 +30,7 @@ function png(edge, shade) {
 
 const variants = ["icon_192", "icon_512", "maskable_512"];
 const icons = [png(192, 18), png(512, 125), png(512, 77)];
-const scannerReceipt = "array['ClamAV 1 small','ClamAV 1 large','ClamAV 1 mask']";
+const scannerReceipt = "array['Luminovia file format validation v1','Luminovia file format validation v1','Luminovia file format validation v1']";
 const gate = (name, method = "POST", profile = "public") =>
   `set local request.path=${q(`/rpc/${name}`)}; set local request.method=${q(method)};
     set local request.headers=${q(JSON.stringify({"accept-profile": profile}))};
@@ -91,7 +91,7 @@ for (const edition of ["customer-managed", "customer-self-hosted"]) {
     await call(admin, "check_academy_pwa_icon_write", "0");
     await assert.rejects(publish(0, [icons[1], icons[1], icons[2]]), /23514/);
     await assert.rejects(publish(0, [icons[0], "broken", icons[2]]), /22023/);
-    await assert.rejects(publish(0, icons, "array['ClamAV 1 small',null,'ClamAV 1 mask']"), /22023/);
+    await assert.rejects(publish(0, icons, "array['Luminovia file format validation v1',null,'Luminovia file format validation v1']"), /22023/);
     assert.deepEqual(await metadata(), saved(0, false));
     assert.deepEqual(await publish(0), saved(1));
     assert.deepEqual(await metadata(), saved(1));

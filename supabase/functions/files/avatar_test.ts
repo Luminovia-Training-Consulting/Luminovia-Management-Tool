@@ -1,5 +1,5 @@
 /**
- * Synthetic PNG pieces with real CRC/Deflate data exercise valid and altered avatars. Structural tests do not replace ClamAV.
+ * Synthetic PNG pieces with real CRC/Deflate data exercise valid and altered avatars. Structural tests do not replace file format validation.
  */
 import {crc32, LEGACY_MAX_AVATAR_SIZE, validateAvatar} from "./avatar.ts";
 

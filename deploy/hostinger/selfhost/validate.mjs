@@ -493,16 +493,7 @@ try {
             server,
         });
     assert.equal(compose.services.functions.environment.VERIFY_JWT, "true");
-    assert.equal(
-        compose.services.functions.environment.PORTAL_CLAMAV_HOST,
-        "clamav",
-    );
-    assert.equal(
-        compose.services.functions.environment.PORTAL_CLAMAV_PORT,
-        "3310",
-    );
-    assert(!("PORTAL_SCANNER_URL" in compose.services.functions.environment));
-    assert(!("PORTAL_SCANNER_TOKEN" in compose.services.functions.environment));
+    assert.doesNotMatch(JSON.stringify(compose.services.functions.environment), /scanner|clamav/i);
     assert.equal(
         compose.services.storage.environment.ENABLE_IMAGE_TRANSFORMATION,
         "false",
@@ -527,12 +518,7 @@ try {
     );
     if (webResult.status !== 0)
         throw new Error("Web Docker Compose validation failed.");
-    const clamav = JSON.parse(webResult.stdout).services.clamav;
-    assert.equal(clamav.healthcheck.interval, "30s");
-    assert.equal(clamav.healthcheck.start_interval, "5s");
-    assert.equal(clamav.healthcheck.start_period, "3m0s");
-    assert.equal(clamav.healthcheck.timeout, "5s");
-    assert.equal(clamav.healthcheck.retries, 3);
+    assert.doesNotMatch(webResult.stdout, /clamav|scanner/i);
     console.log(
         "PASS: legacy/asymmetric key signatures, opaque-key checksums, prefix URLs, public-key separation, 0600/non-overwrite files, Compose mounts, private network/Auth boundaries and fast-start/30s healthchecks.",
     );

@@ -108,10 +108,7 @@ async function start() {
                 await stop();
                 return await start();
             }
-            await verifyLoopbackBindings(projectConfig().id, {
-                scanner: true,
-                edge: true,
-            });
+            await verifyLoopbackBindings(projectConfig().id, {edge: true});
             printStatus(existing);
             return;
         }
@@ -193,11 +190,6 @@ async function stop({ report = true } = {}) {
     } else {
         await assertNoRunningProject(projectConfig().id);
         await ensureDependencies();
-        if (existsSync(join(root, "scripts/local-scanner.mjs")))
-            await command(process.execPath, ["scripts/local-scanner.mjs", "stop"], {
-                quiet: true,
-                timeoutMs: 120000,
-            });
         await supabase(["stop", "--project-id", projectConfig().id], {
             quiet: true,
             timeoutMs: 120000,
@@ -258,7 +250,7 @@ try {
             await locked(async () => {
                 const dockerHost = await assertLocalDocker();
                 assertResetDockerHost(dockerHost);
-                // Pin every nested lifecycle/scanner/CLI subprocess to the same local daemon.
+                // Pin every nested lifecycle/CLI subprocess to the same local daemon.
                 delete process.env.DOCKER_CONTEXT;
                 process.env.DOCKER_HOST = dockerHost;
                 await ensureDependencies();

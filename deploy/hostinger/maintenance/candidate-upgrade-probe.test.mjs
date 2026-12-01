@@ -605,7 +605,7 @@ function apiFixture({commissions = true, failure} = {}) {
     };
 }
 
-test("pre-upgrade creation uses scanned evidence, real business callers and the exact quote token before invoice/snapshot", async () => {
+test("pre-upgrade creation uses format-validated evidence, real business callers and the exact quote token before invoice/snapshot", async () => {
     const {options, trace} = apiFixture();
     const before = await createFinancialWitness(options);
     assertFinancialWitness(before);
@@ -640,7 +640,7 @@ test("pre-upgrade creation uses scanned evidence, real business callers and the 
         trace.find((row) => row.name === "upload" && row.kind === "cv")
             .actor,
         "lecturer",
-        "claim eligibility requires a scanned CV uploaded by its owner",
+        "claim eligibility requires a format-validated CV uploaded by its owner",
     );
     assert.equal(
         trace.find((row) => row.name === "upload" && row.kind === "contract")

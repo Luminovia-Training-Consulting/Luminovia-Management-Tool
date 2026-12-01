@@ -43,15 +43,13 @@ const backupReceiptSchema = z.strictObject({
 });
 // Deliberately project a small subset. Raw inspect also contains environment
 // values and recent healthcheck output, neither of which belongs here.
-// Report only whether the exact file-validation setting is enabled.
 const inspectFormat = `{"id":{{json .Id}},
   "project":{{json (index .Config.Labels "com.docker.compose.project")}},
   "service":{{json (index .Config.Labels "com.docker.compose.service")}},
   "image":{{json .Config.Image}},"status":{{json .State.Status}},
   "health":{{with index .State "Health"}}{{json .Status}}{{else}}null{{end}},
   "networks":{{json .NetworkSettings.Networks}},"ports":{{json .NetworkSettings.Ports}},
-  "mounts":{{json .Mounts}},
-  "formatOnly":{{ $enabled := false }}{{ range .Config.Env }}{{ if eq . "PORTAL_ACADEMY_FILE_VALIDATION=format-only" }}{{ $enabled = true }}{{ end }}{{ end }}{{ json $enabled }}}`.replaceAll(
+  "mounts":{{json .Mounts}}}`.replaceAll(
   "\n",
   " ",
 );
@@ -442,12 +440,9 @@ export async function monitorAcademy(
         database.state = "target_mismatch";
     }
   }
-  const fileValidation =
-    services.functions === "healthy" &&
-    records.find((record) => record.service === "functions")?.formatOnly ===
-      true
-      ? "format-only"
-      : "unverified";
+  const fileValidation = services.functions === "healthy"
+    ? "format-only"
+    : "unverified";
   const backup = await backupState(
     root,
     expected,

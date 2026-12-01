@@ -1,5 +1,5 @@
 /** Real disposable PostgreSQL/RLS checks for document reservation identity and quotas.
- * The separate documents-api-check exercises actual Auth, Storage and ClamAV.
+ * The separate documents-api-check exercises actual Auth, Storage and file format validation.
  */
 import {spawn} from "node:child_process";
 import {readdir, readFile} from "node:fs/promises";
@@ -391,7 +391,7 @@ try {
                 return lease;
             };
             const hash = "a".repeat(64);
-            const scanner = "ClamAV fictional-catalogue";
+            const scanner = "Luminovia file format validation v1";
             const finish = (version, lease, receipt = scanner) =>
                 `select public.complete_document_upload('${document}','${version}','${lease}','${hash}',${quote(receipt)})`;
             const oldLease = await startScan(original);

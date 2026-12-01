@@ -31,8 +31,8 @@ DESTINATION = Path("/var/backups/luminovia-complete")
 MIN_FREE = 5 * 1024 ** 3
 RETAIN = 3
 DB = "luminovia-supabase-db-1"
-SERVICES = {"luminovia-supabase": {"db", "auth", "rest", "realtime", "storage", "functions", "api-gw", "mailpit"}, "luminovia-portal": {"web", "clamav"}}
-REBUILDABLE_VOLUMES = {"/root/.cache/deno", "/var/lib/clamav"}
+SERVICES = {"luminovia-supabase": {"db", "auth", "rest", "realtime", "storage", "functions", "api-gw", "mailpit"}, "luminovia-portal": {"web"}}
+REBUILDABLE_VOLUMES = {"/root/.cache/deno"}
 LEGACY_IMAGES = {
     "supabase/postgres:17.6.1.136@sha256:f371b5f3f2ac0a05703f33d6e6134515fb2498cab708fb948a0aeb7481467c00",
     "supabase/postgres:17.12.0.000@sha256:8630950b489ecc70563300180287a98c192a4a48f5ae00b4febdaeea1abe85de",
@@ -486,9 +486,8 @@ class CompleteBackup:
         # running only for logical dumps; Caddy/TLS and SQLite Mailpit become stable.
         ordered = sorted(self.containers, key=lambda row: row["Name"] == "/luminovia-portal-web-1")
         for row in ordered:
-            # Gateway has no persistent writes; scanner writes only its excluded
-            # reconstructible signature cache. Keep both running throughout.
-            if row["Name"] not in {"/" + DB, "/luminovia-supabase-api-gw-1", "/luminovia-portal-clamav-1"} and row["State"]["Running"]:
+            # Gateway has no persistent writes and PostgreSQL stays available for logical dumps.
+            if row["Name"] not in {"/" + DB, "/luminovia-supabase-api-gw-1"} and row["State"]["Running"]:
                 name = row["Name"].lstrip("/")
                 self.stopped.append(name)
                 run(["docker", "stop", "--time", "45", name], timeout=90)
@@ -501,7 +500,7 @@ class CompleteBackup:
         failures = []
         # The mail relay shares Auth's network namespace. Start Auth before the
         # relay, then wait for the existing health checks.
-        order = ["clamav", "mailpit", "auth", "mail-relay", "rest", "realtime", "storage", "api-gw", "functions", "web"]
+        order = ["mailpit", "auth", "mail-relay", "rest", "realtime", "storage", "api-gw", "functions", "web"]
         for service in order:
             name = next((n for n in self.stopped if n.endswith("-" + service + "-1")), None)
             if name:
@@ -650,7 +649,7 @@ class CompleteBackup:
             raise error
         catalog["completedAt"] = utc()
         catalog["quiescence"] = "All previously-running application writers, Mailpit and Caddy stopped; PostgreSQL logical dumps only; unexpected database clients cause failure."
-        catalog["reconstruction"] = "OS packages and pinned Docker images are recorded, not duplicated as OS binaries or image layers. Dependency and ClamAV signature caches must be regenerated. Non-connectable pristine template0 is recreated by the exact PostgreSQL image. No live PGDATA tar is a recovery method."
+        catalog["reconstruction"] = "OS packages and pinned Docker images are recorded, not duplicated as OS binaries or image layers. Dependency caches must be regenerated. Non-connectable pristine template0 is recreated by the exact PostgreSQL image. No live PGDATA tar is a recovery method."
         part = EncryptedPart(partial / "catalog.json.age", recipient, age=self.age, reserve=self.reserve)
         try:
             part.write(json.dumps(catalog, sort_keys=True).encode())

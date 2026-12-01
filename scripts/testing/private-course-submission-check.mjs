@@ -1,4 +1,4 @@
-/** Real Auth/REST/Edge/ClamAV/Storage witness for the private submission flow. */
+/** Real Auth/REST/Edge/file format validation/Storage witness for the private submission flow. */
 import assert from "node:assert/strict";
 import {randomUUID} from "node:crypto";
 import {portalJsonResponse} from "./openapi-contract.mjs";

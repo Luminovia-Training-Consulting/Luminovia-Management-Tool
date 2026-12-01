@@ -16,7 +16,7 @@ Each set contains:
 - `database-NNN.dump.age`: a custom-format logical dump of **each connectable database**, currently `postgres`, `_supabase` and `template1`. A raw live PGDATA copy is not a recovery method. Pristine non-connectable `template0` is recreated by the exact PostgreSQL image.
 - `files.tar.gz.age`: physical Storage objects, stopped Mailpit data, private server/build/environment/JWT configuration (including the generated disabled `selfhost.env.notification.env`), deployed source/frontend/controller state, PostgreSQL custom/key volume, Caddy TLS/config volumes, explicit PostgreSQL configuration files and host recovery configuration (`/etc`, `/root`, `/home`, `/usr/local`, mail/spool and systemd state).
 
-All noncache persistent Docker volumes from the reviewed two Compose projects are included. The Deno dependency cache and ClamAV signatures are explicitly reconstructible exclusions; recovery must pull recorded pinned images and refresh scanner signatures before accepting uploads. Existing backup directories, update staging/rollback/release caches, source `.git`/`.local`/`node_modules`, desktop recovery identities and recursive backup archives are excluded. User Storage documents, including
+All noncache persistent Docker volumes from the reviewed two Compose projects are included. The Deno dependency cache is an explicitly reconstructible exclusion; recovery pulls recorded pinned images before accepting uploads. Existing backup directories, update staging/rollback/release caches, source `.git`/`.local`/`node_modules`, desktop recovery identities and recursive backup archives are excluded. User Storage documents, including
 archives, are included.
 
 A private catalog records operating system package versions/manual packages, installed units, actual immutable image identities and PostgreSQL configuration. These inventories support reconstruction; they are not a claim that deleted upstream packages/images can always be re-downloaded. Keep the provider full-disk recovery option separate and explicit.
@@ -61,7 +61,7 @@ First run one actual set:
 python3 /opt/luminovia-portal/source/deploy/hostinger/backups/complete_backup.py --run
 ```
 
-The reviewed application writers, Mailpit and Caddy stop briefly while PostgreSQL remains available for logical dumps. The gateway and scanner stay running: they write no included application data, and scanner signatures are an excluded regenerable cache. Unexpected remaining database clients cause failure. The capture window has a 180-second bound, and a `finally` path resumes exactly the services that were running before it, waits for their health contracts and removes only this run's
+The reviewed application writers, Mailpit and Caddy stop briefly while PostgreSQL remains available for logical dumps. The gateway stays running and writes no included application data. Unexpected remaining database clients cause failure. The capture window has a 180-second bound, and a `finally` path resumes exactly the services that were running before it, waits for their health contracts and removes only this run's
 maintenance flag. Existing operator maintenance is never overwritten. Failure retains the prior valid backup; a failed resumption leaves maintenance active and records that manual recovery is required.
 
 Copy the **encrypted complete set** to a private desktop directory, verify it there and run:

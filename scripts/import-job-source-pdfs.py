@@ -5,8 +5,6 @@ import hashlib
 import json
 from pathlib import Path
 import re
-import socket
-import struct
 import subprocess
 from urllib.error import HTTPError
 from urllib.request import Request, build_opener, ProxyHandler
@@ -39,24 +37,6 @@ def db_query(sql):
     ).decode().splitlines()
 
 
-def scan_pdf(scanner, data):
-    with socket.create_connection((ip_address(scanner), 3310), timeout=15) as client:
-        client.sendall(b"zINSTREAM\0")
-        for offset in range(0, len(data), 65536):
-            chunk = data[offset:offset + 65536]
-            client.sendall(struct.pack("!I", len(chunk)) + chunk)
-        client.sendall(b"\0\0\0\0")
-        with client.makefile("rb") as response:
-            verdict = bytearray()
-            while len(verdict) < 1024:
-                char = response.read(1)
-                if char in (b"", b"\0"):
-                    break
-                verdict.extend(char)
-        if verdict != b"stream: OK":
-            raise ValueError("source_scan_not_clean")
-
-
 def import_sources(directory):
     if db_query("select public from storage.buckets where id='portal-clean'") != ["f"]:
         raise ValueError("source_bucket_must_be_private")
@@ -64,7 +44,6 @@ def import_sources(directory):
     existing = set(db_query("select name from storage.objects where bucket_id='portal-clean' and name like 'course-sources/%'"))
     gateway = inspect("luminovia-supabase-api-gw-1")
     functions = inspect("luminovia-supabase-functions-1")
-    scanner = inspect("luminovia-portal-clamav-1")
     key = dict(entry.split("=", 1) for entry in functions["Config"]["Env"])["SUPABASE_SERVICE_ROLE_KEY"]
     base = f"http://{ip_address(gateway)}:8000/storage/v1/object/{BUCKET}/"
     opener = build_opener(ProxyHandler({}))
@@ -83,9 +62,6 @@ def import_sources(directory):
     if not sources:
         raise ValueError("no_sources_found")
 
-    # Scan the whole batch before publishing any new object.
-    for data in sources.values():
-        scan_pdf(scanner, data)
     created = 0
     for digest, data in sources.items():
         path = f"{PREFIX}{digest}.pdf"

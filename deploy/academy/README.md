@@ -119,7 +119,7 @@ academy_compose config --quiet
 academy_compose up -d --wait
 ```
 
-The default profile starts only the private backend with its own database, Auth, PostgREST, Realtime, Storage, Edge runtime, gateway and mail relay. Academy uses file validation without an antivirus service. The services expose no host ports. When upgrading a dedicated installation that previously ran ClamAV, run the same Compose command with the installation’s usual profiles and add `--remove-orphans` to remove the obsolete container. Keep the existing data and volume configuration.
+The default profile starts only the private backend with its own database, Auth, PostgREST, Realtime, Storage, Edge runtime, gateway and mail relay. Academy validates bounded file types and formats before private publication. The services expose no host ports.
 
 On an isolated test instance, add the capture override to route Auth invitation and recovery mail to the private Mailpit mailbox.
 
@@ -226,7 +226,7 @@ sudo python3 deploy/academy/recovery.py backup \
   "$runtime_root" "$installation_id" "$release_commit" --recipient "$age_recipient"
 ```
 
-The command verifies the dedicated mounts and cold database state before encrypting files directly to an archive in the private `backups` directory. The archive contains the physical PostgreSQL 17 cluster, including Auth, roles, databases and migration ledger, Storage objects, local mail capture if present, browser release, private runtime and configuration volumes. It also preserves the optional private `runtime.env.webhooks.env` receiver settings and the `runtime-handoff.json` operator receipt. The Deno cache is rebuilt from the reviewed images. Upgraded installations can retain an unused scanner signature cache outside the archive. Copy the encrypted set off the deployment machine while preserving private permissions, confirm its SHA-256 using the recorded value, then resume the approved original services.
+The command verifies the dedicated mounts and cold database state before encrypting files directly to an archive in the private `backups` directory. The archive contains the physical PostgreSQL 17 cluster, including Auth, roles, databases and migration ledger, Storage objects, local mail capture if present, browser release, private runtime and configuration volumes. It also preserves the optional private `runtime.env.webhooks.env` receiver settings and the `runtime-handoff.json` operator receipt. The Deno cache is rebuilt from the reviewed images.  Copy the encrypted set off the deployment machine while preserving private permissions, confirm its SHA-256 using the recorded value, then resume the approved original services.
 
 To rehearse or recover, use an independent host with an empty Compose namespace and the same absolute runtime path. Keep ingress closed. Use only an archive from the agreed recovery storage and make sure the original installation's Linux ownership is usable on the recovery machine.
 

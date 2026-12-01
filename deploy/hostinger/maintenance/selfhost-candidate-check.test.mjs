@@ -104,16 +104,15 @@ test("diagnostics stay bounded and do not disclose arbitrary text on a PostgreSQ
     assert.deepEqual(candidateServiceDiagnostics("auth", logs, []), []);
 });
 
-test("scanner diagnostics retain update warnings with secrets redacted", () => {
+test("service diagnostics retain warnings with secrets redacted", () => {
     const secret = "fictional-candidate-secret-value";
     const logs = [
-        "ClamAV update process started",
-        `WARNING: FreshClam received a CDN rate limit for ${secret}`,
-        "ERROR: Database update failed",
+        `WARNING: Service resource pressure for ${secret}`,
+        "ERROR: Service health update failed",
     ].join("\n");
-    assert.deepEqual(candidateServiceDiagnostics("clamav", logs, [secret]), [
-        "WARNING: FreshClam received a CDN rate limit for [redacted]",
-        "ERROR: Database update failed",
+    assert.deepEqual(candidateServiceDiagnostics("web", logs, [secret]), [
+        "WARNING: Service resource pressure for [redacted]",
+        "ERROR: Service health update failed",
     ]);
 });
 
@@ -409,7 +408,6 @@ function fixture() {
         [
             "api-gw",
             "auth",
-            "clamav",
             "db",
             "functions",
             "mail-relay",
@@ -440,7 +438,6 @@ function fixture() {
         "fictional-service-role-key";
     services.mailpit.environment.MP_SMTP_AUTH_ACCEPT_ANY = "true";
     services.db.container_name = "supabase_db_" + project;
-    services.clamav.container_name = "portal_scanner_" + project;
     services.web.ports = [42001, 42002, 42003].map((port) => ({
         host_ip: "127.0.0.1",
         published: String(port),
@@ -1316,43 +1313,4 @@ test("upgrade baseline and proof output fail closed before any Docker operation"
             /outside source checkouts/,
         );
     }
-});
-
-test("scanner restart adapter refuses unrelated containers before starting anything", (t) => {
-    const directory = mkdtempSync(join(tmpdir(), "candidate-adapter-fixture-"));
-    t.after(() => rmSync(directory, {recursive: true, force: true}));
-    const bin = join(directory, "bin");
-    mkdirSync(bin);
-    const marker = join(directory, "started");
-    const metadata = {
-        Name: "/portal_scanner_" + project,
-        Config: {Labels: {[ownershipLabel]: "unrelated"}},
-        HostConfig: {PortBindings: {}},
-    };
-    writeFileSync(
-        join(bin, "docker"),
-        "#!/bin/sh\nif test \"$1\" = inspect; then\nprintf '%s\\n' '" +
-        JSON.stringify([metadata]) +
-        "'\nelse\ntouch '" +
-        marker +
-        "'\nfi\n",
-        {mode: 0o755},
-    );
-    const result = spawnSync(
-        process.execPath,
-        [
-            resolve("deploy/hostinger/maintenance/candidate-scanner-control.mjs"),
-            "start",
-        ],
-        {
-            encoding: "utf8",
-            env: {
-                ...process.env,
-                PATH: bin + ":/usr/bin:/bin",
-                PORTAL_CANDIDATE_OWNER: project,
-            },
-        },
-    );
-    assert.equal(result.status, 1);
-    assert(!existsSync(marker));
 });

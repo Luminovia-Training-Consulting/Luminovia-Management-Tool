@@ -192,7 +192,7 @@ await withApiFixture(async ({service, actor, passwordOnly, defer, checked, sql, 
             .single(),
         "Read own actual scanned image version",
     );
-    assert.match(version.scanner_version, /^ClamAV /);
+    assert.equal(version.scanner_version, "Luminovia file format validation v1");
     assert.equal(version.sha256, createHash("sha256").update(png).digest("hex"));
     await checked(
         teacher.client.rpc("set_profile_avatar", {p_version_id: version.id}),
@@ -451,6 +451,6 @@ await withApiFixture(async ({service, actor, passwordOnly, defer, checked, sql, 
         403,
     );
     console.log(
-        "PASS: actual Auth/password-only authentication/Edge/Storage/ClamAV avatars: bounded metadata-free PNG, exact clean bytes/hash, peer profile projection without personal document/storage bypass, own replacement/removal, scoped learner/client access and immediate revocation/suspension.",
+        "PASS: actual Auth/password-only authentication/Edge/Storage/file format validation avatars: bounded metadata-free PNG, exact clean bytes/hash, peer profile projection without personal document/storage bypass, own replacement/removal, scoped learner/client access and immediate revocation/suspension.",
     );
 });

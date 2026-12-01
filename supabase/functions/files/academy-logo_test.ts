@@ -1,9 +1,10 @@
-import { assertEquals, assertStrictEquals } from "jsr:@std/assert@1.0.15";
+import { assertEquals } from "jsr:@std/assert@1.0.15";
 import {
   academyLogoVersion,
   logoMaxBytes,
   verifyAcademyLogo,
 } from "./academy-logo.ts";
+import { fileValidationReceipt } from "./file-validation-receipt.ts";
 
 const fixture = Uint8Array.from(
   atob(
@@ -31,37 +32,15 @@ Deno.test("academy logo requires an exact single revision and fixed intake mode"
   }
 });
 
-Deno.test("academy logo scans the same checked bytes and fails closed before promotion", async () => {
-  let scanned = 0;
-  const scanner = (bytes: Uint8Array) => {
-    assertStrictEquals(bytes, fixture);
-    scanned++;
-    return Promise.resolve({ clean: true, version: "ClamAV 1 fixture" });
-  };
+Deno.test("academy logo validates PNG structure and produces a format-validation receipt", async () => {
   const corrupted = fixture.slice();
   corrupted[45] ^= 1;
-  assertEquals(await verifyAcademyLogo(corrupted, scanner), 415);
+  assertEquals(await verifyAcademyLogo(corrupted), 415);
   assertEquals(
-    await verifyAcademyLogo(new Uint8Array(logoMaxBytes + 1), scanner),
+    await verifyAcademyLogo(new Uint8Array(logoMaxBytes + 1)),
     415,
   );
-  assertEquals(scanned, 0);
-  assertEquals(await verifyAcademyLogo(fixture, scanner), {
-    version: "ClamAV 1 fixture",
+  assertEquals(await verifyAcademyLogo(fixture), {
+    version: fileValidationReceipt,
   });
-  assertEquals(scanned, 1);
-  assertEquals(
-    await verifyAcademyLogo(
-      fixture,
-      () => Promise.resolve({ clean: false, version: "fixture" }),
-    ),
-    422,
-  );
-  assertEquals(
-    await verifyAcademyLogo(
-      fixture,
-      () => Promise.reject(new Error("scanner unavailable")),
-    ),
-    503,
-  );
 });

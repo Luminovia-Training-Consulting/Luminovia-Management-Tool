@@ -102,14 +102,6 @@ export const IMAGE_POLICIES = [
         suffix: "-alpine",
         file: WEB,
     },
-    {
-        service: "clamav",
-        release: "Cisco-Talos/clamav",
-        image: "clamav/clamav",
-        prefix: "clamav-",
-        imagePrefix: "",
-        file: WEB,
-    },
 ];
 // Compute SHA-256 so comparisons bind exact bytes, not only version labels.
 export const sha = (data) => createHash("sha256").update(data).digest("hex");

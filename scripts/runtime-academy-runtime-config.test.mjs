@@ -315,10 +315,6 @@ test(
         identity.portal_origin,
       );
       assert.equal(functions.environment.PORTAL_INVITES_ENABLED, "false");
-      assert.equal(
-        functions.environment.PORTAL_ACADEMY_FILE_VALIDATION,
-        "format-only",
-      );
       assert.equal(functions.environment.PORTAL_CLAMAV_HOST, undefined);
       assert.equal(functions.environment.PORTAL_CLAMAV_PORT, undefined);
       assert.ok(gateway.networks.backend.aliases.includes("api"));
@@ -380,7 +376,7 @@ test(
       assert.ok(host.includes(web.image));
       assert.equal(withProfiles.services.clamav, undefined);
       assert.equal(withProfiles.volumes.clamav_signatures, undefined);
-      assert.match(host, /^ {2}clamav:/m);
+      assert.doesNotMatch(host, /clamav|scanner/i);
       assert.deepEqual(
         Object.entries(withProfiles.services)
           .filter(([, service]) => service.ports?.length)

@@ -51,9 +51,9 @@ await withTestDatabase("lecturer_expenses", async ({ sql, actor }) => {
     await service("update public.document_versions set status='scanning' where id=" + version +
       "; update public.documents set status='scanning' where id=" + document);
     await assert.rejects(service("select public.complete_document_upload(" + document + "," + version + "," +
-      lease + "," + q("f".repeat(64)) + ",'ClamAV Fictional scanner')"), code("22023"));
+      lease + "," + q("f".repeat(64)) + ",'Luminovia file format validation v1')"), code("22023"));
     await service("select public.complete_document_upload(" + document + "," + version + "," +
-      lease + "," + q(digest) + ",'ClamAV Fictional scanner')");
+      lease + "," + q(digest) + ",'Luminovia file format validation v1')");
     await service("select public.deletion_upload_end(" + lease + ")");
   }
 

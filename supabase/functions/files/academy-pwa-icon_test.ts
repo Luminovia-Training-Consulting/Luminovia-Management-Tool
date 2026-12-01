@@ -2,6 +2,7 @@ import { assertEquals } from "jsr:@std/assert@1.0.15";
 import { deflateSync } from "node:zlib";
 import { Buffer } from "node:buffer";
 import { crc32 } from "./avatar.ts";
+import { fileValidationReceipt } from "./file-validation-receipt.ts";
 import { uploadAcademyPwaIcon } from "./academy-pwa-icon.ts";
 
 function chunk(type: string, content: Uint8Array) {
@@ -52,30 +53,16 @@ function request(form = multipart(), version = "7") {
     body: form,
   });
 }
-function handler(
-  state: { checks?: string[]; scans?: (string | boolean)[]; publish?: string } =
-    {},
-) {
+function handler(state: { checks?: string[]; publish?: string } = {}) {
   const calls: string[] = [];
   const input: unknown[] = [];
-  let checks = 0, scans = 0;
+  let checks = 0;
   const upload = (request: Request) =>
     uploadAcademyPwaIcon(request, {
       check: (version) => {
         calls.push(`check-${version}`);
         const code = state.checks?.[checks++];
         return Promise.resolve({ error: code ? { code } : null });
-      },
-      scan: (bytes) => {
-        calls.push("scan");
-        input.push(Buffer.from(bytes).toString("base64"));
-        const stateValue = state.scans?.[scans++];
-        return stateValue === "throw"
-          ? Promise.reject(new Error("scanner unavailable"))
-          : Promise.resolve({
-            clean: stateValue !== false,
-            version: String(stateValue ?? "ClamAV 1 fixture"),
-          });
       },
       publish: (version, icons) => {
         calls.push(`publish-${version}`);
@@ -89,7 +76,7 @@ function handler(
   return { upload, calls, input };
 }
 
-Deno.test("PWA icon requires three exact canonical PNGs, scans all exact bytes and rechecks the version before publication", async () => {
+Deno.test("PWA icon requires three exact canonical PNGs and rechecks the version before publication", async () => {
   const { upload, calls, input } = handler();
   const response = await upload(request());
   assertEquals(response.status, 200);
@@ -100,9 +87,6 @@ Deno.test("PWA icon requires three exact canonical PNGs, scans all exact bytes a
   });
   assertEquals(calls, [
     "check-7",
-    "scan",
-    "scan",
-    "scan",
     "check-7",
     "publish-7",
   ]);
@@ -110,19 +94,16 @@ Deno.test("PWA icon requires three exact canonical PNGs, scans all exact bytes a
   const icon_512 = fixture.icon_512.toString("base64");
   const maskable_512 = fixture.maskable_512.toString("base64");
   assertEquals(input, [
-    icon_192,
-    icon_512,
-    maskable_512,
     {
       icon_192,
       icon_512,
       maskable_512,
-      scanners: Array(3).fill("ClamAV 1 fixture"),
+      scanners: Array(3).fill(fileValidationReceipt),
     },
   ]);
 });
 
-Deno.test("PWA icon declines wrong dimensions, forged form, and both byte limits before any scan", async () => {
+Deno.test("PWA icon declines wrong dimensions, forged form, and both byte limits before publication", async () => {
   const wrongField = multipart();
   wrongField.append("icon_192", "duplicate");
   const missingIcon = multipart();
@@ -176,39 +157,17 @@ Deno.test("PWA icon declines wrong dimensions, forged form, and both byte limits
   assertEquals(harness.calls, []);
 });
 
-Deno.test("PWA icon never publishes incomplete scanner results or revoked writes and preserves safe conflicts", async () => {
+Deno.test("PWA icon never publishes invalid icons or revoked writes and preserves safe conflicts", async () => {
   for (
     const [state, responseStatus, error, calls] of [
       [{ checks: ["42501"] }, 403, "access_denied", ["check-7"]],
-      [{ scans: ["ClamAV 1", false] }, 422, "scan_rejected", [
-        "check-7",
-        "scan",
-        "scan",
-      ]],
-      [{ scans: ["ClamAV 1", "throw"] }, 503, "scanner_unavailable", [
-        "check-7",
-        "scan",
-        "scan",
-      ]],
-      [{ checks: ["", "PT409"] }, 409, "icon_changed", [
-        "check-7",
-        "scan",
-        "scan",
-        "scan",
-        "check-7",
-      ]],
+      [{ checks: ["", "PT409"] }, 409, "icon_changed", ["check-7", "check-7"]],
       [{ checks: ["", "42501"] }, 403, "access_denied", [
         "check-7",
-        "scan",
-        "scan",
-        "scan",
         "check-7",
       ]],
       [{ publish: "PT409" }, 409, "icon_changed", [
         "check-7",
-        "scan",
-        "scan",
-        "scan",
         "check-7",
         "publish-7",
       ]],

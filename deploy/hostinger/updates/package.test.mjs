@@ -105,12 +105,9 @@ function fixture(t) {
         "deploy/hostinger/compose.yml",
         "services:\n  web:\n    image: " +
         image("caddy:2-alpine") +
-        "\n  clamav:\n    image: " +
-        image("clamav/clamav") +
         "\n",
     );
     put("deploy/hostinger/Caddyfile", "{$PORTAL_DOMAIN} { file_server }\n");
-    put("deploy/hostinger/clamd.conf", "Foreground yes\n");
     put(
         "deploy/hostinger/instance.json",
         JSON.stringify({environment: "development"}),
@@ -225,13 +222,8 @@ test("real archive and manifest contain only runtime files with exact byte hashe
         digest(readFileSync(result.archivePath)),
     );
     assert.equal(result.manifest.runtime.postgresMajor, 17);
-    assert.equal(result.manifest.runtime.images.length, 11);
+    assert.equal(result.manifest.runtime.images.length, 10);
     assert.equal(result.manifest.runtime.reviewed, true);
-    assert.equal(
-        result.manifest.runtime.images.find((entry) => entry.service === "clamav")
-            .image,
-        image("clamav/clamav"),
-    );
     const names = execFileSync("tar", ["-tzf", result.archivePath], {
         encoding: "utf8",
     })

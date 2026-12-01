@@ -2,11 +2,6 @@
 # resolved from that reviewed base file. Ingress is separately activated.
 name: ${COMPOSE_PROJECT_NAME:?Set the generated academy Compose name}
 services:
-  functions:
-    environment:
-      PORTAL_ACADEMY_FILE_VALIDATION: format-only
-      PORTAL_CLAMAV_HOST: !reset null
-      PORTAL_CLAMAV_PORT: !reset null
   mail-relay:
     environment:
       PORTAL_MAIL_RELAY_ACADEMY_NOTIFICATIONS: "true"

@@ -340,7 +340,7 @@ await withTestDatabase("course_peer_feedback", async ({ sql, actor }) => {
     });
   await assert.rejects(attach(first, 1), /42501/);
   await sql(`
-    update public.document_versions set status='clean', sha256=${q(sha)}, scanner_version='ClamAV fixture'
+    update public.document_versions set status='clean', sha256=${q(sha)}, scanner_version='Luminovia file format validation v1'
       where id=${q(upload.version_id)};
     update public.documents set status='clean', current_version_id=${q(upload.version_id)}
       where id=${q(upload.document_id)};

@@ -19,7 +19,6 @@ const root = resolve(import.meta.dirname, "../../..");
 const expectedServices = [
     "api-gw",
     "auth",
-    "clamav",
     "db",
     "functions",
     "mail-relay",
@@ -63,9 +62,7 @@ export function candidateServiceDiagnostics(service, logs, secrets) {
             : [];
     const severity = service === "db"
         ? /(?:^|\s)(?:ERROR|FATAL|PANIC):\s/
-        : service === "clamav"
-            ? /\b(error|fatal|panic|warning)\b/i
-            : /\b(error|fatal|panic)\b/i;
+        : /\b(error|fatal|panic|warning)\b/i;
     const errors = lines
         .filter(
             (line) => !crash.test(line) && severity.test(line) &&
@@ -254,10 +251,6 @@ export function assertCandidateConfiguration(configuration, scope) {
         configuration.services.db.container_name,
         "supabase_db_" + scope.project,
     );
-    assert.equal(
-        configuration.services.clamav.container_name,
-        "portal_scanner_" + scope.project,
-    );
 }
 
 // Store exact migration source in a real ledger entry, not only its version number.
@@ -319,15 +312,11 @@ export function stageCandidateSource(sourceRoot, scratch) {
     if (existsSync(join(sourceRoot, "data")))
         copySource(join(sourceRoot, "data"), join(scratch, "data"));
     mkdirSync(join(scratch, "deploy/hostinger"), {recursive: true});
-    for (const name of ["compose.yml", "Caddyfile", "clamd.conf"])
+    for (const name of ["compose.yml", "Caddyfile"])
         copyFileSync(
             join(sourceRoot, "deploy/hostinger", name),
             join(scratch, "deploy/hostinger", name),
         );
-    copyFileSync(
-        join(root, "deploy/hostinger/maintenance/candidate-scanner-control.mjs"),
-        join(scratch, "scripts/local-scanner.mjs"),
-    );
 }
 
 // Discover the candidate's actual API check programs.
@@ -875,8 +864,6 @@ export async function checkCandidate({
                 ...candidateDatabaseOptions(configuration.services.db),
                 container_name: "supabase_db_" + project,
             };
-            configuration.services.clamav.container_name =
-                "portal_scanner_" + project;
             configuration.services.web.ports = Object.entries(ports).map(
                 ([kind, published]) => ({
                     target: {public: 8443, api: 8444, mail: 8445}[kind],
@@ -1072,7 +1059,7 @@ export async function checkCandidate({
             SSL_CERT_FILE: join(scratch, "certs/cert.pem"),
         };
         console.log(
-            "Candidate: baseline initialized; retaining password-only Auth/private event/scanned bytes and accepted claims/invoice snapshots.",
+            "Candidate: baseline initialized; retaining password-only Auth/private event/file bytes and accepted claims/invoice snapshots.",
         );
         await run(process.execPath, [join(scratch, "scripts/local-seed.mjs")], {
             env: childEnvironment,
@@ -1150,7 +1137,7 @@ export async function checkCandidate({
         console.log(
             "PASS candidate retained-data upgrade: " +
             changedImages.length +
-            " changed images; existing password-only Auth/roles/private event/scanned bytes, accepted financial/invoice snapshots and migration history survived.",
+            " changed images; existing password-only Auth/roles/private event/file bytes, accepted financial/invoice snapshots and migration history survived.",
         );
         const publicGet = (path, headers = {}) =>
             new Promise((done, fail) => {
@@ -1254,7 +1241,6 @@ export async function checkCandidate({
         // deletion can fail inside GoTrue despite unique account IDs.
         for (const suite of suites) {
             await owned("supabase_db_" + project);
-            await owned("portal_scanner_" + project);
             await run(process.execPath, [join(scratch, "scripts", suite)], {
                 env: childEnvironment,
                 timeout: 240000,
@@ -1302,8 +1288,8 @@ export async function checkCandidate({
     } catch (error) {
         failure = error;
         // Preserve bounded, redacted service errors before owned cleanup destroys
-        // the only evidence for Auth, PostgreSQL or scanner failures.
-        for (const service of ["auth", "db", "clamav"]) {
+        // the only evidence for Auth or PostgreSQL failures.
+        for (const service of ["auth", "db"]) {
             try {
                 const id = await compose(["ps", "--all", "-q", service]);
                 if (!id) continue;

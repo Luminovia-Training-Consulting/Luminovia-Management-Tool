@@ -117,7 +117,7 @@ await withTestDatabase("academy_offboard", async ({ sql }) => {
     ) values (
       ${q(evidenceVersion)},${q(evidenceFile)},${q(admin)},gen_random_uuid(),1,
       ${q(`${admin}/${evidenceFile}/${evidenceVersion}`)},'Direct roster.pdf','application/pdf',${roster.length},
-      ${q(rosterHash)},'clean','ClamAV fictional'
+      ${q(rosterHash)},'clean','Luminovia file format validation v1'
     );
     update public.documents set current_version_id=${q(evidenceVersion)} where id=${q(evidenceFile)};
     insert into private.academy_course_material_intake(version_id,run_id,release_commit,expected_sha256,purpose,session_id)
@@ -130,8 +130,8 @@ await withTestDatabase("academy_offboard", async ({ sql }) => {
       (${q(withdrawnDocument)},${q(participant)},${q(participant)},'personal','participant_submission','Withdrawn-lab.txt','text/plain',12,'clean',${q(randomUUID())});
     insert into public.document_versions(id,document_id,uploaded_by,client_id,version,object_path,original_name,mime_type,size_bytes,status,sha256,scanner_version)
     values
-      (${q(submissionVersion)},${q(submissionDocument)},${q(participant)},${q(randomUUID())},1,${q([participant,submissionDocument,submissionVersion].join("/"))},'Private-lab.txt','text/plain',12,'clean',repeat('a',64),'ClamAV fictional fixture'),
-      (${q(withdrawnVersion)},${q(withdrawnDocument)},${q(participant)},${q(randomUUID())},1,${q([participant,withdrawnDocument,withdrawnVersion].join("/"))},'Withdrawn-lab.txt','text/plain',12,'clean',repeat('b',64),'ClamAV fictional fixture');
+      (${q(submissionVersion)},${q(submissionDocument)},${q(participant)},${q(randomUUID())},1,${q([participant,submissionDocument,submissionVersion].join("/"))},'Private-lab.txt','text/plain',12,'clean',repeat('a',64),'Luminovia file format validation v1'),
+      (${q(withdrawnVersion)},${q(withdrawnDocument)},${q(participant)},${q(randomUUID())},1,${q([participant,withdrawnDocument,withdrawnVersion].join("/"))},'Withdrawn-lab.txt','text/plain',12,'clean',repeat('b',64),'Luminovia file format validation v1');
     update public.documents set current_version_id=${q(submissionVersion)} where id=${q(submissionDocument)};
     update public.documents set current_version_id=${q(withdrawnVersion)} where id=${q(withdrawnDocument)};
     insert into private.course_submissions(version_id, run_id, expected_sha256, withdrawn_at)

@@ -24,7 +24,6 @@ const SKIP_SOURCE =
 const REQUIRED_FILES = [
     "deploy/hostinger/Caddyfile",
     "deploy/hostinger/compose.yml",
-    "deploy/hostinger/clamd.conf",
     "deploy/hostinger/instance.json",
     "deploy/hostinger/selfhost/compose.yml",
     "deploy/hostinger/selfhost/migrate-mail-relay-env.mjs",
@@ -404,7 +403,6 @@ function runtimeMetadata(sourceRoot, migrations) {
     const expected = [
         "api-gw",
         "auth",
-        "clamav",
         "db",
         "functions",
         "mail-relay",

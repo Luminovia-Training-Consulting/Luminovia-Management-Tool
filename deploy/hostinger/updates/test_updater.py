@@ -140,7 +140,7 @@ class FakeUpdater(u.Updater):
     def collation_guard(self, manifest):
         self.calls.append("collation-check")
 
-    def create_checkpoint(self, tree, *, include_clamav):
+    def create_checkpoint(self, tree):
         self.calls.append("checkpoint")
         self.assert_maintenance = self.maintenance.exists()
         return {"fixture": True}
@@ -250,13 +250,11 @@ class ArchiveTests(unittest.TestCase):
             with self.assertRaisesRegex(u.UpdateError, "major"):
                 u.validate_manifest(manifest)
 
-    def test_untagged_immutable_clamav_digest_is_valid_but_latest_without_digest_is_not(self):
+    def test_retired_antivirus_service_is_not_part_of_the_runtime_manifest(self):
         with tempfile.TemporaryDirectory() as directory:
             _, manifest, _ = fixture(directory)
             manifest["runtime"]["images"].append({"service": "clamav", "image": "clamav/clamav@sha256:" + "1" * 64})
-            u.validate_manifest(manifest)
-            manifest["runtime"]["images"][-1]["image"] = "clamav/clamav:latest"
-            with self.assertRaisesRegex(u.UpdateError, "unpinned"):
+            with self.assertRaisesRegex(u.UpdateError, "service"):
                 u.validate_manifest(manifest)
 
 
@@ -845,20 +843,8 @@ class InstallationTests(unittest.TestCase):
                 self.assertIn(("backend", ("stop", *u.WRITERS)), updater.calls)
                 self.assertTrue(json.loads(updater.state_file.read_text())["backupCreatedForCurrentUpdate"])
                 web_calls = [call[1] for call in updater.calls if isinstance(call, tuple) and call[0] == "web"]
-                self.assertFalse(any("--force-recreate" in args and "clamav" in args for args in web_calls))
                 if reason == "changed":
                     self.assertTrue(any("--force-recreate" in args and args[-1] == "web" for args in web_calls))
-
-    def test_only_changed_clamd_bind_requires_targeted_scanner_recreation(self):
-        with tempfile.TemporaryDirectory() as directory:
-            archive, manifest, files = fixture(directory, extra={"deploy/hostinger/clamd.conf": b"MaxThreads 1\n"})
-            root = instance(directory)
-            installed_runtime(root, files)
-            (root / "source/deploy/hostinger/clamd.conf").write_bytes(b"MaxThreads 4\n")
-            updater = FakeUpdater(root)
-            self.assertEqual(updater.apply(archive, manifest)["mode"], "full")
-            self.assertIn(("web", ("up", "-d", "--wait", "--force-recreate", "--no-deps", "clamav")), updater.calls)
-            self.assertIn(("web", ("up", "-d", "--wait", "web")), updater.calls)
 
     def test_existing_runtime_symlink_cannot_qualify_for_site_only_update(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -1057,7 +1043,7 @@ class InstallationTests(unittest.TestCase):
             (root / "source/deploy/hostinger/selfhost/compose.yml").write_bytes(b"older backend config")
             updater = FakeUpdater(root)
 
-            def failed_checkpoint(tree, *, include_clamav):
+            def failed_checkpoint(tree):
                 raise u.UpdateError("recovery_original_services_resume_failed")
 
             updater.create_checkpoint = failed_checkpoint

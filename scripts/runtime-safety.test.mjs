@@ -63,21 +63,6 @@ test("local Docker networking rejects public host bindings, extra networks and u
             ),
         /outside its owned/,
     );
-    const scanner = {
-        ...container,
-        Labels: {"org.luminovia.portal": project},
-        Ports: {},
-    };
-    assert.doesNotThrow(() =>
-        assertContainerBindings(scanner, project, {scanner: true}),
-    );
-    assert.throws(
-        () =>
-            assertContainerBindings({...scanner, Ports: container.Ports}, project, {
-                scanner: true,
-            }),
-        /publishes/,
-    );
 });
 test("CLI status secret fields, legacy tokens, URLs and modern keys never enter runtime logs", () => {
     const jwt = "eyJhbGciOiJIUzI1NiJ9.eyJyb2xlIjoiYW5vbiJ9.SignatureSecret";
@@ -204,10 +189,9 @@ test("readiness confirms every projected Docker container in one project inspect
     const network = networkName(project);
     const containers = ["db", "kong", "edge_runtime", "storage"];
     const refs = containers.map((service) => `supabase_${service}_${project}`);
-    const scanner = `portal_scanner_${project}`;
     const container = (name) => ({
         Name: `/${name}`,
-        Labels: {[name === scanner ? "org.luminovia.portal" : "com.supabase.cli.project"]: project},
+        Labels: {"com.supabase.cli.project": project},
         Networks: {[network]: {}},
         Ports: {},
         Running: true,
@@ -232,7 +216,7 @@ else if (args[0] === "network" && args[1] === "inspect") console.log(JSON.string
     }])}));
 else if (args[0] === "ps") console.log(${JSON.stringify(refs.join("\n"))});
 else if (args[0] === "inspect") {
-    const fixtures = ${JSON.stringify(Object.fromEntries([...refs, scanner].map((name) => [name, container(name)])))};
+    const fixtures = ${JSON.stringify(Object.fromEntries(refs.map((name) => [name, container(name)])))};
     const refs = args.slice(args.indexOf("--") + 1);
     if (existsSync(${JSON.stringify(incomplete)})) refs.pop();
     for (const ref of refs) {
@@ -250,14 +234,13 @@ import(${JSON.stringify(daemon.href)});
         {mode: 0o755},
     );
     process.env.PATH = `${folder}:${path}`;
-    await verifyLoopbackBindings(project, {scanner: true, edge: true});
+    await verifyLoopbackBindings(project, {edge: true});
 
     const inspections = readFileSync(trace, "utf8").trim().split("\n")
         .map((line) => JSON.parse(line))
         .filter(([action]) => action === "inspect");
     assert.deepEqual(inspections.map((args) => args.slice(args.indexOf("--") + 1)), [
         refs,
-        [scanner],
     ]);
     for (const args of inspections) {
         const projection = args[args.indexOf("--format") + 1];
@@ -266,7 +249,7 @@ import(${JSON.stringify(daemon.href)});
     }
     writeFileSync(incomplete, "");
     await assert.rejects(
-        verifyLoopbackBindings(project, {scanner: true, edge: true}),
+        verifyLoopbackBindings(project, {edge: true}),
         /Incomplete Docker container inspection/,
     );
 });

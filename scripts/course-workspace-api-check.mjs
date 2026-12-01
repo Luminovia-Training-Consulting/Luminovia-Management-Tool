@@ -1,4 +1,4 @@
-/** Actual Auth/password-only authentication/REST/ClamAV/Storage/Edge course and completion flows. */
+/** Actual Auth/password-only authentication/REST/file format validation/Storage/Edge course and completion flows. */
 import assert from "node:assert/strict";
 import {randomUUID} from "node:crypto";
 import {withApiFixture} from "./testing/api.mjs";
@@ -729,5 +729,5 @@ await withApiFixture(
     },
 );
 console.log(
-    "PASS: actual Auth/REST/Edge/ClamAV/Storage/Realtime: reviewed materials, private submissions, protected PDFs, scoped course evaluations, lecturer restrictions, private chat attachments, two-company Premium revocation and restoration, and enrolment withdrawal.",
+    "PASS: actual Auth/REST/Edge/file format validation/Storage/Realtime: reviewed materials, private submissions, protected PDFs, scoped course evaluations, lecturer restrictions, private chat attachments, two-company Premium revocation and restoration, and enrolment withdrawal.",
 );

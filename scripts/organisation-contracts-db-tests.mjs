@@ -39,6 +39,8 @@ await withTestDatabase(
           insert into public.role_permissions(role,permission) values ('lecturer','organisations.manage'),
             ('senior_lecturer','contracts.manage'),('client','organisations.manage'),('client','contracts.manage') on conflict do nothing;`);
 
+        // This suite starts from the actual pre-contract predecessor and must
+        // keep a historical scanner receipt for its upload compatibility gate.
         const digest = 'a'.repeat(64), wrongDigest = 'b'.repeat(64), scanner = 'ClamAV Fictional Test';
         const request = id(), filename = 'Fictional Amber Contract.pdf';
         const reserve = (org = company, key = request, hash = digest, file = filename, size = '120') =>

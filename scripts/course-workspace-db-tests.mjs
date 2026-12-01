@@ -1235,7 +1235,7 @@ await withTestDatabase("course_workspace", async ({sql, actor}) => {
         await sql(`update public.documents set status='scanning' where id=${q(file.document_id)};
             update public.document_versions set status='scanning' where id=${q(file.version_id)};`);
         const verdict = (checksum) => sql(`begin; set local role service_role;
-            select public.complete_document_upload(${q(file.document_id)},${q(file.version_id)},${q(lease)},${q(checksum)},'ClamAV fictional scanner');
+            select public.complete_document_upload(${q(file.document_id)},${q(file.version_id)},${q(lease)},${q(checksum)},'Luminovia file format validation v1');
             commit`);
         await assert.rejects(verdict("a".repeat(64)), /22023/);
         await verdict(hash);

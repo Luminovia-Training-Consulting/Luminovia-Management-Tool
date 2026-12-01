@@ -265,7 +265,7 @@ try {
             .single(),
         "Read scanned contract version",
     );
-    assert.match(version.scanner_version, /^ClamAV /);
+    assert.equal(version.scanner_version, "Luminovia file format validation v1");
     assert.equal(
         version.sha256,
         createHash("sha256").update(original).digest("hex"),
@@ -712,7 +712,7 @@ try {
         "Linked executed evidence cannot be hidden by ordinary file deletion",
     );
     console.log(
-        "PASS: actual Auth, real password-only authentication, Storage/ClamAV-scanned PDF versions: externally executed contract registration, exact-hash receipt-not-signature, names-only commercial directory/password-only authentication isolation, optional qualification provenance, self-declared topic and contract status-gated claims, original-fee invoice derivation/idempotency/privacy, password-only authentication partial/full payment+audited correction and immutable old-version download after replacement.",
+        "PASS: actual Auth, real password-only authentication, Storage/file format validation-scanned PDF versions: externally executed contract registration, exact-hash receipt-not-signature, names-only commercial directory/password-only authentication isolation, optional qualification provenance, self-declared topic and contract status-gated claims, original-fee invoice derivation/idempotency/privacy, password-only authentication partial/full payment+audited correction and immutable old-version download after replacement.",
     );
 } finally {
     for (const client of clients) await client.removeAllChannels();

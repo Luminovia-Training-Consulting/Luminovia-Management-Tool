@@ -36,7 +36,7 @@ export async function takeoverCompanyFixture(sql, owner, company) {
     sql,
     owner,
     "organisation_contract",
-    "ClamAV fictional",
+    "Luminovia file format validation v1",
   );
   await sql(`
     insert into private.organisation_contract_files(document_id,version_id,organisation_id,expected_sha256,retained_at)

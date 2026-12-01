@@ -237,9 +237,7 @@ test("daily discovery selects independent stable majors and rebuilt digests with
                 digest:
                     p.service === "rest"
                         ? "sha256:" + "a".repeat(64)
-                        : p.service === "clamav"
-                            ? "sha256:" + "e".repeat(64)
-                            : currentDigest,
+                        : currentDigest,
                 images: [
                     {
                         os: "linux",
@@ -261,7 +259,6 @@ test("daily discovery selects independent stable majors and rebuilt digests with
         const pg = plan.components.find((item) => item.id === "docker-db");
         assert(pg.requiresLiveDataPreflight);
         assert(pg.changes[0].to.includes("17.13.0.000"));
-        assert(!plan.components.some((item) => item.id === "docker-clamav"));
         assert(plan.components.some((item) => item.id === "jsr-jose"));
         assert.equal(
             plan.components.find((item) => item.id === "node-build").changes[0].to,

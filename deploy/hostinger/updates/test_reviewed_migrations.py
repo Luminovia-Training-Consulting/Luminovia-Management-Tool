@@ -68,8 +68,8 @@ class ReviewedUpdater(FakeUpdater):
         self.sql_sources.append(source)
         return ""
 
-    def create_checkpoint(self, tree, *, include_clamav):
-        checkpoint = super().create_checkpoint(tree, include_clamav=include_clamav)
+    def create_checkpoint(self, tree):
+        checkpoint = super().create_checkpoint(tree)
         if self.after_checkpoint:
             self.after_checkpoint()
         return checkpoint

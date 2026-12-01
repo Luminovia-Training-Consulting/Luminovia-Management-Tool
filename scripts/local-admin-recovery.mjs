@@ -16,7 +16,7 @@ export async function resetLocalDemoAdmin() {
         throw new Error(
             "Zuerst das eigene lokale Portal mit ./portal start starten.",
         );
-    await verifyLoopbackBindings(config.id, {scanner: true, edge: true});
+    await verifyLoopbackBindings(config.id, {edge: true});
     const env = readEnvFile(".env.test.local");
     const url = localUrl(env.SUPABASE_URL, "Supabase URL");
     if (

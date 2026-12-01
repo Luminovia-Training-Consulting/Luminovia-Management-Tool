@@ -157,7 +157,7 @@ try {
         "Self deletion remains protected",
     );
 
-    // Exercise the actual files Edge lease and ClamAV path for version one, then
+    // Exercise the actual files Edge lease and file format validation path for version one, then
     // stage a second delayed writer to inspect the barrier without timing sleeps.
     const teacherSession = (
         await checked(teacher.client.auth.getSession(), "Read upload session")

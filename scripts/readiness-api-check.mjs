@@ -398,7 +398,7 @@ await withApiFixture(
             false,
         );
         console.log(
-            "PASS Actual Auth/password-only authentication/REST/Edge/ClamAV/Storage course readiness: assignment-only privacy, clean material availability, explicit applicability, schedule confirmation, versioned instructions and tasks, 100% only after committed requirements, stale denial and immediate suspension.",
+            "PASS Actual Auth/password-only authentication/REST/Edge/file format validation/Storage course readiness: assignment-only privacy, clean material availability, explicit applicability, schedule confirmation, versioned instructions and tasks, 100% only after committed requirements, stale denial and immediate suspension.",
         );
     },
 );

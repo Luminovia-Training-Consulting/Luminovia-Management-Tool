@@ -54,7 +54,7 @@ await withTestDatabase("org_contract_members", async ({ sql, actor }) => {
     return lease;
   };
   const finishScan = (doc, version, lease) => service(
-    `select public.complete_document_upload(${q(doc)},${q(version)},${q(lease)},${q("a".repeat(64))},'ClamAV Fictional Test')`,
+    `select public.complete_document_upload(${q(doc)},${q(version)},${q(lease)},${q("a".repeat(64))},'Luminovia file format validation v1')`,
   );
 
   const pending = await reserve(member);

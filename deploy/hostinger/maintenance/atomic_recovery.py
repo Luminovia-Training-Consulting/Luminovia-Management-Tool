@@ -31,7 +31,6 @@ MOUNTS = (
     ("caddy-data", WEB, "web", "/data", "volume", "caddy_data"),
     ("caddy-config", WEB, "web", "/config", "volume", "caddy_config"),
 )
-CLAMAV = ("clamav-signatures", WEB, "clamav", "/var/lib/clamav", "volume", "clamav_signatures")
 
 
 class RecoveryError(Exception):
@@ -134,10 +133,10 @@ def _backup(updater, root):
 
 
 # Verify exact bind/volume paths and Docker labels; reject overlapping recovery sources.
-def _mounts(updater, root, include_clamav):
+def _mounts(updater, root):
     docker_root = _plain_directory(Path(updater.command(["docker", "info", "--format", "{{.DockerRootDir}}"]).decode().strip()))
     result = []
-    for identity, project, service, destination, kind, value in (*MOUNTS, *((CLAMAV,) if include_clamav else ())):
+    for identity, project, service, destination, kind, value in MOUNTS:
         rows = json.loads(_inspect(updater, project, service, "{{json .Mounts}}"))
         matches = [row for row in rows if row.get("Destination") == destination]
         if len(matches) != 1 or matches[0].get("Type") != kind:
@@ -229,11 +228,11 @@ def _copy(updater, source, target):
 
 
 # Capture hashed physical copies of the approved mounts after ownership, lock and space checks.
-def create_checkpoint(updater, *, include_clamav=False):
+def create_checkpoint(updater):
     root = _gate(updater)
     _stopped_writers(updater)
     backup = _backup(updater, root)
-    mounts = _mounts(updater, root, include_clamav)
+    mounts = _mounts(updater, root)
     checkpoint = backup / "rollback-state"
     if checkpoint.exists() or checkpoint.is_symlink():
         raise RecoveryError("recovery_checkpoint_already_exists")
@@ -251,12 +250,12 @@ def create_checkpoint(updater, *, include_clamav=False):
     descriptor = os.open(checkpoint / ".owner", os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
     with os.fdopen(descriptor, "w") as stream:
         stream.write(identity)
-    metadata = {"format": FORMAT, "id": identity, "status": "incomplete", "root": str(root), "backup": str(backup), "createdAt": _now(), "includeClamav": bool(include_clamav), "mounts": mounts}
+    metadata = {"format": FORMAT, "id": identity, "status": "incomplete", "root": str(root), "backup": str(backup), "createdAt": _now(), "mounts": mounts}
     _json(checkpoint / "manifest.json", metadata)
     paused = []
     stopped = False
     try:
-        for service in ("web", *(("clamav",) if include_clamav else ())):
+        for service in ("web",):
             if _inspect(updater, WEB, service, "{{.State.Running}}") != "true" or _inspect(updater, WEB, service, "{{.State.Paused}}") != "false":
                 raise RecoveryError("recovery_requires_running_unpaused_web_services")
             name = _container(WEB, service)
@@ -307,7 +306,7 @@ def restore_checkpoint(updater, checkpoint, *, public_unblocked, restart_old_run
     metadata = json.loads(_private_file(checkpoint / "manifest.json").read_text())
     if metadata.get("format") != FORMAT or metadata.get("status") != "complete" or metadata.get("root") != str(root) or metadata.get("backup") != str(backup) or _private_file(checkpoint / ".owner").read_text() != metadata.get("id"):
         raise RecoveryError("invalid_or_consumed_runtime_checkpoint")
-    current = _mounts(updater, root, metadata.get("includeClamav") is True)
+    current = _mounts(updater, root)
     expected = [{key: value for key, value in item.items() if key != "fingerprint"} for item in metadata["mounts"]]
     if current != expected:
         raise RecoveryError("runtime_recovery_mount_identity_changed")
@@ -331,7 +330,7 @@ def restore_checkpoint(updater, checkpoint, *, public_unblocked, restart_old_run
         if tree_fingerprint(target) != item["fingerprint"]:
             raise RecoveryError("prepared_runtime_restore_mismatch")
     updater.compose("backend", ["stop", *WRITERS, "db", "mailpit"])
-    updater.compose("web", ["stop", "web", *(("clamav",) if metadata["includeClamav"] else ())])
+    updater.compose("web", ["stop", "web"])
     _stopped_writers(updater)
     metadata["status"] = "restoring"
     metadata["restoreStartedAt"] = _now()

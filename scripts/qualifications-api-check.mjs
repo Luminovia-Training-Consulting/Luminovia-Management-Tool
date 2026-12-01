@@ -1,4 +1,4 @@
-/** Auth/password-only authentication, actual ClamAV upload, exact bytes and explicit qualification grants. */
+/** Auth/password-only authentication, actual file format validation upload, exact bytes and explicit qualification grants. */
 import assert from "node:assert/strict";
 import {createHash, randomUUID} from "node:crypto";
 import {withApiFixture} from "./testing/api.mjs";
@@ -344,35 +344,17 @@ await withApiFixture(
         );
         assert.deepEqual(document, {owner_id: teacher.id, uploaded_by: manager.id});
         assert.equal(await versionCount(manager), managerBefore + 1);
-        const eicar = await upload(
+        const versionsBeforeUnsupported = await versionCount(teacher);
+        const unsupported = await upload(
             teacher,
-            "Antivirus.txt",
-            "X5O!P%@AP[4" +
-            String.fromCharCode(92) +
-            "PZX54(P^)7CC)7}$EICAR-STANDARD-ANTIVIRUS-TEST-FILE!$H+H*",
+            "unsupported.exe",
+            "Fictional unsupported executable.",
         );
-        assert.equal(eicar.status, 422);
-        const rejectedVersion = await checked(
-            service
-                .from("documents")
-                .select("current_version_id")
-                .eq("id", eicar.body.document_id)
-                .single(),
-            "Actual rejected certificate version",
-        );
-        assert.equal(
-            (
-                await teacher.client.rpc("save_qualification_evidence", {
-                    p_topic_id: topic,
-                    p_version_id: rejectedVersion.current_version_id,
-                    p_expected_version: 4,
-                    p_request_id: randomUUID(),
-                })
-            ).error !== null,
-            true,
-        );
+        assert.equal(unsupported.status, 415);
+        assert.equal(unsupported.body.error, "unsupported_type");
+        assert.equal(await versionCount(teacher), versionsBeforeUnsupported);
         pass(
-            "Only authorised management can upload delegated certificates; actual antivirus-test content cannot become evidence",
+            "Only authorised management can upload delegated certificates; unsupported formats are rejected before reservation",
         );
         const again = await bind(doc.current_version_id, 4);
         await sql(

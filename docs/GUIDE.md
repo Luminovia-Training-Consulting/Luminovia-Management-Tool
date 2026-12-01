@@ -290,7 +290,7 @@ confirmation; a request does not reserve a lecturer.
 
 Submitting a course request queues a receipt for the submitting company account. When a lecturer takes over the assignment, the company receives a second message with a link to the company portal, where it can review and confirm the assignment. The existing 72-hour automatic confirmation applies to undecided assignments. If the requester is unavailable or staff created the order, delivery uses the standard contact when its address belongs to a verified company account, or the earliest eligible company account. Both messages require active company membership and a verified sign-in address. They run through the configured transactional mail worker, respect quiet hours and are independent of optional email updates.
 
-Open **Unterrichtsbedarf und Unterlagen / Teaching brief and documents** on the request card to review or revise this brief. Before publication, changes use the original observed revision; a conflict retains your draft until you explicitly reload/review current state. Upload/share only your own scanned materials or reports for this organisation. Contracts, CVs, qualification evidence and invoices are excluded. The share fixes a specific clean version and can be removed before publication; later
+Open **Unterrichtsbedarf und Unterlagen / Teaching brief and documents** on the request card to review or revise this brief. Before publication, changes use the original observed revision; a conflict retains your draft until you explicitly reload/review current state. Upload/share only your own supported materials or reports for this organisation. Contracts, CVs, qualification evidence and invoices are excluded. The share fixes a specific format-validated version and can be removed before publication; later
 private replacements are not automatically shared. The paged request history retains earlier briefs and publication/cancellation events. Published/cancelled requests are read-only. Cancellation of converted work follows the job lifecycle, not a request shortcut. See [Request briefs](GUIDE.md#section-client-request-briefs).
 
 No public default percentage or freely editable per-request percentage is supplied.
@@ -345,19 +345,19 @@ Open `/learning` and choose a currently permitted course. `/courses/:id/workspac
 
 The workspace groups its sections under **Kurs & Materialien / Course & materials**, **Lernen & Bewertung / Learning & assessment**, and **Organisation / Administration**. Expand a group on desktop or use **Kursbereich / Course section** on a narrow screen. The workspace displays the selected section and keeps direct links to each authorised section.
 
-Editors can publish a numbered welcome revision with the course description, learning objectives and joining instructions. The same workspace shows course dates and authorised contacts, teachers and shared attachments. Course materials and exam PDFs go through scanning before a clean version can be shared. Anyone with current access to a published course file can download the exact scanned version. Assigned lecturers can remove shares of their own materials. In the internal edition, linked companies can remove any material or report visible to them in their courses, and course managers and administrators can remove course material and report shares in their scope. Attendance evidence follows its own workflow. Removing a share keeps the source in Files. Its owner can then use the reviewed permanent deletion flow for an unused personal material, subject to other active references and acknowledgements. Answers and marking materials stay in the authorised exam staff view. Turning off the course exam hides the student exam area and denies subsequent download requests.
+Editors can publish a numbered welcome revision with the course description, learning objectives and joining instructions. The same workspace shows course dates and authorised contacts, teachers and shared attachments. Course materials and exam PDFs undergo bounded format and signature checks before publication. Anyone with current access to a published course file can download the exact validated version. Assigned lecturers can remove shares of their own materials. In the internal edition, linked companies can remove any material or report visible to them in their courses, and course managers and administrators can remove course material and report shares in their scope. Attendance evidence follows its own workflow. Removing a share keeps the source in Files. Its owner can then use the reviewed permanent deletion flow for an unused personal material, subject to other active references and acknowledgements. Answers and marking materials stay in the authorised exam staff view. Turning off the course exam hides the student exam area and denies subsequent download requests.
 
 ### Curriculum revisions and the materials library
 
 In **Kursinhalte / Course content**, edit modules and lessons and compare the open draft with its latest published revision. Archive or restore a module or lesson inside the draft, then save and publish. Learners pinned to the new revision see its active sections. Learners already pinned to older revisions keep them until a course manager explicitly migrates an active enrolment.
 
-Open an active module in the destination draft and choose **Lektionsbibliothek / Lesson library**. Search by course, module or lesson title across courses you currently teach or manage in the same organisation. **Lektion übernehmen / Copy lesson** adds a separately editable lesson with a new ID to the destination draft. The source publication retains its content and version. The copy includes material links whose exact scanned file versions are already shared with learners in the destination course. Save and publish the destination draft through its usual workflow.
+Open an active module in the destination draft and choose **Lektionsbibliothek / Lesson library**. Search by course, module or lesson title across courses you currently teach or manage in the same organisation. **Lektion übernehmen / Copy lesson** adds a separately editable lesson with a new ID to the destination draft. The source publication retains its content and version. The copy includes material links whose exact validated file versions are already shared with learners in the destination course. Save and publish the destination draft through its usual workflow.
 
 Use **Freigabe anfragen / Request approval** to lock the exact saved draft for optional curriculum review. A course manager can approve it or return it for revision. An approved draft can be published manually or scheduled using the course time zone on installations with the PostgreSQL publication job. Cancelling the review unlocks the draft. The scheduled job rechecks the saved revision, course entitlement and manager's current authority before publishing.
 
-In a lesson, choose a scanned, learner-visible course material and attach it. The lesson references the exact shared version. A withdrawn share disappears from the learner's lesson and the download gateway checks current access again. In **Materialbibliothek / Materials library**, authorised staff can edit learning objectives and a review date. Use **Metadatenverlauf / Metadata history** to inspect earlier snapshots while you have course staff access to that share.
+In a lesson, choose a validated, learner-visible course material and attach it. The lesson references the exact shared version. A withdrawn share disappears from the learner's lesson and the download gateway checks current access again. In **Materialbibliothek / Materials library**, authorised staff can edit learning objectives and a review date. Use **Metadatenverlauf / Metadata history** to inspect earlier snapshots while you have course staff access to that share.
 
-Use **In weiterem Kurs verwenden / Use in another course** on your own scanned material to share that exact version with the same audience in another course in the same organisation. Only courses you currently teach or manage are offered. You can copy the current metadata when creating the new share. Later metadata edits and withdrawals are specific to each share.
+Use **In weiterem Kurs verwenden / Use in another course** on your own uploaded material to share that exact version with the same audience in another course in the same organisation. Only courses you currently teach or manage are offered. You can copy the current metadata when creating the new share. Later metadata edits and withdrawals are specific to each share.
 
 ### Quiz grades and release history
 
@@ -373,7 +373,7 @@ Under **Lernen & Bewertung → Kursnoten / Learning & assessment → Course grad
 
 Select the learner and review the calculated result before choosing **Vorschau als geprüft speichern / Save reviewed preview**. The reviewed result records its source revisions. A new result or policy may require a fresh review. If the policy requires a second instructor, another authorised staff member chooses **Geprüfte Kursnote freigeben / Publish reviewed course grade**. A notification links the learner to their released result and the course grade history.
 
-In the course materials library, authorised owners can mark a clean version as a **Materialvorlage / Master material** and find it in the master filter. To reuse it, choose an eligible course and either share the existing version or create an independent copy. A copy starts at its own first version after a new scan and keeps the source audience. Copy ordinary metadata if needed. Linked reuse can also retain competency references that match the destination’s framework. **Archivierte Materialien / Archived materials** lets authorised staff restore a catalogue entry. The archive leaves existing links to the scanned version available under their original course permissions.
+In the course materials library, authorised owners can mark a format-validated version as a **Materialvorlage / Master material** and find it in the master filter. To reuse it, choose an eligible course and either share the existing version or create an independent copy. A copy starts at its own first version after a new upload and format validation and keeps the source audience. Copy ordinary metadata if needed. Linked reuse can also retain competency references that match the destination’s framework. **Archivierte Materialien / Archived materials** lets authorised staff restore a catalogue entry. The archive leaves existing links to the validated version available under their original course permissions.
 
 ### Private learning portfolio
 
@@ -488,13 +488,13 @@ In the course workspace, open **Klausur / Exam**. Choose **Klausur planen / Sche
 
 Before the exam starts, a course manager can select an active learner in **Individuelle Bearbeitungszeit / Individual exam time** and save up to 480 additional minutes. Enter zero to return that learner to the standard deadline. The learner receives their own deadline for the paper, scan and final submission. Staff grading opens after the last applicable deadline. The workflow records the allowance and avoids collecting the learner’s reasons.
 
-Learners can see the announcement from its scheduled time. During the exam window, they can check the remaining time, download the paper, complete it, upload it to their account and choose **Verbindlich abgeben / Submit exam** after scanning succeeds. After confirmation they see the receipt. Only the confirmed version is available to the lecturer for grading.
+Learners can see the announcement from its scheduled time. During the exam window, they can check the remaining time, download the paper, complete it, upload it to their account and choose **Verbindlich abgeben / Submit exam** after file validation succeeds. After confirmation they see the receipt. Only the confirmed version is available to the lecturer for grading.
 
 After the deadline, lecturers open **Klausurbewertungen / Exam grades** in the course's evaluations area. Enter a whole percentage from 0 to 100 per participant, then choose **Bewertungen veröffentlichen / Publish grades** and confirm. Learners see their scores, pass status and the mean of published percentages in **Klausurergebnisse / Exam results** in the learning hub. A lecturer can open the participant's result view from the grading list. Company contacts can open it from the participant profile. Their averages include the courses they are authorised to view.
 
 Open **Prüfungsnoten importieren / Import exam grades** in **Klausurbewertungen / Exam grades** to work from a spreadsheet. Download the current CSV or Excel template. Keep the course, exam version and participant identifiers as supplied. Enter whole percentages in the `score` column and leave other scores blank. Choose the edited file and review each previous and proposed value. Replacing existing drafts requires a separate confirmation. The import saves the reviewed batch as drafts, and the normal publication action releases them. If the exam, learner eligibility or a draft score changes before confirmation, download the current template and review the changes again.
 
-Assigned lecturers can choose **Neue Kursdatei freigeben / Share a new course file** under **Materialien / Materials**. Choose the audience before submitting. If scanning finishes but sharing needs another attempt, **Freigabe erneut versuchen / Retry sharing** submits the same reviewed version and audience. Withdrawing a share removes course access to that copy and keeps the private source in the lecturer's files.
+Assigned lecturers can choose **Neue Kursdatei freigeben / Share a new course file** under **Materialien / Materials**. Choose the audience before submitting. If file validation finishes but sharing needs another attempt, **Freigabe erneut versuchen / Retry sharing** submits the same reviewed version and audience. Withdrawing a share removes course access to that copy and keeps the private source in the lecturer's files.
 
 Accounts with a lecturer or senior lecturer role open their own fees, invoices, exports and analytics from **Meine Finanzen / My finances** in the sidebar. **Verwaltung → Plattformfinanzen / Administration → Platform finances** contains the platform overview, invoice reviews, accounting, exports and platform analytics for authorised management and administration. Company accounts open their scoped invoices and analytics through **Unternehmensfinanzen / Company finances**. Teaching administrators and managers with authorised platform finance access can switch between **Eigene Honorare / Personal fees** and **Plattformfinanzen / Platform finances**. Administrators and managers without a teaching role use the platform finance workspace. Participant-only accounts have no finance entry. The views keep personal earnings and platform revenue separate.
 
@@ -610,10 +610,9 @@ Load more choices**, then choose the real run by title, organization, first date
 ## Files and qualification evidence
 
 At `/files`, search authorized documents by filename, personal tag or folder. Archive and refresh controls sit beside the search. If no files match, choose **Suche und Filter zurücksetzen / Clear search and filters** to clear the text, folder and tag filters together. The server returns 40 per page; load further matches explicitly. **Persönlich organisieren / Organise for me** stores your own tags/virtual folder for that currently accessible file. Another account can organize a shared file differently; these fields do not move bytes, rename the shared file or grant access. A stale-edit conflict preserves your draft until you explicitly reload.
-See [Files](GUIDE.md#section-files). Choose **Datei hochladen / Upload file**, select or drop one file, and wait until upload and scanning finish. You can remove or replace the selected file before submitting. The current allowlist is PDF, PNG/JPEG/WebP, plain text and modern Office documents (`.docx`, `.xlsx`, `.pptx`), up to 100 MiB per file, subject to the environment's configured owner/global quotas. Archives and large video uploads are not available. This file limit does not establish production capacity acceptance. Unsupported, infected or unscanned
-files are unavailable for download; a scanner outage leaves the upload unapproved.
+See [Files](GUIDE.md#section-files). Choose **Datei hochladen / Upload file**, select or drop one file, and wait until upload and format checks finish. You can remove or replace the selected file before submitting. The current allowlist is PDF, PNG/JPEG/WebP, plain text and modern Office documents (`.docx`, `.xlsx`, `.pptx`), up to 100 MiB per file, subject to the environment's configured owner/global quotas. Archives and large video uploads are not available. This file limit does not establish production capacity acceptance. Unsupported formats and malformed signatures are unavailable for download; a validation failure leaves the upload unavailable.
 
-Use a document’s actions to download it, inspect its versions, rename it, add a new version or archive it where permitted. Image/PDF preview requires a fresh authorised download. Previous clean versions retain their own bytes and hash. Archive confirmation removes normal availability while retaining history; documents linked to retained contract/invoice snapshots have extra server retention protection. Shared storage paths do not confer access, and private files are not deliberately cached
+Use a document’s actions to download it, inspect its versions, rename it, add a new version or archive it where permitted. Image/PDF preview requires a fresh authorised download. Previous format-validated versions retain their own bytes and hash. Archive confirmation removes normal availability while retaining history; documents linked to retained contract/invoice snapshots have extra server retention protection. Shared storage paths do not confer access, and private files are not deliberately cached
 offline.
 Closing a preview aborts the browser request and prevents late responses from creating an object URL; aborting the browser request cannot guarantee that already-started server work stops.
 
@@ -784,7 +783,7 @@ The log records structured activity such as account creation, invitations, acces
 
 ## Search and remaining scope
 
-The shell's **Im Portal suchen / Search the portal** uses server-authorised cursor search across jobs, clean files, permitted wiki/forum/chat, people, courses, client/task and authorised commercial metadata. Enter at least two characters, then select **Suche starten / Run search** or press Enter. Load another page when available. Private drafts, message/task source access and commercial capabilities remain enforced, and the destination checks access again. A copied UUID, favourite or old notification never becomes a grant.
+The shell's **Im Portal suchen / Search the portal** uses server-authorised cursor search across jobs, format-validated files, permitted wiki/forum/chat, people, courses, client/task and authorised commercial metadata. Enter at least two characters, then select **Suche starten / Run search** or press Enter. Load another page when available. Private drafts, message/task source access and commercial capabilities remain enforced, and the destination checks access again. A copied UUID, favourite or old notification never becomes a grant.
 
 In a linked customer enquiry, use **Kursentwurf aus Anfrage öffnen / Open course draft from enquiry**. This opens the recoverable course creator with the source company, time zone and suggested text. Review the text, add the dates, and save either to course planning or directly to the separate offer editor. Reopening the same enquiry revision resumes your draft. After planning a series, **Auftrag für Durchlauf vorbereiten / Prepare offer for run** opens the exact new run in the same offer editor.
 
@@ -968,13 +967,13 @@ All previews remain in the existing in-memory cache. A failed optional area offe
 
 The new cards use existing brand colours, responsive grids, semantic lists and named regions. Dates and times follow the profile time zone; `Europe/Berlin` is used if the profile zone is invalid. The interface supports DE/EN throughout; personal titles and filenames retain their authored language.
 
-The ten component tests verify actual query calls and DOM behaviour: account/role boundaries, personal contract filters, bounded clean file metadata, calendar-error isolation, hiding old metadata after access errors or actor changes, management capability, expertise/deadline suggestions, one shared notification interval and language changes without additional requests.
+The ten component tests verify actual query calls and DOM behaviour: account/role boundaries, personal contract filters, bounded format-validated file metadata, calendar-error isolation, hiding old metadata after access errors or actor changes, management capability, expertise/deadline suggestions, one shared notification interval and language changes without additional requests.
 
 ```bash
 npx vitest run src/features/dashboard/dashboard.test.tsx
 ```
 
-Two additional browser journeys in `tests/e2e/dashboard.spec.ts` use only the canonical disposable test data. They cover actual own/other calendars, a real DM with unread counters, an actually scanned upload and its file-centre link, DE/EN/dark mode, mobile width/axe and MFA management access. Authored scenarios and actually passed browser runs are documented separately in the relevant pull request checks.
+Two additional browser journeys in `tests/e2e/dashboard.spec.ts` use only the canonical disposable test data. They cover actual own/other calendars, a real DM with unread counters, a format-validated upload and its file-centre link, DE/EN/dark mode, mobile width/axe and MFA management access. Authored scenarios and actually passed browser runs are documented separately in the relevant pull request checks.
 
 <a id="section-personal-dashboard"></a>
 
@@ -1023,7 +1022,7 @@ Actual focused checks for this extension: five disposable PostgreSQL groups pass
 legacy-payload defaults. The existing nine personal-dashboard SQL groups are an additional regression entry point.
 
 `scripts/dashboard-personal-api-check.mjs` now asserts the real Auth/RPC shared contact/resource/count projection and exact scoped cleanup. `tests/e2e/dashboard-personal.spec.ts` now asserts the actual course contact, safe actions, shared progress, resource workspace link and absence of internal notes, alongside persisted private checklist/layout, reload, DE/EN, mobile/desktop and axe checks. These native cases are authored; their combined execution is owned by the current complete
-`./portal test` run. Reviewed-version metadata fixtures do not claim a new object transfer; the existing course workspace suite separately exercises real quarantine/ClamAV/Storage/exact-byte downloads.
+`./portal test` run. Reviewed-version metadata fixtures do not claim a new object transfer; the existing course workspace suite separately exercises real staging/format-validation/Storage/exact-byte downloads.
 
 No hosted service, production record, private mailbox or external recipient is changed by this source extension. Current combined/retained-data/platform and activation outcomes belong in the relevant pull request checks.
 
@@ -1348,7 +1347,7 @@ Focused checks actually passed in a disposable PostgreSQL 17 database:
 
 The SQL invoice fixture verifies transaction behavior using fictional clean PDF
 metadata; it does not claim to scan actual bytes. The canonical commercial API
-suite owns real upload/scanner acceptance.
+suite owns real upload validation acceptance.
 
 `jobs-lifecycle-api-check.mjs`, `jobs-capacity-api-check.mjs` and Playwright
 `job-lifecycle.spec.ts` / `job-capacity.spec.ts` are wired into the canonical
@@ -1385,7 +1384,7 @@ lecturer eligibility is not the authority for an administrative file/course task
   offer picker. Search applies explicitly; **Load more choices** requests one more
   page. The existing file uploader appears only after the server resolves the
   exact selected job in the authorized response. MIME checks, quarantine, actual
-  scanning, clean bytes, quotas, retry identity and download policy remain in the
+  format validation, immutable bytes, quotas, retry identity and download policy remain in the
   existing [file pipeline](GUIDE.md#section-files).
 - Creating a topic chat starts no offer query. Switching to a participant channel
   with current `courses.manage`/MFA opens the course picker. Each linked course run
@@ -1490,9 +1489,9 @@ search paths. Final native combined acceptance belongs to the root QA record.
 
 `scripts/job-picker-api-check.mjs` authors actual Auth/MFA/REST cap and purpose
 checks, selected upload reservation and participant channel creation. A reservation
-is quarantined metadata, not a claim that bytes were scanned. The two discovered
+is quarantined metadata, not evidence that file bytes were validated. The two discovered
 desktop/mobile cases in `tests/e2e/job-pickers.spec.ts` additionally author a real
-scanned upload, paging, course deduplication, DE/EN, dark mode, axe, viewport fit
+format-validated upload, paging, course deduplication, DE/EN, dark mode, axe, viewport fit
 and ordinary-account query exclusion. These native API/browser cases have not yet
 run for M8. Existing M7 acceptance does not cover this migration. Record the final
 canonical and retained-data results in the relevant pull request checks and
@@ -1769,7 +1768,7 @@ The `/learning` hub and `/courses/:id/workspace` connect an actual course run to
 
 - Management creates shared preparation items. Assigned teaching staff record progress with optimistic version checks; clients see only explicitly client-visible items. These are shared course tasks, separate from the existing lecturer's personal preparation list.
 - Management explicitly selects one current contact from the course's own organisation. Course members see only the selected name/business email/phone, never internal contact notes or an unrestricted customer directory.
-- Management shares a particular clean, scanned material version with staff, clients, participants or all authorised members and classifies it as material/report. Receipts reference that exact shared version. Replacing the underlying document does not silently replace the agreed file. Withdrawal and membership removal prevent subsequent downloads. The existing document/contract RLS is unchanged: course sharing does not grant general file-centre access.
+- Management shares a particular format-validated material version with staff, clients, participants or all authorised members and classifies it as material/report. Receipts reference that exact shared version. Replacing the underlying document does not silently replace the agreed file. Withdrawal and membership removal prevent subsequent downloads. The existing document/contract RLS is unchanged: course sharing does not grant general file-centre access.
 - Enrolled participants can self-report attendance only around the actual session window. A self-report is labelled unverified. Assigned staff verify an ended session's state and actual minutes, with a required reason. Every correction retains before/after evidence, actor and time in a private audit ledger and rejects stale versions. Clients receive the authorised course attendance report; staff alone see correction reasons/history.
 - The Academy participation report applies the current company-participant relationship to each participant before pagination. Company accounts and assigned teaching staff therefore see only participants currently linked to that course's organisation; ending a participant link removes their row on the next request. Course management can retain its explicitly authorised historical report view, while removed enrolments stay excluded.
 - Course Q&A is shared only among enrolled participants and assigned teaching staff. Personal course notebooks remain owner-only, including against general management access. Notebook conflicts retain the draft and provide explicit reload.
@@ -1818,7 +1817,7 @@ Executed on 16 November 2026 against disposable local resources:
 - All eleven actual Caddy HTTP groups passed after the transport-error privacy correction, preserving public/API routing, headers, private path denial, maintenance fencing and atomic release behaviour. Owned fixture containers/network were removed.
 - A real release-archive regression preserved all fourteen selected PDF runtime/font/lock/license assets with exact manifest hashes and extracted tar bytes. This verifies packaging completeness in a synthetic release fixture; it does not create or approve a production release.
 
-`scripts/course-workspace-api-check.mjs` is authored for the canonical actual Auth/MFA/REST/ClamAV/Storage/Edge flow, including changed underlying file versions and deterministic protected completion bytes. `tests/e2e/course-workspace.spec.ts` supplies two workflows per desktop/mobile target, including client shared preparation/material download and learner notes/Q&A/quiz/feedback/completion PDF, DE/EN/dark/axe and screenshots. Those native suites count as passed only when the root's complete
+`scripts/course-workspace-api-check.mjs` is authored for the canonical actual Auth/MFA/REST/file-validation/Storage/Edge flow, including changed underlying file versions and deterministic protected completion bytes. `tests/e2e/course-workspace.spec.ts` supplies two workflows per desktop/mobile target, including client shared preparation/material download and learner notes/Q&A/quiz/feedback/completion PDF, DE/EN/dark/axe and screenshots. Those native suites count as passed only when the root's complete
 command actually executes them; QA results owns final combined/CI evidence.
 
 No real learner records, production course data, real email recipients, hosting or service settings were changed by this work. Existing fictional course-building-block catalogue references can be used with these workflows; the module does not fabricate attendance, quiz passes, signed certificates or legal acceptance.
@@ -1829,7 +1828,7 @@ No real learner records, production course data, real email recipients, hosting 
 
 # Course Readiness Centre
 
-The preparation centre extends existing course runs, confirmed assignments, contract versions, qualification attestations, scanned files and customer records. `/readiness` lists accessible preparations; `/readiness/:id` shows the checklist, authorised documents, meeting or venue, instructions and tasks. The dashboard widget reads the same server projection. It complements personal teaching preparation and does not replace that separate private workflow.
+The preparation centre extends existing course runs, confirmed assignments, contract versions, qualification attestations, private files and customer records. `/readiness` lists accessible preparations; `/readiness/:id` shows the checklist, authorised documents, meeting or venue, instructions and tasks. The dashboard widget reads the same server projection. It complements personal teaching preparation and does not replace that separate private workflow.
 
 Readiness writes lock the current caller profile before waiting for the course gate. Management permissions, active status and assigned-lecturer/task authority are read after any profile wait and remain protected through the mutation or retained request reply. A role/status change that commits first prevents a stale browser request from confirming preparation.
 
@@ -1899,7 +1898,7 @@ Preparation events keep detailed before/after records privately. Company-wide au
 Executed focused evidence at the initial source checkpoint: 16 actual PostgreSQL groups in an owned networkless disposable fixture; 13 unit/component/API-adapter cases; whole-project TypeScript; focused ESLint. These cover incomplete courses, applicability, agreement/qualification revocation, clean/current material and membership rules, exact scheduling, stale/concurrent settings, idempotent retries, instruction versioning, task permissions/corrections, customer contact privacy,
 suspension/cancellation, private-ledger/anonymous denial, literal authored content, offline mutations, server failures, DE/EN draft preservation and untrusted links.
 
-`scripts/readiness-api-check.mjs` additionally exercises actual native Auth/MFA/REST, a real Edge/ClamAV/Storage material upload, instruction/task flows and immediate suspension. `tests/e2e/readiness.spec.ts` exercises actual management and lecturer UI, outsider denial, DE/EN, light/dark, responsive overflow, axe checks and offline refusal on desktop/mobile. These are canonical native/browser acceptance entry points; consult the source-bound QA results for their actual execution rather than
+`scripts/readiness-api-check.mjs` additionally exercises actual native Auth/MFA/REST, a real Edge format-validated Storage material upload, instruction/task flows and immediate suspension. `tests/e2e/readiness.spec.ts` exercises actual management and lecturer UI, outsider denial, DE/EN, light/dark, responsive overflow, axe checks and offline refusal on desktop/mobile. These are canonical native/browser acceptance entry points; consult the source-bound QA results for their actual execution rather than
 inferring a pass from their presence. The whole regression, native upgrade/retention, PWA and deployment status is recorded separately in the PR and QA results, not inferred from these focused checks.
 
 No hosted database, real customer, production service, SMTP recipient or public marketing website was changed for this feature. X-platform installation and legal acceptance are not claimed.
@@ -2021,7 +2020,7 @@ as a baseline, not invented prior history. The UI pages through all retained rev
 `create_client_request_with_brief`, `save_client_request_brief`, `client_request_brief`, `client_request_history` and `client_request_document_access` check the active database identity and exact current organisation membership. Existing gross-finance capability requires current MFA. Participants, unrelated customers and lecturers gain no new request access. Private tables have RLS and no direct authenticated write grants; history has no update/delete API. Database-owner maintenance and exact
 fictional fixture cleanup remain possible.
 
-The request card offers an explicit upload/share action through the existing file quarantine and malware scanner. It accepts only the uploader’s own clean personal `material` document versions, categorized as material or report. Contracts, CVs, qualifications/evidence and invoices cannot be attached, even by an administrator. An already shared version may be retained by another current member of the same organisation. Ordinary document/Storage RLS is unchanged. The `request_resource` kind in the
+The request card offers an explicit upload/share action through the existing private upload and format-validation flow. It accepts only the uploader’s own clean personal `material` document versions, categorized as material or report. Contracts, CVs, qualifications/evidence and invoices cannot be attached, even by an administrator. An already shared version may be retained by another current member of the same organisation. Ordinary document/Storage RLS is unchanged. The `request_resource` kind in the
 existing course-documents Edge function authorizes the exact request/version, verifies downloaded SHA-256 and rechecks both actual Auth and current request rights before returning bytes. Later private replacement versions do not silently replace agreed bytes; removed shares or memberships stop subsequent downloads.
 
 Repeat booking copies teaching units, unit length, instructions and document requirements, then validates them against the newly chosen sessions. Attachments must be explicitly shared again. No enrolments, attendance, notebook, feedback, quiz attempt or completion record is copied.
@@ -2033,7 +2032,7 @@ Repeat booking copies teaching units, unit length, instructions and document req
 Focused actual checks: nine PostgreSQL groups passed using disposable migration replay, including invalid-creation rollback, organisation/MFA isolation, real concurrent CAS, exact clean-version restrictions, unchanged private-file RLS, replacement/removal, immutable paged history, publication lock, repeat booking and membership/account revocation. Four component tests passed for retained conflict drafts, pending confirmation, teaching-time validation and read-only protected downloads in DE/EN.
 The protected Edge suite includes request/version dispatch and authorization rechecks.
 
-`scripts/client-request-brief-api-check.mjs` exercises actual Auth/REST, the existing scanner, exact uploaded/downloaded bytes, replacement, CAS, history and revocation. `tests/e2e/client-request-brief.spec.ts` exercises real initial UI submission, revision, scanned upload, exact byte download, reload/history and DE/EN accessibility on both configured browser sizes. These are authored canonical acceptance cases; their actual combined execution belongs to the root-owned complete QA run. They are
+`scripts/client-request-brief-api-check.mjs` exercises actual Auth/REST, the existing upload validation, exact uploaded/downloaded bytes, replacement, CAS, history and revocation. `tests/e2e/client-request-brief.spec.ts` exercises real initial UI submission, revision, format-validated upload, exact byte download, reload/history and DE/EN accessibility on both configured browser sizes. These are authored canonical acceptance cases; their actual combined execution belongs to the root-owned complete QA run. They are
 not presented as already passed here.
 
 <a id="section-support-desk"></a>
@@ -2091,7 +2090,7 @@ that information. Internal notes and their history are removed on the server fro
 projections. They do not notify the requester. Staff-capability loss immediately
 redacts retained staff UI projections while detailed permission checks refresh.
 
-Attachments use the existing authenticated upload gateway and malware scan.
+Attachments use the existing authenticated upload gateway and format checks.
 The attachment must be a new dedicated personal material upload with exactly
 one clean, hash-bearing version. Existing CVs, contracts, invoices, course files,
 room files and replacement histories cannot be attached as a shortcut. Linking
@@ -2171,7 +2170,7 @@ for literal rendering, reviewed-version preservation, pending/denied responses,
 DE/EN drafts, offline controls and retained staff-projection redaction.
 
 `scripts/support-api-check.mjs` and `tests/e2e/support.spec.ts` are guarded real
-Auth/MFA/REST/scanner/browser journeys discovered by `./portal test`. Their
+Auth/MFA/REST/file-validation/browser journeys discovered by `./portal test`. Their
 execution and exact-source combined acceptance must be recorded by the integrating
 session; authoring these tests is not a claim that they have passed. This source
 does not enable real email, change hosted data or establish production acceptance.
@@ -2573,7 +2572,7 @@ No production records, real attendance or real learner evaluations were used. QA
 
 # Qualification evidence and verification
 
-The M8 source adds explicit sharing of a **specific own certificate version for a selected topic** to the existing manual management attestation. The evidence picker searches server-side with actual page cursors (20 entries, at most 50). Upload and quarantine remain in the existing Files/ClamAV pipeline. A file, upload or sharing grant alone does not verify a qualification.
+The M8 source adds explicit sharing of a **specific own certificate version for a selected topic** to the existing manual management attestation. The evidence picker searches server-side with actual page cursors (20 entries, at most 50). Upload remains in the existing private file pipeline with byte-format validation. A file, upload or sharing grant alone does not verify a qualification.
 
 In your own profile, select a topic, choose a clean certificate version, confirm the sharing text and save. Management opens the evidence/review-history view for that topic, downloads exactly that version if needed and confirms verification with an optional future UTC expiry. The existing manual review path remains available. A new upload/file replacement does not change an existing sharing grant. Replacing or withdrawing evidence changes neither an existing verification nor accepted
 assignments. A professionally required revocation is an explicit management decision; its validity continues to affect future claims through the final course end.
@@ -2627,7 +2626,7 @@ Executed in the M8 working source: **16 actual PostgreSQL groups**, **22 compone
 SQL cases use an owned random temporary database in the authorised local scratch container. They check actual lock barriers for role revocation through both old and new decision paths, CAS/retry/rollback, only explicitly shared versions, topic removal, MFA and controlled cleanup. Edge tests exercise the actual download logic, including version/hash/owner mismatches and withdrawal during object retrieval. Component cases check explicit consent, lost responses, expiry, cache disposal and targeted
 queries.
 
-`qualifications-api-check.mjs` and `tests/e2e/qualifications.spec.ts` are intended for the canonical isolated `./portal test` environment. Their existence is not yet executed Auth/scanner/browser evidence. Root documents complete native acceptance after the actual run. No external issuer authenticity check, signature validation, automatic email or legal-compliance certification is claimed.
+`qualifications-api-check.mjs` and `tests/e2e/qualifications.spec.ts` are intended for the canonical isolated `./portal test` environment. Their existence is not yet executed Auth/upload/browser evidence. Root documents complete native acceptance after the actual run. No external issuer authenticity check, signature validation, automatic email or legal-compliance certification is claimed.
 
 <a id="section-qualification-passport"></a>
 
@@ -2654,7 +2653,7 @@ was also extracted and checked. The guarded Auth/REST/Edge API and browser downl
 
 # Profile pictures and their permission boundary
 
-Avatar upload uses the private document pipeline. Internal installations scan with ClamAV. Dedicated Academy installations verify the file format and integrity before publication. It does not publish pictures on the internet or make a personal-document bucket readable to peers. Original teaching materials and unrelated local pictures are not imported.
+Avatar upload uses the private document pipeline. Every installation verifies PNG structure and integrity before publication. It does not publish pictures on the internet or make a personal-document bucket readable to peers. Original teaching materials and unrelated local pictures are not imported.
 
 <a id="section-profile-avatars-data-and-api"></a>
 
@@ -2673,9 +2672,9 @@ Avatar upload uses the private document pipeline. Internal installations scan wi
 The profile editor accepts PNG/JPEG/WebP input up to 10 MiB, checks encoded dimensions before browser decoding (edge ≤8192 and ≤16 million pixels), centre-crops a square, resizes to at most 512 px and creates a new PNG. Original filenames, EXIF/GPS data, comments and compressed colour-profile metadata are not copied. This is a normal rasterisation step; it is not a promise to remove information visibly present in the image itself.
 
 API callers upload this **canonical PNG** through the normal multipart document endpoint with `scope=personal`, `kind=avatar`, a fresh `client_id` and file field. The stored output is ≤2 MiB, ≤512 px per edge, 8-bit RGB/RGBA, noninterlaced PNG. The server validates PNG signature, CRCs, chunk order, complete bounded zlib scanlines/filter bytes and permits only image data, colour intent and pixel-density chunks. It rejects textual/EXIF/ICC chunks, oversized images, malformed/truncated/trailing
-data and inflation bombs. Database guards independently enforce personal ownership, canonical MIME and byte-size limits; the gateway holds bytes in private quarantine and verifies the stored bytes. The internal portal also requires a clean ClamAV result. Original general-file formats and access rules are unchanged.
+data and inflation bombs. Database guards independently enforce personal ownership, canonical MIME and byte-size limits; the gateway holds bytes in private quarantine and verifies the stored bytes. The upload gateway publishes only structurally valid, size-bounded PNG bytes. Original general-file formats and access rules are unchanged.
 
-Replacement selects a new exact clean version. Selecting another image or removing it does not silently delete retained old private document objects; retention/purge remains the documented platform follow-up. Archiving a selected underlying image makes the picture unavailable. Ordinary readers cannot request old avatar versions through the picture action.
+Replacement selects a new exact format-validated version. Selecting another image or removing it does not silently delete retained old private document objects; retention/purge remains the documented platform follow-up. Archiving a selected underlying image makes the picture unavailable. Ordinary readers cannot request old avatar versions through the picture action.
 
 <a id="section-profile-avatars-browser-lifecycle-and-design"></a>
 
@@ -2695,8 +2694,8 @@ API and browser suites cover those boundaries.
 
 The following integration suites passed in the canonical guarded `./portal test` project and cannot mutate normal development:
 
-- `scripts/avatars-api-check.mjs` uses the shared actual Auth/MFA fixture/cleanup helper, real PNG/ClamAV/private Storage/hash bytes, invalid-format/metadata/dimensions, generic download/Storage/signed-URL denial, separate client/enrolment visibility/revocation, replacement/removal and suspension.
-- `tests/e2e/avatars.spec.ts` uses actual distinct browser identities, real JPEG input containing fictional source metadata, browser crop/resize, scan/save/reload, exact clean PNG/no EXIF, safe invalid-source retention, permitted peer display, removal, English/dark axe/overflow checks and fictional screenshots.
+- `scripts/avatars-api-check.mjs` uses the shared actual Auth/MFA fixture/cleanup helper, real PNG/format-validation/private Storage/hash bytes, invalid-format/metadata/dimensions, generic download/Storage/signed-URL denial, separate client/enrolment visibility/revocation, replacement/removal and suspension.
+- `tests/e2e/avatars.spec.ts` uses actual distinct browser identities, real JPEG input containing fictional source metadata, browser crop/resize, validate/save/reload, exact clean PNG/no EXIF, safe invalid-source retention, permitted peer display, removal, English/dark axe/overflow checks and fictional screenshots.
 
 Complete local acceptance is recorded below. Physical-device image picking, browser implementations beyond the tested engine and deployed hosting/security remain separate acceptance gates. See `the relevant pull request checks.md` for the exact submitted-revision CI and broader product evidence.
 
@@ -2704,7 +2703,7 @@ Complete local acceptance is recorded below. Physical-device image picking, brow
 
 ### M4-02 integration checkpoint
 
-The canonical `./portal test` run `6bb8adbe` passed the actual avatar API suite with real Auth/MFA, ClamAV, private Storage/hash/bytes and scoped revocation/cleanup. Both full avatar browser journeys passed: desktop 4.9 seconds and mobile 5.2 seconds, including actual source EXIF, 512 px crop/rasterisation, scan/save/reload, peer visibility, metadata stripping, malformed-source retention, removal and English/dark axe/overflow assertions. Their retained fictional screenshots were visually
+The canonical `./portal test` run `6bb8adbe` passed the actual avatar API suite with real Auth/MFA, format validation, private Storage/hash/bytes and scoped revocation/cleanup. Both full avatar browser journeys passed: desktop 4.9 seconds and mobile 5.2 seconds, including actual source EXIF, 512 px crop/rasterisation, validate/save/reload, peer visibility, metadata stripping, malformed-source retention, removal and English/dark axe/overflow assertions. Their retained fictional screenshots were visually
 inspected for readable controls, helper/error text and layout. The blue circle is an intentionally flat-colour image fixture, not an absent picture.
 
 That whole invocation failed two pre-existing global-offline browser cases because the avatar editor unnecessarily repeated the application-wide offline status. The duplicate local notice and unused translation were removed; controls still disable offline and the global connection banner remains the single source for connectivity feedback. A new focused regression and the other avatar/shell source checks passed 8/8. The unchanged actual global-offline browser regression and the complete
@@ -2758,7 +2757,7 @@ No real contact details, production records or email credentials were used.
 # Chat, structured mentions and group moderation
 
 This extends the existing member-only chat described in CHAT_SECURITY.md.
-It uses the same PostgreSQL, Auth, Realtime, scanned file gateway and in-app inbox.
+It uses the same PostgreSQL, Auth, Realtime, authenticated file gateway and in-app inbox.
 No separate application server or external notification service is introduced.
 
 <a id="section-chat-connected-user-flow"></a>
@@ -2775,8 +2774,8 @@ No separate application server or external notification service is introduced.
 - Drafts retain text, selected recipients and retry identity after an uncertain
   response. A changed body, attachment or recipient list creates a new operation.
 - Drop one file onto the composer or use the keyboard-accessible file picker.
-  Both use the existing room-scoped scanner/upload/progress pipeline. Sending is
-  disabled until a clean upload is confirmed. Rejected uploads are not attached;
+  Both use the existing room-scoped upload-validation/progress pipeline. Sending is
+  disabled until a format-validated upload is confirmed. Rejected uploads are not attached;
   multiple-file drops are rejected without starting an upload.
 - Group message deletion controls appear only when the authorized history API
   reports the actor may moderate that room. A confirmation explains the retained
@@ -2871,7 +2870,7 @@ Focused local evidence during implementation:
 - Actual Auth/MFA/REST checks and desktop/mobile browser scenarios are authored for
   canonical `./portal test`; they have not been executed for M7 at this checkpoint.
 
-Native/browser acceptance must include a scanned dropped attachment, profile-to-DM
+Native/browser acceptance must include a validated dropped attachment, profile-to-DM
 navigation, current-member mentions, exact read/renew behavior, permission loss,
 group moderation, DE/EN, dark mode, mobile overflow and axe checks. Do not treat a
 mocked component pass or the earlier M6 acceptance as these M7 results.
@@ -2928,7 +2927,7 @@ This correction was reproduced first and checked by **47 passing file-component 
 
 ## Preserved file pipeline
 
-Uploads check bytes, MIME type and size, hold the file in quarantine, and verify its integrity before publication. Internal installations also scan with ClamAV. Private storage keeps version history and supports rename and archive. Downloads continue using the existing authenticated file gateway with current resource checks and the selected version; tags or folders provide neither a public URL nor a Storage bypass. A metadata row is not evidence of an existing scanned file.
+Uploads check bytes, MIME type and size, hold the file in quarantine, and verify its integrity before publication. All installations validate actual file bytes and supported formats. Private storage keeps version history and supports rename and archive. Downloads continue using the existing authenticated file gateway with current resource checks and the selected version; tags or folders provide neither a public URL nor a Storage bypass. A metadata row is not evidence that a file exists or passed format validation.
 
 The additive CLI-generated migration is `20261116080732_file_discovery_personal_organisation.sql`. The previous 24 migrations are not replaced. The new table has RLS, no client write grants and no admin exception. Public RPCs remain invoker entry points into restricted private implementations with an empty search path and explicit execution grants. A timestamp/UUID index supports discovery pages and an account-bound folder index supports private filters.
 
@@ -2946,7 +2945,7 @@ Before combined M7 acceptance, focused checks passed 18 file component/unit case
 Focused SQL checks use owned temporary UUID databases. They show the old 1,000-row problem and check more than 1,000 accessible metadata records, literal search, complete pagination with equal timestamps and concurrent records, foreign/admin access, private shared-file associations, CAS races, invalid payloads, archiving, revoked permissions and existing suspended token identities. Component checks cover deep links, focus during a pending response, actual cursor forwarding, DE/EN drafts, pending
 saves, conflicts, offline operation and hiding old data. Existing scan-polling, version and exact-download checks remain.
 
-`scripts/files-discovery-api-check.mjs` reproduces the actual REST row cap with more than 1,000 fictional metadata records and checks the new API with actual Auth accounts. `tests/e2e/file-discovery.spec.ts` adds desktop/mobile, actual pages, a real scanned upload and byte-identical download after organisation, role boundaries, DE/EN, dark mode, offline operation, archive and axe. Authored native API/browser cases are **not** passed runs. The combined checks actually executed are documented in
+`scripts/files-discovery-api-check.mjs` reproduces the actual REST row cap with more than 1,000 fictional metadata records and checks the new API with actual Auth accounts. `tests/e2e/file-discovery.spec.ts` adds desktop/mobile, actual pages, a real format-validated upload and byte-identical download after organisation, role boundaries, DE/EN, dark mode, offline operation, archive and axe. Authored native API/browser cases are **not** passed runs. The combined checks actually executed are documented in
 QA results.
 
 Independent course/organisation file contexts, hierarchical shared folders, expiring sharing links, restricted archive formats and retention/purge tools remain further master-prompt work. This change creates no external storage, public sharing or new infrastructure.
@@ -3463,7 +3462,7 @@ link is preserved. The separate priced client-request workflow is not silently
 populated with fabricated fees.
 
 Requirements are currently captured as text. Public file uploads are not enabled
-by this endpoint; any later public attachment workflow must reuse bounded scanning
+by this endpoint; any later public attachment workflow must reuse bounded file validation
 and explicit private resource permissions rather than accepting arbitrary links.
 
 <a id="section-website-enquiries-deployment-and-test-evidence"></a>

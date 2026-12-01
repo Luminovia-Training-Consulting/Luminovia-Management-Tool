@@ -21,13 +21,13 @@ observations. The router forwards upload bodies as a single stream. Worker retir
 
 ## Host/network agreement
 
-The external Docker network is luminovia-portal-backend by default. Create it before starting either Compose project. Caddy and ClamAV join this same network. Caddy mounts `/opt/luminovia-portal/www` at `/srv`, follows `/srv/current` for the active release, and serves shared immutable assets from `/srv/assets`. Keep that parent mount stable when switching releases; never put secrets or data under it.
+The external Docker network is luminovia-portal-backend by default. Create it before starting either Compose project. Caddy joins this same network. Caddy mounts `/opt/luminovia-portal/www` at `/srv`, follows `/srv/current` for the active release, and serves shared immutable assets from `/srv/assets`. Keep that parent mount stable when switching releases; never put secrets or data under it.
 
 Caddy proxies the public API prefix /backend/ to api:8000 while stripping /backend. Envoy's service has aliases api, api-gw, envoy and kong. All backend service ports stay inside Docker except the worker SMTP port, which is published on the Auth container only as `127.0.0.1:2526`; Mailpit's web/API is likewise loopback-only on `127.0.0.1:8025`. There is no public mailbox UI, SMTP listener or mail-relay control endpoint. The relay shares the Auth network namespace and binds the Auth-specific listener only to `127.0.0.1:2525` inside that namespace. The worker and control service retain the internal `mail-relay` DNS alias.
 
 Caddy must allow only the intended Auth, REST, Realtime WebSocket, Storage and named Functions API routes. In particular, block Auth administration from the public Caddy route; the application Edge functions can still use Auth's administrator API over the internal gateway. Do not expose Studio, SQL, metadata or private files through another Caddy route.
 
-ClamAV has no host port. Functions use PORTAL_CLAMAV_HOST=clamav and PORTAL_CLAMAV_PORT=3310. Both HTTPS scanner variables are intentionally absent; even an empty PORTAL_SCANNER_URL or PORTAL_SCANNER_TOKEN would select HTTPS configuration and fail closed. Preserve the reusable HTTPS code for another architecture, but do not introduce a separate public scanner endpoint here.
+File uploads use bounded type, signature, size and image-structure validation before immutable publication.
 
 ## Create configuration once
 
@@ -133,12 +133,12 @@ Run the offline check:
 
 It verifies actual HMAC/ECDSA signatures and opaque-key checksums, /backend mail URL resolution, public-secret separation, exclusive 0600 writes, Compose bind sources and the no-public-backend-port/Auth configuration. It does not start containers or contact Supabase Cloud.
 
-Historical hosted acceptance on this development instance included TOTP/AAL2 before the product changed to password-only authentication. That record does not verify the current no-MFA configuration or current release. Re-run the current hosted acceptance after its forward migration and reviewed release. Earlier evidence, including private invitations, RLS rejection, malware scans, complete job claims, file persistence and WSS revocation, remains historical and is documented
+Historical hosted acceptance on this development instance included TOTP/AAL2 before the product changed to password-only authentication. That record does not verify the current no-MFA configuration or current release. Re-run the current hosted acceptance after its forward migration and reviewed release. Earlier evidence, including private invitations, RLS rejection, format validation, complete job claims, file persistence and WSS revocation, remains historical and is documented
 in [HOSTINGER_DEVELOPMENT](../README.md).
 
 The real off-site database plus object backup passed an isolated restore with exact roles/membership grantors/options, RLS, counts, quotas and private object SHA-256. A separate candidate restore into 17.12 also matched all eleven migration SQL sources. Neither drill overwrote the VPS. Backup/restore helpers accept only reviewed immutable 17.6/17.12 images and default recovery to the backup's own image. Secrets and Vault encryption material require their separate protected recovery source.
 
-Hosted scanner-outage behavior, complete DE/EN/mobile/PWA/platform checks, maximum-size throughput and future 100 GB/member-load recovery remain separate acceptance work. Large-file maximums and configurable quotas are code limits, not tested KVM1 throughput or space. Mailpit capture does not establish external SMTP deliverability.
+complete DE/EN/mobile/PWA/platform checks, maximum-size throughput and future 100 GB/member-load recovery remain separate acceptance work. Large-file maximums and configurable quotas are code limits, not tested KVM1 throughput or space. Mailpit capture does not establish external SMTP deliverability.
 
 Back up PostgreSQL, actual Storage object bytes, signing/encryption keys and deployment settings consistently. A database-only dump omits the documents. No production acceptance is implied by development startup.
 

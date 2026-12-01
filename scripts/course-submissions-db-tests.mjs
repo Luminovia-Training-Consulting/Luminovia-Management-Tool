@@ -86,9 +86,9 @@ await withTestDatabase("course_submissions_test", async ({sql, actor}) => {
     await assert.rejects(access(learner, draft.version_id), denied);
     await assert.rejects(actor(learner, scanQuery(draft, "begin", null, digest, null)), denied);
     const lease = await scan(draft, "begin", null, digest);
-    await assert.rejects(scan(draft, "clean", randomUUID(), digest, "ClamAV fixture"), denied);
-    await assert.rejects(scan(draft, "clean", lease, "b".repeat(64), "ClamAV fixture"), denied);
-    assert.equal(await scan(draft, "clean", lease, digest, "ClamAV fixture"), lease);
+    await assert.rejects(scan(draft, "clean", randomUUID(), digest, "Luminovia file format validation v1"), denied);
+    await assert.rejects(scan(draft, "clean", lease, "b".repeat(64), "Luminovia file format validation v1"), denied);
+    assert.equal(await scan(draft, "clean", lease, digest, "Luminovia file format validation v1"), lease);
     assert.equal(await scan(draft, "end", lease), lease);
     assert.deepEqual((await list(learner)).entries.map((row) => [row.version_id, row.can_withdraw, row.participant]),
         [[draft.version_id, true, null]]);
@@ -128,7 +128,7 @@ await withTestDatabase("course_submissions_test", async ({sql, actor}) => {
     const inFlight = await reserve(learner, randomUUID());
     const inFlightLease = await scan(inFlight, "begin", null, digest);
     await enable(admin, false);
-    await assert.rejects(scan(inFlight, "clean", inFlightLease, digest, "ClamAV fixture"), denied);
+    await assert.rejects(scan(inFlight, "clean", inFlightLease, digest, "Luminovia file format validation v1"), denied);
     assert.equal(await scan(inFlight, "end", inFlightLease), inFlightLease);
     assert.equal((await list(learner)).can_upload, false);
     assert.equal((await list(learner)).entries[0]?.can_withdraw, false);
@@ -138,7 +138,7 @@ await withTestDatabase("course_submissions_test", async ({sql, actor}) => {
     const removedDraft = await reserve(learner, randomUUID());
     const removedLease = await scan(removedDraft, "begin", null, digest);
     await sql(`update public.course_enrolments set status='completed' where course_run_id=${q(run)} and user_id=${q(learner)}`);
-    await assert.rejects(scan(removedDraft, "clean", removedLease, digest, "ClamAV fixture"), denied);
+    await assert.rejects(scan(removedDraft, "clean", removedLease, digest, "Luminovia file format validation v1"), denied);
     await scan(removedDraft, "end", removedLease);
     assert.equal((await list(learner)).can_upload, false);
     await sql(`update public.course_enrolments set status='enrolled' where course_run_id=${q(run)} and user_id=${q(learner)}`);
@@ -147,7 +147,7 @@ await withTestDatabase("course_submissions_test", async ({sql, actor}) => {
     assert.equal((await list(client)).entries.length, 0);
     const retry = await scan(inFlight, "begin", null, digest);
     await rpc(admin, "set_company_premium", company, false, 1, randomUUID());
-    await assert.rejects(scan(inFlight, "clean", retry, digest, "ClamAV fixture"), denied);
+    await assert.rejects(scan(inFlight, "clean", retry, digest, "Luminovia file format validation v1"), denied);
     await scan(inFlight, "end", retry);
     await assert.rejects(list(admin), denied);
     console.log("PASS course closure, enrolment and Premium revocation during scanning, safe withdrawal and retained lease settlement");
@@ -238,7 +238,7 @@ await withTestDatabase("course_submissions_test", async ({sql, actor}) => {
     const timed = await examReserve(learner);
     await assert.rejects(submit(learner, timed), denied);
     const timedLease = await scan(timed, "begin", null, digest);
-    assert.equal(await scan(timed, "clean", timedLease, digest, "ClamAV fixture"), timedLease);
+    assert.equal(await scan(timed, "clean", timedLease, digest, "Luminovia file format validation v1"), timedLease);
     assert.equal(await scan(timed, "end", timedLease), timedLease);
     assert.equal((await state(learner)).draft.version_id, timed.version_id);
     assert.ok(!(await list(teacher)).entries.some((row) => row.version_id === timed.version_id));

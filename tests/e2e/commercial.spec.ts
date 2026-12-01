@@ -892,7 +892,7 @@ test("a scanned exceptional invoice can be submitted and downloaded through the 
             document_id: document.id,
             sha256: createHash("sha256").update(pdf).digest("hex"),
             status: "clean",
-            scanner_version: expect.stringMatching(/^ClamAV\s/),
+            scanner_version: "Luminovia file format validation v1",
         });
 
         const submission = page.waitForResponse((response) =>

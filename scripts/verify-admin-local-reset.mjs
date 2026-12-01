@@ -57,7 +57,7 @@ const upload = await client.storage
     { contentType: "application/pdf" },
   );
 assert.equal(upload.error, null, "Fictional file must exist before reset");
-for (const prefix of ["supabase_db", "supabase_storage", "portal_clamav"])
+for (const prefix of ["supabase_db", "supabase_storage"])
   assert.ok(
     dockerNames("volume").includes(`${prefix}_${config.id}`),
     `Expected seeded ${prefix} volume`,

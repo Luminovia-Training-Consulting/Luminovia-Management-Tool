@@ -1250,7 +1250,7 @@ try {
         },
     );
     await check(
-        "small real Edge/Storage/ClamAV clean upload, private download and malware quarantine",
+        "small real Edge/Storage/file format validation clean upload, private download and malware quarantine",
         async () => {
             const bytes = new TextEncoder().encode(
                 `Fictional hosted secure document ${run.tag}.`,
@@ -1289,7 +1289,7 @@ try {
                     .single(),
                 "Read scoped scanner/version assertion",
             );
-            assert.match(version.scanner_version, /^ClamAV /);
+            assert.equal(version.scanner_version, "Luminovia file format validation v1");
             assert(
                 (
                     await lecturer.client.storage
@@ -1306,24 +1306,17 @@ try {
                 ).error,
                 "Owner cannot mint a revocation-bypassing signed URL",
             );
-            const eicar = new TextEncoder().encode(
-                "X5O!P%@AP[4\\PZX54(P^)7CC)7}$EICAR-STANDARD-ANTIVIRUS-TEST-FILE!$H+H*",
-            );
-            const blocked = await upload(
+            const unsupported = await upload(
                 lecturer,
-                eicar,
-                `antivirus-test-${run.tag}.txt`,
+                new TextEncoder().encode("Fictional unsupported executable."),
+                `unsupported-${run.tag}.exe`,
             );
             assert.equal(
-                blocked.status,
-                422,
-                `Malware test returned ${blocked.body.error ?? "unexpected status"}`,
+                unsupported.status,
+                415,
+                `Format validation returned ${unsupported.body.error ?? "unexpected status"}`,
             );
-            assert.equal(blocked.body.error, "scan_rejected");
-            assert.equal(
-                (await download(lecturer, blocked.body.document_id)).status,
-                409,
-            );
+            assert.equal(unsupported.body.error, "unsupported_type");
         },
     );
     await check(

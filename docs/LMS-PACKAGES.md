@@ -39,7 +39,7 @@ The approved White Label setup selects the Academy's LMS package separately from
 
 The current implementation moves the internal participant invitation, class
 placement, enrolment, attendance register, ordinary course materials, curriculum and programme operations
-to Standard. The material picker lists eligible clean versions for course managers.
+to Standard. The material picker lists eligible format-validated versions for course managers.
 Ordinary material metadata and reuse are available in Standard with the existing file ownership and scope checks. Changing competency links still requires Premium. Standard programme progress can use a completed enrolment
 where there is no formal receipt history. If a receipt exists, its revocation
 still withdraws the corresponding credit.

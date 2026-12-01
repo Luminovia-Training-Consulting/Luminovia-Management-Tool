@@ -1,12 +1,9 @@
 /**
- * Real Auth/HTTP checks for private document versions, scan status and access boundaries.
+ * Real Auth/HTTP checks for private document versions, format validation and access boundaries.
  * Separate fictional identities verify actual API results and denied access; responses are not browser mocks.
  */
 import assert from "node:assert/strict";
 import {createHash, randomUUID} from "node:crypto";
-import {execFileSync} from "node:child_process";
-
-import {readFileSync} from "node:fs";
 import {createClient} from "@supabase/supabase-js";
 import {assertPasswordOnly} from "./testing/password-only.mjs";
 import {portalJsonResponse} from "./testing/openapi-contract.mjs";
@@ -116,8 +113,6 @@ async function download(actor, id, versionId) {
     });
 }
 
-let scannerStopped = false,
-    scannerName;
 try {
     const a = await fixture("lecturer"),
         b = await fixture("lecturer"),
@@ -157,7 +152,7 @@ try {
         versions[0].sha256,
         createHash("sha256").update(bytes).digest("hex"),
     );
-    assert.match(versions[0].scanner_version, /^ClamAV /);
+    assert.equal(versions[0].scanner_version, "Luminovia file format validation v1");
     const own = await download(a, doc.id);
     assert.equal(own.status, 200);
     assert.deepEqual(new Uint8Array(await own.arrayBuffer()), bytes);
@@ -407,61 +402,10 @@ try {
         ).error,
         "Removed member cannot reserve a new upload",
     );
-    const eicar = new TextEncoder().encode(
-        "X5O!P%@AP[4\\PZX54(P^)7CC)7}$EICAR-STANDARD-ANTIVIRUS-TEST-FILE!$H+H*",
-    );
-    const rejected = await upload(a, eicar, "antivirus-test.txt");
-    assert.equal(rejected.status, 422, JSON.stringify(rejected.body));
-    assert.equal(rejected.body.error, "scan_rejected");
-    assert.equal((await download(a, rejected.body.document_id)).status, 409);
-    if (process.env.PORTAL_TEST_MODE === "1") {
-        const project = /^project_id\s*=\s*"([a-zA-Z0-9_-]+)"/m.exec(
-            readFileSync("supabase/config.toml", "utf8"),
-        )?.[1];
-        assert.ok(
-            project?.startsWith("luminovia-portal-test-"),
-            "Scanner interruption only permitted in the isolated test project",
-        );
-        scannerName = `portal_scanner_${project}`;
-        execFileSync("docker", ["stop", scannerName], {stdio: "pipe"});
-        scannerStopped = true;
-        const pending = await upload(a, bytes, "scanner-down.txt");
-        assert.equal(pending.status, 503);
-        assert.equal(pending.body.error, "scanner_unavailable");
-        assert.equal((await download(a, pending.body.document_id)).status, 409);
-        const pendingVersion = await checked(
-            service
-                .from("document_versions")
-                .select("client_id")
-                .eq("document_id", pending.body.document_id)
-                .single(),
-            "Read isolated quarantine retry key",
-        );
-        const alteredPending = await upload(
-            a,
-            changedBytes,
-            "scanner-down.txt",
-            {},
-            pendingVersion.client_id,
-        );
-        assert.equal(
-            alteredPending.status,
-            409,
-            "Different bytes cannot replace an immutable quarantined retry",
-        );
-        execFileSync(process.execPath, ["scripts/local-scanner.mjs", "start"], {
-            stdio: "pipe",
-            timeout: 240000,
-        });
-        scannerStopped = false;
-        const recovered = await upload(a, bytes, "scanner-recovered.txt");
-        assert.equal(
-            recovered.status,
-            200,
-            "Scanner must actually resume clean uploads after outage, not merely restart its container",
-        );
-        assert.equal(recovered.body.document.status, "clean");
-    }
+    const invalidPdf = new TextEncoder().encode("Not a PDF document.");
+    const rejected = await upload(a, invalidPdf, "invalid.pdf");
+    assert.equal(rejected.status, 415, JSON.stringify(rejected.body));
+    assert.deepEqual(rejected.body, { error: "unsupported_type" });
     await checked(
         a.client.rpc("rename_document", {
             p_id: doc.id,
@@ -476,14 +420,9 @@ try {
         "Archived documents cannot be downloaded",
     );
     console.log(
-        "PASS: actual Auth/Edge/Storage/ClamAV: content validation, private clean/quarantine buckets, real malware-test rejection, immutable version hashes, idempotency, admin/peer/anonymous IDOR denial, no direct storage/signed-URL bypass, clean chat attachments and immediate membership revocation." +
-        (process.env.PORTAL_TEST_MODE === "1"
-            ? " Isolated scanner-outage fails closed."
-            : ""),
+        "PASS: actual Auth/Edge/Storage file validation, private staging/publication buckets, format rejection, immutable version hashes, idempotency, admin/peer/anonymous IDOR denial, no direct storage/signed-URL bypass, clean chat attachments and immediate membership revocation.",
     );
 } finally {
-    if (scannerStopped && scannerName)
-        execFileSync("docker", ["start", scannerName], {stdio: "pipe"});
     if (users.length) {
         const docs = await checked(
             service.from("documents").select("id").in("owner_id", users),

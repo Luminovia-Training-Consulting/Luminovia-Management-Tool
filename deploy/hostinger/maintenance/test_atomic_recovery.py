@@ -37,7 +37,7 @@ class Installation:
         self.volume_labels = {}
         self.wrong_owner = False
         self.fail_copy = False
-        for identity, project, service, destination, kind, value in (*recovery.MOUNTS, recovery.CLAMAV):
+        for identity, project, service, destination, kind, value in recovery.MOUNTS:
             name = recovery._container(project, service)
             if name not in self.running:
                 self.running[name] = True
@@ -95,9 +95,9 @@ class Installation:
             self.running[recovery._container(project, name)] = args[0] == "up"
         return b"{}"
 
-    def restart_old(self, include_clamav=False):
+    def restart_old(self):
         self.compose("backend", ["up", "-d", "--wait", "--force-recreate", "--no-deps", "db", "mailpit", *recovery.WRITERS])
-        self.compose("web", ["up", "-d", "--wait", "--force-recreate", "--no-deps", "web", *(("clamav",) if include_clamav else ())])
+        self.compose("web", ["up", "-d", "--wait", "--force-recreate", "--no-deps", "web"])
 
 
 # Verify physical file preservation and a closed API fence through simulated recovery failures.
@@ -114,8 +114,6 @@ class AtomicRecoveryTests(unittest.TestCase):
             self.assertTrue(updater.running[recovery._container(recovery.BACKEND, "mailpit")])
             self.assertFalse(updater.paused[recovery._container(recovery.WEB, "web")])
             for name, path in updater.paths.items():
-                if name == "clamav-signatures":
-                    continue
                 (path / "state.bin").write_bytes(b"failed candidate data")
                 (path / "candidate-only.bin").write_bytes(b"preserve this private failure evidence")
             calls = []
@@ -135,21 +133,8 @@ class AtomicRecoveryTests(unittest.TestCase):
             self.assertEqual(calls, ["restart", "health"])
             self.assertTrue((updater.root / "www/maintenance.enabled").exists())
             for name in initial:
-                if name != "clamav-signatures":
-                    self.assertEqual((checkpoint / "failed-state" / name / "state.bin").read_bytes(), b"failed candidate data")
-                    self.assertTrue((checkpoint / "failed-state" / name / "candidate-only.bin").exists())
-            self.assertFalse(any("clamav" in " ".join(call) for call in updater.calls))
-
-    def test_changed_clamav_alone_is_paused_and_its_signatures_can_be_restored(self):
-        with tempfile.TemporaryDirectory() as directory:
-            updater = Installation(directory)
-            old = (updater.paths["clamav-signatures"] / "state.bin").read_bytes()
-            checkpoint = recovery.create_checkpoint(updater, include_clamav=True)
-            self.assertIn(("docker", "pause", "luminovia-portal-clamav-1"), updater.calls)
-            self.assertIn(("docker", "unpause", "luminovia-portal-clamav-1"), updater.calls)
-            (updater.paths["clamav-signatures"] / "state.bin").write_bytes(b"candidate signatures")
-            recovery.restore_checkpoint(updater, checkpoint, public_unblocked=False, restart_old_runtime=lambda: updater.restart_old(True), verify_health=lambda: None)
-            self.assertEqual((updater.paths["clamav-signatures"] / "state.bin").read_bytes(), old)
+                self.assertEqual((checkpoint / "failed-state" / name / "state.bin").read_bytes(), b"failed candidate data")
+                self.assertTrue((checkpoint / "failed-state" / name / "candidate-only.bin").exists())
 
     def test_public_unblock_corrupt_checkpoint_and_consumed_checkpoint_fail_closed(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -216,8 +201,7 @@ class AtomicRecoveryTests(unittest.TestCase):
             updater = Installation(directory)
             checkpoint = recovery.create_checkpoint(updater)
             for name, path in updater.paths.items():
-                if name != "clamav-signatures":
-                    (path / "state.bin").write_bytes(b"preserve failed candidate")
+                (path / "state.bin").write_bytes(b"preserve failed candidate")
             original_rename = os.rename
             failed_once = False
 
@@ -231,9 +215,8 @@ class AtomicRecoveryTests(unittest.TestCase):
             with patch.object(recovery.os, "rename", side_effect=injected), self.assertRaisesRegex(recovery.RecoveryError, "restore_swap_failed"):
                 recovery.restore_checkpoint(updater, checkpoint, public_unblocked=False, restart_old_runtime=lambda: self.fail("must not restart partial swap"), verify_health=lambda: self.fail("must not verify partial swap"))
             for name, path in updater.paths.items():
-                if name != "clamav-signatures":
-                    self.assertEqual((path / "state.bin").read_bytes(), b"preserve failed candidate")
-                    self.assertTrue((checkpoint / "copies" / name / "state.bin").read_bytes().startswith(b"fictional preupdate"))
+                self.assertEqual((path / "state.bin").read_bytes(), b"preserve failed candidate")
+                self.assertTrue((checkpoint / "copies" / name / "state.bin").read_bytes().startswith(b"fictional preupdate"))
             self.assertEqual(json.loads((checkpoint / "manifest.json").read_text())["status"], "restore_swap_failed")
             self.assertTrue((updater.root / "www/maintenance.enabled").exists())
 
