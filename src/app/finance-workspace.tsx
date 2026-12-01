@@ -163,7 +163,12 @@ export function FinanceWorkspace({ scope }: { scope: FinanceScope }) {
         )}
       >
         {visible.map(({ suffix: path, label, personal, staff }) => (
-          <NavLink key={path} to={base + path} end={path !== "/analytics"}>
+          <NavLink
+            key={path}
+            className={scope === "company" ? "navigation-tile" : undefined}
+            to={base + path}
+            end={path !== "/analytics"}
+          >
             <strong>
               {t(
                 scope === "personal" && path === "/accounting"

@@ -13,8 +13,6 @@ export function ApiNavigation({ children }: { children?: ReactNode }) {
       {children}
       <SectionLink
         to="/api/docs"
-        className="tone-card"
-        data-tone="blue"
         title={documentation}
         description={
           de
@@ -25,8 +23,6 @@ export function ApiNavigation({ children }: { children?: ReactNode }) {
       />
       <SectionLink
         to="/api/swagger"
-        className="tone-card"
-        data-tone="violet"
         title="Swagger UI"
         description={
           de
@@ -37,8 +33,6 @@ export function ApiNavigation({ children }: { children?: ReactNode }) {
       />
       <SectionLink
         to="/api/openapi.json"
-        className="tone-card"
-        data-tone="mint"
         title="OpenAPI JSON"
         description={
           de

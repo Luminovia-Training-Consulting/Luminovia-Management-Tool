@@ -173,13 +173,11 @@
   gap: 0.65rem;
   padding: 1.4rem;
   border-radius: 1.2rem 1.2rem 1.2rem 0.4rem;
-  color: var(--ink);
-  text-decoration: none;
   min-width: 0;
 }
 
 .help-card > svg {
-  color: var(--section-accent);
+  color: var(--muted);
 }
 
 .help-card h3,

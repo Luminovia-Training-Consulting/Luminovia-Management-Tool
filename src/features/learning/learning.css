@@ -436,19 +436,8 @@
   align-items: center;
   min-height: 44px;
   padding: 0.45rem 0.75rem;
-  border: 1px solid var(--line);
   border-radius: 0.75rem;
-  background: var(--surface);
-  color: var(--ink);
-  text-decoration: none;
   overflow-wrap: anywhere;
-}
-
-.course-room-navigation a:hover,
-.course-room-navigation a[aria-current="location"] {
-  border-color: var(--brand);
-  background: color-mix(in srgb, var(--blue-soft) 65%, var(--surface));
-  color: var(--ink);
 }
 
 .course-room-navigation a[aria-current="location"] {

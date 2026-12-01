@@ -108,7 +108,6 @@ export function AdminNavigation() {
         <nav className="section-navigation" aria-label={t("admin")}>
           <SectionLink
             to="/admin"
-            className="navigation-tile"
             title={t("adminOverview")}
             description={t("adminOverviewDescription")}
             aria-current={overview && !legacyAssignment ? "page" : undefined}
@@ -116,7 +115,6 @@ export function AdminNavigation() {
           {areaLinks.map(([area, { to, label, description }]) => (
             <SectionLink
               key={to}
-              className="navigation-tile"
               to={to}
               title={t(label)}
               description={t(description)}

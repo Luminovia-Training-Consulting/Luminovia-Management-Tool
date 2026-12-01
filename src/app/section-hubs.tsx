@@ -113,15 +113,6 @@ const sections = {
   ],
 } as const;
 
-const sectionTones = {
-  catalogue: "blue",
-  readiness: "mint",
-  delivery: "peach",
-  reviews: "violet",
-  help: "blue",
-  support: "mint",
-} as const;
-
 export function SectionHub({
   kind,
   current,
@@ -191,8 +182,6 @@ export function SectionHub({
       >
         {items.map(([id, german, english, , descriptionDe, descriptionEn]) => {
           const props = {
-            className: "tone-card",
-            "data-tone": sectionTones[id],
             title: de ? german : english,
             description: de ? descriptionDe : descriptionEn,
             "aria-current":

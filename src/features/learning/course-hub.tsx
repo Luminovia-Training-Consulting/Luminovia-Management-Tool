@@ -192,12 +192,12 @@ function ConnectedLearningHub({ academy }: { academy?: "active" | "grace" }) {
     <div className="course-learning-hub">
       {(academy || roles.data?.includes("participant") || !materials) && (
         <nav className="course-learning-nav" aria-label={t("hub")}>
-          <Button asChild variant={dashboard ? "default" : "secondary"}>
+          <Button asChild variant="navigation">
             <Link to="/learning" aria-current={dashboard ? "page" : undefined}>
               {t("hub")}
             </Link>
           </Button>
-          <Button asChild variant={materials ? "default" : "secondary"}>
+          <Button asChild variant="navigation">
             <Link
               to="/learning?view=materials"
               aria-current={materials ? "page" : undefined}
@@ -205,7 +205,7 @@ function ConnectedLearningHub({ academy }: { academy?: "active" | "grace" }) {
               {t("materialLibrary")}
             </Link>
           </Button>
-          <Button asChild variant={programmes ? "default" : "secondary"}>
+          <Button asChild variant="navigation">
             <Link
               to="/learning?view=programmes"
               aria-current={programmes ? "page" : undefined}
@@ -214,7 +214,7 @@ function ConnectedLearningHub({ academy }: { academy?: "active" | "grace" }) {
             </Link>
           </Button>
           {premium && (academy || roles.data?.includes("participant")) && (
-            <Button asChild variant={portfolio ? "default" : "secondary"}>
+            <Button asChild variant="navigation">
               <Link
                 to="/learning?view=portfolio"
                 aria-current={portfolio ? "page" : undefined}
@@ -224,7 +224,7 @@ function ConnectedLearningHub({ academy }: { academy?: "active" | "grace" }) {
             </Button>
           )}
           {premium && (
-            <Button asChild variant={results ? "default" : "secondary"}>
+            <Button asChild variant="navigation">
               <Link
                 to="/learning?view=results"
                 aria-current={results ? "page" : undefined}

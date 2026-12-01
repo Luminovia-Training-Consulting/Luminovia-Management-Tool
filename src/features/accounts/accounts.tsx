@@ -91,7 +91,7 @@ function AccountProfileDialog({
         >
           <Button
             type="button"
-            variant={showExpertise ? "secondary" : "default"}
+            variant="navigation"
             aria-pressed={!showExpertise}
             onClick={() => setView("profile")}
           >
@@ -99,7 +99,7 @@ function AccountProfileDialog({
           </Button>
           <Button
             type="button"
-            variant={showExpertise ? "default" : "secondary"}
+            variant="navigation"
             aria-pressed={showExpertise}
             onClick={() => {
               setOpenedExpertise(true);

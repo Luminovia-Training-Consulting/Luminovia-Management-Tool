@@ -508,7 +508,7 @@ function ChatDirectory({ actor }: { actor: string }) {
             >
               <Button
                 type="button"
-                variant={!showArchived ? "default" : "secondary"}
+                variant="navigation"
                 aria-pressed={!showArchived}
                 onClick={() => changeFilter({ archived: false })}
               >
@@ -516,7 +516,7 @@ function ChatDirectory({ actor }: { actor: string }) {
               </Button>
               <Button
                 type="button"
-                variant={showArchived ? "default" : "secondary"}
+                variant="navigation"
                 aria-pressed={showArchived}
                 onClick={() => changeFilter({ archived: true })}
               >
@@ -524,7 +524,7 @@ function ChatDirectory({ actor }: { actor: string }) {
               </Button>
               <Button
                 type="button"
-                variant={filter.unread ? "default" : "secondary"}
+                variant="navigation"
                 aria-pressed={filter.unread}
                 onClick={() => changeFilter({ unread: !filter.unread })}
               >

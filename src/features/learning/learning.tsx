@@ -1489,6 +1489,7 @@ function CourseWorkspaceLayout({
             {currentSection === "course-overview" &&
               (learner || (hasRegister && !showManagementActions)) && (
                 <Link
+                  className="navigation-tile"
                   to={{
                     search: location.search,
                     hash: learner ? "#course-materials" : "#course-register",
@@ -1510,6 +1511,7 @@ function CourseWorkspaceLayout({
                   {sections.map(({ id, label }) => (
                     <li key={id}>
                       <Link
+                        className="navigation-tile"
                         to={{
                           pathname: location.pathname,
                           search: location.search,

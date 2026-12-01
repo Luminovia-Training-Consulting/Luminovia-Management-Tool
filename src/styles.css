@@ -2595,15 +2595,12 @@ legend {
   padding: 10px 17px;
   font-size: 13px;
   border-radius: 9px;
-  color: var(--muted);
-  min-height: 42px;
+  min-height: 44px;
   display: flex;
   align-items: center;
 }
 
-.admin-tabs a.active {
-  color: var(--brand);
-  background: var(--blue-soft);
+.admin-tabs a[aria-current] {
   font-weight: 650;
 }
 
@@ -4022,24 +4019,6 @@ summary:focus-visible {
   overflow-wrap: anywhere;
   padding: 0.72rem 0.9rem;
   border-radius: 0.75rem;
-  color: var(--ink);
-  text-decoration: none;
-}
-
-.section-navigation > :is(a, button):not(.tone-card, .navigation-tile) {
-  background: var(--surface);
-  border: 1px solid var(--line);
-}
-
-.section-navigation > :is(a, button):not(.tone-card, .navigation-tile):hover,
-.section-navigation
-  > :is(a, button):not(.tone-card, .navigation-tile)[aria-current] {
-  border-color: var(--brand);
-}
-
-.section-navigation
-  > :is(a, button):not(.tone-card, .navigation-tile)[aria-current] {
-  background: var(--blue-soft);
 }
 
 .section-navigation small {
@@ -4047,19 +4026,24 @@ summary:focus-visible {
 }
 
 /* Destination links use the theme's neutral surfaces, with an accent for selection. */
-.navigation-tile {
+:is(.navigation-tile, .section-navigation > :is(a, button)) {
   color: var(--ink);
   background: var(--surface);
   border: 1px solid var(--line);
   text-decoration: none;
 }
 
-.navigation-tile:hover {
+:is(.navigation-tile, .section-navigation > :is(a, button)):hover:not(
+    :disabled
+  ) {
   background: color-mix(in srgb, var(--ink) 5%, var(--surface));
   border-color: var(--input-border);
 }
 
-.navigation-tile[aria-current] {
+:is(.navigation-tile, .section-navigation > :is(a, button)):is(
+  [aria-current]:not([aria-current="false"]),
+  [aria-pressed="true"]
+) {
   background: color-mix(in srgb, var(--brand) 8%, var(--surface));
   border-color: var(--brand);
   box-shadow: inset 0 -2px var(--brand);

@@ -17,15 +17,6 @@ import helpCatalogue from "@edition-help";
 import { type GuideArea, type GuideModule, guideText } from "./guide";
 import "./help.css";
 
-const helpTones = [
-  "blue",
-  "mint",
-  "peach",
-  "violet",
-  "amber",
-  "coral",
-] as const;
-
 const labels = {
   title: { de: "Hilfe & Anleitungen", en: "Help & guides" },
   subtitle: {
@@ -223,8 +214,6 @@ export function HelpCenter({ embedded = false }: { embedded?: boolean }) {
         <ApiNavigation>
           {topic ? (
             <SectionButton
-              className="tone-card"
-              data-tone="mint"
               title={text(labels.overview)}
               description={text({
                 de: "Zur Suche und zu allen Anleitungen.",
@@ -237,8 +226,6 @@ export function HelpCenter({ embedded = false }: { embedded?: boolean }) {
             />
           ) : (
             <SectionButton
-              className="tone-card"
-              data-tone="amber"
               title={text(labels.problems)}
               description={text({
                 de: "Häufige Fehler Schritt für Schritt beheben.",
@@ -345,12 +332,7 @@ export function HelpCenter({ embedded = false }: { embedded?: boolean }) {
             <div className="help-grid">
               {results.map((module) => (
                 <Link
-                  className="help-card tone-card"
-                  data-tone={
-                    helpTones[
-                      visibleHelpModules.indexOf(module) % helpTones.length
-                    ]
-                  }
+                  className="help-card navigation-tile"
                   key={module.id}
                   to={topicLink(module.id)}
                   onClick={() => setQuery("")}

@@ -1043,7 +1043,7 @@ export function CoursesPage() {
             aria-label={t("catalogue")}
           >
             <Button
-              variant={tab === "runs" ? "default" : "secondary"}
+              variant="navigation"
               aria-pressed={tab === "runs"}
               onClick={() => setTab("runs")}
             >
@@ -1051,7 +1051,7 @@ export function CoursesPage() {
             </Button>
             {(manage || companyViewer) && (
               <Button
-                variant={tab === "templates" ? "default" : "secondary"}
+                variant="navigation"
                 aria-pressed={tab === "templates"}
                 onClick={() => setTab("templates")}
               >
