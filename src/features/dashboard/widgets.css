@@ -109,15 +109,22 @@
 }
 
 :is(.dashboard-widget, .dashboard-assignments) {
+  border-block-start: 2px solid var(--widget-accent);
+}
+
+.dashboard-widget.dashboard-calendar {
   background: linear-gradient(
     155deg,
     color-mix(in srgb, var(--widget-accent) var(--accent-wash), var(--surface)),
     var(--surface) 10rem
   );
-  border-top: 2px solid var(--widget-accent);
 }
 
 :is(.dashboard-widget, .dashboard-assignments) .section-heading svg {
+  color: var(--muted);
+}
+
+.dashboard-widget.dashboard-calendar .section-heading svg {
   color: var(--widget-accent);
 }
 

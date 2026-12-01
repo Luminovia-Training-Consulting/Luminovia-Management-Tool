@@ -3322,12 +3322,6 @@ body {
   font-size: clamp(27px, 2.6vw, 37px);
 }
 
-.dashboard-metric {
-  border: 1px solid #15264a0c;
-  border-radius: 14px;
-  box-shadow: var(--shadow);
-}
-
 .dashboard-page > section {
   min-width: 0;
 }

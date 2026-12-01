@@ -18,13 +18,18 @@
   align-items: center;
   column-gap: 12px;
   row-gap: 8px;
-  min-height: 92px;
+  min-height: 104px;
   padding: 16px 18px;
-  border-radius: 14px;
+  border: 1px solid var(--line);
+  border-inline-start: 3px solid var(--section-accent);
+  border-radius: 18px;
+  background: var(--surface);
+  color: var(--ink);
   transition: transform 0.15s ease;
 }
 
 .dashboard-metric:hover {
+  background: color-mix(in srgb, var(--ink) 5%, var(--surface));
   transform: translateY(-2px);
 }
 
@@ -114,22 +119,14 @@
   }
 }
 
-.dashboard-metric {
-  min-height: 104px;
-  border-radius: 18px;
-  box-shadow: none;
-}
-
 .dashboard-metric > svg {
-  color: var(--card-accent);
+  color: var(--muted);
 }
 
 .dashboard-metric-arrow {
   padding: 3px;
   width: 26px;
   height: 26px;
-  border-radius: 50%;
-  background: color-mix(in srgb, var(--surface) 75%, transparent);
 }
 
 /* Dashboard composition mirrors the reference's hero and three operational cards. */
@@ -177,24 +174,23 @@
   --widget-accent: var(--accent-peach);
 }
 
-.dashboard-assignments .dashboard-preview-list li {
-  padding: 12px;
-  border-radius: 12px;
-  border-inline-start: 3px solid var(--widget-accent);
-  background: color-mix(
-    in srgb,
-    var(--pigment-peach) var(--card-wash),
-    var(--surface)
-  );
+.dashboard-assignments .dashboard-preview-list {
+  gap: 0;
 }
 
-.dashboard-assignments .dashboard-preview-list small {
-  display: block;
-  margin-top: 7px;
-  color: var(--muted);
+.dashboard-assignments .dashboard-preview-list li {
+  padding-block: 10px;
+}
+
+.dashboard-assignments .dashboard-preview-list li + li {
+  border-block-start: 1px solid var(--line);
 }
 
 .dashboard-assignments .dashboard-preview-list a {
+  color: var(--ink);
+}
+
+.dashboard-assignments .dashboard-preview-list li:first-child a {
   color: var(--widget-accent);
 }
 
