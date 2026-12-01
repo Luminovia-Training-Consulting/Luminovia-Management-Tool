@@ -63,12 +63,12 @@ const academyGuides: GuideModule[] = [
       de: [
         "Öffne den gewünschten Kurs und prüfe die Kursinformationen sowie den Meetinglink.",
         "Lade die freigegebene Fassung aus den Kursunterlagen herunter. Bestätige den Erhalt, wenn du sie geöffnet hast.",
-        "Öffne den Kurschat für Nachrichten und gescannte Anhänge. Die Glocke zeigt neue Meldungen für deine Kurse.",
+        "Öffne den Kurschat für Nachrichten und formatgeprüfte Anhänge. Dateien werden nicht auf Malware gescannt. Die Glocke zeigt neue Meldungen für deine Kurse.",
       ],
       en: [
         "Open your course to find its details and meeting link.",
         "Download the shared version in course materials and acknowledge receipt after opening it.",
-        "Use course chat for messages and scanned attachments. The bell shows new notices for your courses.",
+        "Use course chat for messages and format-validated attachments. Files are not scanned for malware. The bell shows new notices for your courses.",
       ],
     },
     problem: {
@@ -123,11 +123,11 @@ const academyGuides: GuideModule[] = [
     resolution: {
       de: [
         "Bitte die Akademieverwaltung, die Lehrzuweisung für diesen Kurs zu prüfen.",
-        "Prüfe bei einem nicht sichtbaren Upload die Freigabe und den Prüfstatus der Datei.",
+        "Prüfe bei einem nicht sichtbaren Upload die Freigabe und den Validierungsstatus der Datei.",
       ],
       en: [
         "Ask academy administration to check your instructor assignment for that course.",
-        "For an upload that is not visible, check its audience and scanning status.",
+        "For an upload that is not visible, check its audience and validation status. Files are not scanned for malware.",
       ],
     },
     keywords: [

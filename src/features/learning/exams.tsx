@@ -1,4 +1,4 @@
-/** Optional course exam PDFs, attached only after the existing scanner confirms clean bytes. */
+/** Optional course exam PDFs, attached only after the server confirms supported format and integrity. */
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";

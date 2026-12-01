@@ -1,4 +1,4 @@
-/** Present one scanned attachment without looking up a general document record. */
+/** Present one format-validated attachment without looking up a general document record. */
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "../../components/ui/button";

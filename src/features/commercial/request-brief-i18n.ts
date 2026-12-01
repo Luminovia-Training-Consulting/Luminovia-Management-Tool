@@ -43,12 +43,12 @@ const pairs: Record<string, [string, string]> = {
   ],
   files: ["Freigegebene Anfrageunterlagen", "Shared request documents"],
   fileHint: [
-    "Nur eigene, durch den Virenscanner geprüfte Materialien oder Berichte freigeben. Die konkrete Dateiversion wird für diese Organisation freigegeben. Verträge, Lebensläufe, Nachweise und Rechnungen sind hier ausgeschlossen.",
-    "Share only your own scanned materials or reports. The exact file version is shared with this organisation. Contracts, CVs, evidence and invoices are excluded here.",
+    "Nur eigene Materialien oder Berichte freigeben. Format und Inhalt werden geprüft, aber nicht auf Malware gescannt. Die konkrete Dateiversion wird für diese Organisation freigegeben. Verträge, Lebensläufe, Nachweise und Rechnungen sind hier ausgeschlossen.",
+    "Share only your own materials or reports. Format and content are validated, but files are not scanned for malware. The exact file version is shared with this organisation. Contracts, CVs, evidence and invoices are excluded here.",
   ],
   upload: [
-    "Geprüfte Datei hochladen und freigeben",
-    "Upload and share scanned file",
+    "Datei prüfen, hochladen und freigeben",
+    "Validate, upload and share file",
   ],
   file: ["Datei für diese Anfrage", "File for this request"],
   category: ["Art der Freigabe", "Sharing category"],

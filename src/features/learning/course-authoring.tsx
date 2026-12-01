@@ -245,7 +245,7 @@ function CurriculumComparison({
   );
 }
 
-/** Attach learner-visible materials without leaving the existing scanned share scope. */
+/** Attach learner-visible materials without leaving the existing validated share scope. */
 function LessonMaterials({
   selected,
   materials,

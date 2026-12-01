@@ -63,8 +63,8 @@ const pairs: Record<string, [string, string]> = {
   zone: ["Zeitzone", "Time zone"],
   contractPdf: ["Ausgeführter Vertrag als PDF", "Executed contract PDF"],
   pdfHint: [
-    "PDF · maximal 100 MiB · Freigabe nach Sicherheitsprüfung",
-    "PDF · up to 100 MiB · available after security scanning",
+    "PDF · maximal 100 MiB · Freigabe nach Formatprüfung; kein Malware-Scan",
+    "PDF · up to 100 MiB · available after format validation; no malware scan",
   ],
   dropPdf: [
     "Oder eine unterschriebene PDF hier ablegen.",
@@ -75,8 +75,8 @@ const pairs: Record<string, [string, string]> = {
     "Uploading and checking PDF … {{progress}}%",
   ],
   uploadFailed: [
-    "Das PDF wurde nicht hochgeladen oder freigegeben. Prüfe Dateityp, Größe und Verbindung und versuche es erneut; bei wiederholtem Fehler kann die Sicherheitsprüfung nicht verfügbar sein.",
-    "The PDF was not uploaded or approved. Check its type, size and connection and retry; repeated failures may mean scanning is unavailable.",
+    "Das PDF wurde nicht hochgeladen oder freigegeben. Prüfe Dateityp, Größe und Verbindung und versuche es erneut.",
+    "The PDF was not uploaded or approved. Check its type, size and connection and retry.",
   ],
   fileReady: ["PDF geprüft und bereit.", "PDF checked and ready."],
   ownContractFiles: ["Eigene Vertragsdateien", "Your contract files"],

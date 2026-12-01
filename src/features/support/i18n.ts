@@ -80,19 +80,19 @@ const en = {
   course: "Course run",
   claim: "Assignment",
   organisation: "Company",
-  attachment: "Upload scanned attachment",
-  linkAttachment: "Link scanned attachment",
+  attachment: "Upload validated attachment",
+  linkAttachment: "Link validated attachment",
   chooseAttachment: "Choose file",
   removeAttachment: "Remove selected file",
   internalOnly: "Attach internally",
   internalAttachment: "Visible only to authorised support staff",
   sharedAttachment: "Visible to the requester and authorised support staff",
   attachmentHint:
-    "A new dedicated file is scanned by the existing file service, then linked to this ticket. Linked evidence cannot be replaced or deleted through ordinary document controls.",
+    "A new dedicated file is checked for supported format and content, then linked to this ticket. Files are not scanned for malware. Linked evidence cannot be replaced or deleted through ordinary document controls.",
   attachments: "Attachments",
   fileFailed:
     "The attachment was not confirmed. Retry with the same file or reload the ticket.",
-  uploadPending: "Uploading, scanning and attaching…",
+  uploadPending: "Uploading, checking and attaching…",
   download: "Download attachment",
   report: "Support overview",
   reportHint:

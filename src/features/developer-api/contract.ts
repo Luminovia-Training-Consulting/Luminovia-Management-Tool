@@ -607,15 +607,15 @@ const courseDocuments = {
   },
 };
 
-/** Document the actual file gateway and its scoped, scanned byte paths. */
+/** Document the authenticated gateway for format-validated, scoped file bytes. */
 const fileGateway = {
   post: {
     // Preserve the existing operation ID for generated API clients.
     operationId: "uploadCourseMaterial",
     tags: ["Files"],
-    summary: "Upload scanned documents or read authorized bytes",
+    summary: "Upload validated documents or read authorized bytes",
     description:
-      "Use multipart form data to upload up to 100 MiB. A clean response identifies the resulting document and exact version. Keep the same client_id and bytes for a retry. To read protected bytes, send the JSON action and current authorized reference. The gateway requires an approved browser Origin and checks permissions, scope and clean status. Use ?mode=course-submission for an enrolled participant to privately submit up to 10 MiB to a Premium course that explicitly accepts submissions. Use ?mode=exam-submission for a scanned draft during the current exam window, then confirm it with submit_course_exam. Use ?mode=assignment-submission for the current published assignment, with assignment_id as an additional field. Confirm the exact scan-bound version with course_assignment_action. Course and exam submission modes accept only course_run_id, client_id and file. Use ?mode=portfolio-evidence with only file (up to 10 MiB) and client_id. Link the scan-confirmed version with learning_portfolio_command.",
+      "Use multipart form data to upload up to 100 MiB. The gateway validates supported formats, content signatures, size and exact stored-byte integrity; it does not scan files for malware. A successful response identifies the resulting document and exact version. Keep the same client_id and bytes for a retry. To read protected bytes, send the JSON action and current authorized reference. The gateway requires an approved browser Origin and checks permissions, scope and validation status. Use ?mode=course-submission for an enrolled participant to privately submit up to 10 MiB to a Premium course that explicitly accepts submissions. Use ?mode=exam-submission for a format-validated draft during the current exam window, then confirm it with submit_course_exam. Use ?mode=assignment-submission for the current published assignment, with assignment_id as an additional field. Confirm the exact validated version with course_assignment_action. Course and exam submission modes accept only course_run_id, client_id and file. Use ?mode=portfolio-evidence with only file (up to 10 MiB) and client_id. Link the validated version with learning_portfolio_command.",
     parameters: [
       gatewayOriginHeader,
       {
@@ -804,12 +804,12 @@ const fileGateway = {
         "unsupported_type",
       ]),
       "422": documentGatewayError(
-        "Malware scan rejected",
+        "File format or content rejected",
         ["scan_rejected"],
         true,
       ),
       "503": documentGatewayError(
-        "Scanner or upload unavailable",
+        "File validation or upload unavailable",
         [
           "scanner_unavailable",
           "upload_failed",
@@ -2322,7 +2322,7 @@ const nativePaths = {
     "submitInvoiceSeriesEntry",
     "Finance",
     "Submit the exact PDF for an approved instalment or final invoice",
-    "Requires the current lecturer's own clean scanned PDF and the exact current approval. The server retains the approved amount, currency, due date, and applicable credits. A stale approval returns HTTP 409. Retry uncertainty with the same client ID and identical metadata.",
+    "Requires the current lecturer's own format-validated PDF and the exact current approval. Files are not scanned for malware. The server retains the approved amount, currency, due date, and applicable credits. A stale approval returns HTTP 409. Retry uncertainty with the same client ID and identical metadata.",
     {
       p_approval_id: uuid,
       p_number: { ...text, minLength: 1, maxLength: 80 },
@@ -2454,7 +2454,7 @@ const nativePaths = {
   "/rest/v1/rpc/submit_exception_invoice": rpc(
     "submitExceptionInvoice",
     "Finance",
-    "Submit a scanned PDF for an approved final exception",
+    "Submit a format-validated PDF for an approved final exception",
     "Requires the lecturer's current approval and an exact clean version of their own invoice PDF. The server takes the amount, currency and due date from that approval. An identical request retried with its client ID returns the original invoice ID.",
     {
       p_exception_id: uuid,
@@ -3427,7 +3427,7 @@ const nativePaths = {
     "native_save_job_matching_requirements",
     "Jobs",
     "Save mandatory assignment requirements",
-    "Requires current internal job management authority and a draft offer. Verified qualifications must remain valid through the last session; all configured languages are required. When requested, the exact current scanned certificate version must be attested. Stale versions return 409.",
+    "Requires current internal job management authority and a draft offer. Verified qualifications must remain valid through the last session; all configured languages are required. When requested, the exact current format-validated certificate version must be attested. Stale versions return 409.",
     {
       p_job_id: uuid,
       p_expected_version: version,
@@ -4713,7 +4713,7 @@ const nativePaths = {
     "native_qualification_review",
     "Qualifications",
     "Read a lecturer's selected qualification and current evidence",
-    "Requires the lecturer's own account or current qualification review authority. The exact shared scanned version is returned when its grant remains current. Downloads recheck evidence authority.",
+    "Requires the lecturer's own account or current qualification review authority. The exact shared format-validated version is returned when its grant remains current. Downloads recheck evidence authority.",
     qualificationTarget,
     qualificationReview,
   ),
@@ -4721,7 +4721,7 @@ const nativePaths = {
     "native_save_qualification_evidence",
     "Qualifications",
     "Share or withdraw a clean certificate version for a selected topic",
-    "Requires the current lecturer's own selected topic and own scanned certificate. Pass null for the version ID to withdraw. Use the last-read qualification version and repeat an unchanged request with the same request ID.",
+    "Requires the current lecturer's own selected topic and own format-validated certificate. Pass null for the version ID to withdraw. Use the last-read qualification version and repeat an unchanged request with the same request ID.",
     {
       p_topic_id: uuid,
       p_version_id: nullableUuid,
@@ -4748,8 +4748,8 @@ const nativePaths = {
   "/rest/v1/rpc/own_qualification_certificates": rpc(
     "native_own_qualification_certificates",
     "Qualifications",
-    "List the current lecturer's scanned private certificate versions",
-    "Optional search matches the file name. For another page send both parts of the returned cursor with the same filters. The operation excludes deleted, unscanned and foreign certificates.",
+    "List the current lecturer's format-validated private certificate versions",
+    "Optional search matches the file name. For another page send both parts of the returned cursor with the same filters. The operation excludes deleted, unvalidated and foreign certificates.",
     {
       p_search: { ...text, maxLength: 160, default: "" },
       ...qualificationPage,
@@ -4911,7 +4911,7 @@ const nativePaths = {
     "native_wiki_attachments",
     "Knowledge",
     "List attachments of the visible wiki revision",
-    "The reader needs access to the exact page and selected revision. A listed attachment refers to a scanned version. Use the authorised files operation to download it.",
+    "The reader needs access to the exact page and selected revision. A listed attachment refers to a format-validated version; files are not scanned for malware. Use the authorised files operation to download it.",
     { p_page_id: uuid },
     {
       type: "array",
@@ -5271,7 +5271,7 @@ const nativePaths = {
   "/rest/v1/rpc/send_course_chat_attachment": rpc(
     "sendCourseChatAttachment",
     "Premium LMS",
-    "Post a scanned attachment in a course participant room",
+    "Post a validated attachment in a course participant room",
     "First upload the file using the course chat form fields at the files gateway. Pass the returned document ID and exact clean version. Current room, Premium and sender ownership are rechecked. Reuse the client ID and unchanged payload when retrying the post.",
     {
       p_room_id: uuid,
@@ -5293,7 +5293,7 @@ const nativePaths = {
   "/rest/v1/rpc/search_course_materials": rpc(
     "searchCourseMaterials",
     "Premium LMS",
-    "Search clean course materials across all authorised courses",
+    "Search validated course materials across all authorised courses",
     "Filters by exact course ID and category and by a case-insensitive substring in file name, title, description, subject, learning objectives, competency names or tags. Archived shares appear only in the staff-scoped archived filter. The master filter shows active, designated reusable sources to staff. Use null to omit an ordinary filter. Returns at most 25 rows ordered by file name and resource ID. Metadata shares the file's audience. Rows without metadata return null and revision zero. Downloads require current access to the shared resource.",
     materialSearchParameters,
     materialSearchResult,
@@ -5326,7 +5326,7 @@ const nativePaths = {
   "/rest/v1/rpc/course_material_reuse_targets": rpc(
     "listCourseMaterialReuseTargets",
     "Premium LMS",
-    "Find a destination for an owned scanned course material",
+    "Find a destination for owned validated course material",
     "Up to 51 authorized courses in the original organisation. The shared flag indicates an active share of this material version and audience. Filter by course title.",
     materialReuseTargetsParameters,
     materialReuseTargetsResult,
@@ -5334,7 +5334,7 @@ const nativePaths = {
   "/rest/v1/rpc/reuse_course_material": rpc(
     "reuseCourseMaterial",
     "Premium LMS",
-    "Share an exact scanned material version in another course",
+    "Share an exact validated material version in another course",
     "Requires current publishing rights in both courses and personal ownership of the source. The audience and file version stay fixed. Optionally copy current metadata into the destination; existing destination metadata is preserved.",
     materialReuseParameters,
     materialReuseResult,

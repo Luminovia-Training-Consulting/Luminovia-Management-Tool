@@ -30,23 +30,26 @@ const pairs: Record<string, [string, string]> = {
     "Maximale Dateigröße: 10 MB.",
     "Maximum file size: 10 MB.",
   ],
-  submissionScanning: ["Datei wird geprüft …", "Scanning file…"],
+  submissionScanning: [
+    "Datei wird auf Format geprüft …",
+    "Checking file format…",
+  ],
   submissionSend: ["Datei abgeben", "Submit file"],
   submissionRejected: [
-    "Die Sicherheitsprüfung hat die Datei abgelehnt.",
-    "The security scan rejected the file.",
+    "Die Datei hat die Format- oder Inhaltsprüfung nicht bestanden.",
+    "The file failed format or content validation.",
   ],
   submissionScannerUnavailable: [
-    "Die Sicherheitsprüfung ist derzeit nicht verfügbar. Versuche es erneut.",
-    "The security scan is temporarily unavailable. Try again.",
+    "Die Dateiprüfung konnte nicht abgeschlossen werden. Versuche es erneut.",
+    "File validation could not be completed. Try again.",
   ],
   submissionUploadFailed: [
     "Die Datei konnte nicht abgegeben werden.",
     "Could not submit the file.",
   ],
   submissionUploaded: [
-    "Die geprüfte Datei wurde abgegeben.",
-    "The scanned file was submitted.",
+    "Die auf Format und Inhalt geprüfte Datei wurde abgegeben.",
+    "The format-validated file was submitted.",
   ],
   submissionDownload: [
     "Datei herunterladen: {{name}}",
@@ -1009,8 +1012,8 @@ const pairs: Record<string, [string, string]> = {
   ],
   materialReuse: ["In weiterem Kurs verwenden", "Use in another course"],
   materialReuseHelp: [
-    "Die geprüfte Fassung von {{name}} wird im Zielkurs für dieselbe Zielgruppe freigegeben.",
-    "Release the scanned version of {{name}} to the same audience in the destination course.",
+    "Die auf Format und Inhalt geprüfte Fassung von {{name}} wird im Zielkurs für dieselbe Zielgruppe freigegeben.",
+    "Release the format-validated version of {{name}} to the same audience in the destination course.",
   ],
   materialReuseSearch: ["Zielkurs suchen", "Search destination courses"],
   materialReuseTarget: ["Zielkurs", "Destination course"],
@@ -1050,14 +1053,14 @@ const pairs: Record<string, [string, string]> = {
   owner_lecturer: ["Lehrkraft", "Lecturer"],
   uploadCourseFile: ["Neue Kursdatei freigeben", "Share a new course file"],
   uploadCourseFileHelp: [
-    "Die Datei wird geprüft und erst nach bestätigter Freigabe für diesen Kurs sichtbar. Höchstens 10 MiB.",
-    "The file is scanned and becomes visible to this course only after confirmed sharing. Maximum 10 MiB.",
+    "Die Datei wird auf Format und Inhalt geprüft und erst nach bestätigter Freigabe für diesen Kurs sichtbar. Kein Malware-Scan. Höchstens 10 MiB.",
+    "The file is checked for format and content and becomes visible only after confirmed sharing. No malware scan. Maximum 10 MiB.",
   ],
   chooseCourseFile: ["Datei auswählen", "Choose file"],
-  uploadAndShare: ["Datei prüfen und freigeben", "Scan and share file"],
+  uploadAndShare: ["Datei prüfen und freigeben", "Validate and share file"],
   uploadProgress: [
-    "Datei wird geprüft: {{progress}} %",
-    "Scanning file: {{progress}}%",
+    "Datei wird auf Format geprüft: {{progress}} %",
+    "Checking file format: {{progress}}%",
   ],
   courseFileConfirmingShare: [
     "Kursfreigabe wird bestätigt …",
@@ -1069,12 +1072,12 @@ const pairs: Record<string, [string, string]> = {
     "Reviewed file version shared with the course.",
   ],
   courseFileUploadError: [
-    "Die Dateiprüfung wurde nicht bestätigt. Prüfe Dateityp, Größe und Verbindung.",
-    "The file scan was not confirmed. Check the file type, size and connection.",
+    "Die Format- und Inhaltsprüfung wurde nicht bestätigt. Prüfe Dateityp, Größe und Verbindung.",
+    "Format and content validation was not confirmed. Check the file type, size and connection.",
   ],
   courseFileShareError: [
-    "Die Datei ist geprüft. Versuche die Kursfreigabe mit derselben Zielgruppe erneut.",
-    "The file passed scanning. Retry sharing it with the same audience.",
+    "Die Dateiprüfung ist bestätigt. Versuche die Kursfreigabe mit derselben Zielgruppe erneut.",
+    "File validation is confirmed. Retry sharing it with the same audience.",
   ],
   resourceHelp: [
     "Jede Freigabe gilt für eine konkret geprüfte Dateifassung. Eine Bestätigung dokumentiert den Empfang dieser Fassung.",
@@ -1325,8 +1328,8 @@ const pairs: Record<string, [string, string]> = {
   ],
   attendanceEvidence: ["PDF-Anwesenheitsnachweise", "PDF attendance evidence"],
   attendancePdfLabel: [
-    "Gescannten Nachweis als PDF auswählen",
-    "Choose scanned PDF evidence",
+    "Geprüften Nachweis als PDF auswählen",
+    "Choose validated PDF evidence",
   ],
   attendanceAttachPdf: ["PDF prüfen und anhängen", "Check and attach PDF"],
   attendancePdfFailed: [

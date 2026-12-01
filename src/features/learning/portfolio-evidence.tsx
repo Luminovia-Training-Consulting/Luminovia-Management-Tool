@@ -1,4 +1,4 @@
-/** Download and attach scanned evidence within an exact portfolio revision. */
+/** Download and attach validated evidence within an exact portfolio revision. */
 import { useId, useState, type ReactNode } from "react";
 import { useMutation } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";

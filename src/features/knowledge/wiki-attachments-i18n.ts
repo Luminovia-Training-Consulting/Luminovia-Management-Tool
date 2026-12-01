@@ -3,8 +3,8 @@ import i18n from "../../lib/i18n";
 const words = {
   title: ["Dateianhänge", "Attachments"],
   hint: [
-    "Anhänge gelten für diese Artikelfassung. Eine Veröffentlichung gibt die geprüfte Dateiversion für berechtigte Leser:innen frei.",
-    "Attachments belong to this article revision. Publishing shares the scanned file version with authorized readers.",
+    "Anhänge gelten für diese Artikelfassung. Eine Veröffentlichung gibt die auf Format und Inhalt geprüfte Dateiversion für berechtigte Leser:innen frei. Es erfolgt kein Malware-Scan.",
+    "Attachments belong to this article revision. Publishing shares the file version after format and content validation. Files are not scanned for malware.",
   ],
   draftFirst: [
     "Speichere zunächst einen neuen Entwurf, um Anhänge zu ändern.",
@@ -14,7 +14,7 @@ const words = {
     "Datei für den Artikelentwurf auswählen",
     "Choose a file for the article draft",
   ],
-  upload: ["Datei prüfen und anhängen", "Scan and attach file"],
+  upload: ["Datei prüfen und anhängen", "Validate and attach file"],
   remove: ["Anhang {{name}} entfernen", "Remove attachment {{name}}"],
   download: ["Anhang {{name}} herunterladen", "Download attachment {{name}}"],
   empty: [

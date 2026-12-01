@@ -1,4 +1,4 @@
-/** Actor-scoped cache keys and commands for scanned SCORM package versions. */
+/** Actor-scoped cache keys and commands for validated SCORM package versions. */
 import { requireOnline } from "../../lib/online";
 import { db } from "../../lib/supabase";
 

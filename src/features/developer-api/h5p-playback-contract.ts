@@ -1,4 +1,4 @@
-/** Reviewed native envelope for published, scanned H5P packages and learner progress. */
+/** Reviewed native envelope for published, format-validated H5P packages and learner progress. */
 import { z } from "zod";
 
 import { h5pCatalogue, h5pProgress } from "../learning/h5p-playback-schema.ts";

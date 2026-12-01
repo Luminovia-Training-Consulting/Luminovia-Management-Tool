@@ -466,8 +466,8 @@ const pairs: Record<string, [string, string]> = {
   clients: ["Unternehmen", "Companies"],
   companyContracts: ["Unternehmensverträge", "Company contracts"],
   companyContractsIntro: [
-    "Private Vertragsablage. Geprüfte Uploads von Firmenmitgliedern sind für die eigene Firma und berechtigte Verwaltung sichtbar. Uploads der Verwaltung bleiben intern.",
-    "Private contract storage. Scanned member uploads are visible to the company and authorised staff. Staff uploads remain internal.",
+    "Private Vertragsablage. Auf Format und Inhalt geprüfte Uploads von Firmenmitgliedern sind für die eigene Firma und berechtigte Verwaltung sichtbar. Es erfolgt kein Malware-Scan. Uploads der Verwaltung bleiben intern.",
+    "Private contract storage. Member uploads validated for format and content are visible to the company and authorised staff. Files are not scanned for malware. Staff uploads remain internal.",
   ],
   companyContractsArchived: [
     "Archiviert: Vorhandene Verträge bleiben abrufbar. Neue Uploads sind nicht möglich.",
@@ -479,8 +479,8 @@ const pairs: Record<string, [string, string]> = {
   ],
   companyContractsUpload: ["PDF hochladen", "Upload PDF"],
   companyContractsScanning: [
-    "PDF wird hochgeladen und geprüft …",
-    "Uploading and scanning PDF…",
+    "PDF wird hochgeladen und auf Format geprüft …",
+    "Uploading and checking PDF format…",
   ],
   companyContractsSaved: ["Vertrag hinterlegt.", "Contract filed."],
   companyContractsFailed: [

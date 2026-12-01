@@ -295,7 +295,7 @@ export const enquiriesSupportPaths = {
     "updateSupportTicket",
     "Support",
     "Reply, attach evidence or change a ticket state",
-    "Requires current ticket ownership or support-management authority. Assignment, priority, status transitions, related links and internal content require support management. Public replies and scanned evidence require an active ticket. Reopening a closed ticket is available to its requester for thirty days. Reuse the request ID only for the identical action, payload and reviewed version. The result is the ticket ID.",
+    "Requires current ticket ownership or support-management authority. Assignment, priority, status transitions, related links and internal content require support management. Public replies and format-validated evidence require an active ticket. Files are not scanned for malware. Reopening a closed ticket is available to its requester for thirty days. Reuse the request ID only for the identical action, payload and reviewed version. The result is the ticket ID.",
     commands("p_ticket_id", supportCommands),
     id,
     {

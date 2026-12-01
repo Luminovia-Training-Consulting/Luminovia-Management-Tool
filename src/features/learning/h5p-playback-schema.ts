@@ -1,4 +1,4 @@
-/** Shared H5P playback and exact scanned package projections. */
+/** Shared H5P playback and exact format-validated package projections. */
 import { z } from "zod";
 
 export const h5pProgress = z.strictObject({

@@ -87,7 +87,7 @@ export function CommercialPdfUpload({
     },
   });
 
-  /** Route dropped PDFs through the same owner, retry and scanner-reservation path as the picker. */
+  /** Route dropped PDFs through the same owner, retry and file-reservation path as the picker. */
   function onDrop(event: DragEvent<HTMLDivElement>) {
     event.preventDefault();
     setDragging(false);

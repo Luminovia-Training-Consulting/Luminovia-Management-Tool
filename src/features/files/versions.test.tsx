@@ -117,7 +117,7 @@ it("invalidates existing version history after a confirmed replacement instead o
   await user.click(
     screen.getByRole("button", { name: "Neue Version hochladen" }),
   );
-  await screen.findByText("Datei gespeichert und geprüft.");
+  await screen.findByText("Datei gespeichert; Format geprüft.");
   expect(
     client.getQueryState(["document-versions", "file", "actor"])?.isInvalidated,
   ).toBe(true);
@@ -168,7 +168,7 @@ it("presents the dropped file as the only pending selection and allows removing 
 
   await user.upload(input, picked);
   await user.click(upload);
-  await screen.findByText("Datei gespeichert und geprüft.");
+  await screen.findByText("Datei gespeichert; Format geprüft.");
   expect(state.uploadDocument).toHaveBeenCalledWith(
     picked,
     expect.objectContaining({ scope: "personal" }),

@@ -519,7 +519,7 @@ function MaterialMetadataDetails({ metadata }: { metadata: MaterialMetadata }) {
 type ReuseTarget = { id: string; title: string; shared: boolean };
 const reuseTargetLimit = 50;
 
-/** Clone through the normal scanner and publish the new independent version. */
+/** Clone through the normal file-validation path and publish a new independent version. */
 async function copyCourseMaterial({
   actor,
   academy,

@@ -14,9 +14,12 @@ const messages = {
   portfolioChooseFile: ["Datei auswählen", "Choose a file"],
   portfolioUploadEvidence: [
     "Datei prüfen und verknüpfen",
-    "Scan and link file",
+    "Validate and link file",
   ],
-  portfolioScanningEvidence: ["Datei wird geprüft …", "Scanning file …"],
+  portfolioScanningEvidence: [
+    "Datei wird auf Format geprüft …",
+    "Checking file format …",
+  ],
   portfolioEvidenceHelp: [
     "Bis zu fünf Dateien pro Fassung, jeweils höchstens 10 MiB. Bereits geteilte Fassungen behalten ihre Nachweise.",
     "Up to five files per revision, with a limit of 10 MiB per file. Existing shared revisions keep their supporting files.",

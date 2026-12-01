@@ -1,7 +1,7 @@
 /**
  * File centre with drop uploads, version-bound previews and history. Captured
  * dialogs recheck exact resource access independently of filtered result pages;
- * transferred upload bytes alone do not confirm scan clearance.
+ * transferred upload bytes alone do not confirm server-side validation.
  */
 import { isDatabasePermissionDenied } from "../../lib/database-errors";
 import {

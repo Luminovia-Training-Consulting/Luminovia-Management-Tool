@@ -18,7 +18,7 @@ const courseContent = {
   additionalProperties: false,
   required: ["modules"],
   description:
-    "Bounded versioned lessons support safe Tiptap nodes, scanned material references and plain-text note, practice and checklist blocks.",
+    "Bounded versioned lessons support safe Tiptap nodes, format-validated material references and plain-text note, practice and checklist blocks.",
   properties: {
     modules: {
       type: "array",
@@ -300,7 +300,7 @@ export const courseContentOperationDocumentation = {
   course_content_studio: {
     summary: "Read authorised course curriculum and publication state",
     description:
-      "Requires an enabled LMS and current course access. Assigned staff receive the latest published curriculum, private draft and revision metadata. Participants receive only the exact published revision pinned to their active/completed enrolment; draft content and revision history are omitted. Archived modules and lessons are omitted from participant projections. Material references are resolved against current learner-visible scanned course shares. Completed legacy enrolments without a pinned content revision do not inherit future publications. Academy reads are available while the installation is active or in its permitted grace period.",
+      "Requires an enabled LMS and current course access. Assigned staff receive the latest published curriculum, private draft and revision metadata. Participants receive only the exact published revision pinned to their active/completed enrolment; draft content and revision history are omitted. Archived modules and lessons are omitted from participant projections. Material references are resolved against current learner-visible format-validated course shares. Files are not scanned for malware. Completed legacy enrolments without a pinned content revision do not inherit future publications. Academy reads are available while the installation is active or in its permitted grace period.",
     parameters: { p_run_id: uuid },
     required: ["p_run_id"],
     result: courseContentStudio,
@@ -312,7 +312,7 @@ export const courseContentOperationDocumentation = {
   course_curriculum_catalogue: {
     summary: "Browse or read published lessons for use in another course",
     description:
-      "Current teaching staff can search published lessons from other authorised courses in the same organisation. The listing is metadata only. Send the source course, publication version and lesson ID together to retrieve a specific active lesson. Copies use the existing version-checked draft save and receive a new lesson ID. Material links are returned only for eligible destination shares of the exact scanned version. A newer source publication returns 409.",
+      "Current teaching staff can search published lessons from other authorised courses in the same organisation. The listing is metadata only. Send the source course, publication version and lesson ID together to retrieve a specific active lesson. Copies use the existing version-checked draft save and receive a new lesson ID. Material links are returned only for eligible destination shares of the exact format-validated version. A newer source publication returns 409.",
     parameters: curriculumCatalogueParameters,
     required: ["p_run_id"],
     result: curriculumCatalogueResult,

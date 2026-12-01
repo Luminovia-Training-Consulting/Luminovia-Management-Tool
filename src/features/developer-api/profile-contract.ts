@@ -203,14 +203,14 @@ export const profileContracts: Record<string, ProfileContract> = {
   profile_avatar: {
     summary: "Read the current visible avatar reference",
     description:
-      "Requires access to the target's profile. Returns the selected scanned image version and its selection timestamp, or null when there is no currently eligible avatar. The image bytes are read via the authenticated file gateway.",
+      "Requires access to the target's profile. Returns the selected format-validated image version and its selection timestamp, or null when there is no currently eligible avatar. The image bytes are read via the authenticated file gateway.",
     request: user,
     result: avatar,
   },
   set_profile_avatar: {
     summary: "Set or clear your own selected avatar",
     description:
-      "Select your own eligible scanned PNG document version. Passing null or omitting the argument clears the selection and returns null.",
+      "Select your own eligible format-validated PNG document version. Passing null or omitting the argument clears the selection and returns null.",
     request: { p_version_id: jsonSchema(uuid.nullable()) },
     optional: ["p_version_id"],
     result: avatar,

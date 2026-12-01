@@ -32,11 +32,11 @@ const lmsHelpGuides: GuideModule[] = [
     resolution: {
       de: [
         "Bitte die Kurskoordination, die Einschreibung für genau diesen Kurs zu prüfen. Die Einladung zum Unternehmen allein meldet dich noch nicht für einen Kurs an.",
-        "Bitte die Lehrperson bei fehlenden Dateien, die Freigabe für Teilnehmende und den Prüfstatus der Datei zu kontrollieren.",
+        "Bitte die Lehrperson bei fehlenden Dateien, die Freigabe für Teilnehmende und den Validierungsstatus der Datei zu kontrollieren.",
       ],
       en: [
         "Ask the course coordinator to check your enrolment for that course. A company invitation alone does not enrol you in a course.",
-        "For missing files, ask the instructor to check learner visibility and the file's scanning status.",
+        "For missing files, ask the instructor to check learner visibility and the file's validation status. Files are not scanned for malware.",
       ],
     },
     keywords: [
@@ -63,12 +63,12 @@ const lmsHelpGuides: GuideModule[] = [
     steps: {
       de: [
         "Öffne in der Kursübersicht den dir zugewiesenen Kurs. Prüfe die Termine, veröffentliche die Begrüßung und hinterlege bei Bedarf den Meetinglink.",
-        "Lade die Unterlagen hoch. Sobald die Sicherheitsprüfung abgeschlossen ist, gib die richtige Fassung für die gewünschte Gruppe frei.",
+        "Lade die Unterlagen hoch. Nach der Format- und Inhaltsprüfung gib die richtige Fassung für die gewünschte Gruppe frei. Es erfolgt kein Malware-Scan.",
         "Wähle in der Anwesenheitsliste den Termin und speichere die Einträge. Veröffentlichte Prüfungsaufgaben und Quiz erscheinen bei eingeschriebenen Teilnehmenden. Lösungsschlüssel sind dem Kursteam vorbehalten.",
       ],
       en: [
         "Open the assigned course from the course list. Check the sessions, publish a welcome and add a meeting link if needed.",
-        "Upload your materials. After security scanning, share the correct version with the intended group.",
+        "Upload your materials. After format and content validation, share the correct version with the intended group. Files are not scanned for malware.",
         "Select the session in the attendance register and save its entries. Published exam papers and quizzes appear for enrolled learners. Answer keys are restricted to authorised course staff.",
       ],
     },

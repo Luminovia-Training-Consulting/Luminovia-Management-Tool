@@ -1,4 +1,4 @@
-/** Select only bounded JSON and local media from the exact scanned H5P archive. */
+/** Select only bounded JSON and local media from the exact format-validated H5P archive. */
 import { Uint8ArrayReader, ZipReader, type FileEntry } from "@zip.js/zip.js";
 import catalogue from "../../../deploy/lms-content/h5p/library-catalogue.json";
 import {

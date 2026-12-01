@@ -119,7 +119,7 @@ it("shows personal entries and export with no edit or share controls during lice
   ).not.toBeInTheDocument();
 });
 
-it("links only the scanner-confirmed version to the visible owner revision", async () => {
+it("links only the format-checked version to the visible owner revision", async () => {
   const cleanVersion = "5ee2578b-a20c-4fd1-8095-476d6dfea006";
   upload.mockResolvedValue(cleanVersion);
   mount();
@@ -131,7 +131,10 @@ it("links only the scanner-confirmed version to the visible owner revision", asy
     },
   });
   fireEvent.click(
-    screen.getByRole("button", { name: "Scan and link file", hidden: true }),
+    screen.getByRole("button", {
+      name: "Validate and link file",
+      hidden: true,
+    }),
   );
   await waitFor(() =>
     expect(rpc).toHaveBeenCalledWith("learning_portfolio_command", {

@@ -23,7 +23,7 @@ const labels = {
     "PDF, PNG, JPEG oder WebP · bis 10 MiB",
     "PDF, PNG, JPEG or WebP · up to 10 MiB",
   ],
-  scanning: ["Beleg wird geprüft …", "Scanning receipt …"],
+  scanning: ["Beleg wird auf Format geprüft …", "Checking receipt format …"],
   download: ["Beleg herunterladen", "Download receipt"],
   uploadError: [
     "Der Beleg konnte nicht bestätigt werden.",
