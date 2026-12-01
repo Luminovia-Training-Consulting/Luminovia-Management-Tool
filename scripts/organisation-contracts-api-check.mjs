@@ -102,5 +102,5 @@ await withApiFixture(async ({actor, checked, defer, recoveryEndpoints, service, 
     assert.equal((await send(client, memberSelection)).status, 403, "Membership revocation blocks existing downloads");
     assert.equal((await upload(client)).status, 403, "Membership revocation blocks later uploads");
     assert.equal((await list(manager)).data.items.length, 2, "Internal permissioned staff retain access");
-    console.log("PASS company member PDF upload, tenant separation, scanning, retry, listing, download and immediate membership revocation");
+    console.log("PASS company member PDF upload, tenant separation, format validation, retry, listing, download and immediate membership revocation");
 });

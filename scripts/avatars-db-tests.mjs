@@ -1,5 +1,5 @@
 /**
- * PostgreSQL regression groups for scanned avatars and current viewing permissions.
+ * PostgreSQL regression groups for avatar file validation and current viewing permissions.
  * Real migrations define the contract; controlled role/permission claims exercise it independently of the UI.
  */
 import assert from "node:assert/strict";
@@ -345,6 +345,6 @@ await withTestDatabase("avatars_test", async ({sql, actor}) => {
         },
     );
     console.log(
-        `\n${count} avatar PostgreSQL checks passed (actual scanned bytes belong to the separate API/browser suites).`,
+        `\n${count} avatar PostgreSQL checks passed (actual uploaded and format-validated bytes belong to the separate API/browser suites).`,
     );
 });

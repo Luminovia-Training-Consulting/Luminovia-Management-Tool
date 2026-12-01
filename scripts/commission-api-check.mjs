@@ -172,7 +172,7 @@ const payload = (day = 0, gross = 100.01, currency = "EUR") => ({
     topic_ids: [],
 });
 
-/** Sends real fixture bytes through the authenticated file endpoint; scanning and release remain server responsibilities. */
+/** Sends real fixture bytes through the authenticated file endpoint; format validation and release remain server responsibilities. */
 async function upload(actor, bytes, kind, owner, replace, expectedStatus = 200) {
     const form = new FormData();
     form.set(
@@ -194,7 +194,7 @@ async function upload(actor, bytes, kind, owner, replace, expectedStatus = 200) 
     assert.equal(
         response.status,
         expectedStatus,
-        `Actual scanned ${kind} upload: ${body.error ?? "unexpected response"}`,
+        `Actual format-validated ${kind} upload: ${body.error ?? "unexpected response"}`,
     );
     if (expectedStatus !== 200) return;
     assert.equal(body.document.status, "clean");
@@ -677,7 +677,7 @@ try {
     );
     const invoice = await checked(
         winner.client.rpc("submit_invoice", invoiceArgs),
-        "Actual scanned invoice uses net compensation",
+        "Invoice uses net compensation",
     );
     let record = (
         await checked(winner.client.rpc("invoice_records"), "Own net invoice")

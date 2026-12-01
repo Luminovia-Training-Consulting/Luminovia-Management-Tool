@@ -431,7 +431,7 @@ async function headers(actor) {
     };
 }
 
-/** Sends real fixture bytes through the authenticated file endpoint; scanning and release remain server responsibilities. */
+/** Sends real fixture bytes through the authenticated file endpoint; format validation and release remain server responsibilities. */
 async function upload(actor, bytes, name) {
     const clientId = randomUUID();
     run.documentClientIds.push(clientId);

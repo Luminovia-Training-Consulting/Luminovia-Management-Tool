@@ -216,7 +216,7 @@ await withApiFixture(
         assert.ok(denied.error);
         assert.equal(denied.data, null);
         console.log(
-            "PASS actual native Auth/REST: original1000-row loss reproduced without raising cap, complete keyset discovery, literal filename search, private tags/folders, CAS race, admin/foreign denial, context revocation, archive and old-token/anonymous guards. Metadata fixtures are not scanned-byte acceptance.",
+            "PASS actual native Auth/REST: original1000-row loss reproduced without raising cap, complete keyset discovery, literal filename search, private tags/folders, CAS race, admin/foreign denial, context revocation, archive and old-token/anonymous guards. Metadata fixtures are not uploaded-byte acceptance.",
         );
     },
 );

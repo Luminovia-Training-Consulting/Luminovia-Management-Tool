@@ -286,7 +286,7 @@ await withTestDatabase("company_premium_test", async ({sql, actor}) => {
             await assert.rejects(readPaper(participant, examPaperId), /42501/);
             await assert.rejects(readPaper(participant, revisedShare), /42501/);
             assert.equal(await sql(`select status from public.document_versions where id=${q(examPaperVersion)}`), "clean");
-            // Reuse the fixture's scanned-byte metadata to exercise the legacy
+            // Reuse the fixture's format-validated metadata to exercise the legacy
             // learner dispatcher without sharing the exam's actual attachment.
             const document = randomUUID(), version = randomUUID();
             await sql(`insert into public.documents(id, owner_id, uploaded_by, scope, kind, original_name, mime_type, size_bytes, status, client_id)

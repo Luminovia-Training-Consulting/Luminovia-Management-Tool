@@ -182,7 +182,7 @@ await withTestDatabase(
         await service(`select ${complete(revokedDoc, revokedVer, revokedLease)}`);
         await end(revokedLease);
         assert.equal((await read(admin, download(otherCompany, revokedDoc))).sha256, digest);
-        console.log('PASS current uploader rights required at scan completion');
+        console.log('PASS current uploader rights required at file-validation completion');
 
         // Produce more than one page using actual scanner RPCs. Each actor's
         // reservations share one statement timestamp, exercising tied cursors.

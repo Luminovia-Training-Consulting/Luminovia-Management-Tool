@@ -31,7 +31,7 @@ vi.mock("../../lib/supabase", () => ({
   db: () => ({ auth }),
 }));
 
-// Controlled browser transport only. Real scanning/Storage permissions remain
+// Controlled browser transport only. Server-side file-validation and Storage permissions remain
 // covered by the isolated HTTP/SQL suites, not this client-side fixture.
 /** Controlled XMLHttpRequest fixture exposing headers, progress and completion events. */
 class Request {
@@ -518,7 +518,7 @@ describe("online, authenticated document transfers", () => {
     expect(progress).toHaveBeenLastCalledWith(100);
   });
 
-  it("does not confirm a successful HTTP response while scanning is still pending", async () => {
+  it("does not confirm a successful HTTP response while file validation is pending", async () => {
     const progress = vi.fn();
     const { promise, request } = await transfer(progress);
     const rejected = expect(promise).rejects.toThrow("upload_failed");

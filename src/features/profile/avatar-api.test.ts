@@ -1,6 +1,6 @@
 /**
  * Regressions for encoded image dimensions and bounded browser preparation. Byte/DOM fixtures do
- * not replace actual avatar scanning and access checks.
+ * not replace actual avatar format-validation and access checks.
  */
 import { afterEach, describe, expect, it, vi } from "vitest";
 import sharp from "sharp";

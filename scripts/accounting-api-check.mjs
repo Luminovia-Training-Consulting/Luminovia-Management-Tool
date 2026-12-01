@@ -1,5 +1,5 @@
 /** Canonical real Auth/REST/Storage acceptance for accounting. Fictional
- * invoice PDFs pass the scanner; current permissions gate bytes and snapshots. */
+ * invoice PDFs pass format/content validation; current permissions gate bytes and snapshots. */
 import assert from "node:assert/strict";
 import { randomUUID, createHash } from "node:crypto";
 import { z } from "zod";
@@ -112,8 +112,8 @@ await withApiFixture(async ({ actor, checked, sql, defer, service, url }) => {
     return data;
   }
   const bytes = accountingTestPdf();
-  /** Exercise the existing reservation/Storage/scanner gateway with real PDF
-   * bytes. A clean metadata stub would not establish this integration. */
+  /** Exercise the existing reservation, Storage and format-validation gateway
+   * with real PDF bytes. A clean metadata stub would not establish this integration. */
   async function upload(who, kind, pdf = bytes) {
     const form = new FormData();
     form.set(
@@ -828,6 +828,6 @@ await withApiFixture(async ({ actor, checked, sql, defer, service, url }) => {
     "The same retained token still authorizes the actor's ordinary personal PDF",
   );
   console.log(
-    "PASS actual Auth/REST, current-role read/write denial without side effects, scanned PDF bytes, original-currency snapshots/retry/foreign isolation, current membership and retained-token gross-role revocation with preserved net-finance/personal access.",
+    "PASS actual Auth/REST, current-role read/write denial without side effects, format-validated PDF bytes, original-currency snapshots/retry/foreign isolation, current membership and retained-token gross-role revocation with preserved net-finance/personal access.",
   );
 });

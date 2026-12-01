@@ -131,8 +131,8 @@ const exceptions = [
       en: "Publish logos, PWA icons and specialised file uploads",
     },
     reason: {
-      de: "Die Oberfläche übernimmt den mehrstufigen Scan- und Veröffentlichungsablauf. Der Vertrag beschreibt den veröffentlichten Abruf und die unterstützten Dateioperationen; interne Upload-Modi sind keine stabile Integrationsschnittstelle.",
-      en: "The interface orchestrates scanning and publishing. The contract describes published reads and supported file operations. Internal upload modes are not a stable integration API.",
+      de: "Die Oberfläche übernimmt den mehrstufigen Format- und Inhaltsprüfungs- sowie Veröffentlichungsablauf. Der Vertrag beschreibt den veröffentlichten Abruf und die unterstützten Dateioperationen; interne Upload-Modi sind keine stabile Integrationsschnittstelle.",
+      en: "The interface orchestrates format and content validation and publishing. The contract describes published reads and supported file operations. Internal upload modes are not a stable integration API.",
     },
     relatedOperations: [
       "readAcademyPwaAsset",

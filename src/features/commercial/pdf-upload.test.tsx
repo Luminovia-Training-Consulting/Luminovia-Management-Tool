@@ -1,6 +1,6 @@
 /**
- * Regressions for scan completion, exact PDF versions and retained upload retry identity.
- * Controlled transport does not replace real scanning/Storage checks.
+ * Regressions for format-validation completion, exact PDF versions and retained upload retry identity.
+ * Controlled transport does not replace real file-validation/Storage checks.
  */
 import { afterEach, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
@@ -42,7 +42,7 @@ function setup(done?: (document: PortalDocument | null) => void) {
   return { client, documents, candidates };
 }
 
-it("clears a previous PDF while scanning and exposes only the confirmed immutable version", async () => {
+it("clears a previous PDF while format validation is pending and exposes only the confirmed immutable version", async () => {
   const user = userEvent.setup();
   const done = vi.fn();
   let confirm: (value: PortalDocument) => void = () => undefined;
@@ -91,7 +91,7 @@ it("retains one retry key for an uncertain failed upload and never marks it clea
   expect(done.mock.calls.every((call) => call[0] === null)).toBe(true);
   expect(screen.queryByText(/PDF geprüft und bereit/)).not.toBeInTheDocument();
 });
-it("routes a dropped executed PDF through the same owner-scoped scan and version callback", async () => {
+it("routes a dropped executed PDF through the same owner-scoped validation and version callback", async () => {
   const done = vi.fn();
   const uploaded = {
     id: "staff-uploaded-contract",
