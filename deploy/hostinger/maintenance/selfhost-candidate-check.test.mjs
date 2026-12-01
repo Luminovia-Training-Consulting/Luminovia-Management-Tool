@@ -37,6 +37,8 @@ test("only exact unaccepted migrations are deferred from the previous deployment
         "20261129050000_owner_lecturer_prerequisites.sql";
     const unacceptedCourseContentRepin =
         "20261130061000_repin_course_content_on_reactivation.sql";
+    const unacceptedFileValidation =
+        "20261201120000_file_format_validation_only.sql";
     const previousBaseline = [old];
     const repairedBaseline = [old, broken, repair, unknown];
     assert.equal(baselineFixtureMigrations(previousBaseline), previousBaseline);
@@ -49,6 +51,7 @@ test("only exact unaccepted migrations are deferred from the previous deployment
     assert.deepEqual(baselineFixtureMigrations([old, unacceptedExpenseDates]), [old]);
     assert.deepEqual(baselineFixtureMigrations([old, unacceptedMeetingLinkResponse]), [old]);
     assert.deepEqual(baselineFixtureMigrations([old, unacceptedCourseContentRepin]), [old]);
+    assert.deepEqual(baselineFixtureMigrations([old, unacceptedFileValidation]), [old]);
     assert.deepEqual(baselineFixtureMigrations([old, broken, unaccepted]), [old]);
     assert.deepEqual(
         acceptedBaselineMigrations([
@@ -57,7 +60,7 @@ test("only exact unaccepted migrations are deferred from the previous deployment
             unacceptedNotificationDelivery, unacceptedNotificationMatrix,
             unacceptedTakeoverRequirements, unacceptedCoursePreparation,
             unacceptedMeetingLinkResponse, unacceptedOwnerLecturerPrerequisites,
-            unacceptedCourseContentRepin,
+            unacceptedCourseContentRepin, unacceptedFileValidation,
         ]),
         [old],
     );

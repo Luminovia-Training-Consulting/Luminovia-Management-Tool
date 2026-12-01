@@ -541,6 +541,7 @@ const unacceptedMainMigrations = new Set([
     "20261129044000_course_meeting_response_platform_flag.sql",
     "20261129050000_owner_lecturer_prerequisites.sql",
     "20261130061000_repin_course_content_on_reactivation.sql",
+    "20261201120000_file_format_validation_only.sql",
 ]);
 
 /** Build the last accepted baseline, excluding only migrations that never passed candidate acceptance. */
