@@ -323,6 +323,11 @@ export function stageCandidateSource(sourceRoot, scratch) {
             join(sourceRoot, "deploy/hostinger", name),
             join(scratch, "deploy/hostinger", name),
         );
+    const legacyScannerConfig = join(sourceRoot, "deploy/hostinger/clamd.conf");
+    const stagedScannerConfig = join(scratch, "deploy/hostinger/clamd.conf");
+    if (existsSync(legacyScannerConfig))
+        copySource(legacyScannerConfig, stagedScannerConfig);
+    else rmSync(stagedScannerConfig, {force: true});
 }
 
 // Discover the candidate's actual API check programs.

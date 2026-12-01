@@ -693,7 +693,15 @@ test("candidate source stages the actual API contract and catalogue without copy
     writeFileSync(join(baseline, "src/.env.source-fixture"), "fictional environment value");
     mkdirSync(join(baseline, "src/private"));
     writeFileSync(join(baseline, "src/private/fixture.txt"), "fictional private value");
+    writeFileSync(
+        join(baseline, "deploy/hostinger/clamd.conf"),
+        "Fictional historical scanner configuration\n",
+    );
     stageCandidateSource(baseline, scratch);
+    assert.equal(
+        readFileSync(join(scratch, "deploy/hostinger/clamd.conf"), "utf8"),
+        "Fictional historical scanner configuration\n",
+    );
     assert(!existsSync(join(scratch, "data")));
     for (const excluded of ["src/obsolete-contract.ts", "src/.env.source-fixture", "src/private"])
         assert(!existsSync(join(scratch, excluded)));
@@ -702,6 +710,8 @@ test("candidate source stages the actual API contract and catalogue without copy
         "keep bytes",
         "Source fixture data must never overlap the retained database/storage bind root.",
     );
+    stageCandidateSource(source, scratch);
+    assert(!existsSync(join(scratch, "deploy/hostinger/clamd.conf")));
 });
 
 /** Create only owned filesystem fixtures; adaptation never executes their source. */
