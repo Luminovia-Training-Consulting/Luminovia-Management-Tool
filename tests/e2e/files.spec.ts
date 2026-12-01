@@ -62,7 +62,7 @@ test("real private upload exposes format validation and current-version details,
         details.locator("dt", {hasText: "Aktuelle Version"}).locator("+ dd"),
     ).toHaveText("1");
     await expect(
-        details.locator("dt", {hasText: "Prüfstatus"}).locator("+ dd"),
+        details.locator("dt", {hasText: "Formatprüfung"}).locator("+ dd"),
     ).toHaveText("Format geprüft");
     await details.getByRole("button", {name: "Schließen", exact: true}).click();
     const received = page.waitForEvent("download");
