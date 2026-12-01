@@ -622,6 +622,10 @@
   gap: 8px;
 }
 
+.course-tools > :is(.operations-schedule-planner, .academy-draft) {
+  margin-block-start: 12px;
+}
+
 :is(.course-tools-actions, .operations-header-actions) > .button {
   white-space: normal;
 }

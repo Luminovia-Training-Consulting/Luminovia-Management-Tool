@@ -364,7 +364,18 @@ it("recovers a server-saved creator draft and confirms the course with its recor
   cleanup();
   client.clear();
 
-  renderCourses({ path });
+  renderCourses();
+  await userEvent.click(
+    screen.getByText("Kurswerkzeuge", { selector: "summary" }),
+  );
+  await userEvent.click(
+    await screen.findByText("Kurs- und Auftragsentwürfe", {
+      selector: "summary",
+    }),
+  );
+  await userEvent.click(
+    await screen.findByRole("button", { name: "Weiterbearbeiten" }),
+  );
   const recovered = await screen.findByRole("dialog", {
     name: "Kurs- und Auftragsassistent starten",
   });
@@ -820,7 +831,10 @@ it("resumes an unpublished company draft started from an authorised company temp
     await within(dialog).findByText("Entwurf auf dem Server gespeichert."),
   ).toBeVisible();
   await userEvent.keyboard("{Escape}");
-  await userEvent.click(screen.getByText("Gespeicherte Kursentwürfe"));
+  await userEvent.click(
+    screen.getByText("Kurswerkzeuge", { selector: "summary" }),
+  );
+  await userEvent.click(await screen.findByText("Gespeicherte Kursentwürfe"));
   await userEvent.click(
     await screen.findByRole("button", { name: "Weiterbearbeiten" }),
   );
@@ -2345,15 +2359,29 @@ it("opens a company template without fetching course pages, taxonomy or the orga
   expect(state.from).toHaveBeenCalledWith("course_runs");
 });
 
-it("offers the draft import beside course creation even when the tools menu is closed", async () => {
-  renderCourses();
+it("puts draft import and creator in course tools and hides the empty draft library", async () => {
+  const client = renderCourses();
   const user = userEvent.setup();
   const name = "Kursentwürfe mit einem Termin importieren";
-  const importButton = screen.getByRole("button", { name });
-  expect(importButton).toBeVisible();
-  expect(importButton.closest("details")).toBeNull();
   expect(screen.getByRole("button", { name: "Kurs anlegen" })).toBeVisible();
-  expect(screen.queryByRole("dialog", { name })).not.toBeInTheDocument();
+  const summary = screen.getByText("Kurswerkzeuge", { selector: "summary" });
+  const tools = summary.closest("details")!;
+  expect(tools).not.toHaveAttribute("open");
+  await user.click(summary);
+  expect(tools).toHaveAttribute("open");
+  await waitFor(() =>
+    expect(client.getQueryData(["course-creator-drafts", actor, ""])).toEqual(
+      [],
+    ),
+  );
+  expect(screen.queryByText("Kurs- und Auftragsentwürfe")).toBeNull();
+  expect(
+    within(tools).getByRole("button", {
+      name: "Kurs- und Auftragsassistent starten",
+    }),
+  ).toBeVisible();
+  const importButton = within(tools).getByRole("button", { name });
+  expect(importButton).toBeVisible();
   importButton.focus();
   await user.keyboard("{Enter}");
   expect(await screen.findByRole("dialog", { name })).toBeVisible();

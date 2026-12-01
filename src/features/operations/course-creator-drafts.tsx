@@ -115,12 +115,14 @@ export function CourseCreatorDraftLibrary({
   actor,
   onStart,
   courseOnly = false,
+  hideWhenEmpty = false,
   onOpen,
   onContinue,
 }: {
   actor: string;
   onStart?: () => void;
   courseOnly?: boolean;
+  hideWhenEmpty?: boolean;
   onOpen: (id: string) => void;
   onContinue: (draft: CourseCreatorDraft) => void;
 }) {
@@ -136,7 +138,7 @@ export function CourseCreatorDraftLibrary({
   );
   const index = useQuery({
     ...courseCreatorDraftsQuery(actor),
-    enabled: open && online,
+    enabled: (open || hideWhenEmpty) && online,
   });
 
   async function change(
@@ -168,6 +170,8 @@ export function CourseCreatorDraftLibrary({
       void cache.invalidateQueries({ queryKey: draftKey(actor) });
     }
   }
+
+  if (hideWhenEmpty && !index.isError && !index.data?.length) return null;
 
   return (
     <details
