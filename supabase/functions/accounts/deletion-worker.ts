@@ -82,8 +82,9 @@ export async function executeDeletion(
     completed.kind !== work.kind ||
     completed.id !== work.id ||
     completed.status !== "completed"
-  )
+  ) {
     throw new Error("deletion_unavailable");
+  }
   return completed;
 }
 
@@ -102,8 +103,17 @@ function validateDeletionWork(operationId: string, work: DeletionWork): void {
     (work.auth_user_id !== null && !uuid.test(work.auth_user_id)) ||
     !Number.isInteger(work.pending_uploads) ||
     work.pending_uploads < 0
-  )
+  ) {
     throw new Error("deletion_unavailable");
+  }
+  // A completed receipt is authoritative only when the exact object manifest
+  // and upload fence are both empty. Do not acknowledge malformed leftovers.
+  if (
+    work.status === "completed" &&
+    (work.objects.length !== 0 || work.pending_uploads !== 0)
+  ) {
+    throw new Error("deletion_unavailable");
+  }
   for (const object of work.objects) {
     if (
       !object ||
@@ -113,7 +123,8 @@ function validateDeletionWork(operationId: string, work: DeletionWork): void {
       object.path.length > 1024 ||
       object.path.startsWith("/") ||
       object.path.split("/").some((part) => part === "..")
-    )
+    ) {
       throw new Error("deletion_unavailable");
+    }
   }
 }

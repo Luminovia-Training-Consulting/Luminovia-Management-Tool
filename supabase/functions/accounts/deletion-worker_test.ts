@@ -96,14 +96,16 @@ Deno.test(
 Deno.test(
   "Storage failure and ambiguous absence never reach relational deletion or success",
   async () => {
-    for (const overrides of [
-      {
-        removeObject: async () => {
-          throw new Error("network");
+    for (
+      const overrides of [
+        {
+          removeObject: async () => {
+            throw new Error("network");
+          },
         },
-      },
-      { objectAbsent: async () => false },
-    ]) {
+        { objectAbsent: async () => false },
+      ]
+    ) {
       const { calls, deps } = fixture(overrides);
       await assert.rejects(() => executeDeletion("caller", id, deps));
       assert.ok(!calls.includes("apply"));
@@ -136,17 +138,19 @@ Deno.test(
 Deno.test(
   "native Auth persistence and relational failures cannot be acknowledged as deleted",
   async () => {
-    for (const overrides of [
-      {
-        authUserAbsent: async () => false,
-        deleteAuthUser: async () => {},
-      },
-      {
-        apply: async () => {
-          throw new Error("dependency_changed");
+    for (
+      const overrides of [
+        {
+          authUserAbsent: async () => false,
+          deleteAuthUser: async () => {},
         },
-      },
-    ]) {
+        {
+          apply: async () => {
+            throw new Error("dependency_changed");
+          },
+        },
+      ]
+    ) {
       const { calls, deps } = fixture(overrides);
       await assert.rejects(() => executeDeletion("caller", id, deps));
       assert.ok(!calls.includes("complete"));
@@ -154,9 +158,34 @@ Deno.test(
   },
 );
 Deno.test("completed retries never repeat external work", async () => {
-  const { calls, deps } = fixture({}, { status: "completed" });
+  const { calls, deps } = fixture(
+    {},
+    { status: "completed", objects: [], pending_uploads: 0 },
+  );
   assert.equal((await executeDeletion("caller", id, deps)).status, "completed");
   assert.deepEqual(calls, ["authorize"]);
+});
+Deno.test("completed receipts with remaining objects or upload leases fail closed", async () => {
+  for (
+    const patch of [
+      {
+        status: "completed" as const,
+        objects: [{
+          bucket: "portal-clean" as const,
+          path: "reserved/leftover.pdf",
+        }],
+      },
+      { status: "completed" as const, objects: [], pending_uploads: 1 },
+    ]
+  ) {
+    const { calls, deps } = fixture({}, patch);
+    await assert.rejects(
+      () => executeDeletion("caller", id, deps),
+      /deletion_unavailable/,
+    );
+    assert.ok(!calls.some((value) => value.startsWith("remove:")));
+    assert.ok(!calls.includes("complete"));
+  }
 });
 Deno.test(
   "unexpected bucket/path manifest fails closed before removal",
