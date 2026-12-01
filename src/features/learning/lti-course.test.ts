@@ -1,5 +1,5 @@
-import { expect, it } from "vitest";
-import { ltiSessionMatches } from "./lti-session";
+import { expect, it, vi } from "vitest";
+import { ltiSessionMatches, withLtiSession } from "./lti-session";
 
 function session(user: string, sessionId: string) {
   const payload = btoa(JSON.stringify({ session_id: sessionId, aal: "aal1" }));
@@ -36,4 +36,21 @@ it("fails closed for tokens without a validated session boundary", () => {
     access_token: "invalid",
   };
   expect(ltiSessionMatches(unbound, unbound)).toBe(false);
+});
+
+it("does not consume a one-time LTI handoff after the account session changes", async () => {
+  const expected = session(
+    "fictional-lecturer",
+    "11111111-1111-4111-8111-111111111111",
+  );
+  const consume = vi.fn(async () => "signed response");
+  await expect(
+    withLtiSession(
+      expected,
+      async () =>
+        session("fictional-other", "22222222-2222-4222-8222-222222222222"),
+      consume,
+    ),
+  ).rejects.toThrow("lti_session");
+  expect(consume).not.toHaveBeenCalled();
 });

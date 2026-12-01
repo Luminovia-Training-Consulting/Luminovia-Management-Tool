@@ -11,7 +11,11 @@ import { db } from "../../lib/supabase";
 import { LtiGrades } from "./lti-grades";
 import { useAuth } from "../auth/auth-context";
 import { sessionCacheBoundary } from "../auth/session-cache-boundary";
-import { ltiSessionBoundary, ltiSessionMatches } from "./lti-session";
+import {
+  ltiSessionBoundary,
+  ltiSessionMatches,
+  withLtiSession,
+} from "./lti-session";
 
 import { DynamicToolRegistration } from "./lti-register-tool";
 
@@ -151,20 +155,19 @@ export function LtiAuthorize() {
         pending.boundary !== ltiSessionBoundary(session.access_token)
       )
         throw new Error("lti_browser");
-      const { data: before } = await db().auth.getSession();
-      if (!ltiSessionMatches(session, before.session))
-        throw new Error("lti_session");
+      const { data, error } = await withLtiSession(
+        session,
+        async () => (await db().auth.getSession()).data.session,
+        () =>
+          db().functions.invoke<LaunchResult>("learning-lti", {
+            body: { action: "authorize", ...fields, proof: pending.proof },
+          }),
+      );
       sessionStorage.removeItem(pendingKey);
       window.history.replaceState(
         window.history.state,
         "",
         window.location.pathname,
-      );
-      const { data, error } = await db().functions.invoke<LaunchResult>(
-        "learning-lti",
-        {
-          body: { action: "authorize", ...fields, proof: pending.proof },
-        },
       );
       if (error || !data || data.state !== fields.state)
         throw new Error("lti_authorization");

@@ -19,3 +19,14 @@ export function ltiSessionMatches(expected: AuthSession, current: AuthSession) {
 export function ltiSessionBoundary(accessToken: string | undefined) {
   return sessionCacheBoundary(accessToken);
 }
+
+/** Run a one-time handoff action only after a fresh Auth lookup confirms its owner. */
+export async function withLtiSession<T>(
+  expected: AuthSession,
+  getCurrent: () => Promise<AuthSession>,
+  action: () => Promise<T>,
+) {
+  if (!ltiSessionMatches(expected, await getCurrent()))
+    throw new Error("lti_session");
+  return action();
+}
