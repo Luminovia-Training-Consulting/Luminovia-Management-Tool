@@ -102,3 +102,39 @@ it("reuses the exact confirmation on retry and invalidates the review when a cop
     cache.clear();
   }
 });
+
+it("does not render raw server or schema diagnostics from a malformed preview", async () => {
+  await i18n.changeLanguage("en");
+  mocks.rpc.mockResolvedValue({
+    data: "PRIVATE_DIAGNOSTIC_SENTINEL",
+    error: null,
+  });
+  const source: CourseRun = {
+    id: "34879d80-a883-4185-872e-06ada50d6f30",
+    template_id: "c77580b5-d44c-447c-89c1-72c6eec9e4ef",
+    organisation_id: "3731440e-7927-488d-88e7-99366ba6246b",
+    time_zone: "Europe/Berlin",
+    delivery_type: "onsite",
+    venue: "",
+    published: true,
+    archived_at: null,
+    course_sessions: [],
+  };
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <CourseReuseForm
+        run={source}
+        title="Fictional course"
+        onSaved={vi.fn()}
+      />
+    </QueryClientProvider>,
+  );
+  await userEvent
+    .setup()
+    .click(screen.getByRole("button", { name: "Review course copy" }));
+  const alert = await screen.findByRole("alert");
+  expect(alert).toHaveTextContent(
+    "Unable to prepare or save the course copy. Check the selected options and try again.",
+  );
+  expect(alert).not.toHaveTextContent("PRIVATE_DIAGNOSTIC_SENTINEL");
+});
