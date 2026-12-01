@@ -23,6 +23,23 @@ vi.mock("../../lib/online", () => ({
 }));
 const owner = "11111111-1111-4111-8111-111111111111",
   peer = "22222222-2222-4222-8222-222222222222";
+class BroadcastChannelFixture {
+  static latest: BroadcastChannelFixture | undefined;
+  onmessage: ((event: MessageEvent<unknown>) => void) | null = null;
+  messages: unknown[] = [];
+
+  constructor() {
+    BroadcastChannelFixture.latest = this;
+  }
+
+  postMessage(message: unknown) {
+    this.messages.push(message);
+  }
+
+  emit(data: unknown) {
+    this.onmessage?.({ data } as MessageEvent<unknown>);
+  }
+}
 const event = {
   id: "33333333-3333-4333-8333-333333333333",
   kind: "assignment",
@@ -64,6 +81,10 @@ async function raw() {
 
 beforeEach(async () => {
   vi.stubGlobal("indexedDB", new IDBFactory());
+  vi.stubGlobal(
+    "BroadcastChannel",
+    BroadcastChannelFixture as unknown as typeof BroadcastChannel,
+  );
   mocks.online = true;
   mocks.signals = [];
   mocks.getUser.mockResolvedValue({
@@ -188,6 +209,15 @@ it("explicit deletion cancels an in-flight opt-in and prevents its late write", 
   finish({ data: [event], error: null });
   await expect(saving).rejects.toThrow();
   expect(await raw()).toBeUndefined();
+});
+it("clears other open tabs without broadcasting private schedule data", async () => {
+  await refreshOfflineSchedule(owner);
+  const channel = BroadcastChannelFixture.latest;
+  expect(channel).toBeDefined();
+  channel?.emit("clear");
+  await vi.waitFor(async () => expect(await raw()).toBeUndefined());
+  expect(await readOfflineSchedule(owner)).toBeNull();
+  expect(channel?.messages.every((message) => message === "clear")).toBe(true);
 });
 it("checks generation inside a late IDB open callback before creating a write transaction", async () => {
   const original = indexedDB.open.bind(indexedDB);

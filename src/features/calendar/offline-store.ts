@@ -30,6 +30,7 @@ let sessionBoundary: string | undefined;
 let generation = 0;
 let serial: Promise<unknown> = Promise.resolve();
 let storeRevision = 0;
+let synchronization: BroadcastChannel | null = null;
 const listeners = new Set<() => void>(),
   requests = new Set<AbortController>(),
   transactions = new Set<IDBTransaction>();
@@ -37,6 +38,33 @@ const listeners = new Set<() => void>(),
 function announce() {
   storeRevision++;
   for (const listener of listeners) listener();
+}
+
+/** Do not send schedule data: only invalidate another tab's in-memory view. */
+function invalidateOtherTabs() {
+  if (typeof BroadcastChannel === "undefined") return;
+  synchronization ??= new BroadcastChannel("luminovia-offline-schedule");
+  synchronization.onmessage = (event: MessageEvent<unknown>) => {
+    if (event.data !== "clear") return;
+    invalidatePendingWork();
+    void enqueue(() => stored(null)).catch(() => {});
+  };
+  synchronization.postMessage("clear");
+}
+
+function invalidatePendingWork() {
+  generation++;
+  for (const request of requests) request.abort();
+  requests.clear();
+  for (const transaction of transactions) {
+    try {
+      transaction.abort();
+    } catch {
+      // Completed transactions have no remaining writes to cancel.
+    }
+  }
+  transactions.clear();
+  announce();
 }
 
 export function subscribeOfflineSchedule(listener: () => void) {
@@ -113,20 +141,10 @@ export function synchronizeOfflineActor(
   const initial = identity === undefined;
   identity = actor;
   sessionBoundary = nextSession;
-  generation++;
-  for (const request of requests) request.abort();
-  requests.clear();
-  for (const transaction of transactions) {
-    try {
-      transaction.abort();
-    } catch {
-      // Completed transactions have no remaining writes to cancel.
-    }
-  }
-  transactions.clear();
-  announce();
+  invalidatePendingWork();
   if (typeof indexedDB === "undefined") return;
   if (!initial || actor === null) {
+    invalidateOtherTabs();
     void enqueue(() => stored(null)).catch(() => {});
     return;
   }
@@ -169,19 +187,9 @@ export async function readOfflineSchedule(
 
 /** Clear every snapshot and abort pending requests, including while offline. */
 export async function clearOfflineSchedule() {
-  generation++;
-  for (const request of requests) request.abort();
-  requests.clear();
-  for (const transaction of transactions) {
-    try {
-      transaction.abort();
-    } catch {
-      // Completed transactions have no remaining writes to cancel.
-    }
-  }
-  transactions.clear();
+  invalidatePendingWork();
   const clearing = enqueue(() => stored(null));
-  announce();
+  invalidateOtherTabs();
   await clearing;
 }
 

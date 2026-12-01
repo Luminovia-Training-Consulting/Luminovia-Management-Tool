@@ -809,7 +809,7 @@ Existing management/course/resource lists retain their documented bounds. Alread
 
 ## Offline and support
 
-The installed shell can show an offline page. At `/calendar`, you may additionally opt into saving a minimal own next-30-day teaching schedule on that device. The snapshot stores only titles, instants and zones, displays saved/expiry time, expires after seven days and is cleared on sign-out/account change. It excludes private events, contacts, contracts, messages, files and quiz data. A dated offline snapshot can be stale after a remote change; reconnect and refresh before acting. Offline
+The installed shell can show an offline page. At `/calendar`, you may additionally opt into saving a minimal own next-30-day teaching schedule on that device. The snapshot stores only titles, instants and zones, displays saved/expiry time, expires after seven days and is cleared on sign-out/account change. In browsers with `BroadcastChannel`, clearing it or changing account also invalidates open tabs on the same origin without sharing schedule data between them. It excludes private events, contacts, contracts, messages, files and quiz data. A dated offline snapshot can be stale after a remote change; reconnect and refresh before acting. Offline
 mutation is neither queued nor confirmed.
 
 Installing on a shared device means consciously choosing whether this minimal snapshot should be stored there; remove it when no longer needed. Real installed desktop/mobile/browser behavior requires its own acceptance. Other authenticated API responses and private file bytes are not broadly cached by the service worker. See [Calendar connections](GUIDE.md#section-calendar-connections).
