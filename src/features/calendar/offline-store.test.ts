@@ -23,6 +23,23 @@ vi.mock("../../lib/online", () => ({
 }));
 const owner = "11111111-1111-4111-8111-111111111111",
   peer = "22222222-2222-4222-8222-222222222222";
+class BroadcastChannelFixture {
+  static latest: BroadcastChannelFixture | undefined;
+  onmessage: ((event: MessageEvent<unknown>) => void) | null = null;
+  messages: unknown[] = [];
+
+  constructor() {
+    BroadcastChannelFixture.latest = this;
+  }
+
+  postMessage(message: unknown) {
+    this.messages.push(message);
+  }
+
+  emit(data: unknown) {
+    this.onmessage?.({ data } as MessageEvent<unknown>);
+  }
+}
 const event = {
   id: "33333333-3333-4333-8333-333333333333",
   kind: "assignment",
@@ -64,6 +81,10 @@ async function raw() {
 
 beforeEach(async () => {
   vi.stubGlobal("indexedDB", new IDBFactory());
+  vi.stubGlobal(
+    "BroadcastChannel",
+    BroadcastChannelFixture as unknown as typeof BroadcastChannel,
+  );
   mocks.online = true;
   mocks.signals = [];
   mocks.getUser.mockResolvedValue({
@@ -162,6 +183,16 @@ it("expiry makes the snapshot unreadable and removes its stored data", async () 
   ).toBeNull();
   expect(await raw()).toBeUndefined();
 });
+it("does not clear a fresh save queued while an expired snapshot is being read", async () => {
+  const expired = await refreshOfflineSchedule(owner);
+  const reading = readOfflineSchedule(owner, Date.parse(expired.expires_at));
+  response([{ ...event, title: "Refreshed fictional session" }]);
+  const saving = refreshOfflineSchedule(owner);
+  expect(await reading).toBeNull();
+  const fresh = await saving;
+  expect(await readOfflineSchedule(owner)).toEqual(fresh);
+  expect(fresh.items[0].title).toBe("Refreshed fictional session");
+});
 it("explicit deletion cancels an in-flight opt-in and prevents its late write", async () => {
   let finish: (value: unknown) => void = () => {};
   mocks.rpc.mockReturnValue({
@@ -175,6 +206,33 @@ it("explicit deletion cancels an in-flight opt-in and prevents its late write", 
   const saving = refreshOfflineSchedule(owner);
   await vi.waitFor(() => expect(mocks.signals).toHaveLength(1));
   await clearOfflineSchedule();
+  finish({ data: [event], error: null });
+  await expect(saving).rejects.toThrow();
+  expect(await raw()).toBeUndefined();
+});
+it("clears other open tabs without broadcasting private schedule data", async () => {
+  await refreshOfflineSchedule(owner);
+  const channel = BroadcastChannelFixture.latest;
+  expect(channel).toBeDefined();
+  channel?.emit("clear");
+  await vi.waitFor(async () => expect(await raw()).toBeUndefined());
+  expect(await readOfflineSchedule(owner)).toBeNull();
+  expect(channel?.messages.every((message) => message === "clear")).toBe(true);
+});
+it("cancels a delayed refresh when another tab clears the offline schedule", async () => {
+  let finish: (value: unknown) => void = () => {};
+  mocks.rpc.mockReturnValue({
+    abortSignal: (signal: AbortSignal) => {
+      mocks.signals.push(signal);
+      return new Promise((resolve) => {
+        finish = resolve;
+      });
+    },
+  });
+  const saving = refreshOfflineSchedule(owner);
+  await vi.waitFor(() => expect(mocks.signals).toHaveLength(1));
+  BroadcastChannelFixture.latest?.emit("clear");
+  expect(mocks.signals[0].aborted).toBe(true);
   finish({ data: [event], error: null });
   await expect(saving).rejects.toThrow();
   expect(await raw()).toBeUndefined();

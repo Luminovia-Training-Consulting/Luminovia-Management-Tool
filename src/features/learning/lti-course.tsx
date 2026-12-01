@@ -11,6 +11,11 @@ import { db } from "../../lib/supabase";
 import { LtiGrades } from "./lti-grades";
 import { useAuth } from "../auth/auth-context";
 import { sessionCacheBoundary } from "../auth/session-cache-boundary";
+import {
+  ltiSessionBoundary,
+  ltiSessionMatches,
+  withLtiSession,
+} from "./lti-session";
 
 import { DynamicToolRegistration } from "./lti-register-tool";
 
@@ -71,6 +76,9 @@ async function beginLaunch({
   mode?: "select";
 }) {
   requireOnline();
+  const { data: initial } = await db().auth.getSession();
+  if (!initial.session || !ltiSessionMatches(initial.session, initial.session))
+    throw new Error("lti_session");
   const proof = crypto.randomUUID();
   const { data, error } = await db().functions.invoke<LaunchStart>(
     "learning-lti",
@@ -80,9 +88,17 @@ async function beginLaunch({
   );
   if (error || !data || new URL(data.redirect).protocol !== "https:")
     throw new Error("lti_unavailable");
+  const { data: current } = await db().auth.getSession();
+  if (!ltiSessionMatches(initial.session, current.session))
+    throw new Error("lti_session");
   sessionStorage.setItem(
     pendingKey,
-    JSON.stringify({ proof, hint: data.login_hint }),
+    JSON.stringify({
+      proof,
+      hint: data.login_hint,
+      actor: initial.session.user.id,
+      boundary: ltiSessionBoundary(initial.session.access_token),
+    }),
   );
   window.location.assign(data.redirect);
 }
@@ -134,28 +150,30 @@ export function LtiAuthorize() {
       if (
         !pending ||
         fields.login_hint !== pending.hint ||
-        typeof pending.proof !== "string"
+        typeof pending.proof !== "string" ||
+        pending.actor !== session.user.id ||
+        pending.boundary !== ltiSessionBoundary(session.access_token)
       )
         throw new Error("lti_browser");
+      const { data, error } = await withLtiSession(
+        session,
+        async () => (await db().auth.getSession()).data.session,
+        () =>
+          db().functions.invoke<LaunchResult>("learning-lti", {
+            body: { action: "authorize", ...fields, proof: pending.proof },
+          }),
+      );
       sessionStorage.removeItem(pendingKey);
       window.history.replaceState(
         window.history.state,
         "",
         window.location.pathname,
       );
-      const { data, error } = await db().functions.invoke<LaunchResult>(
-        "learning-lti",
-        {
-          body: { action: "authorize", ...fields, proof: pending.proof },
-        },
-      );
       if (error || !data || data.state !== fields.state)
         throw new Error("lti_authorization");
       const { data: current } = await db().auth.getSession();
       if (
-        current.session?.user.id !== session.user.id ||
-        sessionCacheBoundary(current.session?.access_token) !==
-          sessionCacheBoundary(session.access_token) ||
+        !ltiSessionMatches(session, current.session) ||
         window.location.pathname !== "/lti/authorize"
       )
         throw new Error("lti_session");

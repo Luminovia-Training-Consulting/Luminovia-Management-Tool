@@ -32,41 +32,41 @@ export function OfflineSchedule({
     subscribeOfflineSchedule,
     offlineScheduleRevision,
   );
-  const [snapshot, setSnapshot] = useState<OfflineScheduleSnapshot | null>(
-    null,
-  );
-  const [loading, setLoading] = useState(true);
+  const [expiryCheck, setExpiryCheck] = useState(0);
+  const [read, setRead] = useState<{
+    actor: string;
+    version: number;
+    expiryCheck: number;
+    snapshot: OfflineScheduleSnapshot | null;
+  } | null>(null);
+  // Effects run after render. Do not display private state from an earlier
+  // account or storage generation even while the new read is still pending.
+  const current =
+    read?.actor === actor &&
+    read.version === version &&
+    read.expiryCheck === expiryCheck
+      ? read
+      : null;
+  const snapshot = current?.snapshot;
   useEffect(() => {
     let active = true;
     void readOfflineSchedule(actor)
-      .then((value) => {
-        if (active) {
-          setSnapshot(value);
-          setLoading(false);
-        }
-      })
-      .catch(() => {
-        if (active) {
-          setSnapshot(null);
-          setLoading(false);
-        }
+      .catch(() => null)
+      .then((snapshot) => {
+        if (active) setRead({ actor, version, expiryCheck, snapshot });
       });
     return () => {
       active = false;
     };
-  }, [actor, version]);
+  }, [actor, version, expiryCheck]);
   useEffect(() => {
     if (!snapshot) return;
     const timer = window.setTimeout(
-      () => {
-        void readOfflineSchedule(actor)
-          .then(setSnapshot)
-          .catch(() => setSnapshot(null));
-      },
+      () => setExpiryCheck((value) => value + 1),
       Math.max(0, Date.parse(snapshot.expires_at) - Date.now()),
     );
     return () => window.clearTimeout(timer);
-  }, [actor, snapshot]);
+  }, [snapshot]);
   const save = useMutation({ mutationFn: () => refreshOfflineSchedule(actor) }),
     clear = useMutation({ mutationFn: clearOfflineSchedule });
   return (
@@ -94,7 +94,7 @@ export function OfflineSchedule({
         {t("offlineClear")}
       </Button>
       <Notice>{t("offlineWarning")}</Notice>
-      {loading ? (
+      {!current ? (
         <Loading />
       ) : !snapshot ? (
         <p>{t("offlineEmpty")}</p>

@@ -409,7 +409,14 @@ export function CourseReuseForm({
         </div>
       </fieldset>
       {command.isError && (
-        <Notice kind="error">{t(command.error.message)}</Notice>
+        <Notice kind="error">
+          {t(
+            command.error instanceof Error &&
+              ["stale", "invalidTime"].includes(command.error.message)
+              ? command.error.message
+              : "failed",
+          )}
+        </Notice>
       )}
       {preview && (
         <section

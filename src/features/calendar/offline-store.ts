@@ -30,6 +30,7 @@ let sessionBoundary: string | undefined;
 let generation = 0;
 let serial: Promise<unknown> = Promise.resolve();
 let storeRevision = 0;
+let synchronization: BroadcastChannel | null = null;
 const listeners = new Set<() => void>(),
   requests = new Set<AbortController>(),
   transactions = new Set<IDBTransaction>();
@@ -37,6 +38,33 @@ const listeners = new Set<() => void>(),
 function announce() {
   storeRevision++;
   for (const listener of listeners) listener();
+}
+
+/** Do not send schedule data: only invalidate another tab's in-memory view. */
+function invalidateOtherTabs() {
+  if (typeof BroadcastChannel === "undefined") return;
+  synchronization ??= new BroadcastChannel("luminovia-offline-schedule");
+  synchronization.onmessage = (event: MessageEvent<unknown>) => {
+    if (event.data !== "clear") return;
+    invalidatePendingWork();
+    void enqueue(() => stored(null)).catch(() => {});
+  };
+  synchronization.postMessage("clear");
+}
+
+function invalidatePendingWork() {
+  generation++;
+  for (const request of requests) request.abort();
+  requests.clear();
+  for (const transaction of transactions) {
+    try {
+      transaction.abort();
+    } catch {
+      // Completed transactions have no remaining writes to cancel.
+    }
+  }
+  transactions.clear();
+  announce();
 }
 
 export function subscribeOfflineSchedule(listener: () => void) {
@@ -59,7 +87,8 @@ function enqueue<T>(operation: () => Promise<T>): Promise<T> {
 function stored(
   value?: OfflineScheduleSnapshot | null,
   valid?: () => boolean,
-): Promise<unknown> {
+  retain?: (input: unknown) => OfflineScheduleSnapshot | null,
+): Promise<OfflineScheduleSnapshot | null> {
   return new Promise((resolve, reject) => {
     const open = indexedDB.open("luminovia-offline-schedule", 1);
     open.onupgradeneeded = () => open.result.createObjectStore("snapshot");
@@ -71,10 +100,7 @@ function stored(
         reject(new DOMException("Offline storage cancelled", "AbortError"));
         return;
       }
-      const transaction = database.transaction(
-        "snapshot",
-        value === undefined ? "readonly" : "readwrite",
-      );
+      const transaction = database.transaction("snapshot", "readwrite");
       transactions.add(transaction);
       const table = transaction.objectStore("snapshot"),
         request =
@@ -83,9 +109,13 @@ function stored(
             : value === null
               ? table.clear()
               : table.put(value, "current");
-      let result: unknown = null;
+      let result: OfflineScheduleSnapshot | null = value ?? null;
       request.onsuccess = () => {
-        result = value === undefined ? request.result : value;
+        if (value !== undefined || request.result === undefined) return;
+        result = retain?.(request.result) ?? null;
+        // Validate and remove in the same transaction. A stale read must never
+        // delete a newer snapshot written by a refresh or another tab.
+        if (!result) table.delete("current");
       };
       transaction.oncomplete = () => {
         transactions.delete(transaction);
@@ -111,76 +141,56 @@ export function synchronizeOfflineActor(
   const initial = identity === undefined;
   identity = actor;
   sessionBoundary = nextSession;
-  generation++;
-  for (const request of requests) request.abort();
-  requests.clear();
-  for (const transaction of transactions) {
-    try {
-      transaction.abort();
-    } catch {
-      // Completed transactions have no remaining writes to cancel.
-    }
-  }
-  transactions.clear();
-  announce();
+  invalidatePendingWork();
   if (typeof indexedDB === "undefined") return;
   if (!initial || actor === null) {
+    invalidateOtherTabs();
     void enqueue(() => stored(null)).catch(() => {});
     return;
   }
-  const stamp = generation;
-  void enqueue(async () => {
-    const previous = offlineScheduleSchema.safeParse(await stored());
-    if (stamp !== generation) return;
-    if (
-      !previous.success ||
-      previous.data.actor !== actor ||
-      previous.data.session !== nextSession
-    )
-      await stored(null);
-  }).catch(() => {});
+  void readOfflineSchedule(actor).catch(() => {});
 }
 
 /** Return only this actor's unexpired snapshot; corrupt or foreign data is cleared. */
 export async function readOfflineSchedule(
   actor: string,
-  now = Date.now(),
+  now?: number,
 ): Promise<OfflineScheduleSnapshot | null> {
   if (identity !== actor) return null;
   const stamp = generation;
-  const raw = await enqueue(() => stored());
-  if (identity !== actor || generation !== stamp) return null;
-  const parsed = offlineScheduleSchema.safeParse(raw);
-  if (
-    !parsed.success ||
-    parsed.data.actor !== actor ||
-    parsed.data.session !== sessionBoundary ||
-    Date.parse(parsed.data.expires_at) <= now ||
-    Date.parse(parsed.data.saved_at) > now + 60000 ||
-    Date.parse(parsed.data.expires_at) - Date.parse(parsed.data.saved_at) >
-      7 * 86400000
-  ) {
-    await enqueue(() => stored(null));
-    return null;
+  const valid = () => identity === actor && generation === stamp;
+  try {
+    const result = await enqueue(() =>
+      stored(undefined, valid, (raw) => {
+        const parsed = offlineScheduleSchema.safeParse(raw);
+        if (!parsed.success) return null;
+        const snapshot = parsed.data;
+        const currentTime = now ?? Date.now();
+        const saved = Date.parse(snapshot.saved_at);
+        const expires = Date.parse(snapshot.expires_at);
+        return snapshot.actor === actor &&
+          snapshot.session === sessionBoundary &&
+          expires > currentTime &&
+          saved <= currentTime + 60000 &&
+          expires > saved &&
+          expires - saved <= 7 * 86400000
+          ? snapshot
+          : null;
+      }),
+    );
+    return valid() ? result : null;
+  } catch (error) {
+    if (!valid()) return null;
+    throw error;
   }
-  return parsed.data;
 }
 
 /** Clear every snapshot and abort pending requests, including while offline. */
 export async function clearOfflineSchedule() {
-  generation++;
-  for (const request of requests) request.abort();
-  requests.clear();
-  for (const transaction of transactions) {
-    try {
-      transaction.abort();
-    } catch {
-      // Completed transactions have no remaining writes to cancel.
-    }
-  }
-  transactions.clear();
-  await enqueue(() => stored(null));
-  announce();
+  invalidatePendingWork();
+  const clearing = enqueue(() => stored(null));
+  invalidateOtherTabs();
+  await clearing;
 }
 
 /** Verify the server identity and fetch afresh before storing the strict whitelist. */
