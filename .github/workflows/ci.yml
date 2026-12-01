@@ -319,7 +319,7 @@ jobs:
       - name: Explain documentation-only verification
         if: needs.scope.outputs.profile == 'docs'
         run: echo 'Documentation-only merge; source/runtime/security gates run, SQL and native acceptance are not claimed.' >> "$GITHUB_STEP_SUMMARY"
-      - name: Archive previous committed runtime for retained-data upgrade check
+      - name: Archive accepted runtime for retained-data upgrade check
         id: baseline
         if: needs.scope.outputs.profile == 'full'
         env:
@@ -331,11 +331,22 @@ jobs:
             # The push event identifies the previous state of the released branch.
             [[ "$PREVIOUS_MAIN_SHA" =~ ^[0-9a-f]{40}$ ]]
             baseline="$(git rev-parse --verify "$PREVIOUS_MAIN_SHA^{commit}")"
-            test "$baseline" != "$(git rev-parse HEAD)"
-            git merge-base --is-ancestor "$baseline" HEAD
           else
             baseline="$(git rev-parse --verify 'HEAD^')"
           fi
+          # A previous revision may already contain the scanner-free
+          # application while its schema is intentionally deferred until this
+          # exact native upgrade gate. Pair that old schema with the last
+          # scanner-enabled runtime so the retained-file probe exercises the
+          # real migration instead of mismatching app code and database state.
+          if ! git cat-file -e "${baseline}:supabase/functions/files/clamav.ts" 2>/dev/null; then
+            scanner_removal="$(git log --all --diff-filter=D --format=%H -n 1 -- supabase/functions/files/clamav.ts)"
+            if [[ -n "$scanner_removal" ]] && git merge-base --is-ancestor "$scanner_removal" "$baseline"; then
+              baseline="$(git rev-parse --verify "${scanner_removal}^")"
+            fi
+          fi
+          test "$baseline" != "$(git rev-parse HEAD)"
+          git merge-base --is-ancestor "$baseline" HEAD
           mkdir -m 700 "$RUNNER_TEMP/selfhost-baseline"
           git archive "$baseline" | tar -x -C "$RUNNER_TEMP/selfhost-baseline"
           echo "commit=$baseline" >> "$GITHUB_OUTPUT"
