@@ -380,24 +380,23 @@ export function DashboardShortcuts({
     <nav className="panel dashboard-shortcuts" aria-label={t("shortcuts")}>
       <strong>{t("shortcuts")}</strong>
       <Link
-        className="tone-card"
-        data-tone="blue"
+        className="navigation-tile"
         to={staff ? "/jobs" : clientAccount ? "/client" : "/courses"}
       >
         {t(staff ? "jobs" : clientAccount ? "client" : "courses")}
       </Link>
       {staff && clientAccount && (
-        <Link className="tone-card" data-tone="amber" to="/client">
+        <Link className="navigation-tile" to="/client">
           {t("client")}
         </Link>
       )}
-      <Link className="tone-card" data-tone="mint" to="/profile">
+      <Link className="navigation-tile" to="/profile">
         {t("profile")}
       </Link>
-      <Link className="tone-card" data-tone="peach" to="/notifications">
+      <Link className="navigation-tile" to="/notifications">
         {t("notifications")}
       </Link>
-      <Link className="tone-card" data-tone="violet" to="/settings">
+      <Link className="navigation-tile" to="/settings">
         {t("settings")}
       </Link>
     </nav>

@@ -240,7 +240,7 @@
   }
 }
 
-/* Existing scoped shortcuts become action tiles rather than another text-heavy toolbar. */
+/* Keep quick links visually secondary to the dashboard summaries. */
 .dashboard-page .dashboard-shortcuts {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 11rem), 1fr));
@@ -258,13 +258,18 @@
   justify-content: space-between;
   padding: 12px 14px;
   border-radius: 11px;
-  color: var(--card-accent);
   min-height: 46px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-size: 13px;
+  font-weight: 600;
 }
 
 .dashboard-page .dashboard-shortcuts a::after {
   content: "→";
   margin-inline-start: 8px;
+  flex-shrink: 0;
+  color: var(--muted);
 }
 
 /* Keep operational summaries visible before secondary offers and finance on real accounts. */
@@ -327,16 +332,6 @@
 
 .dashboard-page .dashboard-preview-list small {
   font-size: 11px;
-}
-
-.dashboard-page .dashboard-shortcuts a {
-  min-width: 0;
-  overflow-wrap: anywhere;
-  font-size: 13px;
-}
-
-.dashboard-page .dashboard-shortcuts a::after {
-  flex-shrink: 0;
 }
 
 @media (max-width: 1050px) {

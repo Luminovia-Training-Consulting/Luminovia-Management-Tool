@@ -108,17 +108,15 @@ export function AdminNavigation() {
         <nav className="section-navigation" aria-label={t("admin")}>
           <SectionLink
             to="/admin"
-            className="tone-card"
-            data-tone="blue"
+            className="navigation-tile"
             title={t("adminOverview")}
             description={t("adminOverviewDescription")}
             aria-current={overview && !legacyAssignment ? "page" : undefined}
           />
-          {areaLinks.map(([area, { to, label, description, tone }]) => (
+          {areaLinks.map(([area, { to, label, description }]) => (
             <SectionLink
               key={to}
-              className="tone-card"
-              data-tone={tone}
+              className="navigation-tile"
               to={to}
               title={t(label)}
               description={t(description)}
@@ -147,9 +145,7 @@ export function AdministrationSection({ area }: { area?: AdministrationArea }) {
   if (failed) return <ErrorState retry={retry} />;
   if (pending) return <Loading />;
   const items = area
-    ? links
-        .filter((item) => item.area === area)
-        .map((item) => ({ ...item, tone: administrationAreas[item.area].tone }))
+    ? links.filter((item) => item.area === area)
     : Object.entries(administrationAreas)
         .filter(([key]) => links.some((item) => item.area === key))
         .map(([, item]) => item);
@@ -169,11 +165,7 @@ export function AdministrationSection({ area }: { area?: AdministrationArea }) {
       <ul className="administration-destinations">
         {items.map((item) => (
           <li key={item.to}>
-            <Link
-              to={item.to}
-              className="panel tone-card"
-              data-tone={item.tone}
-            >
+            <Link to={item.to} className="navigation-tile">
               <span>
                 <strong className="administration-destination-label">
                   {item.to === "/control-center" && (

@@ -185,23 +185,6 @@
   line-height: 1.55;
 }
 
-.dashboard-shortcuts {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 14px 22px;
-  margin-top: 20px;
-  padding: 18px 22px;
-}
-
-.dashboard-shortcuts a {
-  color: var(--brand);
-  font-weight: 600;
-  min-height: 30px;
-  display: inline-flex;
-  align-items: center;
-}
-
 .dashboard-matching-hint {
   font-size: 0.85rem;
   line-height: 1.6;
@@ -216,14 +199,5 @@
 
   .dashboard-widgets {
     gap: 16px;
-  }
-
-  .dashboard-shortcuts {
-    align-items: flex-start;
-    gap: 10px 18px;
-  }
-
-  .dashboard-shortcuts strong {
-    flex-basis: 100%;
   }
 }
