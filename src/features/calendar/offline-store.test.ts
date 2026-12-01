@@ -219,6 +219,24 @@ it("clears other open tabs without broadcasting private schedule data", async ()
   expect(await readOfflineSchedule(owner)).toBeNull();
   expect(channel?.messages.every((message) => message === "clear")).toBe(true);
 });
+it("cancels a delayed refresh when another tab clears the offline schedule", async () => {
+  let finish: (value: unknown) => void = () => {};
+  mocks.rpc.mockReturnValue({
+    abortSignal: (signal: AbortSignal) => {
+      mocks.signals.push(signal);
+      return new Promise((resolve) => {
+        finish = resolve;
+      });
+    },
+  });
+  const saving = refreshOfflineSchedule(owner);
+  await vi.waitFor(() => expect(mocks.signals).toHaveLength(1));
+  BroadcastChannelFixture.latest?.emit("clear");
+  expect(mocks.signals[0].aborted).toBe(true);
+  finish({ data: [event], error: null });
+  await expect(saving).rejects.toThrow();
+  expect(await raw()).toBeUndefined();
+});
 it("checks generation inside a late IDB open callback before creating a write transaction", async () => {
   const original = indexedDB.open.bind(indexedDB);
   let release: () => void = () => {};
