@@ -108,6 +108,8 @@ export function AdminNavigation() {
         <nav className="section-navigation" aria-label={t("admin")}>
           <SectionLink
             to="/admin"
+            className="tone-card"
+            data-tone="blue"
             title={t("adminOverview")}
             description={t("adminOverviewDescription")}
             aria-current={overview && !legacyAssignment ? "page" : undefined}
@@ -116,6 +118,8 @@ export function AdminNavigation() {
             <SectionLink
               key={to}
               to={to}
+              className="tone-card"
+              data-tone={administrationAreas[area as AdministrationArea].tone}
               title={t(label)}
               description={t(description)}
               aria-current={

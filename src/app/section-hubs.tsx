@@ -188,11 +188,23 @@ export function SectionHub({
               (current ?? selected[0]) === id ? ("page" as const) : undefined,
           };
           return current ? (
-            <SectionLink key={id} {...props} to={`/${kind}?section=${id}`} />
+            <SectionLink
+              key={id}
+              {...props}
+              className="tone-card"
+              data-tone={
+                id === "help" ? "mint" : id === "support" ? "coral" : "blue"
+              }
+              to={`/${kind}?section=${id}`}
+            />
           ) : (
             <SectionButton
               key={id}
               {...props}
+              className="tone-card"
+              data-tone={
+                id === "help" ? "mint" : id === "support" ? "coral" : "blue"
+              }
               onClick={() => setParams({ section: id })}
             />
           );

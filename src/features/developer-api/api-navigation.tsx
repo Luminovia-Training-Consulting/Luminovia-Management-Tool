@@ -12,6 +12,8 @@ export function ApiNavigation({ children }: { children?: ReactNode }) {
     <nav className="section-navigation" aria-label={documentation}>
       {children}
       <SectionLink
+        className="tone-card"
+        data-tone="blue"
         to="/api/docs"
         title={documentation}
         description={
@@ -22,6 +24,8 @@ export function ApiNavigation({ children }: { children?: ReactNode }) {
         aria-current={pathname === "/api/docs" ? "page" : undefined}
       />
       <SectionLink
+        className="tone-card"
+        data-tone="violet"
         to="/api/swagger"
         title="Swagger UI"
         description={
@@ -32,6 +36,8 @@ export function ApiNavigation({ children }: { children?: ReactNode }) {
         aria-current={pathname === "/api/swagger" ? "page" : undefined}
       />
       <SectionLink
+        className="tone-card"
+        data-tone="mint"
         to="/api/openapi.json"
         title="OpenAPI JSON"
         description={

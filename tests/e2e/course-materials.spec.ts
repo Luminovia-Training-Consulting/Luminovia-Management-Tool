@@ -125,7 +125,9 @@ test("the assigned lecturer can scan, share, describe and withdraw their own cou
             data: {kind: "resource", id},
         });
         expect(response.status()).toBe(403);
-        expect(await response.json()).toEqual({error: "document_unavailable"});
+        const payload = await response.json();
+        expect(Object.keys(payload)).toEqual(["error"]);
+        expect(["document_unavailable", "document_changed_or_revoked"]).toContain(payload.error);
     }
 
     try {

@@ -226,6 +226,8 @@ export function HelpCenter({ embedded = false }: { embedded?: boolean }) {
             />
           ) : (
             <SectionButton
+              className="tone-card"
+              data-tone="amber"
               title={text(labels.problems)}
               description={text({
                 de: "Häufige Fehler Schritt für Schritt beheben.",
