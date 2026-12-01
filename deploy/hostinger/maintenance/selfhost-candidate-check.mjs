@@ -167,13 +167,19 @@ export function candidateCertificateArguments(directory) {
 }
 
 // Verify project name, ports, mounts and private configuration before starting the isolated candidate.
-export function assertCandidateConfiguration(configuration, scope) {
+export function assertCandidateConfiguration(
+    configuration,
+    scope,
+    {allowLegacyClamAV = false} = {},
+) {
     assert.match(scope.project, /^luminovia-portal-test-[a-f0-9]{24}$/);
     assert.equal(scope.network, scope.project + "-backend");
     assert(isAbsolute(scope.directory));
+    const serviceNames = [...expectedServices];
+    if (allowLegacyClamAV) serviceNames.push("clamav");
     assert.deepEqual(
         Object.keys(configuration.services).sort(),
-        expectedServices,
+        serviceNames.sort(),
     );
     assert.deepEqual(Object.keys(configuration.networks), ["backend"]);
     assert.equal(configuration.networks.backend.name, scope.network);
@@ -213,7 +219,7 @@ export function assertCandidateConfiguration(configuration, scope) {
         }
     }
     assert.equal(configuration.services.web.ports.length, 3);
-    for (const name of expectedServices.filter((name) => name !== "web"))
+    for (const name of serviceNames.filter((name) => name !== "web"))
         assert.equal(configuration.services[name].ports?.length ?? 0, 0);
     for (const volume of Object.values(configuration.volumes)) {
         assert(volume.name.startsWith(scope.project + "_"));
@@ -785,7 +791,7 @@ export async function checkCandidate({
             "<!doctype html><title>Fictional candidate fixture</title>",
         );
         symlinkSync("releases/candidate", join(scratch, "www/current"));
-        const renderConfiguration = async () => {
+        const renderConfiguration = async ({allowLegacyClamAV = false} = {}) => {
             const templates = join(scratch, "deploy/hostinger/mail-templates");
             mkdirSync(templates, {recursive: true});
             for (const name of ["invite", "recovery"])
@@ -878,13 +884,16 @@ export async function checkCandidate({
                 target: "/certs",
                 read_only: true,
             });
-            assertCandidateConfiguration(configuration, scope);
+            assertCandidateConfiguration(configuration, scope, {allowLegacyClamAV});
             writeFileSync(composeFile, JSON.stringify(configuration), {
                 mode: 0o600,
             });
             await compose(["config", "--quiet"]);
         };
-        await renderConfiguration();
+        // The accepted baseline may still run the previous ClamAV service. It
+        // is permitted only while verifying retained data on that old stack;
+        // candidate configuration below must match the scanner-free topology.
+        await renderConfiguration({allowLegacyClamAV: true});
         await docker([
             "network",
             "create",
@@ -946,7 +955,7 @@ export async function checkCandidate({
             timeout: 660000,
         });
         const authContainer = await owned(await compose(["ps", "-q", "auth"]));
-        for (const name of expectedServices) {
+        for (const name of Object.keys(configuration.services).sort()) {
             const id = await compose(["ps", "-q", name]),
                 value = await owned(id);
             assert.equal(value.State.Status, "running");
@@ -1109,7 +1118,7 @@ export async function checkCandidate({
             ["up", "-d", "--wait", "--wait-timeout", "600", "--force-recreate"],
             {timeout: 660000},
         );
-        for (const name of expectedServices) {
+        for (const name of Object.keys(configuration.services).sort()) {
             const value = await owned(await compose(["ps", "-q", name]));
             assert.equal(value.State.Status, "running");
             if (name !== "web") assert.equal(value.State.Health.Status, "healthy");

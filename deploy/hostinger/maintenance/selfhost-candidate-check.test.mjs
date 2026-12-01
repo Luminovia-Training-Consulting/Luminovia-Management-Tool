@@ -456,6 +456,31 @@ function fixture() {
 
 test("candidate boundary accepts only the fictional isolated topology", () => {
     assert.doesNotThrow(() => assertCandidateConfiguration(fixture(), scope));
+    const legacyBaseline = fixture();
+    legacyBaseline.services.clamav = {
+        image: "clamav/clamav:1@sha256:" + "b".repeat(64),
+        labels: {[ownershipLabel]: project},
+        networks: {backend: {}},
+        ports: [],
+        environment: {},
+        volumes: [
+            {
+                type: "volume",
+                source: "clamav_signatures",
+                target: "/var/lib/clamav",
+            },
+        ],
+    };
+    legacyBaseline.volumes.clamav_signatures = {
+        name: project + "_clamav_signatures",
+        labels: {[ownershipLabel]: project},
+    };
+    assert.throws(() => assertCandidateConfiguration(legacyBaseline, scope));
+    assert.doesNotThrow(() =>
+        assertCandidateConfiguration(legacyBaseline, scope, {
+            allowLegacyClamAV: true,
+        }),
+    );
     const changes = [
         (c) => {
             c.services.web.ports[0].host_ip = "0.0.0.0";
