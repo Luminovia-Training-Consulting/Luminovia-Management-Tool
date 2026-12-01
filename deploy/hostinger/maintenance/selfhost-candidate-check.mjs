@@ -30,6 +30,13 @@ const expectedServices = [
 ].sort();
 const immutable = /^[A-Za-z0-9./_-]+(?::[A-Za-z0-9._-]+)?@sha256:[a-f0-9]{64}$/;
 
+export function changedRuntimeServices(previous, candidate) {
+    const names = new Set([...Object.keys(previous), ...Object.keys(candidate)]);
+    return [...names]
+        .filter((name) => previous[name] !== candidate[name])
+        .sort();
+}
+
 /** Apply the existing candidate secret boundary before any diagnostic slicing. */
 function redactCandidateDiagnostic(value, secrets) {
     let output = String(value);
@@ -1116,8 +1123,14 @@ export async function checkCandidate({
             /^supabase\/postgres:17\./,
             "Major PostgreSQL upgrades require a dedicated migration procedure.",
         );
-        const changedImages = Object.keys(baselineImages).filter(
-            (name) => baselineImages[name] !== configuration.services[name].image,
+        const changedServices = changedRuntimeServices(
+            baselineImages,
+            Object.fromEntries(
+                Object.entries(configuration.services).map(([name, service]) => [
+                    name,
+                    service.image,
+                ]),
+            ),
         );
         await compose(["pull", "--quiet"], {timeout: 600000});
         await compose(
@@ -1163,8 +1176,8 @@ export async function checkCandidate({
         console.log(JSON.stringify(financialAfter));
         console.log(
             "PASS candidate retained-data upgrade: " +
-            changedImages.length +
-            " changed images; existing password-only Auth/roles/private event/file bytes, accepted financial/invoice snapshots and migration history survived.",
+            changedServices.length +
+            " changed runtime services; existing password-only Auth/roles/private event/file bytes, accepted financial/invoice snapshots and migration history survived.",
         );
         const publicGet = (path, headers = {}) =>
             new Promise((done, fail) => {
@@ -1279,7 +1292,7 @@ export async function checkCandidate({
             topology: "actual candidate ten-service selfhost Compose",
             migrations: migrations.length,
             baselineUpgradePassed: true,
-            changedImages,
+            changedServices,
             retainedPasswordOnlyAuthPrivateEventAndFile: true,
             retainedAcceptedClaimsAndInvoices: true,
             suites: suites.length,

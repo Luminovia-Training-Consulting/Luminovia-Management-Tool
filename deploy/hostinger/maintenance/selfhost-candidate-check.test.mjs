@@ -11,7 +11,7 @@ import {createServer} from "node:net";
 import {basename, join, resolve} from "node:path";
 import {pathToFileURL} from "node:url";
 import test from "node:test";
-import {acceptedBaselineMigrations, adaptCandidateApiFixture, adaptStagedCandidateApiFixture, allocateCandidatePorts, assertCandidateConfiguration, baselineFixtureMigrations, candidateApiSuites, candidateCommandFailure, candidateDatabaseCommand, candidateDatabaseMemoryDiagnostics, candidateDatabaseOptions, candidateServiceDiagnostics, checkCandidate, financialProbeReceipt, migrationWithHistory, ownershipLabel, stageCandidateSource,} from "./selfhost-candidate-check.mjs";
+import {acceptedBaselineMigrations, adaptCandidateApiFixture, adaptStagedCandidateApiFixture, allocateCandidatePorts, assertCandidateConfiguration, baselineFixtureMigrations, candidateApiSuites, candidateCommandFailure, candidateDatabaseCommand, candidateDatabaseMemoryDiagnostics, candidateDatabaseOptions, candidateServiceDiagnostics, changedRuntimeServices, checkCandidate, financialProbeReceipt, migrationWithHistory, ownershipLabel, stageCandidateSource,} from "./selfhost-candidate-check.mjs";
 
 test("only exact unaccepted migrations are deferred from the previous deployment baseline", () => {
     const old = "20261124055710_support_chf_currency.sql";
@@ -540,6 +540,16 @@ test("candidate boundary accepts only the fictional isolated topology", () => {
         change(configuration);
         assert.throws(() => assertCandidateConfiguration(configuration, scope));
     }
+});
+
+test("runtime change receipts include added, removed and replaced service images", () => {
+    assert.deepEqual(
+        changedRuntimeServices(
+            {auth: "auth@sha256:old", clamav: "clamav@sha256:old", db: "db@sha256:same"},
+            {auth: "auth@sha256:new", db: "db@sha256:same", functions: "functions@sha256:new"},
+        ),
+        ["auth", "clamav", "functions"],
+    );
 });
 
 test("real failing child diagnostics preserve primary and cleanup errors without exposing candidate secrets", () => {
