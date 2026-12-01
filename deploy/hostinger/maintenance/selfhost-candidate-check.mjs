@@ -175,12 +175,12 @@ export function assertCandidateConfiguration(
     assert.match(scope.project, /^luminovia-portal-test-[a-f0-9]{24}$/);
     assert.equal(scope.network, scope.project + "-backend");
     assert(isAbsolute(scope.directory));
+    const actualServices = Object.keys(configuration.services).sort();
     const serviceNames = [...expectedServices];
-    if (allowLegacyClamAV) serviceNames.push("clamav");
-    assert.deepEqual(
-        Object.keys(configuration.services).sort(),
-        serviceNames.sort(),
-    );
+    if (allowLegacyClamAV && actualServices.includes("clamav"))
+        serviceNames.push("clamav");
+    serviceNames.sort();
+    assert.deepEqual(actualServices, serviceNames);
     assert.deepEqual(Object.keys(configuration.networks), ["backend"]);
     assert.equal(configuration.networks.backend.name, scope.network);
     for (const [name, service] of Object.entries(configuration.services)) {

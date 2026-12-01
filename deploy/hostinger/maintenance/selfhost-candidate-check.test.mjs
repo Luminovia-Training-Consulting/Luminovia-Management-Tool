@@ -456,6 +456,11 @@ function fixture() {
 
 test("candidate boundary accepts only the fictional isolated topology", () => {
     assert.doesNotThrow(() => assertCandidateConfiguration(fixture(), scope));
+    assert.doesNotThrow(() =>
+        assertCandidateConfiguration(fixture(), scope, {
+            allowLegacyClamAV: true,
+        }),
+    );
     const legacyBaseline = fixture();
     legacyBaseline.services.clamav = {
         image: "clamav/clamav:1@sha256:" + "b".repeat(64),
