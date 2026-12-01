@@ -595,6 +595,22 @@ function SearchTarget() {
   );
 }
 
+describe("mobile header navigation", () => {
+  it("returns to the dashboard directly from a subpage", async () => {
+    access.roles = ["lecturer"];
+    const { user } = setup("/calendar");
+    const home = within(screen.getByRole("banner")).getByRole("link", {
+      name: "Zur Übersicht",
+    });
+    expect(home).toHaveAttribute("href", "/");
+    expect(home).not.toHaveAttribute("aria-current");
+    home.focus();
+    await user.keyboard("{Enter}");
+    expect(await screen.findByText("Private workspace")).toBeVisible();
+    expect(home).toHaveAttribute("aria-current", "page");
+  });
+});
+
 describe("native mobile More navigation", () => {
   it("closes after ordinary keyboard link navigation and leaves focus on its visible summary", async () => {
     const { user } = setup();

@@ -153,7 +153,7 @@ export function Dashboard() {
             .map(({ label, number, icon: Icon, color, to }) => (
               <Link
                 key={label}
-                className="dashboard-metric"
+                className="dashboard-metric tone-card"
                 data-tone={color}
                 to={to}
               >

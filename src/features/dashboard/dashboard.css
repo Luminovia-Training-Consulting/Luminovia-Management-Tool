@@ -20,16 +20,12 @@
   row-gap: 8px;
   min-height: 104px;
   padding: 16px 18px;
-  border: 1px solid var(--line);
-  border-inline-start: 3px solid var(--section-accent);
   border-radius: 18px;
-  background: var(--surface);
   color: var(--ink);
   transition: transform 0.15s ease;
 }
 
 .dashboard-metric:hover {
-  background: color-mix(in srgb, var(--ink) 5%, var(--surface));
   transform: translateY(-2px);
 }
 
@@ -120,7 +116,7 @@
 }
 
 .dashboard-metric > svg {
-  color: var(--muted);
+  color: var(--card-accent);
 }
 
 .dashboard-metric-arrow {

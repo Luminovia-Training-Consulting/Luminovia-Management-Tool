@@ -285,6 +285,7 @@ const pairs: Record<string, [string, string]> = {
     "Share knowledge. Grow together.",
   ],
   home: ["Übersicht", "Overview"],
+  goToDashboard: ["Zur Übersicht", "Go to dashboard"],
   jobs: ["Stellenbörse", "Jobs"],
   calendar: ["Kalender", "Calendar"],
   calendarDisplayZone: ["Kalenderanzeige in", "Show calendar in"],

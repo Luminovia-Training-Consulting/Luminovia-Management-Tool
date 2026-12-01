@@ -343,6 +343,17 @@ export function Shell() {
       <div className="workspace">
         <header className="topbar" aria-label={t("workspace")}>
           {!limitedAccount && (
+            <NavLink
+              to="/"
+              end
+              className="mobile-dashboard-link navigation-tile"
+              aria-label={t("goToDashboard")}
+              title={t("goToDashboard")}
+            >
+              <Home size={20} aria-hidden="true" />
+            </NavLink>
+          )}
+          {!limitedAccount && (
             <form
               key={actor}
               className="header-global-search"
