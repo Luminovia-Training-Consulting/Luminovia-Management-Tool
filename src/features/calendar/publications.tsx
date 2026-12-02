@@ -6,6 +6,7 @@ import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import {
   useInfiniteQuery,
+  useIsMutating,
   useMutation,
   useQueryClient,
 } from "@tanstack/react-query";
@@ -38,13 +39,17 @@ import "./publications-i18n";
 import "./publications.css";
 import type { CalendarDraftRange } from "./date-selection";
 
+const globalEventSaveKey = (actor: string) => ["global-event-editor", actor];
+
 function GlobalEventEditor({
+  actor,
   event,
   zone,
   selection,
   onDone,
   onDenied,
 }: {
+  actor: string;
   event?: GlobalEvent;
   zone: string;
   selection?: CalendarDraftRange;
@@ -78,6 +83,7 @@ function GlobalEventEditor({
     },
   });
   const save = useMutation({
+    mutationKey: globalEventSaveKey(actor),
     mutationFn: async (values: GlobalEventForm) => {
       setInvalid(false);
       let payload;
@@ -101,37 +107,58 @@ function GlobalEventEditor({
         payload,
       );
     },
-    onSuccess: async () => {
-      await refreshGlobalEvents(client);
-      onDone();
-    },
-    onError: (e) => {
-      if (isDatabasePermissionDenied(e)) onDenied();
-    },
+    onSuccess: () => refreshGlobalEvents(client),
   });
   return (
-    <form noValidate onSubmit={form.handleSubmit((v) => save.mutate(v))}>
+    <form
+      noValidate
+      onSubmit={form.handleSubmit((values) => {
+        if (!online || save.isPending) return;
+        // A response may arrive after access removal unmounted this editor.
+        // Cache revalidation still runs, but UI callbacks belong to this form.
+        save.mutate(values, {
+          onSuccess: onDone,
+          onError: (error) => {
+            if (isDatabasePermissionDenied(error)) onDenied();
+          },
+        });
+      })}
+    >
       <Notice>{t("saveHint")}</Notice>
       <Field
         id="global-title"
         label={t("title")}
         error={Boolean(form.formState.errors.title)}
       >
-        <input {...form.register("title")} maxLength={200} />
+        <input
+          {...form.register("title")}
+          maxLength={200}
+          disabled={save.isPending}
+        />
       </Field>
       <Field
         id="global-description"
         label={t("description")}
         error={Boolean(form.formState.errors.description)}
       >
-        <textarea {...form.register("description")} rows={5} maxLength={8000} />
+        <textarea
+          {...form.register("description")}
+          rows={5}
+          maxLength={8000}
+          disabled={save.isPending}
+        />
       </Field>
       <Field
         id="global-link"
         label={t("link")}
         error={Boolean(form.formState.errors.link_url)}
       >
-        <input type="url" {...form.register("link_url")} maxLength={2000} />
+        <input
+          type="url"
+          {...form.register("link_url")}
+          maxLength={2000}
+          disabled={save.isPending}
+        />
       </Field>
       <div className="form-row">
         {(["starts_at", "ends_at"] as const).map((name) => (
@@ -141,7 +168,11 @@ function GlobalEventEditor({
             label={common(name === "starts_at" ? "start" : "end")}
             error={Boolean(form.formState.errors[name])}
           >
-            <input type="datetime-local" {...form.register(name)} />
+            <input
+              type="datetime-local"
+              {...form.register(name)}
+              disabled={save.isPending}
+            />
           </Field>
         ))}
       </div>
@@ -150,7 +181,7 @@ function GlobalEventEditor({
         label={common("timezone")}
         error={Boolean(form.formState.errors.time_zone)}
       >
-        <input {...form.register("time_zone")} />
+        <input {...form.register("time_zone")} disabled={save.isPending} />
       </Field>
       {(invalid || Object.keys(form.formState.errors).length > 0) && (
         <Notice kind="error">{t("invalid")}</Notice>
@@ -259,6 +290,8 @@ export function GlobalEventManagement({
   const records = useInfiniteQuery(
     globalEventsQuery(actor, from, to, true, search),
   );
+  const savingDraft =
+    useIsMutating({ mutationKey: globalEventSaveKey(actor), exact: true }) > 0;
   const retryNext = canRetryNextPage(records);
   const lost =
     isDatabasePermissionDenied(records.error) ||
@@ -461,6 +494,7 @@ export function GlobalEventManagement({
       )}
       <Dialog
         open={editing !== undefined || Boolean(selection)}
+        closeDisabled={savingDraft}
         onOpenChange={(v) => {
           if (!v) closeEditor();
         }}
@@ -469,6 +503,7 @@ export function GlobalEventManagement({
       >
         <GlobalEventEditor
           key={editing?.id ?? "new"}
+          actor={actor}
           event={editing ?? undefined}
           zone={zone}
           selection={selection}
