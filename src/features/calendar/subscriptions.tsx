@@ -1,7 +1,12 @@
 // Create, rotate and revoke secret calendar URLs with versioned server writes.
 // The one-session URL stays in component memory and disappears on unmount.
 import { useEffect, useRef, useState } from "react";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  useIsMutating,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { Button } from "../../components/ui/button";
 import { Dialog } from "../../components/ui/dialog";
@@ -28,6 +33,11 @@ function isConflict(error: unknown) {
     (error.code === "PT409" || error.code === "40001")
   );
 }
+
+const subscriptionSaveKey = (actor: string) => [
+  ...subscriptionKey(actor),
+  "save",
+];
 
 /** Preserve an unconfirmed request's secret while cancelling late UI callbacks. */
 function SubscriptionEditor({
@@ -56,6 +66,7 @@ function SubscriptionEditor({
     [actor],
   );
   const save = useMutation({
+    mutationKey: subscriptionSaveKey(actor),
     mutationFn: async () => {
       const controller = new AbortController();
       pending.current = controller;
@@ -70,15 +81,14 @@ function SubscriptionEditor({
       );
       if (controller.signal.aborted)
         throw new DOMException("Cancelled", "AbortError");
-      return secret;
     },
-    onSuccess: done,
+    onSuccess: () => done(secret),
   });
   return (
     <form
       onSubmit={(event) => {
         event.preventDefault();
-        save.mutate();
+        if (online && !save.isPending) save.mutate();
       }}
     >
       <p>{t("secret")}</p>
@@ -127,6 +137,13 @@ export function CalendarSubscriptions({
   const [editor, setEditor] = useState<CalendarSubscription | null | undefined>(
     undefined,
   );
+  // Closing during a rotation can lose the only copy of a newly committed
+  // address. Keep this dialog mounted until the server call settles.
+  const saving =
+    useIsMutating({
+      mutationKey: subscriptionSaveKey(actor),
+      exact: true,
+    }) > 0;
   const [url, setUrl] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
   const revoke = useMutation({
@@ -233,6 +250,7 @@ export function CalendarSubscriptions({
       )}
       <Dialog
         open={editor !== undefined}
+        closeDisabled={saving}
         onOpenChange={(open) => {
           if (!open) setEditor(undefined);
         }}

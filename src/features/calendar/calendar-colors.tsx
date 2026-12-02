@@ -69,6 +69,7 @@ export function CalendarColorPreferences({ actor }: { actor: string }) {
           className="calendar-color-form"
           onSubmit={(event) => {
             event.preventDefault();
+            if (!online || save.isPending) return;
             setNotice(null);
             save.mutate();
           }}
@@ -84,6 +85,7 @@ export function CalendarColorPreferences({ actor }: { actor: string }) {
             <Field key={key} id={`calendar-${key}`} label={t(label)}>
               <select
                 value={draft[key]}
+                disabled={save.isPending}
                 onChange={(event) => {
                   const value = calendarSwatchSchema.parse(
                     event.currentTarget.value,

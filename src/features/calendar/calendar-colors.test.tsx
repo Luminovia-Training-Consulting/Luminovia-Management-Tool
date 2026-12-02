@@ -1,6 +1,6 @@
 /** Test actor-owned color updates and fixed light palette without loading shared calendar records. */
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import i18n from "../../lib/i18n";
@@ -113,4 +113,52 @@ it("keeps the saved choices private to its actor and reloads the same swatches",
   expect(
     screen.getByLabelText("Von Unternehmen erstellte Kurse und Aufträge"),
   ).toHaveValue("#FFF0C5");
+});
+
+it("locks every swatch until the submitted palette receives a server response", async () => {
+  const initialRpc = fake.rpc.getMockImplementation()!;
+  let finish = () => {};
+  fake.rpc.mockImplementation((name: string, ...args: unknown[]) => {
+    if (name !== "save_my_calendar_color_preferences")
+      return initialRpc(name, ...args);
+    return new Promise((resolve) => {
+      finish = () => resolve(initialRpc(name, ...args));
+    });
+  });
+  render(
+    <QueryClientProvider client={client}>
+      <CalendarColorPreferences actor="fictional-calendar-owner" />
+    </QueryClientProvider>,
+  );
+  const user = userEvent.setup();
+  await user.click(await screen.findByText("Kalenderfarben"));
+  const personal = screen.getByLabelText("Eigene private Termine");
+  const assignments = screen.getByLabelText(
+    "Bestätigte Aufträge ohne Unternehmen",
+  );
+  const customer = screen.getByLabelText(
+    "Von Unternehmen erstellte Kurse und Aufträge",
+  );
+  await user.selectOptions(personal, "#E6E0F0");
+  await user.click(
+    screen.getByRole("button", { name: "Kalenderfarben speichern" }),
+  );
+  await waitFor(() =>
+    expect(fake.rpc).toHaveBeenCalledWith(
+      "save_my_calendar_color_preferences",
+      expect.objectContaining({ p_personal_event_color: "#E6E0F0" }),
+    ),
+  );
+  expect(personal).toBeDisabled();
+  expect(assignments).toBeDisabled();
+  expect(customer).toBeDisabled();
+
+  finish();
+  expect(
+    await screen.findByText("Deine Kalenderfarben wurden gespeichert."),
+  ).toBeVisible();
+  expect(personal).toBeEnabled();
+  expect(assignments).toBeEnabled();
+  expect(customer).toBeEnabled();
+  expect(personal).toHaveValue("#E6E0F0");
 });
