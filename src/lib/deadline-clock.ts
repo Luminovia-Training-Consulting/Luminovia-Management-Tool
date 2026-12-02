@@ -10,17 +10,38 @@ export function useDeadlineClock(
   useEffect(() => {
     if (!Number.isFinite(deadline)) return;
     let timer: number;
+    let pending = true;
+
+    function refreshIfDue() {
+      const now = Date.now();
+      if (!pending || now < deadline) return;
+      pending = false;
+      window.clearTimeout(timer);
+      refresh(now);
+    }
+
     function schedule() {
       timer = window.setTimeout(
         () => {
-          const now = Date.now();
-          if (now >= deadline) refresh(now);
-          else schedule();
+          refreshIfDue();
+          if (pending) schedule();
         },
         Math.min(Math.max(0, deadline - Date.now()), maximumDelay),
       );
     }
+
+    // Timers can be suspended while the tab is hidden or the device sleeps.
+    function catchUp() {
+      if (document.visibilityState !== "hidden") refreshIfDue();
+    }
+
     schedule();
-    return () => window.clearTimeout(timer);
+    window.addEventListener("focus", catchUp);
+    document.addEventListener("visibilitychange", catchUp);
+    return () => {
+      window.clearTimeout(timer);
+      window.removeEventListener("focus", catchUp);
+      document.removeEventListener("visibilitychange", catchUp);
+    };
   }, [deadline, refresh]);
 }
