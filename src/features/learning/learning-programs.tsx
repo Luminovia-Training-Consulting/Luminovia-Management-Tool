@@ -1,4 +1,4 @@
-import { lazy, Suspense, useState, type FormEvent } from "react";
+import { lazy, Suspense, useEffect, useState, type FormEvent } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useSearchParams } from "react-router-dom";
 import { useTranslation } from "react-i18next";
@@ -499,17 +499,31 @@ function ProgramManager({
   const [publishedCurriculum, setPublishedCurriculum] = useState(false);
   const [participant, setParticipant] = useState("");
   const [search, setSearch] = useState("");
+  const [appliedSearch, setAppliedSearch] = useState("");
+  const term = search.trim();
+  useEffect(() => {
+    if (!term || term === appliedSearch) return;
+    const timer = window.setTimeout(() => setAppliedSearch(term), 250);
+    return () => window.clearTimeout(timer);
+  }, [appliedSearch, term]);
+  const currentSearch = Boolean(term && term === appliedSearch);
   const filtered = useQuery({
     ...learningProgramsQuery(actor, {
       p_program_id: program.id,
-      p_search: search.trim(),
+      p_search: appliedSearch,
     }),
-    enabled: Boolean(search.trim()),
+    enabled: currentSearch,
   });
-  const people = search.trim() ? (filtered.data?.candidates ?? []) : candidates;
-  const roster = search.trim()
-    ? (filtered.data?.detail?.roster ?? [])
-    : program.roster;
+  const searchPending = Boolean(
+    term && (!currentSearch || filtered.isPending || filtered.isFetching),
+  );
+  const searchError = currentSearch && !searchPending && filtered.isError;
+  const matches =
+    currentSearch && !searchPending && filtered.isSuccess
+      ? filtered.data
+      : undefined;
+  const people = term ? (matches?.candidates ?? []) : candidates;
+  const roster = term ? matches?.detail?.roster : program.roster;
   const assignment = useMutation({
     mutationFn: enrolLearningProgram,
     onSuccess: () => {
@@ -522,9 +536,10 @@ function ProgramManager({
     onSuccess: refresh,
   });
   const ids = (program.steps ?? []).map((step) => step.course_id);
-  const validCandidates = people.some(
-    (candidate) => candidate.id === participant,
-  );
+  const canEnrol =
+    !refreshing &&
+    !assignment.isPending &&
+    people.some((candidate) => candidate.id === participant);
 
   if (editing && program.can_edit) {
     return (
@@ -674,15 +689,13 @@ function ProgramManager({
             }}
           />
         </Field>
-        {filtered.isError && (
-          <ErrorState retry={() => void filtered.refetch()} />
-        )}
+        {searchError && <ErrorState retry={() => void filtered.refetch()} />}
         {program.can_write && !program.archived && (
           <form
             className="programme-picker"
             onSubmit={(event) => {
               event.preventDefault();
-              if (validCandidates)
+              if (canEnrol)
                 assignment.mutate({
                   p_program_id: program.id,
                   p_user_id: participant,
@@ -704,10 +717,7 @@ function ProgramManager({
                 ))}
               </select>
             </Field>
-            <Button
-              disabled={!validCandidates || assignment.isPending}
-              type="submit"
-            >
+            <Button disabled={!canEnrol} type="submit">
               {t("enrol")}
             </Button>
           </form>
@@ -719,7 +729,9 @@ function ProgramManager({
           <Notice kind="error">{t("enrolmentFailed")}</Notice>
         )}
         <h3>{t("roster")}</h3>
-        {roster?.length ? (
+        {searchPending ? (
+          <Loading />
+        ) : roster?.length ? (
           <ul className="programme-roster">
             {roster.map((person) => (
               <li key={person.id}>
@@ -729,9 +741,9 @@ function ProgramManager({
               </li>
             ))}
           </ul>
-        ) : (
+        ) : !searchError ? (
           <p>{t("rosterEmpty")}</p>
-        )}
+        ) : null}
         {program.can_write && roster && (
           <ProgrammeClassPlacement
             organisation={program.organisation_id}

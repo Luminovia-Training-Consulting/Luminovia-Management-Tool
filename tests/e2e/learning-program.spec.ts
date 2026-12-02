@@ -142,12 +142,17 @@ test("a complete learning programme unlocks its next course and produces whole-p
   await expect(resetDialog).toBeHidden();
   await expect(reset).toBeFocused();
   await page.reload();
+  const participantSearch = page.getByRole("searchbox", {
+    name: "Person nach Name oder Kennung suchen",
+  });
+  await participantSearch.fill("Fictional programme learner");
   await page.getByLabel("Teilnehmende Person").selectOption(learner.id);
   await page.getByRole("button", { name: "Für Programm einschreiben" }).click();
   await expect(
     page.getByText("Die Person wurde für das gesamte Programm eingeschrieben."),
   ).toBeVisible();
 
+  await participantSearch.clear();
   await page.getByLabel("Person für Klassenzuordnung").selectOption(learner.id);
   await page
     .getByLabel("Klasse für die Person")

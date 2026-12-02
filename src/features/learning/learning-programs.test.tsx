@@ -1,5 +1,6 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
+  act,
   cleanup,
   fireEvent,
   render,
@@ -22,6 +23,7 @@ const secondReceipt = "73b010dc-3e98-4f37-a0e4-a9d3e57ced12";
 const fixture = vi.hoisted(() => ({
   detail: undefined as LearningProgramDetail | undefined,
   detailRead: undefined as Promise<void> | undefined,
+  searches: [] as string[],
   configure: vi.fn(),
   start: vi.fn(),
   save: vi.fn(),
@@ -30,9 +32,10 @@ const fixture = vi.hoisted(() => ({
 }));
 vi.mock("./learning-program-api", () => ({
   learningProgramsKey: (actor: string) => ["programmes", actor],
-  learningProgramsQuery: (actor: string, args: object) => ({
+  learningProgramsQuery: (actor: string, args: { p_search?: string }) => ({
     queryKey: ["programmes", actor, args],
     queryFn: async () => {
+      if (args.p_search) fixture.searches.push(args.p_search);
       await fixture.detailRead;
       return {
         programs: [],
@@ -131,6 +134,7 @@ const learner = (): LearningProgramDetail => ({
 beforeEach(async () => {
   vi.clearAllMocks();
   fixture.detail = undefined;
+  fixture.searches = [];
   fixture.detailRead = undefined;
   fixture.configure.mockReset();
   fixture.start.mockResolvedValue(undefined);
@@ -174,6 +178,51 @@ it("saves an ordered programme of distinct selected course runs", async () => {
       expect.anything(),
     ),
   );
+});
+
+it("looks up only the completed participant search and hides the previous roster while waiting", async () => {
+  vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
+  try {
+    fixture.detail = {
+      ...learner(),
+      manage: true,
+      progress: null,
+      roster: [
+        {
+          id: first,
+          name: "Fictional roster entry",
+          active: true,
+          progress: { completed: 0, total: 2, completed_at: null, steps: [] },
+        },
+      ],
+    };
+    mount(id);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(50);
+    });
+    const search = screen.getByRole("searchbox", {
+      name: "Person nach Name oder Kennung suchen",
+    });
+    expect(screen.getByText("Fictional roster entry")).toBeVisible();
+    for (const term of ["F", "Fi", "Fictional"]) {
+      fireEvent.change(search, { target: { value: term } });
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(50);
+      });
+    }
+    expect(fixture.searches).toEqual([]);
+    expect(screen.queryByText("Fictional roster entry")).toBeNull();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(210);
+    });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(10);
+    });
+    expect(fixture.searches).toEqual(["Fictional"]);
+    expect(screen.getByText("Fictional roster entry")).toBeVisible();
+  } finally {
+    vi.useRealTimers();
+  }
 });
 
 it("waits for the published version before allowing the curriculum to reopen", async () => {
