@@ -47,6 +47,8 @@ describe("calendar instants and DST safety", () => {
     const zone = "Europe/Berlin";
     const earlier = DateTime.fromISO("2027-10-31T02:30:00+02:00", { zone });
     const later = DateTime.fromISO("2027-10-31T02:30:00+01:00", { zone });
+    if (!earlier.isValid || !later.isValid)
+      throw new Error("Invalid Berlin fixture");
     const offsets = vi
       .spyOn(later, "getPossibleOffsets")
       .mockReturnValueOnce([later, earlier])
