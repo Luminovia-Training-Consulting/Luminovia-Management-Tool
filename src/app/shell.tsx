@@ -12,6 +12,7 @@ import {
   useLocation,
   useMatch,
   useNavigate,
+  useNavigationType,
 } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
@@ -108,13 +109,19 @@ export function Shell() {
   const { mutateAsync: saveAppearance } = useSaveUiPreferences(actor);
   const navigate = useNavigate();
   const location = useLocation();
+  const navigationType = useNavigationType();
   const jobsPath = useMatch("/jobs/*");
   const jobDetailPath = useMatch("/jobs/:id");
   const replacementsPath = useMatch("/replacements");
   // The protected route is keyed by actor; only its current search lives in memory.
   const [search, setSearch] = useState<SearchSession[0]>({ q: "", kind: "" });
+  // More links dismiss on activation, and other header controls dismiss on
+  // focus/pointer movement. Only history navigation needs a second signal.
   const { attributes: mobileDisclosure, close: closeMobileMore } =
-    useDismissibleDisclosure(location.key, true);
+    useDismissibleDisclosure(
+      navigationType === "POP" ? location.key : undefined,
+      true,
+    );
   const { attributes: accountDisclosure } = useDismissibleDisclosure(
     location.key,
   );

@@ -1,4 +1,10 @@
-import { useCallback, useEffect, useRef, type KeyboardEvent } from "react";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  type KeyboardEvent,
+} from "react";
 
 /** Let a header disclosure follow pointer and keyboard navigation. */
 export function useDismissibleDisclosure(
@@ -13,7 +19,10 @@ export function useDismissibleDisclosure(
     if (focusSummary) disclosure.querySelector("summary")?.focus();
   }, []);
 
-  useEffect(() => {
+  // Close during the route commit. A delayed passive effect can dismiss a
+  // menu that the user opened again after the new page was already visible.
+  useLayoutEffect(() => {
+    if (navigationKey === undefined) return;
     close(
       restoreFocusOnNavigation &&
         Boolean(ref.current?.contains(document.activeElement)),
