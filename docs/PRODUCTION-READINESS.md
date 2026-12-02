@@ -108,7 +108,11 @@ and elapsed milliseconds, while unhandled exceptions emit a failure event.
 For `accounts`, `access_mail_requested` confirms the request to the mail service,
 and `access_mail_audit_recorded` confirms the separate audit write. Each stage
 has a failure event under the same request ID. Account creation can succeed
-even if either stage fails.
+even if either stage fails. For company participant invitations,
+`company_invitation_provider_accepted` and `company_invitation_sent_recorded`
+distinguish delivery acceptance from durable confirmation. A
+`company_invitation_receipt_failed` event calls for checking the existing
+dispatch state before any retry.
 The mail and Web Push workers record a batch identifier, delivery ordinal, stage, outcome,
 and elapsed time. `reminders_refresh_failed` and `message_lease_failed` identify
 batches that stopped before message processing. A failed finish event means

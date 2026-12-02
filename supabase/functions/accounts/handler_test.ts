@@ -354,46 +354,54 @@ Deno.test("company invitation response is generic when no email delivery is rese
     assert.deepEqual(f.calls.includes("send"), false);
 });
 Deno.test("company participant invitation delivery stays service-only and returns no account details", async () => {
-    const privilegedCalls: string[] = [];
-    const f = fixture({
-        privilegedRpc: async (name, args) => {
-            privilegedCalls.push(name);
-            if (name === "claim_company_participant_invitation") {
-                assert.deepEqual(args, {p_request_id: key});
-                return {
-                    data: {
-                        deliver: true,
-                        request_id: key,
-                        invitation_id: id,
-                        email: "person@example.invalid",
-                        display_name: "Fictional participant",
-                        role: "participant",
-                        organisation_id: key,
-                        idempotency_key: id,
-                    },
-                    error: null,
-                };
-            }
-            assert.deepEqual(args, {p_request_id: key, p_success: true});
-            return {data: null, error: null};
-        },
-    });
-    const response = await f.handler(
-        f.request("v1/company-participant-invitations", "POST", {
-            email: "person@example.invalid",
-            display_name: "Fictional participant",
-            organisation_id: key,
-            idempotency_key: id,
-        }),
-    );
-    assert.deepEqual(response.status, 202);
-    assert.deepEqual(await response.json(), {status: "requested"});
-    assert.deepEqual(privilegedCalls, [
-        "claim_company_participant_invitation",
-        "finish_company_participant_invitation",
-    ]);
-    assert.deepEqual(f.calls.includes("send"), true);
-    assert.deepEqual(f.calls.includes("complete"), true);
+    for (const receiptFailed of [false, true]) {
+        const privilegedCalls: string[] = [];
+        const diagnostics: string[] = [];
+        const f = fixture({
+            privilegedRpc: async (name, args) => {
+                privilegedCalls.push(name);
+                if (name === "claim_company_participant_invitation") {
+                    assert.deepEqual(args, {p_request_id: key});
+                    return {
+                        data: {
+                            deliver: true,
+                            request_id: key,
+                            invitation_id: id,
+                            email: "person@example.invalid",
+                            display_name: "Fictional participant",
+                            role: "participant",
+                            organisation_id: key,
+                            idempotency_key: id,
+                        },
+                        error: null,
+                    };
+                }
+                assert.deepEqual(args, {p_request_id: key, p_success: true});
+                return {data: null, error: receiptFailed ? {details: "private receipt data"} : null};
+            },
+        });
+        const response = await f.handler(
+            f.request("v1/company-participant-invitations", "POST", {
+                email: "person@example.invalid",
+                display_name: "Fictional participant",
+                organisation_id: key,
+                idempotency_key: id,
+            }),
+            (severity, event) => diagnostics.push(`${severity}:${event}`),
+        );
+        assert.deepEqual(diagnostics, [
+            "info:company_invitation_provider_accepted",
+            receiptFailed ? "warn:company_invitation_receipt_failed" : "info:company_invitation_sent_recorded",
+        ]);
+        assert.deepEqual(response.status, 202);
+        assert.deepEqual(await response.json(), {status: "requested"});
+        assert.deepEqual(privilegedCalls, [
+            "claim_company_participant_invitation",
+            "finish_company_participant_invitation",
+        ]);
+        assert.deepEqual(f.calls.includes("send"), true);
+        assert.deepEqual(f.calls.includes("complete"), true);
+    }
 });
 Deno.test(
     "valid bearer CLI requests work without Origin; foreign origins fail before auth",
@@ -821,6 +829,7 @@ Deno.test("a corrected company invitation can send only a claimed original class
     const company = "a03d22ee-beaf-487a-a558-fc3d01da0d6b";
     let claimed = false;
     const observations: string[] = [];
+    const diagnostics: string[] = [];
     const { handler, request } = fixture({
         rpc: async (token, operation, args) => {
             assert.equal(token, "test-token");
@@ -857,8 +866,12 @@ Deno.test("a corrected company invitation can send only a claimed original class
     const path = `v1/invitations/${id}/retry`;
     const body = {email: actorEdgeAddress, idempotency_key: key};
     assert.equal((await handler(request(path, "POST", {...body, class_id: company}))).status, 400);
-    assert.equal((await handler(request(path, "POST", body))).status, 502);
-    assert.equal((await handler(request(path, "POST", body))).status, 200);
+    const report = (severity: string, event: string) => diagnostics.push(`${severity}:${event}`);
+    assert.equal((await handler(request(path, "POST", body), report)).status, 502);
+    assert.equal((await handler(request(path, "POST", body), report)).status, 200);
+    assert.deepEqual(diagnostics, [
+        "warn:company_invitation_rejected", "info:company_invitation_failure_recorded",
+    ]);
     assert.deepEqual(observations, [
         "claim_company_participant_invitation", "send", "rejected", "finish_company_participant_invitation",
     ]);

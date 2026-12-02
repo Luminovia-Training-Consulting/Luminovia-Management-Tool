@@ -190,14 +190,23 @@ function body(request: Request): Promise<unknown> {
 }
 
 /** Only a claimed, tenant-bound native dispatch may start a company invitation. */
-async function deliverCompanyInvitation(deps: AccountDependencies, requestId: string): Promise<"sent" | "failed" | "in_progress"> {
+async function deliverCompanyInvitation(
+    deps: AccountDependencies,
+    requestId: string,
+    diagnostic: RequestDiagnostic,
+): Promise<"sent" | "failed" | "in_progress"> {
     if (!deps.privilegedRpc) return "in_progress";
     const claimed = await deps.privilegedRpc("claim_company_participant_invitation", {p_request_id: requestId});
     const delivery = object(claimed.data) ? claimed.data : null;
-    if (claimed.error || !delivery || delivery.deliver !== true ||
+    if (claimed.error) {
+        diagnostic("warn", "company_invitation_claim_failed");
+        return "in_progress";
+    }
+    if (!delivery || delivery.deliver !== true ||
         !uuid(delivery.invitation_id) || !uuid(delivery.organisation_id) ||
         typeof delivery.email !== "string" || typeof delivery.display_name !== "string" ||
         !uuid(delivery.idempotency_key) || delivery.role !== "participant") {
+        diagnostic("info", "company_invitation_delivery_deferred");
         return "in_progress";
     }
     const invitation: Invitation<"participant"> = {
@@ -215,27 +224,38 @@ async function deliverCompanyInvitation(deps: AccountDependencies, requestId: st
     try {
         userId = await deps.sendInvitation(invitation, new URL("/auth/callback", deps.appOrigin).toString());
     } catch (error) {
+        const rejected = definiteInvitationRejection(error);
+        diagnostic("warn", rejected ? "company_invitation_rejected" : "company_invitation_provider_uncertain");
         try {
             if (deps.rejectInvitationDelivery) {
-                await deps.rejectInvitationDelivery(delivery.invitation_id, definiteInvitationRejection(error));
+                await deps.rejectInvitationDelivery(delivery.invitation_id, rejected);
             } else {
                 await deps.completeInvitation(delivery.invitation_id, null, invitation.display_name, false);
             }
             const receipt = await finish(false);
-            return receipt.error ? "in_progress" : "failed";
+            if (!receipt.error) {
+                diagnostic("info", "company_invitation_failure_recorded");
+                return "failed";
+            }
         } catch {
             // A database error must leave the durable claim closed to repetition.
-            return "in_progress";
         }
+        diagnostic("warn", "company_invitation_receipt_failed");
+        return "in_progress";
     }
+    diagnostic("info", "company_invitation_provider_accepted");
     try {
         await deps.completeInvitation(delivery.invitation_id, userId, invitation.display_name, true);
         const receipt = await finish(true);
-        return receipt.error ? "in_progress" : "sent";
+        if (!receipt.error) {
+            diagnostic("info", "company_invitation_sent_recorded");
+            return "sent";
+        }
     } catch {
         // Provider acceptance is already possible; do not mark a pre-send rejection.
-        return "in_progress";
     }
+    diagnostic("warn", "company_invitation_receipt_failed");
+    return "in_progress";
 }
 
 // Map methods/payloads to caller-scoped RPCs and translate database failures into stable HTTP errors without internal details.
@@ -904,9 +924,10 @@ export function createAccountHandler(deps: AccountDependencies) {
                 const requestId = object(reservation.data) ? reservation.data.request_id : null;
                 if (uuid(requestId)) {
                     try {
-                        await deliverCompanyInvitation(deps, requestId);
+                        await deliverCompanyInvitation(deps, requestId, diagnostic);
                     } catch {
                         // The company response must not disclose account existence or delivery state.
+                        diagnostic("warn", "company_invitation_dispatch_failed");
                     }
                 }
                 return response(202, {status: "requested"});
@@ -954,7 +975,7 @@ export function createAccountHandler(deps: AccountDependencies) {
                     );
                 }
                 if (retryInvitation && uuid(invitationId) && uuid(reserved.data.dispatch_id)) {
-                    const outcome = await deliverCompanyInvitation(deps, reserved.data.dispatch_id);
+                    const outcome = await deliverCompanyInvitation(deps, reserved.data.dispatch_id, diagnostic);
                     return response(outcome === "failed" ? 502 : 200, {
                         status: outcome, invitation_id: invitationId,
                     });
