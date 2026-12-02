@@ -2,7 +2,7 @@
 import { useId, useState, type FormEvent } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { DateTime } from "luxon";
-import { Download, Plus } from "lucide-react";
+import { ChevronDown, Download, Plus } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { ErrorState, Field, Loading, Notice } from "../../components/common";
 import { Button } from "../../components/ui/button";
@@ -77,7 +77,10 @@ export default function ExpensesPanel(props: Props) {
       className="panel expense-panel"
       onToggle={(event) => setOpen(event.currentTarget.open)}
     >
-      <summary>{t("title")}</summary>
+      <summary>
+        {t("title")}
+        <ChevronDown size={17} aria-hidden="true" />
+      </summary>
       {open && <ExpenseWorkspace {...props} />}
     </details>
   );

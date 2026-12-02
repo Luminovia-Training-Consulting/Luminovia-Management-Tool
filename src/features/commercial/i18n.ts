@@ -121,10 +121,6 @@ const pairs: Record<string, [string, string]> = {
     "No contract documents have been added yet.",
   ],
   finance: ["Honorare & Rechnungen", "Earnings & invoices"],
-  financeIntro: [
-    "Behalte vereinbarte Honorare, Rechnungen und erfasste Zahlungen im Blick.",
-    "Keep track of accepted fees, invoices and recorded payments.",
-  ],
   originalCurrency: [
     "Beträge bleiben in ihrer Originalwährung. Es erfolgt keine Umrechnung.",
     "Amounts remain in their original currency. No conversion is applied.",

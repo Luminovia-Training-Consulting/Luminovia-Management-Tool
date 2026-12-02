@@ -1,0 +1,57 @@
+/* Separate the finance audience switch from navigation within that audience. */
+.finance-scope-nav,
+.finance-section-nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+}
+
+.finance-scope-nav {
+  margin-block-end: 0.5rem;
+}
+
+.finance-section-nav {
+  margin-block-end: 1rem;
+  border-block-end: 1px solid var(--line);
+}
+
+.finance-scope-nav > a,
+.finance-section-nav > a {
+  display: flex;
+  align-items: center;
+  min-block-size: 44px;
+  min-inline-size: 0;
+  max-inline-size: 100%;
+  padding: 0.5rem 0.75rem;
+  font-size: 0.875rem;
+  font-weight: 600;
+  color: var(--muted);
+  text-decoration: none;
+  overflow-wrap: anywhere;
+}
+
+.finance-scope-nav > a {
+  border-radius: 0.65rem;
+  border: 1px solid transparent;
+}
+
+.finance-scope-nav > a[aria-current="page"] {
+  border-color: var(--line);
+  background: var(--surface);
+  color: var(--ink);
+}
+
+.finance-section-nav > a {
+  border-block-end: 2px solid transparent;
+  border-radius: 0.4rem 0.4rem 0 0;
+}
+
+.finance-section-nav > a[aria-current="page"] {
+  border-block-end-color: var(--brand);
+  color: var(--ink);
+}
+
+:is(.finance-scope-nav, .finance-section-nav) > a:hover {
+  background: var(--surface);
+  color: var(--ink);
+}

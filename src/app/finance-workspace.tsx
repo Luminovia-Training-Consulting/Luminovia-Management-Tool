@@ -17,28 +17,23 @@ import {
 } from "./finance-access";
 import { permissionsQuery, userRolesQuery } from "../lib/queries";
 import { isDatabasePermissionDenied } from "../lib/database-errors";
+import "./finance-workspace.css";
 
 const tabs = [
   {
     suffix: "",
     key: "overview",
     label: "financeOverview",
-    personal: "myFinanceOverview",
-    staff: "platformFinanceOverview",
   },
   {
     suffix: "/accounting",
     key: "accounting",
     label: "accountingExports",
-    personal: "myFinanceExports",
-    staff: "platformFinanceExports",
   },
   {
     suffix: "/analytics",
     key: "analytics",
     label: "analytics",
-    personal: "myFinanceAnalytics",
-    staff: "platformFinanceAnalytics",
   },
 ] as const;
 
@@ -145,7 +140,7 @@ export function FinanceWorkspace({ scope }: { scope: FinanceScope }) {
   return (
     <>
       {scope !== "company" && access.personal.overview && platformPath && (
-        <nav className="section-navigation" aria-label={t("financeScope")}>
+        <nav className="finance-scope-nav" aria-label={t("financeScope")}>
           <NavLink to={financeRoots.personal}>
             {t("financePersonalFees")}
           </NavLink>
@@ -153,7 +148,7 @@ export function FinanceWorkspace({ scope }: { scope: FinanceScope }) {
         </nav>
       )}
       <nav
-        className={scope === "company" ? "admin-tabs" : "section-navigation"}
+        className="finance-section-nav"
         aria-label={t(
           scope === "staff"
             ? "platformFinance"
@@ -162,25 +157,12 @@ export function FinanceWorkspace({ scope }: { scope: FinanceScope }) {
               : "myFinance",
         )}
       >
-        {visible.map(({ suffix: path, label, personal, staff }) => (
-          <NavLink
-            key={path}
-            className={scope === "company" ? "navigation-tile" : undefined}
-            to={base + path}
-            end={path !== "/analytics"}
-          >
-            <strong>
-              {t(
-                scope === "personal" && path === "/accounting"
-                  ? "myInvoiceExports"
-                  : label,
-              )}
-            </strong>
-            {scope !== "company" && (
-              <>
-                {" "}
-                <small>{t(scope === "personal" ? personal : staff)}</small>
-              </>
+        {visible.map(({ suffix: path, label }) => (
+          <NavLink key={path} to={base + path} end={path !== "/analytics"}>
+            {t(
+              scope === "personal" && path === "/accounting"
+                ? "myInvoiceExports"
+                : label,
             )}
           </NavLink>
         ))}

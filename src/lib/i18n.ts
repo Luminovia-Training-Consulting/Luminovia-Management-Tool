@@ -56,30 +56,6 @@ const pairs: Record<string, [string, string]> = {
   myContracts: ["Meine Verträge", "My contracts"],
   finance: ["Finanzen", "Finance"],
   controlCenter: ["Leitstand", "Control Center"],
-  myFinanceOverview: [
-    "Eigene Honorare und Rechnungen",
-    "Your fees and invoices",
-  ],
-  myFinanceExports: [
-    "Rechnungsdaten herunterladen",
-    "Download your invoice records",
-  ],
-  myFinanceAnalytics: [
-    "Eigene Einsätze und Einnahmen auswerten",
-    "Analyse your assignments and earnings",
-  ],
-  platformFinanceOverview: [
-    "Umsatz, Rechnungen und Zahlungen",
-    "Revenue, invoices and payments",
-  ],
-  platformFinanceExports: [
-    "Buchhaltung und Abrechnungsdaten",
-    "Accounting and financial exports",
-  ],
-  platformFinanceAnalytics: [
-    "Kennzahlen, Vergleiche und Prognosen",
-    "Metrics, comparisons and forecasts",
-  ],
   financeScope: ["Finanzbereich", "Finance workspace"],
   financePersonalFees: ["Eigene Honorare", "Personal fees"],
   myFinance: ["Meine Finanzen", "My finances"],

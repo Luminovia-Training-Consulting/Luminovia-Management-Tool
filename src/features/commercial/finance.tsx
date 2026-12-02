@@ -1209,39 +1209,40 @@ export function FinancePage({
   const trendQuery = trendSource === "earnings" ? earnings : invoices;
   return (
     <>
-      <PageHeading
-        title={
-          scope === "staff"
-            ? t("platformFinance", { ns: "translation" })
-            : t("myFinance", { ns: "translation" })
-        }
-        description={t("financeIntro")}
-        action={
-          manager ? (
-            <Suspense fallback={<Loading />}>
-              <AssignmentFinanceExport
-                key={`${actor}:${boundary}`}
-                actor={actor}
-                boundary={boundary}
-                zone={zone}
-              />
-            </Suspense>
-          ) : (
-            canSubmit && (
-              <Button
-                disabled={!online}
-                onClick={() => {
-                  setSelectedException(null);
-                  setSubmitting(true);
-                }}
-              >
-                <Plus size={17} />
-                {t("createInvoice")}
-              </Button>
+      <header className="finance-overview-header">
+        <PageHeading
+          title={
+            scope === "staff"
+              ? t("platformFinance", { ns: "translation" })
+              : t("myFinance", { ns: "translation" })
+          }
+          action={
+            manager ? (
+              <Suspense fallback={<Loading />}>
+                <AssignmentFinanceExport
+                  key={`${actor}:${boundary}`}
+                  actor={actor}
+                  boundary={boundary}
+                  zone={zone}
+                />
+              </Suspense>
+            ) : (
+              canSubmit && (
+                <Button
+                  disabled={!online}
+                  onClick={() => {
+                    setSelectedException(null);
+                    setSubmitting(true);
+                  }}
+                >
+                  <Plus size={17} />
+                  {t("createInvoice")}
+                </Button>
+              )
             )
-          )
-        }
-      />
+          }
+        />
+      </header>
       <div className="section-stack finance-overview">
         {online && (manager || canSubmit) && (
           <Suspense fallback={<Loading />}>
