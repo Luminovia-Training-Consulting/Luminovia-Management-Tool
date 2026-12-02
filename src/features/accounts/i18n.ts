@@ -45,6 +45,8 @@ const de = {
   manageEvidence: "Qualifikationen und Nachweise",
   statusHint:
     "Die Änderung wird erst nach Serverbestätigung wirksam. Aufträge und vereinbarte Honorare bleiben erhalten.",
+  statusChanged:
+    "Der Kontostatus wurde inzwischen geändert. Schließe den Dialog und wähle die gewünschte Aktion erneut.",
   confirmStatus: "Kontostatus bestätigen",
   title: "Konten & Zugänge",
   invited:
@@ -189,6 +191,8 @@ const en: typeof de = {
   manageEvidence: "Qualifications and evidence",
   statusHint:
     "The change takes effect only after server confirmation. Assignments and agreed fees are retained.",
+  statusChanged:
+    "The account status changed. Close this dialog and choose the action again.",
   confirmStatus: "Confirm account status",
   title: "Accounts & access",
   invited:

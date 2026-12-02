@@ -112,6 +112,62 @@ it("opens scoped management and confirms blocking without optimistic success", a
   expect(await screen.findByRole("alert")).toBeInTheDocument();
   expect(screen.getByRole("dialog")).toBeInTheDocument();
 });
+it("keeps a pending confirmation tied to the action chosen before a status refresh", async () => {
+  await i18n.changeLanguage("de");
+  fake.rpc.mockResolvedValue({ error: null });
+  mount();
+  const user = userEvent.setup();
+  await user.click(
+    await screen.findByRole("button", { name: "Zugang sperren" }),
+  );
+  const dialog = screen.getByRole("dialog", { name: "Zugang sperren" });
+
+  await act(async () => {
+    client.setQueryData(["person-account-status", "actor", "target"], {
+      active: false,
+    });
+  });
+  expect(
+    await within(dialog).findByText(
+      /Der Kontostatus wurde inzwischen geändert/,
+    ),
+  ).toBeVisible();
+  const confirm = within(dialog).getByRole("button", {
+    name: "Kontostatus bestätigen",
+  });
+  expect(confirm).toBeDisabled();
+  await user.click(confirm);
+  expect(fake.rpc).not.toHaveBeenCalledWith(
+    "set_user_active",
+    expect.anything(),
+  );
+
+  await user.keyboard("{Escape}");
+  expect(
+    await screen.findByRole("button", { name: "Zugang aktivieren" }),
+  ).toBeVisible();
+});
+
+it("hides cached account controls when management access is withdrawn", async () => {
+  await i18n.changeLanguage("de");
+  mount();
+  await userEvent.click(
+    await screen.findByRole("button", { name: "Zugang sperren" }),
+  );
+  await act(async () => {
+    client.setQueryData(["permissions"], []);
+  });
+  await waitFor(() =>
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument(),
+  );
+  expect(
+    screen.queryByRole("button", { name: "Zugang sperren" }),
+  ).not.toBeInTheDocument();
+  expect(
+    screen.queryByRole("link", { name: "Rollen und Zugriffe bearbeiten" }),
+  ).not.toBeInTheDocument();
+});
+
 it("keeps self blocking unavailable", async () => {
   await i18n.changeLanguage("de");
   mount("actor");

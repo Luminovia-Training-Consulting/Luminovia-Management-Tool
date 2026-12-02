@@ -30,14 +30,20 @@ export function PersonManagementActions({
   const common = useTranslation().t;
   const online = useOnline();
   const cache = useQueryClient();
-  const [confirm, setConfirm] = useState(false);
+  const [confirmation, setConfirmation] = useState<{
+    id: string;
+    active: boolean;
+  }>();
   const [editProfile, setEditProfile] = useState(false);
   const profileBusy = useManagedProfileBusy(actor, id);
   const permissions = useQuery(permissionsQuery(actor));
-  const canManage = permissions.data?.includes("users.manage") === true;
+  const canManage =
+    permissions.isSuccess && permissions.data.includes("users.manage");
+  const canManageTarget = canManage && id !== actor;
+  const statusKey = ["person-account-status", actor, id] as const;
   const status = useQuery({
-    queryKey: ["person-account-status", actor, id],
-    enabled: canManage && id !== actor,
+    queryKey: statusKey,
+    enabled: canManageTarget,
     queryFn: async () => {
       const { data, error } = await db()
         .from("profiles")
@@ -57,11 +63,20 @@ export function PersonManagementActions({
       });
       if (error) throw error;
     },
-    onSuccess: async () => {
-      setConfirm(false);
+    onSuccess: async (_result, active) => {
+      cache.setQueryData(statusKey, { active });
+      setConfirmation(undefined);
       await cache.invalidateQueries();
     },
   });
+  const accountStatus =
+    canManageTarget && status.isSuccess ? status.data : undefined;
+  const confirmStatus =
+    canManageTarget && confirmation?.id === id ? confirmation : undefined;
+  const statusChanged =
+    confirmStatus &&
+    accountStatus &&
+    confirmStatus.active !== accountStatus.active;
   return (
     <>
       {id === actor && (
@@ -69,19 +84,19 @@ export function PersonManagementActions({
           <Link to="/profile">{t("editProfile")}</Link>
         </Button>
       )}
-      {canManage && id !== actor && (
+      {canManageTarget && (
         <Button variant="secondary" onClick={() => setEditProfile(true)}>
           {t("editProfile")}
         </Button>
       )}
       <Dialog
-        open={editProfile}
+        open={canManageTarget && editProfile}
         closeDisabled={profileBusy}
         onOpenChange={setEditProfile}
         title={t("editProfile")}
         description={name}
       >
-        {editProfile && (
+        {canManageTarget && editProfile && (
           <ManagedProfileEditor
             actor={actor}
             id={id}
@@ -89,9 +104,9 @@ export function PersonManagementActions({
           />
         )}
       </Dialog>
-      {canManage && id !== actor && <PersonExpertise id={id} />}
+      {canManageTarget && <PersonExpertise id={id} />}
       <PersonContractAction actor={actor} id={id} name={name} />
-      {canManage && id !== actor && (
+      {canManageTarget && (
         <Button asChild variant="secondary">
           <Link
             to={`/admin/accounts?q=${encodeURIComponent(name)}&user=${encodeURIComponent(id)}`}
@@ -100,36 +115,49 @@ export function PersonManagementActions({
           </Link>
         </Button>
       )}
-      {status.data && (
+      {accountStatus && (
         <Button
-          variant={status.data.active ? "danger" : "secondary"}
+          variant={accountStatus.active ? "danger" : "secondary"}
           disabled={!online || mutation.isPending}
           onClick={() => {
             mutation.reset();
-            setConfirm(true);
+            setConfirmation({ id, active: accountStatus.active });
           }}
         >
-          {common(status.data.active ? "peopleDeactivate" : "peopleActivate")}
+          {common(accountStatus.active ? "peopleDeactivate" : "peopleActivate")}
         </Button>
       )}
       {id !== actor && (
         <PermanentDeleteAction kind="account" id={id} label={name} />
       )}
       <Dialog
-        open={confirm}
+        open={Boolean(confirmStatus)}
+        closeDisabled={mutation.isPending}
         onOpenChange={(open) => {
-          if (!mutation.isPending) setConfirm(open);
+          if (!open) setConfirmation(undefined);
         }}
         title={common(
-          status.data?.active ? "peopleDeactivate" : "peopleActivate",
+          confirmStatus?.active ? "peopleDeactivate" : "peopleActivate",
         )}
         description={name}
       >
-        <p>{t("statusHint")}</p>
+        {statusChanged ? (
+          <Notice kind="error">{t("statusChanged")}</Notice>
+        ) : (
+          <p>{t("statusHint")}</p>
+        )}
         <Button
-          disabled={!online || mutation.isPending || !status.data}
-          variant={status.data?.active ? "danger" : "secondary"}
-          onClick={() => status.data && mutation.mutate(!status.data.active)}
+          disabled={
+            !online ||
+            mutation.isPending ||
+            !accountStatus ||
+            Boolean(statusChanged)
+          }
+          variant={confirmStatus?.active ? "danger" : "secondary"}
+          onClick={() => {
+            if (confirmStatus && accountStatus && !statusChanged)
+              mutation.mutate(!confirmStatus.active);
+          }}
         >
           {t("confirmStatus")}
         </Button>
