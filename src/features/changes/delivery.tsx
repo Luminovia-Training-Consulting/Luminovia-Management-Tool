@@ -16,6 +16,7 @@ import {
 import { Button } from "../../components/ui/button";
 import { downloadCsv } from "../../lib/csv";
 import { dateTime, zonedInstantForEdit } from "../../lib/dates";
+import { isDatabasePermissionDenied } from "../../lib/database-errors";
 import { requireOnline, useOnline } from "../../lib/online";
 import { permissionsQuery, userRolesQuery } from "../../lib/queries";
 import {
@@ -458,6 +459,8 @@ function DeliveryDetail({
         client.invalidateQueries({ queryKey: ["person"] }),
       ]),
   });
+  if (isDatabasePermissionDenied(query.error))
+    return <Notice kind="error">{t("unavailable")}</Notice>;
   if (query.isError) return <ErrorState retry={() => void query.refetch()} />;
   if (query.isPending) return <Loading />;
   const { item, history } = query.data;
@@ -475,7 +478,6 @@ function DeliveryDetail({
 
   return (
     <>
-      <TextLink to="/delivery">{t("overview")}</TextLink>
       <section className="panel delivery-stack">
         <h2>{item.title}</h2>
         <p>
@@ -575,12 +577,16 @@ export function DeliveryPage() {
   const { t } = useTranslation("teachingDelivery");
   const actor = useAuth().session!.user.id;
   const [params] = useSearchParams();
-  const selected = params.get("session");
+  const sessionParam = params.get("session");
+  const hasSession = sessionParam !== null;
+  const selected = sessionParam
+    ? z.uuid().safeParse(sessionParam).data?.toLowerCase()
+    : undefined;
   const permissions = useQuery({
     ...permissionsQuery(actor),
-    enabled: !selected,
+    enabled: !hasSession,
   });
-  const roles = useQuery({ ...userRolesQuery(actor), enabled: !selected });
+  const roles = useQuery({ ...userRolesQuery(actor), enabled: !hasSession });
   const scopes: DeliveryScope[] = [];
   if (
     permissions.data?.includes("courses.manage") ||
@@ -598,11 +604,12 @@ export function DeliveryPage() {
   return (
     <div className="delivery-stack">
       <PageHeading title={t("title")} description={t("description")} />
-      {selected ? (
-        z.uuid().safeParse(selected).success ? (
+      {hasSession && <TextLink to="/delivery">{t("overview")}</TextLink>}
+      {hasSession ? (
+        selected ? (
           <DeliveryDetail key={selected} actor={actor} session={selected} />
         ) : (
-          <ErrorState />
+          <Notice kind="error">{t("unavailable")}</Notice>
         )
       ) : roles.isError || permissions.isError ? (
         <ErrorState

@@ -1,4 +1,5 @@
 import { queryOptions } from "@tanstack/react-query";
+import { isDatabasePermissionDenied } from "../../lib/database-errors";
 import { requireOnline } from "../../lib/online";
 import { db } from "../../lib/supabase";
 import {
@@ -57,6 +58,10 @@ export const deliveryDetailQuery = (actor: string, session: string) =>
           .rpc("delivery_history", { p_session_id: session })
           .abortSignal(signal),
       ]);
+      // Either projection can identify a missing or inaccessible session.
+      // Keep that terminal result even if the other read failed transiently.
+      if (isDatabasePermissionDenied(detail.error)) throw detail.error;
+      if (isDatabasePermissionDenied(history.error)) throw history.error;
       if (detail.error) throw detail.error;
       if (history.error) throw history.error;
       return {

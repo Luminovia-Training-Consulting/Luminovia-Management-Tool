@@ -1942,6 +1942,8 @@ The teaching evidence workflow uses the retained records from `20261116121600_at
 
 ## Daily workflow
 
+If an old link to a teaching record is no longer available, **Übersicht der Leistungsnachweise / Delivery evidence overview** returns to the sessions your account can currently access.
+
 At `/delivery`, a lecturer opens an assigned session, records actual start/finish instants in its intended IANA time zone, selects complete, partial, cancelled or interrupted delivery and saves a draft. Partial delivery, cancellation and interruption require explanatory notes. A cancelled session has no delivered interval. Actual intervals must be finite, ordered and no longer than 24 hours. The frontend rejects ambiguous/nonexistent DST wall times; the database requires explicit offsets and
 retains the intended zone.
 
