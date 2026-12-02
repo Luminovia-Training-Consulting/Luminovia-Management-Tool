@@ -108,6 +108,39 @@ describe("safe chat presentation and confirmed edits", () => {
       expect(screen.queryByRole("dialog")).not.toBeInTheDocument(),
     );
   });
+  it("keeps the pending editor and draft open until its own save is confirmed", async () => {
+    const user = userEvent.setup();
+    let finish!: (result: { error: null }) => void;
+    rpc.mockImplementation((name: string) =>
+      name === "edit_message_with_mentions"
+        ? new Promise((resolve) => {
+            finish = resolve;
+          })
+        : Promise.resolve({ data: [], error: null }),
+    );
+    bubble();
+    await user.click(
+      screen.getByRole("button", { name: "Nachricht bearbeiten" }),
+    );
+    const dialog = screen.getByRole("dialog");
+    const input = within(dialog).getByLabelText("Deine Nachricht");
+    await user.type(input, " Aktueller Entwurf.");
+    await user.click(within(dialog).getByRole("button", { name: "Speichern" }));
+    expect(
+      within(dialog).getByRole("button", { name: "Schließen" }),
+    ).toBeDisabled();
+    await user.keyboard("{Escape}");
+    expect(screen.getByRole("dialog")).toBe(dialog);
+    expect(input).toHaveValue("Gemeinsam lernen. Aktueller Entwurf.");
+    expect(
+      rpc.mock.calls.filter(([name]) => name === "edit_message_with_mentions"),
+    ).toHaveLength(1);
+
+    finish({ error: null });
+    await waitFor(() =>
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument(),
+    );
+  });
   it("retains the edit draft when backend confirmation fails", async () => {
     rpc.mockResolvedValue({ error: { code: "42501" } });
     const user = userEvent.setup();

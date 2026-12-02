@@ -192,7 +192,7 @@ The materials/link/contact checkbox list below is **your private preparation**, 
 The dashboard also offers permitted job suggestions, up to five upcoming own calendar entries, unread chat/notification summaries, up to five recent clean files and own outstanding contract receipts. Management follow-ups identify draft offers, expired deadlines and soon-starting unfilled blocks. Job totals come from authorised server counts, not the two-card suggestion preview. Client-only and participant-only accounts receive suitable client/course links rather than lecturer contract/job
 lists.
 
-Open a card's link for the full workflow. Use the calendar preview's refresh control to check current dates. These bounded previews do not reserve a job, download files in the background or grant access to another person's private calendar, contract or messages. A failed optional preview offers its own retry. Financial cards keep their separate role boundaries. See [Dashboard](GUIDE.md#section-dashboard).
+Open a card's link for the full workflow. Use the calendar preview's refresh control to check current dates. These bounded previews do not reserve a job, download files in the background or grant access to another person's private calendar, contract or messages. A failed optional preview offers its own retry. Chat and course notices are hidden from the activity preview while offline. Financial cards keep their separate role boundaries. See [Dashboard](GUIDE.md#section-dashboard).
 
 <a id="section-user-guide-find-and-claim-teaching-jobs"></a>
 

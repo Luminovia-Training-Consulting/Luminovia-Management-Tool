@@ -98,3 +98,8 @@ export function notificationCategory(
       return category as Exclude<NotificationCategory, "all">;
   return "other";
 }
+
+/** Course and chat notices require online access, even from a loaded preview. */
+export function notificationMayShowOffline(kind: string) {
+  return !kind.startsWith("course_") && kind !== "chat_message";
+}

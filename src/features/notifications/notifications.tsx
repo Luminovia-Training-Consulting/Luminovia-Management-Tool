@@ -13,7 +13,11 @@ import {
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useTranslation } from "react-i18next";
-import { notificationCategory, type NotificationCategory } from "./categories";
+import {
+  notificationCategory,
+  notificationMayShowOffline,
+  type NotificationCategory,
+} from "./categories";
 import { isGuestOnly, isParticipantOnly } from "../auth/guest-navigation";
 import { PushSettings } from "./push-settings";
 import { usePreferenceEditorData } from "./preference-read";
@@ -116,10 +120,7 @@ export function NotificationsPage({
     () =>
       online
         ? loadedItems
-        : loadedItems.filter(
-            (item) =>
-              !item.kind.startsWith("course_") && item.kind !== "chat_message",
-          ),
+        : loadedItems.filter(({ kind }) => notificationMayShowOffline(kind)),
     [loadedItems, online],
   );
   const visibleItems = useMemo(

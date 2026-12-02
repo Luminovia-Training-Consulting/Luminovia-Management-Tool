@@ -408,13 +408,16 @@ export const MessageBubble = memo(function MessageBubble({
       </article>
       <Dialog
         open={editing}
+        closeDisabled={edit.isPending}
         onOpenChange={setEditing}
         title={t("edit")}
         description={t("editHint")}
       >
         <form
           noValidate
-          onSubmit={form.handleSubmit((values) => edit.mutate(values))}
+          onSubmit={form.handleSubmit((values) => {
+            if (online && !edit.isPending) edit.mutate(values);
+          })}
         >
           <Field
             id={`edit-${message.id}`}
@@ -453,6 +456,7 @@ export const MessageBubble = memo(function MessageBubble({
       </Dialog>
       <Dialog
         open={hiding}
+        closeDisabled={hide.isPending}
         onOpenChange={setHiding}
         title={t("hideConfirm")}
         description={t("hideHint")}
@@ -476,6 +480,7 @@ export const MessageBubble = memo(function MessageBubble({
       </Dialog>
       <Dialog
         open={deleting}
+        closeDisabled={remove.isPending}
         onOpenChange={setDeleting}
         title={t("deleteConfirm")}
         description={t(own ? "deleteHint" : "moderationHint")}
