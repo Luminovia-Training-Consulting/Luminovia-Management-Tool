@@ -367,16 +367,25 @@ export function CoursesPage() {
   });
   // Pure company accounts receive RLS-filtered metadata with the visible runs.
   // Other actors retain their independent template catalogue.
+  const requestedRun = params.get("run");
+  const editId = params.get("editRun");
+  const requestsRunEdit = manage && editId !== null;
   const useRunMetadata =
     !companyOnlyCatalogue &&
-    (!companyViewer || tab === "runs" || params.has("run"));
+    (!companyViewer ||
+      tab === "runs" ||
+      requestedRun !== null ||
+      requestsRunEdit);
   const templates = useQuery({
     ...templatesQuery(actor),
     enabled: scopeReady && useRunMetadata,
   });
   // Only the manager's template deletion preview needs linked runs.
   const needsRuns =
-    tab === "runs" || params.has("run") || (manage && params.has("template"));
+    tab === "runs" ||
+    requestedRun !== null ||
+    requestsRunEdit ||
+    (manage && params.has("template"));
   const runs = useQuery({
     ...runsQuery(actor, canPrepareOffer, companyOnlyCatalogue),
     // Choose the projection once permissions resolve. Otherwise staff first
@@ -524,14 +533,18 @@ export function CoursesPage() {
         : { run: draft.course_run_id },
     );
   };
-  const detail = runs.data?.find((run) => run.id === params.get("run"));
-  const editId = params.get("editRun");
+  const detail = runs.data?.find((run) => run.id === requestedRun);
   const editedRun =
     runEdit !== undefined
       ? runEdit
       : runs.data?.find((run) => run.id === editId && !run.archived_at);
 
   const offerRunId = canPrepareOffer ? params.get("offer") : null;
+  const unavailableRunLink =
+    !offerRunId &&
+    !creatorId &&
+    ((requestedRun !== null && !detail) ||
+      (editId !== null && (!manage || !editedRun)));
   const offerSaving =
     useIsMutating({
       mutationKey: courseOfferSaveKey(actor, offerRunId),
@@ -1232,6 +1245,29 @@ export function CoursesPage() {
           )
         }
       />
+      {unavailableRunLink && (
+        <Notice kind="error">
+          <span>{t("courseLinkUnavailable")}</span>
+          <Button
+            type="button"
+            variant="secondary"
+            onClick={() =>
+              setParams(
+                (previous) => {
+                  const next = new URLSearchParams(previous);
+                  next.delete("run");
+                  next.delete("editRun");
+                  next.delete("editSeries");
+                  return next;
+                },
+                { replace: true },
+              )
+            }
+          >
+            {t("dismissCourseLink")}
+          </Button>
+        </Notice>
+      )}
       <section className="panel course-toolbar" aria-label={t("catalogue")}>
         <div className="course-toolbar-header">
           <div

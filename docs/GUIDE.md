@@ -318,6 +318,8 @@ Open **Kurswerkzeuge / Course tools** to start the course and assignment creator
 
 In the course workspace, open **Durchführung und Lernorte / Delivery and venues**. Set course defaults, then enable **Individuelle Termineinstellungen ermöglichen / Allow individual session settings** to change selected sessions. Hybrid supplies both a physical venue and a joining link. Mixed describes a course with different modes on separate dates. Turning off the individual settings keeps them available. **Auf Kursstandard zurücksetzen / Reset to course default** removes a session override. Use **Lernorte der Organisation / Organisation venues** to create, revise, archive or choose a default venue. A directory change does not move a previously configured course.
 
+Direct course links open the requested run after loading. If the run is unavailable for your account, dismiss the notice to continue from the current tab.
+
 Use **Kurs kopieren / Copy course** to review an independent draft from an existing course. Choose whether to reuse its template, copy its content or start with a blank template. Dates can be retained, shifted in the original time zone or omitted. Review selected existing venues, contacts, open preparation tasks and eligible material versions before saving.
 
 For a current teaching offer, set mandatory qualifications and required teaching languages in the offer's management area. The allocation review lists eligibility first, then matches on declared preferences. The **Freigabe planen / Plan publication** panel accepts selected lecturers and a private or priority window, and can release the reviewed offer later. Pending invitations can be withdrawn. A changed offer or lost permission prevents its scheduled publication.

@@ -808,6 +808,11 @@ const pairs: Record<string, [string, string]> = {
     "Propose a schedule change for {{name}}",
   ],
   courseRecordUnavailable: ["Eintrag nicht verfügbar", "Record unavailable"],
+  courseLinkUnavailable: [
+    "Dieser Kurslink ist nicht verfügbar.",
+    "This course link is unavailable.",
+  ],
+  dismissCourseLink: ["Kurslink schließen", "Dismiss course link"],
   courseZoneHelp: [
     "Beim Wechsel der Zeitzone werden die vorhandenen Termine umgerechnet. Der Zeitpunkt bleibt gleich.",
     "Changing the time zone updates how existing sessions are shown. The scheduled instants stay the same.",

@@ -1738,6 +1738,43 @@ it("appends an editable series to the last course session and preserves the loca
   );
 });
 
+it("opens a direct course edit from templates even with an empty catalogue cache", async () => {
+  renderCourses({
+    path: `/courses?tab=templates&editRun=${runId}`,
+    runs: [run],
+    coldDirectories: true,
+  });
+
+  expect(
+    await screen.findByRole("dialog", { name: "Bearbeiten" }),
+  ).toBeVisible();
+});
+
+it.each(["run", "editRun"])(
+  "explains an unavailable %s link and keeps the current tab when dismissed",
+  async (key) => {
+    const missing = "c2000000-0000-4000-8000-000000000099";
+    renderCourses({
+      path: `/courses?tab=templates&${key}=${missing}`,
+      runs: [run],
+      coldDirectories: true,
+    });
+
+    expect(
+      await screen.findByText("Dieser Kurslink ist nicht verfügbar."),
+    ).toBeVisible();
+    await userEvent.click(
+      screen.getByRole("button", { name: "Kurslink schließen" }),
+    );
+    expect(
+      screen.queryByText("Dieser Kurslink ist nicht verfügbar."),
+    ).toBeNull();
+    expect(screen.getByTestId("course-route")).toHaveTextContent(
+      "/courses?tab=templates",
+    );
+  },
+);
+
 describe("course form failure and confirmation boundaries", () => {
   it.each([
     ["nonexistent Berlin time", "2030-03-31T02:30", "2030-03-31T04:00"],
