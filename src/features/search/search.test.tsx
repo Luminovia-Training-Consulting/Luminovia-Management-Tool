@@ -178,3 +178,56 @@ it("opens the exact file result without including its filename in the URL", asyn
   expect(router.state.location.search).toBe("");
   expect(router.state.location.hash).toBe(`#document=${id}`);
 });
+
+it("recovers from a chat scan limit without retrying the failed All search or exposing the search term", async () => {
+  const fileId = "9c05dfad-a359-49be-b391-7837bb03de53";
+  fake.rpc.mockImplementation((_name: string, args: { p_kind: string }) => {
+    const response = Promise.resolve(
+      args.p_kind === "files"
+        ? {
+            data: {
+              items: [
+                {
+                  id: fileId,
+                  kind: "files",
+                  title: "Fictional file",
+                  detail: "",
+                  url: "/files",
+                },
+              ],
+              has_more: false,
+              next_cursor: null,
+            },
+            error: null,
+            status: 200,
+          }
+        : { data: null, error: { code: "54000" }, status: 500 },
+    );
+    return Object.assign(response, { abortSignal: () => response });
+  });
+  const router = page();
+  const user = userEvent.setup();
+  expect(await screen.findByRole("alert")).toHaveTextContent(
+    /Chatverlauf ist zu groß/,
+  );
+  expect(screen.queryByRole("button", { name: "Erneut versuchen" })).toBeNull();
+  expect(fake.rpc).toHaveBeenCalledTimes(1);
+  expect(screen.getByRole("link", { name: "Chats öffnen" })).toHaveAttribute(
+    "href",
+    "/chats",
+  );
+
+  const category = screen.getByRole("combobox", { name: "Bereich" });
+  await user.click(
+    screen.getByRole("button", { name: "Suchbereich auswählen" }),
+  );
+  expect(category).toHaveFocus();
+  await user.selectOptions(category, "files");
+  await user.click(screen.getByRole("button", { name: "Suchen" }));
+  expect(
+    await screen.findByRole("link", { name: /Fictional file/ }),
+  ).toHaveAttribute("href", `/files#document=${fileId}`);
+  expect(router.state.location.search).toBe("");
+  expect(router.state.location.state).toBeNull();
+  expect(fake.rpc).toHaveBeenCalledTimes(2);
+});

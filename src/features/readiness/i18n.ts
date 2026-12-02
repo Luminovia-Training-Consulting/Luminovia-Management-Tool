@@ -13,6 +13,9 @@ const de = {
   startDeadline: "Vorbereitung abschließen bis",
   startMissing: "Noch offen: {{items}}",
   startSave: "Zuständigkeit speichern",
+  startChanged:
+    "Die Zuständigkeit wurde inzwischen geändert. Übernimm den aktuellen Stand, bevor du erneut bearbeitest.",
+  startUseCurrent: "Entwurf verwerfen und aktuellen Stand übernehmen",
   startSaveError:
     "Zuständigkeit konnte nicht gespeichert werden. Lade den aktuellen Stand neu.",
   startNoOpen: "Keine offenen Kursstarts in den nächsten sieben Tagen.",
@@ -159,6 +162,9 @@ const en = {
   startDeadline: "Complete preparation by",
   startMissing: "Still open: {{items}}",
   startSave: "Save responsibility",
+  startChanged:
+    "The assignment of responsibility has changed. Load the current values before editing again.",
+  startUseCurrent: "Discard draft and load current values",
   startSaveError: "Could not save responsibility. Reload the current version.",
   startNoOpen: "No open starts in the next seven days.",
   title: "Course readiness",

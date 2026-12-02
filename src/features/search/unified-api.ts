@@ -4,6 +4,17 @@ import { unifiedSearchPageSchema, type SearchCursor } from "./unified-schema";
 import { throwPagedReadError } from "../../lib/paged-read";
 import { db } from "../../lib/supabase";
 
+/** The encrypted chat scan reports a deterministic program-limit failure. */
+function isChatSearchScanLimit(kind: string, error: unknown) {
+  return (
+    (kind === "" || kind === "chats") &&
+    typeof error === "object" &&
+    error !== null &&
+    "code" in error &&
+    error.code === "54000"
+  );
+}
+
 /** Authority comes from Auth, while actor only separates browser cache entries. */
 export const unifiedSearchQuery = (
   actor: string,
@@ -25,10 +36,19 @@ export const unifiedSearchQuery = (
           p_limit: 40,
         })
         .abortSignal(signal);
+      // This known limit needs a narrower search, not another transport attempt.
+      if (isChatSearchScanLimit(kind, error))
+        return {
+          items: [],
+          has_more: false,
+          next_cursor: null,
+          scanLimit: true,
+        };
       if (error) throwPagedReadError(error, status);
       const page = unifiedSearchPageSchema.parse(data);
       return {
         ...page,
+        scanLimit: false,
         items: page.items.map((item) => {
           if (item.kind === "files") {
             return { ...item, url: `/files#document=${item.id}` };

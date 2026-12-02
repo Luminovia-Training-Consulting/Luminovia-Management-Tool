@@ -146,7 +146,7 @@ export function FileUpload({
         setProgress,
       );
     },
-    onSuccess: async (document) => {
+    onSuccess: async () => {
       // An initial in-flight list or version read can predate this committed
       // upload. Cancel it before refetching so its older snapshot cannot hide
       // the newly confirmed document or replacement.
@@ -156,10 +156,6 @@ export function FileUpload({
       await client.invalidateQueries({ queryKey: ["documents"] });
       await client.invalidateQueries({ queryKey: ["document"] });
       await client.invalidateQueries({ queryKey: ["document-versions"] });
-      setFile(null);
-      clientId.current = crypto.randomUUID();
-      if (input.current) input.current.value = "";
-      onDone?.(document);
     },
   });
   const choose = (value: File | null) => {
@@ -273,7 +269,18 @@ export function FileUpload({
       <Button
         type="button"
         disabled={!file || !online || upload.isPending}
-        onClick={() => upload.mutate()}
+        onClick={() =>
+          upload.mutate(undefined, {
+            // Scope changes can unmount this form while the transfer finishes.
+            // Only the still-mounted form may clear its draft or close its dialog.
+            onSuccess: (document) => {
+              setFile(null);
+              clientId.current = crypto.randomUUID();
+              if (input.current) input.current.value = "";
+              onDone?.(document);
+            },
+          })
+        }
       >
         <FileUp size={17} />
         {t(context.replaceId ? "replace" : "upload")}
@@ -1141,9 +1148,16 @@ export function JobDocuments({
 }
 
 /** Resolve a dashboard file link by ID under the current actor's document policy. */
-function LinkedDocument({ actor, id }: { actor: string; id: string }) {
+function LinkedDocument({
+  actor,
+  id: linkedId,
+}: {
+  actor: string;
+  id: string;
+}) {
   const { t } = useTranslation("files");
-  const valid = z.uuid().safeParse(id).success;
+  const valid = z.uuid().safeParse(linkedId).success;
+  const id = valid ? linkedId.toLowerCase() : linkedId;
   const online = useOnline();
   const document = useQuery({
     ...documentQuery(actor, id),
@@ -1202,7 +1216,9 @@ export function FilesPage() {
     if (migrateDocument) {
       fragment.set(
         "document",
-        z.uuid().safeParse(legacyDocument).success ? legacyDocument : "",
+        z.uuid().safeParse(legacyDocument).success
+          ? legacyDocument.toLowerCase()
+          : "",
       );
     }
     void navigate(

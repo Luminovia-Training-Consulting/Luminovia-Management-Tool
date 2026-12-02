@@ -3,7 +3,7 @@
  * thread lifetime; contacts and membership come from authorized server projections.
  */
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
-import { useSearchParams } from "react-router-dom";
+import { useLocation, useSearchParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import {
@@ -105,6 +105,7 @@ function ChatDirectory({ actor }: { actor: string }) {
   const online = useOnline();
   const client = useQueryClient();
   const [params, setParams] = useSearchParams();
+  const navigationKey = useLocation().key;
   const selectedId = params.get("room");
   const messageId = params.get("message");
   const rooms = useQuery(chatRoomsQuery(actor));
@@ -145,6 +146,7 @@ function ChatDirectory({ actor }: { actor: string }) {
   const threadHeading = useRef<HTMLHeadingElement>(null);
   const roomTrigger = useRef<HTMLButtonElement | null>(null);
   const contactNavigation = useRef<symbol | null>(null);
+  const loungeNavigation = useRef<symbol | null>(null);
   const restoreDirectoryFocus = useRef(false);
   const [roomSearch, setRoomSearch] = useState<HTMLInputElement | null>(null);
   const previousRooms = useRef(new Set<string>());
@@ -164,6 +166,7 @@ function ChatDirectory({ actor }: { actor: string }) {
     ) ?? false;
   const selectRoom = (room: string | null, trigger?: HTMLButtonElement) => {
     contactNavigation.current = null;
+    loungeNavigation.current = null;
     const next = new URLSearchParams(params);
     next.delete("contact");
     next.delete("message");
@@ -195,6 +198,12 @@ function ChatDirectory({ actor }: { actor: string }) {
       roomTrigger.current = null;
     }
   }, [selectedId]);
+  useEffect(
+    () => () => {
+      loungeNavigation.current = null;
+    },
+    [navigationKey],
+  );
   const contact = params.get("contact");
   const { mutate: openContactDm, isError: contactFailed } = useMutation({
     mutationFn: async (userId: string) => {
@@ -248,11 +257,19 @@ function ChatDirectory({ actor }: { actor: string }) {
       if (error || !data) throw error ?? new Error("unconfirmed");
       return data as string;
     },
-    onSuccess: async (room) => {
-      await client.invalidateQueries({ queryKey: chatKeys.rooms(actor) });
-      selectRoom(room);
-    },
+    onSuccess: () =>
+      client.invalidateQueries({ queryKey: chatKeys.rooms(actor) }),
   });
+  function openLounge() {
+    const opening = Symbol();
+    contactNavigation.current = null;
+    loungeNavigation.current = opening;
+    general.mutate(undefined, {
+      onSuccess: (room) => {
+        if (loungeNavigation.current === opening) selectRoom(room);
+      },
+    });
+  }
   const refreshPreferences = () =>
     client.invalidateQueries({ queryKey: chatKeys.roomPreferences(actor) });
   const pin = useMutation({
@@ -551,7 +568,7 @@ function ChatDirectory({ actor }: { actor: string }) {
               <button
                 className="chat-lounge"
                 type="button"
-                onClick={() => general.mutate()}
+                onClick={openLounge}
                 disabled={!online || general.isPending}
               >
                 <span aria-hidden="true">✳</span>

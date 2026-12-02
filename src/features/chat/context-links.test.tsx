@@ -20,6 +20,7 @@ const state = vi.hoisted(() => ({
   rooms: [] as ChatRoom[],
   facets: [] as ChatDirectoryFacet[],
   openContact: vi.fn(),
+  openLounge: vi.fn(),
 }));
 vi.mock("../auth/auth-context", () => ({
   useAuth: () => ({ session: { user: { id: state.actor } } }),
@@ -34,6 +35,7 @@ vi.mock("../../lib/supabase", () => ({
       if (name === "knowledge_access")
         return { data: { can_author: state.canAuthor }, error: null };
       if (name === "create_dm") return await state.openContact();
+      if (name === "ensure_general_chat") return await state.openLounge();
       return { data: [], error: null };
     },
   }),
@@ -106,6 +108,7 @@ afterEach(() => {
   state.rooms = [];
   state.facets = [];
   state.openContact.mockReset();
+  state.openLounge.mockReset();
   vi.clearAllMocks();
 });
 
@@ -440,3 +443,53 @@ it.each([true, false])(
     expect(state.openContact).toHaveBeenCalledTimes(1);
   },
 );
+
+it("keeps the newer room and draft when the lecturer lounge opens slowly", async () => {
+  await i18n.changeLanguage("en");
+  state.roles = ["lecturer"];
+  const room: ChatRoom = {
+    id: "selected-room",
+    title: "Current conversation",
+    kind: "dm",
+    job_id: null,
+    owner_id: null,
+    unread_count: 0,
+    muted: false,
+    last_message_at: null,
+  };
+  state.rooms = [room];
+  let finish!: (value: { data: string; error: null }) => void;
+  state.openLounge.mockImplementationOnce(
+    () =>
+      new Promise((resolve) => {
+        finish = resolve;
+      }),
+  );
+  renderPage();
+  const user = userEvent.setup();
+  const lounge = await screen.findByRole("button", {
+    name: "Open lecturer lounge",
+  });
+  await user.click(lounge);
+  expect(lounge).toBeDisabled();
+  await user.click(
+    screen.getByRole("button", { name: /^Current conversation/ }),
+  );
+  await user.type(
+    screen.getByRole("textbox", { name: "Fictional draft" }),
+    "Unsent reply",
+  );
+
+  state.rooms = [
+    ...state.rooms,
+    { ...room, id: "lounge", title: "Lecturer lounge", kind: "general" },
+  ];
+  await act(async () => finish({ data: "lounge", error: null }));
+  await waitFor(() => expect(lounge).toBeEnabled());
+  expect(
+    screen.getByRole("heading", { name: "Open: Current conversation" }),
+  ).toBeVisible();
+  expect(screen.getByRole("textbox", { name: "Fictional draft" })).toHaveValue(
+    "Unsent reply",
+  );
+});
