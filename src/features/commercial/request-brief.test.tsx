@@ -3,12 +3,13 @@ import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { RequestBriefPanel } from "./request-brief";
-import type { RequestBriefView } from "./request-brief-api";
+import type { RequestBriefView, RequestRevision } from "./request-brief-api";
 import type { ClientRequest } from "./commission-api";
 import i18n from "../../lib/i18n";
 
 const fake = vi.hoisted(() => ({
   rpc: vi.fn(),
+  history: vi.fn(),
   upload: vi.fn(),
   download: vi.fn(),
   view: {} as RequestBriefView,
@@ -58,6 +59,7 @@ beforeEach(async () => {
     documents: [],
   };
   fake.error = null;
+  fake.history.mockReset().mockResolvedValue({ data: [], error: null });
   fake.save = null;
   fake.upload.mockReset();
   fake.download.mockReset();
@@ -72,7 +74,7 @@ beforeEach(async () => {
               resolve,
             );
           if (name === "client_request_history")
-            return Promise.resolve({ data: [], error: null }).then(resolve);
+            return fake.history(args).then(resolve);
           return Promise.resolve(fake.save ?? null).then(() => {
             if (fake.error) return resolve({ data: null, error: fake.error });
             fake.view = {
@@ -228,3 +230,69 @@ describe("Customer request brief", () => {
     expect(screen.getByRole("button", { name: "Download" })).toBeVisible();
   });
 });
+
+it.each([
+  ["a transient error", "", true],
+  ["lost access", "42501", false],
+] as const)(
+  "handles %s while loading earlier request revisions",
+  async (_scenario, code, preserveHistory) => {
+    const initial: RequestRevision[] = Array.from(
+      { length: 25 },
+      (_, offset) => {
+        const version = 30 - offset;
+        return {
+          id: version,
+          event: "submitted",
+          created_at: "2035-01-01T00:00:00Z",
+          snapshot: {
+            status: "submitted",
+            brief_version: version,
+            brief: null,
+            payload: { title: `Fictional request revision ${version}` },
+            job_id: null,
+          },
+        };
+      },
+    );
+    fake.history
+      .mockResolvedValueOnce({ data: initial, error: null })
+      .mockResolvedValueOnce({ data: null, error: { code } })
+      .mockResolvedValueOnce({
+        data: [
+          {
+            ...initial[0],
+            id: 5,
+            snapshot: {
+              ...initial[0].snapshot,
+              payload: { title: "Earlier fictional revision" },
+            },
+          },
+        ],
+        error: null,
+      });
+    const user = userEvent.setup();
+    setup();
+    await user.click(
+      screen.getByRole("button", { name: "Unterrichtsbedarf und Unterlagen" }),
+    );
+    const first = await screen.findByText("Fictional request revision 30");
+    await user.click(
+      screen.getByRole("button", { name: "Ältere Änderungen laden" }),
+    );
+    const retry = await screen.findByRole("button", {
+      name: preserveHistory
+        ? "Weitere Ergebnisse erneut laden"
+        : "Erneut versuchen",
+    });
+    if (!preserveHistory) {
+      expect(first).not.toBeInTheDocument();
+      return;
+    }
+    expect(first).toBeVisible();
+    await user.click(retry);
+    expect(await screen.findByText("Earlier fictional revision")).toBeVisible();
+    expect(first).toBeVisible();
+    expect(fake.history.mock.calls[2]).toEqual(fake.history.mock.calls[1]);
+  },
+);

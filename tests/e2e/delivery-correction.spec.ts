@@ -235,7 +235,10 @@ test("reviewer reopens exact evidence and lecturer submits a retained correction
     await expect(
       other.getByText("Fictional original evidence", { exact: true }),
     ).toHaveCount(0);
-    await other.goto("/delivery");
+    await other.getByRole("link", {
+      name: /^(Übersicht der Leistungsnachweise|Delivery evidence overview)$/,
+    }).click();
+    await expect(other).toHaveURL(/\/delivery$/);
     await expect(
       other.getByText(
         /^(Für diese Ansicht liegen keine Termine vor|This view has no sessions)\.$/,

@@ -49,7 +49,7 @@ test("readonly course overview is accessible and private client directory is den
     await login(page, lecturer.email);
     await page.goto("/courses");
     await expect(
-        page.getByRole("heading", {name: "Kurse", exact: true}),
+        page.getByRole("heading", {name: "Meine Kurse", exact: true}),
     ).toBeVisible();
     await a11y(page);
     expect(

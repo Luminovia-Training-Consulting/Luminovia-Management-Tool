@@ -120,6 +120,83 @@ afterEach(() => {
   client?.clear();
 });
 
+it("recovers from a session that became unavailable after the lecturer opened the list", async () => {
+  state.rpc.mockImplementation((name: string) => {
+    if (name === "get_my_permissions") return response([]);
+    if (name === "delivery_sessions")
+      return response({ items: [item], has_more: false });
+    if (name === "delivery_session")
+      return response(null, { code: "temporary_transport_error" });
+    return response(null, { code: "42501" });
+  });
+  mount("/delivery");
+  const user = userEvent.setup();
+  const sessionLink = await screen.findByRole("link", { name: item.title });
+  expect(sessionLink).toHaveAttribute("href", `/delivery?session=${session}`);
+  await user.click(sessionLink);
+  expect(
+    await screen.findByText("This delivery record is unavailable."),
+  ).toBeVisible();
+  expect(
+    screen.queryByRole("button", { name: "Try again" }),
+  ).not.toBeInTheDocument();
+  expect(
+    screen.queryByRole("heading", { name: item.title }),
+  ).not.toBeInTheDocument();
+  expect(state.rpc).toHaveBeenCalledWith("delivery_session", {
+    p_session_id: session,
+  });
+  expect(state.rpc).toHaveBeenCalledWith("delivery_history", {
+    p_session_id: session,
+  });
+
+  await user.click(
+    screen.getByRole("link", { name: "Delivery evidence overview" }),
+  );
+  expect(await screen.findByRole("link", { name: item.title })).toBeVisible();
+  expect(
+    state.rpc.mock.calls.filter(([name]) => name === "delivery_session"),
+  ).toHaveLength(1);
+});
+
+it.each(["broken-link", ""])(
+  "offers delivery overview without requesting an invalid session (%s)",
+  async (id) => {
+    mount(`/delivery?session=${id}`);
+    expect(
+      await screen.findByText("This delivery record is unavailable."),
+    ).toBeVisible();
+    expect(
+      screen.getByRole("link", { name: "Delivery evidence overview" }),
+    ).toHaveAttribute("href", "/delivery");
+    expect(state.rpc).not.toHaveBeenCalled();
+  },
+);
+
+it("preserves a retry for a temporarily unavailable delivery session", async () => {
+  const respond = state.rpc.getMockImplementation()!;
+  let unavailable = true;
+  state.rpc.mockImplementation((name: string) => {
+    if (name === "delivery_session" && unavailable)
+      return response(null, { code: "temporary_transport_error" });
+    return respond(name);
+  });
+  mount(`/delivery?session=${session.toUpperCase()}`);
+  const user = userEvent.setup();
+  const retry = await screen.findByRole("button", { name: "Try again" });
+  expect(
+    screen.getByRole("link", { name: "Delivery evidence overview" }),
+  ).toBeVisible();
+  unavailable = false;
+  await user.click(retry);
+  expect(
+    await screen.findByRole("heading", { name: item.title }),
+  ).toBeVisible();
+  expect(state.rpc).toHaveBeenCalledWith("delivery_session", {
+    p_session_id: session,
+  });
+});
+
 it("opens the exact notification session and requires a reason before reopening the reviewed version", async () => {
   const user = userEvent.setup();
   state.rpc

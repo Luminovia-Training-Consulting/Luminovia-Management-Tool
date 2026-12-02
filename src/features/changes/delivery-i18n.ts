@@ -5,6 +5,7 @@ const de = {
   description:
     "Tatsächliche Unterrichtszeiten dokumentieren und Korrekturen nachvollziehen.",
   overview: "Übersicht der Leistungsnachweise",
+  unavailable: "Dieser Leistungsnachweis ist nicht verfügbar.",
   scope: "Ansicht",
   own: "Meine Termine",
   management: "Verwaltung",
@@ -69,6 +70,7 @@ const en: Record<keyof typeof de, string> = {
   description:
     "Record actual teaching times and review the history of corrections.",
   overview: "Delivery evidence overview",
+  unavailable: "This delivery record is unavailable.",
   scope: "View",
   own: "My sessions",
   management: "Management",
