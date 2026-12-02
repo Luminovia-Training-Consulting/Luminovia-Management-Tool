@@ -19,25 +19,28 @@ vi.mock("./api", async (original) => ({
 }));
 vi.mock("../../lib/supabase", () => ({
   db: () => ({
-    from: () => ({
-      select: () => ({
-        is: () => ({
-          order: async () => ({
-            data: [
-              {
-                id: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
-                name: "Fictional company",
-              },
-              {
-                id: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
-                name: "Training campus",
-              },
-            ],
-            error: null,
-          }),
+    from: () => {
+      const query = {
+        select: () => query,
+        is: () => query,
+        order: () => query,
+        range: () => query,
+        abortSignal: async () => ({
+          data: [
+            {
+              id: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+              name: "Fictional company",
+            },
+            {
+              id: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+              name: "Training campus",
+            },
+          ],
+          error: null,
         }),
-      }),
-    }),
+      };
+      return query;
+    },
     rpc: (operation: string, args: { p_organisation_id: string }) =>
       operation === "create_account_organisation"
         ? fake.organisation(args)

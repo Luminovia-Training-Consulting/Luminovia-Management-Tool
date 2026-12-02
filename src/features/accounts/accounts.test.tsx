@@ -50,6 +50,8 @@ vi.mock("../../lib/supabase", () => ({
           return query;
         },
         order: () => query,
+        range: () => query,
+        abortSignal: () => query,
         maybeSingle: async () => ({
           data: { time_zone: "Europe/Berlin" },
           error: null,

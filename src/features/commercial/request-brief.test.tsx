@@ -232,11 +232,14 @@ describe("Customer request brief", () => {
 });
 
 it.each([
-  ["a transient error", "", true],
-  ["lost access", "42501", false],
+  ["a network failure", "", 0, true],
+  ["a gateway outage", "", 503, true],
+  ["lost access", "42501", 403, false],
+  ["an expired session", "PGRST301", 401, false],
+  ["an unexpected server error", "", 500, false],
 ] as const)(
   "handles %s while loading earlier request revisions",
-  async (_scenario, code, preserveHistory) => {
+  async (_scenario, code, status, preserveHistory) => {
     const initial: RequestRevision[] = Array.from(
       { length: 25 },
       (_, offset) => {
@@ -257,7 +260,7 @@ it.each([
     );
     fake.history
       .mockResolvedValueOnce({ data: initial, error: null })
-      .mockResolvedValueOnce({ data: null, error: { code } })
+      .mockResolvedValueOnce({ data: null, error: { code }, status })
       .mockResolvedValueOnce({
         data: [
           {

@@ -2,6 +2,7 @@
 import { queryOptions } from "@tanstack/react-query";
 import { db } from "../../lib/supabase";
 import { requireOnline } from "../../lib/online";
+import { throwPagedReadError } from "../../lib/paged-read";
 
 export interface RequestBrief {
   teaching_units: number;
@@ -76,10 +77,10 @@ export async function requestHistory(
   before: number | null,
   signal: AbortSignal,
 ) {
-  const { data, error } = await db()
+  const { data, error, status } = await db()
     .rpc("client_request_history", { p_request_id: request, p_before: before })
     .abortSignal(signal);
-  if (error) throw error;
+  if (error) throwPagedReadError(error, status);
   return (data ?? []) as RequestRevision[];
 }
 
