@@ -211,7 +211,11 @@ const labels = {
   ],
   forecastCosts: ["Dozentenkosten im Monatsverlauf", "Monthly lecturer costs"],
   confirmedCosts: ["Bestätigte Dozentenkosten", "Confirmed lecturer costs"],
-  openForecastAnalytics: ["Umsatz-Analytics öffnen", "Open revenue analytics"],
+  forecastOptions: ["Prognose anpassen", "Adjust forecast"],
+  revenueForecastTimingShort: [
+    "Auftragswerte nach geplantem Kursbeginn. Zahlungen können später eingehen.",
+    "Contract values by scheduled course start. Payments may arrive later.",
+  ],
   scenarioBasis: [
     "Für alle Unternehmen im gewählten Vorschauzeitraum. Die Annahmewahrscheinlichkeit gewichtet offene Plätze. Vorliegende Unternehmensanfragen fließen bei freigegebener Bruttosicht in die Auftragshonorare ein.",
     "Across all companies in the selected forecast window. The acceptance probability weights open positions. With gross finance access, submitted requests also contribute to estimated contract fees.",

@@ -1244,14 +1244,14 @@ export function FinancePage({
         />
       </header>
       <div className="section-stack finance-overview">
-        {online && (manager || canSubmit) && (
-          <Suspense fallback={<Loading />}>
-            <ExpensesPanel actor={actor} zone={zone} manager={manager} />
-          </Suspense>
-        )}
         {manager && (
           <Suspense fallback={<Loading />}>
             <RevenueForecast actor={actor} zone={zone} compact />
+          </Suspense>
+        )}
+        {online && (manager || canSubmit) && (
+          <Suspense fallback={<Loading />}>
+            <ExpensesPanel actor={actor} zone={zone} manager={manager} />
           </Suspense>
         )}
         {scope === "staff" && <RevenuePanel />}

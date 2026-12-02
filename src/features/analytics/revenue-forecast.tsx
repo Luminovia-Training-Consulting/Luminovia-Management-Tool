@@ -1,10 +1,7 @@
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { Link } from "react-router-dom";
 import { DateTime } from "luxon";
 import { useTranslation } from "react-i18next";
-import { financeRoots } from "../../app/finance-access";
-import { Button } from "../../components/ui/button";
 import { ErrorState, Field, Loading } from "../../components/common";
 import { currencyCodes, type CurrencyCode } from "../../lib/currencies";
 import { forecastQuery } from "../workbench/finance-api";
@@ -163,82 +160,122 @@ export default function RevenueForecast({
       };
     });
 
-  return (
-    <section className="panel">
-      <div className="analytics-section-heading">
-        <h2>
-          {compact
-            ? t(gross.length ? "revenueForecast" : "financeForecast")
-            : t("scenario")}
-        </h2>
-        {compact && (
-          <Button asChild variant="secondary">
-            <Link to={`${financeRoots.staff}/analytics`}>
-              {t("openForecastAnalytics")}
-            </Link>
-          </Button>
-        )}
-      </div>
-      <p className="analytics-muted">{t("scenarioBasis")}</p>
-      <div className="analytics-filters">
-        <ScenarioProbability value={probability} onChange={setProbability} />
-        <Field id="analytics-forecast-window" label={t("forecastWindow")}>
+  const forecastWindowLabel = (range: ForecastWindow) =>
+    range === "year"
+      ? t("calendarYear")
+      : range === "quarter"
+        ? t("nextCalendarQuarter")
+        : t("forecastDays", { count: Number(range) });
+  const filters = (
+    <div className="analytics-filters">
+      <ScenarioProbability value={probability} onChange={setProbability} />
+      <Field id="analytics-forecast-window" label={t("forecastWindow")}>
+        <select
+          value={window}
+          onChange={(event) => setWindow(event.target.value as ForecastWindow)}
+        >
+          {(["30", "60", "90"] as const).map((count) => (
+            <option value={count} key={count}>
+              {forecastWindowLabel(count)}
+            </option>
+          ))}
+          <option value="quarter">{forecastWindowLabel("quarter")}</option>
+          <option value="year">{forecastWindowLabel("year")}</option>
+        </select>
+      </Field>
+      {window === "year" && (
+        <Field id="analytics-forecast-year" label={t("forecastYear")}>
           <select
-            value={window}
-            onChange={(event) =>
-              setWindow(event.target.value as ForecastWindow)
-            }
+            value={forecastYear}
+            onChange={(event) => setForecastYear(Number(event.target.value))}
           >
-            {[30, 60, 90].map((count) => (
-              <option value={count} key={count}>
-                {t("forecastDays", { count })}
-              </option>
-            ))}
-            <option value="quarter">{t("nextCalendarQuarter")}</option>
-            <option value="year">{t("calendarYear")}</option>
+            {Array.from({ length: 10 }, (_, index) => now.year + index).map(
+              (year) => (
+                <option key={year} value={year}>
+                  {year}
+                </option>
+              ),
+            )}
           </select>
         </Field>
-        {window === "year" && (
-          <Field id="analytics-forecast-year" label={t("forecastYear")}>
-            <select
-              value={forecastYear}
-              onChange={(event) => setForecastYear(Number(event.target.value))}
-            >
-              {Array.from({ length: 10 }, (_, index) => now.year + index).map(
-                (year) => (
-                  <option key={year} value={year}>
-                    {year}
-                  </option>
-                ),
-              )}
-            </select>
-          </Field>
-        )}
-        {currencies.length > 1 && (
-          <Field id="finance-forecast-currency" label={t("forecastCurrency")}>
-            <select
-              value={activeCurrency}
-              onChange={(event) =>
-                setCurrency(event.target.value as CurrencyCode)
-              }
-            >
-              {currencies.map((code) => (
-                <option key={code}>{code}</option>
-              ))}
-            </select>
-          </Field>
-        )}
-      </div>
+      )}
+      {currencies.length > 1 && (
+        <Field id="finance-forecast-currency" label={t("forecastCurrency")}>
+          <select
+            value={activeCurrency}
+            onChange={(event) =>
+              setCurrency(event.target.value as CurrencyCode)
+            }
+          >
+            {currencies.map((code) => (
+              <option key={code}>{code}</option>
+            ))}
+          </select>
+        </Field>
+      )}
+    </div>
+  );
+  const marginDetails = data && margin.length > 0 && (
+    <>
+      <Totals items={totals(margin)} />
+      <p className="analytics-muted">{t("platformMarginBasis")}</p>
+      {!compact && unknownGross > 0 && (
+        <p className="analytics-muted">
+          {t("unknownGross", { count: unknownGross })}
+        </p>
+      )}
+      {data.pipeline_probability > 0 && unpricedMargin > 0 && (
+        <p className="analytics-muted">
+          {t("unknownPipelineMargin", { count: unpricedMargin })}
+        </p>
+      )}
+      {!compact && (
+        <>
+          <ChartKey series={margin} />
+          <LineChart labels={labels} series={margin} format={format} />
+          <ChartTable {...table} series={margin} />
+        </>
+      )}
+    </>
+  );
+
+  return (
+    <section className={compact ? "panel finance-forecast-overview" : "panel"}>
+      <h2>
+        {compact
+          ? t(gross.length ? "revenueForecast" : "financeForecast")
+          : t("scenario")}
+      </h2>
+      {!compact && (
+        <>
+          <p className="analytics-muted">{t("scenarioBasis")}</p>
+          {filters}
+        </>
+      )}
       {forecast.isPending && <Loading />}
       {forecast.isError && <ErrorState retry={() => void forecast.refetch()} />}
       {data &&
         (months.length ? (
           <>
             {gross.length > 0 && (
-              <section>
+              <section
+                className={compact ? "finance-forecast-primary" : undefined}
+              >
                 {!compact && <h3>{t("revenueForecast")}</h3>}
-                <Totals items={totals(gross)} />
-                <p className="analytics-muted">{t("revenueForecastTiming")}</p>
+                <Totals
+                  items={totals(
+                    compact
+                      ? [...gross.slice(-1), ...gross.slice(0, -1)]
+                      : gross,
+                  )}
+                />
+                <p className="analytics-muted">
+                  {t(
+                    compact
+                      ? "revenueForecastTimingShort"
+                      : "revenueForecastTiming",
+                  )}
+                </p>
                 {!compact && (
                   <>
                     <ChartKey series={gross} />
@@ -253,32 +290,10 @@ export default function RevenueForecast({
                 )}
               </section>
             )}
-            {margin.length > 0 && (
+            {!compact && margin.length > 0 && (
               <section>
                 <h3>{t("platformMargin")}</h3>
-                <Totals items={totals(margin)} />
-                <p className="analytics-muted">{t("platformMarginBasis")}</p>
-                {unknownGross > 0 && (
-                  <p className="analytics-muted">
-                    {t("unknownGross", { count: unknownGross })}
-                  </p>
-                )}
-                {data.pipeline_probability > 0 && unpricedMargin > 0 && (
-                  <p className="analytics-muted">
-                    {t("unknownPipelineMargin", { count: unpricedMargin })}
-                  </p>
-                )}
-                {!compact && (
-                  <>
-                    <ChartKey series={margin} />
-                    <LineChart
-                      labels={labels}
-                      series={margin}
-                      format={format}
-                    />
-                    <ChartTable {...table} series={margin} />
-                  </>
-                )}
+                {marginDetails}
               </section>
             )}
             {(!compact || !gross.length) && (
@@ -303,6 +318,31 @@ export default function RevenueForecast({
         ) : (
           <p className="analytics-muted">{t("emptyScenario")}</p>
         ))}
+      {compact && (
+        <div className="finance-forecast-options">
+          <details>
+            <summary>
+              {t("forecastOptions")}
+              <span>
+                {window === "year" ? forecastYear : forecastWindowLabel(window)}
+                {" · "}
+                {new Intl.NumberFormat(locale, { style: "percent" }).format(
+                  probability,
+                )}
+                {currencies.length > 1 && ` · ${activeCurrency}`}
+              </span>
+            </summary>
+            {filters}
+            <p className="analytics-muted">{t("scenarioBasis")}</p>
+          </details>
+          {margin.length > 0 && (
+            <details>
+              <summary>{t("platformMargin")}</summary>
+              {marginDetails}
+            </details>
+          )}
+        </div>
+      )}
     </section>
   );
 }

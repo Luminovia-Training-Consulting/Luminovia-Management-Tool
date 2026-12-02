@@ -204,7 +204,23 @@ test("staff analytics filters and forecast charts work across viewport sizes", a
     await expect(page.getByLabel("Zeitraum", {exact: true})).toHaveValue("around");
     await page.goto("/admin/finance");
     await expect(page.getByRole("heading", {name: "Erwarteter Umsatz", exact: true})).toBeVisible();
-    await expect(page.getByRole("link", {name: "Umsatz-Analytics öffnen"})).toHaveAttribute("href", "/admin/finance/analytics");
+    const compact = page.locator(".finance-forecast-overview");
+    await expect(compact.getByText("Erwarteter bekannter Umsatz", {exact: true})).toBeVisible();
+    await expect(compact.getByLabel("Vorschauzeitraum")).toBeHidden();
+    const options = compact.locator("summary").filter({hasText: "Prognose anpassen"});
+    await expect(options).toContainText("Nächste 90 Tage");
+    await options.press("Enter");
+    const forecastChange = page.waitForRequest((request) =>
+        new URL(request.url()).pathname.endsWith("/rpc/finance_forecast")
+        && request.postDataJSON()?.p_pipeline_probability === 0.75,
+    );
+    await compact.getByLabel("Annahmewahrscheinlichkeit").selectOption("0.75");
+    await forecastChange;
+    await expect(options).toContainText("75");
+    await options.press("Enter");
+    await expect(compact.getByLabel("Annahmewahrscheinlichkeit")).toBeHidden();
+    const sections = page.getByRole("main").getByRole("navigation", {name: "Plattformfinanzen", exact: true});
+    await expect(sections.getByRole("link", {name: "Analysen", exact: true})).toHaveAttribute("href", "/admin/finance/analytics");
 });
 
 test("dual-role finance keeps personal and platform reports separate", async ({page}) => {
@@ -221,7 +237,7 @@ test("dual-role finance keeps personal and platform reports separate", async ({p
         )).toBe(true);
         await page.goto("/finance");
         await expect(page.getByRole("navigation", {name: "Meine Finanzen", exact: true}).getByRole("link", {name: /^Analysen(?: |$)/}))
-            .toHaveAccessibleName(/Eigene Einsätze und Einnahmen auswerten/);
+            .toHaveAttribute("href", "/finance/analytics");
         await expect(page.getByRole("heading", {name: "Meine Finanzen", exact: true})).toBeVisible();
         await expect(page.getByRole("checkbox", {name: "Alle Dozierenden anzeigen", exact: true})).toHaveCount(0);
         const personalReport = page.waitForRequest((request) =>

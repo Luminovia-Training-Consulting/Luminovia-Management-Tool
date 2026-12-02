@@ -92,6 +92,73 @@
   overflow-wrap: anywhere;
 }
 
+.finance-forecast-overview {
+  min-inline-size: 0;
+}
+
+.finance-forecast-overview > h2 {
+  margin-block: 0;
+}
+
+.finance-forecast-overview .analytics-totals {
+  gap: 0.5rem;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr));
+}
+
+.finance-forecast-primary > .analytics-totals > div {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  background: transparent;
+}
+
+.finance-forecast-primary > .analytics-totals > div:first-child {
+  border-inline-start: 3px solid var(--brand);
+  background: var(--surface-raised);
+}
+
+.finance-forecast-overview .analytics-muted {
+  font-size: 0.875rem;
+}
+
+.finance-forecast-options {
+  margin-block-start: 0.75rem;
+}
+
+.finance-forecast-options > details {
+  border-block-start: 1px solid var(--line);
+}
+
+.finance-forecast-options summary {
+  min-block-size: 44px;
+  align-content: center;
+  padding-block: 0.5rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.finance-forecast-options summary > span {
+  display: inline-block;
+  margin-inline-start: 0.625rem;
+  font-size: 0.875rem;
+  font-weight: 400;
+  color: var(--muted);
+}
+
+.finance-forecast-options .field {
+  margin-block-end: 0;
+}
+
+.finance-forecast-options details > p:last-child {
+  margin-block-end: 0.75rem;
+}
+
+@media (max-width: 550px) {
+  .finance-forecast-primary > .analytics-totals > div:first-child {
+    grid-column: 1 / -1;
+  }
+}
+
 .analytics-key {
   padding: 0;
   display: flex;
