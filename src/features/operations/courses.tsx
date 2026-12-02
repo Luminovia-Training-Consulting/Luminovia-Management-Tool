@@ -197,6 +197,10 @@ export function CoursesPage() {
   const roles = useQuery(userRolesQuery(actor));
   const scopeReady = permissions.isSuccess && roles.isSuccess;
   const companyViewer = !manage && roles.data?.includes("client");
+  const teachingCourseList = !manage && hasTeachingRole(roles.data);
+  // Lecturers use the directories to enrich cards. Course content and access
+  // still depend on the authorized runs and templates queries.
+  const optionalRunDirectories = teachingCourseList && !companyViewer;
   const canOpenMaterials = canOpenPortalMaterials(roles.data, permissions.data);
   const ownCompanies = useQuery({
     ...clientOrganisationsQuery(actor),
@@ -667,8 +671,9 @@ export function CoursesPage() {
     (companyViewer && ownCompanies.isError) ||
     roles.isError ||
     (needsRuns && runs.isError) ||
-    (needsOrganisationDirectory && orgs.isError) ||
-    (needsTopics && topics.isError) ||
+    (!optionalRunDirectories &&
+      ((needsOrganisationDirectory && orgs.isError) ||
+        (needsTopics && topics.isError))) ||
     permissions.isError
   )
     return (
@@ -691,8 +696,9 @@ export function CoursesPage() {
     (companyViewer && ownCompanies.isPending) ||
     roles.isPending ||
     (needsRuns && runs.isPending) ||
-    (needsOrganisationDirectory && orgs.isPending) ||
-    (needsTopics && topics.isPending) ||
+    (!optionalRunDirectories &&
+      ((needsOrganisationDirectory && orgs.isPending) ||
+        (needsTopics && topics.isPending))) ||
     permissions.isPending
   )
     return <Loading />;
@@ -842,7 +848,6 @@ export function CoursesPage() {
   const canPlanSeries =
     canCreateTemplate &&
     visibleTemplates.some((template) => !template.archived_at);
-  const teachingCourseList = !manage && hasTeachingRole(roles.data);
   const showCourseTools = canOpenMaterials || Boolean(templateCompanyId);
   const activeFilters =
     Number(phase !== "all") +
@@ -1231,6 +1236,21 @@ export function CoursesPage() {
           </details>
         )}
       </section>
+      {optionalRunDirectories && (orgs.isError || topics.isError) && (
+        <Notice kind="error">
+          <span>{t("courseDirectoryUnavailable")}</span>
+          <Button
+            type="button"
+            variant="secondary"
+            onClick={() => {
+              if (orgs.isError) void orgs.refetch();
+              if (topics.isError) void topics.refetch();
+            }}
+          >
+            {t("translation:retry")}
+          </Button>
+        </Notice>
+      )}
       {manage && tab === "templates" && blockPlanning.isError && (
         <ErrorState retry={() => void blockPlanning.refetch()} />
       )}
@@ -1260,7 +1280,9 @@ export function CoursesPage() {
           <p role="status">
             {t(
               needle || (tab === "runs" && manage && company)
-                ? "courseNoMatches"
+                ? optionalRunDirectories && orgs.isPending
+                  ? "courseSearchOrganisationLoading"
+                  : "courseNoMatches"
                 : tab === "templates"
                   ? "noCourseTemplates"
                   : onlyAssignedRuns
@@ -1295,7 +1317,16 @@ export function CoursesPage() {
                   )
                 : null;
             const customer =
-              organisationName(run.organisation_id) ?? t("noCustomer");
+              organisationName(run.organisation_id) ??
+              t(
+                optionalRunDirectories && run.organisation_id && orgs.isPending
+                  ? "courseOrganisationLoading"
+                  : optionalRunDirectories &&
+                      run.organisation_id &&
+                      orgs.isError
+                    ? "courseOrganisationUnavailable"
+                    : "noCustomer",
+              );
             return (
               <article className="panel operations-course" key={run.id}>
                 {manage && (

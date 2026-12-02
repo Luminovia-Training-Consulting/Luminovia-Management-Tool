@@ -62,6 +62,10 @@ const state = vi.hoisted(() => ({
   online: true,
   series: null as unknown,
   tables: {} as Record<string, unknown[]>,
+  metadata: {} as Record<
+    string,
+    () => Promise<{ data: unknown[] | null; error: Error | null }>
+  >,
 }));
 vi.mock("../auth/auth-context", () => ({
   useAuth: () => ({ session: { user: { id: "fictional-course-manager" } } }),
@@ -233,6 +237,7 @@ beforeEach(async () => {
   await i18n.changeLanguage("de");
   state.online = true;
   state.series = null;
+  state.metadata = {};
   vi.spyOn(navigator, "onLine", "get").mockImplementation(() => state.online);
   state.rpc.mockReset();
   state.rpc.mockImplementation((name: string) => {
@@ -269,6 +274,7 @@ beforeEach(async () => {
   state.from.mockReset();
   state.from.mockImplementation((table: string) => {
     let rows = state.tables[table] ?? [];
+    const metadata = state.metadata[table];
     const query = {
       select: () => query,
       order: () => query,
@@ -281,13 +287,21 @@ beforeEach(async () => {
         return query;
       },
       range: (from: number, to: number) => ({
-        abortSignal: async () => ({
-          data: structuredClone(rows.slice(from, to + 1)),
-          error: null,
-        }),
+        abortSignal: async () =>
+          metadata?.() ?? {
+            data: structuredClone(rows.slice(from, to + 1)),
+            error: null,
+          },
       }),
-      then: (resolve: (result: { data: unknown[]; error: null }) => unknown) =>
-        Promise.resolve({ data: rows, error: null }).then(resolve),
+      then: (
+        resolve: (result: {
+          data: unknown[] | null;
+          error: Error | null;
+        }) => unknown,
+      ) =>
+        (metadata?.() ?? Promise.resolve({ data: rows, error: null })).then(
+          resolve,
+        ),
     };
     return query;
   });
@@ -463,6 +477,81 @@ it("hides course tools when the account has no available actions", async () => {
   await screen.findByRole("heading", { name: "Kurse" });
   expect(screen.queryByText("Kurswerkzeuge")).toBeNull();
   expect(screen.queryByRole("link", { name: "Meine Kurse" })).toBeNull();
+});
+
+it("keeps lecturer courses and their details usable while supplemental directories load or fail", async () => {
+  const user = userEvent.setup();
+  let resolveOrganisations!: (organisations: Organisation[]) => void;
+  const directory = new Promise<Organisation[]>((resolve) => {
+    resolveOrganisations = resolve;
+  });
+  state.metadata.organisations = async () => ({
+    data: await directory,
+    error: null,
+  });
+  state.metadata.topics = vi
+    .fn()
+    .mockResolvedValueOnce({
+      data: null,
+      error: new Error("temporary failure"),
+    })
+    .mockResolvedValue({
+      data: [{ id: "linux", label_de: "Linux-Grundlagen" }],
+      error: null,
+    });
+  const source = {
+    ...template,
+    course_template_topics: [{ topic_id: "linux" }],
+  };
+  renderCourses({
+    permissions: [],
+    roles: ["lecturer"],
+    coldDirectories: true,
+    templates: [source],
+    runs: [{ ...run, organisation_id: companyId, published: true }],
+  });
+
+  expect(
+    await screen.findByRole("heading", { name: source.title }),
+  ).toBeVisible();
+  expect(screen.getByText(/Organisationsname wird geladen/)).toBeVisible();
+  expect(await screen.findByRole("alert")).toHaveTextContent(
+    /Zusatzinformationen zu Kursen konnten nicht geladen werden/,
+  );
+  const search = screen.getByRole("searchbox");
+  await user.type(search, run.venue);
+  await user.click(screen.getByRole("button", { name: "Kurs ansehen" }));
+
+  const details = await screen.findByRole("dialog", { name: source.title });
+  expect(within(details).getByText(source.syllabus)).toBeVisible();
+  expect(
+    within(details).queryByRole("button", { name: "Bearbeiten" }),
+  ).toBeNull();
+  expect(screen.getByTestId("course-route")).toHaveTextContent(`?run=${runId}`);
+  await user.keyboard("{Escape}");
+  await user.click(screen.getByRole("button", { name: "Erneut versuchen" }));
+  expect(await screen.findByText("Linux-Grundlagen")).toBeVisible();
+  expect(state.metadata.topics).toHaveBeenCalledTimes(2);
+  await user.clear(search);
+  await user.type(search, organisation.name);
+  expect(
+    await screen.findByText(/Organisationsnamen werden noch geladen/),
+  ).toBeVisible();
+  await act(async () => resolveOrganisations([organisation]));
+  expect(await screen.findByText(/Fictional company ·/)).toBeVisible();
+  expect(search).toHaveValue(organisation.name);
+});
+
+it("continues to require directory metadata for course management", async () => {
+  state.metadata.organisations = async () => ({
+    data: null,
+    error: new Error("temporary failure"),
+  });
+  renderCourses({ coldDirectories: true, runs: [run] });
+
+  expect(await screen.findByRole("alert")).toBeVisible();
+  expect(screen.queryByRole("button", { name: "Kurs anlegen" })).toBeNull();
+  expect(screen.queryByRole("heading", { name: template.title })).toBeNull();
 });
 
 it("filters the visible course list by time without requiring administrative permission", async () => {
