@@ -144,7 +144,24 @@ test("admin persists private customer/contact, course template/run and safe unpu
         .getByRole("button", {name: "Kurs anlegen", exact: true})
         .click();
     dialog = page.getByRole("dialog");
+    const optionalContent = dialog.getByText(
+        "Beschreibung, Lehrplan und Voraussetzungen (optional)",
+        {exact: true},
+    );
+    await expect(dialog.getByLabel("Beschreibung", {exact: true})).toBeHidden();
+    await dialog.getByRole("button", {name: "Weiter", exact: true}).click();
+    await expect(dialog.getByLabel("Titel", {exact: true})).toBeFocused();
     await dialog.getByLabel("Titel", {exact: true}).fill(title);
+    await dialog.getByRole("button", {name: "Weiter", exact: true}).click();
+    await expect(dialog.getByRole("heading", {name: "Durchführung", exact: true})).toBeVisible();
+    await dialog.getByRole("button", {name: "Zurück", exact: true}).click();
+    await optionalContent.press("Enter");
+    const description = dialog.getByLabel("Beschreibung", {exact: true});
+    await description.fill("a".repeat(12001));
+    await optionalContent.click();
+    await dialog.getByRole("button", {name: "Weiter", exact: true}).click();
+    await expect(description).toBeFocused();
+    await expect(description).toHaveAttribute("aria-invalid", "true");
     await dialog
         .getByLabel("Beschreibung", {exact: true})
         .fill("Fiktiver Kurs für die tatsächliche Browserprüfung.");
@@ -154,11 +171,21 @@ test("admin persists private customer/contact, course template/run and safe unpu
     await dialog
         .getByLabel("Voraussetzungen", {exact: true})
         .fill("Linux Grundlagen");
+    await optionalContent.click();
+    await expect(dialog.getByLabel("Lehrplan", {exact: true})).toBeHidden();
     await dialog.getByText(/Themen, Tools und Programmiersprachen/).press("Enter");
     await dialog.getByRole("searchbox").fill("Linux");
     await dialog.getByRole("checkbox", {name: "Linux", exact: true}).check();
     await dialog.getByRole("button", {name: "Als Vorlage speichern", exact: true}).click();
     await expect(dialog).toBeHidden();
+    const savedTemplate = await service.from("course_templates")
+        .select("description,syllabus,prerequisites").eq("title", title).single();
+    expect(savedTemplate.error).toBeNull();
+    expect(savedTemplate.data).toMatchObject({
+        description: "Fiktiver Kurs für die tatsächliche Browserprüfung.",
+        syllabus: "Shell, Rechte und Prozesse. <script>alert(1)</script>",
+        prerequisites: "Linux Grundlagen",
+    });
     await page.getByRole("button", {name: "Vorlagen", exact: true}).click();
     // The shared Acceptance catalogue can put this title after the first page.
     await page.getByLabel("Suchen", {exact: true}).fill(title);
@@ -429,7 +456,7 @@ test("opens price and compensation directly from a template and saves the linked
     const wizard = page.getByRole("dialog", {name: "Kurs- und Auftragsassistent starten"});
     const steps = wizard.getByRole("navigation", {name: "Schritte der Kursplanung"});
     await expect(steps.getByRole("button")).toHaveCount(4);
-    for (const name of ["Kursinformationen", "Durchführung", "Termine", "Prüfen und speichern"]) {
+    for (const name of ["Kursdaten", "Durchführung", "Termine", "Prüfen und speichern"]) {
         await expect(steps.getByRole("button", {name, exact: true})).toBeVisible();
     }
     await a11y(page);

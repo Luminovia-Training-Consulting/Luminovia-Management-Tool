@@ -734,6 +734,10 @@ const pairs: Record<string, [string, string]> = {
   newRun: ["Durchführung anlegen", "Add run"],
   newCourse: ["Kurs anlegen", "Create course"],
   newCourseContent: ["Neue Kursinhalte eingeben", "Enter new course content"],
+  optionalCourseContent: [
+    "Beschreibung, Lehrplan und Voraussetzungen (optional)",
+    "Description, syllabus and prerequisites (optional)",
+  ],
   "courseCatalogueKind.topic": ["Themen", "Topics"],
   "courseCatalogueKind.tool": ["Tools", "Tools"],
   "courseCatalogueKind.language": [

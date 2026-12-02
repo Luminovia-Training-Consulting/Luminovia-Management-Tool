@@ -704,6 +704,38 @@
   margin: 0;
 }
 
+.course-information-step {
+  container-type: inline-size;
+}
+
+.course-information-step:not([hidden]),
+.course-information-step .course-run-source-fields {
+  gap: 0.75rem;
+}
+
+.course-content-details > summary {
+  min-block-size: 44px;
+  align-content: center;
+}
+
+.course-content-details {
+  padding-block: 0 0.25rem;
+}
+
+.course-content-details > .field {
+  margin-block: 0.75rem;
+}
+
+@container (min-width: 30rem) {
+  .course-run-source-fields:has(> .field #run-template):has(> .field #run-org) {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .course-run-source-fields > :not(.field:has(#run-template, #run-org)) {
+    grid-column: 1 / -1;
+  }
+}
+
 .course-create-steps ol {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
@@ -715,6 +747,8 @@
 
 .course-create-steps .button {
   justify-content: flex-start;
+  gap: 0.375rem;
+  padding-inline: 0.5rem;
   text-align: start;
   width: 100%;
   min-height: 44px;

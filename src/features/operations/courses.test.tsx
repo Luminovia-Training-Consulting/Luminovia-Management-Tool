@@ -230,8 +230,7 @@ async function newRun(useExistingTemplate = true) {
 /** Switch the visible step through the shared editor navigation. */
 async function courseStep(
   dialog: ReturnType<typeof within>,
-  step:
-    "Kursinformationen" | "Durchführung" | "Termine" | "Prüfen und speichern",
+  step: "Kursdaten" | "Durchführung" | "Termine" | "Prüfen und speichern",
 ) {
   await userEvent.click(
     await dialog.findByRole("button", { name: step, exact: true }),
@@ -1530,7 +1529,7 @@ it("saves only reusable fields from the shared form without requiring dates", as
     within(dialog).getByLabelText("Ort / Zugangslink"),
     "Private classroom",
   );
-  await courseStep(within(dialog), "Kursinformationen");
+  await courseStep(within(dialog), "Kursdaten");
   await userEvent.click(
     within(dialog).getByRole("button", { name: "Als Vorlage speichern" }),
   );

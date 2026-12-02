@@ -151,12 +151,14 @@ function CourseContentFields({
   topics,
   selectedTopicIds,
   onTopicsChange,
+  compact = false,
 }: {
   register: UseFormRegister<TemplateValues>;
   errors: FieldErrors<TemplateValues>;
   topics: Topic[];
   selectedTopicIds: string[];
   onTopicsChange: (ids: string[]) => void;
+  compact?: boolean;
 }) {
   const { t, i18n } = useTranslation("operations");
   const [search, setSearch] = useState("");
@@ -182,6 +184,32 @@ function CourseContentFields({
       entries: availableTopics.filter((entry) => entry.kind === kind),
     }))
     .filter(({ entries }) => entries.length > 0);
+  const detailPanel = useRef<HTMLDetailsElement>(null);
+  const invalidDetail =
+    errors.description ?? errors.syllabus ?? errors.prerequisites;
+  useLayoutEffect(() => {
+    const panel = detailPanel.current;
+    if (!invalidDetail || !panel || panel.open) return;
+    panel.open = true;
+    if (!errors.title) invalidDetail.ref?.focus?.();
+  }, [errors.title, invalidDetail]);
+
+  const detailFields = (
+    ["description", "syllabus", "prerequisites"] as const
+  ).map((key) => (
+    <Field
+      key={key}
+      id={`template-${key}`}
+      label={t(key)}
+      error={Boolean(errors[key])}
+    >
+      <textarea
+        id={`template-${key}`}
+        rows={key === "syllabus" && !compact ? 6 : 3}
+        {...register(key)}
+      />
+    </Field>
+  ));
   return (
     <>
       <Field
@@ -191,20 +219,17 @@ function CourseContentFields({
       >
         <input id="template-title" {...register("title")} />
       </Field>
-      {(["description", "syllabus", "prerequisites"] as const).map((key) => (
-        <Field
-          key={key}
-          id={`template-${key}`}
-          label={t(key)}
-          error={Boolean(errors[key])}
+      {compact ? (
+        <details
+          ref={detailPanel}
+          className="operations-topic-picker course-content-details"
         >
-          <textarea
-            id={`template-${key}`}
-            rows={key === "syllabus" ? 6 : 3}
-            {...register(key)}
-          />
-        </Field>
-      ))}
+          <summary>{t("optionalCourseContent")}</summary>
+          {detailFields}
+        </details>
+      ) : (
+        detailFields
+      )}
       {available.length > 0 && (
         <details
           className="operations-topic-picker"
@@ -1035,7 +1060,9 @@ export function RunForm({
                   onClick={() => goToStep(item)}
                 >
                   <span aria-hidden="true">{index + 1}</span>
-                  {stepTitle(item)}
+                  {item === "information"
+                    ? creatorText("informationNav")
+                    : stepTitle(item)}
                 </Button>
               </li>
             ))}
@@ -1043,7 +1070,11 @@ export function RunForm({
         </nav>
       )}
       <div
-        className="course-create-step"
+        className={
+          original
+            ? "course-create-step"
+            : "course-create-step course-information-step"
+        }
         id={`${stepId}-information`}
         role={original ? undefined : "group"}
         aria-labelledby={original ? undefined : `${stepId}-information-title`}
@@ -1257,6 +1288,7 @@ export function RunForm({
               <ErrorState retry={() => void topics.refetch()} />
             ) : (
               <CourseContentFields
+                compact
                 register={content.register}
                 errors={content.formState.errors}
                 topics={topics.data ?? []}
@@ -1272,24 +1304,6 @@ export function RunForm({
               <ErrorState retry={() => void blockPlanning.refetch()} />
             )}
         </div>
-        {needsContent && !creator && (
-          <div className="form-actions">
-            <Button
-              type="button"
-              variant="secondary"
-              disabled={!online || save.isPending || !topicsReady}
-              onClick={content.handleSubmit((values) =>
-                save.mutate({
-                  kind: "template",
-                  content: values,
-                  owner: selectedOrganisationId,
-                }),
-              )}
-            >
-              {t("saveAsTemplate")}
-            </Button>
-          </div>
-        )}
       </div>
       <div
         className="course-create-step"
@@ -1580,6 +1594,22 @@ export function RunForm({
       )}
       {!original && nextStep && (
         <div className="form-actions course-step-actions">
+          {step === "information" && needsContent && !creator && (
+            <Button
+              type="button"
+              variant="secondary"
+              disabled={!online || save.isPending || !topicsReady}
+              onClick={content.handleSubmit((values) =>
+                save.mutate({
+                  kind: "template",
+                  content: values,
+                  owner: selectedOrganisationId,
+                }),
+              )}
+            >
+              {t("saveAsTemplate")}
+            </Button>
+          )}
           {previousStep && (
             <Button
               type="button"

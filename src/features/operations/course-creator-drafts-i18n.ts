@@ -72,6 +72,7 @@ const labels = {
     "Offline. Changes cannot currently be saved on the server.",
   ],
   information: ["Kursinformationen", "Course information"],
+  informationNav: ["Kursdaten", "Course info"],
   enquirySourceConflict: [
     "Die Kundenanfrage wurde geändert. Öffne den aktuellen Stand im Anfragepostfach.",
     "The customer enquiry changed. Open the current revision from the enquiry inbox.",
