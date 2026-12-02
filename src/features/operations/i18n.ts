@@ -383,6 +383,14 @@ const pairs: Record<string, [string, string]> = {
   blockDetails: ["Bausteindetails", "Building-block details"],
   openTemplateLibrary: ["Kursvorlagen öffnen", "Open course templates"],
   createRunFromTemplate: ["Aus Vorlage erstellen", "Create from template"],
+  prepareRunAndOfferFromTemplate: [
+    "Durchführung und Auftrag vorbereiten",
+    "Prepare course run and offer",
+  ],
+  chooseOrganisationForOffer: [
+    "Organisation für den Auftrag auswählen",
+    "Choose company for the offer",
+  ],
   courseDraftFromTemplateHint: [
     "Lege die Termine für diese Durchführung fest und speichere sie als Entwurf. Sie erscheint in der Übersicht „Durchführungen“.",
     "Set dates for this course run and save it as a draft. Find it under “Runs”.",

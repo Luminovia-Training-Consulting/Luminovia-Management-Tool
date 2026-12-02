@@ -167,7 +167,7 @@ test("admin persists private customer/contact, course template/run and safe unpu
     });
     await expect(templateCard).toBeVisible();
     await templateCard
-        .getByRole("button", {name: "Aus Vorlage erstellen", exact: true})
+        .getByRole("button", {name: "Durchführung und Auftrag vorbereiten", exact: true})
         .click();
     dialog = page.getByRole("dialog", {name: "Kurs- und Auftragsassistent starten", exact: true});
     await expect(
@@ -406,4 +406,61 @@ test("course workspace reviews and publishes a nonbillable company-only offer", 
     } finally {
         await context.close();
     }
+});
+
+test("opens price and compensation directly from a template and saves the linked offer draft", async ({page}) => {
+    const operator = await actor("Fictional course offer operator", "admin");
+    const service = api(process.env.SUPABASE_SERVICE_ROLE_KEY!);
+    const templateId = randomUUID(), organisationId = randomUUID();
+    const title = `Fictional offer template ${templateId.slice(0, 8)}`;
+    const company = `Fictional offer company ${organisationId.slice(0, 8)}`;
+    expect((await service.from("organisations").insert({id: organisationId, name: company})).error).toBeNull();
+    expect((await service.from("course_templates").insert({id: templateId, title})).error).toBeNull();
+
+    await login(page, operator.email);
+    await page.goto("/courses?tab=templates");
+    await page.getByRole("searchbox", {name: "Suchen", exact: true}).fill(title);
+    const source = page.getByRole("article").filter({
+        has: page.getByRole("heading", {name: title, exact: true}),
+    });
+    await source.getByRole("button", {name: "Durchführung und Auftrag vorbereiten"}).click();
+    const wizard = page.getByRole("dialog", {name: "Kurs- und Auftragsassistent starten"});
+    await expect(wizard.getByLabel("Kursvorlage")).toHaveValue(templateId);
+    await wizard.getByLabel("Organisation").selectOption(organisationId);
+    await wizard.getByRole("button", {name: "Weiter", exact: true}).click();
+    const start = DateTime.now().setZone("Europe/Berlin").plus({days: 100}).set({hour: 9, minute: 0});
+    await wizard.getByLabel("Beginn 1").fill(start.toFormat("yyyy-MM-dd'T'HH:mm"));
+    await wizard.getByLabel("Ende 1").fill(start.plus({hours: 2}).toFormat("yyyy-MM-dd'T'HH:mm"));
+    await wizard.getByRole("button", {name: "Weiter", exact: true}).click();
+    await wizard.getByRole("button", {name: "Speichern und zum Auftrag"}).click();
+    await expect(page).toHaveURL(/\/courses\?offer=[0-9a-f-]+$/);
+    const runId = new URL(page.url()).searchParams.get("offer")!;
+    const offer = page.getByRole("dialog");
+    await offer.getByRole("button", {name: "Zu Preis und Honorar"}).click();
+    const pricing = offer.getByRole("group", {name: "Kundenpreis und Dozierendenhonorar"});
+    await expect(pricing).toBeFocused();
+    await pricing.getByLabel("Einheit", {exact: true}).selectOption("fixed_total");
+    await pricing.getByLabel("Voller Auftragspreis gesamt").fill("420");
+    await offer.getByRole("button", {name: "Als Entwurf speichern", exact: true}).click();
+    await expect(offer.getByRole("link", {name: "Entwurf öffnen"})).toBeVisible();
+
+    const course = await service.from("course_runs").select("organisation_id,template_id")
+        .eq("id", runId).single();
+    expect(course.error).toBeNull();
+    expect(course.data).toMatchObject({organisation_id: organisationId, template_id: templateId});
+    const job = await service.from("jobs").select("id,course_run_id,status,job_sessions(course_session_id)")
+        .eq("course_run_id", runId).single();
+    expect(job.error).toBeNull();
+    expect(job.data).toMatchObject({course_run_id: runId, status: "draft"});
+    expect(job.data?.job_sessions).toHaveLength(1);
+    expect(job.data?.job_sessions[0].course_session_id).toBeTruthy();
+
+    const operatorApi = api(process.env.SUPABASE_ANON_KEY!);
+    const session = await operatorApi.auth.signInWithPassword({
+        email: operator.email, password: process.env.E2E_PASSWORD!,
+    });
+    expect(session.error).toBeNull();
+    const financialTerms = await operatorApi.rpc("job_lifecycle", {p_job_id: job.data!.id});
+    expect(financialTerms.error).toBeNull();
+    expect(financialTerms.data).toMatchObject({gross_budget: 420});
 });
