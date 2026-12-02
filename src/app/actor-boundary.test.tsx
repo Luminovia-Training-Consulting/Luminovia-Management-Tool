@@ -436,6 +436,30 @@ it("unmounts the programme view when a course manager loses permission", async (
   expect(screen.queryByText("Fictional learner workspace")).toBeNull();
 });
 
+it("keeps participant course links in the learning and review routes", async () => {
+  state.roles = ["participant"];
+  setup("/my-reviews");
+  await screen.findByRole("heading", { name: "Fictional course reviews" });
+  const sections = within(
+    screen.getByRole("navigation", { name: "Kursbereiche" }),
+  );
+  const reviews = sections.getByRole("link", {
+    name: /^Dozent:innen bewerten/,
+  });
+  expect(reviews).toHaveAttribute("href", "/my-reviews");
+  expect(reviews).toHaveAttribute("aria-current", "page");
+  await userEvent.click(reviews);
+  expect(
+    screen.getByRole("heading", { name: "Fictional course reviews" }),
+  ).toBeVisible();
+  const catalogue = sections.getByRole("link", { name: /^Meine Kurse/ });
+  expect(catalogue).toHaveAttribute("href", "/learning");
+  await userEvent.click(catalogue);
+  expect(
+    await screen.findByRole("heading", { name: "Fictional learner workspace" }),
+  ).toBeVisible();
+});
+
 it("preserves course review access through an independently assigned learner role", async () => {
   state.roles = ["lecturer", "participant"];
   setup("/my-reviews");

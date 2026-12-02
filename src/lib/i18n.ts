@@ -42,6 +42,10 @@ const pairs: Record<string, [string, string]> = {
   topics: ["Themen & Tools", "Topics & tools"],
   requestCourses: ["Kurse beauftragen", "Commission courses"],
   myCourses: ["Meine Kurse", "My courses"],
+  participantCoursesDescription: [
+    "Öffne deine Kurse und Lernmaterialien.",
+    "Open your courses and learning materials.",
+  ],
   learningWorkspace: ["Lernbereich", "Learning workspace"],
   examTimeRemaining: ["Noch {{duration}}", "{{duration}} remaining"],
   accounts: ["Konten", "Accounts"],

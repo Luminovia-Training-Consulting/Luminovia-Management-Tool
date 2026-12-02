@@ -128,6 +128,23 @@ for (const role of actors) {
               }),
             ).toBeVisible();
           }
+          if (role.primary === "participant") {
+            const courses = page.getByRole("navigation", {
+              name: /Kursbereiche|Course sections/,
+            });
+            await courses
+              .getByRole("link", {
+                name: /Dozent:innen bewerten|Review lecturers/,
+              })
+              .click();
+            await expect(page).toHaveURL(/\/my-reviews$/);
+            const catalogue = courses.getByRole("link", {
+              name: /Meine Kurse|My courses/,
+            });
+            await expect(catalogue).toHaveAttribute("href", "/learning");
+            await catalogue.click();
+            await expect(page).toHaveURL(/\/learning$/);
+          }
           await page.goto("/");
           await expect(page).toHaveURL(restricted ? destination : /\/$/);
         });

@@ -17,7 +17,10 @@ import { SectionButton, SectionLink } from "../components/section-card";
 import { ErrorState, Loading } from "../components/common";
 import { useQuery } from "@tanstack/react-query";
 import { useAuth } from "../features/auth/auth-context";
-import { isGuestOnly } from "../features/auth/guest-navigation";
+import {
+  isGuestOnly,
+  isParticipantOnly,
+} from "../features/auth/guest-navigation";
 import {
   hasJobStaffRole,
   hasTeachingRole,
@@ -130,7 +133,7 @@ export function SectionHub({
   current?: string;
   children?: ReactNode;
 }) {
-  const { i18n } = useTranslation();
+  const { i18n, t } = useTranslation();
   const [params, setParams] = useSearchParams();
   const actor = useAuth().session!.user.id;
   const roles = useQuery(userRolesQuery(actor));
@@ -150,7 +153,11 @@ export function SectionHub({
       (permission) =>
         permission === "courses.manage" || permission === "finance.manage",
     );
+  const participantCourses =
+    kind === "courses" && isParticipantOnly(roles.data);
   const items = sections[kind].filter((item) => {
+    if (participantCourses)
+      return item[0] === "catalogue" || item[0] === "reviews";
     if (isGuestOnly(roles.data))
       return kind === "assistance" && item[0] === "help";
     if (item[0] === "readiness") return staff;
@@ -189,9 +196,14 @@ export function SectionHub({
         }
       >
         {items.map(([id, german, english, , descriptionDe, descriptionEn]) => {
+          const learnerCatalogue = participantCourses && id === "catalogue";
           const props = {
-            title: de ? german : english,
-            description: de ? descriptionDe : descriptionEn,
+            title: learnerCatalogue ? t("myCourses") : de ? german : english,
+            description: learnerCatalogue
+              ? t("participantCoursesDescription")
+              : de
+                ? descriptionDe
+                : descriptionEn,
             "aria-current":
               (current ?? selected[0]) === id ? ("page" as const) : undefined,
           };
@@ -203,7 +215,13 @@ export function SectionHub({
               data-tone={
                 id === "help" ? "mint" : id === "support" ? "coral" : "blue"
               }
-              to={`/${kind}?section=${id}`}
+              to={
+                learnerCatalogue
+                  ? "/learning"
+                  : id === "reviews"
+                    ? "/my-reviews"
+                    : `/${kind}?section=${id}`
+              }
             />
           ) : (
             <SectionButton

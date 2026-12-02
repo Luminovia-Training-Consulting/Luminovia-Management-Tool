@@ -11,6 +11,7 @@ import { ErrorState, Loading } from "../../components/common";
 import { Button } from "../../components/ui/button";
 import { downloadCsv } from "../../lib/csv";
 import { useOnline } from "../../lib/online";
+import { canRetryNextPage } from "../../lib/paged-read";
 import {
   courseAction,
   courseGradebookHistoryKey,
@@ -263,8 +264,9 @@ function GradeHistoryPage({
   const formatter = new Intl.DateTimeFormat(i18n.resolvedLanguage, {
     dateStyle: "medium",
   });
+  const retryNext = canRetryNextPage(history);
   if (history.isPending) return <Loading />;
-  if (history.isError && !history.isFetchNextPageError) {
+  if (history.isError && !retryNext) {
     return <ErrorState retry={() => void history.refetch()} />;
   }
 
@@ -294,17 +296,15 @@ function GradeHistoryPage({
             </li>
           ))}
       </ol>
-      {history.isFetchNextPageError && (
-        <p role="alert">{t("gradebookHistoryLoadFailed")}</p>
-      )}
-      {history.hasNextPage && (
+      {retryNext && <p role="alert">{t("gradebookHistoryLoadFailed")}</p>}
+      {(history.hasNextPage || retryNext) && (
         <Button
           type="button"
           variant="secondary"
           disabled={history.isFetching}
-          onClick={() => void history.fetchNextPage()}
+          onClick={() => void history.fetchNextPage({ cancelRefetch: false })}
         >
-          {t("gradebookOlderGrades")}
+          {t(retryNext ? "translation:retry" : "gradebookOlderGrades")}
         </Button>
       )}
     </>

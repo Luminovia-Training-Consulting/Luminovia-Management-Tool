@@ -3,6 +3,7 @@ import type { H5pAttribution } from "./h5p-import-schema";
 import { queryOptions, useQuery } from "@tanstack/react-query";
 import { saveBlob } from "../../lib/blob-download";
 import { db } from "../../lib/supabase";
+import { throwPagedReadError } from "../../lib/paged-read";
 import { requireOnline, useOnline } from "../../lib/online";
 import type { WorkspaceAttendanceHistory } from "./attendance-schema";
 import type { CompletionPinnedPolicy } from "./course-completion-policy-schema";
@@ -255,7 +256,7 @@ export async function fetchCourseGradebookHistory(
   signal: AbortSignal,
 ) {
   requireOnline();
-  const { data, error } = await db()
+  const { data, error, status } = await db()
     .rpc("course_gradebook_history", {
       p_run_id: run,
       p_user_id: learner,
@@ -263,7 +264,7 @@ export async function fetchCourseGradebookHistory(
       p_limit: gradebookPageSize,
     })
     .abortSignal(signal);
-  if (error) throw error;
+  if (error) throwPagedReadError(error, status);
   return data as CourseGradebookHistory;
 }
 

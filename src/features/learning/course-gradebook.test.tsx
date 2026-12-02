@@ -153,6 +153,55 @@ it("requests only the learner's own history and loads older revisions with the r
   ).not.toBeInTheDocument();
 });
 
+it.each([
+  { status: 503, code: "service_unavailable", retain: true },
+  { status: 403, code: "42501", retain: false },
+])(
+  "handles grade history pagination errors with status $status",
+  async ({ status, code, retain }) => {
+    data.own_grade = { ...grade, revision: 3 };
+    let rejectOlder = true;
+    rpc.mockImplementation((name, parameters) => ({
+      abortSignal: async () => {
+        if (name === "course_gradebook") return { data, error: null };
+        if (parameters.p_before_revision === null)
+          return {
+            data: { revisions: [{ ...grade, revision: 2 }], next_before: 2 },
+            error: null,
+          };
+        if (rejectOlder) return { data: null, error: { code }, status };
+        return { data: { revisions: [grade], next_before: null }, error: null };
+      },
+    }));
+    mount(false);
+    const details = (await screen.findByText("Grade history")).closest(
+      "details",
+    )!;
+    details.open = true;
+    fireEvent(details, new Event("toggle"));
+    const latestHistory = "Published grade: 82% (revision 2)";
+    expect(await screen.findByText(latestHistory)).toBeVisible();
+    fireEvent.click(
+      screen.getByRole("button", { name: "Load older revisions" }),
+    );
+    await screen.findByRole("alert");
+
+    if (retain) {
+      expect(screen.getByText(latestHistory)).toBeVisible();
+      rejectOlder = false;
+      fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+      expect(
+        await screen.findByText("Published grade: 82% (revision 1)"),
+      ).toBeVisible();
+    } else {
+      expect(screen.queryByText(latestHistory)).toBeNull();
+      expect(
+        screen.queryByRole("button", { name: "Load older revisions" }),
+      ).toBeNull();
+    }
+  },
+);
+
 it("recalculates from the reviewed replacement attempt and requires an internal reason", async () => {
   data.learners[0].grade = grade;
   data.learners[0].best_attempt = { ...attempt, id: "replacement-attempt" };
