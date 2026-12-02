@@ -111,5 +111,7 @@ batches that stopped before message processing. A failed finish event means
 recording the outcome failed.
 Follow the outbox recovery process before retrying a message. Structured diagnostic records
 omit request headers, URLs, payloads, credentials, email addresses and message
-text. Access to container logs follows the deployment's existing log rotation
+text. The course webhook worker records stages by batch and delivery ordinal. Its
+finish event confirms the backend response to the status update. Access to
+container logs follows the deployment's existing log rotation
 and operator permissions.

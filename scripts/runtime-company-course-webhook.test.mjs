@@ -295,8 +295,10 @@ test("a committed event is signed after DNS and live authorization with its stab
     destination,
     signing_secret: signingSecret,
   });
+  const diagnostics = [];
   const count = await dispatchCompanyWebhooks(webhookConfiguration(env), {
     call,
+    record: (entry) => diagnostics.push(entry),
     resolve: async (hostname) => {
       assert.equal(hostname, "example.invalid");
       assert.equal(stages.at(-1)[0], "lease_company_course_webhook");
@@ -324,6 +326,32 @@ test("a committed event is signed after DNS and live authorization with its stab
       p_result: "delivered",
     },
   ]);
+  assert.deepEqual(
+    diagnostics.map(({ event }) => event),
+    [
+      "lease_complete",
+      "destination_complete",
+      "prepare_complete",
+      "delivery_complete",
+      "finish_request_complete",
+    ],
+  );
+  assert.equal(new Set(diagnostics.map(({ batch }) => batch)).size, 1);
+  assert.ok(
+    diagnostics.every(
+      ({ ordinal, duration_ms }) => ordinal === 1 && duration_ms >= 0,
+    ),
+  );
+  assert.equal(diagnostics.at(-1).outcome, "delivered");
+  const serialized = JSON.stringify(diagnostics);
+  for (const privateValue of [
+    event.id,
+    lease.id,
+    lease.token,
+    signingSecret,
+    url,
+  ])
+    assert.equal(serialized.includes(privateValue), false);
 });
 
 test("blocked DNS addresses or revoked authorization never reach a receiver", async () => {

@@ -1,5 +1,5 @@
 /** Delivers a bounded batch of committed, company-scoped course events. */
-import { createHmac } from "node:crypto";
+import { createHmac, randomUUID } from "node:crypto";
 import { lookup } from "node:dns/promises";
 import https from "node:https";
 import { isIP } from "node:net";
@@ -221,43 +221,88 @@ export async function dispatchCompanyWebhooks(
     resolve = resolveWebhook,
     send = sendWebhook,
     signal,
+    record,
   } = {},
 ) {
   const names = Array.from(config.destinations.keys());
   if (!names.length) return 0;
+  const batch = record ? randomUUID() : undefined;
   let processed = 0;
+  function log(event, started, fields) {
+    record?.({
+      batch,
+      ordinal: processed + 1,
+      event,
+      duration_ms: Math.round(performance.now() - started),
+      ...fields,
+    });
+  }
+  async function stage(event, operation, fields) {
+    if (!record) return operation();
+    const started = performance.now();
+    try {
+      const value = await operation();
+      const metadata = fields(value);
+      if (metadata) log(event + "_complete", started, metadata);
+      return value;
+    } catch (error) {
+      log(event + "_failed", started);
+      throw error;
+    }
+  }
   // After shutdown, finish the already leased item and leave the rest queued.
   for (; processed < deliveriesPerBatch && !signal?.aborted; processed++) {
-    const lease = await call(config, "lease_company_course_webhook", {
-      p_destinations: names,
-    });
+    const lease = await stage(
+      "lease",
+      () =>
+        call(config, "lease_company_course_webhook", { p_destinations: names }),
+      (value) => (value ? {} : null),
+    );
     if (!lease) break;
     const reference = { p_id: lease.id, p_token: lease.token };
     const url = config.destinations.get(lease.destination);
     let outcome = "cancelled";
     if (url) {
-      const destination = await resolveDestination(url, resolve);
+      const destination = await stage(
+        "destination",
+        () => resolveDestination(url, resolve),
+        (value) => ({ status: value.status }),
+      );
       if (destination.status === "dns_unavailable") outcome = "retry";
       if (destination.status === "address_denied") outcome = "failed";
       if (destination.status === "resolved") {
-        const prepared = await call(
-          config,
-          "prepare_company_course_webhook",
-          reference,
+        const prepared = await stage(
+          "prepare",
+          () => call(config, "prepare_company_course_webhook", reference),
+          (value) => ({ confirmed: value?.destination === lease.destination }),
         );
         if (prepared?.destination === lease.destination) {
-          const message = signedWebhook(
-            prepared.event,
-            prepared.signing_secret,
+          outcome = await stage(
+            "delivery",
+            () =>
+              send(
+                url,
+                destination.address,
+                signedWebhook(prepared.event, prepared.signing_secret),
+              ),
+            () => ({}),
           );
-          outcome = await send(url, destination.address, message);
         }
       }
     }
-    await call(config, "finish_company_course_webhook", {
-      ...reference,
-      p_result: outcome,
-    });
+    await stage(
+      "finish_request",
+      () =>
+        call(config, "finish_company_course_webhook", {
+          ...reference,
+          p_result: outcome,
+        }),
+      () => ({
+        outcome: ["delivered", "retry", "failed", "cancelled"].includes(outcome)
+          ? outcome
+          : "unknown",
+      }),
+    );
   }
   return processed;
 }
@@ -269,6 +314,7 @@ export async function watchCompanyWebhooks(
     signal,
     seconds = 60,
     report,
+    record,
     dispatch = dispatchCompanyWebhooks,
     wait = sleep,
   },
@@ -280,7 +326,7 @@ export async function watchCompanyWebhooks(
   while (!signal.aborted) {
     try {
       for (let batch = 0; batch < batchesPerPoll && !signal.aborted; batch++) {
-        const processed = await dispatch(config, { signal });
+        const processed = await dispatch(config, { signal, record });
         if (processed > 0) report({ status: "processed", processed });
         if (processed < deliveriesPerBatch) break;
       }
@@ -298,6 +344,16 @@ export async function watchCompanyWebhooks(
   }
 }
 
+function recordStage(entry) {
+  console.log(
+    JSON.stringify({
+      timestamp: new Date().toISOString(),
+      service: "company-course-webhook-worker",
+      ...entry,
+    }),
+  );
+}
+
 /** The private foreground runner is opt-in and stops cleanly under a supervisor. */
 async function runCommand(args, env) {
   if (args.length === 2 && args[0] === "--check-destination") {
@@ -310,7 +366,9 @@ async function runCommand(args, env) {
     throw new Error("invalid_webhook_arguments");
   const config = webhookConfiguration(env);
   if (!args.length) {
-    const count = await dispatchCompanyWebhooks(config);
+    const count = await dispatchCompanyWebhooks(config, {
+      record: recordStage,
+    });
     console.log("Course webhook deliveries processed:", count);
     return;
   }
@@ -322,6 +380,7 @@ async function runCommand(args, env) {
     await watchCompanyWebhooks(config, {
       signal: controller.signal,
       seconds: Number(env.PORTAL_WEBHOOK_POLL_SECONDS ?? 60),
+      record: recordStage,
       report: ({ status, processed }) => {
         if (status === "failed")
           console.error("Course webhook dispatch failed. Retrying.");
