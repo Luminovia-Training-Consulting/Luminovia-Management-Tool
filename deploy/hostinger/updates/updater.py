@@ -320,6 +320,9 @@ def migration_execution_source(source):
     if hashlib.sha256(source.encode()).hexdigest() in {
         "6f818242ba0b1da6f4e001f1ca1b374940cc329c36be49564a6c0e9fe59fafd2",
         "51ea63a26ae826ca177ed5a5c300730d11339ba8df7facf1be86429a9f7d8da5",
+        "1af2468506fe28aa26ad29b4dbac6f871fcfec71800fa01377e6201cf13be8a4",
+        "a95b69fbca6231edc433a727a25988a81d9e9e2728c22ef7b01ca041a0cef76d",
+        "e7f7c2952b40bc2f9416aef07f60f4c75e24e427398a5798f5d477c4ac1e094b",
     }:
         return "BEGIN;\n" + source + "\nCOMMIT;\n"
     return source

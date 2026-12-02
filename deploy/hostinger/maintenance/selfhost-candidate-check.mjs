@@ -269,8 +269,8 @@ export function assertCandidateConfiguration(
 // Store exact migration source in a real ledger entry, not only its version number.
 export function migrationWithHistory(filename, source) {
     assert.match(filename, /^\d{14}_[a-z0-9_]+\.sql$/);
-    // This released function replacement predates the explicit transaction envelope.
-    // Keep the original bytes in the ledger and wrap only the pinned SQL.
+    // Keep the original bytes in the ledger while replaying pinned historical SQL
+    // inside the same transaction as its history entry.
     const command = migrationTransaction(filename, source);
     assert(
         /^\s*(?:--[^\n]*\n\s*)*begin;/i.test(command) && /commit;\s*$/i.test(command),

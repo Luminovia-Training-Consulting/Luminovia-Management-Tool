@@ -265,15 +265,28 @@ class MigrationTests(unittest.TestCase):
         for version, name in (
             ("20261123021230", "job_material_archiving"),
             ("20261126205000", "lms_portfolio_lifecycle"),
+            ("20261202120839", "delivery_details_for_standard_learners"),
+            ("20261203143000", "english_default_profile_locale"),
+            ("20261203143100", "exact_company_request_read"),
         ):
             with self.subTest(name=name):
                 source = (directory / f"{version}_{name}.sql").read_bytes().decode("utf-8")
-                command = u.migration_sql(source, version, name)
+                command = u.migration_sql(source, version, name, operator_reviewed=True)
                 self.assertTrue(command.startswith("BEGIN;\nSELECT pg_advisory"))
                 self.assertEqual(command.count(source), 2)
                 self.assertTrue(command.endswith("COMMIT;\n"))
                 with self.assertRaisesRegex(u.UpdateError, "migration_requires_single_transaction"):
-                    u.migration_sql(source + "\n-- altered", version, name)
+                    u.migration_sql(source + "\n-- altered", version, name, operator_reviewed=True)
+    def test_wrapping_keeps_required_operator_review(self):
+        directory = Path(__file__).resolve().parents[3] / "supabase/migrations"
+        for name in (
+            "20261202120839_delivery_details_for_standard_learners.sql",
+            "20261203143000_english_default_profile_locale.sql",
+        ):
+            with self.subTest(name=name):
+                with self.assertRaisesRegex(u.UpdateError, "migration_requires_operator_review"):
+                    u.compatible_migration((directory / name).read_bytes().decode("utf-8"))
+
 
     def test_sql_quoting_history_and_advisory_lock_preserve_exact_source(self):
         source = "-- begin; in a comment must not receive the lock\nBEGIN;\nCREATE FUNCTION public.example() RETURNS text LANGUAGE sql AS $$ SELECT 'regexp$' || 'delete from examples' $$;\nGRANT SELECT, UPDATE, DELETE ON public.example_table TO authenticated;\nCOMMIT;\n"
