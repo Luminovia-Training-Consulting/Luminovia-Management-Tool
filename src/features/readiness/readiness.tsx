@@ -25,7 +25,7 @@ import { useAuth } from "../auth/auth-context";
 import { DocumentAttachment } from "../files/document-attachment";
 import { isDatabasePermissionDenied } from "../../lib/database-errors";
 import { useOnline } from "../../lib/online";
-import { dateTime, zonedInstant } from "../../lib/dates";
+import { dateTime, zonedInstantForEdit } from "../../lib/dates";
 import { Button } from "../../components/ui/button";
 import { Dialog } from "../../components/ui/dialog";
 import {
@@ -208,9 +208,12 @@ function SettingsForm({
   const save = useMutation({
     mutationFn: async (values: z.infer<typeof settingsFormSchema>) => {
       setTimeError(false);
-      const deadline = values.preparation_deadline
-        ? zonedInstant(values.preparation_deadline, course.time_zone)
-        : null;
+      const deadline = zonedInstantForEdit(
+        values.preparation_deadline,
+        course.time_zone,
+        localTime(course.settings.preparation_deadline, course.time_zone),
+        course.settings.preparation_deadline,
+      );
       if (values.preparation_deadline && !deadline) {
         setTimeError(true);
         throw new Error("invalid_time");
@@ -339,9 +342,13 @@ function TaskForm({
   const save = useMutation({
     mutationFn: async (values: z.infer<typeof taskFormSchema>) => {
       setTimeError(false);
-      const due = values.due_at
-        ? zonedInstant(values.due_at, course.time_zone)
-        : null;
+      const originalDue = task?.due_at ?? null;
+      const due = zonedInstantForEdit(
+        values.due_at,
+        course.time_zone,
+        localTime(originalDue, course.time_zone),
+        originalDue,
+      );
       if (values.due_at && !due) {
         setTimeError(true);
         throw new Error("invalid_time");

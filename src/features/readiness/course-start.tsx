@@ -80,33 +80,68 @@ function CourseStartFacts({ course }: { course: Course }) {
 function ResponsibilityForm({
   course,
   staff,
+  actorKey,
 }: {
   course: Course;
   staff: Plan["staff"];
+  actorKey: string;
 }) {
   const { t } = useTranslation("readiness");
   const online = useOnline();
   const cache = useQueryClient();
   const id = useId();
-  const [owner, setOwner] = useState(course.responsible_id ?? "");
-  const [backup, setBackup] = useState(course.backup_id ?? "");
+  const [draft, setDraft] = useState<{
+    owner: string;
+    backup: string;
+    version: number;
+  } | null>(null);
+  const current = {
+    owner: course.responsible_id ?? "",
+    backup: course.backup_id ?? "",
+    version: course.version,
+  };
+  const { owner, backup } = draft ?? current;
+  const changed = owner !== current.owner || backup !== current.backup;
+  const stale = draft !== null && draft.version !== current.version;
+  const refresh = () =>
+    cache.invalidateQueries({ queryKey: ["course-start", actorKey] });
   const save = useMutation({
-    mutationFn: async () => {
+    mutationFn: async (selection: NonNullable<typeof draft>) => {
       requireOnline();
       const args = courseStartInput.parse({
         p_course_run_id: course.id,
-        p_responsible: owner,
-        p_backup: backup || null,
-        p_version: course.version,
+        p_responsible: selection.owner,
+        p_backup: selection.backup || null,
+        p_version: selection.version,
       });
       const { error } = await db().rpc("set_course_start_responsibility", args);
       if (error) throw error;
     },
-    onSuccess: () => cache.invalidateQueries({ queryKey: ["course-start"] }),
+    onSuccess: async () => {
+      await refresh();
+      setDraft(null);
+    },
+    onError: (error) =>
+      typeof error === "object" &&
+      error !== null &&
+      "code" in error &&
+      error.code === "40001"
+        ? refresh()
+        : undefined,
   });
+  const hasStaff = (person: string) => staff.some(({ id }) => id === person);
+  const canSave =
+    online &&
+    draft &&
+    !save.isPending &&
+    !stale &&
+    changed &&
+    hasStaff(owner) &&
+    (!backup || hasStaff(backup)) &&
+    owner !== backup;
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (online && owner && owner !== backup && !save.isPending) save.mutate();
+    if (canSave) save.mutate(draft);
   }
   return (
     <form className="stack" onSubmit={submit}>
@@ -115,10 +150,14 @@ function ResponsibilityForm({
           id={id + "-owner"}
           required
           value={owner}
+          disabled={save.isPending}
           onChange={(event) => {
-            const id = event.currentTarget.value;
-            setOwner(id);
-            if (id === backup) setBackup("");
+            const selected = event.currentTarget.value;
+            setDraft({
+              ...(draft ?? current),
+              owner: selected,
+              backup: selected === backup ? "" : backup,
+            });
           }}
         >
           <option value="">{t("startUnassigned")}</option>
@@ -133,7 +172,13 @@ function ResponsibilityForm({
         <select
           id={id + "-backup"}
           value={backup}
-          onChange={(event) => setBackup(event.currentTarget.value)}
+          disabled={save.isPending}
+          onChange={(event) =>
+            setDraft({
+              ...(draft ?? current),
+              backup: event.currentTarget.value,
+            })
+          }
         >
           <option value="">{t("management")}</option>
           {staff
@@ -145,19 +190,26 @@ function ResponsibilityForm({
             ))}
         </select>
       </Field>
-      {save.isError && <Notice kind="error">{t("startSaveError")}</Notice>}
+      {stale ? (
+        <>
+          <Notice kind="error">{t("startChanged")}</Notice>
+          <Button
+            type="button"
+            variant="secondary"
+            disabled={save.isPending}
+            onClick={() => {
+              setDraft(null);
+              save.reset();
+            }}
+          >
+            {t("startUseCurrent")}
+          </Button>
+        </>
+      ) : (
+        save.isError && <Notice kind="error">{t("startSaveError")}</Notice>
+      )}
       <div className="page-actions">
-        <Button
-          type="submit"
-          disabled={
-            !online ||
-            !owner ||
-            owner === backup ||
-            save.isPending ||
-            (owner === course.responsible_id &&
-              (backup || null) === course.backup_id)
-          }
-        >
+        <Button type="submit" disabled={!canSave}>
           {t("startSave")}
         </Button>
       </div>
@@ -187,7 +239,8 @@ export function CourseStartPanel({
           <CourseStartFacts course={first} />
           {query.data.can_manage && (
             <ResponsibilityForm
-              key={`${first.version}:${first.responsible_id}:${first.backup_id}`}
+              key={`${actor}:${first.id}`}
+              actorKey={actor}
               course={first}
               staff={query.data.staff}
             />

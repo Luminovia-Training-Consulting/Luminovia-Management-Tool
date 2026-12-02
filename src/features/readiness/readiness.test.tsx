@@ -608,3 +608,68 @@ it("the dashboard shares the live readiness projection and links to actual detai
     p_course_run_id: null,
   });
 });
+
+it("keeps the exact preparation deadline when editing instructions during a repeated Berlin hour", async () => {
+  const saved = "2026-10-25T01:30:59.123456Z";
+  data[0].settings.preparation_deadline = saved;
+  mount();
+  const user = userEvent.setup();
+  await user.click(
+    await screen.findByRole("button", { name: "Konfiguration bearbeiten" }),
+  );
+  expect(
+    screen.getByLabelText("Vorbereitungsfrist", { exact: true }),
+  ).toHaveValue("2026-10-25T02:30");
+  const field = screen.getByRole("textbox", { name: "Kurshinweise" });
+  await user.clear(field);
+  await user.type(field, "Fictional updated instructions");
+  await user.click(screen.getByRole("button", { name: "Online speichern" }));
+  await waitFor(() =>
+    expect(state.rpc).toHaveBeenCalledWith(
+      "save_readiness_settings",
+      expect.objectContaining({
+        p_payload: expect.objectContaining({
+          instructions: "Fictional updated instructions",
+          preparation_deadline: saved,
+        }),
+      }),
+    ),
+  );
+});
+
+it("keeps the exact task due instant when only the title changes", async () => {
+  const saved = "2026-10-25T00:30:55.123456Z";
+  data[0].tasks = [
+    {
+      id: task,
+      title: "Fictional task",
+      responsible_user_id: teacher,
+      responsible_name: "Fictional teacher",
+      required: true,
+      due_at: saved,
+      completed_at: null,
+      version: 2,
+      can_complete: true,
+    },
+  ];
+  mount();
+  const user = userEvent.setup();
+  await user.click(
+    await screen.findByRole("button", { name: "Aufgabe bearbeiten" }),
+  );
+  const field = screen.getByLabelText("Aufgabe", { exact: true });
+  await user.clear(field);
+  await user.type(field, "Renamed fictional task");
+  await user.click(screen.getByRole("button", { name: "Online speichern" }));
+  await waitFor(() =>
+    expect(state.rpc).toHaveBeenCalledWith(
+      "save_readiness_task",
+      expect.objectContaining({
+        p_payload: expect.objectContaining({
+          title: "Renamed fictional task",
+          due_at: saved,
+        }),
+      }),
+    ),
+  );
+});
