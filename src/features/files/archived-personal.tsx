@@ -7,8 +7,8 @@ import {
 } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { db } from "../../lib/supabase";
-import { isDatabasePermissionDenied } from "../../lib/database-errors";
 import { requireOnline, useOnline } from "../../lib/online";
+import { canRetryNextPage, throwPagedReadError } from "../../lib/paged-read";
 import { Button } from "../../components/ui/button";
 import { Dialog } from "../../components/ui/dialog";
 import {
@@ -44,12 +44,15 @@ export function ArchivedPersonalMaterials({ actor }: { actor: string }) {
     refetchOnMount: "always",
     queryFn: async ({ pageParam }) => {
       requireOnline();
-      const { data, error } = await db().rpc("archived_personal_materials", {
-        p_before_at: pageParam?.at ?? null,
-        p_before_id: pageParam?.id ?? null,
-        p_limit: 30,
-      });
-      if (error) throw error;
+      const { data, error, status } = await db().rpc(
+        "archived_personal_materials",
+        {
+          p_before_at: pageParam?.at ?? null,
+          p_before_id: pageParam?.id ?? null,
+          p_limit: 30,
+        },
+      );
+      if (error) throwPagedReadError(error, status);
       return archivedPersonalMaterialPageSchema.parse(data ?? []);
     },
     getNextPageParam: (last) =>
@@ -57,10 +60,7 @@ export function ArchivedPersonalMaterials({ actor }: { actor: string }) {
         ? { at: last[29].archived_at, id: last[29].id }
         : undefined,
   });
-  // A failed cursor request can be retried without losing the confirmed page.
-  // An explicit permission denial still removes the earlier projection.
-  const nextPageFailed =
-    query.isFetchNextPageError && !isDatabasePermissionDenied(query.error);
+  const nextPageFailed = canRetryNextPage(query);
   const restore = useMutation({
     mutationFn: async (id: string) => {
       requireOnline();

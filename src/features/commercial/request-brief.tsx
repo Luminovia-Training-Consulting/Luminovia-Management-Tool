@@ -15,9 +15,9 @@ import {
   NextPageError,
   Notice,
 } from "../../components/common";
-import { isDatabasePermissionDenied } from "../../lib/database-errors";
 import { dateTime } from "../../lib/dates";
 import { requireOnline, useOnline } from "../../lib/online";
+import { canRetryNextPage } from "../../lib/paged-read";
 import {
   acceptedFiles,
   type PortalDocument,
@@ -147,8 +147,7 @@ function History({
     getNextPageParam: (page) =>
       page.length === 25 ? page.at(-1)!.id : undefined,
   });
-  const nextPageFailed =
-    history.isFetchNextPageError && !isDatabasePermissionDenied(history.error);
+  const nextPageFailed = canRetryNextPage(history);
   if (history.isPending) return <Loading />;
   if (history.isError && !nextPageFailed)
     return <ErrorState retry={() => void history.refetch()} />;

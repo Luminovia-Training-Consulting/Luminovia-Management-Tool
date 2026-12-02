@@ -140,15 +140,18 @@ const firstPage = Array.from({ length: 30 }, (_, index) => ({
 
 // Exercise cursor failure separately from reloading the archive after loss of access.
 it.each([
-  ["network failure", "", true],
-  ["permission denial", "42501", false],
+  ["network failure", "", 0, true],
+  ["gateway outage", "", 503, true],
+  ["permission denial", "42501", 403, false],
+  ["session denial", "PGRST301", 401, false],
+  ["unexpected server error", "", 500, false],
 ] as const)(
   "handles a second-page %s",
-  async (_label, code, preserveLoaded) => {
+  async (_label, code, status, preserveLoaded) => {
     const user = userEvent.setup();
     fake.rpc
       .mockResolvedValueOnce({ data: firstPage, error: null })
-      .mockResolvedValueOnce({ data: null, error: { code } })
+      .mockResolvedValueOnce({ data: null, error: { code }, status })
       .mockResolvedValueOnce({
         data: [
           {
