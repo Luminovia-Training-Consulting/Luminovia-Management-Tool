@@ -107,13 +107,13 @@ const course = {
     },
   ],
 } as CourseWorkspace;
-const view = (value = course, academy?: "active" | "grace") =>
+const view = (
+  value = course,
+  academy?: "active" | "grace",
+  client = new QueryClient({ defaultOptions: { queries: { retry: false } } }),
+) =>
   render(
-    <QueryClientProvider
-      client={
-        new QueryClient({ defaultOptions: { queries: { retry: false } } })
-      }
-    >
+    <QueryClientProvider client={client}>
       <AttendancePanel course={value} actor="teacher" academy={academy} />
     </QueryClientProvider>,
   );
@@ -376,6 +376,64 @@ it("allows only confirmed manual academy edits and blocks repeat submissions aft
     null,
     "",
     "",
+  );
+});
+
+// A register refresh from another editor must neither lose local input nor
+// allow it to replace a revision that was never reviewed.
+it("preserves a manual draft when a newer attendance row is confirmed", async () => {
+  const client = new QueryClient();
+  view(course, "active", client);
+  const note = await screen.findByLabelText("attendanceNote");
+  await userEvent.type(note, "My unsaved note");
+
+  const updated = {
+    ...fake.register,
+    rows: [
+      {
+        ...fake.register.rows[0],
+        status: "excused",
+        note: "Confirmed note",
+        version: 1,
+      },
+    ],
+  };
+  act(() =>
+    client.setQueryData(
+      ["attendance-register", "teacher", "run", "session"],
+      updated,
+    ),
+  );
+
+  expect(await screen.findByText("attendanceDraftOutdated")).toBeVisible();
+  expect(note).toHaveValue("My unsaved note");
+  expect(note).toHaveAttribute("readonly");
+  expect(
+    screen.getByRole("button", { name: "attendancepresent" }),
+  ).toBeDisabled();
+  expect(fake.save).not.toHaveBeenCalled();
+
+  await userEvent.click(
+    screen.getByRole("button", { name: "attendanceDiscardOutdatedDraft" }),
+  );
+  expect(note).toHaveValue("Confirmed note");
+  expect(note).not.toHaveAttribute("readonly");
+  await userEvent.type(
+    screen.getByLabelText("attendanceCorrectionReason"),
+    "Verified",
+  );
+  await userEvent.click(
+    screen.getByRole("button", { name: "attendanceabsent" }),
+  );
+  expect(fake.save).toHaveBeenCalledExactlyOnceWith(
+    "run",
+    "session",
+    expect.objectContaining({ version: 1 }),
+    "absent",
+    null,
+    null,
+    "Confirmed note",
+    "Verified",
   );
 });
 

@@ -1301,6 +1301,14 @@ const pairs: Record<string, [string, string]> = {
     "Dieser Eintrag wurde inzwischen geändert. Lade die Anwesenheitsliste neu, bevor du ihn erneut bearbeitest.",
     "This entry has changed. Reload the attendance register before editing it again.",
   ],
+  attendanceDraftOutdated: [
+    "Der Eintrag wurde inzwischen geändert. Du kannst deine Eingaben noch kopieren. Lade danach den aktuellen Eintrag, um ihn zu bearbeiten.",
+    "This entry has changed. You can still copy your unsaved input. Load the current entry to edit it.",
+  ],
+  attendanceDiscardOutdatedDraft: [
+    "Entwurf verwerfen und aktuellen Eintrag laden",
+    "Discard draft and load current entry",
+  ],
   attendanceNoParticipants: [
     "Keine eingeschriebenen Teilnehmenden.",
     "No enrolled participants.",

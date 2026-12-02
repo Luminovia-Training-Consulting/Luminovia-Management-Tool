@@ -128,7 +128,6 @@ function RowEditor({ hidden, ...props }: RowEditorProps & { hidden: boolean }) {
         {row.status ? t(`attendance${row.status}`) : t("unreported")}
       </p>
       <AttendanceFields
-        key={row.version}
         {...props}
         headingId={headingId}
         restoreFocus={() => heading.current?.focus()}
@@ -153,17 +152,37 @@ function AttendanceFields({
   const { t } = useTranslation("learning");
   const client = useQueryClient();
   const online = useOnline();
-  const [arrival, setArrival] = useState(
-    localTime(row.arrival_at, course.time_zone),
-  );
-  const [departure, setDeparture] = useState(
-    localTime(row.departure_at, course.time_zone),
-  );
-  const [note, setNote] = useState(row.note);
-  const [reason, setReason] = useState("");
+  const current = {
+    version: row.version,
+    arrival: localTime(row.arrival_at, course.time_zone),
+    departure: localTime(row.departure_at, course.time_zone),
+    note: row.note,
+    reason: "",
+  };
+  // A draft belongs to the row revision it was opened against. Clean fields
+  // follow the current register, including when another editor saves first.
+  const [draft, setDraft] = useState<typeof current | null>(null);
+  const { arrival, departure, note, reason } = draft ?? current;
+  const draftOutdated = draft !== null && draft.version !== row.version;
+
+  function edit(
+    field: "arrival" | "departure" | "note" | "reason",
+    value: string,
+  ) {
+    const next = { ...(draft ?? current), [field]: value };
+    setDraft(
+      next.arrival === current.arrival &&
+        next.departure === current.departure &&
+        next.note === current.note &&
+        !next.reason.trim()
+        ? null
+        : next,
+    );
+  }
+
   const focusedSaveButton = useRef<HTMLButtonElement>(null);
   const save = useMutation({
-    mutationFn: (action: AttendanceAction) => {
+    mutationFn: ({ action }: { action: AttendanceAction; version: number }) => {
       const zone = course.time_zone;
       if (action.kind === "manual") {
         const { status } = action;
@@ -202,7 +221,7 @@ function AttendanceFields({
       );
     },
     onSuccess: async () => {
-      setReason("");
+      setDraft(null);
       await Promise.all([
         client.invalidateQueries({
           queryKey: attendanceRegisterKey(actor, course.id, session),
@@ -220,21 +239,18 @@ function AttendanceFields({
   });
   const stale =
     save.isError &&
+    save.variables?.version === row.version &&
     save.error &&
     typeof save.error === "object" &&
     "code" in save.error &&
     ["PT409", "40001"].includes(String(save.error.code));
-  const hasDraft =
-    arrival !== localTime(row.arrival_at, course.time_zone) ||
-    departure !== localTime(row.departure_at, course.time_zone) ||
-    note !== row.note ||
-    Boolean(reason.trim());
+  const hasDraft = draft !== null;
   const quickDisabled = !online || save.isPending || stale || hasDraft;
   const end = Date.parse(endsAt);
   function submit(button: HTMLButtonElement, action: AttendanceAction) {
     focusedSaveButton.current =
       document.activeElement === button ? button : null;
-    save.mutate(action);
+    save.mutate({ action, version: row.version });
   }
   return (
     <>
@@ -287,7 +303,8 @@ function AttendanceFields({
             disabled={save.isPending}
             type="datetime-local"
             value={arrival}
-            onChange={(event) => setArrival(event.target.value)}
+            readOnly={draftOutdated}
+            onChange={(event) => edit("arrival", event.target.value)}
           />
         </Field>
         <Field id={`departure-${row.user_id}`} label={t("departureTime")}>
@@ -296,7 +313,8 @@ function AttendanceFields({
             disabled={save.isPending}
             type="datetime-local"
             value={departure}
-            onChange={(event) => setDeparture(event.target.value)}
+            readOnly={draftOutdated}
+            onChange={(event) => edit("departure", event.target.value)}
           />
         </Field>
         <Field
@@ -308,7 +326,8 @@ function AttendanceFields({
             disabled={save.isPending}
             maxLength={1000}
             value={note}
-            onChange={(event) => setNote(event.target.value)}
+            readOnly={draftOutdated}
+            onChange={(event) => edit("note", event.target.value)}
           />
         </Field>
         {row.version > 0 && (
@@ -321,7 +340,8 @@ function AttendanceFields({
               disabled={save.isPending}
               maxLength={500}
               value={reason}
-              onChange={(event) => setReason(event.target.value)}
+              readOnly={draftOutdated}
+              onChange={(event) => edit("reason", event.target.value)}
             />
           </Field>
         )}
@@ -342,6 +362,7 @@ function AttendanceFields({
               !online ||
               save.isPending ||
               stale ||
+              draftOutdated ||
               (row.version > 0 && reason.trim().length < 3)
             }
             onClick={(event) =>
@@ -361,7 +382,23 @@ function AttendanceFields({
           </Button>
         ))}
       </div>
-      {save.isError && (
+      {draftOutdated && (
+        <>
+          <Notice kind="error">{t("attendanceDraftOutdated")}</Notice>
+          <Button
+            type="button"
+            variant="secondary"
+            disabled={save.isPending}
+            onClick={() => {
+              save.reset();
+              setDraft(null);
+            }}
+          >
+            {t("attendanceDiscardOutdatedDraft")}
+          </Button>
+        </>
+      )}
+      {save.isError && save.variables?.version === row.version && (
         <Notice kind="error">
           {t(
             stale
@@ -702,7 +739,7 @@ export function AttendancePanel({
             {rows.map((row) =>
               canEdit ? (
                 <RowEditor
-                  key={`${session}:${row.user_id}`}
+                  key={`${actor}:${course.id}:${session}:${course.time_zone}:${row.user_id}`}
                   course={course}
                   actor={actor}
                   session={session}
