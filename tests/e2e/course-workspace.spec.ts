@@ -273,7 +273,8 @@ test("lecturer course navigation opens the scoped list, materials and standard c
     await page.getByRole("main").getByRole("link", {name: "Kursmaterialien", exact: true}).click();
     await expect(page).toHaveURL(/\/learning\?view=materials$/);
     await expect(page.getByRole("heading", {name: "Kursübersicht", exact: true})).toBeVisible();
-    await page.goBack();
+    await page.getByRole("link", {name: "Alle Kurse", exact: true}).click();
+    await expect(page).toHaveURL(/\/courses$/);
 
     await course.getByRole("button", {name: "Kurs ansehen", exact: true}).click();
     await page.getByRole("dialog").getByRole("link", {name: "Kurs öffnen", exact: true}).click();

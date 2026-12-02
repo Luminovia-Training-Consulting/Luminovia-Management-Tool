@@ -356,6 +356,21 @@ it("waits for current company courses and invitations after reconnecting with a 
   queryClient.clear();
 });
 
+it("gives a lecturer a direct return from course materials to the teaching catalogue", async () => {
+  fixture.roles = ["lecturer"];
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <MemoryRouter initialEntries={["/learning?view=materials"]}>
+        <LearningHubPage />
+      </MemoryRouter>
+    </QueryClientProvider>,
+  );
+  expect(
+    await screen.findByRole("link", { name: "Alle Kurse" }),
+  ).toHaveAttribute("href", "/courses");
+  expect(screen.queryByRole("link", { name: "Kursübersicht" })).toBeNull();
+});
+
 it("searches beyond the course overview, applies all three filters and preserves scoped file actions", async () => {
   fixture.materials = [
     {

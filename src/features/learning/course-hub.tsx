@@ -6,6 +6,7 @@ import { Link, useSearchParams } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import {
+  ArrowLeft,
   ArrowRight,
   BookOpen,
   CalendarDays,
@@ -139,22 +140,24 @@ function ConnectedLearningHub({ academy }: { academy?: "active" | "grace" }) {
   const { t } = useTranslation("learning");
   const [params] = useSearchParams();
   const materials = params.get("view") === "materials";
+  const programmes = params.get("view") === "programmes";
   const roles = useQuery({
     ...userRolesQuery(actor),
     enabled: !academy || materials,
   });
   const permissions = useQuery({
     ...permissionsQuery(actor),
-    enabled: materials,
+    enabled: materials || programmes,
   });
   const canBrowseCatalogue =
     hasTeachingRole(roles.data) ||
     permissions.data?.includes("courses.manage") === true;
   const results = params.get("view") === "results";
-  const programmes = params.get("view") === "programmes";
   const portfolio = params.get("view") === "portfolio";
   const premium = useContext(academyPremiumContext);
   const dashboard = !materials && !results && !programmes && !portfolio;
+  const learnerNavigation =
+    Boolean(academy) || (roles.isSuccess && roles.data.includes("participant"));
   const [selection, setSelection] = useState<CoursePhaseSelection>("all");
   const query = useQuery({
     ...courseHubQuery(actor),
@@ -191,7 +194,7 @@ function ConnectedLearningHub({ academy }: { academy?: "active" | "grace" }) {
 
   return (
     <div className="course-learning-hub">
-      {(academy || roles.data?.includes("participant") || !materials) && (
+      {learnerNavigation ? (
         <nav className="course-learning-nav" aria-label={t("hub")}>
           <Button asChild variant="navigation">
             <Link to="/learning" aria-current={dashboard ? "page" : undefined}>
@@ -214,7 +217,7 @@ function ConnectedLearningHub({ academy }: { academy?: "active" | "grace" }) {
               {t("title", { ns: "learningPrograms" })}
             </Link>
           </Button>
-          {premium && (academy || roles.data?.includes("participant")) && (
+          {premium && (
             <Button asChild variant="navigation">
               <Link
                 to="/learning?view=portfolio"
@@ -235,7 +238,15 @@ function ConnectedLearningHub({ academy }: { academy?: "active" | "grace" }) {
             </Button>
           )}
         </nav>
-      )}
+      ) : canBrowseCatalogue && (materials || programmes) ? (
+        <div className="form-actions">
+          <Button asChild variant="secondary">
+            <Link to="/courses">
+              <ArrowLeft size={16} aria-hidden="true" /> {t("back")}
+            </Link>
+          </Button>
+        </div>
+      ) : null}
       {dashboard && academy === "active" && (
         <AcademyCourseDraft actor={actor} />
       )}
