@@ -1,8 +1,7 @@
 /** Resolve existing or newly provisioned company IDs for account and invitation forms. */
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { z } from "zod";
-import { useRequestKey } from "../../lib/request-key";
 import { db } from "../../lib/supabase";
 import { accountOrganisationsQuery } from "./api";
 
@@ -24,7 +23,7 @@ export function validAccountOrganisation(
 /** Resolve creation before creating the account. The database returns the same company on a retry. */
 export function useAccountOrganisation(actor: string, enabled: boolean) {
   const cache = useQueryClient();
-  const request = useRequestKey();
+  const requestIdsByName = useRef(new Map<string, string>());
   const [createdName, setCreatedName] = useState<string>();
   const organisations = useQuery({
     ...accountOrganisationsQuery(actor),
@@ -43,12 +42,18 @@ export function useAccountOrganisation(actor: string, enabled: boolean) {
     if (!valid(selection, name, canCreate)) throw new Error("invalid_request");
     if (selection !== newAccountOrganisation) return selection;
     const normalized = name.trim();
+    // Keep the key even after a failed response or an intervening name change.
+    // The original database operation may already have created the company.
+    const requestId =
+      requestIdsByName.current.get(normalized) ?? crypto.randomUUID();
+    requestIdsByName.current.set(normalized, requestId);
     const { data, error } = await db().rpc("create_account_organisation", {
       p_name: normalized,
-      p_request_id: request.forInput(normalized),
+      p_request_id: requestId,
     });
-    if (error) throw new Error("organisation_create_failed");
-    const id = organisationId.parse(data);
+    const result = organisationId.safeParse(data);
+    if (error || !result.success) throw new Error("organisation_create_failed");
+    const id = result.data;
     setCreatedName(normalized);
     void cache.invalidateQueries({
       queryKey: ["account-organisations", actor],

@@ -89,6 +89,15 @@ test("calendar secret links and explicit minimal offline schedule survive reload
             }),
         );
         await login(page, owner.email);
+        await page.goto(`/calendar?assignment=${randomUUID()}#calendar-check`);
+        const unavailable = page.getByText(
+            "Für den verlinkten Auftrag ist kein bestätigter Termin verfügbar.",
+            {exact: true},
+        );
+        await expect(unavailable).toBeVisible();
+        await page.getByRole("button", {name: "Hinweis schließen", exact: true}).click();
+        await expect(unavailable).toHaveCount(0);
+        await expect(page).toHaveURL(/\/calendar#calendar-check$/);
         await page.goto(`/calendar?assignment=${job}`);
         const views = page.getByRole("group", {
             name: "Kalenderansicht",

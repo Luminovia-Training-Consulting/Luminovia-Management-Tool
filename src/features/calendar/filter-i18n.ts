@@ -105,6 +105,11 @@ const values = {
   all: ["Alle Terminarten", "All event types"],
   private: ["Private Termine", "Personal events"],
   assignment: ["Aufträge", "Assignments"],
+  assignmentUnavailable: [
+    "Für den verlinkten Auftrag ist kein bestätigter Termin verfügbar.",
+    "No confirmed session is available for the linked assignment.",
+  ],
+  dismissAssignmentLink: ["Hinweis schließen", "Dismiss notice"],
   global: ["Globale Termine", "Global events"],
   course: ["Kurstermine", "Course sessions"],
   scope: [

@@ -1482,6 +1482,18 @@ it("centres a job deep link only on an own confirmed assignment session", async 
   );
   await user.click(screen.getByRole("link", { name: "Unknown assignment" }));
   await waitFor(() => expect(state.initialDate).toBeUndefined());
+  expect(
+    await screen.findByText(
+      "Für den verlinkten Auftrag ist kein bestätigter Termin verfügbar.",
+    ),
+  ).toBeVisible();
+  await user.click(screen.getByRole("button", { name: "Hinweis schließen" }));
+  expect(
+    screen.queryByText(
+      "Für den verlinkten Auftrag ist kein bestätigter Termin verfügbar.",
+    ),
+  ).not.toBeInTheDocument();
+  expect(screen.getByTestId("calendar-engine")).toBeVisible();
   client.clear();
 });
 

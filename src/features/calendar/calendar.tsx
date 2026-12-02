@@ -3,7 +3,12 @@
  * and course sessions. The visible range bounds each read; each source keeps
  * its own ACL. Private form times become instants before server-confirmed writes.
  */
-import { useBlocker, useNavigate, useSearchParams } from "react-router-dom";
+import {
+  useBlocker,
+  useLocation,
+  useNavigate,
+  useSearchParams,
+} from "react-router-dom";
 import { assignmentCalendarMetadataQuery } from "../jobs/discovery-api";
 import { CalendarColorPreferences } from "./calendar-colors";
 import { CalendarInvitationOverview } from "./invitations";
@@ -636,6 +641,7 @@ export function CalendarPage() {
     window.innerWidth < 700 ? "listMonth" : "dayGridMonth",
   );
   const [calendarParams] = useSearchParams();
+  const { hash } = useLocation();
   const navigate = useNavigate();
   const [planningCourse, setPlanningCourse] = useState(false);
   const [teachingDate, setTeachingDate] = useState("");
@@ -668,6 +674,10 @@ export function CalendarPage() {
     assignment,
   );
   const assignmentStart = useQuery(assignmentStartOptions);
+  const assignmentUnavailable =
+    assignment !== null &&
+    (!assignmentStartOptions.enabled ||
+      (assignmentStart.isSuccess && assignmentStart.data === null));
   const waitingForAnchor =
     (assignmentStartOptions.enabled && assignmentStart.isPending) ||
     // A pinned display zone already determines the exact visible window.
@@ -1141,6 +1151,28 @@ export function CalendarPage() {
           </Button>
         }
       />
+      {assignmentStart.isError && (
+        <ErrorState retry={() => void assignmentStart.refetch()} />
+      )}
+      {assignmentUnavailable && (
+        <Notice>
+          <span>{filterText("assignmentUnavailable")}</span>{" "}
+          <Button
+            type="button"
+            variant="ghost"
+            onClick={() => {
+              const next = new URLSearchParams(calendarParams);
+              next.delete("assignment");
+              void navigate(
+                { search: next.toString(), hash },
+                { replace: true },
+              );
+            }}
+          >
+            {filterText("dismissAssignmentLink")}
+          </Button>
+        </Notice>
+      )}
       <div className="calendar-settings">
         <div className="calendar-controls">
           <div
@@ -1418,13 +1450,11 @@ export function CalendarPage() {
               (jobOptions.enabled && jobs.isPending)) && <Loading />}
             {(personal.isError ||
               assignments.isError ||
-              assignmentStart.isError ||
               (jobOptions.enabled && jobs.isError)) && (
               <ErrorState
                 retry={() => {
                   if (personal.isError) void personal.refetch();
                   if (assignments.isError) void assignments.refetch();
-                  if (assignmentStart.isError) void assignmentStart.refetch();
                   if (jobOptions.enabled && jobs.isError) void jobs.refetch();
                 }}
               />

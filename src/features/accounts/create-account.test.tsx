@@ -412,3 +412,49 @@ it("creates and links a new organisation and retries with the same request ident
     fake.request.mock.calls[0][2].idempotency_key,
   );
 });
+
+it("reuses the original company creation after a failed response and an intervening name", async () => {
+  await i18n.changeLanguage("en");
+  const original = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
+  const alternative = "dddddddd-dddd-4ddd-8ddd-dddddddddddd";
+  fake.organisation
+    .mockResolvedValueOnce({
+      data: null,
+      error: { message: "connection lost" },
+    })
+    .mockResolvedValueOnce({ data: alternative, error: null })
+    .mockResolvedValueOnce({ data: original, error: null });
+  fake.request
+    .mockRejectedValueOnce(new Error("creation_in_progress"))
+    .mockResolvedValueOnce({ status: "created", user_id: "new-user" });
+  mount("new-organisation", true);
+  const user = userEvent.setup();
+  await user.type(screen.getByLabelText("Display name"), "Fictional contact");
+  await user.type(screen.getByLabelText("Email"), "contact@example.invalid");
+  await user.type(screen.getByLabelText(/Initial password/), "Aa1!aaaa");
+  const name = screen.getByLabelText("Organisation name");
+  const submit = screen.getByRole("button", { name: "Create user account" });
+
+  await user.type(name, "Original company");
+  await user.click(submit);
+  await screen.findByRole("alert");
+  expect(fake.request).not.toHaveBeenCalled();
+
+  await user.clear(name);
+  await user.type(name, "Alternative company");
+  await user.click(submit);
+  expect(await screen.findByRole("alert")).toHaveTextContent(
+    "still being finalized",
+  );
+
+  await user.clear(name);
+  await user.type(name, "Original company");
+  await user.click(submit);
+  await screen.findByRole("link", { name: "Open user account" });
+  const [first, second, third] = fake.organisation.mock.calls.map(
+    ([args]) => args,
+  );
+  expect(second.p_request_id).not.toBe(first.p_request_id);
+  expect(third).toEqual(first);
+  expect(fake.request.mock.lastCall?.[2].organisation_id).toBe(original);
+});
