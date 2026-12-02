@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { useLocation } from "react-router-dom";
 import { SectionLink } from "../../components/section-card";
+import { Button } from "../../components/ui/button";
 
 export function ApiNavigation({ children }: { children?: ReactNode }) {
   const { i18n } = useTranslation();
@@ -49,5 +50,31 @@ export function ApiNavigation({ children }: { children?: ReactNode }) {
         download
       />
     </nav>
+  );
+}
+
+/** Surface the same release-bound Academy downloads in both API views. */
+export function ApiDownloads() {
+  const { i18n } = useTranslation();
+  return (
+    <>
+      <Button asChild variant="secondary">
+        <a href="/api/workflows.json" download>
+          {i18n.language.startsWith("de")
+            ? "Geschäftsabläufe (JSON)"
+            : "Business workflows (JSON)"}
+        </a>
+      </Button>
+      <Button asChild variant="secondary">
+        <a href="/api/client.ts" download>
+          TypeScript
+        </a>
+      </Button>
+      <Button asChild variant="secondary">
+        <a href="/api/client.py" download>
+          Python
+        </a>
+      </Button>
+    </>
   );
 }

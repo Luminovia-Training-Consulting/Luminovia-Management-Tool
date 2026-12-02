@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { ApiNavigation } from "./api-navigation";
+import { ApiDownloads, ApiNavigation } from "./api-navigation";
 import { ApiCatalogue, type ApiDocument } from "./api-catalogue";
 import "./explorer.css";
 import { Button } from "../../components/ui/button";
@@ -107,25 +107,7 @@ function ExplorerSession({
               ? "Mit meinem Konto autorisieren"
               : "Authorize with my account"}
         </Button>
-        {brand.edition !== "internal" && (
-          <>
-            <Button asChild variant="secondary">
-              <a href="/api/workflows.json" download>
-                {de ? "Geschäftsabläufe (JSON)" : "Business workflows (JSON)"}
-              </a>
-            </Button>
-            <Button asChild variant="secondary">
-              <a href="/api/client.ts" download>
-                TypeScript
-              </a>
-            </Button>
-            <Button asChild variant="secondary">
-              <a href="/api/client.py" download>
-                Python
-              </a>
-            </Button>
-          </>
-        )}
+        {brand.edition !== "internal" && <ApiDownloads />}
       </div>
       <p role="status">
         {authorized

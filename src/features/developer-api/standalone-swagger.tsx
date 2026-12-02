@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router-dom";
-import { ApiNavigation } from "./api-navigation";
+import { ApiDownloads, ApiNavigation } from "./api-navigation";
 import { ApiCatalogue, type ApiDocument } from "./api-catalogue";
 import { Preferences } from "../../components/preferences";
 import { PageHeading } from "../../components/common";
@@ -49,25 +49,7 @@ export function StandaloneSwagger() {
         />
         <ApiNavigation />
         <div className="api-doc-actions">
-          {!portalInternalEdition && (
-            <>
-              <Button asChild variant="secondary">
-                <a href="/api/workflows.json" download>
-                  {de ? "Geschäftsabläufe (JSON)" : "Business workflows (JSON)"}
-                </a>
-              </Button>
-              <Button asChild variant="secondary">
-                <a href="/api/client.ts" download>
-                  TypeScript
-                </a>
-              </Button>
-              <Button asChild variant="secondary">
-                <a href="/api/client.py" download>
-                  Python
-                </a>
-              </Button>
-            </>
-          )}
+          {!portalInternalEdition && <ApiDownloads />}
           <Button asChild variant="secondary">
             <Link to="/">{de ? "Zum Portal" : "Back to portal"}</Link>
           </Button>
