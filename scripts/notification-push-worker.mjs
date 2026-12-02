@@ -140,6 +140,37 @@ export function requestDetails(config, row) {
     });
 }
 
+/** Read a small RPC reply without retaining error pages or exposing raw parse errors. */
+export async function readWorkerResponse(response, failureCode, allowEmpty = false) {
+    if (!response.ok) {
+        await response.body?.cancel().catch(() => {});
+        throw new Error(failureCode);
+    }
+    if (!response.body) {
+        if (allowEmpty) return null;
+        throw new Error(failureCode);
+    }
+    const reader = response.body.getReader();
+    const chunks = [];
+    let size = 0;
+    try {
+        for (; ;) {
+            const part = await reader.read();
+            if (part.done) break;
+            size += part.value.length;
+            if (size > 65536) throw new Error(failureCode);
+            chunks.push(part.value);
+        }
+        if (!size && allowEmpty) return null;
+        return JSON.parse(Buffer.concat(chunks).toString("utf8"));
+    } catch {
+        await reader.cancel().catch(() => {});
+        throw new Error(failureCode);
+    } finally {
+        reader.releaseLock();
+    }
+}
+
 export async function rpc(config, name, payload, signal) {
     if (
         ![
@@ -163,22 +194,7 @@ export async function rpc(config, name, payload, signal) {
         },
         body: JSON.stringify(payload),
     });
-    if (!response.ok || !response.body) throw new Error("push_rpc_failed");
-    const reader = response.body.getReader();
-    const chunks = [];
-    let size = 0;
-    for (; ;) {
-        const part = await reader.read();
-        if (part.done) break;
-        size += part.value.length;
-        if (size > 65536) {
-            await reader.cancel();
-            throw new Error("push_rpc_failed");
-        }
-        chunks.push(part.value);
-    }
-    const text = Buffer.concat(chunks).toString("utf8");
-    return JSON.parse(text);
+    return readWorkerResponse(response, "push_rpc_failed");
 }
 
 /** Map the provider's delay or UTC HTTP date into the outbox retry bound. */

@@ -122,6 +122,8 @@ outcome failed.
 Follow the outbox recovery process before retrying a message. Structured diagnostic records
 omit request headers, URLs, payloads, credentials, email addresses and message
 text. The course webhook worker records stages by batch and delivery ordinal. Its
-finish event confirms the backend response to the status update. Access to
+finish event confirms the backend response to the status update. Web Push and
+webhook workers stop reading replies over 64 KiB and report malformed replies
+without including the response text. Access to
 container logs follows the deployment's existing log rotation
 and operator permissions.

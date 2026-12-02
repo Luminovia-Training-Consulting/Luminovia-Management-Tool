@@ -6,7 +6,7 @@ import { isIP } from "node:net";
 import { connect as connectTls } from "node:tls";
 import { setTimeout as sleep } from "node:timers/promises";
 import { pathToFileURL } from "node:url";
-import { publicAddress } from "./notification-push-worker.mjs";
+import { publicAddress, readWorkerResponse } from "./notification-push-worker.mjs";
 
 const deliveriesPerBatch = 10;
 const batchesPerPoll = 3;
@@ -207,10 +207,7 @@ async function callBackend(config, action, arguments_) {
     },
     body: JSON.stringify(arguments_),
   });
-  if (!response.ok) throw new Error("webhook_backend_failed");
-  return response.status === 204
-    ? null
-    : JSON.parse((await response.text()) || "null");
+  return readWorkerResponse(response, "webhook_backend_failed", true);
 }
 
 /** Recheck the subscription after DNS resolution, as close to network I/O as possible. */

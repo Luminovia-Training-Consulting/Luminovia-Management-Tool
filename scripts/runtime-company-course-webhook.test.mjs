@@ -510,6 +510,41 @@ test("receiver verification uses raw bytes, the current timestamp and the matchi
   );
 });
 
+test("oversized and malformed backend replies stop the batch without exposing contents", async () => {
+  const oversized = JSON.stringify("x".repeat(65_536));
+  const malformed = "private backend diagnostic";
+  const replies = [oversized, malformed];
+  const server = createServer((request, response) => {
+    request.resume();
+    response.writeHead(200, { "Content-Type": "application/json" });
+    response.end(replies.shift());
+  });
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  try {
+    const config = webhookConfiguration({
+      ...env,
+      PORTAL_WEBHOOK_API_URL: "http://127.0.0.1:" + server.address().port,
+    });
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const entries = [];
+      await assert.rejects(
+        dispatchCompanyWebhooks(config, {
+          resolve: () => assert.fail("Invalid backend replies cannot resolve a receiver"),
+          send: () => assert.fail("Invalid backend replies cannot send a delivery"),
+          record: (entry) => entries.push(entry),
+        }),
+        { message: "webhook_backend_failed" },
+      );
+      assert.deepEqual(entries.map((entry) => entry.event), ["lease_failed"]);
+      assert.doesNotMatch(JSON.stringify(entries), /private backend diagnostic/);
+    }
+  } finally {
+    server.closeAllConnections();
+    await new Promise((resolve) => server.close(resolve));
+  }
+});
+
 test(
   "the private CLI watch process exits cleanly on SIGTERM",
   { timeout: 5000 },
