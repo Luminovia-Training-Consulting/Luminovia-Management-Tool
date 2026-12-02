@@ -94,6 +94,14 @@ const assignmentTexts = {
     "Team {{title}}. Your team shares submissions and feedback.",
   ],
   assignmentsParticipant: ["Teilnehmende Person", "Participant"],
+  assignmentsExtensionInvalidTime: [
+    "Wähle eine eindeutige Uhrzeit in der Zeitzone des Kurses.",
+    "Choose a time that occurs exactly once in the course time zone.",
+  ],
+  assignmentsExtensionUseCurrent: [
+    "Aktuelle Verlängerung übernehmen",
+    "Load current extension",
+  ],
   assignmentsExtend: ["Verlängerung speichern", "Save extension"],
   assignmentsExtensionCurrent: [
     "Aktuelle Verlängerung: {{time}}",

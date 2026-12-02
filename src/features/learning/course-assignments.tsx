@@ -305,27 +305,46 @@ function AssignmentExtension({
   command: Command;
 }) {
   const { t } = useTranslation("learning");
-  const [selected, setSelected] = useState("");
+  const online = useOnline();
+  const [selection, setSelection] = useState({ userId: "", version: 0 });
   const [due, setDue] = useState("");
   const extension = assignment.extensions.find(
-    ({ user_id }) => user_id === selected,
+    ({ user_id }) => user_id === selection.userId,
+  );
+  const stale = (extension?.version ?? 0) !== selection.version;
+  const instant = zonedInstant(due, zone);
+  const invalidTime = Boolean(due && !instant);
+  const canSubmit = Boolean(
+    online &&
+    !stale &&
+    instant &&
+    participants.some(
+      ({ user_id, status }) =>
+        user_id === selection.userId && status === "enrolled",
+    ) &&
+    (!extension || Date.parse(instant) > Date.parse(extension.due_at)),
   );
   const save = useMutation({
-    mutationFn: () =>
+    mutationFn: (deadline: string) =>
       command(
         "extend",
-        {
-          user_id: selected,
-          due_at: zonedInstant(due, zone),
-        },
-        extension?.version ?? 0,
+        { user_id: selection.userId, due_at: deadline },
+        selection.version,
       ),
   });
+  function selectParticipant(userId: string) {
+    const record = assignment.extensions.find(
+      ({ user_id }) => user_id === userId,
+    );
+    setSelection({ userId, version: record?.version ?? 0 });
+    setDue(record ? localTime(record.due_at, zone) : "");
+    save.reset();
+  }
   return (
     <form
       onSubmit={(event) => {
         event.preventDefault();
-        if (selected && due) save.mutate();
+        if (instant && canSubmit && !save.isPending) save.mutate(instant);
       }}
     >
       <fieldset
@@ -337,16 +356,8 @@ function AssignmentExtension({
           {t("assignmentsParticipant")}
           <select
             required
-            value={selected}
-            onChange={(event) => {
-              const user = event.currentTarget.value;
-              const record = assignment.extensions.find(
-                ({ user_id }) => user_id === user,
-              );
-              setSelected(user);
-              setDue(record ? localTime(record.due_at, zone) : "");
-              save.reset();
-            }}
+            value={selection.userId}
+            onChange={(event) => selectParticipant(event.currentTarget.value)}
           >
             <option value="">{t("assignmentsParticipant")}</option>
             {participants
@@ -367,7 +378,7 @@ function AssignmentExtension({
             onChange={(event) => setDue(event.currentTarget.value)}
           />
         </label>
-        <Button type="submit" disabled={!selected || !due}>
+        <Button type="submit" disabled={!canSubmit}>
           {t("assignmentsExtend")}
         </Button>
       </fieldset>
@@ -378,7 +389,23 @@ function AssignmentExtension({
           })}
         </p>
       )}
-      <AssignmentError error={save.error} />
+      {invalidTime && (
+        <Notice kind="error">{t("assignmentsExtensionInvalidTime")}</Notice>
+      )}
+      {stale && (
+        <>
+          <Notice kind="error">{t("assignmentsConflict")}</Notice>
+          <Button
+            type="button"
+            variant="secondary"
+            disabled={save.isPending}
+            onClick={() => selectParticipant(selection.userId)}
+          >
+            {t("assignmentsExtensionUseCurrent")}
+          </Button>
+        </>
+      )}
+      {!stale && <AssignmentError error={save.error} />}
     </form>
   );
 }
@@ -705,7 +732,7 @@ export function CourseAssignments({
               )}
               {canManage && (
                 <AssignmentEditor
-                  key={assignment.assignment_id + ":" + assignment.version}
+                  key={`editor:${assignment.assignment_id}:${assignment.version}`}
                   current={assignment}
                   command={command}
                   zone={zone}
@@ -786,7 +813,7 @@ export function CourseAssignments({
               )}
               {!readOnly && assignment.can_submit && (
                 <AssignmentSubmission
-                  key={assignment.assignment_id + ":" + assignment.version}
+                  key={`submission:${assignment.assignment_id}:${assignment.version}`}
                   assignment={assignment}
                   course={course}
                   command={command}
