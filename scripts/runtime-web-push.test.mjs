@@ -238,6 +238,7 @@ test("pre-write provider disconnect retries; post-write ambiguity is terminal un
 });
 test("worker only accepts exact lease and never resends after completion failure", async () => {
     const calls = [];
+    const events = [];
     let sends = 0;
     const call = async (_c, name, payload) => {
         calls.push([name, payload]);
@@ -249,6 +250,7 @@ test("worker only accepts exact lease and never resends after completion failure
     };
     const result = await run(config, {
         call,
+        record: (event, fields) => events.push({event, ...fields}),
         send: async () => {
             sends++;
             return {outcome: "accepted", code: null};
@@ -258,7 +260,75 @@ test("worker only accepts exact lease and never resends after completion failure
     assert.equal(result.rpc_errors, 1);
     assert.equal(sends, 1);
     assert.equal(calls.length, 4);
+    assert.deepEqual(
+        events.map(({event}) => event),
+        [
+            "reminders_refreshed",
+            "messages_leased",
+            "prepare_complete",
+            "delivery_decided",
+            "finish_failed",
+        ],
+    );
+    assert.equal(events.at(-1).ordinal, 1);
+    const serialized = JSON.stringify(events);
+    for (const privateValue of [
+        row.id,
+        row.lease_token,
+        row.device_token,
+        row.subscription.endpoint,
+        row.subscription.keys.auth,
+        "private service key",
+    ])
+        assert.equal(serialized.includes(privateValue), false);
 });
+test("an invalid lease batch stops before any notification is sent", async () => {
+    const events = [];
+    let sends = 0;
+    await assert.rejects(
+        run(config, {
+            call: async (_config, name) => {
+                if (name === "refresh_push_reminders") return 0;
+                if (name === "lease_notification_push")
+                    return [{id: row.id, lease_token: row.lease_token}, null];
+                throw new Error("unexpected prepare");
+            },
+            send: async () => {
+                sends++;
+            },
+            record: (event, fields) => events.push({event, ...fields}),
+        }),
+        /push_leases_invalid/,
+    );
+    assert.equal(sends, 0);
+    assert.deepEqual(
+        events.map(({event}) => event),
+        ["reminders_refreshed", "message_lease_failed"],
+    );
+});
+
+test("records an exhausted batch deadline without preparing a push", async () => {
+    const controller = new AbortController();
+    const events = [];
+    const result = await run(config, {
+        signal: controller.signal,
+        call: async (_config, name) => {
+            if (name === "refresh_push_reminders") return 1;
+            if (name === "lease_notification_push") {
+                controller.abort();
+                return [{id: row.id, lease_token: row.lease_token}];
+            }
+            assert.fail("Unexpected prepare after deadline");
+        },
+        send: async () =>
+            assert.fail("Unexpected provider delivery after deadline"),
+        record: (event, fields) => events.push({event, ...fields}),
+    });
+    assert.equal(result.rpc_errors, 1);
+    assert.equal(events.at(-1).event, "batch_deadline_reached");
+    assert.equal(events.at(-1).ordinal, 1);
+});
+
 test("disabled/default CLI makes no network call", async () => {
     assert.equal(await main([], env), 0);
     assert.equal(await main(["--run"], {}), 0);

@@ -4,7 +4,7 @@ import {BlockList, isIP} from "node:net";
 import https from "node:https";
 import {pathToFileURL} from "node:url";
 import * as webPush from "web-push";
-import {createECDH} from "node:crypto";
+import {createECDH, randomUUID} from "node:crypto";
 
 const providers = new Set([
     "fcm.googleapis.com",
@@ -286,9 +286,16 @@ export async function transmit(
     });
 }
 
+const leaseUuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
+
 export async function run(
     config,
-    {call = rpc, send = transmit, signal = AbortSignal.timeout(240000)} = {},
+    {
+        call = rpc,
+        send = transmit,
+        signal = AbortSignal.timeout(240000),
+        record,
+    } = {},
 ) {
     const counts = {
         accepted: 0,
@@ -299,48 +306,97 @@ export async function run(
         suppressed: 0,
         rpc_errors: 0,
     };
-    const refreshed = await call(
-        config,
-        "refresh_push_reminders",
-        {p_limit: 100},
-        signal,
-    );
-    if (!Number.isInteger(refreshed) || refreshed < 0 || refreshed > 100000)
-        throw new Error("push_reminder_count_invalid");
-    const leases = await call(
-        config,
-        "lease_notification_push",
-        {p_limit: 20},
-        signal,
-    );
-    if (!Array.isArray(leases) || leases.length > 20)
-        throw new Error("push_leases_invalid");
-    for (const lease of leases) {
-        if (signal.aborted) break;
+    const log = (event, started, fields = {}) =>
+        record?.(event, {
+            duration_ms: Math.round(performance.now() - started),
+            ...fields,
+        });
+    let started = performance.now();
+    try {
+        const count = await call(
+            config,
+            "refresh_push_reminders",
+            {p_limit: 100},
+            signal,
+        );
+        if (!Number.isInteger(count) || count < 0 || count > 100000)
+            throw new Error("push_reminder_count_invalid");
+        log("reminders_refreshed", started, {count});
+    } catch (error) {
+        log("reminders_refresh_failed", started);
+        throw error;
+    }
+
+    started = performance.now();
+    let leases;
+    try {
+        leases = await call(
+            config,
+            "lease_notification_push",
+            {p_limit: 20},
+            signal,
+        );
         if (
-            !/^[0-9a-f-]{36}$/.test(lease.id ?? "") ||
-            !/^[0-9a-f-]{36}$/.test(lease.lease_token ?? "")
+            !Array.isArray(leases) ||
+            leases.length > 20 ||
+            !leases.every(
+                (lease) =>
+                    leaseUuid.test(lease?.id ?? "") &&
+                    leaseUuid.test(lease?.lease_token ?? ""),
+            )
         )
-            throw new Error("push_lease_invalid");
+            throw new Error("push_leases_invalid");
+        log("messages_leased", started, {count: leases.length});
+    } catch (error) {
+        log("message_lease_failed", started);
+        throw error;
+    }
+
+    for (const [index, lease] of leases.entries()) {
+        const ordinal = index + 1;
+        started = performance.now();
+        if (signal.aborted) {
+            counts.rpc_errors++;
+            log("batch_deadline_reached", started, {ordinal});
+            break;
+        }
         const args = {p_id: lease.id, p_lease_token: lease.lease_token};
         let row;
         try {
             row = await call(config, "prepare_notification_push", args, signal);
         } catch {
             counts.rpc_errors++;
+            log("prepare_failed", started, {ordinal});
             continue;
         }
         if (row === null) {
             counts.suppressed++;
+            log("message_suppressed", started, {ordinal});
             continue;
         }
+        log("prepare_complete", started, {ordinal});
+
+        started = performance.now();
         let result;
-        if (row.id !== lease.id || row.lease_token !== lease.lease_token)
-            result = {outcome: "failed", code: "lease_payload_invalid"};
-        else result = await send(config, row, {signal});
-        counts[result.outcome]++;
         try {
-            if (
+            result =
+                row?.id !== lease.id || row.lease_token !== lease.lease_token
+                    ? {outcome: "failed", code: "lease_payload_invalid"}
+                    : await send(config, row, {signal});
+            counts[result.outcome]++;
+            log("delivery_decided", started, {
+                ordinal,
+                outcome: result.outcome,
+            });
+        } catch (error) {
+            log("delivery_failed", started, {ordinal});
+            throw error;
+        }
+
+        started = performance.now();
+        let finished = false;
+        try {
+            finished =
                 (await call(
                     config,
                     "finish_notification_push",
@@ -351,12 +407,12 @@ export async function run(
                         p_retry_after: result.retryAfter ?? null,
                     },
                     AbortSignal.timeout(15000),
-                )) !== true
-            )
-                counts.rpc_errors++;
+                )) === true;
         } catch {
-            counts.rpc_errors++;
+            // An accepted push cannot be retried when its completion is unconfirmed.
         }
+        if (!finished) counts.rpc_errors++;
+        log(finished ? "finish_complete" : "finish_failed", started, {ordinal});
     }
     return counts;
 }
@@ -368,15 +424,33 @@ export async function main(argv = process.argv.slice(2), env = process.env) {
         );
         return 0;
     }
+    const batch = randomUUID();
+    const record = (event, fields) => {
+        console.log(
+            JSON.stringify({
+                timestamp: new Date().toISOString(),
+                service: "notification-push-worker",
+                batch,
+                event,
+                ...fields,
+            }),
+        );
+    };
     try {
         const config = configuration(env);
-        const counts = await run(config);
-        console.log(JSON.stringify({status: "batch_complete", ...counts}));
+        const counts = await run(config, {record});
+        console.log(
+            JSON.stringify({status: "batch_complete", batch, ...counts}),
+        );
         return Number(
-            counts.failed + counts.uncertain + counts.retry + counts.rpc_errors > 0,
+            counts.failed +
+                counts.uncertain +
+                counts.retry +
+                counts.rpc_errors >
+                0,
         );
     } catch {
-        console.error(JSON.stringify({status: "push_worker_failed"}));
+        console.error(JSON.stringify({status: "push_worker_failed", batch}));
         return 1;
     }
 }
