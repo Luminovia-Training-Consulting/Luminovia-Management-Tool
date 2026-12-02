@@ -235,6 +235,8 @@ export function CoursesPage() {
   const [seriesResults, setSeriesResults] = useState<string[]>([]);
   const [runEdit, setRunEdit] = useState<CourseRun | null | undefined>();
   const [runSaving, setRunSaving] = useState(false);
+  const [creatorPending, setCreatorPending] = useState(false);
+  const [creatorToClose, setCreatorToClose] = useState<string>();
   const [focusTarget, setFocusTarget] = useState<"schedule" | "organisation">();
   const [params, setParams] = useSearchParams();
   const creatorText = useTranslation("courseCreator").t;
@@ -477,6 +479,10 @@ export function CoursesPage() {
       !template.building_block_id &&
       !template.building_block_source_id);
   const navigate = useNavigate();
+  const closeCreator = () => {
+    setCreatorToClose(undefined);
+    setCourseView(tab === "templates" ? { tab: "templates" } : {}, true);
+  };
   const startCreator = () =>
     setCourseView({ creator: crypto.randomUUID(), startCreator: "1" });
   const openCreator = (id: string) => setCourseView({ creator: id });
@@ -1773,11 +1779,9 @@ export function CoursesPage() {
       <Dialog
         open={Boolean(creatorId)}
         onOpenChange={(open) => {
-          if (!open && !runSaving)
-            setCourseView(
-              tab === "templates" ? { tab: "templates" } : {},
-              true,
-            );
+          if (open || runSaving) return;
+          if (creatorPending) setCreatorToClose(creatorId);
+          else closeCreator();
         }}
         closeDisabled={runSaving}
         title={creatorText(manage ? "start" : "startCourse")}
@@ -1848,6 +1852,7 @@ export function CoursesPage() {
                 companyOnly={!manage}
                 canPrepareOffer={canPrepareOffer}
                 canReadBlockPlanning={manage}
+                onDraftPendingChange={setCreatorPending}
                 onBusy={setRunSaving}
                 onDone={(_result, offer, run) => {
                   if (creatorRecord?.from_enquiry) {
@@ -1867,6 +1872,33 @@ export function CoursesPage() {
           ) : (
             <Notice kind="error">{creatorText("error")}</Notice>
           ))}
+      </Dialog>
+      <Dialog
+        open={Boolean(creatorId) && creatorToClose === creatorId}
+        onOpenChange={(open) => {
+          if (!open) setCreatorToClose(undefined);
+        }}
+        title={creatorText("closeDraftTitle")}
+        description={creatorText(
+          creatorPending ? "closeUnsavedDraft" : "closeSavedDraft",
+        )}
+      >
+        <div className="form-actions">
+          <Button
+            type="button"
+            variant="secondary"
+            onClick={() => setCreatorToClose(undefined)}
+          >
+            {creatorText("resume")}
+          </Button>
+          <Button
+            type="button"
+            variant={creatorPending ? "danger" : "default"}
+            onClick={closeCreator}
+          >
+            {creatorText(creatorPending ? "closeAnyway" : "closeDraft")}
+          </Button>
+        </div>
       </Dialog>
       <Dialog
         open={

@@ -431,6 +431,7 @@ export function RunForm({
   canReadBlockPlanning,
   onDone,
   onBusy,
+  onDraftPendingChange,
 }: {
   original?: CourseRun;
   templates: (Pick<Template, "id" | "title"> &
@@ -458,6 +459,7 @@ export function RunForm({
     savedRun?: string,
   ) => void;
   onBusy: (busy: boolean) => void;
+  onDraftPendingChange?: (pending: boolean) => void;
 }) {
   const { t, i18n } = useTranslation("operations");
   const creatorText = useTranslation("courseCreator").t;
@@ -1587,6 +1589,7 @@ export function RunForm({
               content: { ...content.getValues(), ...creatorContentValues },
             }}
             saver={draftSaver}
+            onPendingChange={onDraftPendingChange}
             busy={save.isPending}
             onReload={() => reloadCreator?.()}
           />

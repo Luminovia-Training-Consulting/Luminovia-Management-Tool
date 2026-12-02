@@ -192,3 +192,40 @@ test("recovers a lost offer save receipt, restores newer edits and confirms once
     await checked(service.auth.admin.deleteUser(manager.id));
   }
 });
+
+test("keeps the course creator open until the user confirms closing unsaved edits", async ({
+  page,
+  context,
+}) => {
+  const manager = await actor("Fictional course editor", "management");
+  await login(page, manager.email);
+  await page.getByLabel(/^(Sprache|Language)$/).selectOption("de");
+  await page.goto(`/courses?creator=${randomUUID()}&startCreator=1`);
+  const creator = page.getByRole("dialog", {
+    name: "Kurs- und Auftragsassistent starten",
+  });
+  const title = creator.getByRole("textbox", { name: "Titel", exact: true });
+  const save = creator.getByRole("button", { name: "Zwischenstand speichern" });
+  await expect(save).toBeEnabled();
+  await context.setOffline(true);
+  try {
+    await expect(save).toBeDisabled();
+    await title.fill("Fictional unsaved course");
+    await creator.getByRole("button", { name: "Schließen" }).click();
+    const confirmation = page.getByRole("dialog", {
+      name: "Kursassistent schließen?",
+    });
+    await confirmation
+      .getByRole("button", { name: "Weiterbearbeiten" })
+      .click();
+    await expect(title).toHaveValue("Fictional unsaved course");
+    await creator.getByRole("button", { name: "Schließen" }).click();
+    await confirmation
+      .getByRole("button", { name: "Trotzdem schließen" })
+      .click();
+    await expect(creator).toHaveCount(0);
+    await expect(page).not.toHaveURL(/creator=/);
+  } finally {
+    await context.setOffline(false);
+  }
+});

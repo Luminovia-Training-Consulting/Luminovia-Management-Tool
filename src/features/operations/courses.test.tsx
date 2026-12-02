@@ -14,7 +14,11 @@ import {
   within,
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import {
+  onlineManager,
+  QueryClient,
+  QueryClientProvider,
+} from "@tanstack/react-query";
 import { MemoryRouter, useLocation } from "react-router-dom";
 import i18n from "../../lib/i18n";
 import type { Topic } from "../../lib/types";
@@ -345,7 +349,45 @@ afterEach(() => {
   // Release observers and the online-state override; no retries survive a case.
   cleanup();
   clients.splice(0).forEach((client) => client.clear());
+  onlineManager.setOnline(true);
   vi.restoreAllMocks();
+});
+
+it("keeps unconfirmed course creator edits when closing or reloading by mistake", async () => {
+  renderCourses({ path: `/courses?creator=${runId}&startCreator=1` });
+  const creator = await screen.findByRole("dialog", {
+    name: "Kurs- und Auftragsassistent starten",
+  });
+  const fields = within(creator);
+  const title = await fields.findByRole("textbox", { name: "Titel" });
+  await fields.findByRole("button", { name: "Zwischenstand speichern" });
+  await act(async () => {
+    state.online = false;
+    window.dispatchEvent(new Event("offline"));
+  });
+  await userEvent.type(title, "Fictional unsaved course");
+  const unload = new Event("beforeunload", { cancelable: true });
+  expect(window.dispatchEvent(unload)).toBe(false);
+
+  await userEvent.click(fields.getByRole("button", { name: "Schließen" }));
+  const confirmation = within(
+    await screen.findByRole("dialog", {
+      name: "Kursassistent schließen?",
+    }),
+  );
+  await userEvent.click(
+    confirmation.getByRole("button", { name: "Weiterbearbeiten" }),
+  );
+  expect(title).toHaveValue("Fictional unsaved course");
+
+  await userEvent.click(fields.getByRole("button", { name: "Schließen" }));
+  await userEvent.click(
+    await screen.findByRole("button", { name: "Trotzdem schließen" }),
+  );
+  expect(creator).not.toBeInTheDocument();
+  expect(
+    window.dispatchEvent(new Event("beforeunload", { cancelable: true })),
+  ).toBe(true);
 });
 
 it("recovers a server-saved creator draft and confirms the course with its recorded revision", async () => {

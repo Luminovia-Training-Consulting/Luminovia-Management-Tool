@@ -2,7 +2,7 @@
  * Private persisted course creation. The caller supplies complete form snapshots
  * so incomplete input can be saved without creating a template or a course.
  */
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { Button } from "../../components/ui/button";
@@ -26,6 +26,7 @@ export function DraftSaveBar<Snapshot>({
   saver,
   busy,
   onReload,
+  onPendingChange,
 }: {
   snapshot: Snapshot;
   saver: {
@@ -34,6 +35,7 @@ export function DraftSaveBar<Snapshot>({
   };
   busy: boolean;
   onReload: () => void | Promise<void>;
+  onPendingChange?: (pending: boolean) => void;
 }) {
   const { t } = useTranslation("courseCreator");
   const online = useOnline();
@@ -65,6 +67,20 @@ export function DraftSaveBar<Snapshot>({
       setReloading(false);
     }
   }
+
+  useLayoutEffect(() => {
+    onPendingChange?.(pending);
+  }, [onPendingChange, pending]);
+  useLayoutEffect(() => () => onPendingChange?.(false), [onPendingChange]);
+  useEffect(() => {
+    if (!pending) return;
+    function warn(event: BeforeUnloadEvent) {
+      event.preventDefault();
+      event.returnValue = "";
+    }
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [pending]);
 
   useEffect(() => {
     latest.current = snapshot;
@@ -124,6 +140,7 @@ export function CourseCreatorDraftSaveBar(props: {
   saver: CourseCreatorDraftSaver;
   busy: boolean;
   onReload: () => void | Promise<void>;
+  onPendingChange?: (pending: boolean) => void;
 }) {
   return <DraftSaveBar {...props} />;
 }

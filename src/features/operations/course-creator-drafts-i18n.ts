@@ -51,6 +51,17 @@ const labels = {
     "Der gespeicherte Stand konnte nicht geladen werden. Deine Eingaben bleiben in diesem Fenster erhalten.",
     "The saved revision could not be loaded. Your edits are still available in this window.",
   ],
+  closeDraftTitle: ["Kursassistent schließen?", "Close the course creator?"],
+  closeUnsavedDraft: [
+    "Die letzten Änderungen sind noch nicht gespeichert. Du kannst weiterbearbeiten und den Zwischenstand speichern.",
+    "Your latest changes are still unsaved. You can keep editing and save your progress.",
+  ],
+  closeSavedDraft: [
+    "Dein Zwischenstand ist gespeichert.",
+    "Your progress has been saved.",
+  ],
+  closeAnyway: ["Trotzdem schließen", "Close anyway"],
+  closeDraft: ["Assistent schließen", "Close creator"],
   saveDraft: ["Zwischenstand speichern", "Save progress"],
   unchanged: [
     "Entwurf noch ohne Zwischenstand.",
