@@ -46,11 +46,13 @@ function DeliveryFields({
   value,
   venues,
   inherit,
+  disabled,
   change,
 }: {
   value: DeliveryConfig;
   venues: Venue[];
   inherit: boolean;
+  disabled: boolean;
   change: (value: DeliveryConfig) => void;
 }) {
   const id = useId();
@@ -61,6 +63,7 @@ function DeliveryFields({
       <Field id={`${id}-mode`} label={t("mode")}>
         <select
           id={`${id}-mode`}
+          disabled={disabled}
           value={value.mode ?? ""}
           onChange={(event) => {
             const mode = deliveryMode.safeParse(event.currentTarget.value).data;
@@ -78,6 +81,7 @@ function DeliveryFields({
       <Field id={`${id}-venue`} label={t("venue")}>
         <select
           id={`${id}-venue`}
+          disabled={disabled}
           value={
             value.venue_id ?? (inherit && value.venue_id === null ? "none" : "")
           }
@@ -111,6 +115,7 @@ function DeliveryFields({
       <Field id={`${id}-platform`} label={t("meeting_platform")}>
         <select
           id={`${id}-platform`}
+          disabled={disabled}
           value={value.meeting_platform ?? ""}
           onChange={(event) => {
             const platform = event.currentTarget
@@ -143,6 +148,7 @@ function DeliveryFields({
           <input
             id={`${id}-${field}`}
             maxLength={2000}
+            disabled={disabled}
             type={field === "meeting_url" ? "url" : "text"}
             placeholder={inherit ? t("inherit") : undefined}
             value={value[field] ?? ""}
@@ -240,6 +246,7 @@ function DeliveryEditor({
           value={defaults}
           venues={venues}
           inherit={false}
+          disabled={save.isPending}
           change={setDefaults}
         />
       </fieldset>
@@ -247,6 +254,7 @@ function DeliveryEditor({
         <input
           type="checkbox"
           checked={enabled}
+          disabled={save.isPending}
           onChange={(event) => setEnabled(event.currentTarget.checked)}
         />
         {t("individual")}
@@ -268,6 +276,7 @@ function DeliveryEditor({
                 value={current ?? {}}
                 venues={venues}
                 inherit
+                disabled={save.isPending}
                 change={(value) =>
                   setChanges((previous) => ({ ...previous, [slot.id]: value }))
                 }
@@ -277,6 +286,7 @@ function DeliveryEditor({
                   type="button"
                   variant="secondary"
                   size="sm"
+                  disabled={save.isPending}
                   onClick={() =>
                     setChanges((previous) => ({ ...previous, [slot.id]: null }))
                   }
