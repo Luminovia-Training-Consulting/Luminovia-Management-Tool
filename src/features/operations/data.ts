@@ -150,6 +150,8 @@ export interface CourseRun {
   archived_at: string | null;
   created_at?: string;
   course_sessions: { id: string; starts_at: string; ends_at: string }[];
+  course_templates?: Template | null;
+  organisations?: { name: string } | null;
   jobs?: {
     id: string;
     title: string;
@@ -237,11 +239,19 @@ export const templatesQuery = (actor: string, company?: string) =>
       }),
   });
 /** Read course_runs through the native client, propagate access/read failures and scope cached data to the actor and requested resource. */
-export const runsQuery = (actor: string, withAssignments = false) =>
+export const runsQuery = (
+  actor: string,
+  withAssignments = false,
+  withCatalogueMetadata = false,
+) =>
   queryOptions({
-    queryKey: withAssignments
-      ? ["operations", "runs", actor, "assignments"]
-      : ["operations", "runs", actor],
+    queryKey: [
+      "operations",
+      "runs",
+      actor,
+      ...(withAssignments ? ["assignments"] : []),
+      ...(withCatalogueMetadata ? ["catalogue-metadata"] : []),
+    ],
     queryFn: ({ signal }) =>
       readDirectoryPages<CourseRun>((from, to) => {
         const query = db()
@@ -251,7 +261,11 @@ export const runsQuery = (actor: string, withAssignments = false) =>
               withAssignments
                 ? ",capacity,job_claims(status,lecturer_id,profiles!job_claims_lecturer_id_fkey(display_name))"
                 : ""
-            })`,
+            })${
+              withCatalogueMetadata
+                ? ",course_templates(id,owner_organisation_id,title,description,syllabus,prerequisites,archived_at,building_block_id,building_block_source_id,course_template_topics(topic_id)),organisations(name)"
+                : ""
+            }`,
           )
           .order("created_at", { ascending: false })
           .order("id")

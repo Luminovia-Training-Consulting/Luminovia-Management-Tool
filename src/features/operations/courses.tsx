@@ -203,6 +203,13 @@ export function CoursesPage() {
   const roles = useQuery(userRolesQuery(actor));
   const scopeReady = permissions.isSuccess && roles.isSuccess;
   const companyViewer = !manage && roles.data?.includes("client");
+  // Compound accounts can also receive course access through their independent
+  // teaching, enrolment or administrative roles.
+  const companyOnlyCatalogue =
+    Boolean(companyViewer) &&
+    roles.data?.length === 1 &&
+    !permissions.data?.includes("jobs.manage") &&
+    !permissions.data?.includes("organisations.manage");
   const teachingCourseList = !manage && hasTeachingRole(roles.data);
   // Lecturers use the directories to enrich cards. Course content and access
   // still depend on the authorized runs and templates queries.
@@ -286,7 +293,8 @@ export function CoursesPage() {
       : "runs";
   // A company library already has its owner names. Taxonomy is needed by run
   // cards and is loaded separately by editors when their fields are opened.
-  const needsOrganisationDirectory = manage || tab === "runs";
+  const needsOrganisationDirectory =
+    manage || (tab === "runs" && !companyOnlyCatalogue);
   const needsTopics = tab === "runs";
   const orgs = useQuery({
     ...orgQuery(actor),
@@ -309,13 +317,25 @@ export function CoursesPage() {
       recoveredCompany.id !== templateCompanyId,
     ),
   });
+  const needsCompanyLibrary =
+    Boolean(templateCompanyId) &&
+    (!companyOnlyCatalogue ||
+      tab === "templates" ||
+      params.has("template") ||
+      Boolean(creatorId));
+  // The Runs page still offers series creation under Course tools, even
+  // when a reusable company template has not produced any runs yet.
+  const companyLibraryForTools =
+    !needsCompanyLibrary && Boolean(templateCompanyId) && toolsUsed;
   const companyLibrary = useQuery({
     ...templatesQuery(actor, templateCompanyId),
-    enabled: Boolean(templateCompanyId),
+    enabled: needsCompanyLibrary || companyLibraryForTools,
   });
-  // The run overview still needs authorized run titles across memberships, but
-  // it is not a source of company library options or of scoped detail records.
-  const useRunMetadata = !companyViewer || tab === "runs" || params.has("run");
+  // Pure company accounts receive RLS-filtered metadata with the visible runs.
+  // Other actors retain their independent template catalogue.
+  const useRunMetadata =
+    !companyOnlyCatalogue &&
+    (!companyViewer || tab === "runs" || params.has("run"));
   const templates = useQuery({
     ...templatesQuery(actor),
     enabled: scopeReady && useRunMetadata,
@@ -324,7 +344,7 @@ export function CoursesPage() {
   const needsRuns =
     tab === "runs" || params.has("run") || (manage && params.has("template"));
   const runs = useQuery({
-    ...runsQuery(actor, canPrepareOffer),
+    ...runsQuery(actor, canPrepareOffer, companyOnlyCatalogue),
     // Choose the projection once permissions resolve. Otherwise staff first
     // download the basic catalogue and then request it again with assignments.
     enabled: scopeReady && needsRuns,
@@ -351,18 +371,39 @@ export function CoursesPage() {
     setCourseView(next === "templates" ? { tab: next } : {});
   };
   const canCreateTemplate = manage || Boolean(templateCompany);
-  const templatesById = useMemo(
-    () => new Map(templates.data?.map((item) => [item.id, item])),
-    [templates.data],
+  const templatesById = useMemo(() => {
+    if (!companyOnlyCatalogue)
+      return new Map(templates.data?.map((item) => [item.id, item]));
+    const visible = new Map<string, Template>();
+    for (const { course_templates: template } of runs.data ?? []) {
+      if (template) visible.set(template.id, template);
+    }
+    return visible;
+  }, [companyOnlyCatalogue, runs.data, templates.data]);
+  const findTemplate = useCallback(
+    (run: CourseRun) =>
+      companyOnlyCatalogue
+        ? (run.course_templates ?? undefined)
+        : templatesById.get(run.template_id),
+    [companyOnlyCatalogue, templatesById],
   );
   const organisationsById = useMemo(
-    () => new Map(orgs.data?.map((item) => [item.id, item])),
-    [orgs.data],
+    () =>
+      new Map(
+        companyOnlyCatalogue ? [] : orgs.data?.map((item) => [item.id, item]),
+      ),
+    [companyOnlyCatalogue, orgs.data],
   );
-  const companyOrganisationsById = useMemo(
-    () => new Map(ownCompanies.data?.map((item) => [item.id, item])),
-    [ownCompanies.data],
-  );
+  const companyOrganisationNames = useMemo(() => {
+    const names = new Map(ownCompanies.data?.map(({ id, name }) => [id, name]));
+    if (companyOnlyCatalogue) {
+      for (const run of runs.data ?? []) {
+        if (run.organisation_id && run.organisations)
+          names.set(run.organisation_id, run.organisations.name);
+      }
+    }
+    return names;
+  }, [companyOnlyCatalogue, ownCompanies.data, runs.data]);
   const topicsById = useMemo(
     () => new Map(topics.data?.map((item) => [item.id, item])),
     [topics.data],
@@ -415,9 +456,9 @@ export function CoursesPage() {
     (id: string | null | undefined) =>
       id
         ? (organisationsById.get(id)?.name ??
-          (companyViewer ? companyOrganisationsById.get(id)?.name : undefined))
+          (companyViewer ? companyOrganisationNames.get(id) : undefined))
         : undefined,
-    [organisationsById, companyViewer, companyOrganisationsById],
+    [organisationsById, companyViewer, companyOrganisationNames],
   );
   const canManageTemplate = useCallback(
     (template: Template) =>
@@ -508,7 +549,7 @@ export function CoursesPage() {
   const [savedRun, setSavedRun] = useState<string>();
   const bulkItem = (run: CourseRun) => ({
     id: run.id,
-    title: templatesById.get(run.template_id)?.title ?? t("courses"),
+    title: findTemplate(run)?.title ?? t("courses"),
     published: run.published,
     archived_at: run.archived_at,
     organisation_id: run.organisation_id,
@@ -571,7 +612,7 @@ export function CoursesPage() {
     if (!searchingRuns) return null;
     return new Map(
       (runs.data ?? []).map((run) => {
-        const template = templatesById.get(run.template_id);
+        const template = findTemplate(run);
         const lecturers = canPrepareOffer
           ? (assignmentsByRun
               .get(run.id)
@@ -596,7 +637,7 @@ export function CoursesPage() {
   }, [
     searchingRuns,
     runs.data,
-    templatesById,
+    findTemplate,
     organisationName,
     canPrepareOffer,
     assignmentsByRun,
@@ -657,8 +698,16 @@ export function CoursesPage() {
     () =>
       manage
         ? (templates.data ?? [])
-        : (companyLibrary.data ?? []).filter(canManageTemplate),
-    [manage, templates.data, companyLibrary.data, canManageTemplate],
+        : (companyLibrary.isError ? [] : (companyLibrary.data ?? [])).filter(
+            canManageTemplate,
+          ),
+    [
+      manage,
+      templates.data,
+      companyLibrary.isError,
+      companyLibrary.data,
+      canManageTemplate,
+    ],
   );
   const blockCodes = useMemo(
     () => new Map(blockPlanning.data?.map((block) => [block.id, block.code])),
@@ -701,7 +750,7 @@ export function CoursesPage() {
     ) : null;
   if (
     (useRunMetadata && templates.isError) ||
-    (Boolean(templateCompany) && companyLibrary.isError) ||
+    (needsCompanyLibrary && companyLibrary.isError) ||
     (companyViewer && ownCompanies.isError) ||
     roles.isError ||
     (needsRuns && runs.isError) ||
@@ -716,7 +765,7 @@ export function CoursesPage() {
         <ErrorState
           retry={() => {
             if (scopeReady && useRunMetadata) void templates.refetch();
-            if (templateCompany) void companyLibrary.refetch();
+            if (needsCompanyLibrary) void companyLibrary.refetch();
             if (companyViewer) void ownCompanies.refetch();
             void roles.refetch();
             if (scopeReady && needsRuns) void runs.refetch();
@@ -729,7 +778,7 @@ export function CoursesPage() {
     );
   if (
     (useRunMetadata && templates.isPending) ||
-    (Boolean(templateCompany) && companyLibrary.isPending) ||
+    (needsCompanyLibrary && companyLibrary.isPending) ||
     (companyViewer && ownCompanies.isPending) ||
     roles.isPending ||
     (needsRuns && runs.isPending) ||
@@ -744,7 +793,6 @@ export function CoursesPage() {
         <Loading />
       </>
     );
-  const findTemplate = (run: CourseRun) => templatesById.get(run.template_id);
   const creatorTemplate =
     creatorId && creatorFresh && !creatorRecord
       ? visibleTemplates.find(
@@ -1048,6 +1096,12 @@ export function CoursesPage() {
                         }
                       />
                     )}
+                  {companyLibraryForTools && companyLibrary.isPending && (
+                    <Loading />
+                  )}
+                  {companyLibraryForTools && companyLibrary.isError && (
+                    <ErrorState retry={() => void companyLibrary.refetch()} />
+                  )}
                   {canPlanSeries && (
                     <Button
                       variant="secondary"

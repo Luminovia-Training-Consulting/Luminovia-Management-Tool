@@ -59,6 +59,7 @@ const state = vi.hoisted(() => ({
   rpc: vi.fn(),
   accountRequest: vi.fn(),
   from: vi.fn(),
+  select: vi.fn(),
   online: true,
   series: null as unknown,
   tables: {} as Record<string, unknown[]>,
@@ -123,6 +124,25 @@ function LocationProbe() {
   );
 }
 
+/** Emulate the optional relations returned by PostgREST; a null fixture relation is a denied read. */
+function embeddedRuns(
+  runs: CourseRun[],
+  templates: Template[],
+  organisations: Organisation[],
+) {
+  return runs.map((entry) => ({
+    ...entry,
+    course_templates:
+      entry.course_templates === undefined
+        ? (templates.find(({ id }) => id === entry.template_id) ?? null)
+        : entry.course_templates,
+    organisations:
+      entry.organisations === undefined
+        ? (organisations.find(({ id }) => id === entry.organisation_id) ?? null)
+        : entry.organisations,
+  }));
+}
+
 /** Mount the production page with actor-scoped query data and real form/dialog state. */
 function renderCourses({
   permissions = ["courses.manage"],
@@ -165,14 +185,15 @@ function renderCourses({
   if (blocks.length)
     client.setQueryData(buildingBlockPlanningQuery(actor).queryKey, blocks);
   if (!coldStart && !coldDirectories) {
-    client.setQueryData(
-      runsQuery(
-        actor,
-        permissions.includes("courses.manage") &&
-          permissions.includes("jobs.manage"),
-      ).queryKey,
-      runs,
-    );
+    const withAssignments =
+      permissions.includes("courses.manage") &&
+      permissions.includes("jobs.manage");
+    client.setQueryData(runsQuery(actor, withAssignments).queryKey, runs);
+    if (roles.includes("client"))
+      client.setQueryData(
+        runsQuery(actor, false, true).queryKey,
+        embeddedRuns(runs, templates, organisations),
+      );
   }
   if (!coldStart) {
     client.setQueryData(["permissions", actor], permissions);
@@ -272,11 +293,25 @@ beforeEach(async () => {
     throw new Error("Unexpected account request");
   });
   state.from.mockReset();
+  state.select.mockReset();
   state.from.mockImplementation((table: string) => {
     let rows = state.tables[table] ?? [];
     const metadata = state.metadata[table];
     const query = {
-      select: () => query,
+      select: (projection: string) => {
+        state.select(table, projection);
+        if (
+          table === "course_runs" &&
+          projection.includes("course_templates(") &&
+          projection.includes("organisations(name)")
+        )
+          rows = embeddedRuns(
+            rows as CourseRun[],
+            (state.tables.course_templates ?? []) as Template[],
+            (state.tables.organisations ?? []) as Organisation[],
+          );
+        return query;
+      },
       order: () => query,
       limit: () => query,
       eq: (column: string, value: string) => {
@@ -2636,9 +2671,126 @@ it("opens a company template without fetching course pages, taxonomy or the orga
     await screen.findByRole("button", { name: "Kurs ansehen" }),
   ).toBeVisible();
   expect(state.from).toHaveBeenCalledWith("topics");
-  expect(state.from).toHaveBeenCalledWith("organisations");
+  expect(state.from).not.toHaveBeenCalledWith("organisations");
   expect(state.from).toHaveBeenCalledWith("course_runs");
 });
+
+it("keeps visible runs across company memberships without scanning unrelated metadata", async () => {
+  const secondCompany = {
+    ...organisation,
+    id: "c4000000-0000-4000-8000-000000000002",
+    name: "Fictional second company",
+  };
+  const otherTemplate = {
+    ...template,
+    id: "c1000000-0000-4000-8000-000000000002",
+    title: "Second membership course",
+    owner_organisation_id: secondCompany.id,
+  };
+  const hiddenTemplate = {
+    ...template,
+    id: "c1000000-0000-4000-8000-000000000003",
+    title: "Denied template from another company",
+  };
+  const client = renderCourses({
+    permissions: [],
+    roles: ["client"],
+    coldDirectories: true,
+    // An explicitly selected company limits the library, never the run list.
+    path: `/courses?company=${companyId}`,
+    organisations: [organisation, secondCompany],
+    templates: [
+      template,
+      otherTemplate,
+      hiddenTemplate,
+      {
+        ...template,
+        id: "c1000000-0000-4000-8000-000000000004",
+        owner_organisation_id: companyId,
+        title: "Reusable series template",
+      },
+    ],
+    runs: [
+      { ...run, organisation_id: companyId },
+      {
+        ...run,
+        id: "c2000000-0000-4000-8000-000000000002",
+        organisation_id: secondCompany.id,
+        template_id: otherTemplate.id,
+      },
+      {
+        ...run,
+        id: "c2000000-0000-4000-8000-000000000003",
+        organisation_id: secondCompany.id,
+        template_id: hiddenTemplate.id,
+        course_templates: null,
+        organisations: null,
+      },
+    ],
+  });
+
+  const user = userEvent.setup();
+  expect(
+    await screen.findByRole("heading", { name: template.title }),
+  ).toBeVisible();
+  const second = screen
+    .getByRole("heading", { name: otherTemplate.title })
+    .closest("article")!;
+  expect(within(second).getByText(/Fictional second company/)).toBeVisible();
+  const hidden = screen
+    .getByRole("heading", { name: "Kursvorlage" })
+    .closest("article")!;
+  expect(within(hidden).getByText(/Fictional second company/)).toBeVisible();
+  expect(screen.queryByText(hiddenTemplate.title)).toBeNull();
+  await user.click(
+    within(hidden).getByRole("button", { name: "Kurs ansehen" }),
+  );
+  expect(await screen.findByRole("dialog", { name: "Kurse" })).toBeVisible();
+  expect(state.from).not.toHaveBeenCalledWith("course_templates");
+  expect(
+    client.getQueryData(["operations", "templates", actor]),
+  ).toBeUndefined();
+  expect(state.from).not.toHaveBeenCalledWith("organisations");
+  expect(state.select).toHaveBeenCalledWith(
+    "course_runs",
+    expect.stringContaining(
+      "course_template_topics(topic_id)),organisations(name)",
+    ),
+  );
+  await user.keyboard("{Escape}");
+  await user.click(screen.getByText("Kurswerkzeuge", { selector: "summary" }));
+  expect(
+    await screen.findByRole("button", { name: "Kursserie planen" }),
+  ).toBeVisible();
+  expect(
+    state.from.mock.calls.filter(([table]) => table === "course_templates"),
+  ).toHaveLength(1);
+  expect(
+    client.getQueryData(["operations", "templates", actor]),
+  ).toBeUndefined();
+});
+
+it.each(["lecturer", "participant"])(
+  "retains independent course metadata for a company account with a %s role",
+  async (role) => {
+    renderCourses({
+      roles: ["client", role],
+      permissions: [],
+      coldDirectories: true,
+      runs: [{ ...run, organisation_id: null }],
+      templates: [template],
+    });
+
+    expect(
+      await screen.findByRole("heading", { name: template.title }),
+    ).toBeVisible();
+    expect(state.from).toHaveBeenCalledWith("course_templates");
+    expect(state.from).toHaveBeenCalledWith("organisations");
+    expect(
+      state.select.mock.calls.find(([table]) => table === "course_runs")?.[1],
+    ).not.toContain("course_templates(");
+  },
+);
 
 it("puts draft import and creator in course tools and hides the empty draft library", async () => {
   const client = renderCourses();

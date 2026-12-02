@@ -360,6 +360,15 @@ test("Company portal authors a template and saves an unpublished run", async ({p
     let releaseCatalogue!: () => void;
     const catalogueHeld = new Promise<void>((resolve) => { releaseCatalogue = resolve; });
     const isRunList = (url: URL) => url.pathname.endsWith("/rest/v1/course_runs");
+    const globalMetadataRequests: string[] = [];
+    page.on("request", (request) => {
+        if (request.method() !== "GET") return;
+        const url = new URL(request.url());
+        if (url.pathname.endsWith("/rest/v1/organisations") ||
+            (url.pathname.endsWith("/rest/v1/course_templates") &&
+             !url.searchParams.has("owner_organisation_id")))
+            globalMetadataRequests.push(url.pathname);
+    });
     await page.route(isRunList, async (route) => {
         await catalogueHeld;
         await route.continue();
@@ -367,7 +376,9 @@ test("Company portal authors a template and saves an unpublished run", async ({p
     try {
         const catalogueRequest = page.waitForRequest((request) => isRunList(new URL(request.url())));
         await run.getByRole("button", {name: "Entwurf speichern", exact: true}).click();
-        await catalogueRequest;
+        const query = new URL((await catalogueRequest).url()).searchParams.get("select");
+        expect(query).toContain("course_templates(");
+        expect(query).toContain("organisations(name)");
         await expect(run).toBeHidden({timeout: 20000});
         await expect(
             page.getByRole("status").filter({hasText: "Durchführung als Entwurf gespeichert."}),
@@ -376,6 +387,7 @@ test("Company portal authors a template and saves an unpublished run", async ({p
         releaseCatalogue();
     }
     await expect(page.getByRole("heading", {name: editedTitle, exact: true})).toBeVisible();
+    expect(globalMetadataRequests).toEqual([]);
     const saved = await checked(service.from("course_runs")
         .select("published,archived_at,course_sessions(id),jobs(id)")
         .eq("organisation_id", organisationId)
