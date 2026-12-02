@@ -312,8 +312,21 @@ export function ControlCenterPage() {
                 <ul>
                   {info.contracts_expiring.map((item) => (
                     <li key={item.id}>
-                      <Link to="/contracts">{t("contracts")}</Link> ·{" "}
-                      {dateTime(item.expires_at, i18n.language, info.time_zone)}
+                      {permissions.data?.includes("contracts.manage") && (
+                        <>
+                          <Link to={`/admin/contracts?user=${item.user_id}`}>
+                            {t("contracts")}
+                          </Link>
+                          {" · "}
+                        </>
+                      )}
+                      <time dateTime={item.expires_at}>
+                        {dateTime(
+                          item.expires_at,
+                          i18n.language,
+                          info.time_zone,
+                        )}
+                      </time>
                     </li>
                   ))}
                 </ul>

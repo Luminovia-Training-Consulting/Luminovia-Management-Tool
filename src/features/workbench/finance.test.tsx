@@ -246,6 +246,37 @@ it("keeps a compact request queue and searches across its entire permitted resul
   ).toHaveAttribute("href", "/admin/audit");
 });
 
+it.each([false, true])(
+  "only opens staff contracts for the lecturer when contract management is granted (%s)",
+  async (manage) => {
+    fake.responses.get_my_permissions = [
+      "jobs.manage",
+      "contracts.read",
+      ...(manage ? ["contracts.manage"] : []),
+    ];
+    const control = fake.responses.control_center as ControlCenter;
+    control.contracts_expiring = [
+      {
+        id: job,
+        user_id: teacher,
+        expires_at: "2020-01-20T14:00:00Z",
+      },
+    ];
+    mount(<ControlCenterPage />);
+    const panel = within(
+      await screen.findByRole("region", { name: "Auslaufende Verträge" }),
+    );
+    expect(panel.getByRole("time")).toHaveAttribute(
+      "datetime",
+      "2020-01-20T14:00:00Z",
+    );
+    const link = panel.queryByRole("link", { name: "Vertragsübersicht" });
+    if (manage)
+      expect(link).toHaveAttribute("href", `/admin/contracts?user=${teacher}`);
+    else expect(link).toBeNull();
+  },
+);
+
 // The forecast table deliberately overflows on narrow screens. Its wrapper
 // must be reachable by normal Tab navigation so keyboard users can scroll it.
 it("makes the forecast table a bilingual keyboard-reachable scroll group", async () => {
