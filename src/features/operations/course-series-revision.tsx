@@ -10,6 +10,7 @@ import { useTranslation } from "react-i18next";
 import type { z } from "zod";
 import { Field, Notice } from "../../components/common";
 import { Button } from "../../components/ui/button";
+import { isDatabasePermissionDenied } from "../../lib/database-errors";
 import { dateTime } from "../../lib/dates";
 import i18n from "../../lib/i18n";
 import { requireOnline, useOnline } from "../../lib/online";
@@ -70,6 +71,10 @@ const revisionMessages = {
   revisionError: [
     "Die Änderung konnte nicht verarbeitet werden. Lade den aktuellen Stand der Serie oder prüfe deine Eingaben erneut.",
     "The change could not be processed. Reload the current series or review your entries again.",
+  ],
+  revisionReloadError: [
+    "Der aktuelle Serienstand konnte nicht geladen werden. Deine Eingaben bleiben in diesem Fenster erhalten.",
+    "The current series could not be loaded. Your edits are still available in this window.",
   ],
   revisionReload: ["Serie neu laden", "Reload series"],
   revisionSave: ["Serienänderungen speichern", "Save series changes"],
@@ -283,7 +288,7 @@ function RevisionEditor({
 }: {
   courseId: string;
   snapshot: Snapshot;
-  reload: () => void;
+  reload: () => Promise<void>;
   onSaved: (runIds: string[]) => void;
 }) {
   const { t } = useTranslation("courseSeries");
@@ -291,6 +296,7 @@ function RevisionEditor({
   const [selected, setSelected] = useState<string[]>([]);
   const [invalid, setInvalid] = useState<number>();
   const [review, setReview] = useState<{ changes: Change[]; result: Result }>();
+  const refresh = useMutation({ mutationFn: reload });
   const reviewHeading = useRef<HTMLHeadingElement>(null);
   useLayoutEffect(() => {
     if (review) reviewHeading.current?.focus();
@@ -336,16 +342,18 @@ function RevisionEditor({
       setReview({ changes, result });
     },
   });
+  const busy = revision.isPending || refresh.isPending;
 
   const clearReview = () => {
     setReview(undefined);
     setInvalid(undefined);
     revision.reset();
+    refresh.reset();
   };
 
   const preview = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (!online || revision.isPending || !selected.length) return;
+    if (!online || busy || !selected.length) return;
     clearReview();
     const fields = new FormData(event.currentTarget);
     const changes: Change[] = [];
@@ -385,7 +393,7 @@ function RevisionEditor({
         {snapshot.runs.map((run, index) => {
           const checked = selected.includes(run.id);
           return (
-            <fieldset key={run.id} disabled={revision.isPending}>
+            <fieldset key={run.id} disabled={busy}>
               <legend>{t("run", { number: index + 1 })}</legend>
               <label className="checkbox-label">
                 <input
@@ -424,10 +432,7 @@ function RevisionEditor({
           );
         })}
         <div className="form-actions">
-          <Button
-            type="submit"
-            disabled={!online || !selected.length || revision.isPending}
-          >
+          <Button type="submit" disabled={!online || !selected.length || busy}>
             {t("review")}
           </Button>
         </div>
@@ -439,12 +444,14 @@ function RevisionEditor({
       )}
       {revision.isError && (
         <>
-          <Notice kind="error">{t("revisionError")}</Notice>
+          <Notice kind="error">
+            {t(refresh.isError ? "revisionReloadError" : "revisionError")}
+          </Notice>
           <Button
             variant="secondary"
             type="button"
-            disabled={!online}
-            onClick={reload}
+            disabled={!online || busy}
+            onClick={() => refresh.mutate()}
           >
             {t("revisionReload")}
           </Button>
@@ -490,7 +497,7 @@ function RevisionEditor({
               type="button"
               disabled={
                 !online ||
-                revision.isPending ||
+                busy ||
                 revision.isError ||
                 Boolean(review.result.conflicts.length)
               }
@@ -523,8 +530,12 @@ export default function CourseSeriesRevision({
   const online = useOnline();
   const [saved, setSaved] = useState(false);
   const [reloadCount, setReloadCount] = useState(0);
+  const queryKey = ["course-series-revision", actor, courseId];
+  const [previousUpdate] = useState(
+    () => client.getQueryState(queryKey)?.dataUpdateCount ?? 0,
+  );
   const series = useQuery({
-    queryKey: ["course-series-revision", actor, courseId],
+    queryKey,
     enabled: online,
     retry: false,
     refetchOnMount: "always",
@@ -537,7 +548,15 @@ export default function CourseSeriesRevision({
       return courseSeriesSnapshot.parse(data);
     },
   });
-  if (!series.isFetchedAfterMount || series.isError || !series.data)
+  // A failed refresh leaves TanStack Query's last successful snapshot
+  // available. Only retain a snapshot authorized during this visit.
+  if (
+    !series.isFetchedAfterMount ||
+    !series.data ||
+    isDatabasePermissionDenied(series.error) ||
+    (series.isError &&
+      (client.getQueryState(queryKey)?.dataUpdateCount ?? 0) <= previousUpdate)
+  )
     return null;
   const snapshot = series.data;
   const canRevise = !readOnly && snapshot.runs.some((run) => run.editable);
@@ -551,10 +570,9 @@ export default function CourseSeriesRevision({
           key={snapshot.revision + ":" + reloadCount}
           courseId={courseId}
           snapshot={snapshot}
-          reload={() => {
-            void series.refetch().then((result) => {
-              if (result.isSuccess) setReloadCount((count) => count + 1);
-            });
+          reload={async () => {
+            await series.refetch({ throwOnError: true });
+            setReloadCount((count) => count + 1);
           }}
           onSaved={(runIds) => {
             setSaved(true);

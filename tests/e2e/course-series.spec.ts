@@ -233,9 +233,28 @@ test("course series reviews room collisions, creates exact drafts and resumes a 
     newDay.set({ hour: 9 }).toMillis(),
   );
   expect(await savedRuns()).toEqual(beforeEdit);
+  const savePattern = detail.getByRole("button", {
+    name: "Serienänderungen speichern",
+  });
+  const revisionWrite = "**/rest/v1/rpc/revise_course_series";
+  const revisionRead = "**/rest/v1/rpc/course_series_for_run*";
+  await page.route(revisionWrite, (route) => route.abort("connectionreset"));
+  await savePattern.press("Enter");
+  const reloadSeries = detail.getByRole("button", { name: "Serie neu laden" });
+  await expect(reloadSeries).toBeVisible();
+  await page.route(revisionRead, (route) => route.abort("connectionreset"));
+  await reloadSeries.click();
+  await expect(
+    detail.getByText(/Der aktuelle Serienstand konnte nicht geladen werden/),
+  ).toBeVisible();
+  await expect(patternExclusions).toHaveValue(changedExclusions);
+  await expect(savePattern).toBeDisabled();
+  await page.unroute(revisionRead);
+  await page.unroute(revisionWrite);
   await detail
-    .getByRole("button", { name: "Serienänderungen speichern" })
+    .getByRole("button", { name: "Termine und Konflikte prüfen" })
     .press("Enter");
+  await savePattern.press("Enter");
   await expect(
     detail.getByText("Das Serienmuster wurde gespeichert."),
   ).toBeVisible();

@@ -50,10 +50,11 @@ function snapshot(pattern: typeof savedPattern | null, revision = version) {
   };
 }
 
-function renderRevision() {
-  const client = new QueryClient({
+function renderRevision(
+  client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
-  });
+  }),
+) {
   render(
     <QueryClientProvider client={client}>
       <CourseSeriesRevision actor="fictional-manager" courseId={draftId} />
@@ -71,6 +72,7 @@ it("invalidates reviewed dates after input changes and rechecks a stale server r
   const loaded = vi
     .fn()
     .mockResolvedValueOnce({ data: snapshot(savedPattern), error: null })
+    .mockResolvedValueOnce({ data: null, error: new Error("offline") })
     .mockResolvedValueOnce({
       data: snapshot({ ...savedPattern, start: "11:00" }, "b".repeat(64)),
       error: null,
@@ -151,10 +153,37 @@ it("invalidates reviewed dates after input changes and rechecks a stale server r
   expect(screen.getByRole("button", { name: confirmLabel })).toBeDisabled();
 
   await user.click(screen.getByRole("button", { name: "Reload series" }));
+  expect(await screen.findByRole("alert")).toHaveTextContent(
+    "Your edits are still available in this window.",
+  );
+  expect(screen.getByLabelText("Daily start")).toHaveValue("10:30");
+  expect(screen.getByRole("button", { name: confirmLabel })).toBeDisabled();
+  await user.click(screen.getByRole("button", { name: "Reload series" }));
   await screen.findByRole("button", { name: previewLabel });
   await user.click(screen.getByRole("checkbox", { name: checkLabel }));
   expect(screen.getByLabelText("Daily start")).toHaveValue("11:00");
   expect(screen.queryByRole("button", { name: confirmLabel })).toBeNull();
+});
+
+it("does not show an earlier cached series when access fails on a new visit", async () => {
+  await i18n.changeLanguage("en");
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+  const key = ["course-series-revision", "fictional-manager", draftId];
+  client.setQueryData(key, snapshot(savedPattern));
+  rpc.mockReturnValue({
+    abortSignal: async () => ({ data: null, error: { code: "42501" } }),
+  });
+  try {
+    renderRevision(client);
+    await vi.waitFor(() =>
+      expect(client.getQueryState(key)?.status).toBe("error"),
+    );
+    expect(screen.queryByText("Edit series pattern")).toBeNull();
+  } finally {
+    client.clear();
+  }
 });
 
 it("requires an explicit pattern for a legacy series and hides itself for an unrelated course", async () => {
