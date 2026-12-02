@@ -2,7 +2,13 @@
  * Private persisted course creation. The caller supplies complete form snapshots
  * so incomplete input can be saved without creating a template or a course.
  */
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { Button } from "../../components/ui/button";
@@ -44,16 +50,38 @@ export function DraftSaveBar<Snapshot>({
   const [acknowledged, setAcknowledged] = useState(() =>
     JSON.stringify(snapshot),
   );
+  const [writing, setWriting] = useState(false);
+  const [failedSnapshot, setFailedSnapshot] = useState<string | null>(null);
   const [reloading, setReloading] = useState(false);
   const [reloadFailed, setReloadFailed] = useState(false);
   const serialized = JSON.stringify(snapshot);
-  const pending = acknowledged !== serialized;
+  // The previous snapshot may still commit even if the form now matches its
+  // last acknowledged contents. Keep the close guard until the reversion saves.
+  const pending =
+    writing || failedSnapshot !== null || acknowledged !== serialized;
   const conflict = status === "conflict";
   const visibleStatus = !online
     ? "offline"
     : pending && (status === "saved" || status === "unchanged")
       ? "unsaved"
       : status;
+
+  const persist = useCallback(
+    (candidate: Snapshot) => {
+      const key = JSON.stringify(candidate);
+      setWriting(true);
+      void write(candidate)
+        .then(
+          () => {
+            setAcknowledged(key);
+            setFailedSnapshot(null);
+          },
+          () => setFailedSnapshot(key),
+        )
+        .finally(() => setWriting(false));
+    },
+    [write],
+  );
 
   // Keep the open form and its input available if the revision cannot be read.
   async function reload() {
@@ -86,17 +114,27 @@ export function DraftSaveBar<Snapshot>({
     latest.current = snapshot;
   }, [snapshot]);
   useEffect(() => {
-    if (!online || !pending || busy || conflict) return;
-    const timer = window.setTimeout(() => {
-      const candidate = latest.current;
-      void write(candidate).then(
-        () => setAcknowledged(JSON.stringify(candidate)),
-        () => undefined,
-      );
-    }, 650);
+    if (
+      !online ||
+      !pending ||
+      busy ||
+      conflict ||
+      writing ||
+      serialized === failedSnapshot
+    )
+      return;
+    const timer = window.setTimeout(() => persist(latest.current), 650);
     return () => window.clearTimeout(timer);
-    // Saving and saved states must not restart the timer for the same input.
-  }, [busy, conflict, online, pending, serialized, write]);
+  }, [
+    busy,
+    conflict,
+    failedSnapshot,
+    online,
+    pending,
+    persist,
+    serialized,
+    writing,
+  ]);
 
   return (
     <div className="form-actions">
@@ -119,13 +157,8 @@ export function DraftSaveBar<Snapshot>({
         <Button
           type="button"
           variant="secondary"
-          disabled={!online || busy || status === "saving"}
-          onClick={() =>
-            void write(snapshot).then(
-              () => setAcknowledged(serialized),
-              () => undefined,
-            )
-          }
+          disabled={!online || busy || writing || status === "saving"}
+          onClick={() => persist(snapshot)}
         >
           {t("saveDraft")}
         </Button>
