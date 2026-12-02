@@ -1167,6 +1167,117 @@ it("opens the organisation field from the marketplace section and continues afte
   );
 });
 
+it("keeps the course offer dialog and entered fee visible until the server confirms the saved offer", async () => {
+  const previous = state.rpc.getMockImplementation()!;
+  let finishCommit!: () => void;
+  const commit = new Promise<void>((resolve) => {
+    finishCommit = resolve;
+  });
+  state.rpc.mockImplementation(
+    async (name: string, args?: Record<string, unknown>) => {
+      if (name === "course_run_job_defaults")
+        return {
+          data: {
+            source_revision: "a".repeat(64),
+            course_run_id: runId,
+            template_id: templateId,
+            building_block_id: null,
+            building_block_source_id: null,
+            title: template.title,
+            description: template.description,
+            syllabus: template.syllabus,
+            prerequisites: template.prerequisites,
+            organisation_id: companyId,
+            customer_name: organisation.name,
+            delivery_type: run.delivery_type,
+            location: run.venue,
+            time_zone: run.time_zone,
+            topic_ids: [],
+            sessions: run.course_sessions.map(({ id, starts_at, ends_at }) => ({
+              source_course_session_id: id,
+              starts_at,
+              ends_at,
+            })),
+          },
+          error: null,
+        };
+      if (name === "commission_access")
+        return { data: { can_manage_gross: false }, error: null };
+      if (name === "training_offer_creator_draft_action") {
+        const confirmed = args?.p_action === "commit";
+        if (confirmed) await commit;
+        return {
+          data: {
+            id: args?.p_draft_id,
+            revision: Number(args?.p_expected_revision) + 1,
+            updated_at: "2030-01-01T00:00:00Z",
+            title: template.title,
+            state: confirmed ? "created" : "editing",
+            job_id: confirmed ? jobId : null,
+            payload: null,
+          },
+          error: null,
+        };
+      }
+      return previous(name, args);
+    },
+  );
+  renderCourses({
+    permissions: ["courses.manage", "jobs.manage"],
+    organisations: [organisation],
+    runs: [{ ...run, organisation_id: companyId }],
+    path: `/courses?offer=${runId}`,
+  });
+  const dialog = within(
+    await screen.findByRole("dialog", {
+      name: "Auftrag für die Stellenbörse erstellen",
+    }),
+  );
+  const amount = await dialog.findByRole("spinbutton", {
+    name: "Gesamtvergütung",
+  });
+  const close = dialog.getByRole("button", { name: "Schließen" });
+  expect(close).toBeEnabled();
+  await userEvent.clear(amount);
+  await userEvent.type(amount, "750");
+  await userEvent.click(
+    dialog.getByRole("button", { name: "Als Entwurf speichern" }),
+  );
+  await waitFor(() =>
+    expect(state.rpc).toHaveBeenCalledWith(
+      "training_offer_creator_draft_action",
+      expect.objectContaining({
+        p_action: "commit",
+        p_payload: expect.objectContaining({
+          offer: expect.objectContaining({
+            status: "draft",
+            total_amount: 750,
+          }),
+        }),
+      }),
+    ),
+  );
+  await waitFor(() => expect(close).toBeDisabled());
+  await userEvent.keyboard("{Escape}");
+  expect(amount).toBeVisible();
+  expect(amount).toHaveValue(750);
+  expect(screen.getByTestId("course-route")).toHaveTextContent(
+    `/courses?offer=${runId}`,
+  );
+
+  await act(() => finishCommit());
+  expect(
+    await dialog.findByRole("link", { name: "Entwurf öffnen" }),
+  ).toHaveAttribute("href", `/jobs/${jobId}`);
+  expect(close).toBeEnabled();
+  await userEvent.click(close);
+  await waitFor(() =>
+    expect(screen.getByTestId("course-route")).toHaveTextContent(
+      `/courses?run=${runId}`,
+    ),
+  );
+});
+
 it("links a saved offer draft from the course card without marking it as listed", async () => {
   renderCourses({
     permissions: ["courses.manage", "jobs.manage"],

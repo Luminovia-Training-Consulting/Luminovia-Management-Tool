@@ -32,6 +32,7 @@ import { orgQuery } from "../operations/data";
 import {
   type CourseRunJobDefaults,
   courseRunJobDefaultsQuery,
+  courseOfferSaveKey,
 } from "../operations/building-blocks-api";
 import {
   courseRecordId,
@@ -244,6 +245,9 @@ function JobForm({
   }
 
   const create = useMutation({
+    mutationKey: courseRun
+      ? courseOfferSaveKey(actor, courseRun.course_run_id)
+      : undefined,
     mutationFn: async (values: Values) => {
       requireOnline();
       if (
@@ -687,7 +691,10 @@ function JobForm({
           <BuildingBlockReference templateId={courseRun.template_id} />
         </>
       )}
-      <fieldset className="contents" disabled={Boolean(courseRun && done)}>
+      <fieldset
+        className="contents"
+        disabled={create.isPending || Boolean(courseRun && done)}
+      >
         {courseRun && (
           <fieldset>
             <legend>{courseText("listingHeading")}</legend>

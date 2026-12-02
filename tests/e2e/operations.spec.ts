@@ -439,10 +439,33 @@ test("opens price and compensation directly from a template and saves the linked
     await offer.getByRole("button", {name: "Zu Preis und Honorar"}).click();
     const pricing = offer.getByRole("group", {name: "Kundenpreis und Dozierendenhonorar"});
     await expect(pricing).toBeFocused();
+    await a11y(page);
     await pricing.getByLabel("Einheit", {exact: true}).selectOption("fixed_total");
-    await pricing.getByLabel("Voller Auftragspreis gesamt").fill("420");
-    await offer.getByRole("button", {name: "Als Entwurf speichern", exact: true}).click();
-    await expect(offer.getByRole("link", {name: "Entwurf öffnen"})).toBeVisible();
+    const total = pricing.getByLabel("Voller Auftragspreis gesamt");
+    await total.fill("420");
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => { release = resolve; });
+    const endpoint = "**/rest/v1/rpc/training_offer_creator_draft_action";
+    await page.route(endpoint, async (route) => {
+        if (route.request().postDataJSON()?.p_action === "commit") await held;
+        await route.continue();
+    });
+    try {
+        const request = page.waitForRequest((candidate) =>
+            candidate.url().endsWith("/training_offer_creator_draft_action")
+            && candidate.postDataJSON()?.p_action === "commit",
+        );
+        await offer.getByRole("button", {name: "Als Entwurf speichern", exact: true}).click();
+        await request;
+        await expect(offer.getByRole("button", {name: "Schließen", exact: true})).toBeDisabled();
+        await expect(total).toBeDisabled();
+        await page.keyboard.press("Escape");
+        await expect(total).toHaveValue("420");
+        release();
+        await expect(offer.getByRole("link", {name: "Entwurf öffnen"})).toBeVisible();
+    } finally {
+        release();
+    }
 
     const course = await service.from("course_runs").select("organisation_id,template_id")
         .eq("id", runId).single();
