@@ -135,17 +135,18 @@ test("real browser password recovery consumes a Mailpit email and keeps the PKCE
     await expect
         .poll(() => page.evaluate(() => location.pathname))
         .toBe("/auth/password");
+    await expect(page.locator("html")).toHaveAttribute("lang", "en");
     const password = `Reset!${randomUUID()}Aa9`;
-    await page.getByLabel("Neues Passwort", {exact: true}).fill(password);
+    await page.getByLabel("New password", {exact: true}).fill(password);
     await page
-        .getByRole("button", {name: "Passwort festlegen", exact: true})
+        .getByRole("button", {name: "Set password", exact: true})
         .click();
     await expect(page.getByRole("status")).toContainText(
-        "Dein Passwort wurde gespeichert.",
+        "Your password was saved.",
     );
     await signOut(page);
-    await page.getByLabel("E-Mail", {exact: true}).fill(email);
-    await page.getByLabel("Passwort", {exact: true}).fill(password);
-    await page.getByRole("button", {name: "Anmelden", exact: true}).click();
+    await page.getByLabel(/^(Email|E-Mail)$/, {exact: true}).fill(email);
+    await page.getByLabel(/^(Password|Passwort)$/, {exact: true}).fill(password);
+    await page.getByRole("button", {name: /^(Sign in|Anmelden)$/, exact: true}).click();
     await expect(page).toHaveURL(/\/$/);
 });
