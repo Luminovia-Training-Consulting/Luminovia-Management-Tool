@@ -1,5 +1,12 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, render, screen, within } from "@testing-library/react";
+import {
+  act,
+  cleanup,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
@@ -8,6 +15,7 @@ import {
   CalendarInvitationEditor,
   CalendarInvitationOverview,
 } from "./invitations";
+import { invitationRecipientsQuery } from "./invitations-api";
 import type { GlobalEvent } from "./publications-schema";
 
 const mock = vi.hoisted(() => ({ rpc: vi.fn() }));
@@ -227,4 +235,118 @@ it("uses the public account code to invite and the server revision to withdraw",
     p_expected_revision: 1,
     p_invited: false,
   });
+});
+
+it("hides retained candidates and roster contacts when the recipient search is denied", async () => {
+  const candidate = {
+    user_code: code,
+    name: "Fictional candidate",
+    revision: 0,
+  };
+  const rosterEntry = {
+    user_code: "LV-0123-4567-89AB-CDEF-5678",
+    name: "Fictional roster attendee",
+    revision: 1,
+    response: "pending",
+    withdrawn: false,
+  };
+  let permitted = true;
+  mock.rpc.mockImplementation((name: string) => {
+    if (name === "calendar_invitations") return query([rosterEntry]);
+    if (permitted) return query([candidate]);
+    return {
+      abortSignal: async () => ({ data: null, error: { code: "42501" } }),
+    };
+  });
+
+  setup(
+    <CalendarInvitationEditor
+      actor="manager"
+      event={event}
+      onClose={() => {}}
+    />,
+  );
+  const user = userEvent.setup();
+  const editor = within(screen.getByRole("dialog"));
+  const search = await editor.findByLabelText("Person nach Namen suchen");
+  await user.type(search, "Fictional");
+  await user.click(editor.getByRole("button", { name: "Suchen" }));
+  expect(await editor.findByText(candidate.name)).toBeVisible();
+  expect(editor.getByText(rosterEntry.name)).toBeVisible();
+
+  permitted = false;
+  await act(async () => {
+    await client.invalidateQueries({
+      queryKey: invitationRecipientsQuery(
+        "manager",
+        event.id,
+        event.version,
+        "Fictional",
+      ).queryKey,
+      exact: true,
+    });
+  });
+  expect(await editor.findByRole("alert")).toBeVisible();
+  expect(editor.queryByText(candidate.name)).not.toBeInTheDocument();
+  expect(editor.queryByText(code)).not.toBeInTheDocument();
+  expect(editor.queryByText(rosterEntry.name)).not.toBeInTheDocument();
+  expect(
+    editor.queryByRole("button", { name: "Einladen" }),
+  ).not.toBeInTheDocument();
+
+  permitted = true;
+  await user.click(editor.getByRole("button", { name: "Erneut versuchen" }));
+  expect(await editor.findByText(candidate.name)).toBeVisible();
+  expect(editor.getByText(rosterEntry.name)).toBeVisible();
+});
+
+it("locks and retains a separate typed recipient while sending a searched invitation", async () => {
+  let finish = () => {};
+  mock.rpc.mockImplementation((name: string) => {
+    if (name === "calendar_invitations") return query([]);
+    if (name === "calendar_invitation_recipients")
+      return query([
+        { user_code: code, name: "Fictional candidate", revision: 0 },
+      ]);
+    return new Promise((resolve) => {
+      finish = () => resolve({ data: true, error: null });
+    });
+  });
+  setup(
+    <CalendarInvitationEditor
+      actor="manager"
+      event={event}
+      onClose={() => {}}
+    />,
+  );
+  const user = userEvent.setup();
+  const editor = within(screen.getByRole("dialog"));
+  const field = await editor.findByLabelText(
+    "Luminovia-ID der eingeladenen Person",
+  );
+  const manual = "LV-0123-4567-89AB-CDEF-5678";
+  await user.type(field, manual);
+  await user.type(
+    editor.getByLabelText("Person nach Namen suchen"),
+    "Fictional",
+  );
+  await user.click(editor.getByRole("button", { name: "Suchen" }));
+  await user.click(
+    await editor.findByRole("button", { name: "Fictional candidate einladen" }),
+  );
+  await waitFor(() =>
+    expect(mock.rpc).toHaveBeenCalledWith(
+      "set_calendar_invitation",
+      expect.objectContaining({ p_user_code: code, p_invited: true }),
+    ),
+  );
+  expect(field).toBeDisabled();
+  expect(editor.getByRole("button", { name: "Schließen" })).toBeDisabled();
+
+  finish();
+  expect(
+    await editor.findByText("Einladung im Portal erstellt."),
+  ).toBeVisible();
+  expect(field).toBeEnabled();
+  expect(field).toHaveValue(manual);
 });

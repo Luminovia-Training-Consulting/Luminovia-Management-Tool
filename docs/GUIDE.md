@@ -2303,7 +2303,7 @@ are not confirmed offline.
 
 ## Global event invitations
 
-In the internal portal, open **Einladungen verwalten / Manage invitations** on a published global event. Search by name and confirm the Luminovia User ID shown next to the person, or enter their known Luminovia User ID directly. Choose **Einladen / Invite**. An event version supports up to 100 recipients. The panel lists replies and lets you withdraw an invitation.
+In the internal portal, open **Einladungen verwalten / Manage invitations** on a published global event. Search by name and confirm the Luminovia User ID shown next to the person, or enter their known Luminovia User ID directly. Choose **Einladen / Invite**. An event version supports up to 100 recipients. The panel lists replies and lets you withdraw an invitation. If a current recipient lookup is denied, the panel hides names and account codes until an authorised read succeeds again.
 
 The notification opens the recipient's exact invitation. They can accept, accept tentatively or decline. The recipient sees their own reply. Calendar managers see the roster. Publishing an edited event gives it a new version and requires fresh invitations. Delivery is in-app.
 
