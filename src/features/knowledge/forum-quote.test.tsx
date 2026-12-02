@@ -1,5 +1,12 @@
 /** Server-confirmed forum quote behavior; fictional content and no real sessions. */
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  within,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MemoryRouter } from "react-router-dom";
@@ -14,6 +21,7 @@ const fake = vi.hoisted(() => ({
   current: "visible",
   threadAccess: "visible",
   initialDeleted: false,
+  canModerate: false,
 }));
 vi.mock("../../lib/supabase", () => ({ db: () => ({ rpc: fake.rpc }) }));
 vi.mock("../auth/auth-context", () => ({
@@ -89,12 +97,13 @@ beforeEach(async () => {
   fake.current = "visible";
   fake.threadAccess = "visible";
   fake.initialDeleted = false;
+  fake.canModerate = false;
   let reads = 0;
   fake.rpc.mockImplementation(async (name: string) => {
     switch (name) {
       case "knowledge_access":
         return {
-          data: { can_author: true, can_moderate_forum: false },
+          data: { can_author: true, can_moderate_forum: fake.canModerate },
           error: null,
         };
       case "knowledge_categories":
@@ -265,3 +274,54 @@ it("does not offer quoting for a deleted post", async () => {
   ).not.toBeInTheDocument();
   client.clear();
 });
+
+it.each([
+  {
+    open: "Beitrag melden",
+    title: "Beitrag melden",
+    send: "Meldung senden",
+    rpc: "report_forum_post",
+  },
+  {
+    open: "Beitrag löschen",
+    title: "Beitrag löschen?",
+    send: "Beitrag löschen",
+    rpc: "delete_forum_post",
+  },
+])(
+  "keeps $title open while the server confirms the action",
+  async ({ open, title, send, rpc }) => {
+    fake.canModerate = true;
+    const prior = fake.rpc.getMockImplementation()!;
+    let resolve!: (result: { data: boolean; error: null }) => void;
+    const pending = new Promise((finish) => {
+      resolve = finish;
+    });
+    fake.rpc.mockImplementation((name, args) =>
+      name === rpc ? pending : prior(name, args),
+    );
+    const client = view();
+    const user = userEvent.setup();
+    try {
+      await user.click(await screen.findByRole("button", { name: open }));
+      const dialog = await screen.findByRole("dialog", { name: title });
+      const reason = within(dialog).queryByLabelText("Grund der Meldung");
+      if (reason) await user.type(reason, "Fiktiver Grund für die Moderation");
+      const submit = within(dialog).getByRole("button", { name: send });
+      await user.click(submit);
+      await user.keyboard("{Escape}");
+      expect(dialog).toBeVisible();
+      expect(
+        within(dialog).getByRole("button", { name: "Schließen" }),
+      ).toBeDisabled();
+      if (reason) fireEvent.submit(reason.closest("form")!);
+      expect(fake.rpc.mock.calls.filter(([name]) => name === rpc)).toHaveLength(
+        1,
+      );
+      await act(async () => resolve({ data: true, error: null }));
+      expect(screen.queryByRole("dialog", { name: title })).toBeNull();
+    } finally {
+      client.clear();
+    }
+  },
+);

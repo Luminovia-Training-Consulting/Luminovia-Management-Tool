@@ -516,8 +516,9 @@ function ForumPostView({
       {report.isSuccess && <Notice>{t("reported")}</Notice>}
       <Dialog
         open={editing !== null}
+        closeDisabled={edit.isPending}
         onOpenChange={(next) => {
-          if (!next && !edit.isPending) setEditing(null);
+          if (!next) setEditing(null);
         }}
         title={t("editPost")}
         description={t("threadHint")}
@@ -525,7 +526,7 @@ function ForumPostView({
         <form
           onSubmit={(event) => {
             event.preventDefault();
-            edit.mutate();
+            if (online && !edit.isPending) edit.mutate();
           }}
         >
           <KnowledgeEditor
@@ -548,6 +549,7 @@ function ForumPostView({
       </Dialog>
       <Dialog
         open={deleting}
+        closeDisabled={remove.isPending}
         onOpenChange={setDeleting}
         title={t("deleteConfirm")}
         description={t("deleteHint")}
@@ -573,6 +575,7 @@ function ForumPostView({
       </Dialog>
       <Dialog
         open={reporting}
+        closeDisabled={report.isPending}
         onOpenChange={setReporting}
         title={t("reportTitle")}
         description={t("reportHint")}
@@ -580,7 +583,7 @@ function ForumPostView({
         <form
           onSubmit={(event) => {
             event.preventDefault();
-            report.mutate();
+            if (online && !report.isPending) report.mutate();
           }}
         >
           <Field id={`report-${post.id}`} label={t("reportReason")}>
@@ -589,6 +592,7 @@ function ForumPostView({
               rows={4}
               value={reason}
               onChange={(event) => setReason(event.target.value)}
+              disabled={report.isPending}
               minLength={5}
               maxLength={2000}
               required
@@ -766,6 +770,7 @@ function ForumThreadView({
       )}
       <Dialog
         open={moderating}
+        closeDisabled={moderate.isPending}
         onOpenChange={setModerating}
         title={t("moderate")}
         description={value.title}
