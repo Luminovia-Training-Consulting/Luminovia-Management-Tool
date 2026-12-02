@@ -252,6 +252,9 @@ it("requires an explicit reason and server confirmation before releasing another
   );
   const user = userEvent.setup();
   await user.click(
+    await screen.findByText("Zuweisungsaktionen", { exact: true }),
+  );
+  await user.click(
     await screen.findByRole("button", { name: "Zuweisung stornieren" }),
   );
   const confirm = screen.getByRole("button", {
@@ -271,6 +274,8 @@ it("requires an explicit reason and server confirmation before releasing another
   );
   finishRefresh();
   expect(await screen.findByText("Storniert", { exact: true })).toBeVisible();
+  expect(screen.getByText("Termine freigegeben")).not.toBeVisible();
+  await user.click(screen.getByText("1 Termin anzeigen", { exact: true }));
   expect(screen.getByText("Termine freigegeben")).toBeVisible();
   expect(state.rpc).toHaveBeenCalledWith(
     "cancel_job_assignment",
@@ -288,6 +293,9 @@ it("a failed cancellation retains current assignment and retries the same idempo
     error: ++calls === 1 ? { message: "Private internal detail" } : null,
   }));
   const user = userEvent.setup();
+  await user.click(
+    await screen.findByText("Zuweisungsaktionen", { exact: true }),
+  );
   await user.click(
     await screen.findByRole("button", { name: "Zuweisung stornieren" }),
   );
@@ -457,6 +465,9 @@ it("preserves an unchanged ambiguous deadline when explicitly reopening a cancel
   });
   const user = userEvent.setup();
   await user.click(
+    await screen.findByText("Auftragsaktionen", { exact: true }),
+  );
+  await user.click(
     await screen.findByRole("button", { name: "Auftrag wieder öffnen" }),
   );
   expect(screen.getByLabelText(/Übernahmefrist/)).toHaveValue(
@@ -489,6 +500,9 @@ it("an unpublished duplicate retries safely and navigates only after the success
       : { data: "new-copy" },
   );
   const user = userEvent.setup();
+  await user.click(
+    await screen.findByText("Auftragsaktionen", { exact: true }),
+  );
   await user.click(
     await screen.findByRole("button", { name: "Als Entwurf kopieren" }),
   );

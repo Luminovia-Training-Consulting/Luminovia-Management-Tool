@@ -1246,6 +1246,13 @@ A lost-response retry retains its original key.
 
 ## Cancellation and replacement
 
+In **Zuweisung und Auftragsverlauf / Assignment and offer history**, managers can
+see the company, staffing and current assignments at a glance. Open **Besetzung
+und Veröffentlichung / Staffing and publication** for invitations and requirements,
+or **Auftragsaktionen / Offer actions** to duplicate or change the status of an offer.
+Expand a lecturer's dates to see the full schedule, or open **Zuweisungsaktionen /
+Assignment actions** for replacement and cancellation options.
+
 A lecturer uses **Withdraw from this assignment** in the job detail. At least
 seven days (168 elapsed hours) before the first session, the server confirms a
 direct whole-block withdrawal; a reason is optional. With less than 168 hours

@@ -36,6 +36,8 @@ const en = {
   readOnly: "Accepted history: manage this offer in its detail view.",
 
   positions: "Lecturer positions",
+  positionCount_one: "{{count}} lecturer position",
+  positionCount_other: "{{count}} lecturer positions",
   perPosition: "per lecturer position",
   perPositionHint:
     "Each quoted fee covers the entire teaching block for one lecturer position. The maximum budget is the number of positions × that fee.",
@@ -53,6 +55,11 @@ const en = {
   vacancyStatusHint:
     "The vacancy status controls the remaining positions. Existing confirmed assignments remain confirmed.",
   heading: "Assignment and offer history",
+  staffingMenu: "Staffing and publication",
+  offerMenu: "Offer actions",
+  claimMenu: "Assignment actions",
+  assignmentSessions_one: "Show {{count}} session",
+  assignmentSessions_other: "Show {{count}} sessions",
   help: "Cancellation releases future availability and course-chat access. Accepted terms, fees and history remain stored. Invoiced or started work needs a separate financial review.",
   cancel: "Cancel assignment",
   cancelConfirm: "Confirm cancellation",
@@ -154,6 +161,8 @@ const de: typeof en = {
   readOnly: "Angenommene Historie: Verwaltung in der Detailansicht.",
 
   positions: "Dozierendenplätze",
+  positionCount_one: "{{count}} Dozierendenplatz",
+  positionCount_other: "{{count}} Dozierendenplätze",
   perPosition: "je Dozierendenplatz",
   perPositionHint:
     "Das angegebene Honorar gilt je Dozierendenplatz für den gesamten Unterrichtsblock. Das maximale Budget ergibt sich aus der Anzahl der Plätze × Honorar.",
@@ -171,6 +180,11 @@ const de: typeof en = {
   vacancyStatusHint:
     "Der Veröffentlichungsstatus betrifft die verbleibenden Plätze. Bestehende Zuweisungen bleiben bestätigt.",
   heading: "Zuweisung und Auftragsverlauf",
+  staffingMenu: "Besetzung und Veröffentlichung",
+  offerMenu: "Auftragsaktionen",
+  claimMenu: "Zuweisungsaktionen",
+  assignmentSessions_one: "{{count}} Termin anzeigen",
+  assignmentSessions_other: "{{count}} Termine anzeigen",
   help: "Eine Stornierung gibt zukünftige Termine und den Kurschat frei. Angenommene Bedingungen, Honorare und Verlauf bleiben gespeichert. Bereits begonnene oder abgerechnete Arbeit benötigt eine gesonderte fachliche Prüfung.",
   cancel: "Zuweisung stornieren",
   cancelConfirm: "Stornierung bestätigen",

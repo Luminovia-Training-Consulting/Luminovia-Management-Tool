@@ -209,6 +209,7 @@ test("early assignments keep customer data hidden until the configured disclosur
             name: "Zuweisung und Auftragsverlauf",
             exact: true,
         });
+        await managementLifecycle.getByText("Zuweisungsaktionen", {exact: true}).click();
         await managementLifecycle
             .getByRole("button", {name: "Zuweisung stornieren", exact: true})
             .click();

@@ -1,6 +1,7 @@
 import { SessionScroll } from "../../components/session-scroll";
 import { useRequestKey } from "../../lib/request-key";
 import { PermanentDeleteAction } from "../deletions/deletions";
+import { deletionAccessQuery } from "../deletions/api";
 /**
  * Explicit offer metadata, capacity and cancellation actions. Confirmation state retains
  * reviewed version/request ID; background changes must not silently authorize an action.
@@ -95,6 +96,15 @@ export function JobLifecyclePanel({
   const client = useQueryClient();
   const navigate = useNavigate();
   const state = useQuery(lifecycleQuery(session!.user.id, job.id));
+  const deletion = useQuery({
+    ...deletionAccessQuery(session!.user.id),
+    enabled:
+      state.isSuccess &&
+      !dispatchOnly &&
+      (state.data.can_manage ||
+        state.data.claims.length > 0 ||
+        (state.data.capacity ?? job.capacity ?? 1) !== 1),
+  });
   const candidates = useQuery({
     ...changeCandidatesQuery(session!.user.id),
     enabled:
@@ -210,6 +220,17 @@ export function JobLifecyclePanel({
     );
   const active = info.claims.some((claim) => claim.status === "confirmed");
   const cancelled = info.claims.some((claim) => claim.status === "cancelled");
+  const canDelete = deletion.isSuccess && deletion.data.kinds.includes("job");
+  const canReopen =
+    cancelled && confirmedCount < capacity && job.status !== "published";
+  const canChangeStatus = !active && (!cancelled || job.status !== "archived");
+  const hasOfferActions =
+    canDelete ||
+    (info.can_manage &&
+      (canReopen ||
+        canChangeStatus ||
+        info.can_duplicate ||
+        (!editButtonTarget && canEdit)));
   const openConfirmation = (kind: Confirmation["kind"], claim?: string) => {
     setReason("");
     // Retain the exact instant behind an ambiguous fall-back wall time until the user edits it.
@@ -403,13 +424,7 @@ export function JobLifecyclePanel({
           )}
         </Dialog>
       )}
-      <div className="job-life-heading">
-        <div>
-          <h2>{t("heading")}</h2>
-          <p className="muted">{t("help")}</p>
-        </div>
-        <PermanentDeleteAction kind="job" id={job.id} label={job.title} />
-      </div>
+      <h2 className="job-life-title">{t("heading")}</h2>
       {dispatch}
       {!editButtonTarget &&
         info.can_manage &&
@@ -439,39 +454,8 @@ export function JobLifecyclePanel({
             classId={info.class_id}
           />
         )}
-      {info.can_manage && (
-        <Suspense fallback={null}>
-          {online && (
-            <JobPublicationWindow actor={session!.user.id} job={job.id} />
-          )}
-          {online && (
-            <AssignmentMatchingRequirements
-              actor={session!.user.id}
-              job={job.id}
-            />
-          )}
-        </Suspense>
-      )}
-      {info.can_manage && (
-        <div className="page-actions">
-          <ManualAssignment
-            jobId={job.id}
-            version={info.version}
-            published={job.status === "published"}
-          />
-          {job.status === "draft" && (
-            <p>
-              {i18n.language.startsWith("de")
-                ? "Zum Zuweisen den Auftrag zuerst veröffentlichen."
-                : "Publish the assignment before allocating a lecturer."}
-            </p>
-          )}
-        </div>
-      )}
       <div className="job-life-capacity">
-        <strong>
-          {capacity} {t("positions")}
-        </strong>
+        <strong>{t("positionCount", { count: capacity })}</strong>
         <span>{t("filledPositions", { count: confirmedCount })}</span>
         <span>
           {t("openPositions", {
@@ -483,221 +467,301 @@ export function JobLifecyclePanel({
           })}
         </span>
       </div>
-      {info.can_manage && !job.company_internal && (
-        <p>
-          {maxNetBudget !== null && (
-            <strong>
-              {t("maxNetBudget")}:{" "}
-              {money(maxNetBudget, job.currency, i18n.language)}
-            </strong>
-          )}
-          {info.gross_budget !== undefined && info.gross_budget !== null && (
-            <>
-              {" "}
-              ·{" "}
+      {info.can_manage &&
+        !job.company_internal &&
+        (maxNetBudget !== null || info.gross_budget != null) && (
+          <p className="job-life-budget">
+            {maxNetBudget !== null && (
               <strong>
-                {t("maxGrossBudget")}:{" "}
-                {money(info.gross_budget, job.currency, i18n.language)}
+                {t("maxNetBudget")}:{" "}
+                {money(maxNetBudget, job.currency, i18n.language)}
               </strong>
-            </>
-          )}
-        </p>
-      )}
+            )}
+            {info.gross_budget !== undefined && info.gross_budget !== null && (
+              <>
+                {" "}
+                ·{" "}
+                <strong>
+                  {t("maxGrossBudget")}:{" "}
+                  {money(info.gross_budget, job.currency, i18n.language)}
+                </strong>
+              </>
+            )}
+          </p>
+        )}
       {confirmedCount > 0 && job.status === "draft" && (
         <p>{t("vacancyStatusHint")}</p>
       )}
-      {info.can_set_capacity && (
-        <form
-          className="job-life-actions"
-          onSubmit={(event) => {
-            event.preventDefault();
-            change.mutate({
-              job: job.id,
-              capacity: newCapacity ?? capacity,
-              version: info.version,
-            });
-          }}
-        >
-          <Field
-            id="capacity-update"
-            label={t("positions")}
-            hint={t("perPositionHint")}
-          >
-            <input
-              id="capacity-update"
-              type="number"
-              min="1"
-              max="20"
-              step="1"
-              value={newCapacity ?? capacity}
-              onChange={(event) => setNewCapacity(Number(event.target.value))}
-            />
-          </Field>
-          <Button
-            disabled={
-              !online ||
-              change.isPending ||
-              !Number.isInteger(newCapacity ?? capacity) ||
-              (newCapacity ?? capacity) < 1 ||
-              (newCapacity ?? capacity) > 20 ||
-              (newCapacity ?? capacity) === capacity
-            }
-          >
-            {t("saveCapacity")}
-          </Button>
-        </form>
-      )}
-      {info.can_manage && (
-        <div className="job-life-actions">
-          {!editButtonTarget &&
-            canEdit &&
-            editButton(info.can_edit ? t("edit") : t("editAssignment"))}
-          {cancelled
-            ? confirmedCount < capacity &&
-              job.status !== "published" && (
-                <Button
-                  onClick={() => openConfirmation("reopen")}
-                  disabled={!online || change.isPending}
-                >
-                  {t("reopen")}
-                </Button>
-              )
-            : !active &&
-              (["draft", "published", "archived"] as const)
-                .filter((status) => status !== job.status)
-                .map((action) => (
-                  <Button
-                    key={action}
-                    variant="secondary"
-                    disabled={!online || change.isPending}
-                    onClick={() =>
-                      change.mutate({
-                        job: job.id,
-                        action,
-                        version: info.version,
-                      })
-                    }
-                  >
-                    {t(action)}
-                  </Button>
-                ))}
-          {!active && cancelled && job.status !== "archived" && (
-            <Button
-              variant="secondary"
-              disabled={!online || change.isPending}
-              onClick={() =>
-                change.mutate({
-                  job: job.id,
-                  action: "archived",
-                  version: info.version,
-                })
-              }
-            >
-              {t("archived")}
-            </Button>
-          )}
-          {info.can_duplicate && (
-            <Button
-              variant="secondary"
-              onClick={() => openConfirmation("duplicate")}
-              disabled={!online || change.isPending}
-            >
-              {t("duplicate")}
-            </Button>
-          )}
-        </div>
-      )}
       {!editButtonTarget && editForm}
       {(!editing || !editButtonTarget) && changeError}
-      {amendmentActions.length > 0 && (
-        <div className="job-life-actions">{amendmentActions}</div>
-      )}
       {change.isSuccess && <Notice>{t("saved")}</Notice>}
       {cancelled && <p className="muted">{t("frozen")}</p>}
       {info.claims.length ? (
         <ol className="job-life-history">
-          {info.claims.map((claim) => (
-            <li key={claim.id}>
-              <div className="job-life-history-head">
-                <strong>{claim.lecturer_name}</strong>
-                <span className="badge">{t(claim.status)}</span>
-              </div>
-              <small>
-                {dateTime(claim.created_at, i18n.language, job.time_zone)}
-              </small>
-              {claim.sessions.length > 0 && (
-                <SessionScroll
-                  label={`${i18n.t("translation:sessions")} · ${claim.lecturer_name}`}
-                >
-                  <ul>
-                    {claim.sessions.map((session) => (
-                      <li key={session.starts_at}>
-                        {dateTime(
-                          session.starts_at,
-                          i18n.language,
-                          job.time_zone,
-                        )}{" "}
-                        –{" "}
-                        {dateTime(
-                          session.ends_at,
-                          i18n.language,
-                          job.time_zone,
-                        )}
-                        {session.released_at && (
-                          <span className="badge">{t("released")}</span>
-                        )}
-                      </li>
-                    ))}
-                  </ul>
-                </SessionScroll>
-              )}
-              {claim.events
-                .filter((event) => event.type === "cancelled")
-                .map((event) => (
-                  <p className="preserve-text" key={event.created_at}>
-                    {event.reason}
-                  </p>
-                ))}
-              {info.can_manage &&
-                info.replaceable_claim_ids?.includes(claim.id) && (
-                  <ManualAssignment
-                    jobId={job.id}
-                    version={info.version}
-                    published={job.status === "published"}
-                    replacement={{
-                      claimId: claim.id,
-                      lecturer: claim.lecturer_name,
-                    }}
-                  />
+          {info.claims.map((claim) => {
+            const canReplace =
+              info.can_manage && info.replaceable_claim_ids?.includes(claim.id);
+            const canReplaceSessions =
+              online && info.partial_replaceable_claim_ids?.includes(claim.id);
+            const canCancel =
+              claim.can_cancel &&
+              info.can_manage &&
+              claim.lecturer_id !== session!.user.id;
+            return (
+              <li key={claim.id}>
+                <div className="job-life-history-head">
+                  <strong>{claim.lecturer_name}</strong>
+                  <span className="badge">{t(claim.status)}</span>
+                </div>
+                <small>
+                  {dateTime(claim.created_at, i18n.language, job.time_zone)}
+                </small>
+                {claim.sessions.length > 0 && (
+                  <details className="job-life-disclosure">
+                    <summary>
+                      {t("assignmentSessions", {
+                        count: claim.sessions.length,
+                      })}
+                    </summary>
+                    <SessionScroll
+                      label={`${i18n.t("translation:sessions")} · ${claim.lecturer_name}`}
+                    >
+                      <ul>
+                        {claim.sessions.map((session) => (
+                          <li key={session.starts_at}>
+                            {dateTime(
+                              session.starts_at,
+                              i18n.language,
+                              job.time_zone,
+                            )}{" "}
+                            –{" "}
+                            {dateTime(
+                              session.ends_at,
+                              i18n.language,
+                              job.time_zone,
+                            )}
+                            {session.released_at && (
+                              <span className="badge">{t("released")}</span>
+                            )}
+                          </li>
+                        ))}
+                      </ul>
+                    </SessionScroll>
+                  </details>
                 )}
-              {online &&
-                info.partial_replaceable_claim_ids?.includes(claim.id) && (
-                  <Suspense fallback={null}>
-                    <PartialTeachingReplacement
-                      actor={session!.user.id}
-                      claimId={claim.id}
-                      version={info.version}
-                      zone={job.time_zone}
-                    />
-                  </Suspense>
+                {claim.events
+                  .filter((event) => event.type === "cancelled")
+                  .map((event) => (
+                    <p className="preserve-text" key={event.created_at}>
+                      {event.reason}
+                    </p>
+                  ))}
+                {(canReplace || canReplaceSessions || canCancel) && (
+                  <details className="job-life-disclosure">
+                    <summary>{t("claimMenu")}</summary>
+                    <div className="job-life-actions">
+                      {canReplace && (
+                        <ManualAssignment
+                          jobId={job.id}
+                          version={info.version}
+                          published={job.status === "published"}
+                          replacement={{
+                            claimId: claim.id,
+                            lecturer: claim.lecturer_name,
+                          }}
+                        />
+                      )}
+                      {canReplaceSessions && (
+                        <Suspense fallback={null}>
+                          <PartialTeachingReplacement
+                            actor={session!.user.id}
+                            claimId={claim.id}
+                            version={info.version}
+                            zone={job.time_zone}
+                          />
+                        </Suspense>
+                      )}
+                      {canCancel && (
+                        <Button
+                          variant="secondary"
+                          disabled={!online || change.isPending}
+                          onClick={() => openConfirmation("cancel", claim.id)}
+                        >
+                          {t("cancel")}
+                        </Button>
+                      )}
+                    </div>
+                  </details>
                 )}
-              {claim.can_cancel &&
-                info.can_manage &&
-                claim.lecturer_id !== session!.user.id && (
-                  <Button
-                    variant="secondary"
-                    disabled={!online || change.isPending}
-                    onClick={() => openConfirmation("cancel", claim.id)}
-                  >
-                    {t("cancel")}
-                  </Button>
-                )}
-            </li>
-          ))}
+              </li>
+            );
+          })}
         </ol>
       ) : info.can_manage ? (
         <p>{t("empty")}</p>
       ) : null}
+      <div className="job-life-menus">
+        {(info.can_manage ||
+          info.can_set_capacity ||
+          amendmentActions.length > 0) && (
+          <details className="job-life-disclosure">
+            <summary>{t("staffingMenu")}</summary>
+            <div className="job-life-menu-content">
+              {info.can_manage && (
+                <Suspense fallback={null}>
+                  {online && (
+                    <JobPublicationWindow
+                      actor={session!.user.id}
+                      job={job.id}
+                    />
+                  )}
+                  {online && (
+                    <AssignmentMatchingRequirements
+                      actor={session!.user.id}
+                      job={job.id}
+                    />
+                  )}
+                </Suspense>
+              )}
+              {info.can_manage && (
+                <div className="page-actions">
+                  <ManualAssignment
+                    jobId={job.id}
+                    version={info.version}
+                    published={job.status === "published"}
+                  />
+                  {job.status === "draft" && (
+                    <p>
+                      {i18n.language.startsWith("de")
+                        ? "Zum Zuweisen den Auftrag zuerst veröffentlichen."
+                        : "Publish the assignment before allocating a lecturer."}
+                    </p>
+                  )}
+                </div>
+              )}
+              {info.can_set_capacity && (
+                <form
+                  className="job-life-actions"
+                  onSubmit={(event) => {
+                    event.preventDefault();
+                    change.mutate({
+                      job: job.id,
+                      capacity: newCapacity ?? capacity,
+                      version: info.version,
+                    });
+                  }}
+                >
+                  <Field
+                    id="capacity-update"
+                    label={t("positions")}
+                    hint={t("perPositionHint")}
+                  >
+                    <input
+                      id="capacity-update"
+                      type="number"
+                      min="1"
+                      max="20"
+                      step="1"
+                      value={newCapacity ?? capacity}
+                      onChange={(event) =>
+                        setNewCapacity(Number(event.target.value))
+                      }
+                    />
+                  </Field>
+                  <Button
+                    disabled={
+                      !online ||
+                      change.isPending ||
+                      !Number.isInteger(newCapacity ?? capacity) ||
+                      (newCapacity ?? capacity) < 1 ||
+                      (newCapacity ?? capacity) > 20 ||
+                      (newCapacity ?? capacity) === capacity
+                    }
+                  >
+                    {t("saveCapacity")}
+                  </Button>
+                </form>
+              )}
+              {amendmentActions.length > 0 && (
+                <div className="job-life-actions">{amendmentActions}</div>
+              )}
+            </div>
+          </details>
+        )}
+        {hasOfferActions && (
+          <details className="job-life-disclosure">
+            <summary>{t("offerMenu")}</summary>
+            <div className="job-life-menu-content">
+              {info.can_manage && (
+                <div className="job-life-actions">
+                  {!editButtonTarget &&
+                    canEdit &&
+                    editButton(info.can_edit ? t("edit") : t("editAssignment"))}
+                  {cancelled
+                    ? canReopen && (
+                        <Button
+                          onClick={() => openConfirmation("reopen")}
+                          disabled={!online || change.isPending}
+                        >
+                          {t("reopen")}
+                        </Button>
+                      )
+                    : canChangeStatus &&
+                      (["draft", "published", "archived"] as const)
+                        .filter((status) => status !== job.status)
+                        .map((action) => (
+                          <Button
+                            key={action}
+                            variant="secondary"
+                            disabled={!online || change.isPending}
+                            onClick={() =>
+                              change.mutate({
+                                job: job.id,
+                                action,
+                                version: info.version,
+                              })
+                            }
+                          >
+                            {t(action)}
+                          </Button>
+                        ))}
+                  {cancelled && canChangeStatus && (
+                    <Button
+                      variant="secondary"
+                      disabled={!online || change.isPending}
+                      onClick={() =>
+                        change.mutate({
+                          job: job.id,
+                          action: "archived",
+                          version: info.version,
+                        })
+                      }
+                    >
+                      {t("archived")}
+                    </Button>
+                  )}
+                  {info.can_duplicate && (
+                    <Button
+                      variant="secondary"
+                      onClick={() => openConfirmation("duplicate")}
+                      disabled={!online || change.isPending}
+                    >
+                      {t("duplicate")}
+                    </Button>
+                  )}
+                </div>
+              )}
+              {canDelete && (
+                <PermanentDeleteAction
+                  kind="job"
+                  id={job.id}
+                  label={job.title}
+                />
+              )}
+            </div>
+          </details>
+        )}
+      </div>
       <Dialog
         open={Boolean(confirmation)}
         onOpenChange={(open) => {
@@ -719,6 +783,9 @@ export function JobLifecyclePanel({
         )}
       >
         <form className="job-life-form" onSubmit={confirm}>
+          {confirmation?.kind === "cancel" && (
+            <p className="muted">{t("help")}</p>
+          )}
           {confirmation?.kind === "duplicate" ? (
             <Field id="job-copy-title" label={t("copyTitle")}>
               <input
@@ -882,7 +949,7 @@ function JobDispatchSummary({
   const meeting = briefingWebUrl(meetingUrl ?? "");
   if (!className && !meeting && !contact && !(company && editable)) return null;
   return (
-    <div className="stack">
+    <div className="job-life-dispatch">
       <h3>{t("dispatch")}</h3>
       {company && <p>{job.customer_name}</p>}
       {className && (
@@ -918,6 +985,7 @@ function JobDispatchSummary({
         ) : (
           <Button
             variant="secondary"
+            size="sm"
             disabled={!online}
             onClick={() => setEditing(true)}
           >
