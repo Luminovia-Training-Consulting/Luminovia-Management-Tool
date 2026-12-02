@@ -571,7 +571,7 @@ export const guideModules: GuideModule[] = [
   },
   {
     id: "contracts",
-    path: "/profile",
+    path: "/profile#profile-own-contract",
     roles: ["lecturer", "senior_lecturer"],
     title: { de: "Verträge", en: "Contracts" },
     summary: {

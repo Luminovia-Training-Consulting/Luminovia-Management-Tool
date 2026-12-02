@@ -44,6 +44,10 @@
   padding: 1.4rem;
 }
 
+.profile-contract {
+  scroll-margin-block-start: 5rem;
+}
+
 .profile-contract > .section-heading {
   flex-wrap: wrap;
   gap: 0.5rem 1rem;

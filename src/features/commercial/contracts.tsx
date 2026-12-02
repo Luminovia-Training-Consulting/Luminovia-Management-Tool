@@ -3,8 +3,8 @@
  * reference exact clean versions; acknowledgement is not an electronic signature.
  */
 import { useRequestKey } from "../../lib/request-key";
-import { useSearchParams } from "react-router-dom";
-import { lazy, Suspense, useRef, useState } from "react";
+import { useLocation, useSearchParams } from "react-router-dom";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { useForm, useWatch } from "react-hook-form";
 import { z } from "zod";
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -707,6 +707,14 @@ export function ProfileContract({
   canUpload: boolean;
 }) {
   const { t } = useTranslation("commercial");
+  const { hash } = useLocation();
+  const section = useRef<HTMLElement>(null);
+  useEffect(() => {
+    // The profile loads this panel lazily, after normal fragment navigation.
+    if (hash === "#profile-own-contract") {
+      section.current?.scrollIntoView?.({ block: "start" });
+    }
+  }, [hash]);
   const records = useQuery(contractsQuery(actor, false));
   const [filesOpened, setFilesOpened] = useState(false);
   const [observedAt, setObservedAt] = useState(Date.now);
@@ -741,6 +749,7 @@ export function ProfileContract({
     <section
       className="panel profile-contract"
       aria-labelledby="profile-own-contract"
+      ref={section}
     >
       <div className="section-heading">
         <h2 id="profile-own-contract">{t("profileContract")}</h2>

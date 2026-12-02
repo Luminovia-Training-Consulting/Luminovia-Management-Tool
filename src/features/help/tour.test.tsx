@@ -64,7 +64,7 @@ describe("live portal guidance", () => {
     expect(staff.map(({ id }) => id)).toContain("analytics");
     const lecturer = permittedTourModules(["admin", "lecturer"], []);
     expect(lecturer.find(({ id }) => id === "contracts")?.path).toBe(
-      "/profile",
+      "/profile#profile-own-contract",
     );
     expect(lecturer.map(({ id }) => id)).toContain("finance");
     expect(
