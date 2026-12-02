@@ -277,8 +277,49 @@ it("loads results without polling the course list, then fetches courses when ope
   }
 });
 
+it("moves a course between the learner's phase groups before the next server read", async () => {
+  vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
+  try {
+    const initial = Date.now();
+    const course = {
+      ...fixture.courses[0],
+      starts_at: new Date(initial + 1_000).toISOString(),
+      ends_at: new Date(initial + 2_000).toISOString(),
+    };
+    fixture.courses = [course];
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <MemoryRouter>
+          <LearningHubPage />
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+    await act(() => vi.advanceTimersByTimeAsync(100));
+    expect(
+      within(screen.getByRole("region", { name: "Kommende Kurse" })).getByText(
+        course.title,
+      ),
+    ).toBeVisible();
+    await act(() => vi.advanceTimersByTimeAsync(900));
+    expect(
+      within(screen.getByRole("region", { name: "Laufende Kurse" })).getByText(
+        course.title,
+      ),
+    ).toBeVisible();
+    await act(() => vi.advanceTimersByTimeAsync(1_000));
+    expect(
+      within(
+        screen.getByRole("region", { name: "Vergangene Kurse" }),
+      ).getByText(course.title),
+    ).toBeVisible();
+    expect(fixture.courseReads).toBe(1);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
 it("reuses one classification per course when changing the displayed phase", async () => {
-  const classify = vi.spyOn(phases, "coursePhase");
+  const classify = vi.spyOn(phases, "coursePhaseWindow");
   render(
     <QueryClientProvider client={new QueryClient()}>
       <MemoryRouter>

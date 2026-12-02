@@ -8,27 +8,29 @@ export const coursePhases = [
 export type CoursePhase = (typeof coursePhases)[number];
 export type CoursePhaseSelection = "all" | CoursePhase;
 
-/** Use the course's full span, including gaps between its sessions. */
-export function coursePhase(
+/** Return the current phase and the next instant that can change it. */
+export function coursePhaseWindow(
   start: string | null,
   end: string | null,
   now: number,
-): CoursePhase {
-  const begins = start ? Date.parse(start) : NaN;
-  const ends = end ? Date.parse(end) : NaN;
-  return phaseFromInstants(begins, ends, now);
+) {
+  return phaseWindowFromInstants(
+    start ? Date.parse(start) : NaN,
+    end ? Date.parse(end) : NaN,
+    now,
+  );
 }
 
-function phaseFromInstants(
+function phaseWindowFromInstants(
   begins: number,
   ends: number,
   now: number,
-): CoursePhase {
-  if (!Number.isFinite(begins) || !Number.isFinite(ends) || ends <= begins) {
-    return "unscheduled";
-  }
-  if (ends <= now) return "completed";
-  return begins > now ? "upcoming" : "current";
+): { phase: CoursePhase; nextBoundary: number } {
+  if (!Number.isFinite(begins) || !Number.isFinite(ends) || ends <= begins)
+    return { phase: "unscheduled", nextBoundary: Infinity };
+  if (now < begins) return { phase: "upcoming", nextBoundary: begins };
+  if (now < ends) return { phase: "current", nextBoundary: ends };
+  return { phase: "completed", nextBoundary: Infinity };
 }
 
 type CourseSessionDates = { starts_at: string; ends_at: string };
@@ -52,19 +54,8 @@ export function scheduledCourseSummary(
       last = Math.max(last, end);
     }
   }
-  const phase = phaseFromInstants(first, last, now);
   return {
-    phase,
+    ...phaseWindowFromInstants(first, last, now),
     first: firstIso === null ? null : { iso: firstIso, instant: first },
-    nextBoundary:
-      phase === "upcoming" ? first : phase === "current" ? last : Infinity,
   };
-}
-
-/** Session order and the form of the UTC offset do not affect classification. */
-export function scheduledCoursePhase(
-  sessions: CourseSessionDates[],
-  now: number,
-): CoursePhase {
-  return scheduledCourseSummary(sessions, now).phase;
 }

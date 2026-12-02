@@ -226,6 +226,13 @@ test("client full-fee request becomes a net-only lecturer assignment with immuta
         await expect(
             request.getByText("Eingereicht", {exact: true}),
         ).toBeVisible();
+        const requestedPhase = page.getByRole("combobox", {
+            name: "Anfragen nach gewünschtem Zeitraum filtern",
+        });
+        await requestedPhase.selectOption("current");
+        await expect(request).toHaveCount(0);
+        await requestedPhase.selectOption("upcoming");
+        await expect(request).toBeVisible();
         await expect(request.locator(".commercial-facts dd strong")).toContainText(
             "1.000,00",
         );
@@ -253,6 +260,10 @@ test("client full-fee request becomes a net-only lecturer assignment with immuta
         const ownerRequest = ownerPage.locator("article").filter({
             has: ownerPage.getByRole("heading", {name: title, exact: true}),
         });
+        await expect(ownerRequest).toBeVisible();
+        const linkedRequest = new URL(ownerPage.url()).searchParams.get("request");
+        await ownerPage.goto(`/client?request=${linkedRequest}`);
+        await expect(ownerRequest).toBeVisible();
         await ownerRequest
             .getByRole("button", {
                 name: "Als Lehrauftrag veröffentlichen",

@@ -17,12 +17,13 @@ import { CompanyContracts } from "../operations/company-contract-trigger";
  * Organization-scoped course requests and client spending views. Membership limits available
  * organizations; publication and lecturer allocation remain separate server operations.
  */
-import { useState } from "react";
+import { useMemo, useState } from "react";
+import { useDeadlineClock } from "../../lib/deadline-clock";
 import { Link, useSearchParams } from "react-router-dom";
 import "../learning/i18n";
 import { CoursePhaseFilter } from "../learning/course-phase-filter";
 import {
-  scheduledCoursePhase,
+  scheduledCourseSummary,
   type CoursePhaseSelection,
 } from "../learning/course-phase";
 import { useFieldArray, useForm, useWatch } from "react-hook-form";
@@ -737,7 +738,9 @@ export function ClientPortalPage() {
     enabled: eligible && !linkedRequest,
   });
   const [selectedOrganisation, setOrganisation] = useState("");
-  const organisation = linkedCompany ?? selectedOrganisation;
+  // Exact links without a company use the actor's whole permitted scope.
+  const organisation =
+    linkedCompany ?? (linkedRequest ? "" : selectedOrganisation);
   const requests = useQuery({
     ...clientRequestsQuery(actor, organisation || null, linkedRequest),
     enabled: eligible,
@@ -761,6 +764,21 @@ export function ClientPortalPage() {
   const [search, setSearch] = useState("");
   const [status, setStatus] = useState("");
   const [phase, setPhase] = useState<CoursePhaseSelection>("all");
+  const [phaseClock, setPhaseClock] = useState(Date.now);
+  const now = Math.max(phaseClock, requests.dataUpdatedAt);
+  const { matchingPhase, nextBoundary } = useMemo(() => {
+    let nextBoundary = Infinity;
+    if (linkedRequest || phase === "all")
+      return { matchingPhase: null, nextBoundary };
+    const matchingPhase = new Set<string>();
+    for (const request of requests.data ?? []) {
+      const schedule = scheduledCourseSummary(request.sessions, now);
+      if (schedule.phase === phase) matchingPhase.add(request.id);
+      nextBoundary = Math.min(nextBoundary, schedule.nextBoundary);
+    }
+    return { matchingPhase, nextBoundary };
+  }, [linkedRequest, phase, requests.data, now]);
+  useDeadlineClock(requests.isSuccess ? nextBoundary : Infinity, setPhaseClock);
   if (isDatabasePermissionDenied(access.failureReason)) return <PageNotFound />;
   if (access.isPending) return <Loading />;
   if (access.isError) return <ErrorState retry={() => void access.refetch()} />;
@@ -802,9 +820,7 @@ export function ClientPortalPage() {
     requests.data?.filter(
       (row) =>
         (!status || row.status === status) &&
-        (phase === "all" ||
-          scheduledCoursePhase(row.sessions, requests.dataUpdatedAt) ===
-            phase) &&
+        (!matchingPhase || matchingPhase.has(row.id)) &&
         `${row.title} ${row.organisation_name} ${row.assigned_lecturer_name ?? ""} ${row.assigned_lecturers?.map((person) => person.display_name).join(" ") ?? ""}`
           .toLocaleLowerCase(i18n.language)
           .includes(search.toLocaleLowerCase(i18n.language)),

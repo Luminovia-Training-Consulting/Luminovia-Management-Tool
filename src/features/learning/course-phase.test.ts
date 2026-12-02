@@ -1,14 +1,25 @@
 import { expect, it } from "vitest";
-import { coursePhase, scheduledCoursePhase } from "./course-phase";
+import { coursePhaseWindow, scheduledCourseSummary } from "./course-phase";
 
 const start = "2026-11-23T09:00:00+10:00";
 const end = "2026-11-23T11:00:00+10:00";
 
 it("switches status at the exact start and end instants", () => {
-  expect(coursePhase(start, end, Date.parse(start) - 1)).toBe("upcoming");
-  expect(coursePhase(start, end, Date.parse(start))).toBe("current");
-  expect(coursePhase(start, end, Date.parse(end))).toBe("completed");
-  expect(coursePhase(null, null, Date.parse(end))).toBe("unscheduled");
+  const begins = Date.parse(start);
+  const ends = Date.parse(end);
+  expect(coursePhaseWindow(start, end, begins - 1)).toEqual({
+    phase: "upcoming",
+    nextBoundary: begins,
+  });
+  expect(coursePhaseWindow(start, end, begins)).toEqual({
+    phase: "current",
+    nextBoundary: ends,
+  });
+  expect(coursePhaseWindow(start, end, ends)).toEqual({
+    phase: "completed",
+    nextBoundary: Infinity,
+  });
+  expect(coursePhaseWindow(null, null, ends).phase).toBe("unscheduled");
 });
 
 it("treats a multi-session course as ongoing between dated sessions", () => {
@@ -19,11 +30,11 @@ it("treats a multi-session course as ongoing between dated sessions", () => {
     },
     { starts_at: start, ends_at: end },
   ];
-  expect(scheduledCoursePhase(dates, Date.parse("2026-11-24T00:00:00Z"))).toBe(
-    "current",
-  );
-  expect(scheduledCoursePhase(dates, Date.parse("2026-11-25T03:00:00Z"))).toBe(
-    "completed",
-  );
-  expect(scheduledCoursePhase([], Date.parse(end))).toBe("unscheduled");
+  expect(
+    scheduledCourseSummary(dates, Date.parse("2026-11-24T00:00:00Z")).phase,
+  ).toBe("current");
+  expect(
+    scheduledCourseSummary(dates, Date.parse("2026-11-25T03:00:00Z")).phase,
+  ).toBe("completed");
+  expect(scheduledCourseSummary([], Date.parse(end)).phase).toBe("unscheduled");
 });

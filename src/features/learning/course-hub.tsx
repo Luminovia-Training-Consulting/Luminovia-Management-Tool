@@ -21,6 +21,7 @@ import {
   PageHeading,
 } from "../../components/common";
 import { dateTime } from "../../lib/dates";
+import { useDeadlineClock } from "../../lib/deadline-clock";
 import { useOnline } from "../../lib/online";
 import { permissionsQuery, userRolesQuery } from "../../lib/queries";
 import { useAuth } from "../auth/auth-context";
@@ -28,7 +29,7 @@ import { academyPremiumContext } from "../auth/academy-lms-package";
 import { AcademyCompanyLecturerBlocks } from "../operations/company-lecturer-blocks";
 import { courseHubQuery, type CourseOverview } from "./api";
 import {
-  coursePhase,
+  coursePhaseWindow,
   coursePhases,
   type CoursePhase,
   type CoursePhaseSelection,
@@ -170,27 +171,32 @@ function ConnectedLearningHub({ academy }: { academy?: "active" | "grace" }) {
   });
 
   const { data: courses, dataUpdatedAt } = query;
-  const phaseGroups = useMemo(() => {
-    const groups: Record<CoursePhase, CourseOverview[]> = {
+  const [phaseClock, setPhaseClock] = useState(Date.now);
+  const now = Math.max(phaseClock, dataUpdatedAt);
+  const { phaseGroups, nextBoundary } = useMemo(() => {
+    const phaseGroups: Record<CoursePhase, CourseOverview[]> = {
       current: [],
       upcoming: [],
       completed: [],
       unscheduled: [],
     };
+    let nextBoundary = Infinity;
     if (dashboard && courses) {
       for (const course of courses) {
-        const phase = coursePhase(
+        const courseWindow = coursePhaseWindow(
           course.starts_at,
           course.ends_at,
-          dataUpdatedAt,
+          now,
         );
-        groups[phase].push(course);
+        phaseGroups[courseWindow.phase].push(course);
+        nextBoundary = Math.min(nextBoundary, courseWindow.nextBoundary);
       }
       // The server returns newest starts first. Upcoming courses are nearest first.
-      groups.upcoming.reverse();
+      phaseGroups.upcoming.reverse();
     }
-    return groups;
-  }, [courses, dashboard, dataUpdatedAt]);
+    return { phaseGroups, nextBoundary };
+  }, [courses, dashboard, now]);
+  useDeadlineClock(query.isSuccess ? nextBoundary : Infinity, setPhaseClock);
 
   return (
     <div className="course-learning-hub">
