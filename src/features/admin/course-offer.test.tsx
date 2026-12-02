@@ -157,6 +157,15 @@ beforeEach(async () => {
     }
     const id = args.p_draft_id as string;
     if (args.p_action === "save") {
+      const current = drafts.get(id);
+      if (
+        current &&
+        Number(args.p_expected_revision) === current.revision - 1 &&
+        JSON.stringify(args.p_payload) === JSON.stringify(current.payload)
+      )
+        return { data: current, error: null };
+      if (Number(args.p_expected_revision) !== (current?.revision ?? 0))
+        return { data: null, error: { code: "40001" } };
       const data = {
         id,
         revision: Number(args.p_expected_revision) + 1,
@@ -687,4 +696,36 @@ it("saves an incomplete offer and restores it from the owned draft library after
     "create_course_run_job",
     expect.anything(),
   );
+});
+
+it("recovers a dropped save receipt before saving newer offer edits", async () => {
+  const transport = mock.draftRpc.getMockImplementation()!;
+  mock.draftRpc.mockImplementation(async (name, args) => {
+    const response = await transport(name, args);
+    if (args.p_action === "save" && args.p_expected_revision === 0)
+      return { data: null, error: { message: "Connection lost" }, status: 0 };
+    return response;
+  });
+  const user = userEvent.setup();
+  setup();
+  const input = await screen.findByLabelText("Titel der Stellenanzeige");
+  const save = screen.getByRole("button", { name: "Zwischenstand speichern" });
+  await user.clear(input);
+  await user.type(input, "First fictional title");
+  await user.click(save);
+  await screen.findByText(/Der Vorgang konnte nicht bestätigt werden/);
+
+  mock.draftRpc.mockImplementation(transport);
+  await user.clear(input);
+  await user.type(input, "Updated fictional title");
+  await user.click(save);
+  await screen.findByText("Entwurf auf dem Server gespeichert.");
+  const saves = mock.draftRpc.mock.calls
+    .filter(([, args]) => args.p_action === "save")
+    .map(([, args]) => [args.p_expected_revision, args.p_payload.values.title]);
+  expect(saves).toEqual([
+    [0, "First fictional title"],
+    [0, "First fictional title"],
+    [1, "Updated fictional title"],
+  ]);
 });

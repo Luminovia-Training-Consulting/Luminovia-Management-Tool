@@ -26,6 +26,9 @@ const draftKey = (actor: string, course: string | null) => [
 ];
 type DraftAction = "save" | "duplicate" | "discard" | "commit";
 
+/** A failed transport may have lost the receipt after the server saved the revision. */
+class UnconfirmedOfferDraftSave extends Error {}
+
 async function changeDraft(
   course: string | null,
   id: string,
@@ -34,7 +37,7 @@ async function changeDraft(
   payload: unknown,
 ) {
   requireOnline();
-  const { data, error } = await db().rpc(
+  const { data, error, status } = await db().rpc(
     "training_offer_creator_draft_action",
     {
       p_course_run_id: course,
@@ -44,7 +47,20 @@ async function changeDraft(
       p_payload: payload,
     },
   );
-  if (error) throw error;
+  if (error) {
+    if (
+      action === "save" &&
+      error.code !== "40001" &&
+      (status === 0 || status >= 500)
+    )
+      throw new UnconfirmedOfferDraftSave(
+        "Offer draft save was not confirmed",
+        {
+          cause: error,
+        },
+      );
+    throw error;
+  }
   return offerDraftReceipt.parse(data);
 }
 
@@ -109,6 +125,7 @@ function DraftEditor({
   const local = useRef({
     rev: previous?.revision ?? 0,
     saved: previous?.payload ? JSON.stringify(previous.payload) : "",
+    unconfirmedSave: "",
     completed: false,
     conflict: false,
     tail: Promise.resolve(),
@@ -122,17 +139,32 @@ function DraftEditor({
           throw new Error("offer_draft_closed");
         setStatus("saving");
         try {
-          if (!state.rev || signature !== state.saved) {
-            const saved = await changeDraft(
-              course,
-              id,
-              state.rev,
-              "save",
-              snapshot,
-            );
-            state.rev = saved.revision;
-            state.saved = signature;
-          }
+          const save = async (serialized: string) => {
+            state.unconfirmedSave = serialized;
+            try {
+              const saved = await changeDraft(
+                course,
+                id,
+                state.rev,
+                "save",
+                JSON.parse(serialized),
+              );
+              state.rev = saved.revision;
+              state.saved = serialized;
+              state.unconfirmedSave = "";
+            } catch (error) {
+              if (!(
+                error instanceof UnconfirmedOfferDraftSave ||
+                error instanceof z.ZodError
+              ))
+                state.unconfirmedSave = "";
+              throw error;
+            }
+          };
+          // Only the exact payload can recover a missing receipt for the prior
+          // revision. Queue newer edits behind that replay.
+          if (state.unconfirmedSave) await save(state.unconfirmedSave);
+          if (!state.rev || signature !== state.saved) await save(signature);
           if (confirmation) {
             const receipt = await changeDraft(
               course,

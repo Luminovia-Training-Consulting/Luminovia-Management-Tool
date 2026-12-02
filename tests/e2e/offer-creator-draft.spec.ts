@@ -4,7 +4,7 @@ import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { actor, api, checked, login } from "./helpers/accounts-support";
 
-test("restores a standalone offer after a reload and confirms it once", async ({
+test("recovers a lost offer save receipt, restores newer edits and confirms once", async ({
   page,
 }) => {
   const container = process.env.PORTAL_DB_CONTAINER;
@@ -25,13 +25,38 @@ test("restores a standalone offer after a reload and confirms it once", async ({
     await page.getByLabel(/^(Farbschema|Theme)$/).selectOption("dark");
     await page.goto("/admin?create=job");
 
+    // Let Supabase commit the first save but drop its response in this browser.
+    const draftAction = "**/rest/v1/rpc/training_offer_creator_draft_action";
+    let receiptDropped = false;
+    await page.route(draftAction, async (route) => {
+      if (
+        receiptDropped ||
+        route.request().postDataJSON()?.p_action !== "save"
+      ) {
+        await route.continue();
+        return;
+      }
+      const receipt = await route.fetch();
+      expect(receipt.ok()).toBe(true);
+      receiptDropped = true;
+      await route.abort("connectionreset");
+    });
     await page.getByLabel("Titel", { exact: true }).fill(title);
-    await page
-      .getByLabel("Beschreibung", { exact: true })
-      .fill("Recover the exact unsent description.");
-    await page
-      .getByRole("button", { name: "Zwischenstand speichern", exact: true })
-      .click();
+    const description = page.getByLabel("Beschreibung", { exact: true });
+    await description.fill("First description with a lost receipt.");
+    const saveProgress = page.getByRole("button", {
+      name: "Zwischenstand speichern",
+      exact: true,
+    });
+    await saveProgress.click();
+    await expect(
+      page.getByText(/Der Vorgang konnte nicht bestätigt werden/),
+    ).toBeVisible();
+    expect(receiptDropped).toBe(true);
+    await page.unroute(draftAction);
+
+    await description.fill("Recover the exact unsent description.");
+    await saveProgress.click();
     await expect(
       page.getByText("Entwurf auf dem Server gespeichert."),
     ).toBeVisible();
