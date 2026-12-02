@@ -5,6 +5,7 @@
 import { queryOptions } from "@tanstack/react-query";
 import { FunctionsHttpError } from "@supabase/supabase-js";
 import { db } from "../../lib/supabase";
+import { readDirectoryPages } from "../../lib/paged-read";
 
 /** Supported business roles for validated forms; this list grants no assignment authority. */
 export const accountRoles = [
@@ -53,15 +54,17 @@ export const accountRoleCatalogQuery = (actor: string) =>
 export const accountOrganisationsQuery = (actor: string) =>
   queryOptions({
     queryKey: ["account-organisations", actor],
-    queryFn: async () => {
-      const { data, error } = await db()
-        .from("organisations")
-        .select("id,name")
-        .is("archived_at", null)
-        .order("name");
-      if (error) throw error;
-      return data as { id: string; name: string }[];
-    },
+    queryFn: ({ signal }) =>
+      readDirectoryPages<{ id: string; name: string }>((from, to) =>
+        db()
+          .from("organisations")
+          .select("id,name")
+          .is("archived_at", null)
+          .order("name")
+          .order("id")
+          .range(from, to)
+          .abortSignal(signal),
+      ),
   });
 
 /** Read current company memberships through the authenticated portal policy. */
