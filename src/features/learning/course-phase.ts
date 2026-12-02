@@ -52,9 +52,12 @@ export function scheduledCourseSummary(
       last = Math.max(last, end);
     }
   }
+  const phase = phaseFromInstants(first, last, now);
   return {
-    phase: phaseFromInstants(first, last, now),
+    phase,
     first: firstIso === null ? null : { iso: firstIso, instant: first },
+    nextBoundary:
+      phase === "upcoming" ? first : phase === "current" ? last : Infinity,
   };
 }
 

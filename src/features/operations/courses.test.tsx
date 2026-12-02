@@ -1487,6 +1487,62 @@ it("does not present an expired published offer as open in the marketplace", asy
   ).not.toBeInTheDocument();
 });
 
+it("updates the offer and course phase when an open catalogue crosses time boundaries", async () => {
+  vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
+  try {
+    const initial = Date.now();
+    const from = new Date(initial + 3_000).toISOString();
+    const until = new Date(initial + 4_000).toISOString();
+    renderCourses({
+      permissions: ["courses.manage", "jobs.manage"],
+      runs: [
+        {
+          ...run,
+          published: true,
+          course_sessions: [
+            { ...run.course_sessions[0], starts_at: from, ends_at: until },
+          ],
+          jobs: [
+            {
+              ...job,
+              claim_deadline: new Date(initial + 2_000).toISOString(),
+              first_session: [{ starts_at: from }],
+            },
+          ],
+        },
+      ],
+    });
+    await act(() => vi.advanceTimersByTimeAsync(100));
+    expect(
+      screen.getByText("In der Stellenbörse", { exact: true }),
+    ).toBeVisible();
+    const runsReads = state.from.mock.calls.filter(
+      ([table]) => table === "course_runs",
+    ).length;
+    await act(() => vi.advanceTimersByTimeAsync(1_900));
+    expect(screen.getByText("Übernahmefrist abgelaufen")).toBeVisible();
+    const phase = screen.getByRole("combobox", {
+      name: "Kurse nach Zeitraum filtern",
+      hidden: true,
+    });
+    fireEvent.change(phase, { target: { value: "upcoming" } });
+    expect(screen.getByRole("heading", { name: template.title })).toBeVisible();
+    await act(() => vi.advanceTimersByTimeAsync(1_000));
+    expect(screen.queryByRole("heading", { name: template.title })).toBeNull();
+    fireEvent.change(phase, { target: { value: "current" } });
+    expect(screen.getByRole("heading", { name: template.title })).toBeVisible();
+    await act(() => vi.advanceTimersByTimeAsync(1_000));
+    expect(screen.queryByRole("heading", { name: template.title })).toBeNull();
+    fireEvent.change(phase, { target: { value: "completed" } });
+    expect(screen.getByRole("heading", { name: template.title })).toBeVisible();
+    expect(
+      state.from.mock.calls.filter(([table]) => table === "course_runs"),
+    ).toHaveLength(runsReads);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
 it("saves the run before opening the separate marketplace offer form", async () => {
   renderCourses({
     permissions: ["courses.manage", "jobs.manage"],

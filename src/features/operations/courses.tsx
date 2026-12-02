@@ -23,6 +23,7 @@ import {
   type MouseEvent,
   type ReactNode,
 } from "react";
+import { useDeadlineClock } from "../../lib/deadline-clock";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import "../learning/i18n";
 import { courseWorkspaceEntitlementQuery } from "../learning/api";
@@ -642,14 +643,28 @@ export function CoursesPage() {
       setMessage(t("copied"));
     },
   });
-  const indexedRuns = useMemo(
-    () =>
-      (runs.data ?? []).map((run) => ({
-        run,
-        status: courseRunStatus(run),
-        ...scheduledCourseSummary(run.course_sessions, runs.dataUpdatedAt),
-      })),
-    [runs.data, runs.dataUpdatedAt],
+  const [courseClock, setCourseClock] = useState(Date.now);
+  const courseNow = Math.max(courseClock, runs.dataUpdatedAt);
+  const { indexedRuns, nextBoundary } = useMemo(() => {
+    let nextBoundary = Infinity;
+    const indexedRuns = (runs.data ?? []).map((run) => {
+      const schedule = scheduledCourseSummary(run.course_sessions, courseNow);
+      nextBoundary = Math.min(nextBoundary, schedule.nextBoundary);
+      for (const offer of run.jobs ?? []) {
+        if (offer.status !== "published") continue;
+        const deadline = Date.parse(offer.claim_deadline ?? "");
+        const start = Date.parse(offer.first_session?.[0]?.starts_at ?? "");
+        if (deadline > courseNow)
+          nextBoundary = Math.min(nextBoundary, deadline);
+        if (start > courseNow) nextBoundary = Math.min(nextBoundary, start);
+      }
+      return { run, status: courseRunStatus(run), ...schedule };
+    });
+    return { indexedRuns, nextBoundary };
+  }, [runs.data, courseNow]);
+  useDeadlineClock(
+    tab === "runs" || detail ? nextBoundary : Infinity,
+    setCourseClock,
   );
   const searchingRuns = tab === "runs" && Boolean(needle);
   const runSearchText = useMemo(() => {
@@ -1434,7 +1449,7 @@ export function CoursesPage() {
           {filteredRuns.slice(0, shownCount).map(({ run, status, first }) => {
             const template = findTemplate(run);
             const jobs = run.jobs ?? [];
-            const offers = courseOfferState(run, runs.dataUpdatedAt);
+            const offers = courseOfferState(run, courseNow);
             const { liveOffers, closedReason } = offers;
             const firstLabel =
               first && validZone(run.time_zone)
@@ -2185,10 +2200,7 @@ export function CoursesPage() {
             </div>
             {manage && (
               <div className="course-marketplace-state">
-                {offerStatus(
-                  detail,
-                  courseOfferState(detail, runs.dataUpdatedAt),
-                )}
+                {offerStatus(detail, courseOfferState(detail, courseNow))}
                 {marketplaceAction(detail)}
               </div>
             )}
