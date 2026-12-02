@@ -175,6 +175,9 @@ it("recovers from a session that became unavailable after the lecturer opened th
   const user = userEvent.setup();
   const sessionLink = await screen.findByRole("link", { name: item.title });
   expect(sessionLink).toHaveAttribute("href", `/delivery?session=${session}`);
+  expect(sessionLink).toHaveAccessibleDescription(
+    expect.stringContaining(item.lecturer_name),
+  );
   await user.click(sessionLink);
   expect(
     await screen.findByText("This delivery record is unavailable."),

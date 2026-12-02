@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from "react";
-import { useSearchParams } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
+import { ArrowRight } from "lucide-react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { DateTime } from "luxon";
@@ -157,17 +158,32 @@ function DeliveryListPage({
     <>
       {!last && <p>{t("empty")}</p>}
       <ul className="delivery-items">
-        {items.map((item) => (
-          <li key={item.session_id}>
-            <TextLink to={`/delivery?session=${item.session_id}`}>
-              {item.title}
-            </TextLink>
-            <p className="muted">
-              {dateTime(item.scheduled_start, i18n.language, item.time_zone)} ·{" "}
-              {item.lecturer_name} · {t(item.status)}
-            </p>
-          </li>
-        ))}
+        {items.map((item) => {
+          const summaryId = `delivery-session-${item.session_id}`;
+          return (
+            <li key={item.session_id}>
+              <Link
+                className="delivery-session-card"
+                to={`/delivery?session=${item.session_id}`}
+                aria-label={item.title}
+                aria-describedby={summaryId}
+                draggable={false}
+              >
+                <span className="text-link">
+                  {item.title} <ArrowRight size={16} aria-hidden="true" />
+                </span>
+                <span className="muted" id={summaryId}>
+                  {dateTime(
+                    item.scheduled_start,
+                    i18n.language,
+                    item.time_zone,
+                  )}{" "}
+                  · {item.lecturer_name} · {t(item.status)}
+                </span>
+              </Link>
+            </li>
+          );
+        })}
       </ul>
       <div className="changes-controls">
         {cursors.length > 0 && (
