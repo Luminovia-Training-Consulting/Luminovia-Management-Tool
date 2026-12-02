@@ -1,6 +1,6 @@
 /** Course assignment drafts, validated attempt files and scoped assessment on the workspace. */
 import "./course-assignments-i18n";
-import { lazy, Suspense, useId, useState, type FormEvent } from "react";
+import { lazy, Suspense, useId, useRef, useState, type FormEvent } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { DateTime } from "luxon";
@@ -262,6 +262,7 @@ function AssignmentSubmission({
 }) {
   const { t } = useTranslation("learning");
   const id = useId();
+  const fileInput = useRef<HTMLInputElement>(null);
   const [file, setFile] = useState<{
     bytes: File;
     clientId: string;
@@ -287,7 +288,10 @@ function AssignmentSubmission({
         assignment.version,
       );
     },
-    onSuccess: () => setFile(null),
+    onSuccess: () => {
+      if (fileInput.current) fileInput.current.value = "";
+      setFile(null);
+    },
   });
   return (
     <form
@@ -300,6 +304,7 @@ function AssignmentSubmission({
         <label htmlFor={id}>{t("submissionFile")}</label>
         <input
           id={id}
+          ref={fileInput}
           type="file"
           accept={acceptedFiles}
           aria-describedby={id + "-size"}

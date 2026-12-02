@@ -8,6 +8,7 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import i18n from "../../lib/i18n";
 import {
@@ -169,6 +170,27 @@ it("keeps the submitted exact scanned version on retry after a failed acknowledg
     assignment,
     expect.any(String),
   );
+});
+
+it("lets a learner select the same local file for a new attempt after submitting", async () => {
+  const user = userEvent.setup();
+  mount();
+  await selectAssignment();
+  const pdf = new File(["synthetic PDF"], "fixture.pdf", {
+    type: "application/pdf",
+  });
+  const input = screen.getByLabelText("Choose file");
+  const submit = screen.getByRole("button", { name: "Submit file" });
+
+  await user.upload(input, pdf);
+  await user.click(submit);
+  await waitFor(() => expect(submit).toBeDisabled());
+  await waitFor(() => expect(input).toBeEnabled());
+  await user.upload(input, pdf);
+  expect(submit).toBeEnabled();
+  await user.click(submit);
+  await waitFor(() => expect(upload).toHaveBeenCalledTimes(2));
+  expect(upload.mock.calls[0][3]).not.toBe(upload.mock.calls[1][3]);
 });
 
 function reviewedAttempt(): CourseAssignment["attempts"][number] {
