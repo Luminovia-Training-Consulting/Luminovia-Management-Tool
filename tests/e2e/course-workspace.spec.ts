@@ -256,6 +256,33 @@ test("the course menu groups tools and displays only the chosen section", async 
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(true);
 });
 
+test("lecturer course navigation opens the scoped list, materials and standard course", async ({page}) => {
+    const f = await fixture({premium: false, upcoming: true});
+    await checked(f.service.from("course_runs").update({published: true}).eq("id", f.run));
+    await login(page, f.teacher.email);
+
+    // Exercise a saved legacy link as well as the actions in the current course list.
+    await page.goto("/learning");
+    await expect(page).toHaveURL(/\/courses$/);
+    await expect(page.getByRole("heading", {name: "Meine Kurse", exact: true})).toBeVisible();
+    const course = page.getByRole("article").filter({has: page.getByRole("heading", {name: f.title, exact: true})});
+    await expect(course).toBeVisible();
+    await expect(page.getByRole("main").getByRole("link", {name: "Meine Kurse", exact: true})).toHaveCount(0);
+
+    await page.getByText("Kurswerkzeuge", {exact: true}).click();
+    await page.getByRole("main").getByRole("link", {name: "Kursmaterialien", exact: true}).click();
+    await expect(page).toHaveURL(/\/learning\?view=materials$/);
+    await expect(page.getByRole("heading", {name: "Kursübersicht", exact: true})).toBeVisible();
+    await page.goBack();
+
+    await course.getByRole("button", {name: "Kurs ansehen", exact: true}).click();
+    await page.getByRole("dialog").getByRole("link", {name: "Kurs öffnen", exact: true}).click();
+    await expect(page.getByRole("heading", {name: f.title, exact: true})).toBeVisible();
+    await page.getByRole("link", {name: "Alle Kurse", exact: true}).click();
+    await expect(page).toHaveURL(/\/courses$/);
+    await expect(course).toBeVisible();
+});
+
 test("completed course evaluations and lecturer restrictions follow current roles", async ({page, browser}, info) => {
     test.setTimeout(120_000);
     const f = await fixture();

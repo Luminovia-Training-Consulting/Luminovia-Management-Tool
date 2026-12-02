@@ -437,6 +437,34 @@ it("ignores a calendar draft link without course-management permission", async (
   expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
 });
 
+it.each(["lecturer", "senior_lecturer"])(
+  "shows the course list itself to %s and puts the permitted materials link in Course tools",
+  async (role) => {
+    const user = userEvent.setup();
+    renderCourses({ roles: [role], permissions: [], runs: [run] });
+
+    expect(
+      await screen.findByRole("heading", { name: "Meine Kurse" }),
+    ).toBeVisible();
+    expect(screen.getByRole("heading", { name: template.title })).toBeVisible();
+    expect(screen.queryByRole("link", { name: "Meine Kurse" })).toBeNull();
+    await user.click(
+      screen.getByText("Kurswerkzeuge", { selector: "summary" }),
+    );
+    expect(
+      screen.getByRole("link", { name: "Kursmaterialien" }),
+    ).toHaveAttribute("href", "/learning?view=materials");
+    expect(screen.queryByRole("button", { name: "Kurs anlegen" })).toBeNull();
+  },
+);
+
+it("hides course tools when the account has no available actions", async () => {
+  renderCourses({ roles: ["client"], permissions: [] });
+  await screen.findByRole("heading", { name: "Kurse" });
+  expect(screen.queryByText("Kurswerkzeuge")).toBeNull();
+  expect(screen.queryByRole("link", { name: "Meine Kurse" })).toBeNull();
+});
+
 it("filters the visible course list by time without requiring administrative permission", async () => {
   const user = userEvent.setup();
   const now = Date.now();
@@ -471,10 +499,6 @@ it("filters the visible course list by time without requiring administrative per
   const period = await screen.findByRole("combobox", {
     name: "Kurse nach Zeitraum filtern",
   });
-  expect(screen.getByRole("link", { name: "Meine Kurse" })).toHaveAttribute(
-    "href",
-    "/learning",
-  );
   for (const [index, option] of [
     "current",
     "upcoming",

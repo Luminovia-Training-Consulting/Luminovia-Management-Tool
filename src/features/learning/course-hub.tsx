@@ -1,3 +1,4 @@
+import { hasTeachingRole } from "../auth/internal-capabilities";
 /** Lists current courses using only the signed-in actor's live access projection. */
 import { PublishedExamResults } from "./timed-exam";
 import { useContext, lazy, Suspense, useMemo, useState } from "react";
@@ -147,7 +148,7 @@ function ConnectedLearningHub({ academy }: { academy?: "active" | "grace" }) {
     enabled: materials,
   });
   const canBrowseCatalogue =
-    roles.data?.includes("lecturer") === true ||
+    hasTeachingRole(roles.data) ||
     permissions.data?.includes("courses.manage") === true;
   const results = params.get("view") === "results";
   const programmes = params.get("view") === "programmes";

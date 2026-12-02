@@ -1,7 +1,9 @@
 /** Shared course files use the existing validated, versioned document pipeline. */
 import { Link } from "react-router-dom";
 import { useState } from "react";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { permissionsQuery, userRolesQuery } from "../../lib/queries";
+import { canOpenPortalMaterials } from "./portal-audience";
 import { useTranslation } from "react-i18next";
 import { Download } from "lucide-react";
 import { Button } from "../../components/ui/button";
@@ -138,6 +140,17 @@ export function Resources({
   const { t } = useTranslation("learning");
   const online = useOnline();
   const client = useQueryClient();
+  const roles = useQuery({ ...userRolesQuery(actor), enabled: !academy });
+  const permissions = useQuery({
+    ...permissionsQuery(actor),
+    enabled: !academy,
+  });
+  const showLibrary =
+    academy ||
+    canOpenPortalMaterials(
+      roles.isSuccess ? roles.data : undefined,
+      permissions.isSuccess ? permissions.data : undefined,
+    );
   const [file, setFile] = useState<{ bytes: File; uploadId: string } | null>(
     null,
   );
@@ -234,7 +247,9 @@ export function Resources({
   return (
     <section className="panel learning-panel" aria-label={t("resources")}>
       <h2>{t("resources")}</h2>
-      <Link to="/learning?view=materials">{t("materialLibrary")}</Link>
+      {showLibrary && (
+        <Link to="/learning?view=materials">{t("materialLibrary")}</Link>
+      )}
       {!readOnly && <p>{t("resourceHelp")}</p>}
       {!course.resources.length && <p>{t("noResources")}</p>}
       <ul className="learning-resources">

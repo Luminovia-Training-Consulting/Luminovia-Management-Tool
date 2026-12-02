@@ -783,7 +783,7 @@ export function ClientPortalPage() {
           </Button>
         )}
         <Button asChild variant="secondary">
-          <Link to="/learning">{t("learning:hub")}</Link>
+          <Link to="/courses">{common("myCourses")}</Link>
         </Button>
         <Button asChild variant="secondary">
           <Link

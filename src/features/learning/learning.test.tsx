@@ -1164,6 +1164,29 @@ describe("connected course workspace", () => {
   });
 });
 
+it.each([
+  ["teacher", "/courses"],
+  ["client", "/courses"],
+  ["learner", "/learning"],
+] as const)(
+  "links a standard course back to the right course list for %s",
+  async (audience, target) => {
+    fake.workspace.lms_enabled = false;
+    fake.workspace.access = {
+      manager: false,
+      teacher: audience === "teacher",
+      learner: audience === "learner",
+      client: audience === "client",
+      staff: audience === "teacher",
+      lms_enabled: false,
+    };
+    setup();
+    expect(
+      await screen.findByRole("link", { name: "Alle Kurse" }),
+    ).toHaveAttribute("href", target);
+  },
+);
+
 it("hides the loaded Premium workspace offline and rechecks it on reconnect", async () => {
   const connectivity = vi.spyOn(window.navigator, "onLine", "get");
   connectivity.mockReturnValue(true);

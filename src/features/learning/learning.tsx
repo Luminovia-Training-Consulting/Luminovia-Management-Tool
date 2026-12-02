@@ -2066,7 +2066,9 @@ function StandardCourseWorkspace({
                 to={
                   internal && course.access.manager
                     ? `/courses?run=${course.id}`
-                    : "/learning"
+                    : academy || course.access.learner
+                      ? "/learning"
+                      : "/courses"
                 }
               >
                 {t(internal && course.access.manager ? "manageCourse" : "back")}
