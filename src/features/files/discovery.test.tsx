@@ -222,7 +222,7 @@ it("shows the invoice document kind only while the actor has a teaching role", a
   expect(await screen.findByRole("option", { name: "Rechnung" })).toBeVisible();
 });
 
-it("keeps a newer upload draft open when an earlier upload finishes", async () => {
+it("refreshes certificate choices without closing a newer upload draft", async () => {
   state.rpc.mockReturnValue(
     response({ items: [], has_more: false, next_cursor: null }),
   );
@@ -230,22 +230,23 @@ it("keeps a newer upload draft open when an earlier upload finishes", async () =
   state.upload.mockReturnValue(new Promise((resolve) => (confirm = resolve)));
   const user = userEvent.setup();
   const { client } = mount();
+  const certificateKey = ["qualification-certificates", actor, "", null];
+  client.setQueryData(certificateKey, { items: [] });
   await user.click(screen.getByRole("button", { name: "Datei hochladen" }));
   const dialog = within(screen.getByRole("dialog"));
-  const first = new File(["fictional"], "old.txt", { type: "text/plain" });
+  const category = dialog.getByRole("combobox", { name: "Kategorie" });
+  await user.selectOptions(category, "certificate");
+  const first = new File(["fictional"], "old.pdf", { type: "application/pdf" });
   await user.upload(dialog.getByLabelText("Datei auswählen"), first);
   await user.click(dialog.getByRole("button", { name: "Datei hochladen" }));
   await waitFor(() => expect(state.upload).toHaveBeenCalledTimes(1));
 
-  await user.selectOptions(
-    dialog.getByRole("combobox", { name: "Kategorie" }),
-    "certificate",
-  );
+  await user.selectOptions(category, "material");
   const second = new File(["fictional"], "next.pdf", {
     type: "application/pdf",
   });
   await user.upload(dialog.getByLabelText("Datei auswählen"), second);
-  await act(async () => confirm({ ...documents[0], scope: "personal" }));
+  await act(async () => confirm({ ...documents[0], kind: "certificate" }));
   await waitFor(() =>
     expect(client.getMutationCache().getAll()[0]?.state.status).toBe("success"),
   );
@@ -255,6 +256,7 @@ it("keeps a newer upload draft open when an earlier upload finishes", async () =
   expect(
     current.getByRole("button", { name: "Datei hochladen" }),
   ).toBeEnabled();
+  expect(client.getQueryState(certificateKey)?.isInvalidated).toBe(true);
   expect(state.upload).toHaveBeenCalledTimes(1);
 });
 

@@ -146,16 +146,20 @@ export function FileUpload({
         setProgress,
       );
     },
-    onSuccess: async () => {
+    onSuccess: async (document) => {
       // An initial in-flight list or version read can predate this committed
       // upload. Cancel it before refetching so its older snapshot cannot hide
       // the newly confirmed document or replacement.
-      await client.cancelQueries({ queryKey: ["documents"] });
-      await client.cancelQueries({ queryKey: ["document"] });
-      await client.cancelQueries({ queryKey: ["document-versions"] });
-      await client.invalidateQueries({ queryKey: ["documents"] });
-      await client.invalidateQueries({ queryKey: ["document"] });
-      await client.invalidateQueries({ queryKey: ["document-versions"] });
+      const keys = [["documents"], ["document"], ["document-versions"]];
+      if (document.kind === "certificate") {
+        keys.push(["qualification-certificates", document.owner_id]);
+      }
+      await Promise.all(
+        keys.map((queryKey) => client.cancelQueries({ queryKey })),
+      );
+      await Promise.all(
+        keys.map((queryKey) => client.invalidateQueries({ queryKey })),
+      );
     },
   });
   const choose = (value: File | null) => {
