@@ -100,6 +100,48 @@ test("recovers a lost offer save receipt, restores newer edits and confirms once
     await expect(page.getByLabel("Beschreibung", { exact: true })).toHaveValue(
       "Recover the exact unsent description.",
     );
+
+    // Two real editors of the same draft must keep the second tab's saved
+    // revision and the first tab's local input when a reload fails.
+    const other = await page.context().newPage();
+    await other.goto("/admin?create=job");
+    await other
+      .getByRole("button", { name: "Gespeicherte Angebotsentwürfe" })
+      .click();
+    await other
+      .getByRole("listitem")
+      .filter({ hasText: title })
+      .getByRole("button", { name: "Weiterbearbeiten" })
+      .click();
+    const otherDescription = other.getByLabel("Beschreibung", { exact: true });
+    await expect(otherDescription).toHaveValue(
+      "Recover the exact unsent description.",
+    );
+    await otherDescription.fill("Saved from the second tab.");
+    await other
+      .getByRole("button", { name: "Zwischenstand speichern", exact: true })
+      .click();
+    await expect(
+      other.getByText("Entwurf auf dem Server gespeichert."),
+    ).toBeVisible();
+    await other.close();
+    await description.fill("Unsaved input from the first tab.");
+    await saveProgress.click();
+    const reloadRevision = page.getByRole("button", {
+      name: "Gespeicherten Stand laden",
+    });
+    await expect(reloadRevision).toBeVisible();
+    const draftRead = "**/rest/v1/rpc/training_offer_creator_drafts";
+    await page.route(draftRead, (route) => route.abort("connectionreset"));
+    await reloadRevision.click();
+    await expect(
+      page.getByText(/Der gespeicherte Stand konnte nicht geladen werden/),
+    ).toBeVisible();
+    await expect(description).toHaveValue("Unsaved input from the first tab.");
+    await page.unroute(draftRead);
+    await reloadRevision.click();
+    await expect(description).toHaveValue("Saved from the second tab.");
+
     await page
       .getByLabel("Unternehmen", { exact: true })
       .fill("Fictional training company");

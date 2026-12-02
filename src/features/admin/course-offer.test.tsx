@@ -729,3 +729,51 @@ it("recovers a dropped save receipt before saving newer offer edits", async () =
     [1, "Updated fictional title"],
   ]);
 });
+
+it("keeps a conflicted offer open when its saved revision cannot be reloaded", async () => {
+  const user = userEvent.setup();
+  setup();
+  const input = await screen.findByLabelText("Titel der Stellenanzeige");
+  const save = screen.getByRole("button", { name: "Zwischenstand speichern" });
+  await user.click(save);
+  await screen.findByText("Entwurf auf dem Server gespeichert.");
+  const [, original] = mock.draftRpc.mock.calls.find(
+    ([, args]) => args.p_action === "save",
+  )!;
+  const transport = mock.draftRpc.getMockImplementation()!;
+  await transport("training_offer_creator_draft_action", {
+    ...original,
+    p_expected_revision: 1,
+    p_payload: {
+      ...original.p_payload,
+      values: { ...original.p_payload.values, title: "Concurrent title" },
+    },
+  });
+  await user.clear(input);
+  await user.type(input, "Unsaved local title");
+  await user.click(save);
+  const reload = await screen.findByRole("button", {
+    name: "Gespeicherten Stand laden",
+  });
+  mock.draftRpc.mockImplementation(async (name, args) =>
+    name === "training_offer_creator_drafts" && args.p_draft_id
+      ? { data: null, error: { message: "Unavailable" } }
+      : transport(name, args),
+  );
+  await user.click(reload);
+  expect(
+    await screen.findByText(
+      /Der gespeicherte Stand konnte nicht geladen werden/,
+    ),
+  ).toBeVisible();
+  expect(input).toHaveValue("Unsaved local title");
+  expect(reload).toBeEnabled();
+  mock.draftRpc.mockImplementation(transport);
+  await user.click(reload);
+  await waitFor(() =>
+    expect(screen.getByLabelText("Titel der Stellenanzeige")).toHaveValue(
+      "Concurrent title",
+    ),
+  );
+  expect(reload).not.toBeInTheDocument();
+});

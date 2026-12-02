@@ -322,7 +322,7 @@ For a current teaching offer, set mandatory qualifications and required teaching
 
 In the protected teaching offer pricing panel, **Vergütungsbausteine / Compensation components** lets authorised staff configure individual amounts and applicable on-site allowances. A selected **Kundenvorlage / Customer preset** copies the reviewed commercial values into a new offer. An already accepted outcome retains the recorded terms and currency.
 
-If an offer draft save loses its connection, keep the editor open and choose **Zwischenstand speichern / Save progress** again when online. The editor checks the unconfirmed save before submitting newer edits. A change saved in another window still requires you to review the stored revision.
+If an offer draft save loses its connection, keep the editor open and choose **Zwischenstand speichern / Save progress** again when online. The editor checks the unconfirmed save before submitting newer edits. If another window has saved a change, choose **Gespeicherten Stand laden / Load saved revision**. If loading fails, the open form keeps your input so you can try again or copy it.
 
 In the internal portal, open **Kurs aus dem Kalender planen / Plan a course from the calendar** with course-management permission. Choose a teaching day in the form or select a free date or time slot in the calendar. An all-day selection starts the draft on its first day at 09:00–17:00. A timed selection supplies its local start and end in the calendar's display time zone. The new course form opens with editable times. It saves only through the existing course action.
 

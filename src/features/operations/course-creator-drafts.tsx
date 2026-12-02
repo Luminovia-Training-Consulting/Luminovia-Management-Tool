@@ -33,7 +33,7 @@ export function DraftSaveBar<Snapshot>({
     write: (candidate: Snapshot) => Promise<unknown>;
   };
   busy: boolean;
-  onReload: () => void;
+  onReload: () => void | Promise<void>;
 }) {
   const { t } = useTranslation("courseCreator");
   const online = useOnline();
@@ -42,6 +42,8 @@ export function DraftSaveBar<Snapshot>({
   const [acknowledged, setAcknowledged] = useState(() =>
     JSON.stringify(snapshot),
   );
+  const [reloading, setReloading] = useState(false);
+  const [reloadFailed, setReloadFailed] = useState(false);
   const serialized = JSON.stringify(snapshot);
   const pending = acknowledged !== serialized;
   const conflict = status === "conflict";
@@ -50,6 +52,19 @@ export function DraftSaveBar<Snapshot>({
     : pending && (status === "saved" || status === "unchanged")
       ? "unsaved"
       : status;
+
+  // Keep the open form and its input available if the revision cannot be read.
+  async function reload() {
+    setReloadFailed(false);
+    setReloading(true);
+    try {
+      await onReload();
+    } catch {
+      setReloadFailed(true);
+    } finally {
+      setReloading(false);
+    }
+  }
 
   useEffect(() => {
     latest.current = snapshot;
@@ -70,14 +85,17 @@ export function DraftSaveBar<Snapshot>({
   return (
     <div className="form-actions">
       <span className="muted" role="status">
-        {t(visibleStatus)}
+        {t(reloading ? "reloadingDraft" : visibleStatus)}
       </span>
+      {conflict && reloadFailed && (
+        <Notice kind="error">{t("reloadDraftFailed")}</Notice>
+      )}
       {status === "conflict" ? (
         <Button
           type="button"
           variant="secondary"
-          disabled={!online || busy}
-          onClick={onReload}
+          disabled={!online || busy || reloading}
+          onClick={() => void reload()}
         >
           {t("reloadDraft")}
         </Button>
@@ -105,7 +123,7 @@ export function CourseCreatorDraftSaveBar(props: {
   snapshot: CourseCreatorSnapshot;
   saver: CourseCreatorDraftSaver;
   busy: boolean;
-  onReload: () => void;
+  onReload: () => void | Promise<void>;
 }) {
   return <DraftSaveBar {...props} />;
 }

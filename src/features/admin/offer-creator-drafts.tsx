@@ -91,7 +91,7 @@ export type OfferDraftEditor = {
     snapshot: OfferDraftSnapshot,
     confirmation?: Record<string, unknown>,
   ) => Promise<string | undefined>;
-  reload: () => void;
+  reload: () => Promise<void>;
   start: () => void;
 };
 
@@ -115,7 +115,7 @@ function DraftEditor({
     courseRun?: CourseRunJobDefaults;
   }>;
   courseRun?: CourseRunJobDefaults;
-  reload: () => void;
+  reload: () => Promise<void>;
   start: () => void;
 }) {
   const cache = useQueryClient();
@@ -255,6 +255,7 @@ export default function OfferCreatorDrafts({
   const detail = useQuery({
     ...draftsQuery(actor, course, target.id),
     enabled: target.resume && online,
+    refetchOnReconnect: false,
   });
   const start = () =>
     setTarget({ id: crypto.randomUUID(), resume: false, generation: 0 });
@@ -408,7 +409,7 @@ export default function OfferCreatorDrafts({
         ) : (
           <Notice>{t("offline")}</Notice>
         )
-      ) : target.resume && (detail.isError || !restored) ? (
+      ) : target.resume && !restored ? (
         <ErrorState retry={() => void detail.refetch()} />
       ) : restored?.job_id ? (
         <Button asChild variant="secondary">
@@ -424,23 +425,27 @@ export default function OfferCreatorDrafts({
           Form={Form}
           courseRun={courseRun}
           start={start}
-          reload={() =>
-            void (async () => {
-              const fresh = await cache.fetchQuery(
-                draftsQuery(actor, course, target.id),
-              );
-              if (fresh[0])
-                setTarget((current) =>
-                  current.id === target.id
-                    ? {
-                        ...current,
-                        resume: true,
-                        generation: current.generation + 1,
-                      }
-                    : current,
-                );
-            })().catch(() => setFailed(true))
-          }
+          reload={async () => {
+            const query = draftsQuery(actor, course, target.id);
+            // A failed refresh must not replace the revision backing the
+            // editor. Keep cancellation tied to the actor's query cache.
+            const fresh = await cache.fetchQuery({
+              ...query,
+              queryKey: [...query.queryKey, "reload"],
+              gcTime: 0,
+            });
+            if (!fresh[0]) throw new Error("offer_draft_unavailable");
+            cache.setQueryData(query.queryKey, fresh);
+            setTarget((current) =>
+              current === target
+                ? {
+                    ...current,
+                    resume: true,
+                    generation: current.generation + 1,
+                  }
+                : current,
+            );
+          }}
         />
       )}
     </>

@@ -43,6 +43,14 @@ const labels = {
     "Continue preparing the teaching offer",
   ],
   reloadDraft: ["Gespeicherten Stand laden", "Load saved revision"],
+  reloadingDraft: [
+    "Gespeicherter Stand wird geladen …",
+    "Loading saved revision…",
+  ],
+  reloadDraftFailed: [
+    "Der gespeicherte Stand konnte nicht geladen werden. Deine Eingaben bleiben in diesem Fenster erhalten.",
+    "The saved revision could not be loaded. Your edits are still available in this window.",
+  ],
   saveDraft: ["Zwischenstand speichern", "Save progress"],
   unchanged: [
     "Entwurf noch ohne Zwischenstand.",
