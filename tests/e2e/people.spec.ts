@@ -31,6 +31,76 @@ async function a11y(page: Page) {
     ).toBe(true);
 }
 
+test("profile access opens the exact account when two lecturers share a name", async ({page}) => {
+    const displayName = `Fictional shared name ${randomUUID().slice(0, 8)}`;
+    const first = await actor(displayName, "lecturer");
+    const sameName = await actor(displayName, "lecturer");
+    const admin = await actor("Fictional account directory administrator", "admin");
+    const service = api(process.env.SUPABASE_SERVICE_ROLE_KEY!);
+    try {
+        await adminLogin(page, admin);
+        await page.goto(`/people/${first.id}`);
+        await page.getByRole("link", {name: "Rollen und Zugriffe bearbeiten", exact: true}).click();
+        const details = page.getByRole("dialog", {name: "Kontodetails", exact: true});
+        await expect(details).toContainText(first.email);
+        await expect(details).not.toContainText(sameName.email);
+        await details.getByRole("button", {name: "Rollen bearbeiten", exact: true}).click();
+        const editor = page.getByRole("dialog", {name: "Rollen bearbeiten", exact: true});
+        await expect(editor).toBeVisible();
+        await expect(editor.getByRole("checkbox", {name: "Dozent:in", exact: true})).toBeChecked();
+        await expect(page).toHaveURL(/\/admin\/accounts/);
+    } finally {
+        for (const {id} of [first, sameName, admin]) {
+            await checked(service.auth.admin.deleteUser(id));
+        }
+    }
+});
+
+test("managed profile save survives a delayed confirmation and a concurrent change", async ({page}) => {
+    const teacher = await actor("Fictional editable lecturer", "lecturer");
+    const admin = await actor("Fictional profile administrator", "admin");
+    const service = api(process.env.SUPABASE_SERVICE_ROLE_KEY!);
+    const name = `Updated fictional lecturer ${randomUUID().slice(0, 8)}`;
+    try {
+        await adminLogin(page, admin);
+        await page.goto(`/people/${teacher.id}`);
+        await page.getByRole("button", {name: "Profil bearbeiten", exact: true}).click();
+        const dialog = page.getByRole("dialog", {name: "Profil bearbeiten", exact: true});
+        const field = dialog.getByLabel("Anzeigename", {exact: true});
+        await field.fill(name);
+        await checked(service.from("profiles").update({time_zone: "Australia/Brisbane"}).eq("id", teacher.id));
+
+        const endpoint = "**/rest/v1/rpc/save_managed_profile";
+        let release!: () => void;
+        const held = new Promise<void>((resolve) => { release = resolve; });
+        await page.route(endpoint, async (route) => {
+            await held;
+            await route.continue();
+        }, {times: 1});
+        try {
+            const request = page.waitForRequest((candidate) => candidate.url().endsWith("/save_managed_profile"));
+            await dialog.getByRole("button", {name: "Speichern", exact: true}).click();
+            await request;
+            await expect(field).toBeDisabled();
+            await expect(dialog.getByRole("button", {name: "Schließen", exact: true})).toBeDisabled();
+            await page.keyboard.press("Escape");
+            await expect(field).toHaveValue(name);
+        } finally {
+            release();
+        }
+
+        await dialog.getByRole("button", {name: "Aktuellen Profilstand laden", exact: true}).click();
+        await expect(field).toHaveValue(name);
+        await expect(dialog.getByLabel("Zeitzone", {exact: true})).toHaveValue("Australia/Brisbane");
+        await dialog.getByRole("button", {name: "Speichern", exact: true}).click();
+        await expect(dialog).toBeHidden();
+        const saved = await checked(service.from("profiles").select("display_name,time_zone").eq("id", teacher.id).single(), {requireData: true});
+        expect(saved).toEqual({display_name: name, time_zone: "Australia/Brisbane"});
+    } finally {
+        for (const {id} of [teacher, admin]) await checked(service.auth.admin.deleteUser(id));
+    }
+});
+
 test("authored staff profiles connect real course history, company reviews and authorised moderation", async ({
                                                                                                                   page,
                                                                                                                   browser,

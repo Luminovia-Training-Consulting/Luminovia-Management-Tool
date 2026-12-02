@@ -12,6 +12,7 @@ import { Dialog } from "../../components/ui/dialog";
 import { Notice } from "../../components/common";
 import { PermanentDeleteAction } from "../deletions/deletions";
 import { ManagedProfileEditor } from "./managed-profile-editor";
+import { useManagedProfileBusy } from "./managed-profile-api";
 import { PersonContractAction } from "./person-contract-action";
 import { PersonExpertise } from "./person-expertise";
 import "./i18n";
@@ -31,6 +32,7 @@ export function PersonManagementActions({
   const cache = useQueryClient();
   const [confirm, setConfirm] = useState(false);
   const [editProfile, setEditProfile] = useState(false);
+  const profileBusy = useManagedProfileBusy(actor, id);
   const permissions = useQuery(permissionsQuery(actor));
   const canManage = permissions.data?.includes("users.manage") === true;
   const status = useQuery({
@@ -74,6 +76,7 @@ export function PersonManagementActions({
       )}
       <Dialog
         open={editProfile}
+        closeDisabled={profileBusy}
         onOpenChange={setEditProfile}
         title={t("editProfile")}
         description={name}

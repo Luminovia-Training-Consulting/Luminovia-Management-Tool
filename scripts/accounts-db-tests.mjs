@@ -132,6 +132,16 @@ await withTestDatabase("accounts_test", async ({sql, actor}) => {
             assert.equal(result.total, 1);
             assert.equal(result.items[0].id, lecturer);
             assert.equal("encrypted_password" in result.items[0], false);
+            await sql(`update public.profiles set display_name='API teacher' where id='${peer}'`);
+            const duplicateNames = await rpc(admin, "account_users", ["API teacher", 25, 0]);
+            assert.equal(duplicateNames.total, 2);
+            for (const search of [lecturer.toUpperCase(), result.items[0].luminovia_user_id.toLowerCase()]) {
+                const exact = await rpc(admin, "account_users", [` ${search} `, 25, 0]);
+                assert.equal(exact.total, 1);
+                assert.equal(exact.items[0].id, lecturer);
+                await assert.rejects(rpc(peer, "account_users", [search, 25, 0]), /42501/);
+            }
+            assert.equal((await rpc(admin, "account_users", [randomUUID(), 25, 0])).total, 0);
             await assert.rejects(
                 rpc(admin, "account_users", ["", 101, 0], "aal1"),
                 /Invalid pagination/,

@@ -10,20 +10,24 @@ import { TimeZoneOptions } from "../../components/time-zone-options";
 import { LanguageOptions } from "../../components/language-options";
 import { Dialog } from "../../components/ui/dialog";
 import { validZone } from "../../lib/dates";
+import {
+  type ManagedProfile,
+  loadManagedProfile,
+  loadCompanyParticipantProfile,
+  profileOperationKey,
+  profileReadKey,
+  useManagedProfileBusy,
+} from "./managed-profile-api";
 import "./i18n";
 
-interface ManagedProfile {
-  display_name: string;
-  locale: string;
-  time_zone: string;
-}
-
 function Form({
+  actor,
   id,
   initial,
   organisationId,
   close,
 }: {
+  actor: string;
   id: string;
   initial: ManagedProfile;
   organisationId?: string;
@@ -35,9 +39,11 @@ function Form({
   const online = useOnline();
   const cache = useQueryClient();
   const [values, setValues] = useState(initial);
-  const [expected] = useState(initial);
+  const [expected, setExpected] = useState(initial);
   const [invalid, setInvalid] = useState(false);
+  const operationKey = profileOperationKey(actor, id, organisationId);
   const mutation = useMutation({
+    mutationKey: operationKey,
     mutationFn: async () => {
       requireOnline();
       const fields = { p_user_id: id, p_payload: values, p_expected: expected };
@@ -49,15 +55,51 @@ function Form({
         : await db().rpc("save_managed_profile", fields);
       if (result.error) throw result.error;
     },
-    onSuccess: async () => {
-      await cache.invalidateQueries();
+    onSuccess: () => {
+      void cache.invalidateQueries();
       close();
     },
   });
+  const refresh = useMutation({
+    mutationKey: operationKey,
+    mutationFn: async () => {
+      requireOnline();
+      const latest = organisationId
+        ? await loadCompanyParticipantProfile(id, organisationId)
+        : await loadManagedProfile(id);
+      if (!latest) throw new Error("not_found");
+      return latest;
+    },
+    onSuccess: (latest) => {
+      cache.setQueryData(profileReadKey(actor, id, organisationId), latest);
+      // Rebase changed fields while keeping concurrent changes to untouched fields.
+      setValues((draft) => ({
+        display_name:
+          draft.display_name === expected.display_name
+            ? latest.display_name
+            : draft.display_name,
+        locale: draft.locale === expected.locale ? latest.locale : draft.locale,
+        time_zone:
+          draft.time_zone === expected.time_zone
+            ? latest.time_zone
+            : draft.time_zone,
+      }));
+      setExpected(latest);
+      mutation.reset();
+    },
+  });
+  const busy = mutation.isPending || refresh.isPending;
+  const conflict =
+    mutation.error &&
+    typeof mutation.error === "object" &&
+    "code" in mutation.error &&
+    mutation.error.code === "40001";
   return (
     <form
+      aria-busy={busy}
       onSubmit={(event) => {
         event.preventDefault();
+        if (!online || busy || conflict) return;
         if (!values.display_name.trim() || !validZone(values.time_zone)) {
           setInvalid(true);
           return;
@@ -71,6 +113,7 @@ function Form({
           id={`${fieldId}-name`}
           required
           maxLength={120}
+          disabled={busy}
           value={values.display_name}
           onChange={(e) =>
             setValues({ ...values, display_name: e.target.value })
@@ -81,6 +124,7 @@ function Form({
         <select
           id={`${fieldId}-locale`}
           value={values.locale}
+          disabled={busy}
           onChange={(e) => setValues({ ...values, locale: e.target.value })}
         >
           <LanguageOptions />
@@ -90,15 +134,38 @@ function Form({
         <select
           id={`${fieldId}-zone`}
           required
+          disabled={busy}
           value={values.time_zone}
           onChange={(e) => setValues({ ...values, time_zone: e.target.value })}
         >
           <TimeZoneOptions current={values.time_zone} />
         </select>
       </Field>
-      <Button disabled={!online || mutation.isPending}>{common("save")}</Button>
-      {(mutation.isError || invalid) && (
+      <div className="form-actions">
+        <Button disabled={!online || busy || Boolean(conflict)}>
+          {common("save")}
+        </Button>
+        {conflict && (
+          <Button
+            type="button"
+            variant="secondary"
+            disabled={!online || busy}
+            onClick={() => refresh.mutate()}
+          >
+            {t("profileReload")}
+          </Button>
+        )}
+      </div>
+      {conflict && (
+        <Notice kind="error">
+          {t(refresh.isError ? "profileReloadFailed" : "profileConflict")}
+        </Notice>
+      )}
+      {!conflict && (mutation.isError || invalid) && (
         <Notice kind="error">{t("profileSaveFailed")}</Notice>
+      )}
+      {!conflict && !mutation.isError && refresh.isSuccess && (
+        <Notice>{t("profileReloaded")}</Notice>
       )}
     </form>
   );
@@ -114,18 +181,15 @@ export function ManagedProfileEditor({
   close: () => void;
 }) {
   const query = useQuery({
-    queryKey: ["managed-profile", actor, id],
-    queryFn: async () => {
-      const result = await db().rpc("managed_profile", { p_user_id: id });
-      if (result.error || !result.data)
-        throw result.error ?? new Error("not_found");
-      return result.data as ManagedProfile;
-    },
+    queryKey: profileReadKey(actor, id),
+    queryFn: () => loadManagedProfile(id),
     retry: false,
   });
   if (query.isPending) return <Loading />;
   if (query.isError) return <ErrorState retry={() => void query.refetch()} />;
-  return <Form key={id} id={id} initial={query.data} close={close} />;
+  return (
+    <Form key={id} actor={actor} id={id} initial={query.data} close={close} />
+  );
 }
 
 /** Only an eligible company relationship exposes the shared-profile editor. */
@@ -143,23 +207,15 @@ export function CompanyParticipantProfileSettings({
   const { t } = useTranslation("accounts");
   const online = useOnline();
   const [editing, setEditing] = useState(false);
+  const profileBusy = useManagedProfileBusy(actor, id, organisationId);
   const profile = useQuery({
-    queryKey: ["company-participant-profile", actor, organisationId, id],
+    queryKey: profileReadKey(actor, id, organisationId),
     enabled: online,
     retry: false,
-    queryFn: async ({ signal }) => {
-      const { data, error } = await db()
-        .rpc("company_participant_profile", {
-          p_user_id: id,
-          p_organisation_id: organisationId,
-        })
-        .abortSignal(signal);
-      if (error?.code === "42501") return null;
-      if (error) throw error;
-      return data as ManagedProfile | null;
-    },
+    queryFn: ({ signal }) =>
+      loadCompanyParticipantProfile(id, organisationId, signal),
   });
-  if (!online || profile.isPending) return null;
+  if ((!online && !editing) || profile.isPending) return null;
   if (profile.isError)
     return <ErrorState retry={() => void profile.refetch()} />;
   if (!profile.data)
@@ -171,12 +227,14 @@ export function CompanyParticipantProfileSettings({
       </Button>
       <Dialog
         open={editing}
+        closeDisabled={profileBusy}
         onOpenChange={setEditing}
         title={t("editProfile")}
         description={name}
       >
         {editing && (
           <Form
+            actor={actor}
             id={id}
             organisationId={organisationId}
             initial={profile.data}

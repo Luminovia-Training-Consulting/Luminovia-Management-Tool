@@ -28,3 +28,9 @@
 .account-directory .account-list-actions {
   margin-inline-start: auto;
 }
+
+.account-profile-actions {
+  border: 0;
+  min-inline-size: 0;
+  padding: 0;
+}

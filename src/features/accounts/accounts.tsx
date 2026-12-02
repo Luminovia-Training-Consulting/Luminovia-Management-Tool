@@ -6,6 +6,7 @@ import { Link, useSearchParams } from "react-router-dom";
 import { type ReactNode, useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
+import { z } from "zod";
 import { useAuth } from "../auth/auth-context";
 import { PermanentDeleteAction } from "../deletions/deletions";
 import { CreateAccountForm } from "./create-account";
@@ -41,6 +42,7 @@ import {
   accountRoleCatalogQuery,
 } from "./api";
 import { ManagedProfileEditor } from "./managed-profile-editor";
+import { useManagedProfileBusy } from "./managed-profile-api";
 import { PersonContractAction } from "./person-contract-action";
 import "./i18n";
 import "./accounts.css";
@@ -60,6 +62,7 @@ function AccountProfileDialog({
   canVerify,
   canManageContracts,
   companySettings,
+  accessAction,
   close,
 }: {
   person: AccountPerson;
@@ -67,16 +70,19 @@ function AccountProfileDialog({
   canVerify: boolean;
   canManageContracts: boolean;
   companySettings?: ReactNode;
+  accessAction?: ReactNode;
   close: () => void;
 }) {
   const { t } = useTranslation("accounts");
   const [view, setView] = useState<"profile" | "expertise">("profile");
   const [openedExpertise, setOpenedExpertise] = useState(false);
+  const profileBusy = useManagedProfileBusy(actorId, person.id);
   const own = person.id === actorId;
   const showExpertise = canVerify && view === "expertise";
   return (
     <Dialog
       open
+      closeDisabled={profileBusy}
       onOpenChange={(open) => {
         if (!open) close();
       }}
@@ -96,6 +102,7 @@ function AccountProfileDialog({
           <Button
             type="button"
             variant="navigation"
+            disabled={profileBusy}
             aria-pressed={!showExpertise}
             onClick={() => setView("profile")}
           >
@@ -104,6 +111,7 @@ function AccountProfileDialog({
           <Button
             type="button"
             variant="navigation"
+            disabled={profileBusy}
             aria-pressed={showExpertise}
             onClick={() => {
               setOpenedExpertise(true);
@@ -114,14 +122,20 @@ function AccountProfileDialog({
           </Button>
         </div>
       )}
-      {canManageContracts && (
-        <div className="page-actions">
-          <PersonContractAction
-            actor={actorId}
-            id={person.id}
-            name={person.display_name || person.email}
-          />
-        </div>
+      {(canManageContracts || accessAction) && (
+        <fieldset
+          className="page-actions account-profile-actions"
+          disabled={profileBusy}
+        >
+          {accessAction}
+          {canManageContracts && (
+            <PersonContractAction
+              actor={actorId}
+              id={person.id}
+              name={person.display_name || person.email}
+            />
+          )}
+        </fieldset>
       )}
       <div hidden={showExpertise}>
         {!own && person.can_change_active ? (
@@ -166,7 +180,13 @@ function AccountsDirectory({
   const [params, setParams] = useSearchParams();
   const [search, setSearch] = useState((params.get("q") ?? "").slice(0, 120));
   const [appliedSearch, setAppliedSearch] = useState(search.trim());
-  const [openAccount, setOpenAccount] = useState<AccountPerson | null>(null);
+  const [selectedProfile, setOpenAccount] = useState<AccountPerson | null>(
+    null,
+  );
+  const requestedUser = z
+    .uuid()
+    .safeParse(params.get("user"))
+    .data?.toLowerCase();
   const requestedCompany = params.get("company");
   const initialCompany =
     requestedCompany === "new"
@@ -196,8 +216,28 @@ function AccountsDirectory({
     }, 250);
     return () => clearTimeout(timer);
   }, [filter, searchPending]);
-  const accounts = useQuery(accountListQuery(actorId, appliedSearch, offset));
-  const accountPage = accounts.isError ? undefined : accounts.data;
+  const accounts = useQuery(
+    accountListQuery(
+      actorId,
+      requestedUser ?? appliedSearch,
+      requestedUser ? 0 : offset,
+    ),
+  );
+  const accountPage =
+    accounts.isError || (requestedUser && accounts.isPlaceholderData)
+      ? undefined
+      : accounts.data;
+  const openAccount = requestedUser
+    ? accountPage?.items.find(({ id }) => id === requestedUser)
+    : selectedProfile;
+  function closeAccountDetails() {
+    setOpenAccount(null);
+    if (requestedUser) {
+      const next = new URLSearchParams(params);
+      next.delete("user");
+      setParams(next, { replace: true });
+    }
+  }
   const paginationPending = searchPending || accounts.isPlaceholderData;
   const clientAccess = useQuery({
     ...commissionAccessQuery(actorId),
@@ -229,6 +269,33 @@ function AccountsDirectory({
     catalog.data?.filter(
       (entry) => entry.assignable && entry.role !== "owner",
     ) ?? [];
+  function accessAction(person: AccountPerson) {
+    if (
+      !canAssign ||
+      !(person.id === actorId
+        ? person.roles.some((role) => role === "admin" || role === "owner")
+        : person.can_assign_roles)
+    )
+      return null;
+    return (
+      <Button
+        variant="secondary"
+        disabled={!catalog.isSuccess || !online || link.isPending}
+        onClick={() => {
+          closeAccountDetails();
+          setSelected(person);
+          setRoles(person.roles);
+          setOrganisation("");
+          setOrganisationSearch("");
+          setPlacement(emptyParticipantPlacement);
+          change.reset();
+          link.reset();
+        }}
+      >
+        {t(person.id === actorId ? "ownRoles" : "roles")}
+      </Button>
+    );
+  }
   const ownRoles = selected?.id === actorId;
   const editingCompany = roles.includes("client");
   const addingCompanyRole =
@@ -439,15 +506,21 @@ function AccountsDirectory({
     <div className="section-stack account-directory">
       <section className="panel">
         <div className="account-directory-toolbar">
-          <Field id="account-search" label={t("search")}>
+          <Field id="account-search" label={t("search")} hint={t("searchHint")}>
             <input
               id="account-search"
               type="search"
               maxLength={120}
               value={search}
+              disabled={Boolean(requestedUser)}
               onChange={(event) => setSearch(event.target.value)}
             />
           </Field>
+          {requestedUser && (
+            <Button variant="secondary" onClick={closeAccountDetails}>
+              {t("backToAccountSearch")}
+            </Button>
+          )}
           {canAssign && (
             <Button
               disabled={!online || !catalog.isSuccess}
@@ -515,27 +588,7 @@ function AccountsDirectory({
                     <Link to="/admin/clients">{t("manageCompany")}</Link>
                   </Button>
                 )}
-                {canAssign &&
-                  (person.id === actorId
-                    ? person.roles.some(
-                        (role) => role === "admin" || role === "owner",
-                      )
-                    : person.can_assign_roles) && (
-                    <Button
-                      variant="secondary"
-                      disabled={catalog.isPending || catalog.isError || !online}
-                      onClick={() => {
-                        setSelected(person);
-                        setRoles(person.roles);
-                        setOrganisation("");
-                        setPlacement(emptyParticipantPlacement);
-                        change.reset();
-                        link.reset();
-                      }}
-                    >
-                      {t(person.id === actorId ? "ownRoles" : "roles")}
-                    </Button>
-                  )}
+                {accessAction(person)}
                 {person.id !== actorId && (
                   <PermanentDeleteAction
                     kind="account"
@@ -550,7 +603,12 @@ function AccountsDirectory({
         <div className="form-actions">
           <Button
             variant="secondary"
-            disabled={!accountPage || paginationPending || offset === 0}
+            disabled={
+              Boolean(requestedUser) ||
+              !accountPage ||
+              paginationPending ||
+              offset === 0
+            }
             onClick={() => setOffset(Math.max(0, offset - 25))}
           >
             {t("previous")}
@@ -558,6 +616,7 @@ function AccountsDirectory({
           <Button
             variant="secondary"
             disabled={
+              Boolean(requestedUser) ||
               !accountPage ||
               paginationPending ||
               offset + 25 >= accountPage.total
@@ -616,8 +675,9 @@ function AccountsDirectory({
           companySettings={
             profileCompany ? companyMembershipSettings : undefined
           }
+          accessAction={accessAction(openAccount)}
           close={() => {
-            if (!link.isPending) setOpenAccount(null);
+            if (!link.isPending) closeAccountDetails();
           }}
         />
       )}

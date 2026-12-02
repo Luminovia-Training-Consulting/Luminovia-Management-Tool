@@ -32,7 +32,14 @@ const de = {
     "Das öffentliche Profil ist derzeit nicht verfügbar. Die berechtigte Kontoverwaltung bleibt möglich.",
   profileLanguage: "Anzeigesprache",
   profileSaveFailed:
-    "Profil konnte nicht gespeichert werden. Prüfe die Eingaben oder lade das Profil bei zwischenzeitlichen Änderungen erneut.",
+    "Profil konnte nicht gespeichert werden. Prüfe die Eingaben und versuche es erneut.",
+  profileConflict:
+    "Das Profil wurde zwischenzeitlich geändert. Lade den aktuellen Stand und prüfe deine Änderungen vor dem Speichern.",
+  profileReload: "Aktuellen Profilstand laden",
+  profileReloadFailed:
+    "Der aktuelle Profilstand konnte nicht geladen werden. Deine Änderungen bleiben im Formular erhalten.",
+  profileReloaded:
+    "Aktueller Profilstand geladen. Deine Änderungen sind im Formular erhalten.",
   editProfile: "Profil bearbeiten",
   editAccess: "Rollen und Zugriffe bearbeiten",
   manageEvidence: "Qualifikationen und Nachweise",
@@ -54,6 +61,8 @@ const de = {
     "Das gemeinsame Kontoprofil wird von der Verwaltung gepflegt. Die Kurszuweisungen und die Firmenreferenz kannst du hier bearbeiten.",
   hint: "Eigene Konten, nachvollziehbare Rollen und klar zugeordnete Unternehmen.",
   search: "Konten suchen",
+  searchHint: "Name, E-Mail oder vollständige Luminovia-ID",
+  backToAccountSearch: "Zur Kontensuche",
   searchEmpty: "Keine passenden Konten gefunden.",
   roles: "Rollen bearbeiten",
   ownRoles: "Meine Rollen",
@@ -167,7 +176,14 @@ const en: typeof de = {
     "The public profile is currently unavailable. Authorized account management remains available.",
   profileLanguage: "Display language",
   profileSaveFailed:
-    "The profile could not be saved. Check the entries or reload if another change was made in the meantime.",
+    "The profile could not be saved. Check the entries and try again.",
+  profileConflict:
+    "The profile changed while you were editing. Load the current version and review your changes before saving.",
+  profileReload: "Load current profile",
+  profileReloadFailed:
+    "The current profile could not be loaded. Your changes remain in the form.",
+  profileReloaded:
+    "The current profile is loaded. Your edits remain in the form.",
   editProfile: "Edit profile",
   editAccess: "Edit roles and access",
   manageEvidence: "Qualifications and evidence",
@@ -189,6 +205,8 @@ const en: typeof de = {
     "Staff manage the shared account profile. You can edit course assignments and the company reference here.",
   hint: "Individual accounts, audited roles and clearly assigned companies.",
   search: "Search accounts",
+  searchHint: "Name, email or full Luminovia ID",
+  backToAccountSearch: "Back to account search",
   searchEmpty: "No matching accounts found.",
   roles: "Edit roles",
   ownRoles: "My roles",

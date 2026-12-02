@@ -381,11 +381,12 @@ export const accountOpenApi = {
                 operationId: "listAccounts",
                 summary: "Capability-authorised account directory",
                 description:
-                    "Requires the current users.manage capability and returns a bounded account projection. Every row includes a stable Luminovia User ID for display; that ID is not a lookup credential or proof of identity or permission.",
+                    "Requires the current users.manage capability and returns a bounded account projection. Search by name or email, or use a complete Luminovia User ID or account UUID for an exact match. Account identifiers do not grant permission.",
                 parameters: [
                     {
                         name: "q",
                         in: "query",
+                        description: "Name, email, complete Luminovia User ID, or account UUID.",
                         schema: {type: "string", maxLength: 120},
                     },
                     {
