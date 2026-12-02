@@ -1,6 +1,6 @@
 /** Unified discovery renders only server-authorised pages for the current actor. */
 import { mergeCursorItems } from "../../lib/cursor-rows";
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState, type Ref } from "react";
 import {
   Link,
   Navigate,
@@ -35,9 +35,11 @@ export type SearchSession = [
 /** Adopt newly submitted criteria while keeping the form controls and their focus. */
 function SearchForm({
   criteria,
+  categoryRef,
   onSearch,
 }: {
   criteria: SearchCriteria;
+  categoryRef: Ref<HTMLSelectElement>;
   onSearch: (query: string, kind: string) => void;
 }) {
   const { t } = useTranslation("unifiedSearch");
@@ -65,6 +67,7 @@ function SearchForm({
       </Field>
       <Field id="portal-search-kind" label={t("kind")}>
         <select
+          ref={categoryRef}
           id="portal-search-kind"
           value={draft.kind}
           onChange={(event) => setDraft({ ...draft, kind: event.target.value })}
@@ -96,6 +99,7 @@ function SearchResults() {
   const client = useQueryClient();
   const [criteria, setCriteria] = useOutletContext<SearchSession>();
   const { q, kind } = criteria;
+  const categoryRef = useRef<HTMLSelectElement>(null);
   const searchOptions = unifiedSearchQuery(session!.user.id, q, kind);
   const query = useInfiniteQuery({
     ...searchOptions,
@@ -103,6 +107,7 @@ function SearchResults() {
   });
   const retryNext = canRetryNextPage(query);
   const pages = query.data?.pages;
+  const scanLimit = pages?.some((page) => page.scanLimit);
   const rows = useMemo(
     () => mergeCursorItems(pages, { key: (row) => `${row.kind}:${row.id}` }),
     [pages],
@@ -112,6 +117,7 @@ function SearchResults() {
       <PageHeading title={t("title")} description={t("hint")} />
       <SearchForm
         criteria={criteria}
+        categoryRef={categoryRef}
         onSearch={(text, value) => {
           if (text === q && value === kind) {
             // Fresh results start at the first cursor; don't replay every loaded page.
@@ -132,6 +138,26 @@ function SearchResults() {
           <Loading />
         ) : query.isError && !retryNext ? (
           <ErrorState retry={() => void query.refetch()} />
+        ) : scanLimit ? (
+          <Notice kind="error">
+            <p>
+              {t(kind === "chats" ? "chatScanLimitChat" : "chatScanLimitAll")}
+            </p>
+            <div className="form-actions">
+              {kind === "" && (
+                <Button
+                  type="button"
+                  variant="secondary"
+                  onClick={() => categoryRef.current?.focus()}
+                >
+                  {t("chooseSearchArea")}
+                </Button>
+              )}
+              <Button asChild variant="secondary">
+                <Link to="/chats">{t("openConversations")}</Link>
+              </Button>
+            </div>
+          </Notice>
         ) : rows.length ? (
           <>
             <ul className="portal-search-results">
