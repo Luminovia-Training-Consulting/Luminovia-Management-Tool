@@ -384,6 +384,74 @@ it("opens the invoice form from an accepted-course deep link and keeps future cl
   ).not.toBeInTheDocument();
 });
 
+it("enables invoicing when a scheduled assignment becomes eligible on the open page", async () => {
+  vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
+  try {
+    const upcoming = earning("becomes-ready");
+    upcoming.invoice_eligible_at = new Date(Date.now() + 2_000).toISOString();
+    earnings = [upcoming];
+    view(["/finance?claim=becomes-ready"]);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(100);
+    });
+    const dialog = within(
+      screen.getByRole("dialog", { name: "Rechnung einreichen" }),
+    );
+    const startInvoice = { name: "Für diesen Kurs abrechnen" };
+    const claim = { name: /Fictional course becomes-ready/ };
+    expect(dialog.queryByRole("checkbox", claim)).toBeNull();
+    const earningsReads = calls("finance_earnings").length;
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1_900);
+    });
+    expect(dialog.getByRole("checkbox", claim)).toBeChecked();
+    expect(calls("finance_earnings")).toHaveLength(earningsReads);
+    fireEvent.click(dialog.getByRole("button", { name: "Schließen" }));
+    const row = within(
+      screen.getByRole("row", {
+        name: /Fictional course becomes-ready/,
+      }),
+    );
+    expect(row.getByRole("button", startInvoice)).toBeEnabled();
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it("waits for series eligibility before displaying regular invoice assignments", async () => {
+  earnings = [earning("pending-series")];
+  let rejectRead!: (error: unknown) => void;
+  let blocked = true;
+  const rpc = state.rpc.getMockImplementation()!;
+  state.rpc.mockImplementation((name: string, args?: unknown) => {
+    if (name === "invoice_series_records" && blocked) {
+      return new Promise((_resolve, reject) => {
+        rejectRead = reject;
+      });
+    }
+    return rpc(name, args);
+  });
+  view(["/finance?claim=pending-series"]);
+  const dialog = within(
+    await screen.findByRole("dialog", { name: "Rechnung einreichen" }),
+  );
+  const number = await dialog.findByLabelText("Rechnungsnummer");
+  fireEvent.change(number, { target: { value: "FICT-DRAFT" } });
+  const claim = { name: /Fictional course pending-series/ };
+  expect(dialog.queryByRole("checkbox", claim)).toBeNull();
+  await waitFor(() => expect(rejectRead).toBeTypeOf("function"));
+  await act(async () => rejectRead(new Error("series lookup unavailable")));
+  const retry = await dialog.findByRole("button", { name: "Erneut versuchen" });
+  expect(dialog.queryByRole("checkbox", claim)).toBeNull();
+  expect(state.upload).not.toHaveBeenCalled();
+  expect(calls("submit_invoice")).toHaveLength(0);
+  blocked = false;
+  await userEvent.click(retry);
+  expect(await dialog.findByRole("checkbox", claim)).toBeChecked();
+  expect(number).toHaveValue("FICT-DRAFT");
+});
+
 it.each(["management", "client", "participant", "admin", "owner"])(
   "does not open the invoice upload from a direct claim link for %s without a teaching role",
   async (role) => {

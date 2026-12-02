@@ -106,7 +106,9 @@ Edge Function stdout contains JSON request start and outcome events. Filter by
 `service` and group by `request_id`. The completion event includes HTTP status
 and elapsed milliseconds, while unhandled exceptions emit a failure event.
 The mail worker records a batch identifier, delivery ordinal, stage, outcome,
-and elapsed time. A failed finish event means recording the outcome failed.
+and elapsed time. `reminders_refresh_failed` and `message_lease_failed` identify
+batches that stopped before message processing. A failed finish event means
+recording the outcome failed.
 Follow the outbox recovery process before retrying a message. Structured diagnostic records
 omit request headers, URLs, payloads, credentials, email addresses and message
 text. Access to container logs follows the deployment's existing log rotation

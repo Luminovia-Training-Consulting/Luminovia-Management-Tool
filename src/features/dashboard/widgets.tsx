@@ -3,7 +3,8 @@
  * retained data; the dashboard does not start a second background fetch of complete inbox
  * history.
  */
-import { type ReactNode, useEffect, useState } from "react";
+import { type ReactNode, useState } from "react";
+import { useDeadlineClock } from "../../lib/deadline-clock";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
 import { useTranslation } from "react-i18next";
@@ -120,13 +121,7 @@ export function DashboardCalendarPreview({
     .sort((a, b) => Date.parse(a.start) - Date.parse(b.start))
     .slice(0, 5);
   const nextEnd = Math.min(...entries.map((event) => Date.parse(event.end)));
-  useEffect(() => {
-    if (!Number.isFinite(nextEnd)) return;
-    // Expire the earliest ending preview locally. Long delays must fit setTimeout's limit.
-    const delay = Math.min(Math.max(0, nextEnd - Date.now()), 2_147_483_647);
-    const timeout = window.setTimeout(() => setPreviewTime(Date.now()), delay);
-    return () => window.clearTimeout(timeout);
-  }, [nextEnd, now]);
+  useDeadlineClock(nextEnd, setPreviewTime);
   return (
     <section
       className="panel dashboard-widget dashboard-calendar"

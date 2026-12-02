@@ -5,6 +5,7 @@
 import { FinanceRows } from "./finance-rows";
 import { currencyCodes } from "../../lib/currencies.ts";
 import { useRequestKey } from "../../lib/request-key";
+import { useDeadlineClock } from "../../lib/deadline-clock";
 import {
   lazy,
   memo,
@@ -116,7 +117,7 @@ function invoiceReady(row: EarningRecord, now: number) {
   return (
     !row.invoice_review_required &&
     row.invoice_eligible_at !== null &&
-    DateTime.fromISO(row.invoice_eligible_at).toMillis() <= now
+    Date.parse(row.invoice_eligible_at) <= now
   );
 }
 
@@ -127,6 +128,9 @@ function SubmitInvoice({
   initialClaimId,
   exception,
   seriesClaims,
+  invoiceNow,
+  seriesStatus,
+  retrySeries,
   onDone,
 }: {
   actor: string;
@@ -134,6 +138,9 @@ function SubmitInvoice({
   initialClaimId?: string;
   exception?: InvoiceException | InvoiceSeriesRecord;
   seriesClaims: ReadonlySet<string>;
+  invoiceNow: number;
+  seriesStatus: "pending" | "error" | "success";
+  retrySeries: () => void;
   onDone: () => void;
 }) {
   const { t, i18n } = useTranslation("commercial");
@@ -143,6 +150,7 @@ function SubmitInvoice({
     ...earningsQuery(actor, false),
     enabled: !exception,
   });
+  const seriesReady = Boolean(exception || seriesStatus === "success");
   const series = exception && "kind" in exception ? exception : null;
   const [selection, setSelection] = useState<string[] | null>(null);
   const [document, setDocument] = useState<PortalDocument | null>(null);
@@ -160,19 +168,19 @@ function SubmitInvoice({
   });
   const issued = useWatch({ control: form.control, name: "issued" });
   const defaultDue = resolveInvoiceDueDate(issued, "");
-  const now = DateTime.now().toMillis();
   const eligible: EarningRecord[] = [];
   const reviewRequired: EarningRecord[] = [];
   const notReady: EarningRecord[] = [];
   for (const row of earnings.data ?? []) {
     if (
+      !seriesReady ||
       row.invoice_id ||
       row.lecturer_id !== actor ||
       seriesClaims.has(row.claim_id)
     )
       continue;
     if (row.invoice_review_required) reviewRequired.push(row);
-    else if (invoiceReady(row, now)) eligible.push(row);
+    else if (invoiceReady(row, invoiceNow)) eligible.push(row);
     else notReady.push(row);
   }
   // A deep link is a suggestion. Only preselect it once it is an eligible option.
@@ -202,6 +210,7 @@ function SubmitInvoice({
         throw new Error("invalid_date");
       }
       if (
+        !seriesReady ||
         !document ||
         document.owner_id !== actor ||
         (!exception &&
@@ -266,6 +275,7 @@ function SubmitInvoice({
     <form
       noValidate
       onSubmit={form.handleSubmit((values) => {
+        if (!seriesReady || submit.isPending) return;
         setSubmissionError(null);
         submit.mutate(values);
       })}
@@ -277,6 +287,14 @@ function SubmitInvoice({
             version: exception.contract_version,
           })}
         </p>
+      ) : !seriesReady ? (
+        !online ? (
+          <Notice>{t("translation:offline")}</Notice>
+        ) : seriesStatus === "error" ? (
+          <ErrorState retry={retrySeries} />
+        ) : (
+          <Loading />
+        )
       ) : (
         <fieldset className="commercial-claim-picker">
           <legend>{t("chooseClaims")}</legend>
@@ -426,12 +444,13 @@ function SubmitInvoice({
         ownerId={actor}
         label={t("invoicePdf")}
         onDocument={setDocument}
-        disabled={submit.isPending}
+        disabled={submit.isPending || !seriesReady}
       />
       <div className="form-actions">
         <Button
           disabled={
             !online ||
+            !seriesReady ||
             submit.isPending ||
             !document ||
             (!exception && (!rows.length || selectionChanged))
@@ -1155,6 +1174,35 @@ export function FinancePage({
       ),
     };
   }, [seriesEntries]);
+  const [invoiceClock, setInvoiceClock] = useState(Date.now);
+  const invoiceNow = Math.max(invoiceClock, earnings.dataUpdatedAt);
+  const nextInvoiceAt = useMemo(() => {
+    let next = Infinity;
+    if (!canSubmit || !seriesRecords.isSuccess || !earnings.isSuccess)
+      return next;
+    for (const row of earnings.data) {
+      if (
+        row.lecturer_id !== actor ||
+        row.invoice_id ||
+        row.invoice_review_required ||
+        !row.invoice_eligible_at ||
+        seriesClaims.has(row.claim_id)
+      )
+        continue;
+      const eligibleAt = Date.parse(row.invoice_eligible_at);
+      if (eligibleAt > invoiceNow && eligibleAt < next) next = eligibleAt;
+    }
+    return next;
+  }, [
+    actor,
+    canSubmit,
+    earnings.data,
+    earnings.isSuccess,
+    invoiceNow,
+    seriesClaims,
+    seriesRecords.isSuccess,
+  ]);
+  useDeadlineClock(nextInvoiceAt, setInvoiceClock);
   const selectedSeries =
     selectedException && "kind" in selectedException ? selectedException : null;
   const submitting = Boolean(
@@ -1403,7 +1451,7 @@ export function FinancePage({
                         row.lecturer_id === actor &&
                         !row.invoice_id &&
                         !seriesClaims.has(row.claim_id) &&
-                        invoiceReady(row, now.toMillis()) ? (
+                        invoiceReady(row, invoiceNow) ? (
                           <Button
                             size="sm"
                             variant="secondary"
@@ -1619,6 +1667,9 @@ export function FinancePage({
             initialClaimId={requestedClaimId}
             exception={selectedException ?? undefined}
             seriesClaims={seriesClaims}
+            invoiceNow={invoiceNow}
+            seriesStatus={seriesRecords.status}
+            retrySeries={() => void seriesRecords.refetch()}
             onDone={() => {
               setSubmitting(false);
               setSelectedException(null);
