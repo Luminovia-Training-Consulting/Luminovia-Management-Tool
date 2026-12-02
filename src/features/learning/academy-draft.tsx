@@ -8,6 +8,7 @@ import { Dialog } from "../../components/ui/dialog";
 import { useOnline } from "../../lib/online";
 import { db } from "../../lib/supabase";
 import { CourseSeriesForm } from "../operations/course-series";
+import { CourseDraftCloseDialog } from "../operations/course-draft-close-dialog";
 import { CourseCreatorDraftLibrary } from "../operations/course-creator-drafts";
 import {
   courseCreatorDraftId,
@@ -57,6 +58,8 @@ export function AcademyCourseDraft({ actor }: { actor: string }) {
   const draftId = parsed.success ? parsed.data : undefined;
   const fresh = params.get("startCreator") === "1";
   const [busy, setBusy] = useState(false);
+  const [pending, setPending] = useState(false);
+  const [draftToClose, setDraftToClose] = useState<string>();
   const [epoch, setEpoch] = useState(0);
   const options = useQuery({
     ...draftOptionsQuery(actor, "", ""),
@@ -74,6 +77,7 @@ export function AcademyCourseDraft({ actor }: { actor: string }) {
   const saved = draft.data?.[0];
 
   function changeDraft(id?: string, start = false) {
+    setDraftToClose(undefined);
     setParams(
       (previous) => {
         const next = new URLSearchParams(previous);
@@ -114,7 +118,9 @@ export function AcademyCourseDraft({ actor }: { actor: string }) {
         description={t("courseCreator:courseDraftDescription")}
         closeDisabled={busy}
         onOpenChange={(open) => {
-          if (!open && !busy) changeDraft();
+          if (open || busy) return;
+          if (pending) setDraftToClose(draftId);
+          else changeDraft();
         }}
       >
         {draftId &&
@@ -143,6 +149,7 @@ export function AcademyCourseDraft({ actor }: { actor: string }) {
                   setEpoch((value) => value + 1);
                 }}
                 onBusy={setBusy}
+                onPendingChange={setPending}
                 onOpen={openCourse}
               />
             </Suspense>
@@ -150,6 +157,12 @@ export function AcademyCourseDraft({ actor }: { actor: string }) {
             <Notice kind="error">{t("courseCreator:error")}</Notice>
           ))}
       </Dialog>
+      <CourseDraftCloseDialog
+        open={Boolean(draftId) && draftToClose === draftId}
+        pending={pending}
+        onResume={() => setDraftToClose(undefined)}
+        onClose={() => changeDraft()}
+      />
       {options.data.templates.length > 0 &&
         options.data.organisations.length > 0 && (
           <details className="panel academy-draft">
@@ -200,6 +213,7 @@ function AcademyCreatorFields({
   options,
   reload,
   onBusy,
+  onPendingChange,
   onOpen,
 }: {
   actor: string;
@@ -208,6 +222,7 @@ function AcademyCreatorFields({
   options: DraftOptions;
   reload: () => Promise<void>;
   onBusy: (busy: boolean) => void;
+  onPendingChange: (pending: boolean) => void;
   onOpen: (id: string) => Promise<void>;
 }) {
   const { t } = useTranslation("learning");
@@ -284,6 +299,7 @@ function AcademyCreatorFields({
         </div>
       }
       onBusy={onBusy}
+      onDraftPendingChange={onPendingChange}
       onDone={(_result, _offer, run) => {
         if (run) void onOpen(run);
       }}

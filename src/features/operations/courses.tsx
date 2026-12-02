@@ -91,7 +91,7 @@ import {
 } from "./data";
 import { BuildingBlockReference, CourseRunOfferLink } from "./building-blocks";
 import { courseOfferSaveKey } from "./building-blocks-api";
-import "./course-creator-drafts-i18n";
+import { CourseDraftCloseDialog } from "./course-draft-close-dialog";
 import {
   courseCreatorDraftId,
   courseCreatorDraftsQuery,
@@ -1922,33 +1922,12 @@ export function CoursesPage() {
             <Notice kind="error">{creatorText("error")}</Notice>
           ))}
       </Dialog>
-      <Dialog
+      <CourseDraftCloseDialog
         open={Boolean(creatorId) && creatorToClose === creatorId}
-        onOpenChange={(open) => {
-          if (!open) setCreatorToClose(undefined);
-        }}
-        title={creatorText("closeDraftTitle")}
-        description={creatorText(
-          creatorPending ? "closeUnsavedDraft" : "closeSavedDraft",
-        )}
-      >
-        <div className="form-actions">
-          <Button
-            type="button"
-            variant="secondary"
-            onClick={() => setCreatorToClose(undefined)}
-          >
-            {creatorText("resume")}
-          </Button>
-          <Button
-            type="button"
-            variant={creatorPending ? "danger" : "default"}
-            onClick={closeCreator}
-          >
-            {creatorText(creatorPending ? "closeAnyway" : "closeDraft")}
-          </Button>
-        </div>
-      </Dialog>
+        pending={creatorPending}
+        onResume={() => setCreatorToClose(undefined)}
+        onClose={closeCreator}
+      />
       <Dialog
         open={
           mayOpenRunEditor &&

@@ -13,10 +13,19 @@ vi.mock("../../lib/supabase", () => ({
 
 // A real uncontrolled field detects a remount independently of the RunForm UI.
 vi.mock("../operations/course-editor", () => ({
-  RunForm: () => <input aria-label="Fictional local course title" />,
+  RunForm: ({
+    onDraftPendingChange,
+  }: {
+    onDraftPendingChange: (pending: boolean) => void;
+  }) => (
+    <input
+      aria-label="Fictional local course title"
+      onChange={() => onDraftPendingChange(true)}
+    />
+  ),
 }));
 
-it("keeps the open editor and its input when the browser goes offline", async () => {
+it("keeps the offline draft open until the user confirms closing", async () => {
   read.mockImplementation(async (name) => ({
     data:
       name === "academy_course_draft_options"
@@ -39,14 +48,29 @@ it("keeps the open editor and its input when the browser goes offline", async ()
     </QueryClientProvider>,
   );
   try {
+    const user = userEvent.setup();
     const title = await screen.findByLabelText("Fictional local course title");
-    await userEvent.type(title, "Unsaved local edits");
+    await user.type(title, "Unsaved local edits");
     act(() => {
       online.mockReturnValue(false);
       window.dispatchEvent(new Event("offline"));
     });
     expect(screen.getByLabelText("Fictional local course title")).toBe(title);
     expect(title).toHaveValue("Unsaved local edits");
+
+    await user.keyboard("{Escape}");
+    const resume = await screen.findByRole("button", {
+      name: "Weiterbearbeiten",
+    });
+    await user.click(resume);
+    expect(screen.getByLabelText("Fictional local course title")).toBe(title);
+    expect(title).toHaveValue("Unsaved local edits");
+
+    await user.keyboard("{Escape}");
+    await user.click(
+      await screen.findByRole("button", { name: "Trotzdem schließen" }),
+    );
+    expect(screen.queryByLabelText("Fictional local course title")).toBeNull();
   } finally {
     page.unmount();
     online.mockRestore();
