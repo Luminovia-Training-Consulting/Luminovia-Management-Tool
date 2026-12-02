@@ -6,6 +6,15 @@ import { DateTime, IANAZone } from "luxon";
 
 const localMinuteFormat = "yyyy-MM-dd'T'HH:mm";
 
+/** Choose the earlier occurrence of a repeated civil time for calendar boundaries. */
+export function firstLocalInstant(value: DateTime) {
+  return value.isOffsetFixed || !value.isValid
+    ? value
+    : value
+        .getPossibleOffsets()
+        .reduce((first, candidate) => (candidate < first ? candidate : first));
+}
+
 /** Convert only existing, unambiguous local minute values to UTC; return null for DST gaps/duplicates. */
 export function zonedInstant(value: string, zone: string): string | null {
   if (!IANAZone.isValidZone(zone)) return null;

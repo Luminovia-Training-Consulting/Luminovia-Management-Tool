@@ -3,7 +3,6 @@
  * not replace server authorization; qualification downloads use their separate
  * exact-version evidence binding rather than a general foreign-file grant.
  */
-import { useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { FileUpload, SubjectDocuments } from "./files";
 import "./i18n";
@@ -21,7 +20,6 @@ export function ProfileEvidence({
   kinds?: ("cv" | "certificate")[];
 }) {
   const { t } = useTranslation("files");
-  const client = useQueryClient();
   return (
     <div className="profile-evidence">
       {kinds.map((kind) => (
@@ -34,15 +32,6 @@ export function ProfileEvidence({
                 kind,
                 ...(onBehalf && { ownerId }),
               }}
-              onDone={
-                kind === "certificate"
-                  ? () => {
-                      void client.invalidateQueries({
-                        queryKey: ["qualification-certificates", ownerId],
-                      });
-                    }
-                  : undefined
-              }
             />
           )}
           <SubjectDocuments ownerId={ownerId} kind={kind} />

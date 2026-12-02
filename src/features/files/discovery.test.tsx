@@ -222,7 +222,7 @@ it("shows the invoice document kind only while the actor has a teaching role", a
   expect(await screen.findByRole("option", { name: "Rechnung" })).toBeVisible();
 });
 
-it("keeps a newer upload draft open when an earlier upload finishes", async () => {
+it("refreshes certificate choices without closing a newer upload draft", async () => {
   state.rpc.mockReturnValue(
     response({ items: [], has_more: false, next_cursor: null }),
   );
@@ -230,22 +230,30 @@ it("keeps a newer upload draft open when an earlier upload finishes", async () =
   state.upload.mockReturnValue(new Promise((resolve) => (confirm = resolve)));
   const user = userEvent.setup();
   const { client } = mount();
+  const certificateKey = ["qualification-certificates", actor, "", null];
+  client.setQueryData(certificateKey, { items: [] });
   await user.click(screen.getByRole("button", { name: "Datei hochladen" }));
   const dialog = within(screen.getByRole("dialog"));
-  const first = new File(["fictional"], "old.txt", { type: "text/plain" });
+  const category = dialog.getByRole("combobox", { name: "Kategorie" });
+  await user.selectOptions(category, "certificate");
+  const first = new File(["fictional"], "old.pdf", { type: "application/pdf" });
   await user.upload(dialog.getByLabelText("Datei auswählen"), first);
   await user.click(dialog.getByRole("button", { name: "Datei hochladen" }));
   await waitFor(() => expect(state.upload).toHaveBeenCalledTimes(1));
 
-  await user.selectOptions(
-    dialog.getByRole("combobox", { name: "Kategorie" }),
-    "certificate",
-  );
+  await user.selectOptions(category, "material");
   const second = new File(["fictional"], "next.pdf", {
     type: "application/pdf",
   });
   await user.upload(dialog.getByLabelText("Datei auswählen"), second);
-  await act(async () => confirm({ ...documents[0], scope: "personal" }));
+  await act(async () =>
+    confirm({
+      ...documents[0],
+      scope: "personal",
+      status: "clean",
+      kind: "certificate",
+    }),
+  );
   await waitFor(() =>
     expect(client.getMutationCache().getAll()[0]?.state.status).toBe("success"),
   );
@@ -255,6 +263,7 @@ it("keeps a newer upload draft open when an earlier upload finishes", async () =
   expect(
     current.getByRole("button", { name: "Datei hochladen" }),
   ).toBeEnabled();
+  expect(client.getQueryState(certificateKey)?.isInvalidated).toBe(true);
   expect(state.upload).toHaveBeenCalledTimes(1);
 });
 
@@ -1065,6 +1074,46 @@ it("preserves the exact organisation editor and its private draft while a new fi
     vi.useRealTimers();
   }
 });
+
+it("locks the submitted organisation draft during a slow save and preserves it after a failed request", async () => {
+  const record = item();
+  let finish!: (result: unknown) => void;
+  const pending = new Promise((resolve) => (finish = resolve));
+  state.rpc.mockImplementation((name) =>
+    name === "document_discovery"
+      ? response({ items: [record], has_more: false, next_cursor: null })
+      : pending,
+  );
+  const user = userEvent.setup();
+  mount();
+  await screen.findByText(record.original_name);
+  const dialog = within(openCaptured("organise", record.original_name));
+  const tags = dialog.getByLabelText("Eigene Tags");
+  const folder = dialog.getByLabelText("Eigener virtueller Ordner");
+  const save = dialog.getByRole("button", { name: "Eigene Ordnung speichern" });
+  await user.type(folder, "Saved folder");
+  await waitFor(() => expect(save).toBeEnabled());
+  await user.click(save);
+  await waitFor(() => expect(tags).toBeDisabled());
+  expect(folder).toBeDisabled();
+  expect(dialog.getByRole("button", { name: "Schließen" })).toBeDisabled();
+  await user.type(tags, " should remain unchanged");
+  expect(tags).toHaveValue("PRIVATE room draft");
+  fireEvent.submit(save.closest("form")!);
+  expect(
+    state.rpc.mock.calls.filter(
+      ([name]) => name === "save_document_organisation",
+    ),
+  ).toHaveLength(1);
+
+  await act(async () => finish({ data: null, error: new Error("offline") }));
+  expect(await dialog.findByRole("alert")).toBeVisible();
+  expect(tags).toBeEnabled();
+  expect(folder).toBeEnabled();
+  expect(tags).toHaveValue("PRIVATE room draft");
+  expect(folder).toHaveValue("Saved folder");
+});
+
 it.each(["archive", "organise"] as const)(
   "removes captured %s state on42501 after the held filter and performs no mutation",
   async (mode) => {

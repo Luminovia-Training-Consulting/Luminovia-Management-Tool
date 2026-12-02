@@ -94,6 +94,14 @@ const assignmentTexts = {
     "Team {{title}}. Your team shares submissions and feedback.",
   ],
   assignmentsParticipant: ["Teilnehmende Person", "Participant"],
+  assignmentsExtensionInvalidTime: [
+    "Wähle eine eindeutige Uhrzeit in der Zeitzone des Kurses.",
+    "Choose a time that occurs exactly once in the course time zone.",
+  ],
+  assignmentsExtensionUseCurrent: [
+    "Aktuelle Verlängerung übernehmen",
+    "Load current extension",
+  ],
   assignmentsExtend: ["Verlängerung speichern", "Save extension"],
   assignmentsExtensionCurrent: [
     "Aktuelle Verlängerung: {{time}}",
@@ -113,6 +121,14 @@ const assignmentTexts = {
   assignmentsStateRevision: ["Überarbeitung anfordern", "Request revision"],
   assignmentsStateReleased: ["Freigeben", "Release feedback"],
   assignmentsReviewSave: ["Rückmeldung speichern", "Save feedback"],
+  assignmentsReviewConflict: [
+    "Die gespeicherte Rückmeldung wurde geändert. Kopiere bei Bedarf deinen Entwurf und übernimm dann die aktuelle Rückmeldung.",
+    "The saved feedback changed. Copy your draft if needed, then load the latest feedback.",
+  ],
+  assignmentsReviewUseLatest: [
+    "Aktuelle Rückmeldung übernehmen",
+    "Use latest saved feedback",
+  ],
   assignmentsReviewed: ["Rückmeldung freigegeben", "Feedback released"],
   assignmentsRevisionRequested: ["Überarbeitung erbeten", "Revision requested"],
   assignmentsWaiting: [
@@ -123,6 +139,10 @@ const assignmentTexts = {
   assignmentsPoints: [
     "{{points}} / {{max}} Punkte",
     "{{points}} / {{max}} points",
+  ],
+  assignmentsUseCurrentDraft: [
+    "Bearbeitung verwerfen und aktuellen Entwurf laden",
+    "Discard edits and load current draft",
   ],
   assignmentsConflict: [
     "Der Stand hat sich geändert. Lade die Aufgabe neu und prüfe deine Eingaben.",

@@ -1866,3 +1866,52 @@ it("offers an independent confirmed action to cancel only future occurrences", a
   expect(state.deleteEvent).not.toHaveBeenCalled();
   client.clear();
 });
+
+it("locks private event fields while a save is pending and keeps the draft on failure", async () => {
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+  render(
+    <QueryClientProvider client={client}>
+      <MemoryRouter>
+        <CalendarPage />
+      </MemoryRouter>
+    </QueryClientProvider>,
+  );
+  const user = userEvent.setup();
+  await user.click(
+    await screen.findByRole("button", { name: "Privaten Termin hinzufügen" }),
+  );
+  const dialog = within(
+    screen.getByRole("dialog", { name: "Privaten Termin hinzufügen" }),
+  );
+  const title = dialog.getByLabelText("Titel");
+  await user.type(title, "Fictional pending note");
+  fireEvent.change(dialog.getByLabelText("Beginn", { exact: true }), {
+    target: { value: "2030-10-27T10:00" },
+  });
+  fireEvent.change(dialog.getByLabelText("Ende", { exact: true }), {
+    target: { value: "2030-10-27T11:00" },
+  });
+  let fail!: (value: { data: null; error: Error }) => void;
+  state.saveEvent.mockImplementationOnce(
+    () =>
+      new Promise((resolve) => {
+        fail = resolve;
+      }),
+  );
+
+  await user.click(dialog.getByRole("button", { name: "Termin speichern" }));
+  await waitFor(() => expect(title).toBeDisabled());
+  expect(dialog.getByLabelText("Beschreibung oder Notiz")).toBeDisabled();
+  expect(dialog.getByLabelText("Beginn", { exact: true })).toBeDisabled();
+  expect(dialog.getByLabelText("Zeitzone", { exact: true })).toBeDisabled();
+  await user.keyboard("{Escape}");
+  expect(title).toBeVisible();
+  await act(async () =>
+    fail({ data: null, error: new Error("Fictional failure") }),
+  );
+  await waitFor(() => expect(title).toBeEnabled());
+  expect(title).toHaveValue("Fictional pending note");
+  client.clear();
+});

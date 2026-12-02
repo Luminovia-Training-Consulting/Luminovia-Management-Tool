@@ -7,6 +7,7 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { CalendarSubscriptions } from "./subscriptions";
 import "../../lib/i18n";
@@ -98,6 +99,58 @@ it("defaults private events off and reveals a masked URL only after server confi
   expect(address).toHaveAttribute("type", "password");
   expect(mocks.save.mock.calls[0][2]).toBe(false);
 });
+it("keeps a pending rotation open so the confirmed new address is not lost", async () => {
+  mocks.items = [
+    {
+      id: "880ce591-4c2f-4b2f-97dd-08ed5e45ba8b",
+      label: "Fictional calendar",
+      expires_at: "2030-12-01T00:00:00Z",
+      revoked_at: null,
+      include_private: false,
+      version: 3,
+    },
+  ];
+  let finish = () => {};
+  mocks.save.mockImplementation(
+    () =>
+      new Promise((resolve) => {
+        finish = () => resolve({});
+      }),
+  );
+  show();
+  const user = userEvent.setup();
+  await user.click(screen.getByText("Kalender abonnieren"));
+  await user.click(
+    await screen.findByRole("button", { name: "Adresse erneuern" }),
+  );
+  const dialog = screen.getByRole("dialog");
+  await user.click(
+    within(dialog).getByRole("button", {
+      name: "Neue geheime Adresse bestätigen",
+    }),
+  );
+  await waitFor(() => expect(mocks.save).toHaveBeenCalledOnce());
+  expect(mocks.save.mock.calls[0][0]).toBe(
+    "880ce591-4c2f-4b2f-97dd-08ed5e45ba8b",
+  );
+  const signal = mocks.save.mock.calls[0][6] as AbortSignal;
+  expect(
+    within(dialog).getByRole("button", { name: "Schließen" }),
+  ).toBeDisabled();
+  await user.keyboard("{Escape}");
+  expect(dialog).toBeVisible();
+  expect(signal.aborted).toBe(false);
+  expect(
+    screen.queryByLabelText("Geheime Kalenderadresse"),
+  ).not.toBeInTheDocument();
+
+  finish();
+  expect(
+    await screen.findByLabelText("Geheime Kalenderadresse"),
+  ).toHaveAttribute("type", "password");
+  expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+});
+
 it("retries an unconfirmed creation with the same secret/request identity", async () => {
   mocks.save.mockRejectedValue(new Error("network"));
   const dialog = await create();

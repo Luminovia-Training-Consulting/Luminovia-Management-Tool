@@ -13,10 +13,17 @@ import {
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useTranslation } from "react-i18next";
-import { notificationCategory, type NotificationCategory } from "./categories";
+import {
+  notificationCategory,
+  notificationMayShowOffline,
+  type NotificationCategory,
+} from "./categories";
 import { isGuestOnly, isParticipantOnly } from "../auth/guest-navigation";
 import { PushSettings } from "./push-settings";
-import { usePreferenceEditorData } from "./preference-read";
+import {
+  usePreferenceEditorData,
+  usePreferenceReload,
+} from "./preference-read";
 import { PreferenceSaveControls } from "./preference-save-controls";
 import { useAuth } from "../auth/auth-context";
 import { DashboardCustomization } from "../dashboard/layout-settings";
@@ -116,10 +123,7 @@ export function NotificationsPage({
     () =>
       online
         ? loadedItems
-        : loadedItems.filter(
-            (item) =>
-              !item.kind.startsWith("course_") && item.kind !== "chat_message",
-          ),
+        : loadedItems.filter(({ kind }) => notificationMayShowOffline(kind)),
     [loadedItems, online],
   );
   const visibleItems = useMemo(
@@ -290,13 +294,17 @@ function PreferencesForm({
       reset(data);
     },
   });
+  const recovery = usePreferenceReload(reload, reset, save.reset);
+  const pending = save.isPending || recovery.isPending;
   return (
     <form
       className="panel notification-preferences"
-      onSubmit={handleSubmit((values) => save.mutate(values))}
+      onSubmit={handleSubmit((values) => {
+        if (online && !pending) save.mutate(values);
+      })}
     >
       <input type="hidden" {...register("version", { valueAsNumber: true })} />
-      <fieldset disabled={save.isPending}>
+      <fieldset disabled={pending}>
         <legend>{t("title")}</legend>
         {(
           [
@@ -322,8 +330,7 @@ function PreferencesForm({
         online={online}
         dirty={formState.isDirty}
         save={save}
-        reload={reload}
-        reset={reset}
+        reload={recovery}
       />
     </form>
   );

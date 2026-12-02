@@ -6,7 +6,9 @@ import {
   render,
   screen,
   waitFor,
+  within,
 } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import i18n from "../../lib/i18n";
 import {
@@ -39,17 +41,18 @@ const fileVersion = "55555555-5555-4555-8555-555555555555";
 const attempt = "66666666-6666-4666-8666-666666666666";
 const dueAt = "2026-11-27T04:00:00+00:00";
 let data: CourseAssignment;
+let canManage: boolean;
 
-function mount(staff = false, readOnly = false) {
+function mount(staff = false, readOnly = false, zone = "Australia/Brisbane") {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
-  return render(
+  render(
     <QueryClientProvider client={client}>
       <CourseAssignments
         actor={staff ? actor : student}
         course={course}
-        zone="Australia/Brisbane"
+        zone={zone}
         participants={[
           { user_id: student, name: "Fictional learner", status: "enrolled" },
         ]}
@@ -58,11 +61,13 @@ function mount(staff = false, readOnly = false) {
       />
     </QueryClientProvider>,
   );
+  return client;
 }
 
 beforeEach(async () => {
   await i18n.changeLanguage("en");
   online.mockReturnValue(true);
+  canManage = false;
   data = {
     assignment_id: assignment,
     title: "Fictional practical assignment",
@@ -90,7 +95,7 @@ beforeEach(async () => {
     name === "course_assignments"
       ? {
           data: {
-            can_manage: false,
+            can_manage: canManage,
             assignments: [
               {
                 id: assignment,
@@ -117,7 +122,9 @@ async function selectAssignment() {
     await screen.findByRole("combobox", { name: "Choose assignment" }),
     { target: { value: assignment } },
   );
-  await screen.findByText("Attach your course exercise.");
+  await screen.findByRole("heading", {
+    name: "Fictional practical assignment",
+  });
 }
 
 it("keeps the submitted exact scanned version on retry after a failed acknowledgement", async () => {
@@ -165,33 +172,152 @@ it("keeps the submitted exact scanned version on retry after a failed acknowledg
   );
 });
 
-it("shows released feedback in grace with no mutation controls or private notes", async () => {
-  data.attempts = [
-    {
-      id: attempt,
-      user_id: student,
-      display_name: "Fictional learner",
-      team_title: null,
-      attempt_no: 1,
-      file_version_id: fileVersion,
-      file_name: "fixture.pdf",
-      submitted_at: dueAt,
-      rubric: data.rubric,
-      review: {
-        version: 1,
-        state: "released",
-        scores: [8],
-        feedback: "Clear evidence",
-        private_note: null,
-      },
+it("lets a learner select the same local file for a new attempt after submitting", async () => {
+  const user = userEvent.setup();
+  mount();
+  await selectAssignment();
+  const pdf = new File(["synthetic PDF"], "fixture.pdf", {
+    type: "application/pdf",
+  });
+  const input = screen.getByLabelText("Choose file");
+  const submit = screen.getByRole("button", { name: "Submit file" });
+
+  await user.upload(input, pdf);
+  await user.click(submit);
+  await waitFor(() => expect(submit).toBeDisabled());
+  await waitFor(() => expect(input).toBeEnabled());
+  await user.upload(input, pdf);
+  expect(submit).toBeEnabled();
+  await user.click(submit);
+  await waitFor(() => expect(upload).toHaveBeenCalledTimes(2));
+  expect(upload.mock.calls[0][3]).not.toBe(upload.mock.calls[1][3]);
+});
+
+function reviewedAttempt(): CourseAssignment["attempts"][number] {
+  return {
+    id: attempt,
+    user_id: student,
+    display_name: "Fictional learner",
+    team_title: null,
+    attempt_no: 1,
+    file_version_id: fileVersion,
+    file_name: "fixture.pdf",
+    submitted_at: dueAt,
+    rubric: data.rubric,
+    review: {
+      version: 1,
+      state: "released",
+      scores: [8],
+      feedback: "Clear evidence",
+      private_note: null,
     },
-  ];
+  };
+}
+
+it("shows released feedback in grace with no mutation controls or private notes", async () => {
+  data.attempts = [reviewedAttempt()];
   mount(false, true);
   await selectAssignment();
   expect(screen.getByText("Clear evidence")).toBeVisible();
   expect(screen.getByText("8 / 8 points")).toBeVisible();
   expect(screen.queryByText("Private course-staff note")).toBeNull();
   expect(screen.queryByRole("button", { name: "Submit file" })).toBeNull();
+});
+
+it("keeps released feedback released when a reviewer corrects the text", async () => {
+  canManage = true;
+  data.can_submit = false;
+  data.attempts = [reviewedAttempt()];
+  mount(true);
+  await selectAssignment();
+
+  expect(screen.getByLabelText("Visibility")).toHaveValue("released");
+  fireEvent.change(screen.getByLabelText("Feedback for the participant"), {
+    target: { value: "Clear evidence with one clarification." },
+  });
+  fireEvent.click(screen.getByRole("button", { name: "Save feedback" }));
+  await waitFor(() =>
+    expect(rpc).toHaveBeenCalledWith("course_assignment_action", {
+      p_run_id: course,
+      p_assignment_id: assignment,
+      p_action: "review",
+      p_payload: {
+        attempt_id: attempt,
+        feedback: "Clear evidence with one clarification.",
+        private_note: "",
+        scores: [8],
+        state: "released",
+      },
+      p_expected_version: 1,
+    }),
+  );
+});
+
+it("retains a review draft on refresh but saves only after explicit adoption of the newer review", async () => {
+  canManage = true;
+  data.can_submit = false;
+  const first = reviewedAttempt();
+  data.attempts = [first];
+  mount(true);
+  await selectAssignment();
+  fireEvent.change(screen.getByLabelText("Feedback for the participant"), {
+    target: { value: "Unsaved clarification" },
+  });
+  data = {
+    ...data,
+    attempts: [
+      {
+        ...first,
+        review: {
+          ...first.review!,
+          version: 2,
+          state: "revision_requested",
+          scores: [0],
+          feedback: "Concurrent feedback",
+          private_note: "New staff note",
+        },
+      },
+    ],
+  };
+  fireEvent.click(screen.getByRole("button", { name: "Refresh course" }));
+  await screen.findByText("Concurrent feedback", { selector: "p" });
+  expect(screen.getByLabelText("Feedback for the participant")).toHaveValue(
+    "Unsaved clarification",
+  );
+  const save = screen.getByRole("button", { name: "Save feedback" });
+  expect(save).toBeDisabled();
+  fireEvent.submit(save.closest("form")!);
+  expect(
+    rpc.mock.calls.some(([name]) => name === "course_assignment_action"),
+  ).toBe(false);
+
+  fireEvent.click(
+    screen.getByRole("button", { name: "Use latest saved feedback" }),
+  );
+  expect(screen.getByLabelText("Feedback for the participant")).toHaveValue(
+    "Concurrent feedback",
+  );
+  expect(screen.getByLabelText("Visibility")).toHaveValue("revision_requested");
+  expect(screen.getByLabelText("Evidence")).toHaveValue("0");
+  fireEvent.change(screen.getByLabelText("Private course-staff note"), {
+    target: { value: "New staff note plus clarification" },
+  });
+  fireEvent.click(screen.getByRole("button", { name: "Save feedback" }));
+  await waitFor(() =>
+    expect(rpc).toHaveBeenCalledWith("course_assignment_action", {
+      p_run_id: course,
+      p_assignment_id: assignment,
+      p_action: "review",
+      p_payload: {
+        attempt_id: attempt,
+        feedback: "Concurrent feedback",
+        private_note: "New staff note plus clarification",
+        scores: [0],
+        state: "revision_requested",
+      },
+      p_expected_version: 2,
+    }),
+  );
 });
 
 it("requires unique rubric names, a zero floor and ascending levels", () => {
@@ -207,4 +333,124 @@ it("requires unique rubric names, a zero floor and ascending levels", () => {
       { ...data.rubric[0], levels: [...data.rubric[0].levels].reverse() },
     ]),
   ).toBe(false);
+});
+
+it("blocks an ambiguous deadline and requires review before writing over a newer extension", async () => {
+  const result = () => ({
+    can_manage: true,
+    assignments: [
+      {
+        id: assignment,
+        title: data.title,
+        due_at: dueAt,
+        published_version: 1,
+      },
+    ],
+    detail: structuredClone(data),
+  });
+  rpc.mockImplementation(async (name, args) =>
+    name === "course_assignments"
+      ? {
+          data: {
+            ...result(),
+            detail: args.p_assignment_id ? result().detail : null,
+          },
+          error: null,
+        }
+      : { data: { id: assignment }, error: null },
+  );
+  const cache = mount(true, false, "Europe/Berlin");
+  await selectAssignment();
+  const group = await screen.findByRole("group", {
+    name: "Deadline extension",
+  });
+  const participant = within(group).getByLabelText("Participant");
+  const date = within(group).getByLabelText("Deadline (Europe/Berlin)");
+  const save = within(group).getByRole("button", { name: "Save extension" });
+  fireEvent.change(participant, { target: { value: student } });
+  fireEvent.change(date, { target: { value: "2030-10-27T02:30" } });
+  expect(save).toBeDisabled();
+  expect(screen.getByRole("alert")).toHaveTextContent("occurs exactly once");
+  expect(
+    rpc.mock.calls.some(([name]) => name === "course_assignment_action"),
+  ).toBe(false);
+
+  fireEvent.change(date, { target: { value: "2030-10-27T03:30" } });
+  expect(save).toBeEnabled();
+  data.extensions = [
+    { user_id: student, version: 1, due_at: "2030-10-27T02:00:00Z" },
+  ];
+  cache.setQueryData(
+    ["course-assignments", actor, course, assignment, 0],
+    result(),
+  );
+  expect(
+    await screen.findByRole("button", { name: "Load current extension" }),
+  ).toBeVisible();
+  expect(date).toHaveValue("2030-10-27T03:30");
+  expect(save).toBeDisabled();
+  fireEvent.click(
+    screen.getByRole("button", { name: "Load current extension" }),
+  );
+  fireEvent.change(date, { target: { value: "2030-10-27T04:30" } });
+  fireEvent.click(save);
+  await waitFor(() =>
+    expect(rpc).toHaveBeenCalledWith("course_assignment_action", {
+      p_run_id: course,
+      p_assignment_id: assignment,
+      p_action: "extend",
+      p_payload: { user_id: student, due_at: "2030-10-27T03:30:00.000Z" },
+      p_expected_version: 1,
+    }),
+  );
+});
+
+it("retains an edited assignment draft when the saved revision changes", async () => {
+  const result = () => ({
+    can_manage: true,
+    assignments: [
+      {
+        id: assignment,
+        title: data.title,
+        due_at: dueAt,
+        published_version: 1,
+      },
+    ],
+    detail: structuredClone(data),
+  });
+  rpc.mockImplementation(async (name, args) => ({
+    data:
+      name === "course_assignments"
+        ? { ...result(), detail: args.p_assignment_id ? result().detail : null }
+        : { id: assignment },
+    error: null,
+  }));
+  const cache = mount(true);
+  await selectAssignment();
+  const title = await screen.findByRole("textbox", {
+    name: "Assignment title",
+  });
+  fireEvent.change(title, { target: { value: "My unsaved draft" } });
+  data.version = 2;
+  data.title = "Saved from another tab";
+  cache.setQueryData(
+    ["course-assignments", actor, course, assignment, 0],
+    result(),
+  );
+
+  const reload = await screen.findByRole("button", {
+    name: "Discard edits and load current draft",
+  });
+  expect(title).toHaveValue("My unsaved draft");
+  expect(screen.getByRole("button", { name: "Save draft" })).toBeDisabled();
+  expect(
+    screen.getByRole("button", { name: "Publish assignment" }),
+  ).toBeDisabled();
+  expect(
+    rpc.mock.calls.some(([name]) => name === "course_assignment_action"),
+  ).toBe(false);
+
+  fireEvent.click(reload);
+  expect(title).toHaveValue("Saved from another tab");
+  expect(screen.getByRole("button", { name: "Save draft" })).toBeEnabled();
 });

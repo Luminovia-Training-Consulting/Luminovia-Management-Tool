@@ -318,7 +318,7 @@ function EventForm({
   return (
     <form onSubmit={handleSubmit(prepare)} noValidate>
       <Field id="event-title" label={t("title")} error={Boolean(errors.title)}>
-        <input id="event-title" {...register("title")} />
+        <input id="event-title" disabled={busy} {...register("title")} />
       </Field>
       <Field
         id="event-description"
@@ -327,6 +327,7 @@ function EventForm({
       >
         <textarea
           id="event-description"
+          disabled={busy}
           rows={4}
           maxLength={10000}
           {...register("description")}
@@ -339,6 +340,7 @@ function EventForm({
       >
         <input
           id="event-meeting"
+          disabled={busy}
           type="url"
           maxLength={2000}
           {...register("meeting_url")}
@@ -364,6 +366,7 @@ function EventForm({
         >
           <input
             id="event-start"
+            disabled={busy}
             type="datetime-local"
             {...register("starts_at")}
           />
@@ -371,6 +374,7 @@ function EventForm({
         <Field id="event-end" label={t("end")} error={Boolean(errors.ends_at)}>
           <input
             id="event-end"
+            disabled={busy}
             type="datetime-local"
             {...register("ends_at")}
           />
@@ -381,7 +385,7 @@ function EventForm({
         label={t("timezone")}
         error={Boolean(errors.time_zone)}
       >
-        <select {...register("time_zone")}>
+        <select disabled={busy} {...register("time_zone")}>
           <TimeZoneOptions current={event?.time_zone ?? zone} />
         </select>
       </Field>
@@ -1484,6 +1488,7 @@ export function CalendarPage() {
       )}
       <Dialog
         open={open}
+        closeDisabled={eventBusy}
         onOpenChange={(next) => {
           if (eventBusy) return;
           if (!next && eventDirty) setDiscardAction({ kind: "close" });

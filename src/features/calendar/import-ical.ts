@@ -1,7 +1,7 @@
 /** Parse local ICS snapshots; recurring events are materialised only in the reviewed date window. */
 import ICAL from "ical.js";
 import { DateTime } from "luxon";
-import { validZone } from "../../lib/dates";
+import { firstLocalInstant, validZone } from "../../lib/dates";
 
 export interface ImportedAppointment {
   uid: string;
@@ -14,15 +14,6 @@ export interface ImportedAppointment {
 
 function isCancelled(component: ICAL.Component) {
   return component.getFirstPropertyValue("status") === "CANCELLED";
-}
-
-/** RFC 5545 DATE-TIME values name the first instant in a repeated local hour. */
-function firstLocalInstant(value: DateTime) {
-  return value.isOffsetFixed
-    ? value
-    : value
-        .getPossibleOffsets()
-        .reduce((first, candidate) => (candidate < first ? candidate : first));
 }
 
 /** Return the bounded, reviewed import preview using the file's explicit zones. */

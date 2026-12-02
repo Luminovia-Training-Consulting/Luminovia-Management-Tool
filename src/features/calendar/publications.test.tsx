@@ -190,6 +190,51 @@ it("keeps DE/EN form drafts and sends captured CAS version despite later list ch
     "Fictional unsaved title",
   );
 });
+it("keeps a slow draft save open and locks inputs until its receipt", async () => {
+  const originalRpc = state.rpc.getMockImplementation()!;
+  let finish = () => {};
+  state.rpc.mockImplementation((name, args) =>
+    name === "manage_global_event"
+      ? new Promise((resolve) => {
+          finish = () =>
+            resolve({
+              data: { ...event, ...args.p_payload, version: 2 },
+              error: null,
+            });
+        })
+      : originalRpc(name, args),
+  );
+  setup();
+  const user = userEvent.setup();
+  await user.click(
+    await screen.findByRole("button", { name: "Entwurf bearbeiten" }),
+  );
+  const dialog = screen.getByRole("dialog");
+  const editor = within(dialog);
+  await user.type(editor.getByLabelText("Titel"), " review");
+  await user.click(
+    editor.getByRole("button", { name: "Als Entwurf speichern" }),
+  );
+  await waitFor(() =>
+    expect(state.rpc).toHaveBeenCalledWith(
+      "manage_global_event",
+      expect.objectContaining({ p_action: "save", p_expected_version: 1 }),
+    ),
+  );
+  for (const input of editor.getAllByRole("textbox"))
+    expect(input).toBeDisabled();
+  expect(editor.getByLabelText("Beginn")).toBeDisabled();
+  expect(editor.getByLabelText("Ende")).toBeDisabled();
+  expect(editor.getByRole("button", { name: "Schließen" })).toBeDisabled();
+  await user.keyboard("{Escape}");
+  expect(dialog).toBeVisible();
+  expect(editor.getByLabelText("Titel")).toHaveValue(
+    "Fictional reviewed draft review",
+  );
+  finish();
+  await waitFor(() => expect(dialog).not.toBeInTheDocument());
+});
+
 it("hides private editor after42501 through network failures and restores a clean list only on successful refresh", async () => {
   const client = setup(),
     user = userEvent.setup();

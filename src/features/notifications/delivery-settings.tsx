@@ -11,7 +11,10 @@ import {
   saveDeliveryPreferences,
 } from "./delivery-api";
 import "./delivery-i18n";
-import { usePreferenceEditorData } from "./preference-read";
+import {
+  usePreferenceEditorData,
+  usePreferenceReload,
+} from "./preference-read";
 import { PreferenceSaveControls } from "./preference-save-controls";
 
 /** Edit the current actor's email delivery and quiet-hour preferences. */
@@ -45,6 +48,16 @@ function DeliveryForm({
       setSaved(data);
     },
   });
+  const recovery = usePreferenceReload(
+    reload,
+    (data) => {
+      setDraft(data);
+      setSaved(data);
+    },
+    save.reset,
+  );
+  const pending = save.isPending || recovery.isPending;
+
   function edit(values: Partial<DeliveryPreferences>) {
     setDraft((previous) => ({ ...previous, ...values }));
     setInvalid(false);
@@ -57,12 +70,12 @@ function DeliveryForm({
       noValidate
       onSubmit={(event) => {
         event.preventDefault();
-        save.mutate();
+        if (online && !pending) save.mutate();
       }}
     >
       <h2>{t("title")}</h2>
       <p>{t("intro")}</p>
-      <fieldset disabled={save.isPending}>
+      <fieldset disabled={pending}>
         <legend className="sr-only">{t("title")}</legend>
         <label className="notification-preference">
           <input
@@ -121,11 +134,7 @@ function DeliveryForm({
         dirty={dirty}
         invalid={invalid}
         save={save}
-        reload={reload}
-        reset={(data) => {
-          setDraft(data);
-          setSaved(data);
-        }}
+        reload={recovery}
       />
     </form>
   );

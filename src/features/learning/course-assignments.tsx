@@ -1,6 +1,6 @@
 /** Course assignment drafts, validated attempt files and scoped assessment on the workspace. */
 import "./course-assignments-i18n";
-import { lazy, Suspense, useId, useState, type FormEvent } from "react";
+import { lazy, Suspense, useId, useRef, useState, type FormEvent } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { DateTime } from "luxon";
@@ -99,23 +99,41 @@ function AssignmentEditor({
   nowLabel: string;
 }) {
   const { t } = useTranslation("learning");
-  const [draft, setDraft] = useState<AssignmentDefinition>(() => ({
+  const [working, setWorking] = useState<{
+    values: AssignmentDefinition;
+    version: number;
+    zone: string;
+  } | null>(null);
+  const currentVersion = current?.version ?? 0;
+  const draft = working?.values ?? {
     title: current?.title ?? "",
     instructions: current?.instructions ?? "",
     due_at: current ? localTime(current.due_at, zone) : nowLabel,
     max_attempts: current?.max_attempts ?? 2,
     rubric: current?.rubric ?? [blankCriterion()],
-  }));
+  };
+  const stale =
+    working !== null &&
+    (working.version !== currentVersion || working.zone !== zone);
+  function setDraft(values: AssignmentDefinition) {
+    setWorking({
+      values,
+      version: working?.version ?? currentVersion,
+      zone: working?.zone ?? zone,
+    });
+  }
   const [invalid, setInvalid] = useState(false);
   const saving = useMutation({
     mutationFn: (value: AssignmentDefinition) =>
-      command("save", value, current?.version ?? 0),
+      command("save", value, working?.version ?? currentVersion),
+    onSuccess: () => setWorking(null),
   });
   const publishing = useMutation({
-    mutationFn: () => command("publish", {}, current?.version ?? 0),
+    mutationFn: () => command("publish", {}, currentVersion),
   });
   function save(event: FormEvent) {
     event.preventDefault();
+    if (stale || saving.isPending || publishing.isPending) return;
     const utc = zonedInstantForScheduleEdit(
       draft.due_at,
       zone,
@@ -134,7 +152,7 @@ function AssignmentEditor({
       >
         <legend>
           {t(current ? "assignmentsDraft" : "assignmentsNew", {
-            version: current?.version,
+            version: working?.version ?? current?.version,
           })}
         </legend>
         <label>
@@ -193,11 +211,14 @@ function AssignmentEditor({
           onChange={(rubric) => setDraft({ ...draft, rubric })}
         />
         <div className="flex flex-wrap gap-2">
-          <Button type="submit">{t("assignmentsSave")}</Button>
+          <Button type="submit" disabled={stale}>
+            {t("assignmentsSave")}
+          </Button>
           {current && current.published_version !== current.version && (
             <Button
               type="button"
               variant="secondary"
+              disabled={stale}
               onClick={() => publishing.mutate()}
             >
               {t("assignmentsPublish")}
@@ -206,7 +227,25 @@ function AssignmentEditor({
         </div>
       </fieldset>
       {invalid && <Notice kind="error">{t("assignmentsInvalid")}</Notice>}
-      <AssignmentError error={saving.error ?? publishing.error} />
+      {stale ? (
+        <>
+          <Notice kind="error">{t("assignmentsConflict")}</Notice>
+          <Button
+            type="button"
+            variant="secondary"
+            onClick={() => {
+              setWorking(null);
+              setInvalid(false);
+              saving.reset();
+              publishing.reset();
+            }}
+          >
+            {t("assignmentsUseCurrentDraft")}
+          </Button>
+        </>
+      ) : (
+        <AssignmentError error={saving.error ?? publishing.error} />
+      )}
     </form>
   );
 }
@@ -223,6 +262,7 @@ function AssignmentSubmission({
 }) {
   const { t } = useTranslation("learning");
   const id = useId();
+  const fileInput = useRef<HTMLInputElement>(null);
   const [file, setFile] = useState<{
     bytes: File;
     clientId: string;
@@ -248,7 +288,10 @@ function AssignmentSubmission({
         assignment.version,
       );
     },
-    onSuccess: () => setFile(null),
+    onSuccess: () => {
+      if (fileInput.current) fileInput.current.value = "";
+      setFile(null);
+    },
   });
   return (
     <form
@@ -261,6 +304,7 @@ function AssignmentSubmission({
         <label htmlFor={id}>{t("submissionFile")}</label>
         <input
           id={id}
+          ref={fileInput}
           type="file"
           accept={acceptedFiles}
           aria-describedby={id + "-size"}
@@ -305,27 +349,46 @@ function AssignmentExtension({
   command: Command;
 }) {
   const { t } = useTranslation("learning");
-  const [selected, setSelected] = useState("");
+  const online = useOnline();
+  const [selection, setSelection] = useState({ userId: "", version: 0 });
   const [due, setDue] = useState("");
   const extension = assignment.extensions.find(
-    ({ user_id }) => user_id === selected,
+    ({ user_id }) => user_id === selection.userId,
+  );
+  const stale = (extension?.version ?? 0) !== selection.version;
+  const instant = zonedInstant(due, zone);
+  const invalidTime = Boolean(due && !instant);
+  const canSubmit = Boolean(
+    online &&
+    !stale &&
+    instant &&
+    participants.some(
+      ({ user_id, status }) =>
+        user_id === selection.userId && status === "enrolled",
+    ) &&
+    (!extension || Date.parse(instant) > Date.parse(extension.due_at)),
   );
   const save = useMutation({
-    mutationFn: () =>
+    mutationFn: (deadline: string) =>
       command(
         "extend",
-        {
-          user_id: selected,
-          due_at: zonedInstant(due, zone),
-        },
-        extension?.version ?? 0,
+        { user_id: selection.userId, due_at: deadline },
+        selection.version,
       ),
   });
+  function selectParticipant(userId: string) {
+    const record = assignment.extensions.find(
+      ({ user_id }) => user_id === userId,
+    );
+    setSelection({ userId, version: record?.version ?? 0 });
+    setDue(record ? localTime(record.due_at, zone) : "");
+    save.reset();
+  }
   return (
     <form
       onSubmit={(event) => {
         event.preventDefault();
-        if (selected && due) save.mutate();
+        if (instant && canSubmit && !save.isPending) save.mutate(instant);
       }}
     >
       <fieldset
@@ -337,16 +400,8 @@ function AssignmentExtension({
           {t("assignmentsParticipant")}
           <select
             required
-            value={selected}
-            onChange={(event) => {
-              const user = event.currentTarget.value;
-              const record = assignment.extensions.find(
-                ({ user_id }) => user_id === user,
-              );
-              setSelected(user);
-              setDue(record ? localTime(record.due_at, zone) : "");
-              save.reset();
-            }}
+            value={selection.userId}
+            onChange={(event) => selectParticipant(event.currentTarget.value)}
           >
             <option value="">{t("assignmentsParticipant")}</option>
             {participants
@@ -367,7 +422,7 @@ function AssignmentExtension({
             onChange={(event) => setDue(event.currentTarget.value)}
           />
         </label>
-        <Button type="submit" disabled={!selected || !due}>
+        <Button type="submit" disabled={!canSubmit}>
           {t("assignmentsExtend")}
         </Button>
       </fieldset>
@@ -378,7 +433,23 @@ function AssignmentExtension({
           })}
         </p>
       )}
-      <AssignmentError error={save.error} />
+      {invalidTime && (
+        <Notice kind="error">{t("assignmentsExtensionInvalidTime")}</Notice>
+      )}
+      {stale && (
+        <>
+          <Notice kind="error">{t("assignmentsConflict")}</Notice>
+          <Button
+            type="button"
+            variant="secondary"
+            disabled={save.isPending}
+            onClick={() => selectParticipant(selection.userId)}
+          >
+            {t("assignmentsExtensionUseCurrent")}
+          </Button>
+        </>
+      )}
+      {!stale && <AssignmentError error={save.error} />}
     </form>
   );
 }
@@ -392,31 +463,39 @@ function AssignmentReview({
   command: Command;
 }) {
   const { t } = useTranslation("learning");
-  const [scores, setScores] = useState(
-    attempt.review?.scores ?? attempt.rubric.map(() => 0),
-  );
-  const [feedback, setFeedback] = useState(attempt.review?.feedback ?? "");
-  const [note, setNote] = useState(attempt.review?.private_note ?? "");
-  const [state, setState] = useState("draft");
+  type Review = NonNullable<CourseAssignmentAttempt["review"]>;
+  const latest: Review = attempt.review ?? {
+    scores: attempt.rubric.map(() => 0),
+    feedback: "",
+    private_note: "",
+    state: "draft",
+    version: 0,
+  };
+  const [draft, setDraft] = useState<Review | null>(null);
+  const review = draft ?? latest;
+  const conflicting = review.version !== latest.version;
+  const edit = (patch: Partial<Omit<Review, "version">>) =>
+    setDraft((previous) => ({ ...(previous ?? latest), ...patch }));
   const save = useMutation({
-    mutationFn: () =>
+    mutationFn: (submitted: Review) =>
       command(
         "review",
         {
           attempt_id: attempt.id,
-          scores,
-          feedback,
-          private_note: note,
-          state,
+          scores: submitted.scores,
+          feedback: submitted.feedback,
+          private_note: submitted.private_note ?? "",
+          state: submitted.state,
         },
-        attempt.review?.version ?? 0,
+        submitted.version,
       ),
+    onSuccess: () => setDraft(null),
   });
   return (
     <form
       onSubmit={(event) => {
         event.preventDefault();
-        save.mutate();
+        if (!conflicting && !save.isPending) save.mutate(review);
       }}
     >
       <fieldset disabled={save.isPending} className="space-y-2">
@@ -425,12 +504,14 @@ function AssignmentReview({
           <label key={label}>
             {label}
             <select
-              value={scores[index]}
+              value={review.scores[index]}
               onChange={(event) => {
                 const points = Number(event.currentTarget.value);
-                setScores(
-                  scores.map((score, n) => (n === index ? points : score)),
-                );
+                edit({
+                  scores: review.scores.map((score, n) =>
+                    n === index ? points : score,
+                  ),
+                });
               }}
             >
               {levels.map(({ label, points }) => (
@@ -445,24 +526,28 @@ function AssignmentReview({
           {t("assignmentsFeedback")}
           <textarea
             maxLength={4000}
-            required={state === "revision_requested"}
-            value={feedback}
-            onChange={(event) => setFeedback(event.currentTarget.value)}
+            required={review.state === "revision_requested"}
+            value={review.feedback}
+            onChange={(event) => edit({ feedback: event.currentTarget.value })}
           />
         </label>
         <label>
           {t("assignmentsPrivateNote")}
           <textarea
             maxLength={4000}
-            value={note}
-            onChange={(event) => setNote(event.currentTarget.value)}
+            value={review.private_note ?? ""}
+            onChange={(event) =>
+              edit({ private_note: event.currentTarget.value })
+            }
           />
         </label>
         <label>
           {t("assignmentsStatus")}
           <select
-            value={state}
-            onChange={(event) => setState(event.currentTarget.value)}
+            value={review.state}
+            onChange={(event) =>
+              edit({ state: event.currentTarget.value as Review["state"] })
+            }
           >
             <option value="draft">{t("assignmentsStateDraft")}</option>
             <option value="revision_requested">
@@ -471,9 +556,27 @@ function AssignmentReview({
             <option value="released">{t("assignmentsStateReleased")}</option>
           </select>
         </label>
-        <Button type="submit">{t("assignmentsReviewSave")}</Button>
+        <Button type="submit" disabled={conflicting}>
+          {t("assignmentsReviewSave")}
+        </Button>
       </fieldset>
-      <AssignmentError error={save.error} />
+      {conflicting && !save.isPending ? (
+        <>
+          <Notice kind="error">{t("assignmentsReviewConflict")}</Notice>
+          <Button
+            type="button"
+            variant="secondary"
+            onClick={() => {
+              setDraft(null);
+              save.reset();
+            }}
+          >
+            {t("assignmentsReviewUseLatest")}
+          </Button>
+        </>
+      ) : (
+        <AssignmentError error={save.error} />
+      )}
     </form>
   );
 }
@@ -560,11 +663,7 @@ function AssignmentAttemptCard({
         <p className="preserve-text">{attempt.review.feedback}</p>
       )}
       {canManage && actor !== attempt.user_id && (
-        <AssignmentReview
-          key={attempt.review?.version ?? 0}
-          attempt={attempt}
-          command={command}
-        />
+        <AssignmentReview attempt={attempt} command={command} />
       )}
     </li>
   );
@@ -705,7 +804,7 @@ export function CourseAssignments({
               )}
               {canManage && (
                 <AssignmentEditor
-                  key={assignment.assignment_id + ":" + assignment.version}
+                  key={`editor:${assignment.assignment_id}`}
                   current={assignment}
                   command={command}
                   zone={zone}
@@ -786,7 +885,7 @@ export function CourseAssignments({
               )}
               {!readOnly && assignment.can_submit && (
                 <AssignmentSubmission
-                  key={assignment.assignment_id + ":" + assignment.version}
+                  key={`submission:${assignment.assignment_id}:${assignment.version}`}
                   assignment={assignment}
                   course={course}
                   command={command}

@@ -781,3 +781,57 @@ describe("role-aware dashboard previews", () => {
     ).toBeVisible();
   });
 });
+
+it("hides loaded chat and course notification details from the activity card when connectivity drops", async () => {
+  const connectivity = vi
+    .spyOn(window.navigator, "onLine", "get")
+    .mockReturnValue(true);
+  try {
+    const inbox = fake.rpcData.notification_inbox as {
+      items: Array<{
+        id: string;
+        kind: string;
+        title: string;
+        href: string;
+        created_at: string;
+        read_at: null;
+      }>;
+      unread_count: number;
+    };
+    inbox.items.push(
+      {
+        ...inbox.items[0],
+        id: crypto.randomUUID(),
+        kind: "course_resource_shared",
+        title: "Fictional course document shared",
+        href: "/courses/example/workspace",
+      },
+      {
+        ...inbox.items[0],
+        id: crypto.randomUUID(),
+        kind: "portal_announcement",
+        title: "Fictional operational announcement",
+        href: "/announcements",
+      },
+    );
+    inbox.unread_count = inbox.items.length;
+    setup(true);
+    expect(
+      await screen.findByRole("link", { name: "Fictional course update" }),
+    ).toBeVisible();
+    expect(
+      screen.getByRole("link", { name: "Fictional course document shared" }),
+    ).toBeVisible();
+
+    connectivity.mockReturnValue(false);
+    act(() => window.dispatchEvent(new Event("offline")));
+    expect(screen.queryByText("Fictional course update")).toBeNull();
+    expect(screen.queryByText("Fictional course document shared")).toBeNull();
+    expect(
+      screen.getByRole("link", { name: "Fictional operational announcement" }),
+    ).toBeVisible();
+  } finally {
+    connectivity.mockRestore();
+    act(() => window.dispatchEvent(new Event("online")));
+  }
+});

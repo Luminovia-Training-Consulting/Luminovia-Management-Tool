@@ -3,6 +3,7 @@ import { useMutation } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { DateTime } from "luxon";
 import { saveBlob } from "../../lib/blob-download";
+import { firstLocalInstant } from "../../lib/dates";
 import { db } from "../../lib/supabase";
 import { requireOnline, useOnline } from "../../lib/online";
 import { Field, Notice } from "../../components/common";
@@ -35,16 +36,26 @@ export function CalendarExport({
     mutationKey: ["calendar-export", actor],
     mutationFn: async () => {
       requireOnline();
-      const start = DateTime.fromFormat(month, "yyyy-MM", { zone });
-      if (!start.isValid || start.toFormat("yyyy-MM") !== month)
+      // Calculate civil month boundaries independently. A DST gap at the
+      // first midnight can shift the start to 01:00 in the display zone.
+      const firstDay = DateTime.fromFormat(month, "yyyy-MM", { zone: "UTC" });
+      if (!firstDay.isValid || firstDay.toFormat("yyyy-MM") !== month)
         throw new Error("Invalid export month");
+      const start = firstLocalInstant(
+        firstDay.setZone(zone, { keepLocalTime: true }),
+      );
+      const end = firstLocalInstant(
+        firstDay.plus({ months: 1 }).setZone(zone, { keepLocalTime: true }),
+      );
+      if (!start.isValid || !end.isValid)
+        throw new Error("Invalid export time zone");
       pending.current?.abort();
       const controller = new AbortController();
       pending.current = controller;
       const { data, error } = await db()
         .rpc("export_my_calendar", {
           p_from: start.toUTC().toISO(),
-          p_until: start.plus({ months: 1 }).toUTC().toISO(),
+          p_until: end.toUTC().toISO(),
           p_include_private: includePrivate,
         })
         .abortSignal(controller.signal);

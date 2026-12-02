@@ -4,14 +4,13 @@ import { Notice } from "../../components/common";
 import { Button } from "../../components/ui/button";
 
 /** Keep a user's edits on conflict until they explicitly reload a confirmed server value. */
-export function PreferenceSaveControls<T>({
+export function PreferenceSaveControls({
   namespace,
   online,
   dirty,
   invalid = false,
   save,
   reload,
-  reset,
 }: {
   namespace: "attention" | "channelDelivery" | "delivery" | "inbox";
   online: boolean;
@@ -22,13 +21,12 @@ export function PreferenceSaveControls<T>({
     isError: boolean;
     isPending: boolean;
     isSuccess: boolean;
-    reset: () => void;
   };
-  reload: () => Promise<T | undefined>;
-  reset: (data: T) => void;
+  reload: { mutate: () => void; isPending: boolean };
 }) {
   const { t } = useTranslation(namespace);
   const { error } = save;
+  const pending = save.isPending || reload.isPending;
   const conflict =
     error &&
     typeof error === "object" &&
@@ -46,20 +44,15 @@ export function PreferenceSaveControls<T>({
         <Button
           type="button"
           variant="secondary"
-          onClick={() =>
-            void reload().then((data) => {
-              if (data !== undefined) {
-                reset(data);
-                save.reset();
-              }
-            })
-          }
+          disabled={!online || pending}
+          aria-busy={reload.isPending}
+          onClick={() => reload.mutate()}
         >
-          {t("reload")}
+          {t(reload.isPending ? "translation:loading" : "reload")}
         </Button>
       )}
       {save.isSuccess && !dirty && <Notice>{t("saved")}</Notice>}
-      <Button type="submit" disabled={!online || save.isPending || !dirty}>
+      <Button type="submit" disabled={!online || pending || !dirty}>
         {t("save")}
       </Button>
     </>
