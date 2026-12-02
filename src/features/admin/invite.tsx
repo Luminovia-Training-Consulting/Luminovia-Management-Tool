@@ -9,7 +9,7 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { FunctionsHttpError } from "@supabase/supabase-js";
 import { useTranslation } from "react-i18next";
-import { Field, Notice } from "../../components/common";
+import { ErrorState, Field, Loading, Notice } from "../../components/common";
 import { Button } from "../../components/ui/button";
 import { requireOnline, useOnline } from "../../lib/online";
 import { db } from "../../lib/supabase";
@@ -103,13 +103,6 @@ export function InviteForm({
   const { t } = useTranslation();
   const { session } = useAuth();
   const actor = session?.user.id ?? "";
-  const clientAccess = useQuery({
-    ...commissionAccessQuery(actor),
-    enabled: allRoles && canAssignRoles && Boolean(actor),
-  });
-  const canLinkOrganisations = Boolean(
-    clientAccess.data?.can_manage_client_memberships,
-  );
   const catalog = useQuery({
     ...accountRoleCatalogQuery(actor),
     enabled: allRoles && Boolean(actor),
@@ -138,6 +131,20 @@ export function InviteForm({
     },
   });
   const watched = useWatch({ control });
+  const canCheckCompanyAccess = allRoles && canAssignRoles && Boolean(actor);
+  const clientAccess = useQuery({
+    ...commissionAccessQuery(actor),
+    enabled: canCheckCompanyAccess && watched.role === "client",
+  });
+  // Only a company invitation depends on the current membership capability.
+  const checkingCompanyAccess =
+    canCheckCompanyAccess &&
+    (clientAccess.isPending || clientAccess.isFetching);
+  const canLinkOrganisations =
+    canCheckCompanyAccess &&
+    clientAccess.isSuccess &&
+    !checkingCompanyAccess &&
+    clientAccess.data?.can_manage_client_memberships === true;
   const {
     resolve: resolveOrganisation,
     createdName,
@@ -152,8 +159,7 @@ export function InviteForm({
     if (
       allRoles &&
       (!catalog.isSuccess ||
-        !availableRoles.some(({ role }) => role === values.role) ||
-        (canAssignRoles && !clientAccess.isSuccess))
+        !availableRoles.some(({ role }) => role === values.role))
     )
       return false;
     return (
@@ -174,7 +180,7 @@ export function InviteForm({
         display_name: values.display_name.trim(),
         role: values.role,
         organisation_id:
-          values.role === "client" && canLinkOrganisations
+          values.role === "client"
             ? await resolveOrganisation(
                 values.organisation_id,
                 values.organisation_name,
@@ -285,11 +291,17 @@ export function InviteForm({
             </select>
           </Field>
           {catalog.isError && (
-            <Notice kind="error">{accountText("error")}</Notice>
+            <ErrorState retry={() => void catalog.refetch()} />
           )}
-          {watched.role === "client" && !canLinkOrganisations && (
-            <Notice>{accountText("organisationAdmin")}</Notice>
-          )}
+          {watched.role === "client" &&
+            !canLinkOrganisations &&
+            (checkingCompanyAccess ? (
+              <Loading />
+            ) : canCheckCompanyAccess && clientAccess.isError ? (
+              <ErrorState retry={() => void clientAccess.refetch()} />
+            ) : (
+              <Notice>{accountText("organisationAdmin")}</Notice>
+            ))}
           {watched.role === "client" && canLinkOrganisations && (
             <AccountOrganisationField
               organisations={organisations}

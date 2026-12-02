@@ -34,7 +34,7 @@ export function ErrorState({ retry }: { retry?: () => void }) {
       <AlertCircle />
       <p>{t("error")}</p>
       {retry && (
-        <Button variant="secondary" onClick={retry}>
+        <Button type="button" variant="secondary" onClick={retry}>
           {t("retry")}
         </Button>
       )}

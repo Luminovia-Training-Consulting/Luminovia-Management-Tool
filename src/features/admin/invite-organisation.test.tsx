@@ -1,5 +1,5 @@
 /** An invitation checks its company against the latest active directory result. */
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import {
   act,
   cleanup,
@@ -14,6 +14,8 @@ import i18n from "../../lib/i18n";
 import { InviteForm } from "./invite";
 
 const fake = vi.hoisted(() => ({
+  access: vi.fn(),
+  catalog: vi.fn(),
   directory: vi.fn(),
   request: vi.fn(),
   rpc: vi.fn(),
@@ -28,7 +30,7 @@ vi.mock("../auth/auth-context", () => ({
 vi.mock("../commercial/commission-api", () => ({
   commissionAccessQuery: () => ({
     queryKey: ["commission-access", actor],
-    queryFn: async () => ({ can_manage_client_memberships: true }),
+    queryFn: fake.access,
   }),
 }));
 vi.mock("../accounts/api", async (original) => ({
@@ -36,7 +38,7 @@ vi.mock("../accounts/api", async (original) => ({
   accountRequest: fake.request,
   accountRoleCatalogQuery: () => ({
     queryKey: ["account-role-catalog", actor],
-    queryFn: async () => [{ role: "client", assignable: true }],
+    queryFn: fake.catalog,
   }),
   accountOrganisationsQuery: () => ({
     queryKey: ["account-organisations", actor],
@@ -46,11 +48,32 @@ vi.mock("../accounts/api", async (original) => ({
 vi.mock("../../lib/supabase", () => ({ db: () => ({ rpc: fake.rpc }) }));
 
 let client: QueryClient;
+beforeEach(() => {
+  fake.catalog.mockResolvedValue([
+    { role: "client", assignable: true },
+    { role: "lecturer", assignable: true },
+    { role: "guest", assignable: true },
+    { role: "management", assignable: false },
+    { role: "admin", assignable: false },
+    { role: "owner", assignable: false },
+  ]);
+  fake.access.mockResolvedValue({ can_manage_client_memberships: true });
+  fake.request.mockResolvedValue({ status: "sent" });
+  client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+});
 afterEach(() => {
   cleanup();
   client.clear();
   vi.resetAllMocks();
 });
+
+function mount() {
+  render(
+    <QueryClientProvider client={client}>
+      <InviteForm allRoles canAssignRoles canCreateOrganisations />
+    </QueryClientProvider>,
+  );
+}
 
 it("blocks a previously selected company after a directory error and can still create a company for the retained invitation", async () => {
   await i18n.changeLanguage("en");
@@ -58,13 +81,7 @@ it("blocks a previously selected company after a directory error and can still c
     { id: existing, name: "Fictional existing company" },
   ]);
   fake.rpc.mockResolvedValue({ data: created, error: null });
-  fake.request.mockResolvedValue({ status: "sent" });
-  client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  render(
-    <QueryClientProvider client={client}>
-      <InviteForm allRoles canAssignRoles canCreateOrganisations />
-    </QueryClientProvider>,
-  );
+  mount();
   const user = userEvent.setup();
   await user.type(screen.getByLabelText("Email"), "contact@example.invalid");
   await user.type(screen.getByLabelText("Display name"), "Fictional contact");
@@ -117,5 +134,115 @@ it("blocks a previously selected company after a directory error and can still c
       display_name: "Fictional contact",
       organisation_id: created,
     }),
+  );
+});
+
+it.each([
+  ["lecturer", "pending"],
+  ["guest", "failed"],
+] as const)(
+  "lets management invite a catalog-approved %s while company access is %s",
+  async (role, status) => {
+    await i18n.changeLanguage("en");
+    if (status === "pending")
+      fake.access.mockImplementation(() => new Promise(() => {}));
+    else fake.access.mockRejectedValue(new Error("company access unavailable"));
+    mount();
+    const user = userEvent.setup();
+    await user.type(screen.getByLabelText("Email"), "person@example.invalid");
+    await user.type(
+      screen.getByLabelText("Display name"),
+      "Fictional instructor",
+    );
+    const picker = screen.getByLabelText("Account role");
+    await screen.findByRole("option", { name: /^Company$/ });
+    expect(
+      screen.queryByRole("option", { name: "Platform management" }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("option", { name: "Administration" }),
+    ).not.toBeInTheDocument();
+    await user.selectOptions(picker, "client");
+    await waitFor(() => expect(fake.access).toHaveBeenCalled());
+    if (status === "pending") expect(screen.getByRole("status")).toBeVisible();
+    else
+      expect(
+        await screen.findByRole("button", { name: "Try again" }),
+      ).toBeVisible();
+    expect(
+      screen.getByRole("button", { name: "Send invitation" }),
+    ).toBeDisabled();
+    expect(screen.queryByLabelText("Linked company")).not.toBeInTheDocument();
+    await user.selectOptions(picker, role);
+    await user.click(screen.getByRole("button", { name: "Send invitation" }));
+    await waitFor(() =>
+      expect(fake.request).toHaveBeenCalledWith(
+        "invitations",
+        "POST",
+        expect.objectContaining({ role, organisation_id: null }),
+      ),
+    );
+    expect(fake.directory).not.toHaveBeenCalled();
+  },
+);
+
+it("retries a failed company permission check before exposing the company picker and preserves the invitation details", async () => {
+  await i18n.changeLanguage("en");
+  fake.access.mockRejectedValueOnce(new Error("company access unavailable"));
+  fake.directory.mockResolvedValue([
+    { id: existing, name: "Fictional company" },
+  ]);
+  mount();
+  const user = userEvent.setup();
+  await user.type(screen.getByLabelText("Email"), "staff@example.invalid");
+  await user.type(screen.getByLabelText("Display name"), "Fictional contact");
+  await screen.findByRole("option", { name: /^Company$/ });
+  await user.selectOptions(screen.getByLabelText("Account role"), "client");
+  const retry = await screen.findByRole("button", { name: "Try again" });
+  expect(
+    screen.getByRole("button", { name: "Send invitation" }),
+  ).toBeDisabled();
+  expect(screen.queryByLabelText("Linked company")).not.toBeInTheDocument();
+  expect(fake.request).not.toHaveBeenCalled();
+  expect(retry).toHaveAttribute("type", "button");
+  await user.click(retry);
+  const company = await screen.findByLabelText("Linked company");
+  await screen.findByRole("option", { name: "Fictional company" });
+  expect(screen.getByLabelText("Email")).toHaveValue("staff@example.invalid");
+  await user.selectOptions(company, existing);
+  await user.click(screen.getByRole("button", { name: "Send invitation" }));
+  await waitFor(() =>
+    expect(fake.request).toHaveBeenCalledWith(
+      "invitations",
+      "POST",
+      expect.objectContaining({
+        role: "client",
+        email: "staff@example.invalid",
+        display_name: "Fictional contact",
+        organisation_id: existing,
+      }),
+    ),
+  );
+});
+
+it("offers an in-form recovery when the account role catalog fails", async () => {
+  await i18n.changeLanguage("en");
+  fake.catalog.mockRejectedValueOnce(new Error("catalog unavailable"));
+  mount();
+  const user = userEvent.setup();
+  await user.type(screen.getByLabelText("Email"), "guest@example.invalid");
+  const retry = await screen.findByRole("button", { name: "Try again" });
+  expect(screen.getByLabelText("Account role")).toBeDisabled();
+  await user.click(retry);
+  await screen.findByRole("option", { name: "Guest" });
+  expect(screen.getByLabelText("Email")).toHaveValue("guest@example.invalid");
+  await user.selectOptions(screen.getByLabelText("Account role"), "guest");
+  await user.click(screen.getByRole("button", { name: "Send invitation" }));
+  await waitFor(() =>
+    expect(fake.request).toHaveBeenCalledWith(
+      "invitations",
+      "POST",
+      expect.objectContaining({ role: "guest", organisation_id: null }),
+    ),
   );
 });

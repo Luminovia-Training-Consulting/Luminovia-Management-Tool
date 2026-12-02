@@ -381,3 +381,37 @@ test("requires a new company selection when a prefilled company is archived", as
     const user = await checked(service.auth.admin.getUserById(membership.user_id), {requireData: true});
     expect(user.user?.email).toBe(email);
 });
+
+test("still sends a lecturer invitation when company access cannot be loaded", async ({page}) => {
+    const suffix = randomUUID().slice(0, 8);
+    const admin = await actor(`Fictional invitation administrator ${suffix}`, "admin");
+    const email = `lecturer-without-company-${suffix}@example.invalid`;
+    const service = api(process.env.SUPABASE_SERVICE_ROLE_KEY!);
+    await adminLogin(page, admin);
+    const companyAccess = "**/rest/v1/rpc/commission_access";
+    let failedReads = 0;
+    await page.route(companyAccess, async (route) => {
+        if (route.request().method() !== "POST") return route.continue();
+        failedReads++;
+        await route.fulfill({
+            status: 503,
+            headers: {"access-control-allow-origin": new URL(page.url()).origin},
+            json: {code: "57014", message: "Fictional test read unavailable"},
+        });
+    });
+    await page.goto("/admin/accounts");
+    const invite = page.locator("form").filter({
+        has: page.getByRole("heading", {name: "Konto einladen", exact: true}),
+    });
+    await invite.getByLabel("Anzeigename").fill(`Fictional lecturer ${suffix}`);
+    await invite.getByLabel("E-Mail").fill(email);
+    await invite.getByLabel("Kontorolle").selectOption("lecturer");
+    await expect.poll(() => failedReads).toBeGreaterThan(0);
+    await invite.getByRole("button", {name: "Einladung senden"}).click();
+    await expect(invite.getByRole("status").filter({hasText: /Einladung.*versandt/})).toBeVisible();
+    const {users} = await checked(service.auth.admin.listUsers({perPage: 1000}));
+    const user = users.find((row) => row.email === email);
+    expect(user).toBeDefined();
+    const roles = await checked(service.from("user_roles").select("role").eq("user_id", user!.id), {requireData: true});
+    expect(roles).toEqual([{role: "lecturer"}]);
+});
