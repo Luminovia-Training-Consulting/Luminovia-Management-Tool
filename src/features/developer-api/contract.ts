@@ -1721,6 +1721,14 @@ const nativePaths = {
     object({ revision: version, settings: { type: ["object", "null"] } }),
     ["p_expected_revision", "p_settings"],
   ),
+  "/rest/v1/rpc/create_account_organisation": rpc(
+    "createAccountOrganisation",
+    "Organisations",
+    "Create an organisation for a company account",
+    "Requires current organisations.manage authority. Creates an active standard company profile. Reuse the same request UUID and trimmed name for the same actor to receive the same company ID. A different name or a deleted company makes that request invalid. Account creation and invitations link the returned ID through the accounts facade, which checks membership authority independently.",
+    { p_request_id: uuid, p_name: { ...text, minLength: 1, maxLength: 200 } },
+    uuid,
+  ),
   "/rest/v1/rpc/save_organisation": rpc(
     "native_save_organisation",
     "Organisations",

@@ -957,6 +957,22 @@ const pairs: Record<string, [string, string]> = {
   ],
   archiveSaved: ["Archivstatus gespeichert.", "Archive status saved."],
   noCustomer: ["Ohne Organisation", "Without organisation"],
+  courseOrganisationLoading: [
+    "Organisationsname wird geladen",
+    "Loading organisation name",
+  ],
+  courseOrganisationUnavailable: [
+    "Organisationsname nicht verfügbar",
+    "Organisation name unavailable",
+  ],
+  courseDirectoryUnavailable: [
+    "Zusatzinformationen zu Kursen konnten nicht geladen werden. Die Suche berücksichtigt die verfügbaren Angaben.",
+    "Additional course information could not be loaded. Search uses the information available.",
+  ],
+  courseSearchOrganisationLoading: [
+    "In den verfügbaren Angaben wurde kein Kurs gefunden. Organisationsnamen werden noch geladen.",
+    "The available information matched no courses. Organisation names are still loading.",
+  ],
 };
 for (const [language, index] of [
   ["de", 0],
