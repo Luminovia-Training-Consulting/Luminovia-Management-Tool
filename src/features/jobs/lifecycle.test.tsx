@@ -243,8 +243,12 @@ it("requires an explicit reason and server confirmation before releasing another
   const pendingRefresh = new Promise<void>((resolve) => {
     finishRefresh = resolve;
   });
+  const invalidate = client.invalidateQueries.bind(client);
   vi.spyOn(client, "invalidateQueries").mockImplementationOnce(
-    () => pendingRefresh,
+    async (...args) => {
+      await pendingRefresh;
+      await invalidate(...args);
+    },
   );
   const user = userEvent.setup();
   await user.click(
