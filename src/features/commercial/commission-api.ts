@@ -173,12 +173,15 @@ export const clientRequestsQuery = (
       requestId ?? null,
     ],
     queryFn: async ({ signal }) => {
-      const { data, error } = await db()
-        .rpc("client_requests", {
-          p_organisation_id: organisation,
-          ...(requestId ? { p_request_id: requestId } : {}),
-        })
-        .abortSignal(signal);
+      const backend = db();
+      // PostgREST resolves these overloads by their exact named arguments.
+      const read = requestId
+        ? backend.rpc("client_requests", {
+            p_organisation_id: organisation,
+            p_request_id: requestId,
+          })
+        : backend.rpc("client_requests", { p_organisation_id: organisation });
+      const { data, error } = await read.abortSignal(signal);
       if (error) throw error;
       return (data ?? []) as ClientRequest[];
     },

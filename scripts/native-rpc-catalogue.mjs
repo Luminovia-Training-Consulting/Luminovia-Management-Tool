@@ -243,11 +243,28 @@ function serialize(entries) {
 /** Standard SQL gate catches changes in calls, signatures, grants and gates. */
 export async function assertNativeRpcCatalogue(sql, references) {
     const entries = await buildNativeRpcCatalogue(sql, references);
-    assert.equal(
-        await readFile(catalogue, "utf8"),
-        serialize(entries),
-        "Native Swagger catalogue is stale. Regenerate with node scripts/native-rpc-catalogue.mjs.",
-    );
+    const published = await readFile(catalogue, "utf8");
+    if (published !== serialize(entries)) {
+        const regenerate = "Regenerate with node scripts/native-rpc-catalogue.mjs.";
+        let previous;
+        try {
+            previous = JSON.parse(published);
+        } catch {
+            assert.fail(`Native Swagger catalogue contains invalid JSON. ${regenerate}`);
+        }
+        assert.ok(
+            previous && typeof previous === "object" && !Array.isArray(previous),
+            `Native Swagger catalogue must contain an object. ${regenerate}`,
+        );
+        const routines = new Set([...Object.keys(previous), ...Object.keys(entries)]);
+        const changed = [...routines].sort().filter((name) =>
+            JSON.stringify(previous[name]) !== JSON.stringify(entries[name]),
+        );
+        const detail = changed.length
+            ? `Differing routines (${changed.length}): ${changed.slice(0, 20).join(", ")}${changed.length > 20 ? ", …" : ""}.`
+            : "Routine contents match. Generated ordering or formatting differs.";
+        assert.fail(`Native Swagger catalogue is stale. ${detail} ${regenerate}`);
+    }
     return entries;
 }
 
