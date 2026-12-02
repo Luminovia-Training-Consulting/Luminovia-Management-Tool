@@ -246,7 +246,14 @@ it("refreshes certificate choices without closing a newer upload draft", async (
     type: "application/pdf",
   });
   await user.upload(dialog.getByLabelText("Datei auswählen"), second);
-  await act(async () => confirm({ ...documents[0], kind: "certificate" }));
+  await act(async () =>
+    confirm({
+      ...documents[0],
+      scope: "personal",
+      status: "clean",
+      kind: "certificate",
+    }),
+  );
   await waitFor(() =>
     expect(client.getMutationCache().getAll()[0]?.state.status).toBe("success"),
   );
