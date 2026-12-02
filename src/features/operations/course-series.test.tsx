@@ -47,12 +47,19 @@ it.each([false, true])(
       .mockResolvedValueOnce({
         data: {
           run_ids: [],
-          conflicts: [{ run_no: 3, session_no: 1, reason: "class" }],
+          conflicts: [
+            { run_no: 3, session_no: 1, reason: "class" },
+            { run_no: 3, session_no: 1, reason: "room" },
+          ],
         },
         error: null,
       })
       .mockResolvedValueOnce({
         data: { run_ids: [], conflicts: [] },
+        error: null,
+      })
+      .mockResolvedValueOnce({
+        data: { run_ids: [runIds[0], ...runIds.slice(0, 3)], conflicts: [] },
         error: null,
       })
       .mockResolvedValueOnce({
@@ -125,6 +132,9 @@ it.each([false, true])(
     await user.click(review);
     expect(
       await screen.findByText("This class is already scheduled at this time."),
+    ).toBeVisible();
+    expect(
+      screen.getByText("This room is already scheduled at this time."),
     ).toBeVisible();
     expect(
       screen.queryByRole("button", { name: "Create all runs as drafts" }),
@@ -210,6 +220,14 @@ it.each([false, true])(
       ...reviewed.mock.calls[1][0],
       p_request_id: expect.any(String),
     });
+    expect(
+      await screen.findByText(/The series could not be processed/),
+    ).toBeVisible();
+    expect(screen.queryByRole("link", { name: "Open run 3" })).toBeNull();
+    await user.click(
+      screen.getByRole("button", { name: "Create all runs as drafts" }),
+    );
+    expect(reviewed.mock.calls[3][0]).toEqual(reviewed.mock.calls[2][0]);
     const link = await screen.findByRole("link", { name: "Open run 3" });
     expect(link).toHaveAttribute(
       "href",

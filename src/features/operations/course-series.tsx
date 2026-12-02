@@ -36,6 +36,9 @@ type ReviewedRequest = Omit<
   z.infer<typeof courseSeriesRequest>,
   "p_request_id"
 >;
+type ConflictReason = z.infer<
+  typeof courseSeriesResult
+>["conflicts"][number]["reason"];
 const week = [1, 2, 3, 4, 5, 6, 7];
 const maxRuns = 12;
 
@@ -137,6 +140,7 @@ export function CourseSeriesForm({
       if (error) throw error;
       const response = courseSeriesResult.parse(data);
       if (
+        new Set(response.run_ids).size !== response.run_ids.length ||
         response.conflicts.some(
           ({ run_no, session_no }) =>
             session_no > (body.p_runs[run_no - 1]?.sessions.length ?? 0),
@@ -260,6 +264,17 @@ export function CourseSeriesForm({
   });
   const id = (name: string) => `${instanceId}-${name}`;
   const results = savedRuns?.length ? savedRuns : plan.data?.run_ids;
+  // Index the receipt once so each rendered session can look up its conflicts
+  // directly, even for large series with fully booked venues.
+  const conflictsByRun = new Map<number, Map<number, Set<ConflictReason>>>();
+  for (const { run_no, session_no, reason } of plan.data?.conflicts ?? []) {
+    const bySession =
+      conflictsByRun.get(run_no) ?? new Map<number, Set<ConflictReason>>();
+    const reasons = bySession.get(session_no) ?? new Set<ConflictReason>();
+    reasons.add(reason);
+    bySession.set(session_no, reasons);
+    conflictsByRun.set(run_no, bySession);
+  }
   const workload =
     reviewed && plan.data?.conflicts.length === 0
       ? courseSeriesWorkload(reviewed.p_runs)
@@ -654,12 +669,7 @@ export function CourseSeriesForm({
           {reviewed.p_runs.map((run, index) => (
             <details
               key={runs[index].key}
-              open={
-                !plan.data ||
-                Boolean(
-                  plan.data.conflicts.some((item) => item.run_no === index + 1),
-                )
-              }
+              open={!plan.data || conflictsByRun.has(index + 1)}
             >
               <summary>
                 {t("run", { number: index + 1 })} ·{" "}
@@ -677,20 +687,18 @@ export function CourseSeriesForm({
               </summary>
               <ol className="session-list">
                 {run.sessions.map(({ starts_at, ends_at }, position) => {
-                  const conflict = plan.data?.conflicts.find(
-                    (item) =>
-                      item.run_no === index + 1 &&
-                      item.session_no === position + 1,
-                  );
+                  const conflicts = conflictsByRun
+                    .get(index + 1)
+                    ?.get(position + 1);
                   return (
                     <li key={starts_at}>
                       {dateTime(starts_at, i18n.language, reviewed.p_time_zone)}{" "}
                       – {dateTime(ends_at, i18n.language, reviewed.p_time_zone)}
-                      {conflict && (
-                        <Notice kind="error">
-                          {t(`conflict_${conflict.reason}`)}
+                      {Array.from(conflicts ?? [], (reason) => (
+                        <Notice key={reason} kind="error">
+                          {t(`conflict_${reason}`)}
                         </Notice>
-                      )}
+                      ))}
                     </li>
                   );
                 })}
