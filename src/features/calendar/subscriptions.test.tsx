@@ -32,6 +32,17 @@ vi.mock("./subscriptions-api", () => ({
   revokeSubscription: (...args: unknown[]) => mocks.revoke(...args),
 }));
 
+const currentFeedId = "880ce591-4c2f-4b2f-97dd-08ed5e45ba8b";
+const otherFeedId = "c634dea8-0a15-4db2-821a-9137f6bfbfdb";
+const feed = (id: string, label: string) => ({
+  id,
+  label,
+  expires_at: "2030-12-01T00:00:00Z",
+  revoked_at: null,
+  include_private: false,
+  version: 3,
+});
+
 function show(actor = "11111111-1111-4111-8111-111111111111") {
   return render(
     <QueryClientProvider
@@ -52,7 +63,7 @@ function show(actor = "11111111-1111-4111-8111-111111111111") {
 beforeEach(() => {
   mocks.items = [];
   mocks.online = true;
-  mocks.save.mockResolvedValue({});
+  mocks.save.mockResolvedValue({ id: currentFeedId });
   mocks.revoke.mockResolvedValue(true);
 });
 afterEach(() => {
@@ -80,7 +91,7 @@ it("defaults private events off and reveals a masked URL only after server confi
   mocks.save.mockImplementation(
     () =>
       new Promise((resolve) => {
-        finish = () => resolve({});
+        finish = () => resolve({ id: currentFeedId });
       }),
   );
   const dialog = await create();
@@ -100,21 +111,12 @@ it("defaults private events off and reveals a masked URL only after server confi
   expect(mocks.save.mock.calls[0][2]).toBe(false);
 });
 it("keeps a pending rotation open so the confirmed new address is not lost", async () => {
-  mocks.items = [
-    {
-      id: "880ce591-4c2f-4b2f-97dd-08ed5e45ba8b",
-      label: "Fictional calendar",
-      expires_at: "2030-12-01T00:00:00Z",
-      revoked_at: null,
-      include_private: false,
-      version: 3,
-    },
-  ];
+  mocks.items = [feed(currentFeedId, "Fictional calendar")];
   let finish = () => {};
   mocks.save.mockImplementation(
     () =>
       new Promise((resolve) => {
-        finish = () => resolve({});
+        finish = () => resolve({ id: currentFeedId });
       }),
   );
   show();
@@ -151,6 +153,47 @@ it("keeps a pending rotation open so the confirmed new address is not lost", asy
   expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
 });
 
+it("keeps the confirmed one-time address when revoking a different feed", async () => {
+  const current = feed(currentFeedId, "Fictional active feed");
+  const other = feed(otherFeedId, "Fictional obsolete feed");
+  mocks.items = [other];
+  mocks.save.mockImplementation(async () => {
+    mocks.items = [other, current];
+    return { id: currentFeedId };
+  });
+  mocks.revoke.mockImplementation(async (id: string) => {
+    mocks.items = (mocks.items as ReturnType<typeof feed>[]).filter(
+      (item) => item.id !== id,
+    );
+    return true;
+  });
+
+  const dialog = await create();
+  const user = userEvent.setup();
+  await user.click(
+    within(dialog).getByRole("button", {
+      name: "Neue geheime Adresse bestätigen",
+    }),
+  );
+  const address = await screen.findByLabelText("Geheime Kalenderadresse");
+  expect(address).toHaveAttribute("type", "password");
+
+  const revokeFeed = (label: string) =>
+    within(screen.getByText(label).closest("li")!).getByRole("button", {
+      name: "Adresse widerrufen",
+    });
+  await user.click(revokeFeed(other.label));
+  await waitFor(() =>
+    expect(screen.queryByText(other.label)).not.toBeInTheDocument(),
+  );
+  expect(mocks.revoke).toHaveBeenCalledWith(otherFeedId, 3);
+  expect(address).toBeVisible();
+
+  await user.click(revokeFeed(current.label));
+  await waitFor(() => expect(address).not.toBeInTheDocument());
+  expect(mocks.revoke).toHaveBeenLastCalledWith(currentFeedId, 3);
+});
+
 it("retries an unconfirmed creation with the same secret/request identity", async () => {
   mocks.save.mockRejectedValue(new Error("network"));
   const dialog = await create();
@@ -174,7 +217,7 @@ it("aborts a pending secret when this account's UI unmounts", async () => {
   mocks.save.mockImplementation(
     () =>
       new Promise((resolve) => {
-        finish = () => resolve({});
+        finish = () => resolve({ id: currentFeedId });
       }),
   );
   const view = show();

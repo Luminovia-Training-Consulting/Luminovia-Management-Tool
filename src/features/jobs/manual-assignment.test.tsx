@@ -64,7 +64,13 @@ it("submits the exact lecturer and reviewed version; keeps dialog pending until 
   await user.click(
     screen.getByRole("button", { name: "Gesamten Auftrag zuweisen" }),
   );
+  // The operator retains the exact reviewed candidate until the receipt arrives.
+  expect(screen.getByRole("button", { name: "Schließen" })).toBeDisabled();
+  expect(screen.getByLabelText("Dozent:innen suchen")).toBeDisabled();
+  expect(screen.getByLabelText("Dozent:in")).toBeDisabled();
+  await user.keyboard("{Escape}");
   expect(screen.getByRole("dialog")).toBeVisible();
+  expect(screen.getByLabelText("Dozent:in")).toHaveValue("teacher-a");
   expect(state.rpc).toHaveBeenCalledWith("manual_assign_job", {
     p_job_id: "job-a",
     p_lecturer_id: "teacher-a",

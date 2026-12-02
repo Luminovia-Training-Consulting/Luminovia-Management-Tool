@@ -47,7 +47,7 @@ function SubscriptionEditor({
 }: {
   item: CalendarSubscription | null;
   actor: string;
-  done: (token: string) => void;
+  done: (id: string, token: string) => void;
 }) {
   const { t } = useTranslation("calendarSubscriptions"),
     online = useOnline();
@@ -70,7 +70,7 @@ function SubscriptionEditor({
     mutationFn: async () => {
       const controller = new AbortController();
       pending.current = controller;
-      await saveSubscription(
+      const saved = await saveSubscription(
         item?.id ?? null,
         label,
         privateEvents,
@@ -81,8 +81,9 @@ function SubscriptionEditor({
       );
       if (controller.signal.aborted)
         throw new DOMException("Cancelled", "AbortError");
+      return saved.id;
     },
-    onSuccess: () => done(secret),
+    onSuccess: (id) => done(id, secret),
   });
   return (
     <form
@@ -144,13 +145,18 @@ export function CalendarSubscriptions({
       mutationKey: subscriptionSaveKey(actor),
       exact: true,
     }) > 0;
-  const [url, setUrl] = useState<string | null>(null);
-  const [copied, setCopied] = useState(false);
+  const [address, setAddress] = useState<{
+    id: string;
+    url: string;
+    copied: boolean;
+  } | null>(null);
   const revoke = useMutation({
     mutationFn: (item: CalendarSubscription) =>
       revokeSubscription(item.id, item.version),
-    onSuccess: () => {
-      setUrl(null);
+    onSuccess: (_, item) => {
+      // The displayed address cannot be recovered after hiding it. Revoking
+      // another subscription must not discard this one-time value.
+      setAddress((current) => (current?.id === item.id ? null : current));
       return client.invalidateQueries({ queryKey: subscriptionKey(actor) });
     },
   });
@@ -212,7 +218,7 @@ export function CalendarSubscriptions({
           {t(isConflict(revoke.error) ? "conflict" : "error")}
         </Notice>
       )}
-      {url && (
+      {address && (
         <div className="panel calendar-subscription-secret">
           <Notice>{t("saved")}</Notice>
           <Field id="calendar-secret-address" label={t("address")}>
@@ -221,31 +227,37 @@ export function CalendarSubscriptions({
               type="password"
               autoComplete="off"
               readOnly
-              value={url}
+              value={address.url}
             />
           </Field>
           <div className="calendar-subscription-actions">
             <Button
               onClick={() =>
                 void navigator.clipboard
-                  .writeText(url)
-                  .then(() => setCopied(true))
-                  .catch(() => setCopied(false))
+                  .writeText(address.url)
+                  .then(() =>
+                    setAddress((current) =>
+                      current?.url === address.url
+                        ? { ...current, copied: true }
+                        : current,
+                    ),
+                  )
+                  .catch(() =>
+                    setAddress((current) =>
+                      current?.url === address.url
+                        ? { ...current, copied: false }
+                        : current,
+                    ),
+                  )
               }
             >
               {t("copy")}
             </Button>
-            <Button
-              variant="ghost"
-              onClick={() => {
-                setUrl(null);
-                setCopied(false);
-              }}
-            >
+            <Button variant="ghost" onClick={() => setAddress(null)}>
               {t("hide")}
             </Button>
           </div>
-          {copied && <Notice>{t("copied")}</Notice>}
+          {address.copied && <Notice>{t("copied")}</Notice>}
         </div>
       )}
       <Dialog
@@ -262,10 +274,13 @@ export function CalendarSubscriptions({
             key={editor?.id ?? "new"}
             item={editor}
             actor={actor}
-            done={(token) => {
-              setUrl(calendarSubscriptionUrl(token));
+            done={(id, token) => {
+              setAddress({
+                id,
+                url: calendarSubscriptionUrl(token),
+                copied: false,
+              });
               setEditor(undefined);
-              setCopied(false);
               void client.invalidateQueries({
                 queryKey: subscriptionKey(actor),
               });

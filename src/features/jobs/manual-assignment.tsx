@@ -78,7 +78,9 @@ export function ManualAssignment({
       return data as Candidate[];
     },
   });
-  const candidate = query.data?.find((p) => p.id === selected);
+  const candidate = query.isSuccess
+    ? query.data.find((p) => p.id === selected)
+    : undefined;
   const save = useMutation({
     mutationFn: async () => {
       requireOnline();
@@ -148,7 +150,7 @@ export function ManualAssignment({
           setReviewedVersion(version);
           setOpen(true);
         }}
-        disabled={!online || (!replacement && !published)}
+        disabled={!online || save.isPending || (!replacement && !published)}
       >
         {replacement
           ? de
@@ -160,6 +162,7 @@ export function ManualAssignment({
       </Button>
       <Dialog
         open={open}
+        closeDisabled={save.isPending}
         onOpenChange={setOpen}
         title={
           replacement
@@ -188,6 +191,7 @@ export function ManualAssignment({
             id={`assign-search-${formId}`}
             value={search}
             maxLength={200}
+            disabled={save.isPending}
             onChange={(e) => setSearch(e.target.value)}
           />
         </Field>
@@ -203,6 +207,7 @@ export function ManualAssignment({
             <select
               id={`assign-user-${formId}`}
               value={selected}
+              disabled={save.isPending}
               onChange={(e) => setSelected(e.target.value)}
             >
               <option value="">
@@ -248,6 +253,7 @@ export function ManualAssignment({
               id={`replacement-reason-${formId}`}
               value={reasonText}
               maxLength={1000}
+              disabled={save.isPending}
               onChange={(event) => setReasonText(event.target.value)}
             />
           </Field>

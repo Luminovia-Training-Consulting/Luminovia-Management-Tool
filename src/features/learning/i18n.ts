@@ -434,6 +434,14 @@ const pairs: Record<string, [string, string]> = {
     "Wähle bis zu {{limit}} Materialien, die bereits für Teilnehmende freigegeben sind.",
     "Select up to {{limit}} materials already shared with learners.",
   ],
+  welcomeUnavailableAttachments: [
+    "Mindestens ein ausgewählter Anhang ist nicht mehr verfügbar. Entferne die betroffenen Anhänge, um den Entwurf zu veröffentlichen.",
+    "One or more selected attachments are unavailable. Remove the affected attachments to publish the draft.",
+  ],
+  welcomeRemoveUnavailableAttachments: [
+    "Nicht verfügbare Anhänge entfernen",
+    "Remove unavailable attachments",
+  ],
   welcomeDownload: ["{{name}} herunterladen", "Download {{name}}"],
   welcomeVersionChanged: [
     "Eine andere Version wurde veröffentlicht. Sichere deine Änderungen und öffne den aktuellen Entwurf.",
@@ -1300,6 +1308,14 @@ const pairs: Record<string, [string, string]> = {
   attendanceChanged: [
     "Dieser Eintrag wurde inzwischen geändert. Lade die Anwesenheitsliste neu, bevor du ihn erneut bearbeitest.",
     "This entry has changed. Reload the attendance register before editing it again.",
+  ],
+  attendanceDraftOutdated: [
+    "Der Eintrag wurde inzwischen geändert. Du kannst deine Eingaben noch kopieren. Lade danach den aktuellen Eintrag, um ihn zu bearbeiten.",
+    "This entry has changed. You can still copy your unsaved input. Load the current entry to edit it.",
+  ],
+  attendanceDiscardOutdatedDraft: [
+    "Entwurf verwerfen und aktuellen Eintrag laden",
+    "Discard draft and load current entry",
   ],
   attendanceNoParticipants: [
     "Keine eingeschriebenen Teilnehmenden.",

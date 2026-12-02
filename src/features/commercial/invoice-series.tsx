@@ -203,6 +203,15 @@ export function ManageInvoiceSeries({
     },
     onError: refresh,
   });
+  // Use the same current options and input checks for click and keyboard submission.
+  const canApprove =
+    online &&
+    !action.isPending &&
+    options.isSuccess &&
+    Boolean(available && selectedContract) &&
+    !amountInvalid &&
+    z.iso.date().safeParse(due).success &&
+    note.trim().length >= 10;
   const conflict =
     action.error && "code" in action.error && action.error.code === "PT409";
   const format = (value: number) =>
@@ -211,6 +220,7 @@ export function ManageInvoiceSeries({
   return (
     <Dialog
       open
+      closeDisabled={action.isPending}
       onOpenChange={(open) => {
         if (!open) close();
       }}
@@ -253,6 +263,7 @@ export function ManageInvoiceSeries({
                     >
                       <textarea
                         rows={2}
+                        disabled={!online || action.isPending}
                         maxLength={1000}
                         value={revocationNote}
                         onChange={(event) =>
@@ -292,7 +303,7 @@ export function ManageInvoiceSeries({
             <form
               onSubmit={(event) => {
                 event.preventDefault();
-                action.mutate("approve");
+                if (canApprove) action.mutate("approve");
               }}
             >
               <fieldset disabled={!online || action.isPending}>
@@ -380,15 +391,7 @@ export function ManageInvoiceSeries({
                     required
                   />
                 </Field>
-                <Button
-                  type="submit"
-                  disabled={
-                    !selectedContract ||
-                    amountInvalid ||
-                    !z.iso.date().safeParse(due).success ||
-                    note.trim().length < 10
-                  }
-                >
+                <Button type="submit" disabled={!canApprove}>
                   {t("invoiceSeriesApprove")}
                 </Button>
               </fieldset>

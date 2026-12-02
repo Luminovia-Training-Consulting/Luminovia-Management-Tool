@@ -7,7 +7,7 @@ import { ErrorState, Field, Loading, Notice } from "../../components/common";
 import { dateTime } from "../../lib/dates";
 import { requireOnline, useOnline } from "../../lib/online";
 import { db } from "../../lib/supabase";
-import type { CourseResource } from "./api";
+import { courseWorkspaceKey, type CourseResource } from "./api";
 import "./i18n";
 import { DownloadButton } from "./resources";
 import {
@@ -145,7 +145,12 @@ export function CourseWelcomeContent({
       setPreview(false);
       void query.refetch();
     },
-    onError: () => void query.refetch(),
+    onError: () => {
+      void query.refetch();
+      void cache.invalidateQueries({
+        queryKey: courseWorkspaceKey(actor, courseId),
+      });
+    },
   });
   if (!online) return null;
   if (query.isPending) return <Loading />;
@@ -157,6 +162,10 @@ export function CourseWelcomeContent({
     (resource) =>
       resource.category === "material" &&
       (resource.audience === "all" || resource.audience === "participants"),
+  );
+  const eligibleResourceIds = new Set(eligibleResources.map(({ id }) => id));
+  const hasUnavailableAttachments = draft?.attachment_ids.some(
+    (resourceId) => !eligibleResourceIds.has(resourceId),
   );
 
   function editText(key: WelcomeTextField | "heading", value: string) {
@@ -205,7 +214,13 @@ export function CourseWelcomeContent({
           className="course-welcome-form"
           onSubmit={(event) => {
             event.preventDefault();
-            if (!stale && preview && !publish.isPending) publish.mutate(draft);
+            if (
+              !stale &&
+              preview &&
+              !publish.isPending &&
+              !hasUnavailableAttachments
+            )
+              publish.mutate(draft);
           }}
         >
           {preview ? (
@@ -304,13 +319,39 @@ export function CourseWelcomeContent({
             </>
           )}
           {stale && <Notice kind="error">{t("welcomeVersionChanged")}</Notice>}
+          {!stale && hasUnavailableAttachments && (
+            <Notice kind="error">
+              <p>{t("welcomeUnavailableAttachments")}</p>
+              <Button
+                type="button"
+                variant="secondary"
+                disabled={publish.isPending}
+                onClick={() => {
+                  setDraft({
+                    ...draft,
+                    attachment_ids: draft.attachment_ids.filter((resourceId) =>
+                      eligibleResourceIds.has(resourceId),
+                    ),
+                  });
+                  publish.reset();
+                }}
+              >
+                {t("welcomeRemoveUnavailableAttachments")}
+              </Button>
+            </Notice>
+          )}
           {!stale && publish.isError && (
             <Notice kind="error">{t("welcomePublishError")}</Notice>
           )}
           <div className="form-actions">
             {preview ? (
               <>
-                <Button type="submit" disabled={stale || publish.isPending}>
+                <Button
+                  type="submit"
+                  disabled={
+                    stale || publish.isPending || hasUnavailableAttachments
+                  }
+                >
                   {t("welcomePublish")}
                 </Button>
                 <Button

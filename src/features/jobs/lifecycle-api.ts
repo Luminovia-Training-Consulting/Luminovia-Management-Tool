@@ -184,39 +184,40 @@ export async function cancelAssignment(
   return data as string;
 }
 
-/** Refresh only state affected by job publication/allocation, rather than every
- * mounted profile, file, directory and knowledge query in the application. */
+const allocationQueryPrefixes = new Set<unknown>([
+  "jobs",
+  "job-board",
+  "job-lifecycle",
+  "job-dispatch-options",
+  "assignment-withdrawals",
+  "assignment-changes",
+  "changeable-assignments",
+  "job-briefing",
+  "claims",
+  "course-workspaces",
+  "course-workspace",
+  "finance",
+  "accounting",
+  "commission-report",
+  "client-requests",
+  "company-decision-jobs",
+  "client-spend",
+  "company-monthly-spending",
+  "notifications",
+  "chat-rooms",
+  "chat-members",
+  "chat-messages",
+  "operations",
+  "readiness",
+  "delivery",
+  "job-waitlist",
+  "my-job-waitlist",
+  "teaching-day",
+]);
+
+/** Refresh connected projections in one batch rather than scanning the cache for each prefix. */
 export async function refreshJobState(client: QueryClient) {
-  await Promise.all(
-    [
-      "jobs",
-      "job-board",
-      "job-lifecycle",
-      "job-dispatch-options",
-      "assignment-withdrawals",
-      "assignment-changes",
-      "changeable-assignments",
-      "job-briefing",
-      "claims",
-      "course-workspaces",
-      "course-workspace",
-      "finance",
-      "accounting",
-      "commission-report",
-      "client-requests",
-      "company-decision-jobs",
-      "client-spend",
-      "company-monthly-spending",
-      "notifications",
-      "chat-rooms",
-      "chat-members",
-      "chat-messages",
-      "operations",
-      "readiness",
-      "delivery",
-      "job-waitlist",
-      "my-job-waitlist",
-      "teaching-day",
-    ].map((key) => client.invalidateQueries({ queryKey: [key] })),
-  );
+  await client.invalidateQueries({
+    predicate: ({ queryKey }) => allocationQueryPrefixes.has(queryKey[0]),
+  });
 }

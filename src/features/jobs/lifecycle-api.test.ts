@@ -309,7 +309,12 @@ describe("lifecycle reads and connected cache refresh", () => {
     ];
     for (const key of [...affected, ...unrelated])
       cache.setQueryData(key, { retained: true });
+    const scans = vi.spyOn(cache.getQueryCache(), "findAll");
     await refreshJobState(cache);
+    // TanStack locates matching cache entries once to invalidate them and
+    // once to refetch any active observers, regardless of the prefix count.
+    expect(scans).toHaveBeenCalledTimes(2);
+    scans.mockRestore();
     for (const key of affected) {
       expect(cache.getQueryState(key)?.isInvalidated).toBe(true);
       expect(cache.getQueryData(key)).toEqual({ retained: true });
