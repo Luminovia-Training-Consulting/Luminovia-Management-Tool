@@ -5,7 +5,7 @@
 import {expect, type Page, test} from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
 import {withApiFixture} from "../../scripts/testing/api.mjs";
-import {adminLogin, login} from "./helpers/accounts-support";
+import {actor as browserActor, adminLogin, login} from "./helpers/accounts-support";
 
 async function accessible(page: Page) {
     await page.evaluate(() => document.fonts.ready);
@@ -206,4 +206,36 @@ test("own support lifecycle, restricted management note, reasoned reopening and 
             await peerContext?.close();
         }
     });
+});
+test("keeps a new support ticket dialog open until its real response", async ({page}) => {
+    test.skip(process.env.PORTAL_TEST_MODE !== "1", "Support writes use a disposable local fixture.");
+    const requester = await browserActor("Fictional support dialog requester", "lecturer");
+    const title = `Fictional pending support ticket ${requester.id.slice(0, 8)}`;
+    await login(page, requester.email);
+    await page.goto("/support");
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => { release = resolve; });
+    await page.route("**/rest/v1/rpc/create_support_ticket", async (route) => {
+        await held;
+        await route.continue();
+    });
+    try {
+        await page.getByRole("button", {name: "Supportticket erstellen"}).click();
+        const dialog = page.getByRole("dialog");
+        await dialog.getByLabel("Betreff", {exact: true}).fill(title);
+        const body = dialog.getByLabel("Problem und erwartetes Ergebnis");
+        await body.fill("Fictional description while the request is waiting.");
+        const request = page.waitForRequest("**/rest/v1/rpc/create_support_ticket");
+        await dialog.getByRole("button", {name: "Ticket absenden"}).click();
+        await request;
+        await expect(dialog.getByRole("button", {name: "Schließen"})).toBeDisabled();
+        await page.keyboard.press("Escape");
+        await expect(dialog).toBeVisible();
+        await expect(body).toHaveValue("Fictional description while the request is waiting.");
+        release();
+        await expect(dialog).toBeHidden();
+        await expect(page.getByRole("heading", {name: title, exact: true})).toBeVisible();
+    } finally {
+        release();
+    }
 });
