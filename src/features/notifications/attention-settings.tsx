@@ -15,7 +15,10 @@ import {
   attentionSchema,
   saveAttentionPreferences,
 } from "./attention-api";
-import { usePreferenceEditorData } from "./preference-read";
+import {
+  usePreferenceEditorData,
+  usePreferenceReload,
+} from "./preference-read";
 import { PreferenceSaveControls } from "./preference-save-controls";
 import "./attention-i18n";
 
@@ -51,13 +54,17 @@ function QuietHoursForm({
       await client.invalidateQueries(inbox);
     },
   });
+  const recovery = usePreferenceReload(reload, reset, save.reset);
+  const pending = save.isPending || recovery.isPending;
   return (
     <form
       className="panel notification-preferences"
-      onSubmit={handleSubmit((value) => save.mutate(value))}
+      onSubmit={handleSubmit((value) => {
+        if (online && !pending) save.mutate(value);
+      })}
     >
       <input type="hidden" {...register("version", { valueAsNumber: true })} />
-      <fieldset disabled={save.isPending}>
+      <fieldset disabled={pending}>
         <legend>{t("title")}</legend>
         <p>{t("help")}</p>
         <label className="notification-preference">
@@ -93,8 +100,7 @@ function QuietHoursForm({
         online={online}
         dirty={formState.isDirty}
         save={save}
-        reload={reload}
-        reset={reset}
+        reload={recovery}
       />
     </form>
   );

@@ -1,4 +1,11 @@
-import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
@@ -104,6 +111,71 @@ it("does not confirm a stale server write and preserves choices until explicit r
   );
   await waitFor(() => expect(enabled).not.toBeChecked());
 });
+
+it.each(["confirmed", "failed"])(
+  "serializes a slow %s conflict reload against fresh edits and saves",
+  async (outcome) => {
+    state.conflict = true;
+    const normalRpc = state.rpc.getMockImplementation()!;
+    let reads = 0;
+    let finish!: (result: unknown) => void;
+    const deferred = new Promise((resolve) => {
+      finish = resolve;
+    });
+    state.rpc.mockImplementation((name, args) => {
+      if (name !== "delivery_preferences" || ++reads === 1)
+        return normalRpc(name, args);
+      return { abortSignal: () => deferred };
+    });
+
+    const user = userEvent.setup();
+    view();
+    const enabled = await screen.findByRole("checkbox", {
+      name: /Zusätzliche/,
+    });
+    const save = screen.getByRole("button", {
+      name: "E-Mail-Einstellungen speichern",
+    });
+    await user.click(enabled);
+    await user.click(save);
+    await screen.findByText(/an anderer Stelle geändert/);
+    const reload = screen.getByRole("button", {
+      name: /Aktuelle E-Mail-Einstellungen/,
+    });
+    await user.click(reload);
+    expect(reload).toBeDisabled();
+    expect(reload).toHaveAttribute("aria-busy", "true");
+    expect(enabled).toBeDisabled();
+    expect(enabled).toBeChecked();
+    expect(save).toBeDisabled();
+    await user.click(reload);
+    fireEvent.submit(save.closest("form")!);
+    expect(reads).toBe(2);
+    expect(
+      state.rpc.mock.calls.filter(
+        ([name]) => name === "save_delivery_preferences",
+      ),
+    ).toHaveLength(1);
+
+    await act(async () =>
+      finish(
+        outcome === "confirmed"
+          ? { data: { ...initial, version: 2 }, error: null, status: 200 }
+          : { data: null, error: { code: "" }, status: 503 },
+      ),
+    );
+    await waitFor(() => expect(enabled).toBeEnabled());
+    if (outcome === "confirmed") {
+      expect(enabled).not.toBeChecked();
+      expect(save).toBeDisabled();
+      expect(reload).not.toBeInTheDocument();
+    } else {
+      expect(enabled).toBeChecked();
+      expect(save).toBeEnabled();
+      expect(reload).toBeEnabled();
+    }
+  },
+);
 
 it("rejects an invalid zone without submitting and disables writes offline", async () => {
   view();

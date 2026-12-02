@@ -16,7 +16,10 @@ import {
   notificationChannelPreferencesSchema,
   type NotificationChannelPreferences,
 } from "./channel-preferences-schema";
-import { usePreferenceEditorData } from "./preference-read";
+import {
+  usePreferenceEditorData,
+  usePreferenceReload,
+} from "./preference-read";
 import { PreferenceSaveControls } from "./preference-save-controls";
 import "./channel-preferences-i18n";
 
@@ -53,16 +56,20 @@ function ChannelPreferencesForm({
     },
   });
 
+  const recovery = usePreferenceReload(reload, reset, save.reset);
+  const pending = save.isPending || recovery.isPending;
   return (
     <form
       className="panel notification-preferences notification-channel-settings"
       aria-labelledby={title}
-      onSubmit={handleSubmit((values) => save.mutate(values))}
+      onSubmit={handleSubmit((values) => {
+        if (online && !pending) save.mutate(values);
+      })}
     >
       <h2 id={title}>{t("title")}</h2>
       <p>{t("description")}</p>
       <input type="hidden" {...register("version", { valueAsNumber: true })} />
-      <fieldset disabled={save.isPending}>
+      <fieldset disabled={pending}>
         <legend className="sr-only">{t("title")}</legend>
         <table className="notification-channel-matrix" aria-labelledby={title}>
           <thead>
@@ -117,8 +124,7 @@ function ChannelPreferencesForm({
         online={online}
         dirty={formState.isDirty}
         save={save}
-        reload={reload}
-        reset={reset}
+        reload={recovery}
       />
     </form>
   );
