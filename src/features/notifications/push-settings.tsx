@@ -41,6 +41,8 @@ const de = {
   error:
     "Push konnte nicht geändert werden. Prüfe Browserberechtigung, installierte Web-App und Verbindung.",
   saved: "Push-Einstellung bestätigt.",
+  removalCleanupFailed:
+    "Das Gerät wurde auf dem Server entfernt. Die lokale Push-Verknüpfung im Browser konnte nicht vollständig entfernt werden.",
   devices: "Deine verbundenen Geräte",
   install:
     "Auf iPhone und iPad: Öffne die Seite in einem unterstützten Browser, wähle Teilen → Zum Home-Bildschirm und öffne anschließend die installierte Web-App. Web Push benötigt iOS/iPadOS16.4 oder neuer.",
@@ -66,6 +68,8 @@ const en: Record<keyof typeof de, string> = {
   error:
     "Push could not be changed. Check browser permission, installed web app and connection.",
   saved: "Push setting confirmed.",
+  removalCleanupFailed:
+    "The device was removed from the server. The browser's local push binding could not be fully removed.",
   devices: "Your connected devices",
   install:
     "On iPhone and iPad: open this page in a supported browser, choose Share → Add to Home Screen, then open the installed web app. Web Push requires iOS/iPadOS16.4 or newer.",
@@ -85,6 +89,7 @@ export function PushSettings({ actor }: { actor: string }) {
   const query = useQuery(pushDevicesQuery(actor));
   const [token, setToken] = useState<string | null>(null);
   const [tokenError, setTokenError] = useState(false);
+  const [removalCleanupFailed, setRemovalCleanupFailed] = useState(false);
   const [openedAt] = useState(Date.now);
   const currentDevice = query.data?.devices.find(
     (device) => device.device_token === token,
@@ -147,19 +152,40 @@ export function PushSettings({ actor }: { actor: string }) {
         throw error;
       }
     },
-    onSuccess: () => client.invalidateQueries({ queryKey: pushKey(actor) }),
+    onSuccess: () => {
+      if (liveActor.current === actor) setRemovalCleanupFailed(false);
+      return client.invalidateQueries({ queryKey: pushKey(actor) });
+    },
   });
   const remove = useMutation({
-    mutationFn: async ({ id, current }: { id: string; current: boolean }) => {
+    mutationFn: async ({ id }: { id: string; current: boolean }) => {
       requireOnline();
       const removed = await removePushDevice(id);
       if (!removed) throw new Error("push_device_changed");
-      if (current && liveActor.current === actor) {
-        await clearPushDevice(actor);
-        if (liveActor.current === actor) setToken(null);
-      }
     },
-    onSuccess: () => client.invalidateQueries({ queryKey: pushKey(actor) }),
+    onMutate: () => setRemovalCleanupFailed(false),
+    onSuccess: async (_, { id, current }) => {
+      const { queryKey } = pushDevicesQuery(actor);
+      // The device is already gone on the server, even if browser cleanup fails.
+      client.setQueryData(
+        queryKey,
+        (previous) =>
+          previous && {
+            ...previous,
+            devices: previous.devices.filter((device) => device.id !== id),
+          },
+      );
+      const refresh = client.invalidateQueries({ queryKey });
+      if (current && liveActor.current === actor) {
+        try {
+          await clearPushDevice(actor);
+          if (liveActor.current === actor) setToken(null);
+        } catch {
+          if (liveActor.current === actor) setRemovalCleanupFailed(true);
+        }
+      }
+      await refresh;
+    },
   });
   return (
     <section className="panel notification-preferences">
@@ -234,7 +260,12 @@ export function PushSettings({ actor }: { actor: string }) {
       {(enable.isError || remove.isError || tokenError) && (
         <Notice kind="error">{t("error")}</Notice>
       )}
-      {(enable.isSuccess || remove.isSuccess) && <Notice>{t("saved")}</Notice>}
+      {removalCleanupFailed && (
+        <Notice kind="error">{t("removalCleanupFailed")}</Notice>
+      )}
+      {!removalCleanupFailed && (enable.isSuccess || remove.isSuccess) && (
+        <Notice>{t("saved")}</Notice>
+      )}
     </section>
   );
 }

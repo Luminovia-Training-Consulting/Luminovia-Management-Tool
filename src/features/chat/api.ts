@@ -53,13 +53,15 @@ export const chatRoomPreferencesQuery = (actor: string) =>
     },
   });
 
+const roomFreshnessMs = 1000;
+
 /** Poll the authoritative room list even when personal preferences are delayed or fail. */
 export const chatRoomsQuery = (actor: string) =>
   queryOptions({
     queryKey: chatKeys.rooms(actor),
     queryFn: readChatRooms,
     refetchInterval: 3000,
-    staleTime: 1000,
+    staleTime: roomFreshnessMs,
   });
 
 /** Apply preferences only to rooms the current directory response still authorizes. */
@@ -78,15 +80,25 @@ export function decorateChatRooms(
   }));
 }
 
-/** Observe the same invalidation prefix without fetching personal room metadata. */
+/** Reuse a fresh room read on navigation without populating the room cache on the dashboard. */
 export const chatUnreadCountQuery = (actor: string) =>
   queryOptions({
     queryKey: [...chatKeys.rooms(actor), "unread-count"],
-    queryFn: async () =>
-      (await readChatRooms()).reduce(
+    queryFn: async ({ client }) => {
+      const directory = client.getQueryState<ChatRoom[]>(chatKeys.rooms(actor));
+      const rooms =
+        directory?.status === "success" &&
+        directory.fetchStatus === "idle" &&
+        directory.data &&
+        !directory.isInvalidated &&
+        Date.now() - directory.dataUpdatedAt < roomFreshnessMs
+          ? directory.data
+          : await readChatRooms();
+      return rooms.reduce(
         (count, room) => count + Number(room.unread_count),
         0,
-      ),
+      );
+    },
     staleTime: 15000,
   });
 const chatFacet = z.object({

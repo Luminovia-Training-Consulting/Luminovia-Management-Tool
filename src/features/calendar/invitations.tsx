@@ -19,6 +19,7 @@ import { Button } from "../../components/ui/button";
 import { Dialog } from "../../components/ui/dialog";
 import { dateTime } from "../../lib/dates";
 import { canRetryNextPage } from "../../lib/paged-read";
+import { isDatabasePermissionDenied } from "../../lib/database-errors";
 import { useOnline } from "../../lib/online";
 import { notificationKeys } from "../notifications/api";
 import {
@@ -203,16 +204,24 @@ export function CalendarInvitationEditor({
         values.invited,
       ),
     onSuccess: (_, values) => {
-      if (values.invited) setInput("");
+      if (values.invited)
+        setInput((current) =>
+          current.trim().toUpperCase() === values.code ? "" : current,
+        );
     },
     onSettled: () =>
       client.invalidateQueries({ queryKey: invitationsKey(actor) }),
   });
-  const ready = online && roster.isSuccess && !change.isPending;
+  const candidateAccessDenied = isDatabasePermissionDenied(recipients.error);
+  // Query data may retain the previous page after a denied or failed recheck.
+  const candidates = recipients.isSuccess ? recipients.data : undefined;
+  const ready =
+    online && roster.isSuccess && !candidateAccessDenied && !change.isPending;
 
   return (
     <Dialog
       open
+      closeDisabled={change.isPending}
       onOpenChange={(open) => {
         if (!open && !change.isPending) onClose();
       }}
@@ -225,6 +234,8 @@ export function CalendarInvitationEditor({
         <Notice>{t("offline")}</Notice>
       ) : roster.isError ? (
         <ErrorState retry={() => void roster.refetch()} />
+      ) : candidateAccessDenied ? (
+        <ErrorState retry={() => void recipients.refetch()} />
       ) : roster.isPending ? (
         <Loading />
       ) : (
@@ -233,7 +244,8 @@ export function CalendarInvitationEditor({
             className="global-event-search"
             onSubmit={(submit) => {
               submit.preventDefault();
-              setSearch(searchInput.trim());
+              const term = searchInput.trim();
+              if (ready && term.length >= 2) setSearch(term);
             }}
           >
             <Field id="calendar-invitation-search" label={t("searchName")}>
@@ -252,12 +264,10 @@ export function CalendarInvitationEditor({
           {search && recipients.isError && (
             <ErrorState retry={() => void recipients.refetch()} />
           )}
-          {recipients.data?.length === 0 && (
-            <p role="status">{t("noMatches")}</p>
-          )}
-          {Boolean(recipients.data?.length) && (
+          {candidates?.length === 0 && <p role="status">{t("noMatches")}</p>}
+          {Boolean(candidates?.length) && (
             <div className="global-event-list">
-              {recipients.data?.map((candidate) => (
+              {candidates?.map((candidate) => (
                 <article key={candidate.user_code}>
                   <h3>{candidate.name}</h3>
                   <p>{candidate.user_code}</p>
@@ -307,6 +317,7 @@ export function CalendarInvitationEditor({
             >
               <input
                 value={input}
+                disabled={change.isPending}
                 maxLength={28}
                 autoComplete="off"
                 spellCheck={false}
