@@ -98,3 +98,16 @@ Each open row is a scope and acceptance gate, not an implementation claim. For a
 - The quiz-gradebook slice adds private policy and grade revisions. Management and instructors can review the best current attempt, publish a grade, publish a reasoned correction or recalculate against a new quiz attempt or policy. Learners see their own published grade and revision history. Course staff can export a snapshot of current published grades. The original quiz score and pass result remain available to their existing completion rules.
 - The focused Vitest run passed 87 gradebook and OpenAPI cases. The isolated PostgreSQL migration replay passed 16 course-workspace groups, the course document and gradebook cases in both Academy editions, and 11 API-surface groups. These checks include simultaneous releases, revision history pagination, staff-only export, learner privacy, and active/grace/expired licence gates. Application and E2E TypeScript and ESLint passed.
 - The focused real Playwright gradebook journey passed on desktop and mobile Chromium on a dedicated, freshly migrated fictional stack. It covers DE/EN, light/dark, keyboard actions, release, correction, recalculation, history, the downloaded CSV, and scoped axe and layout checks. The complete browser suite and the broader acceptance scope in [LMS-BACKLOG.md](LMS-BACKLOG.md) remain open.
+
+
+### Runtime diagnostics
+
+Edge Function stdout contains JSON request start and outcome events. Filter by
+`service` and group by `request_id`. The completion event includes HTTP status
+and elapsed milliseconds, while unhandled exceptions emit a failure event.
+The mail worker records a batch identifier, delivery ordinal, stage, outcome,
+and elapsed time. A failed finish event means recording the outcome failed.
+Follow the outbox recovery process before retrying a message. Structured diagnostic records
+omit request headers, URLs, payloads, credentials, email addresses and message
+text. Access to container logs follows the deployment's existing log rotation
+and operator permissions.

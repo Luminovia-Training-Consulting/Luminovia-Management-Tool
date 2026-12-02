@@ -1,3 +1,4 @@
+import {withRequestLogging} from "../_shared/request-logging.ts";
 import { createClient } from "npm:@supabase/supabase-js@2.119.0";
 import { createHumanLoginHandler } from "./handler.ts";
 
@@ -9,7 +10,7 @@ const service = createClient(url, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "
 const allowedOrigins = (Deno.env.get("PORTAL_ALLOWED_ORIGINS") ?? "")
   .split(",").map((item) => item.trim()).filter(Boolean);
 
-Deno.serve(createHumanLoginHandler({
+Deno.serve(withRequestLogging("human-login", createHumanLoginHandler({
   reserve: async (hash) => {
     const result = await service.rpc("reserve_login_attempt", { p_identifier_hash: hash });
     if (result.error) throw new Error("rate_unavailable");
@@ -36,4 +37,4 @@ Deno.serve(createHumanLoginHandler({
     if (result.error) throw new Error("profile_check_unavailable");
     return result.data === true;
   },
-}, allowedOrigins));
+}, allowedOrigins)));

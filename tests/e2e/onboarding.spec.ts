@@ -58,14 +58,14 @@ test("actual Auth invitation link opens password setup and the invited account c
     // Mandatory password setup releases portal access and opens the workspace.
     // Sign in again below to prove the new password survived sign-out.
     await expect(page).toHaveURL(/\/$/);
-    await expect(page.getByRole("region", {name: "Arbeitsbereich"})).toBeVisible();
+    await expect(page.getByRole("region", {name: /^(Arbeitsbereich|Workspace)$/})).toBeVisible();
     await signOut(page);
     await expect(page).toHaveURL(/\/login/);
-    await page.getByLabel("E-Mail", {exact: true}).fill(email);
-    await page.getByLabel("Passwort", {exact: true}).fill(password);
-    await page.getByRole("button", {name: "Anmelden", exact: true}).click();
+    await page.getByLabel(/^(E-Mail|Email)$/, {exact: true}).fill(email);
+    await page.getByLabel(/^(Passwort|Password)$/, {exact: true}).fill(password);
+    await page.getByRole("button", {name: /^(Anmelden|Sign in)$/, exact: true}).click();
     await expect(page).toHaveURL(/\/$/);
-    await expect(page.getByRole("region", {name: "Arbeitsbereich"})).toBeVisible();
+    await expect(page.getByRole("region", {name: /^(Arbeitsbereich|Workspace)$/})).toBeVisible();
 });
 
 test("real browser password recovery consumes a Mailpit email and keeps the PKCE verifier", async ({
@@ -123,6 +123,10 @@ test("real browser password recovery consumes a Mailpit email and keeps the PKCE
     ).json();
     expect(message.HTML).toContain("Passwort zurücksetzen");
     expect(message.HTML).toContain("Reset your password");
+    expect(message.HTML).toMatch(/<html lang="en">/);
+    expect(message.HTML).toContain('lang="de"');
+    const body = message.HTML.slice(message.HTML.indexOf("<body"));
+    expect(body.indexOf("Reset your password")).toBeLessThan(body.indexOf("Passwort zurücksetzen"));
     const href = /href="([^"]+)"/
         .exec(message.HTML)?.[1]
         ?.replaceAll("&amp;", "&");

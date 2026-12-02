@@ -797,7 +797,7 @@ void i18n.use(initReactI18next).init({
     en: { translation: en },
   },
   lng: language,
-  fallbackLng: "de",
+  fallbackLng: "en",
   interpolation: {
     escapeValue: false,
     defaultVariables: { academy: installationBrand.name },

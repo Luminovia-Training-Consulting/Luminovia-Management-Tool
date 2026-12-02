@@ -15,6 +15,7 @@ const stage = process.env.PORTAL_BROWSER_STAGE;
 if (stage && !["application", "pwa", "pwa-webkit"].includes(stage))
     throw new Error("Unknown isolated browser acceptance stage.");
 const reportRoot = stage ? `.local/browser/${stage}` : undefined;
+const baseURL = process.env.E2E_BASE_URL ?? "http://127.0.0.1:5173";
 
 export default defineConfig({
     testDir: "./tests/e2e",
@@ -46,7 +47,15 @@ export default defineConfig({
             : []),
     ],
     use: {
-        baseURL: process.env.E2E_BASE_URL ?? "http://127.0.0.1:5173",
+        baseURL,
+        // Existing German-language scenarios select that locale explicitly.
+        storageState: {
+            cookies: [],
+            origins: [{
+                origin: new URL(baseURL).origin,
+                localStorage: [{name: "luminovia.language", value: "de"}],
+            }],
+        },
         // Failure artifacts may contain private QA sessions and remain ignored.
         trace: "retain-on-failure",
         screenshot: "only-on-failure",

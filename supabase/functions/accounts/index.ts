@@ -2,6 +2,7 @@
  * Deno account API connecting the handler to native Auth, caller-scoped RPCs,
  * reserved invitations and database-confirmed permanent deletion operations.
  */
+import {withRequestLogging} from "../_shared/request-logging.ts";
 import {createClient} from "npm:@supabase/supabase-js@2.119.0";
 import {createAccountHandler} from "./handler.ts";
 import { invitationsAvailable } from "../_shared/invitation-availability.ts";
@@ -45,7 +46,7 @@ const deletionArgs = (operationId: string, permitId: string) => ({
     p_operation_id: operationId,
     p_permit_id: permitId,
 });
-Deno.serve(
+Deno.serve(withRequestLogging("accounts",
     createAccountHandler({
         origins,
         appOrigin,
@@ -223,4 +224,4 @@ Deno.serve(
             if (result.error) throw new Error("invitation_unavailable");
         },
     }),
-);
+));

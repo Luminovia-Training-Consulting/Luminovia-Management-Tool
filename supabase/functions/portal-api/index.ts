@@ -1,3 +1,4 @@
+import {withRequestLogging} from "../_shared/request-logging.ts";
 import {
   portalHttpMethods,
   portalHttpPutTargets,
@@ -5,7 +6,7 @@ import {
 } from "../_shared/portal-http-methods.ts";
 import { createPortalHttpHandler } from "./handler.ts";
 
-Deno.serve(createPortalHttpHandler({
+Deno.serve(withRequestLogging("portal-api", createPortalHttpHandler({
   backend: Deno.env.get("SUPABASE_URL") ?? "",
   publicKey: Deno.env.get("SUPABASE_ANON_KEY") ?? "",
   origins: (Deno.env.get("PORTAL_ALLOWED_ORIGINS") ?? "")
@@ -13,4 +14,4 @@ Deno.serve(createPortalHttpHandler({
   operations: portalHttpMethods,
   putTargets: portalHttpPutTargets,
   putVersions: portalHttpPutVersions,
-}));
+})));

@@ -1,5 +1,7 @@
 # Latest workspace controls
 
+The sign-in page starts in English on a fresh browser. Use the language switcher to choose German. New accounts default to English, and notification mail follows the saved account language. Auth invitations and recovery emails include both languages, with English first.
+
 Administration starts with course, assignment, account and customer entry points. Open a course run to associate its organisation and publish its assignment, or use the standalone assignment action. The assignment detail offers manual complete-block allocation to an eligible lecturer; all results require database confirmation. The administrative assignment board remains available under **Manage assignments**.
 
 In account administration, **Create user account** creates a password login with the selected role. Company accounts require an organisation; converting an existing lecturer to a company account assigns that organisation with the role change. Guest accounts see only their own profile, settings and static help. Administration can set distinct regular/senior lecturer percentage defaults and optional per-person percentage or daily-rate overrides. An uncustomized profile inherits the matching offer
@@ -340,7 +342,7 @@ Open a run from the saved series and choose **Serienmuster bearbeiten / Edit ser
 
 ### Archive or restore several courses
 
-On the internal course list, select two to 50 current or archived courses. In the Academy, open **Kursarchiv verwalten / Manage course archive** in the Learning hub and choose current or archived courses. Open **Archivierung prüfen / Review archive** or **Wiederherstellung prüfen / Review restore** and review the selected courses before confirming. The server rejects the whole change if a course is stale or locked. Publication, scheduled appointments and enrolments retain their recorded values. Academy course managers can read the archive in grace and make changes while the licence is active.
+On the internal course list, select two to 50 current or archived courses by clicking their cards. The checkmark appears on selected cards. Keyboard users can focus a card and press Space. In the Academy, open **Kursarchiv verwalten / Manage course archive** in the Learning hub and choose current or archived courses. Open **Archivierung prüfen / Review archive** or **Wiederherstellung prüfen / Review restore** and review the selected courses before confirming. The server rejects the whole change if a course is stale or locked. Publication, scheduled appointments and enrolments retain their recorded values. Academy course managers can read the archive in grace and make changes while the licence is active.
 
 In the course detail or workspace, **Kurszeitleiste / Course timeline** lists teaching dates. Current staff also see committed planning and publication events on that course. A confirmed series change appears on each changed run. The timeline shows recorded archive and restoration events after restoration. Managers with assignment authority can see when a linked instructor assignment was confirmed or released.
 
@@ -1955,7 +1957,7 @@ The teaching evidence workflow uses the retained records from `20261116121600_at
 
 ## Daily workflow
 
-If an old link to a teaching record is no longer available, **Übersicht der Leistungsnachweise / Delivery evidence overview** returns to the sessions your account can currently access.
+Open a teaching record by clicking its session card. If an old link to a teaching record is no longer available, **Übersicht der Leistungsnachweise / Delivery evidence overview** returns to the sessions your account can currently access.
 
 At `/delivery`, a lecturer opens an assigned session, records actual start/finish instants in its intended IANA time zone, selects complete, partial, cancelled or interrupted delivery and saves a draft. Partial delivery, cancellation and interruption require explanatory notes. A cancelled session has no delivered interval. Actual intervals must be finite, ordered and no longer than 24 hours. The frontend rejects ambiguous/nonexistent DST wall times; the database requires explicit offsets and
 retains the intended zone.

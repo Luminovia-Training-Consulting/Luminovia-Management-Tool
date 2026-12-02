@@ -1,3 +1,4 @@
+import {withRequestLogging} from "../_shared/request-logging.ts";
 import { createClient } from "npm:@supabase/supabase-js@2.119.0";
 import { createCompanyIntegrationHandler } from "./handler.ts";
 
@@ -7,7 +8,7 @@ const service = createClient(
   { auth: { persistSession: false, autoRefreshToken: false } },
 );
 
-Deno.serve(
+Deno.serve(withRequestLogging("company-integration",
   createCompanyIntegrationHandler(
     async (input) => {
       const { data, error } = await service.rpc(
@@ -26,4 +27,4 @@ Deno.serve(
       return data;
     },
   ),
-);
+));

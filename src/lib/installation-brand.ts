@@ -42,7 +42,7 @@ export const internalInstallationBrand = {
       purpose: "maskable",
     },
   ],
-  defaultLanguage: "de",
+  defaultLanguage: "en",
   defaultTheme: "system",
   themeColor: "#172b4b",
 } as const satisfies InstallationBrand;

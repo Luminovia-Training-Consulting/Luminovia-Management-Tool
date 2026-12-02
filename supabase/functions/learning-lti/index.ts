@@ -1,4 +1,5 @@
 /** Bind LTI launch HTTP handling to the caller's live Supabase Auth session. */
+import {withRequestLogging} from "../_shared/request-logging.ts";
 import { createClient } from "npm:@supabase/supabase-js@2.119.0";
 import { createLtiAdvantage } from "./advantage.ts";
 import { createLtiDeepLink } from "./deep-link.ts";
@@ -106,7 +107,7 @@ const dynamicRegistration = service && serviceUrl && signing
   )
   : undefined;
 
-Deno.serve(createLtiHandler({
+Deno.serve(withRequestLogging("learning-lti", createLtiHandler({
   origins,
   signing,
   advantage,
@@ -155,4 +156,4 @@ Deno.serve(createLtiHandler({
       },
     };
   },
-}));
+})));

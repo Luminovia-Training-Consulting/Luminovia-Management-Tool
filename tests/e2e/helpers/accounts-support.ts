@@ -87,7 +87,7 @@ export async function actor(name: string, role: string) {
     if (!data.user) throw new Error("Fictional Auth identity was not confirmed");
     const id = data.user.id;
     await checked(
-        service.from("profiles").update({display_name: name}).eq("id", id),
+        service.from("profiles").update({display_name: name, locale: "de"}).eq("id", id),
     );
     await checked(service.from("user_roles").insert({user_id: id, role}));
     return {id, email, name};
@@ -184,6 +184,11 @@ commit;`;
 /** Signs this test actor in through the visible form and waits for confirmed navigation. */
 export async function login(page: Page, email: string, landing = /\/$/) {
     const identifier = page.getByLabel(/^(E-Mail|Email)$/, {exact: true});
+    await page.addInitScript(() => {
+        if (localStorage.getItem("luminovia.language") === null) {
+            localStorage.setItem("luminovia.language", "de");
+        }
+    });
     // Retry the development page if its form never mounts. Submit credentials
     // only once after the visible login form is ready.
     await expect(async () => {

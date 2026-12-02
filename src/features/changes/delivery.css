@@ -13,7 +13,28 @@
   padding: 0;
 }
 
-.delivery-items > li + li,
+.delivery-items > li {
+  position: relative;
+  padding: 0.8rem 1rem;
+  border: 1px solid var(--line);
+  border-radius: 0.65rem;
+}
+
+.delivery-items > li:hover,
+.delivery-items > li:focus-within {
+  border-color: var(--brand);
+}
+
+.delivery-items > li > .text-link::after {
+  position: absolute;
+  inset: 0;
+  content: "";
+}
+
+.delivery-items > li > p {
+  margin-block: 0.25rem 0;
+}
+
 .delivery-history > li + li {
   border-top: 1px solid var(--line);
   padding-top: 1rem;

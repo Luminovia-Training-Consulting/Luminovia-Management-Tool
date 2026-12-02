@@ -170,7 +170,7 @@ export default defineConfig(({ mode }) => {
               ? `${brand.name} · Kurse und Lernbereiche`
               : `${brand.name} · Courses and learning workspaces`;
           const branded = html
-            .replace('lang="de"', `lang="${brand.defaultLanguage}"`)
+            .replace('lang="en"', `lang="${brand.defaultLanguage}"`)
             .replace(
               "<title>Luminovia Portal</title>",
               `<title>${escapeHtml(brand.name)}</title>`,
@@ -181,7 +181,7 @@ export default defineConfig(({ mode }) => {
               `content="${escapeHtml(brand.shortName)}" name="apple-mobile-web-app-title"`,
             )
             .replace(
-              "Luminovia Portal – gemeinsam lehren, lernen und organisieren.",
+              "Luminovia Portal – teach, learn and organize together.",
               escapeHtml(description),
             )
             .replace(

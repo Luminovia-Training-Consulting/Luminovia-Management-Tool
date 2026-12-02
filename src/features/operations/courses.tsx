@@ -1418,6 +1418,7 @@ export function CoursesPage() {
               <article className="panel operations-course" key={run.id}>
                 {manage && (
                   <CourseBulkArchiveSelection
+                    tile
                     item={bulkItem(run)}
                     controls={bulkArchive}
                   />

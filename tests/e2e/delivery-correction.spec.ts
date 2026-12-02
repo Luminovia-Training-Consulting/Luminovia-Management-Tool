@@ -221,6 +221,14 @@ test("reviewer reopens exact evidence and lecturer submits a retained correction
     }));
     expect(viewport.scroll).toBeLessThanOrEqual(viewport.width + 1);
 
+    await teaching.goto("/delivery");
+    const sessionTile = teaching.locator(".delivery-items > li").filter({hasText: title});
+    await expect(sessionTile).toBeVisible();
+    await sessionTile.scrollIntoViewIfNeeded();
+    const tile = await sessionTile.boundingBox();
+    if (!tile) throw new Error("Expected the delivery tile to be visible");
+    await teaching.mouse.click(tile.x + tile.width - 10, tile.y + tile.height / 2);
+    await expect(teaching).toHaveURL(new RegExp(`/delivery\\?session=${session}$`));
     await teaching.goto("/profile");
     const teachingTime = teaching.locator("p").filter({
       hasText:

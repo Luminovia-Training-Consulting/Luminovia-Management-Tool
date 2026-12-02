@@ -1,3 +1,4 @@
+import { Check } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { Notice } from "../../components/common";
 import { Button } from "../../components/ui/button";
@@ -13,14 +14,16 @@ type ArchiveControls = ReturnType<typeof useCourseBulkArchive>;
 export function CourseBulkArchiveSelection({
   item,
   controls,
+  tile = false,
 }: {
   item: CourseBulkArchiveItem;
   controls: ArchiveControls;
+  tile?: boolean;
 }) {
   const { t } = useTranslation("operations");
   const checked = controls.selected.has(item.id);
   return (
-    <label className="checkbox-label">
+    <label className={tile ? "course-tile-selection" : "checkbox-label"}>
       <input
         type="checkbox"
         checked={checked}
@@ -33,7 +36,13 @@ export function CourseBulkArchiveSelection({
           controls.setSelected(item, event.currentTarget.checked)
         }
       />
-      {t("bulkSelect")}
+      {tile ? (
+        <span aria-hidden="true" className="course-tile-check">
+          <Check size={13} />
+        </span>
+      ) : (
+        t("bulkSelect")
+      )}
     </label>
   );
 }

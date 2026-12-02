@@ -19,6 +19,7 @@ import ssl
 import sys
 import time
 from dataclasses import dataclass
+from datetime import datetime, timezone
 from decimal import Decimal
 from email.message import EmailMessage
 from email.policy import SMTP
@@ -28,7 +29,7 @@ from typing import Any
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlsplit
 from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_opener
-from uuid import UUID
+from uuid import UUID, uuid4
 
 
 class ConfigurationError(Exception):
@@ -351,39 +352,55 @@ def smtp_delivery(config: Config, delivery: dict[str, Any]) -> tuple[str, str | 
                 pass
 
 
-def _run(config, rpc, sender, result, deadline):
+def _run(config, rpc, sender, result, deadline, record=None):
+    def log(event, start, **fields):
+        if record is not None:
+            record(event, duration_ms=round((time.monotonic() - start) * 1000), **fields)
+
+    started = time.monotonic()
     if not config.academy:
         refreshed = rpc.call("refresh_notification_reminders", {"p_limit": 100})
         if type(refreshed) is not int or not 0 <= refreshed <= 100000:
             raise RpcError("invalid_reminder_count")
+        log("reminders_refreshed", started, count=refreshed)
+    started = time.monotonic()
     leases = rpc.call("lease_notification_emails", {"p_limit": config.batch})
     if not isinstance(leases, list) or len(leases) > config.batch or not all(map(lease_valid, leases)):
         raise RpcError("invalid_leases")
-    for lease in leases:
+    log("messages_leased", started, count=len(leases))
+    for ordinal, lease in enumerate(leases, start=1):
         if time.monotonic() >= deadline:
             result["rpc_errors"] += 1
+            log("batch_deadline_reached", started, ordinal=ordinal)
             break
         parameters = {"p_id": lease["id"], "p_lease_token": lease["lease_token"]}
+        started = time.monotonic()
         try:
             delivery = rpc.call("prepare_notification_email", parameters)
         except RpcError:
             result["rpc_errors"] += 1
+            log("prepare_failed", started, ordinal=ordinal)
             # Unknown whether prepare committed. Do not send or release the
             # lease: expired sending becomes uncertain; expired leased retries.
             continue
         if delivery is None:
             result["suppressed"] += 1
+            log("message_suppressed", started, ordinal=ordinal)
             continue
+        log("prepare_complete", started, ordinal=ordinal)
+        started = time.monotonic()
         if not prepared_valid(delivery, lease):
             outcome, error = "failed", "payload_invalid"
         else:
             outcome, error = sender(config, delivery)
         result[outcome] += 1
+        log("delivery_decided", started, ordinal=ordinal, outcome=outcome)
         if time.monotonic() >= deadline:
             # The batch alarm may have been handled inside SMTP so its exact
             # stage can be recorded. Permit one separately bounded completion
             # call, including a peer that continually drips response bytes.
             signal.setitimer(signal.ITIMER_REAL, config.timeout)
+        started = time.monotonic()
         try:
             finished = rpc.call("finish_notification_email", {
                 **parameters,
@@ -392,12 +409,14 @@ def _run(config, rpc, sender, result, deadline):
             })
             if finished is not True:
                 result["rpc_errors"] += 1
+            log("finish_complete" if finished is True else "finish_failed", started, ordinal=ordinal)
         except RpcError:
             result["rpc_errors"] += 1
+            log("finish_failed", started, ordinal=ordinal)
             # In particular, never resend after SMTP accepted but finish failed.
 
 
-def run(config: Config, rpc: RpcClient | Any = None, sender=None, *, budget_seconds=240) -> dict[str, int]:
+def run(config: Config, rpc: RpcClient | Any = None, sender=None, *, budget_seconds=240, record=None) -> dict[str, int]:
     """Linux worker: 240s wall budget plus at most one 20s completion RPC.
 
     The alarm interrupts slow/dripping peers as well as ordinary socket waits.
@@ -418,7 +437,7 @@ def run(config: Config, rpc: RpcClient | Any = None, sender=None, *, budget_seco
     signal.signal(signal.SIGALRM, expire)
     signal.setitimer(signal.ITIMER_REAL, budget_seconds)
     try:
-        _run(config, rpc or RpcClient(config), sender or smtp_delivery, result, time.monotonic() + budget_seconds)
+        _run(config, rpc or RpcClient(config), sender or smtp_delivery, result, time.monotonic() + budget_seconds, record)
     except WorkerDeadline:
         result["rpc_errors"] += 1
     finally:
@@ -449,8 +468,22 @@ def main(argv=None, env=None) -> int:
             return 0
         while True:
             try:
-                counts = run(config)
-                print(json.dumps({"status": "batch_complete", **counts}, separators=(",", ":")), flush=True)
+                batch = str(uuid4())
+                def record(event, **fields):
+                    entry = {
+                        "timestamp": datetime.now(timezone.utc).isoformat(),
+                        "service": "notification-mail-worker",
+                        "batch": batch,
+                        "event": event,
+                        **fields,
+                    }
+                    try:
+                        print(json.dumps(entry, separators=(",", ":")), flush=True)
+                    except OSError:
+                        pass
+
+                counts = run(config, record=record)
+                print(json.dumps({"status": "batch_complete", "batch": batch, **counts}, separators=(",", ":")), flush=True)
             except RpcError:
                 if not args.watch_academy:
                     raise

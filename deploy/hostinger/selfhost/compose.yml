@@ -187,15 +187,15 @@ services:
       GOTRUE_SMTP_MAX_FREQUENCY: 60s
       GOTRUE_MAILER_TEMPLATES_INVITE: ${PORTAL_MAIL_TEMPLATE_ORIGIN:?Set PORTAL_MAIL_TEMPLATE_ORIGIN}/mail-templates/invite.html
       GOTRUE_MAILER_TEMPLATES_RECOVERY: ${PORTAL_MAIL_TEMPLATE_ORIGIN:?Set PORTAL_MAIL_TEMPLATE_ORIGIN}/mail-templates/recovery.html
-      GOTRUE_MAILER_SUBJECTS_INVITE: "Luminovia Portal: Deine Einladung / Your invitation"
-      GOTRUE_MAILER_SUBJECTS_RECOVERY: "Luminovia Portal: Passwort zur\xFCcksetzen / Reset password"
+      GOTRUE_MAILER_SUBJECTS_INVITE: "Luminovia Portal: Your invitation / Deine Einladung"
+      GOTRUE_MAILER_SUBJECTS_RECOVERY: "Luminovia Portal: Reset password / Passwort zur\xFCcksetzen"
       # GoTrue sends account-change notices through the same SMTP credentials as recovery.
       GOTRUE_MAILER_NOTIFICATIONS_MFA_FACTOR_ENROLLED_ENABLED: ${PORTAL_TOTP_SECURITY_MAIL_ENABLED:-false}
       GOTRUE_MAILER_NOTIFICATIONS_MFA_FACTOR_UNENROLLED_ENABLED: ${PORTAL_TOTP_SECURITY_MAIL_ENABLED:-false}
       GOTRUE_MAILER_TEMPLATES_MFA_FACTOR_ENROLLED_NOTIFICATION: ${PORTAL_MAIL_TEMPLATE_ORIGIN:?Set PORTAL_MAIL_TEMPLATE_ORIGIN}/mail-templates/authenticator-enrolled.html
       GOTRUE_MAILER_TEMPLATES_MFA_FACTOR_UNENROLLED_NOTIFICATION: ${PORTAL_MAIL_TEMPLATE_ORIGIN:?Set PORTAL_MAIL_TEMPLATE_ORIGIN}/mail-templates/authenticator-unenrolled.html
-      GOTRUE_MAILER_SUBJECTS_MFA_FACTOR_ENROLLED_NOTIFICATION: "Authenticator hinzugefügt / Authenticator added"
-      GOTRUE_MAILER_SUBJECTS_MFA_FACTOR_UNENROLLED_NOTIFICATION: "Authenticator entfernt / Authenticator removed"
+      GOTRUE_MAILER_SUBJECTS_MFA_FACTOR_ENROLLED_NOTIFICATION: "Authenticator added / Authenticator hinzugefügt"
+      GOTRUE_MAILER_SUBJECTS_MFA_FACTOR_UNENROLLED_NOTIFICATION: "Authenticator removed / Authenticator entfernt"
     networks:
       backend:
         aliases: [mail-relay]

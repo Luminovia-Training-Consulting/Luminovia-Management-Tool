@@ -1,3 +1,4 @@
+import {withRequestLogging} from "../_shared/request-logging.ts";
 import {createClient} from "npm:@supabase/supabase-js@2.119.0";
 import {createCalendarFeedHandler} from "./handler.ts";
 
@@ -6,7 +7,7 @@ const service = createClient(
     Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "",
     {auth: {persistSession: false, autoRefreshToken: false}},
 );
-Deno.serve(createCalendarFeedHandler({
+Deno.serve(withRequestLogging("calendar-feed", createCalendarFeedHandler({
     snapshot: async (hash, signal) => {
         const {data, error} = await service.rpc(
             "calendar_subscription_snapshot",
@@ -21,4 +22,4 @@ Deno.serve(createCalendarFeedHandler({
         }).abortSignal(signal);
         return !error && data === true;
     },
-}));
+})));

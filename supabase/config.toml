@@ -255,12 +255,12 @@ otp_expiry = 3600
 # CLI resolves content_path from the project workdir, not from supabase/.
 # Hosted projects require explicitly installing this template in Auth settings.
 [auth.email.template.invite]
-subject = "Luminovia Portal: Deine Einladung / Your invitation"
+subject = "Luminovia Portal: Your invitation / Deine Einladung"
 content_path = "./supabase/templates/invite.html"
 
 # Keep Supabase's ConfirmationURL intact so SDK password recovery retains PKCE.
 [auth.email.template.recovery]
-subject = "Luminovia Portal: Passwort zurücksetzen / Reset your password"
+subject = "Luminovia Portal: Reset your password / Passwort zurücksetzen"
 content_path = "./supabase/templates/recovery.html"
 
 # Uncomment to customize notification email template

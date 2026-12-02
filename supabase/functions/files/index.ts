@@ -4,6 +4,7 @@
  * resource access around Storage reads; qualification evidence has its own
  * exact-version authorization context.
  */
+import {withRequestLogging} from "../_shared/request-logging.ts";
 import {
   readMatchingFileBytes,
   sha256FileHex,
@@ -102,7 +103,7 @@ async function readCleanObjectStream(
 }
 
 // Each request owns its user client; never share Auth state or other sessions between requests.
-Deno.serve(async (request: Request) => {
+Deno.serve(withRequestLogging("files", async (request: Request) => {
   const requestUrl = new URL(request.url);
   const publicAsset = await serveAcademyPwaAsset(
     request.method,
@@ -1291,4 +1292,4 @@ Deno.serve(async (request: Request) => {
       },
     );
   }
-});
+}));

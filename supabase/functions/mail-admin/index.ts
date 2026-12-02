@@ -1,4 +1,5 @@
 /** Deno entry point for caller-authorized, relay-only SMTP/IMAP connection tests. */
+import {withRequestLogging} from "../_shared/request-logging.ts";
 import {createClient} from "npm:@supabase/supabase-js@2.119.0";
 import { invitationsAvailable } from "../_shared/invitation-availability.ts";
 import {createMailAdminHandler} from "./handler.ts";
@@ -71,4 +72,4 @@ const handler = createMailAdminHandler({
     },
 });
 
-Deno.serve(handler);
+Deno.serve(withRequestLogging("mail-admin", handler));

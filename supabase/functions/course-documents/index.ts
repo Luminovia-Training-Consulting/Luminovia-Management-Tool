@@ -1,3 +1,4 @@
+import {withRequestLogging} from "../_shared/request-logging.ts";
 import {createClient} from "npm:@supabase/supabase-js@2.119.0";
 import {createCourseDocumentHandler} from "./handler.ts";
 
@@ -13,7 +14,7 @@ const caller = (token: string) =>
         global: {headers: {Authorization: `Bearer ${token}`}},
         auth: {persistSession: false, autoRefreshToken: false},
     });
-Deno.serve(
+Deno.serve(withRequestLogging("course-documents",
     createCourseDocumentHandler({
         origins: (Deno.env.get("PORTAL_ALLOWED_ORIGINS") ?? "")
             .split(",")
@@ -71,4 +72,4 @@ Deno.serve(
             return await renderPackagedFactPdf(kind, facts);
         },
     }),
-);
+));
