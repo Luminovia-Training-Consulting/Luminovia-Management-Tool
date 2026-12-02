@@ -45,10 +45,17 @@ test("section colours stay distinct and readable across the workspace in both th
 
         await page.goto("/admin");
         const admin = page.getByRole("navigation", { name: "Administration", exact: true });
-        const adminFills = await cardBackgrounds(admin.getByRole("link"), 5);
-        await expect(admin.getByRole("link", { name: /^Overview(?: |$)/ })).toHaveAttribute("aria-current", "page");
+        await expect(admin.getByRole("link")).toHaveCount(4);
+        for (const href of ["/admin/operations", "/admin/directory", "/admin/finance", "/admin/platform"]) {
+            await expect(page.locator(`main a[href="${href}"]`)).toHaveCount(1);
+        }
         await expectAccessible(page, "Administration", theme);
         await page.screenshot({ path: `.local/screenshots/${testInfo.project.name}-theme-administration-${theme}.png` });
+        await admin.getByRole("link", { name: /^Course operations/ }).click();
+        const adminFills = await cardBackgrounds(admin.getByRole("link"), 5);
+        await expect(admin.getByRole("link", { name: /^Course operations/ })).toHaveAttribute("aria-current", "page");
+        await admin.getByRole("link", { name: /^Overview(?: |$)/ }).click();
+        await expect(page).toHaveURL(/\/admin$/);
 
         await page.goto("/assistance");
         const helpSections = page.getByRole("navigation", { name: "Help sections", exact: true });

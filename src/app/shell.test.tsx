@@ -551,8 +551,12 @@ it("keeps the overview in place and exposes only available areas after permissio
   access.permissionsLoading = false;
   rerender();
   expect(screen.getByRole("heading", { name: "Verwaltung" })).toBeVisible();
+  expect(
+    screen.getAllByRole("link", { name: /^Kursbetrieb(?: |$)/ }),
+  ).toHaveLength(1);
   const nav = within(screen.getByRole("navigation", { name: "Verwaltung" }));
   expect(nav.getByRole("link", { name: /^Kursbetrieb(?: |$)/ })).toBeVisible();
+  expect(nav.queryByRole("link", { name: /^Übersicht(?: |$)/ })).toBeNull();
   expect(
     nav.getByRole("link", { name: /^Unternehmen & Personen(?: |$)/ }),
   ).toBeVisible();

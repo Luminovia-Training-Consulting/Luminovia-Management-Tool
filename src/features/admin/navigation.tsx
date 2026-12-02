@@ -102,9 +102,14 @@ export function AdminNavigation() {
     if (!allowed) return <PageNotFound />;
   }
 
+  const showSectionNavigation =
+    links.length > 0 &&
+    (inAdministration || current) &&
+    (!overview || legacyAssignment);
+
   return (
     <>
-      {!!links.length && (inAdministration || current) && (
+      {showSectionNavigation && (
         <nav className="section-navigation" aria-label={t("admin")}>
           <SectionLink
             to="/admin"
@@ -112,7 +117,6 @@ export function AdminNavigation() {
             data-tone="blue"
             title={t("adminOverview")}
             description={t("adminOverviewDescription")}
-            aria-current={overview && !legacyAssignment ? "page" : undefined}
           />
           {areaLinks.map(([area, { to, label, description }]) => (
             <SectionLink
@@ -164,24 +168,26 @@ export function AdministrationSection({ area }: { area?: AdministrationArea }) {
         description={description}
         tone={area && administrationAreas[area].tone}
       />
-      <ul className="administration-destinations">
-        {items.map((item) => (
-          <li key={item.to}>
-            <Link to={item.to} className="navigation-tile">
-              <span>
-                <strong className="administration-destination-label">
-                  {item.to === "/control-center" && (
-                    <LayoutDashboard size={20} aria-hidden="true" />
-                  )}
-                  {t(item.label)}
-                </strong>{" "}
-                <small>{t(item.description)}</small>
-              </span>
-              <ArrowRight size={18} aria-hidden="true" />
-            </Link>
-          </li>
-        ))}
-      </ul>
+      <nav aria-label={title}>
+        <ul className="administration-destinations">
+          {items.map((item) => (
+            <li key={item.to}>
+              <Link to={item.to} className="navigation-tile">
+                <span>
+                  <strong className="administration-destination-label">
+                    {item.to === "/control-center" && (
+                      <LayoutDashboard size={20} aria-hidden="true" />
+                    )}
+                    {t(item.label)}
+                  </strong>{" "}
+                  <small>{t(item.description)}</small>
+                </span>
+                <ArrowRight size={18} aria-hidden="true" />
+              </Link>
+            </li>
+          ))}
+        </ul>
+      </nav>
     </>
   );
 }
