@@ -105,6 +105,10 @@ Each open row is a scope and acceptance gate, not an implementation claim. For a
 Edge Function stdout contains JSON request start and outcome events. Filter by
 `service` and group by `request_id`. The completion event includes HTTP status
 and elapsed milliseconds, while unhandled exceptions emit a failure event.
+For `accounts`, `access_mail_requested` confirms the request to the mail service,
+and `access_mail_audit_recorded` confirms the separate audit write. Each stage
+has a failure event under the same request ID. Account creation can succeed
+even if either stage fails.
 The mail and Web Push workers record a batch identifier, delivery ordinal, stage, outcome,
 and elapsed time. `reminders_refresh_failed` and `message_lease_failed` identify
 batches that stopped before message processing. A failed finish event means
