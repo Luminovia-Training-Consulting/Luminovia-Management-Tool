@@ -143,6 +143,10 @@
   flex: 1 1 16rem;
 }
 
+.training-control + .panel {
+  margin-block-start: 1.25rem;
+}
+
 .training-control > summary {
   cursor: pointer;
   font-weight: 600;
