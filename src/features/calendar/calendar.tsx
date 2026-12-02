@@ -669,7 +669,8 @@ export function CalendarPage() {
   const assignmentStart = useQuery(assignmentStartOptions);
   const waitingForAnchor =
     (assignmentStartOptions.enabled && assignmentStart.isPending) ||
-    (online && profile.isPending);
+    // A pinned display zone already determines the exact visible window.
+    (online && !displayZone && profile.isPending);
   // The grid is authoritative for the actual interval, including the extra
   // days in the month view. An old window still in state after a zone or
   // assignment jump must not trigger another read for the new grid.

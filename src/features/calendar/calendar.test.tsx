@@ -65,6 +65,7 @@ const state = vi.hoisted(() => ({
   permissions: [] as string[],
   events: [] as unknown[],
   loadEvents: vi.fn(),
+  loadProfile: vi.fn(),
   deleteEvent: vi.fn(),
   saveEvent: vi.fn(),
   filterEventUpdate: vi.fn(),
@@ -131,7 +132,7 @@ vi.mock("../../lib/queries", () => ({
   }),
   profileQuery: () => ({
     queryKey: ["profile"],
-    queryFn: async () => ({ time_zone: "Europe/Berlin" }),
+    queryFn: () => state.loadProfile(),
   }),
 }));
 vi.mock("./calendar-window-api", () => ({
@@ -326,6 +327,9 @@ beforeEach(async () => {
   state.datesSetOnLocale = false;
   state.reportInitialWindow = true;
   state.loadEvents.mockImplementation(async () => state.events);
+  state.loadProfile
+    .mockReset()
+    .mockResolvedValue({ time_zone: "Europe/Berlin" });
   state.callbacks = [];
   state.initialDate = undefined;
   state.displayedZone = undefined;
@@ -678,6 +682,43 @@ it("waits for the grid before reading any personal appointments", async () => {
     }),
   );
 });
+
+it.each(["Australia/Brisbane", ""])(
+  "waits for the profile timezone only when no display timezone is pinned (%s)",
+  async (zone) => {
+    if (zone)
+      localStorage.setItem("luminovia.calendar-display-zone.actor", zone);
+    let finishProfile!: (profile: { time_zone: string }) => void;
+    state.loadProfile.mockReturnValue(
+      new Promise((resolve) => {
+        finishProfile = resolve;
+      }),
+    );
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    render(
+      <QueryClientProvider client={client}>
+        <MemoryRouter>
+          <CalendarPage />
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+    await waitFor(() => expect(state.loadProfile).toHaveBeenCalled());
+    if (zone) {
+      await waitFor(() => expect(state.loadEvents).toHaveBeenCalledTimes(1));
+      expect(state.displayedZone).toBe(zone);
+    } else {
+      expect(state.loadEvents).not.toHaveBeenCalled();
+    }
+    finishProfile({ time_zone: "Pacific/Auckland" });
+    await waitFor(() =>
+      expect(state.displayedZone).toBe(zone || "Pacific/Auckland"),
+    );
+    await waitFor(() => expect(state.loadEvents).toHaveBeenCalledTimes(1));
+    client.clear();
+  },
+);
 
 it("keeps the calendar mounted while the private range changes", async () => {
   let finishRange!: (rows: unknown[]) => void;
