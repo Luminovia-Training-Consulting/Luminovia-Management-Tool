@@ -389,6 +389,7 @@ export function RunForm({
   companyOnly,
   focusTarget,
   canPrepareOffer,
+  preferOffer = false,
   canReadBlockPlanning,
   onDone,
   onBusy,
@@ -411,6 +412,7 @@ export function RunForm({
   companyOnly: boolean;
   focusTarget?: "schedule" | "organisation";
   canPrepareOffer: boolean;
+  preferOffer?: boolean;
   canReadBlockPlanning: boolean;
   onDone: (
     result: "template" | "run",
@@ -421,6 +423,8 @@ export function RunForm({
 }) {
   const { t, i18n } = useTranslation("operations");
   const creatorText = useTranslation("courseCreator").t;
+  const promoteOffer =
+    focusTarget === "organisation" || (!original && preferOffer);
   const draftOnly = Boolean(initialTemplateId) && !original && !creator;
   const stepId = useId();
   const [step, setStep] = useState<CourseStep>(
@@ -1625,6 +1629,19 @@ export function RunForm({
                 canPrepareOffer ? "offerHint" : "courseDraftDescription",
               )}
             </p>
+            {preferOffer && !activeOrganisation && (
+              <div className="form-actions">
+                <Notice>{t("offerOrganisationRequired")}</Notice>
+                <Button
+                  type="button"
+                  variant="secondary"
+                  disabled={save.isPending}
+                  onClick={() => goToStep("information")}
+                >
+                  {t("chooseOrganisationForOffer")}
+                </Button>
+              </div>
+            )}
           </>
         )}
         <div
@@ -1643,7 +1660,7 @@ export function RunForm({
           )}
           <Button
             type="submit"
-            variant={focusTarget === "organisation" ? "secondary" : "default"}
+            variant={promoteOffer ? "secondary" : "default"}
             disabled={
               !online ||
               save.isPending ||
@@ -1659,12 +1676,10 @@ export function RunForm({
               ["draft", "published", "filled"].includes(status),
             ) &&
             canPrepareOffer &&
-            (activeOrganisation || focusTarget === "organisation") && (
+            (activeOrganisation || promoteOffer) && (
               <Button
                 type="button"
-                variant={
-                  focusTarget === "organisation" ? "default" : "secondary"
-                }
+                variant={promoteOffer ? "default" : "secondary"}
                 disabled={
                   !online ||
                   !activeOrganisation ||

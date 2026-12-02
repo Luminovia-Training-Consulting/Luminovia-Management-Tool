@@ -691,7 +691,9 @@ it.each([
       ? within(await screen.findByRole("dialog"))
       : screen;
     await userEvent.click(
-      source.getByRole("button", { name: "Aus Vorlage erstellen" }),
+      source.getByRole("button", {
+        name: "Durchführung und Auftrag vorbereiten",
+      }),
     );
     const dialog = within(
       await screen.findByRole("dialog", {
@@ -1000,6 +1002,44 @@ it("uses one selected company for the library and refuses a deep link to another
   expect(
     editor.queryByRole("option", { name: "First company template" }),
   ).not.toBeInTheDocument();
+});
+
+it("keeps the template offer path visible while the run still needs a company", async () => {
+  renderCourses({
+    permissions: ["courses.manage", "jobs.manage"],
+    roles: ["admin"],
+    organisations: [organisation],
+    templates: [{ ...template, owner_organisation_id: null }],
+    path: "/courses?tab=templates",
+  });
+  await userEvent.click(
+    await screen.findByRole("button", {
+      name: "Durchführung und Auftrag vorbereiten",
+    }),
+  );
+  const dialog = within(
+    await screen.findByRole("dialog", {
+      name: "Kurs- und Auftragsassistent starten",
+    }),
+  );
+  await courseStep(dialog, "Prüfen und speichern");
+  expect(dialog.getByText(/Wähle ein aktives Unternehmen/)).toBeVisible();
+  expect(
+    dialog.getByRole("button", { name: "Speichern und zum Auftrag" }),
+  ).toBeDisabled();
+  await userEvent.click(
+    dialog.getByRole("button", {
+      name: "Organisation für den Auftrag auswählen",
+    }),
+  );
+  await userEvent.selectOptions(
+    dialog.getByLabelText("Organisation"),
+    companyId,
+  );
+  await courseStep(dialog, "Prüfen und speichern");
+  expect(
+    dialog.getByRole("button", { name: "Speichern und zum Auftrag" }),
+  ).toBeEnabled();
 });
 
 it("opens the organisation field from the marketplace section and continues after saving", async () => {

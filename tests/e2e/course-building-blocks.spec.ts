@@ -141,7 +141,7 @@ test("Course source template plans ten real sessions and one linked net-only tea
         fullPage: true,
     });
     await sourceDialog
-        .getByRole("button", {name: "Aus Vorlage erstellen", exact: true})
+        .getByRole("button", {name: "Durchführung und Auftrag vorbereiten", exact: true})
         .click();
     const runDialog = page.getByRole("dialog", {
         name: "Kurs- und Auftragsassistent starten",

@@ -167,7 +167,7 @@ test("admin persists private customer/contact, course template/run and safe unpu
     });
     await expect(templateCard).toBeVisible();
     await templateCard
-        .getByRole("button", {name: "Aus Vorlage erstellen", exact: true})
+        .getByRole("button", {name: "Durchführung und Auftrag vorbereiten", exact: true})
         .click();
     dialog = page.getByRole("dialog", {name: "Kurs- und Auftragsassistent starten", exact: true});
     await expect(

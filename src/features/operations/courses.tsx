@@ -469,6 +469,11 @@ export function CoursesPage() {
     setCourseView({}, true);
     editRun(run, "schedule");
   };
+  const templateRunAction = t(
+    canPrepareOffer
+      ? "prepareRunAndOfferFromTemplate"
+      : "createRunFromTemplate",
+  );
   const planRun = (templateId: string) => {
     // Keep the validated template in the URL until the first acknowledged save.
     setCourseView({
@@ -1513,7 +1518,7 @@ export function CoursesPage() {
                     disabled={!online}
                     onClick={() => planRun(template.id)}
                   >
-                    {t("createRunFromTemplate")}
+                    {templateRunAction}
                   </Button>
                 )}
                 {canEditTemplate(template) && (
@@ -1699,6 +1704,13 @@ export function CoursesPage() {
                 key={`${creatorId}:${creatorEpoch}`}
                 creator={{ id: creatorId, saved: creatorRecord }}
                 initialTemplateId={creatorTemplate?.id}
+                preferOffer={
+                  canPrepareOffer &&
+                  Boolean(
+                    creatorTemplateParam ||
+                    creatorRecord?.payload?.run.template_id,
+                  )
+                }
                 initialSchedule={calendarPlan}
                 reloadCreator={() => {
                   void creatorRead.refetch().then((result) => {
@@ -1814,7 +1826,7 @@ export function CoursesPage() {
                   disabled={!online || Boolean(templateDetail.archived_at)}
                   onClick={() => planRun(templateDetail.id)}
                 >
-                  {t("createRunFromTemplate")}
+                  {templateRunAction}
                 </Button>
                 {canEditTemplate(templateDetail) && (
                   <Button
