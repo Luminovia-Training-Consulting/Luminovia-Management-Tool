@@ -231,6 +231,35 @@ it("retains only personal links without live staff finance rights", async () => 
   expect(screen.queryByRole("link", { name: "platformFinance" })).toBeNull();
 });
 
+it("links a dual-role course manager to LMS reports without showing financial sections", async () => {
+  state.roles = ["management", "lecturer"];
+  state.permissions = ["courses.manage"];
+  state.learningStaff = true;
+  const user = userEvent.setup();
+  open("/finance");
+  await screen.findByRole("heading", { name: "Overview" });
+  const scopes = within(
+    await screen.findByRole("navigation", { name: "financeScope" }),
+  );
+  const link = scopes.getByRole("link", { name: "financePlatformLearning" });
+  expect(link).toHaveAttribute("href", "/admin/finance/analytics/learning");
+  await user.click(link);
+  expect(
+    await screen.findByRole("heading", { name: "LMS reports" }),
+  ).toBeVisible();
+  expect(
+    screen.getAllByRole("link", { name: "financePlatformLearning" }),
+  ).toHaveLength(1);
+  expect(screen.queryByRole("link", { name: "platformFinance" })).toBeNull();
+  expect(
+    screen.queryByRole("navigation", { name: "platformFinance" }),
+  ).toBeNull();
+  await user.click(screen.getByRole("link", { name: "financePersonalFees" }));
+  expect(
+    await screen.findByRole("heading", { name: "Overview" }),
+  ).toBeVisible();
+});
+
 it("forwards management invoice-series bookmarks for dual-role users to the platform view", async () => {
   state.roles = ["management", "lecturer"];
   state.permissions = ["finance.manage"];

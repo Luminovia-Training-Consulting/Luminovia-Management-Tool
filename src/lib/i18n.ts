@@ -64,6 +64,10 @@ const pairs: Record<string, [string, string]> = {
   myFinance: ["Meine Finanzen", "My finances"],
   myInvoiceExports: ["Rechnungsexporte", "Invoice exports"],
   companyFinance: ["Unternehmensfinanzen", "Company finances"],
+  financePlatformLearning: [
+    "LMS-Analysen der Plattform",
+    "Platform LMS analytics",
+  ],
   platformFinance: ["Plattformfinanzen", "Platform finances"],
   platformFinanceDescription: [
     "Finanzübersicht, Buchhaltung, Exporte und Analysen der Plattform",

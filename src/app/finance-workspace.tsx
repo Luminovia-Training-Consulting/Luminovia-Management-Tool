@@ -154,46 +154,59 @@ export function FinanceWorkspace({ scope }: { scope: FinanceScope }) {
         (scope === "company"
           ? learning.data.organisations.some(({ company }) => company)
           : learning.data[scope])));
-  const platformPath = access.staff.overview
+  const platformFinancePath = access.staff.overview
     ? financeRoots.staff
     : access.staff.analytics
       ? financeRoots.staff + "/analytics"
       : undefined;
+  const learningOnlyPath =
+    access.staff.learning && learning.isSuccess && learning.data.staff
+      ? financeRoots.staff + "/analytics/learning"
+      : undefined;
+  const staffPath = platformFinancePath ?? learningOnlyPath;
   return (
     <>
-      {scope !== "company" && access.personal.overview && platformPath && (
+      {scope !== "company" && access.personal.overview && staffPath && (
         <nav className="finance-scope-nav" aria-label={t("financeScope")}>
           <NavLink to={financeRoots.personal}>
             {t("financePersonalFees")}
           </NavLink>
-          <NavLink to={platformPath}>{t("platformFinance")}</NavLink>
-        </nav>
-      )}
-      <nav
-        className="finance-section-nav"
-        aria-label={t(
-          scope === "staff"
-            ? "platformFinance"
-            : scope === "company"
-              ? "companyFinance"
-              : "myFinance",
-        )}
-      >
-        {visible.map(({ suffix: path, label }) => (
-          <NavLink key={path} to={base + path} end>
+          <NavLink to={staffPath}>
             {t(
-              scope === "personal" && path === "/accounting"
-                ? "myInvoiceExports"
-                : label,
+              platformFinancePath
+                ? "platformFinance"
+                : "financePlatformLearning",
             )}
           </NavLink>
-        ))}
-        {canSeeLearning && (
-          <NavLink to={base + "/analytics/learning"} end>
-            {t("learningAnalytics:title")}
-          </NavLink>
-        )}
-      </nav>
+        </nav>
+      )}
+      {visible.length > 0 && (
+        <nav
+          className="finance-section-nav"
+          aria-label={t(
+            scope === "staff"
+              ? "platformFinance"
+              : scope === "company"
+                ? "companyFinance"
+                : "myFinance",
+          )}
+        >
+          {visible.map(({ suffix: path, label }) => (
+            <NavLink key={path} to={base + path} end>
+              {t(
+                scope === "personal" && path === "/accounting"
+                  ? "myInvoiceExports"
+                  : label,
+              )}
+            </NavLink>
+          ))}
+          {canSeeLearning && (
+            <NavLink to={base + "/analytics/learning"} end>
+              {t("learningAnalytics:title")}
+            </NavLink>
+          )}
+        </nav>
+      )}
       <Outlet />
     </>
   );
