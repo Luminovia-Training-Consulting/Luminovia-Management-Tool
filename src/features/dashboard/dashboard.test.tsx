@@ -537,6 +537,54 @@ describe("role-aware dashboard previews", () => {
       screen.queryByText("Dein Raum für gute Lehre."),
     ).not.toBeInTheDocument();
   });
+  it("expires ended calendar entries on an open dashboard without refetching", async () => {
+    vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
+    const end = new Date(Date.now() + 2_000).toISOString();
+    fake.tables.personal_events = [
+      {
+        id: "ending",
+        user_id: fake.actor,
+        title: "Finishing preparation",
+        starts_at: ahead(-1),
+        ends_at: end,
+      },
+      ...(fake.tables.personal_events as object[]),
+    ];
+    (
+      fake.rpcData.job_dashboard as { next_assignments: unknown[] }
+    ).next_assignments = [
+      {
+        id: "59b238c5-528b-49be-9b71-010ac4538096",
+        starts_at: ahead(-0.5),
+        ends_at: end,
+        job: {
+          id: "f63d8304-e283-44aa-902a-85ced878857a",
+          title: "Finishing confirmed class",
+        },
+      },
+    ];
+    setup();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(100);
+    });
+    const calendar = within(
+      screen.getByRole("region", { name: "Mein Kalender im Blick" }),
+    );
+    expect(calendar.getByText("Finishing preparation")).toBeVisible();
+    expect(calendar.getByText("Finishing confirmed class")).toBeVisible();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1_900);
+    });
+    expect(calendar.queryByText("Finishing preparation")).toBeNull();
+    expect(calendar.queryByText("Finishing confirmed class")).toBeNull();
+    expect(calendar.getByText("My private preparation")).toBeVisible();
+    expect(
+      fake.calls.filter(
+        ({ method, table }) => method === "from" && table === "personal_events",
+      ),
+    ).toHaveLength(1);
+    expect(rpcCalls("job_dashboard")).toHaveLength(1);
+  });
   it("access errors hide retained file metadata instead of showing a stale private title", async () => {
     const { client } = setup();
     expect(await screen.findByText("Fictional handout.txt")).toBeVisible();

@@ -38,21 +38,22 @@ import "./changes.css";
 import "./delivery.css";
 
 type Cursor = { session_id: string; scheduled_start: string };
+type DeliveryListView = { scope: DeliveryScope; cursors: Cursor[] };
 
 function DeliveryList({
   actor,
   scopes,
+  view,
+  onViewChange,
 }: {
   actor: string;
   scopes: DeliveryScope[];
+  view: DeliveryListView | undefined;
+  onViewChange: (view: DeliveryListView) => void;
 }) {
   const { t } = useTranslation("teachingDelivery");
-  const [view, setView] = useState({
-    scope: scopes[0],
-    cursors: [] as Cursor[],
-  });
-  const scope = scopes.includes(view.scope) ? view.scope : scopes[0];
-  const cursors = scope === view.scope ? view.cursors : [];
+  const scope = view && scopes.includes(view.scope) ? view.scope : scopes[0];
+  const cursors = view?.scope === scope ? view.cursors : [];
   return (
     <section className="panel delivery-stack">
       {scopes.length > 1 && (
@@ -61,7 +62,7 @@ function DeliveryList({
             id="delivery-scope"
             value={scope}
             onChange={(event) =>
-              setView({
+              onViewChange({
                 scope: event.target.value as DeliveryScope,
                 cursors: [],
               })
@@ -80,7 +81,7 @@ function DeliveryList({
         actor={actor}
         scope={scope}
         cursors={cursors}
-        onCursorsChange={(next) => setView({ scope, cursors: next })}
+        onCursorsChange={(next) => onViewChange({ scope, cursors: next })}
       />
     </section>
   );
@@ -574,8 +575,13 @@ function DeliveryDetail({
 }
 
 export function DeliveryPage() {
-  const { t } = useTranslation("teachingDelivery");
   const actor = useAuth().session!.user.id;
+  return <DeliveryWorkspace key={actor} actor={actor} />;
+}
+
+function DeliveryWorkspace({ actor }: { actor: string }) {
+  const { t } = useTranslation("teachingDelivery");
+  const [listView, setListView] = useState<DeliveryListView>();
   const [params] = useSearchParams();
   const sessionParam = params.get("session");
   const hasSession = sessionParam !== null;
@@ -621,7 +627,12 @@ export function DeliveryPage() {
       ) : roles.isPending || permissions.isPending ? (
         <Loading />
       ) : scopes.length ? (
-        <DeliveryList actor={actor} scopes={scopes} />
+        <DeliveryList
+          actor={actor}
+          scopes={scopes}
+          view={listView}
+          onViewChange={setListView}
+        />
       ) : (
         <p>{t("empty")}</p>
       )}

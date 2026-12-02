@@ -1,10 +1,11 @@
 /** Search and browse the authorized article and discussion lists from one directory. */
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { useSearchParams } from "react-router-dom";
+import { useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import { LockKeyhole, Pin } from "lucide-react";
 import { ErrorState, Field, Loading } from "../../components/common";
+import { Button } from "../../components/ui/button";
 import {
   categoriesQuery,
   forumListQuery,
@@ -18,30 +19,56 @@ import "./knowledge.css";
 export function ForumDirectory({ actor }: { actor: string }) {
   const { t, i18n } = useTranslation("knowledge");
   const [params, setParams] = useSearchParams();
+  const { hash } = useLocation();
+  const navigate = useNavigate();
   const search = params.get("q") ?? "";
-  const [input, setInput] = useState(search);
-  const kind = params.get("type") ?? "";
-  const locale = params.get("language") ?? "";
+  const [draft, setDraft] = useState({ search, input: search });
+  // An unsubmitted draft belongs to the URL it was entered on.
+  if (draft.search !== search) setDraft({ search, input: search });
+  const kind = params.get("type");
+  const locale = params.get("language");
   const category = params.get("category") ?? "";
   const archived = params.get("archived") === "1";
+  const allowDiscussions = kind !== "article";
+  const allowArticles = kind !== "discussion";
   const access = useQuery(knowledgeAccessQuery(actor));
   const enabled = access.isSuccess && access.data.can_author;
   const forumCategories = useQuery({
     ...categoriesQuery(actor, "forum"),
-    enabled,
+    enabled: enabled && allowDiscussions,
   });
   const wikiCategories = useQuery({
     ...categoriesQuery(actor, "wiki"),
-    enabled,
+    enabled: enabled && allowArticles,
   });
-  const categories = [
-    ...(kind === "article" ? [] : (forumCategories.data ?? [])),
-    ...(kind === "discussion" ? [] : (wikiCategories.data ?? [])),
-  ].filter((item) => !item.archived);
+  const categoryQueries = [
+    ...(allowDiscussions ? [forumCategories] : []),
+    ...(allowArticles ? [wikiCategories] : []),
+  ];
+  const categories = categoryQueries
+    .flatMap((query) => (query.isSuccess ? query.data : []))
+    .filter((item) => !item.archived);
   const chosenCategory = categories.find(({ id }) => id === category);
-  const showDiscussions = kind !== "article" && chosenCategory?.kind !== "wiki";
+  // A category bookmark must never fall through to an unfiltered list.
+  const unresolvedCategory = Boolean(category && !chosenCategory);
+  const categoryPending =
+    unresolvedCategory && categoryQueries.some((query) => query.isPending);
+  const categoryFailed =
+    unresolvedCategory &&
+    !categoryPending &&
+    categoryQueries.some((query) => query.isError);
+  const categoryUnavailable =
+    unresolvedCategory && !categoryPending && !categoryFailed;
+  const showDiscussions =
+    enabled &&
+    !unresolvedCategory &&
+    allowDiscussions &&
+    chosenCategory?.kind !== "wiki";
   const showArticles =
-    kind !== "discussion" && chosenCategory?.kind !== "forum";
+    enabled &&
+    !unresolvedCategory &&
+    allowArticles &&
+    chosenCategory?.kind !== "forum";
   const discussions = useQuery({
     ...forumListQuery(
       actor,
@@ -49,17 +76,17 @@ export function ForumDirectory({ actor }: { actor: string }) {
       chosenCategory?.kind === "forum" ? category : "",
       archived && access.data?.can_moderate_forum === true,
     ),
-    enabled: enabled && showDiscussions,
+    enabled: showDiscussions,
   });
   const articles = useQuery({
     ...wikiListQuery(
       actor,
       search,
-      locale,
+      locale === "de" || locale === "en" ? locale : "",
       chosenCategory?.kind === "wiki" ? category : "",
       archived && access.data?.can_publish_wiki === true,
     ),
-    enabled: enabled && showArticles,
+    enabled: showArticles,
   });
   const entries = [
     ...(showDiscussions && discussions.isSuccess
@@ -80,6 +107,7 @@ export function ForumDirectory({ actor }: { actor: string }) {
     );
   });
   const pending =
+    categoryPending ||
     (showDiscussions && discussions.isPending) ||
     (showArticles && articles.isPending);
   const failed =
@@ -90,7 +118,11 @@ export function ForumDirectory({ actor }: { actor: string }) {
     if (value) next.set(key, value);
     else next.delete(key);
     if (key === "type") next.delete("category");
-    setParams(next, { replace: true });
+    if (next.toString() !== params.toString())
+      void navigate(
+        { search: next.toString(), hash },
+        { preventScrollReset: true },
+      );
   };
   const openEntry = (isArticle: boolean, id: string) => {
     const next = new URLSearchParams(params);
@@ -104,22 +136,22 @@ export function ForumDirectory({ actor }: { actor: string }) {
       next.delete("page");
       next.set("thread", id);
     }
-    setParams(next);
+    if (next.toString() !== params.toString()) setParams(next);
   };
   const german = i18n.language.startsWith("de");
   return (
     <aside className="knowledge-directory panel">
       <KnowledgeListSearch
         kind="combined"
-        draft={input}
-        onDraftChange={setInput}
+        draft={draft.input}
+        onDraftChange={(input) => setDraft({ search, input })}
         onSearch={(value) => updateFilter("q", value)}
       />
       <details className="knowledge-directory-filters">
         <summary>{t("knowledgeFilters")}</summary>
         <Field id="knowledge-entry-type" label={t("entryType")}>
           <select
-            value={kind}
+            value={kind === "article" || kind === "discussion" ? kind : ""}
             onChange={(event) => updateFilter("type", event.target.value)}
           >
             <option value="">{t("all")}</option>
@@ -129,10 +161,17 @@ export function ForumDirectory({ actor }: { actor: string }) {
         </Field>
         <Field id="knowledge-category" label={t("category")}>
           <select
-            value={chosenCategory?.id ?? ""}
+            value={category}
             onChange={(event) => updateFilter("category", event.target.value)}
           >
             <option value="">{t("all")}</option>
+            {unresolvedCategory && (
+              <option value={category} disabled>
+                {categoryPending
+                  ? t("loading", { ns: "translation" })
+                  : t("selectedCategoryUnavailable")}
+              </option>
+            )}
             {categories.map((item) => (
               <option key={item.id} value={item.id}>
                 {german ? item.label_de : item.label_en} ·{" "}
@@ -144,7 +183,7 @@ export function ForumDirectory({ actor }: { actor: string }) {
         {showArticles && (
           <Field id="knowledge-language" label={t("language")}>
             <select
-              value={locale}
+              value={locale === "de" || locale === "en" ? locale : ""}
               onChange={(event) => updateFilter("language", event.target.value)}
             >
               <option value="">{t("all")}</option>
@@ -167,6 +206,28 @@ export function ForumDirectory({ actor }: { actor: string }) {
         )}
       </details>
       {pending && <Loading />}
+      {categoryFailed && (
+        <ErrorState
+          retry={() => {
+            for (const query of categoryQueries)
+              if (query.isError) void query.refetch();
+          }}
+        />
+      )}
+      {categoryUnavailable && (
+        <p role="status" className="muted">
+          {t("selectedCategoryUnavailable")}
+        </p>
+      )}
+      {(categoryFailed || categoryUnavailable) && (
+        <Button
+          type="button"
+          variant="ghost"
+          onClick={() => updateFilter("category", "")}
+        >
+          {t("clearCategoryFilter")}
+        </Button>
+      )}
       {failed && (
         <ErrorState
           retry={() => {
@@ -215,7 +276,7 @@ export function ForumDirectory({ actor }: { actor: string }) {
             );
           })}
         </ul>
-      ) : !pending && !failed ? (
+      ) : !pending && !failed && !unresolvedCategory ? (
         <p className="muted">{t("noKnowledgeResults")}</p>
       ) : null}
     </aside>

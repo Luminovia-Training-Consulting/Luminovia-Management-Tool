@@ -13,6 +13,7 @@ import { DateTime } from "luxon";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { AnalyticsPage } from "./analytics";
 import { ProfileOutlook } from "./profile-outlook";
+import RevenueForecast from "./revenue-forecast";
 import { analyticsPreset, analyticsUntil } from "./period";
 import type { AnalyticsAccess, AnalyticsReport } from "./schema";
 import i18n from "../../lib/i18n";
@@ -431,6 +432,81 @@ it("applies the finance scenario probability and hides the global scenario when 
   await screen.findByRole("heading", { name: "Confirmed assignments" });
   expect(
     screen.queryByRole("heading", { name: "Open work scenario" }),
+  ).not.toBeInTheDocument();
+});
+
+it("keeps real zero margins and hides the margin disclosure for an empty forecast window", async () => {
+  const user = userEvent.setup();
+  rpc.mockImplementation(
+    (
+      _name: string,
+      input: {
+        p_from: string;
+        p_until: string;
+        p_pipeline_probability: number;
+      },
+    ) => ({
+      abortSignal: async () => ({
+        error: null,
+        data: {
+          from: input.p_from,
+          until: input.p_until,
+          time_zone: "Europe/Berlin",
+          pipeline_probability: input.p_pipeline_probability,
+          gross_authorized: true,
+          payment_basis: "lecturer_invoice_payment_records",
+          months:
+            DateTime.fromISO(input.p_until).diff(
+              DateTime.fromISO(input.p_from),
+              "days",
+            ).days === 90
+              ? [
+                  {
+                    month: "2026-11-01",
+                    currency: "EUR",
+                    accepted_lecturer_cost: 100,
+                    accepted_gross_known: 100,
+                    accepted_margin_known: 0,
+                    unknown_gross_claims: 0,
+                    pipeline_cost_unknown_positions: 0,
+                    pipeline_lecturer_cost_known: 0,
+                    pipeline_gross_known: 0,
+                    pipeline_margin_known: 0,
+                    lecturer_invoice_payments: 0,
+                  },
+                ]
+              : [],
+        },
+      }),
+    }),
+  );
+  const cache = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+  render(
+    <QueryClientProvider client={cache}>
+      <RevenueForecast actor="fictional-actor" zone="Europe/Berlin" compact />
+    </QueryClientProvider>,
+  );
+  const margin = await screen.findByText("Known platform margin", {
+    selector: "summary",
+  });
+  await user.click(margin);
+  expect(
+    within(margin.closest("details")!).getAllByText("€0.00", {
+      selector: "dd",
+    }),
+  ).toHaveLength(2);
+
+  await user.click(
+    screen.getByText("Adjust forecast", { exact: false, selector: "summary" }),
+  );
+  await user.selectOptions(screen.getByLabelText("Forecast window"), "30");
+  expect(
+    await screen.findByText("There are no forecast values in this currency."),
+  ).toBeVisible();
+  expect(
+    screen.queryByText("Known platform margin", { selector: "summary" }),
   ).not.toBeInTheDocument();
 });
 

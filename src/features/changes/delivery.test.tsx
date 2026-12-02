@@ -159,6 +159,48 @@ it("recovers from a session that became unavailable after the lecturer opened th
   ).toHaveLength(1);
 });
 
+it("retains the selected audience and page when returning from a delivery record", async () => {
+  const firstPageItem = {
+    ...item,
+    session_id: "ed000000-0000-4000-8000-000000000031",
+    title: "Earlier page",
+  };
+  state.rpc.mockImplementation(
+    (name: string, args?: { p_before_id?: string }) => {
+      if (name === "get_my_permissions") return response(["courses.manage"]);
+      if (name === "delivery_sessions")
+        return args?.p_before_id === firstPageItem.session_id
+          ? response({ items: [item], has_more: false })
+          : response({ items: [firstPageItem], has_more: true });
+      if (name === "delivery_session") return response(item);
+      if (name === "delivery_history")
+        return response({ submissions: [], events: [] });
+      return response(null, { code: "42501" });
+    },
+  );
+  mount("/delivery");
+  const user = userEvent.setup();
+  const view = await screen.findByRole("combobox", { name: "View" });
+  expect(view).toHaveValue("management");
+  await user.selectOptions(view, "own");
+  await user.click(
+    await screen.findByRole("button", { name: "More sessions" }),
+  );
+  await user.click(await screen.findByRole("link", { name: item.title }));
+  expect(
+    await screen.findByRole("heading", { name: item.title }),
+  ).toBeVisible();
+  await user.click(
+    screen.getByRole("link", { name: "Delivery evidence overview" }),
+  );
+  expect(await screen.findByRole("combobox", { name: "View" })).toHaveValue(
+    "own",
+  );
+  expect(await screen.findByRole("link", { name: item.title })).toBeVisible();
+  expect(screen.getByRole("button", { name: "Previous page" })).toBeVisible();
+  expect(screen.queryByRole("link", { name: firstPageItem.title })).toBeNull();
+});
+
 it.each(["broken-link", ""])(
   "offers delivery overview without requesting an invalid session (%s)",
   async (id) => {

@@ -119,17 +119,18 @@ export default function RevenueForecast({
       ),
     },
   ];
-  const margin: ChartSeries[] = data?.gross_authorized
-    ? [
-        {
-          name: t("confirmedPlatformMargin"),
-          tone: "past",
-          values: months.map((row) => row.accepted_margin_known),
-        },
-      ]
-    : [];
+  const margin: ChartSeries[] =
+    data?.gross_authorized && months.length > 0
+      ? [
+          {
+            name: t("confirmedPlatformMargin"),
+            tone: "past",
+            values: months.map((row) => row.accepted_margin_known),
+          },
+        ]
+      : [];
   if (
-    data?.gross_authorized &&
+    margin.length > 0 &&
     months.every((row) => row.pipeline_margin_known !== undefined)
   ) {
     margin.push({

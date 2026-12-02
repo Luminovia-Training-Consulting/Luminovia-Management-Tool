@@ -39,6 +39,13 @@ it.each([true, false])(
   },
 );
 
+it("starts in English without a saved interface language", async () => {
+  localStorage.removeItem("luminovia.language");
+  const { default: i18n } = await import("./i18n");
+  expect(i18n.t("login")).toBe("Sign in");
+  expect(document.documentElement.lang).toBe("en");
+});
+
 it("initialises the interface when browser preference storage is blocked", async () => {
   vi.spyOn(Storage.prototype, "getItem").mockImplementation(() => {
     throw new DOMException("Storage blocked", "SecurityError");
@@ -46,8 +53,8 @@ it("initialises the interface when browser preference storage is blocked", async
   const loaded = Promise.resolve().then(() => import("./i18n"));
   await expect(loaded).resolves.toBeDefined();
   const { default: i18n } = await loaded;
-  expect(i18n.language).toBe("de");
-  expect(document.documentElement.lang).toBe("de");
+  expect(i18n.language).toBe("en");
+  expect(document.documentElement.lang).toBe("en");
 });
 
 it("changes language and document semantics even when preference writes fail", async () => {
@@ -55,9 +62,7 @@ it("changes language and document semantics even when preference writes fail", a
   vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
     throw new DOMException("Storage full", "QuotaExceededError");
   });
-  await expect(
-    Promise.resolve().then(() => i18n.changeLanguage("en")),
-  ).resolves.toBeDefined();
-  expect(i18n.t("login")).toBe("Sign in");
-  expect(document.documentElement.lang).toBe("en");
+  await expect(i18n.changeLanguage("de")).resolves.toBeDefined();
+  expect(i18n.t("login")).toBe("Anmelden");
+  expect(document.documentElement.lang).toBe("de");
 });

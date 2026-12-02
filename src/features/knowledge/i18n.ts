@@ -20,6 +20,11 @@ const pairs: Record<string, [string, string]> = {
   entryType: ["Beitragstyp", "Post type"],
   threadType: ["Diskussion", "Discussion"],
   articleType: ["Fachartikel", "Article"],
+  selectedCategoryUnavailable: [
+    "Die ausgewählte Kategorie ist nicht verfügbar.",
+    "The selected category is unavailable.",
+  ],
+  clearCategoryFilter: ["Kategoriefilter entfernen", "Clear category filter"],
   knowledgeFilters: ["Filter", "Filters"],
   noKnowledgeResults: [
     "Keine passenden Beiträge gefunden.",
