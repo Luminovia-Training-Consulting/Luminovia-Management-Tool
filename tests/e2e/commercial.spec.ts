@@ -221,16 +221,19 @@ test("lecturers save their own contract PDFs from their profile", async ({page})
     const filename = `lecturer-contract-${randomUUID().slice(0, 8)}.pdf`;
     await login(page, lecturer);
     await page.goto("/profile");
-    await page.getByRole("link", {name: "Meine Verträge", exact: true}).click();
-    const files = page.getByRole("region", {name: "Eigene Vertragsdateien"});
-    await files.getByLabel("Eigenen Vertrag hochladen", {exact: true}).setInputFiles({
+    const contract = page.getByRole("region", {name: "Mein Vertrag"});
+    const openFiles = contract.getByText("Eigene Vertragsdateien", {exact: true});
+    await expect(contract.getByRole("link", {name: "Vertragsverlauf"})).toHaveAttribute("href", "/profile/contracts");
+    await openFiles.click();
+    await contract.getByLabel("Eigenen Vertrag hochladen", {exact: true}).setInputFiles({
         name: filename,
         mimeType: "application/pdf",
         buffer: fictionalPdf(),
     });
-    await expect(files.getByText(/PDF geprüft und bereit/)).toBeVisible({timeout: 45_000});
+    await expect(contract.getByText(/PDF geprüft und bereit/)).toBeVisible({timeout: 45_000});
     await page.reload();
-    await expect(files.getByText(filename, {exact: true})).toBeVisible();
+    await openFiles.click();
+    await expect(contract.getByText(filename, {exact: true})).toBeVisible();
     const saved = await service()
         .from("documents")
         .select("owner_id,uploaded_by,scope,kind,status")
