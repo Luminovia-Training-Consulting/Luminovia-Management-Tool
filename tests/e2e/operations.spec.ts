@@ -439,6 +439,7 @@ test("opens price and compensation directly from a template and saves the linked
     await offer.getByRole("button", {name: "Zu Preis und Honorar"}).click();
     const pricing = offer.getByRole("group", {name: "Kundenpreis und Dozierendenhonorar"});
     await expect(pricing).toBeFocused();
+    await a11y(page);
     await pricing.getByLabel("Einheit", {exact: true}).selectOption("fixed_total");
     const total = pricing.getByLabel("Voller Auftragspreis gesamt");
     await total.fill("420");
