@@ -60,6 +60,54 @@ describe("downloadable domain contracts", () => {
     }
   });
 
+  it("documents company account organisation creation only in the internal portal", () => {
+    const path = "/rest/v1/rpc/create_account_organisation";
+    for (const includeNonInteractive of [false, true]) {
+      const operation = portalOpenApi(backend, includeNonInteractive).paths[
+        path
+      ];
+      expect(operation).toMatchObject({
+        post: {
+          operationId: "createAccountOrganisation",
+          description: expect.stringContaining("organisations.manage"),
+          requestBody: {
+            content: {
+              "application/json": {
+                schema: {
+                  properties: {
+                    p_request_id: { type: "string", format: "uuid" },
+                    p_name: { type: "string", minLength: 1, maxLength: 200 },
+                  },
+                  required: ["p_request_id", "p_name"],
+                },
+              },
+            },
+          },
+          responses: {
+            "200": {
+              content: {
+                "application/json": {
+                  schema: { type: "string", format: "uuid" },
+                },
+              },
+            },
+          },
+        },
+      });
+    }
+    for (const edition of [
+      "customer-managed",
+      "customer-self-hosted",
+    ] as const) {
+      const document = portalOpenApi(backend, true, {
+        ...internalInstallationBrand,
+        edition,
+        installationId: "90000000-0000-4000-8000-000000000000",
+      });
+      expect(document.paths).not.toHaveProperty(path);
+    }
+  });
+
   it("documents the legacy invitation without enabling mail from Swagger", () => {
     const path = "/functions/v1/invite-lecturer";
     const operation = portalOpenApi(backend, true).paths[path];
