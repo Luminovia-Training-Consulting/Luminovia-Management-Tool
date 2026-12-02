@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import {
+  act,
   cleanup,
   fireEvent,
   render,
@@ -46,7 +47,7 @@ vi.mock("./push-browser", () => ({
   currentPushToken: async () => mocks.token,
   browserSubscription: (...args: unknown[]) => mocks.subscribe(...args),
   bindPushDevice: (...args: unknown[]) => mocks.bind(...args),
-  clearPushDevice: () => mocks.clear(),
+  clearPushDevice: (...args: unknown[]) => mocks.clear(...args),
 }));
 vi.mock("../../lib/online", () => ({
   useOnline: () => mocks.online,
@@ -269,4 +270,66 @@ it("does not clear another login when current-device removal finishes after unmo
   complete(true);
   await waitFor(() => expect(mocks.remove).toHaveBeenCalledOnce());
   expect(mocks.clear).not.toHaveBeenCalled();
+});
+
+it("removes a server-confirmed device from the list even when its local cleanup fails", async () => {
+  mocks.token = "this-token";
+  const other = {
+    id: "other",
+    label: "Other device",
+    device_token: "other-token",
+    expires_at: "2099-01-01T00:00:00Z",
+  };
+  mocks.status.devices = [
+    {
+      ...other,
+      id: "this-browser",
+      label: "Fictional browser",
+      device_token: mocks.token,
+    },
+    other,
+  ];
+  mocks.remove.mockImplementationOnce(async () => {
+    mocks.status = {
+      ...mocks.status,
+      devices: [{ ...other, label: "Other device updated on server" }],
+    };
+    return true;
+  });
+  let failCleanup!: (error: Error) => void;
+  mocks.clear.mockImplementationOnce(
+    () =>
+      new Promise((_, reject) => {
+        failCleanup = reject;
+      }),
+  );
+  show();
+  const entry = (
+    await screen.findByText(/Fictional browser · Dieses Gerät ist verbunden/)
+  ).closest("li")!;
+  fireEvent.click(entry.querySelector("button")!);
+
+  await waitFor(() =>
+    expect(screen.queryByText(/Fictional browser/)).toBeNull(),
+  );
+  expect(
+    screen.getByRole("button", { name: "Push auf diesem Gerät aktivieren" }),
+  ).toBeDisabled();
+  expect(mocks.clear).toHaveBeenCalledWith(
+    "11111111-1111-4111-8111-111111111111",
+  );
+  await act(async () =>
+    failCleanup(new Error("Fictional storage unavailable")),
+  );
+
+  expect(await screen.findByRole("alert")).toHaveTextContent(
+    /Das Gerät wurde auf dem Server entfernt.*Browser konnte nicht vollständig entfernt werden/,
+  );
+  expect(screen.queryByText(/Push konnte nicht geändert werden/)).toBeNull();
+  expect(screen.queryByText("Push-Einstellung bestätigt.")).toBeNull();
+  expect(screen.getByText("Other device updated on server")).toBeVisible();
+  expect(
+    screen.getByRole("button", { name: "Push auf diesem Gerät aktivieren" }),
+  ).toBeEnabled();
+  expect(mocks.remove).toHaveBeenCalledExactlyOnceWith("this-browser");
 });
