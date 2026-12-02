@@ -39,6 +39,8 @@ import { useTranslation } from "react-i18next";
 import { PageNotFound } from "../components/page-not-found";
 import { isConfigured } from "../lib/supabase";
 import { permissionsQuery, userRolesQuery } from "../lib/queries";
+import { hasTeachingRole } from "../features/auth/internal-capabilities";
+import { canOpenPortalMaterials } from "../features/learning/portal-audience";
 import { isDatabasePermissionDenied } from "../lib/database-errors";
 // The shared shell/provider and contextual actions already load this module.
 import { DeletionsPage } from "../features/deletions/deletions";
@@ -349,7 +351,11 @@ function PortalAudience({
     );
   if (area === "learning") {
     if (roles.data.includes("participant")) return <Outlet />;
-    if (materialView && roles.data.includes("lecturer")) return <Outlet />;
+    if (materialView && canOpenPortalMaterials(roles.data, undefined))
+      return <Outlet />;
+    // Older teaching links used the learner entry point for the course list.
+    if (!params.has("view") && hasTeachingRole(roles.data))
+      return <Navigate to="/courses" replace />;
     if (
       (!programmeView && !materialView) ||
       isDatabasePermissionDenied(permissions.error)
@@ -358,7 +364,11 @@ function PortalAudience({
     if (permissions.isError)
       return <ErrorState retry={() => void permissions.refetch()} />;
     if (permissions.isPending) return <Loading />;
-    return permissions.data.includes("courses.manage") ? (
+    return (
+      materialView
+        ? canOpenPortalMaterials(roles.data, permissions.data)
+        : permissions.data.includes("courses.manage")
+    ) ? (
       <Outlet />
     ) : (
       <PageNotFound />

@@ -13,6 +13,7 @@ import {
   within,
   waitFor,
 } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MemoryRouter, useLocation } from "react-router-dom";
 import type { AuthChangeEvent, Session } from "@supabase/supabase-js";
@@ -59,7 +60,15 @@ vi.mock("../lib/supabase", () => ({
     }),
     from: (table: string) => {
       const builder: Record<string, unknown> = {};
-      for (const method of ["select", "eq", "order", "limit", "maybeSingle"])
+      for (const method of [
+        "select",
+        "eq",
+        "order",
+        "limit",
+        "maybeSingle",
+        "range",
+        "abortSignal",
+      ])
         builder[method] = () => builder;
       builder.then = (resolve: (value: unknown) => unknown) =>
         Promise.resolve({
@@ -280,7 +289,7 @@ it.each([
   ["client", "/readiness/fictional"],
   ["client", "/learning"],
   ["lecturer", "/enquiries"],
-  ["lecturer", "/learning"],
+  ["lecturer", "/learning?view=results"],
   ["lecturer", "/learning?view=programmes"],
   ["lecturer", "/my-reviews"],
   ["management", "/client"],
@@ -365,13 +374,51 @@ it("allows materials for course managers only while their permission remains act
   expect(screen.queryByText("Fictional learner workspace")).toBeNull();
 });
 
-it("allows assigned staff to reach the materials view without a participant role", async () => {
-  state.roles = ["lecturer"];
-  setup("/learning?view=materials");
-  expect(
-    await screen.findByRole("heading", { name: "Fictional learner workspace" }),
-  ).toBeVisible();
-});
+it.each(["lecturer", "senior_lecturer"])(
+  "opens course navigation and legacy course links for %s using the real portal router",
+  async (role) => {
+    const user = userEvent.setup();
+    state.roles = [role];
+    setup("/learning");
+    expect(
+      await screen.findByRole("heading", { name: "Meine Kurse" }),
+    ).toBeVisible();
+    expect(screen.getByLabelText("Current location")).toHaveTextContent(
+      /^\/courses$/,
+    );
+
+    const hub = () =>
+      within(screen.getByRole("navigation", { name: "Kursbereiche" }));
+    await user.click(hub().getByRole("button", { name: /^Kursbereitschaft/ }));
+    expect(
+      await screen.findByRole("heading", {
+        name: "Fictional course readiness",
+      }),
+    ).toBeVisible();
+    await user.click(hub().getByRole("button", { name: /^Durchführung/ }));
+    expect(
+      await screen.findByRole("heading", { name: "Fictional course delivery" }),
+    ).toBeVisible();
+    await user.click(
+      hub().getByRole("button", { name: /^Kurse Durchführungen/ }),
+    );
+    expect(
+      await screen.findByRole("heading", { name: "Meine Kurse" }),
+    ).toBeVisible();
+    await user.click(
+      screen.getByText("Kurswerkzeuge", { selector: "summary" }),
+    );
+    await user.click(screen.getByRole("link", { name: "Kursmaterialien" }));
+    expect(
+      await screen.findByRole("heading", {
+        name: "Fictional learner workspace",
+      }),
+    ).toBeVisible();
+    expect(screen.getByLabelText("Current location")).toHaveTextContent(
+      /^\/learning\?view=materials$/,
+    );
+  },
+);
 
 it("unmounts the programme view when a course manager loses permission", async () => {
   state.roles = ["management"];

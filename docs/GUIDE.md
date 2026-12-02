@@ -341,7 +341,7 @@ For a customer with recurring training arrangements, maintain named operational 
 
 In the internal portal, **Kurse & Durchführungen / Courses & delivery** shows up to 24 matching runs or templates per page. Switch views above the filters. Search covers the whole accessible list. To import records, open the import dialog next to the create action in the selected view. Use the page controls to browse, or open a course directly from its existing link.
 
-Open `/learning` and choose a currently permitted course. `/courses/:id/workspace` assembles different authorised views for current course management, confirmed assigned lecturers, enrolled/completed learners and linked customer organisations. A link is not an access grant; cancellation/removal/suspension can make a previously available page or download unavailable.
+Lecturers open **Meine Kurse / My courses** in **Kurse & Durchführungen / Courses & delivery** to see their available course runs. Open **Kurswerkzeuge / Course tools** for the materials library. Participants open their enrolled courses in the Learning workspace (`/learning`). `/courses/:id/workspace` assembles different authorised views for current course management, confirmed assigned lecturers, enrolled/completed learners and linked customer organisations. A link is not an access grant; cancellation/removal/suspension can make a previously available page or download unavailable.
 
 The workspace groups its sections under **Kurs & Materialien / Course & materials**, **Lernen & Bewertung / Learning & assessment**, and **Organisation / Administration**. Expand a group on desktop or use **Kursbereich / Course section** on a narrow screen. The workspace displays the selected section and keeps direct links to each authorised section.
 
