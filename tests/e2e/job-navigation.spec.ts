@@ -115,9 +115,16 @@ test("opens only the assigned course, member chat and own assignment calendar", 
     await tools.press("Enter");
     await expect(chat).toHaveAttribute("href", `/chats?room=${room}`);
     await expect(chat).toBeVisible();
+    const personal = page.getByText("Mein Auftrag", {exact: true});
+    if (page.viewportSize()!.width <= 640) {
+        const menu = await toolbar.locator(".job-related-menu > ul").boundingBox();
+        const next = await personal.boundingBox();
+        expect(menu!.y + menu!.height).toBeLessThanOrEqual(next!.y);
+    }
+    await tools.press("Escape");
     const actions = page.getByRole("region", {name: "Mein Auftrag"});
     await expect(actions.getByRole("link", {name: "Rechnung einreichen"})).toBeHidden();
-    await page.getByText("Mein Auftrag", {exact: true}).click();
+    await personal.click();
     await expect(actions.getByRole("link", {name: "Rechnung einreichen"})).toBeVisible();
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(true);
     await tools.click();

@@ -298,6 +298,10 @@
 }
 
 @media (max-width: 40rem) {
+  .job-related-actions {
+    align-items: flex-start;
+  }
+
   .job-related-actions > .button {
     flex: 1 1 100%;
   }
@@ -313,9 +317,9 @@
   }
 
   .job-related-menu > ul {
-    inset-inline: auto 0;
-    inline-size: max(100%, min(13rem, calc(100vw - 2rem)));
-    max-inline-size: calc(100vw - 2rem);
+    position: static;
+    inline-size: 100%;
+    max-inline-size: none;
   }
 }
 
