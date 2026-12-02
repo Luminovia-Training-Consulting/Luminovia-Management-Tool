@@ -305,6 +305,7 @@ export function DocumentOrganiser({
   return (
     <Dialog
       open
+      closeDisabled={save.isPending}
       onOpenChange={(open) => {
         if (!open && !save.isPending) onClose();
       }}
@@ -317,13 +318,14 @@ export function DocumentOrganiser({
         className="file-organisation-form"
         onSubmit={(e) => {
           e.preventDefault();
-          save.mutate();
+          if (online && authorised && !save.isPending) save.mutate();
         }}
       >
         <Field id={`${id}-tags`} label={t("ownTags")} hint={t("tagsHint")}>
           <textarea
             value={tags}
             maxLength={1240}
+            disabled={save.isPending}
             onChange={(e) => setTags(e.target.value)}
           />
         </Field>
@@ -335,6 +337,7 @@ export function DocumentOrganiser({
           <input
             value={folder}
             maxLength={80}
+            disabled={save.isPending}
             onChange={(e) => setFolder(e.target.value)}
           />
         </Field>

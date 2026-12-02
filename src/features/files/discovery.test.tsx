@@ -1065,6 +1065,46 @@ it("preserves the exact organisation editor and its private draft while a new fi
     vi.useRealTimers();
   }
 });
+
+it("locks the submitted organisation draft during a slow save and preserves it after a failed request", async () => {
+  const record = item();
+  let finish!: (result: unknown) => void;
+  const pending = new Promise((resolve) => (finish = resolve));
+  state.rpc.mockImplementation((name) =>
+    name === "document_discovery"
+      ? response({ items: [record], has_more: false, next_cursor: null })
+      : pending,
+  );
+  const user = userEvent.setup();
+  mount();
+  await screen.findByText(record.original_name);
+  const dialog = within(openCaptured("organise", record.original_name));
+  const tags = dialog.getByLabelText("Eigene Tags");
+  const folder = dialog.getByLabelText("Eigener virtueller Ordner");
+  const save = dialog.getByRole("button", { name: "Eigene Ordnung speichern" });
+  await user.type(folder, "Saved folder");
+  await waitFor(() => expect(save).toBeEnabled());
+  await user.click(save);
+  await waitFor(() => expect(tags).toBeDisabled());
+  expect(folder).toBeDisabled();
+  expect(dialog.getByRole("button", { name: "Schließen" })).toBeDisabled();
+  await user.type(tags, " should remain unchanged");
+  expect(tags).toHaveValue("PRIVATE room draft");
+  fireEvent.submit(save.closest("form")!);
+  expect(
+    state.rpc.mock.calls.filter(
+      ([name]) => name === "save_document_organisation",
+    ),
+  ).toHaveLength(1);
+
+  await act(async () => finish({ data: null, error: new Error("offline") }));
+  expect(await dialog.findByRole("alert")).toBeVisible();
+  expect(tags).toBeEnabled();
+  expect(folder).toBeEnabled();
+  expect(tags).toHaveValue("PRIVATE room draft");
+  expect(folder).toHaveValue("Saved folder");
+});
+
 it.each(["archive", "organise"] as const)(
   "removes captured %s state on42501 after the held filter and performs no mutation",
   async (mode) => {
