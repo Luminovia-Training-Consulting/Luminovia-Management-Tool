@@ -80,6 +80,8 @@ test("admin persists private customer/contact, course template/run and safe unpu
         email_confirm: true,
     });
     expect(created.error).toBeNull();
+    const profile = await service.from("profiles").update({locale: "de"}).eq("id", created.data.user!.id);
+    expect(profile.error).toBeNull();
     const role = await service
         .from("user_roles")
         .insert({user_id: created.data.user!.id, role: "admin"});

@@ -7,7 +7,7 @@ test("calendar jumps to a civil date, keeps the view and restores keyboard focus
   page,
 }) => {
   await withApiFixture(async ({ actor }) => {
-    const lecturer = await actor("fictional-calendar-navigation", "lecturer");
+    const lecturer = await actor("fictional-calendar-navigation", "lecturer", "de");
     await login(page, lecturer.email);
     const requestedWindows = {
       personal_events: [],

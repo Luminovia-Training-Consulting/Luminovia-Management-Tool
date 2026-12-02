@@ -7,7 +7,7 @@ import AxeBuilder from "@axe-core/playwright";
 import {createClient} from "@supabase/supabase-js";
 import {randomUUID} from "node:crypto";
 import {readFile} from "node:fs/promises";
-import {checked, seedCompanyBookingRequirements, seedLecturerBookingRequirements} from "./helpers/accounts-support";
+import {login as signIn, checked, seedCompanyBookingRequirements, seedLecturerBookingRequirements} from "./helpers/accounts-support";
 
 test.skip(
     process.env.PORTAL_TEST_MODE !== "1",
@@ -52,7 +52,7 @@ async function account(
         (
             await service()
                 .from("profiles")
-                .update({display_name: name})
+                .update({display_name: name, locale: "de"})
                 .eq("id", id)
         ).error,
     ).toBeNull();
@@ -64,13 +64,7 @@ async function account(
 
 /** Signs this test actor in through the visible form and waits for confirmed navigation. */
 async function login(page: Page, user: Account) {
-    await page.goto("/login");
-    await page.getByLabel("E-Mail", {exact: true}).fill(user.email);
-    await page
-        .getByLabel("Passwort", {exact: true})
-        .fill(process.env.E2E_PASSWORD!);
-    await page.getByRole("button", {name: "Anmelden", exact: true}).click();
-    await expect(page).toHaveURL(/\/$/);
+    await signIn(page, user.email);
 }
 
 /** Checks the rendered state with axe; this does not replace manual accessibility acceptance. */

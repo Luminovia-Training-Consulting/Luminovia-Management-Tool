@@ -5,6 +5,7 @@
 import {expect, type Page, test} from "@playwright/test";
 import {createClient} from "@supabase/supabase-js";
 import {randomUUID} from "node:crypto";
+import {login as signIn} from "./helpers/accounts-support";
 
 const isolated = process.env.PORTAL_TEST_MODE === "1";
 test.skip(
@@ -48,7 +49,7 @@ async function account(label: string): Promise<Account> {
     const id = data.user!.id;
     const profile = await service()
         .from("profiles")
-        .update({display_name: name})
+        .update({display_name: name, locale: "de"})
         .eq("id", id);
     expect(profile.error).toBeNull();
     const role = await service()
@@ -60,13 +61,7 @@ async function account(label: string): Promise<Account> {
 
 /** Signs this test actor in through the visible form and waits for confirmed navigation. */
 async function login(page: Page, user: Account) {
-    await page.goto("/login");
-    await page.getByLabel("E-Mail", {exact: true}).fill(user.email);
-    await page
-        .getByLabel("Passwort", {exact: true})
-        .fill(process.env.E2E_PASSWORD!);
-    await page.getByRole("button", {name: "Anmelden", exact: true}).click();
-    await expect(page).toHaveURL(/\/$/);
+    await signIn(page, user.email);
     await page.goto("/chats");
     await expect(
         page.getByRole("heading", {name: "Chats", exact: true}),

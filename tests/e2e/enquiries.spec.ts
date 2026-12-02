@@ -29,8 +29,8 @@ test("private incoming enquiry triage, explicit customer creation and course pla
     test.setTimeout(120000);
     await withApiFixture(
         async ({service, actor, checked, sql, defer, suffix}) => {
-            const manager = await actor("enquiry-browser-manager", "management"),
-                outsider = await actor("enquiry-browser-outsider", "lecturer");
+            const manager = await actor("enquiry-browser-manager", "management", "de"),
+                outsider = await actor("enquiry-browser-outsider", "lecturer", "de");
             const payload = {
                 company_name: `Fictional Website Company ${suffix}`,
                 contact_name: "Fictional Contact",

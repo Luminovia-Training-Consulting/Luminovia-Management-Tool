@@ -30,9 +30,9 @@ test("own support lifecycle, restricted management note, reasoned reopening and 
                                                                                                                 }, testInfo) => {
     test.setTimeout(120000);
     await withApiFixture(async ({actor, sql, defer, suffix}) => {
-        const requester = await actor("support-browser-owner", "lecturer"),
-            peer = await actor("support-browser-peer", "lecturer"),
-            manager = await actor("support-browser-manager", "management");
+        const requester = await actor("support-browser-owner", "lecturer", "de"),
+            peer = await actor("support-browser-peer", "lecturer", "de"),
+            manager = await actor("support-browser-manager", "management", "de");
         const users = [requester.id, peer.id, manager.id];
         defer(async () => {
             const ids = users.map((id) => `'${id}'`).join(",");

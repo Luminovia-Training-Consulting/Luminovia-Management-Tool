@@ -19,7 +19,7 @@ import {assertPasswordOnly} from "./password-only.mjs";
 
 /** @typedef {object} ApiFixture
  * @property {SupabaseClient} service Service-role client scoped to the disposable project.
- * @property {(name: string, role: string) => Promise<TestActor>} actor Creates and signs in one fictional role fixture.
+ * @property {(name: string, role: string, locale?: "de" | "en") => Promise<TestActor>} actor Creates and signs in one fictional role fixture.
  * @property {(ownerId: string) => Promise<string>} seedActiveContract Creates a clean active contract fixture for a fictional lecturer.
  * @property {(ownerId: string) => Promise<void>} seedCleanCv Creates clean personal CV metadata for a fictional lecturer.
  * @property {PasswordOnlyAssertion} passwordOnly Confirms the supported password-only Auth state.
@@ -188,8 +188,8 @@ export async function withApiFixture(run) {
         return id;
     };
     /** Creates a fictional Auth identity, assigns its fixture role and signs in a separate nonpersistent client. */
-    /** @param {string} name @param {string} role @returns {Promise<TestActor>} */
-    const actor = async (name, role) => {
+    /** @param {string} name @param {string} role @param {"de" | "en"} [locale] @returns {Promise<TestActor>} */
+    const actor = async (name, role, locale) => {
         assert.match(name, /^[a-z][a-z0-9-]{0,40}$/i);
         const email = `m4-${name}-${suffix}@example.invalid`;
         const result = await checked(
@@ -209,7 +209,7 @@ export async function withApiFixture(run) {
         await checked(
             service
                 .from("profiles")
-                .update({display_name: `Fictional ${name}`})
+                .update({display_name: `Fictional ${name}`, ...(locale ? {locale} : {})})
                 .eq("id", result.user.id),
             "Name fictional actor",
         );
