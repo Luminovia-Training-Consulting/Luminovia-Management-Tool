@@ -506,12 +506,21 @@ await withTestDatabase("enquiries_test", async (fixture) => {
     await check("The recoverable creator converts exactly the reviewed enquiry and preserves additional reviewed content", async () => {
         const source = await receive({...payload, topic: "Fictional recoverable training"}, randomUUID(), randomUUID().replaceAll("-", "").repeat(2));
         await manage(manager, source, "create_customer", {}, 1);
-        const firstId = randomUUID(), replacement = randomUUID();
+        const replacement = randomUUID();
         const change = (who, action, id, revision, body) => actor(who,
             `select public.course_creator_draft_action(${q(action)},'${id}',${revision},${q(JSON.stringify(body))}::jsonb)`
         ).then(JSON.parse);
         const start = (who, draft, version) => change(who, "start_enquiry", draft, 0, {enquiry_id: source, version});
-        const first = await start(manager, firstId, 2);
+        // Separate editor tabs submit independent IDs, but must resume the
+        // same draft for the same manager and enquiry revision.
+        const openedDrafts = await Promise.all(
+            Array.from({length: 5}, () => start(manager, randomUUID(), 2)),
+        );
+        const [first] = openedDrafts;
+        const firstId = first.id;
+        assert.deepEqual(openedDrafts.map(({id}) => id), Array(5).fill(firstId));
+        assert.equal(await sql(`select count(*) from private.course_creator_drafts
+          where enquiry_id=${q(source)} and owner_id=${q(manager)} and enquiry_version=2`), "1");
         assert.equal(first.from_enquiry, true);
         assert.equal(first.payload.run.organisation_id, (await detail(manager,source)).organisation_id);
         assert.equal(first.payload.content.title,"Fictional recoverable training");
