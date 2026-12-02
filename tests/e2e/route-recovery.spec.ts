@@ -14,6 +14,7 @@ test("offers a readable recovery path after a route download fails", async ({
     name: /Seite konnte nicht geladen werden|This page could not load/,
   });
   await expect(heading).toBeVisible();
+  await expect(heading).toBeFocused();
   await expect(
     page.getByText(/Failed to fetch dynamically imported module/),
   ).toHaveCount(0);
@@ -36,7 +37,9 @@ test("offers a readable recovery path after a route download fails", async ({
   }
   await page.unroute(module);
   await expect(retry).toBeEnabled();
-  await retry.click();
+  await page.keyboard.press("Tab");
+  await expect(retry).toBeFocused();
+  await page.keyboard.press("Enter");
   await expect(heading).not.toBeVisible();
   await expect(page).toHaveURL(/\/jobs$/);
 });

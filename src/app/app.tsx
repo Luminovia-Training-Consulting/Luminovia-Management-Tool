@@ -4,6 +4,7 @@ import {
   type ReactNode,
   Suspense,
   useEffect,
+  useRef,
   useState,
 } from "react";
 import { useTranslation } from "react-i18next";
@@ -68,10 +69,16 @@ export function App() {
 export function RouteLoadFallback() {
   const { t } = useTranslation();
   const online = useOnline();
+  const heading = useRef<HTMLHeadingElement>(null);
+  useEffect(() => {
+    heading.current?.focus();
+  }, []);
   return (
     <main className="route-load-fallback" aria-labelledby="route-load-title">
       <section className="panel section-stack">
-        <h1 id="route-load-title">{t("routeLoadFailed")}</h1>
+        <h1 ref={heading} id="route-load-title" tabIndex={-1}>
+          {t("routeLoadFailed")}
+        </h1>
         <p role="status">{t(online ? "routeLoadRetryHint" : "offline")}</p>
         <div className="page-actions">
           <Button
