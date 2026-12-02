@@ -18,9 +18,11 @@ import {
 import { Button } from "../../components/ui/button";
 import { TextLink } from "../../components/common";
 import { dateTime } from "../../lib/dates";
+import { useOnline } from "../../lib/online";
 import { permissionsQuery } from "../../lib/queries";
 import { chatUnreadCountQuery } from "../chat/api";
 import { notificationPreviewQuery } from "../notifications/api";
+import { notificationMayShowOffline } from "../notifications/categories";
 import {
   nextPersonalEventsQuery,
   pendingContractPreviewQuery,
@@ -164,6 +166,7 @@ export function DashboardCalendarPreview({
 /** Observe the shared inbox and chat unread count without polling their history. */
 function Activity({ actor, zone }: { actor: string; zone: string }) {
   const { t, i18n } = useTranslation("dashboard");
+  const online = useOnline();
   // The same preview key is observed by the shell. Do not add an inbox-history
   // request or a second timer.
   const notifications = useQuery({
@@ -173,6 +176,9 @@ function Activity({ actor, zone }: { actor: string; zone: string }) {
     refetchInterval: false,
   });
   const unread = useQuery(chatUnreadCountQuery(actor));
+  const preview = notifications.data?.items
+    .filter(({ kind }) => online || notificationMayShowOffline(kind))
+    .slice(0, 3);
   return (
     <section
       className="panel dashboard-widget dashboard-activity"
@@ -188,9 +194,9 @@ function Activity({ actor, zone }: { actor: string; zone: string }) {
             count: notifications.data?.unread_count ?? 0,
           })}
         </p>
-        {notifications.data?.items.length ? (
+        {preview?.length ? (
           <ul className="dashboard-preview-list">
-            {notifications.data.items.slice(0, 3).map((item) => (
+            {preview.map((item) => (
               <li key={item.id}>
                 {item.href ? (
                   <Link to={item.href}>
@@ -207,7 +213,9 @@ function Activity({ actor, zone }: { actor: string; zone: string }) {
             ))}
           </ul>
         ) : (
-          <p className="muted">{t("noNotifications")}</p>
+          <p className="muted">
+            {t(online ? "noNotifications" : "offlineNotifications")}
+          </p>
         )}
       </WidgetState>
       <WidgetState state={unread}>

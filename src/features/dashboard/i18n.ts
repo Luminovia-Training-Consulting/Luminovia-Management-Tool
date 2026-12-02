@@ -151,6 +151,10 @@ const pairs: Record<string, [string, string]> = {
     "{{count}} unread messages",
   ],
   noNotifications: ["Du bist auf dem aktuellen Stand.", "You're up to date."],
+  offlineNotifications: [
+    "Verbinde dich mit dem Internet, um Chat- und Kursmeldungen zu sehen.",
+    "Connect to the internet to see chat and course notifications.",
+  ],
   allNotifications: ["Posteingang öffnen", "Open inbox"],
   chats: ["Chats öffnen", "Open chats"],
   unknownActivity: ["Aktivität", "Activity"],
