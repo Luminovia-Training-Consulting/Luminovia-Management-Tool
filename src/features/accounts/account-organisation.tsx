@@ -1,14 +1,15 @@
 /** Existing and newly provisioned company selection for account and invitation forms. */
 import { useId } from "react";
-import { useQuery } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { ErrorState, Field } from "../../components/common";
-import { accountOrganisationsQuery } from "./api";
-import { newAccountOrganisation } from "./account-organisation-model";
+import {
+  newAccountOrganisation,
+  type useAccountOrganisation,
+} from "./account-organisation-model";
 
 /** Allow the caller to keep the draft and choose when the organisation is created. */
 export function AccountOrganisationField({
-  actor,
+  organisations,
   selection,
   name,
   canCreate,
@@ -16,7 +17,7 @@ export function AccountOrganisationField({
   change,
   changeName,
 }: {
-  actor: string;
+  organisations: ReturnType<typeof useAccountOrganisation>["organisations"];
   selection: string;
   name: string;
   canCreate: boolean;
@@ -26,14 +27,24 @@ export function AccountOrganisationField({
 }) {
   const { t } = useTranslation("accounts");
   const id = useId();
-  const organisations = useQuery(accountOrganisationsQuery(actor));
+  const creating = canCreate && selection === newAccountOrganisation;
+  const existing =
+    organisations.isSuccess &&
+    organisations.data.some(({ id }) => id === selection);
+  const checking = organisations.isPending || organisations.isFetching;
+  const hint =
+    checking && !creating
+      ? t("organisationSelectionLoading")
+      : selection && !creating && !existing && organisations.isSuccess
+        ? t("organisationSelectionUnavailable")
+        : undefined;
   return (
     <>
-      <Field id={id} label={t("organisation")}>
+      <Field id={id} label={t("organisation")} hint={hint}>
         <select
           id={id}
           required
-          value={selection}
+          value={creating || existing ? selection : ""}
           disabled={disabled || (!canCreate && !organisations.isSuccess)}
           onChange={(event) => change(event.currentTarget.value)}
         >
@@ -54,7 +65,7 @@ export function AccountOrganisationField({
           <ErrorState retry={() => void organisations.refetch()} />
         )}
       </Field>
-      {canCreate && selection === newAccountOrganisation && (
+      {creating && (
         <Field
           id={id + "-name"}
           label={t("newOrganisationName")}

@@ -348,3 +348,36 @@ test("creates a company from Companies and links direct and invited accounts", a
     await expect(dialog.getByLabel("Zugeordnetes Unternehmen").locator("option:checked")).toHaveText(directName);
     await expect(dialog.getByLabel("Name der Organisation")).toHaveCount(0);
 });
+
+test("requires a new company selection when a prefilled company is archived", async ({page}) => {
+    const suffix = randomUUID().slice(0, 8);
+    const admin = await actor(`Fictional account administrator ${suffix}`, "admin");
+    const service = api(process.env.SUPABASE_SERVICE_ROLE_KEY!);
+    const archived = randomUUID(), active = randomUUID();
+    const email = `company-reselection-${suffix}@example.invalid`;
+    await checked(service.from("organisations").insert([
+        {id: archived, name: `Fictional archived company ${suffix}`, archived_at: new Date().toISOString()},
+        {id: active, name: `Fictional active company ${suffix}`},
+    ]));
+    await adminLogin(page, admin);
+    await page.goto(`/admin/accounts?company=${archived}`);
+    const dialog = page.getByRole("dialog", {name: "Benutzerkonto erstellen", exact: true});
+    await dialog.getByLabel("Anzeigename").fill(`Fictional contact ${suffix}`);
+    await dialog.getByLabel("E-Mail").fill(email);
+    await dialog.getByLabel(/Startpasswort/).fill("Fictional1!Password");
+    const company = dialog.getByLabel("Zugeordnetes Unternehmen");
+    await expect(company).toHaveValue("");
+    await expect(company).toHaveAccessibleDescription(/ausgewählte Unternehmen.*nicht/);
+    const create = dialog.getByRole("button", {name: "Benutzerkonto erstellen", exact: true});
+    await expect(create).toBeDisabled();
+    await company.selectOption(active);
+    await expect(dialog.getByLabel("E-Mail")).toHaveValue(email);
+    await create.click();
+    await expect(dialog.getByRole("link", {name: "Benutzerkonto öffnen"})).toBeVisible();
+
+    const membership = await checked(service.from("client_organisation_memberships")
+        .select("user_id,organisation_id").eq("organisation_id", active).single(), {requireData: true});
+    expect(membership.organisation_id).toBe(active);
+    const user = await checked(service.auth.admin.getUserById(membership.user_id), {requireData: true});
+    expect(user.user?.email).toBe(email);
+});

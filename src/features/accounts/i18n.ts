@@ -122,6 +122,9 @@ const de = {
   noOrganisationMemberships:
     "Dieses Konto ist noch keiner Organisation zugeordnet.",
   choose: "Organisation wählen",
+  organisationSelectionLoading: "Die verfügbaren Unternehmen werden geprüft.",
+  organisationSelectionUnavailable:
+    "Das ausgewählte Unternehmen ist nicht mehr verfügbar. Bitte wähle eine Organisation.",
   newOrganisation: "Neue Organisation anlegen",
   newOrganisationName: "Name der Organisation",
   newOrganisationSaved: "Unternehmensprofil „{{name}}“ gespeichert.",
@@ -264,6 +267,9 @@ const en: typeof de = {
   noOrganisationMemberships:
     "This account has no organisation assignments yet.",
   choose: "Choose organisation",
+  organisationSelectionLoading: "Checking which companies are available.",
+  organisationSelectionUnavailable:
+    "The selected company is no longer available. Choose an organisation.",
   newOrganisation: "Create new organisation",
   newOrganisationName: "Organisation name",
   newOrganisationSaved: "Company profile “{{name}}” saved.",

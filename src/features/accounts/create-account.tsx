@@ -13,7 +13,6 @@ import { accountRequest, type AccountRoleCapability } from "./api";
 import {
   newAccountOrganisation,
   useAccountOrganisation,
-  validAccountOrganisation,
 } from "./account-organisation-model";
 import { AccountOrganisationField } from "./account-organisation";
 import "./i18n";
@@ -74,17 +73,23 @@ export function CreateAccountForm({
     /[0-9]/.test(password) &&
     /[!@#$%^&*()_+\-=[\]{}|;:,.<>?/]/.test(password);
   const [role, setRole] = useState(initialCompany ? "client" : "");
-  const [organisation, setOrganisation] = useState(initialCompany ?? "");
+  const [organisation, setOrganisation] = useState(
+    initialCompany?.toLowerCase() ?? "",
+  );
   const [organisationName, setOrganisationName] = useState("");
-  const validOrganisation = validAccountOrganisation(
+  const {
+    resolve: resolveOrganisation,
+    createdName,
+    organisations,
+    valid: validOrganisationSelection,
+  } = useAccountOrganisation(actor, role === "client" && canLinkOrganisations);
+  const validOrganisation = validOrganisationSelection(
     organisation,
     organisationName,
     canCreateOrganisations,
   );
   const [placement, setPlacement] = useState(emptyParticipantPlacement);
   const request = useRequestKey();
-  const { resolve: resolveOrganisation, createdName } =
-    useAccountOrganisation(actor);
   const create = useMutation({
     mutationFn: async () => {
       requireOnline();
@@ -206,7 +211,7 @@ export function CreateAccountForm({
       </Field>
       {role === "client" && (
         <AccountOrganisationField
-          actor={actor}
+          organisations={organisations}
           selection={organisation}
           name={organisationName}
           canCreate={canCreateOrganisations}

@@ -21,7 +21,6 @@ import {
 import {
   newAccountOrganisation,
   useAccountOrganisation,
-  validAccountOrganisation,
 } from "../accounts/account-organisation-model";
 import { AccountOrganisationField } from "../accounts/account-organisation";
 import { useAuth } from "../auth/auth-context";
@@ -120,8 +119,6 @@ export function InviteForm({
       (entry) => entry.assignable && entry.role !== "owner",
     ) ?? [];
   const accountText = useTranslation("accounts").t;
-  const { resolve: resolveOrganisation, createdName } =
-    useAccountOrganisation(actor);
   const online = useOnline();
   const retry = useRequestKey();
   const {
@@ -141,15 +138,34 @@ export function InviteForm({
     },
   });
   const watched = useWatch({ control });
+  const {
+    resolve: resolveOrganisation,
+    createdName,
+    organisations,
+    valid: validOrganisationSelection,
+  } = useAccountOrganisation(
+    actor,
+    watched.role === "client" && canLinkOrganisations,
+  );
   const current = signature(watched);
-  const validOrganisation =
-    watched.role !== "client" ||
-    (canLinkOrganisations &&
-      validAccountOrganisation(
-        watched.organisation_id ?? "",
-        watched.organisation_name ?? "",
-        canCreateOrganisations,
-      ));
+  function canInvite(values: Partial<FormValues>) {
+    if (
+      allRoles &&
+      (!catalog.isSuccess ||
+        !availableRoles.some(({ role }) => role === values.role) ||
+        (canAssignRoles && !clientAccess.isSuccess))
+    )
+      return false;
+    return (
+      values.role !== "client" ||
+      (canLinkOrganisations &&
+        validOrganisationSelection(
+          values.organisation_id ?? "",
+          values.organisation_name ?? "",
+          canCreateOrganisations,
+        ))
+    );
+  }
   const invitation = useMutation({
     mutationFn: async (values: Values): Promise<Result> => {
       requireOnline();
@@ -209,7 +225,7 @@ export function InviteForm({
       className="panel admin-form"
       noValidate
       onSubmit={handleSubmit((values) => {
-        if (!online || invitation.isPending || !validOrganisation || sent)
+        if (!online || invitation.isPending || !canInvite(values) || sent)
           return;
         invitation.mutate(values);
       })}
@@ -276,7 +292,7 @@ export function InviteForm({
           )}
           {watched.role === "client" && canLinkOrganisations && (
             <AccountOrganisationField
-              actor={actor}
+              organisations={organisations}
               selection={watched.organisation_id ?? ""}
               name={watched.organisation_name ?? ""}
               canCreate={canCreateOrganisations}
@@ -302,14 +318,7 @@ export function InviteForm({
           !online ||
           invitation.isPending ||
           Boolean(sent) ||
-          !validOrganisation ||
-          (allRoles &&
-            (catalog.isPending ||
-              catalog.isError ||
-              !availableRoles.some((entry) => entry.role === watched.role))) ||
-          (allRoles &&
-            canAssignRoles &&
-            (clientAccess.isPending || clientAccess.isError))
+          !canInvite(watched)
         }
       >
         {t(invitation.isPending ? "inviteSending" : "inviteSend")}

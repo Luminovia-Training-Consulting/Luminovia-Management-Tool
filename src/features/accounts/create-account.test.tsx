@@ -1,6 +1,12 @@
 /** New-account UI binds the selected role/company and clears transient passwords after confirmation. */
 import { afterEach, expect, it, vi } from "vitest";
-import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MemoryRouter } from "react-router-dom";
@@ -146,6 +152,39 @@ it("creates a company with an explicit organisation and accepts the eight-charac
     await screen.findByRole("link", { name: "Benutzerkonto öffnen" }),
   ).toHaveAttribute("href", "/people/new-user");
   expect(screen.getByLabelText(/Startpasswort/)).toHaveValue("");
+});
+it("preserves the account draft when its preselected company is unavailable", async () => {
+  await i18n.changeLanguage("en");
+  fake.request.mockResolvedValue({ status: "created", user_id: "new-user" });
+  mount("cccccccc-cccc-4ccc-8ccc-cccccccccccc");
+  await userEvent.type(screen.getByLabelText("Display name"), "Fictional user");
+  await userEvent.type(screen.getByLabelText("Email"), "staff@example.invalid");
+  await userEvent.type(screen.getByLabelText(/Initial password/), "Aa1!aaaa");
+  await screen.findByRole("option", { name: "Fictional company" });
+  const submit = screen.getByRole("button", { name: "Create user account" });
+  expect(submit).toBeDisabled();
+  fireEvent.submit(submit.closest("form")!);
+  expect(fake.request).not.toHaveBeenCalled();
+  expect(
+    screen.getByText(/The selected company is no longer available/),
+  ).toBeVisible();
+  await userEvent.selectOptions(
+    screen.getByLabelText("Linked company"),
+    "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+  );
+  await userEvent.click(submit);
+  expect(
+    await screen.findByRole("link", { name: "Open user account" }),
+  ).toBeVisible();
+  expect(fake.request).toHaveBeenCalledWith(
+    "users",
+    "POST",
+    expect.objectContaining({
+      display_name: "Fictional user",
+      email: "staff@example.invalid",
+      organisation_id: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+    }),
+  );
 });
 it("rejects a seven-character initial password before requesting account creation", async () => {
   await i18n.changeLanguage("de");

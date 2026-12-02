@@ -1,9 +1,10 @@
 /** Resolve existing or newly provisioned company IDs for account and invitation forms. */
 import { useState } from "react";
-import { useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { z } from "zod";
 import { useRequestKey } from "../../lib/request-key";
 import { db } from "../../lib/supabase";
+import { accountOrganisationsQuery } from "./api";
 
 export const newAccountOrganisation = "new-organisation";
 const organisationId = z.uuid();
@@ -21,13 +22,25 @@ export function validAccountOrganisation(
 }
 
 /** Resolve creation before creating the account. The database returns the same company on a retry. */
-export function useAccountOrganisation(actor: string) {
+export function useAccountOrganisation(actor: string, enabled: boolean) {
   const cache = useQueryClient();
   const request = useRequestKey();
   const [createdName, setCreatedName] = useState<string>();
+  const organisations = useQuery({
+    ...accountOrganisationsQuery(actor),
+    enabled: enabled && Boolean(actor),
+  });
+  function valid(selection: string, name: string, canCreate: boolean) {
+    return (
+      validAccountOrganisation(selection, name, canCreate) &&
+      (selection === newAccountOrganisation ||
+        (organisations.isSuccess &&
+          !organisations.isFetching &&
+          organisations.data.some(({ id }) => id === selection)))
+    );
+  }
   async function resolve(selection: string, name: string, canCreate: boolean) {
-    if (!validAccountOrganisation(selection, name, canCreate))
-      throw new Error("invalid_request");
+    if (!valid(selection, name, canCreate)) throw new Error("invalid_request");
     if (selection !== newAccountOrganisation) return selection;
     const normalized = name.trim();
     const { data, error } = await db().rpc("create_account_organisation", {
@@ -43,5 +56,5 @@ export function useAccountOrganisation(actor: string) {
     void cache.invalidateQueries({ queryKey: ["operations"] });
     return id;
   }
-  return { resolve, createdName };
+  return { resolve, createdName, organisations, valid };
 }
