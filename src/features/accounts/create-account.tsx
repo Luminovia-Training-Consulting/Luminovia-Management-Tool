@@ -11,11 +11,11 @@ import { ParticipantPlacementFields } from "../operations/participant-placement-
 import { emptyParticipantPlacement } from "../operations/company-participant-schema";
 import { accountRequest, type AccountRoleCapability } from "./api";
 import {
-  AccountOrganisationField,
   newAccountOrganisation,
   useAccountOrganisation,
   validAccountOrganisation,
-} from "./account-organisation";
+} from "./account-organisation-model";
+import { AccountOrganisationField } from "./account-organisation";
 import "./i18n";
 
 /** Explain actionable server responses without exposing internal failure details. */

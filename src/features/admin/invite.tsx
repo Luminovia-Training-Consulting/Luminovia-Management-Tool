@@ -19,11 +19,11 @@ import {
   accountRoles,
 } from "../accounts/api";
 import {
-  AccountOrganisationField,
   newAccountOrganisation,
   useAccountOrganisation,
   validAccountOrganisation,
-} from "../accounts/account-organisation";
+} from "../accounts/account-organisation-model";
+import { AccountOrganisationField } from "../accounts/account-organisation";
 import { useAuth } from "../auth/auth-context";
 import { commissionAccessQuery } from "../commercial/commission-api";
 import "../accounts/i18n";

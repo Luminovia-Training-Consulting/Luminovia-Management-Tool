@@ -12,7 +12,7 @@ import { CreateAccountForm } from "./create-account";
 import {
   newAccountOrganisation,
   validAccountOrganisation,
-} from "./account-organisation";
+} from "./account-organisation-model";
 import { ParticipantPlacementFields } from "../operations/participant-placement-fields";
 import { emptyParticipantPlacement } from "../operations/company-participant-schema";
 import { LecturerCompensation } from "../commercial/lecturer-compensation";
