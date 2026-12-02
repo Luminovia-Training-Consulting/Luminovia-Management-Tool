@@ -62,6 +62,8 @@ const pairs: Record<string, [string, string]> = {
     "The message changed. Close and reopen the editor to load the current version.",
   ],
   title: ["Chats", "Chats"],
+  filters: ["Filter", "Filters"],
+  filtersActive: ["Filter aktiv", "Filters active"],
   filterCategory: ["Filtern nach", "Filter by"],
   filterAll: ["Alle Chats", "All chats"],
   filter_company: ["Unternehmen", "Companies"],
@@ -122,6 +124,7 @@ const pairs: Record<string, [string, string]> = {
   startDm: ["{{name}} eine Nachricht schreiben", "Message {{name}}"],
   unnamed: ["Person ohne Anzeigenamen", "Person without a display name"],
   searchRooms: ["Unterhaltungen suchen", "Search conversations"],
+  searchRoomsHint: ["Chats suchen", "Search chats"],
   lastMessagePreview: [
     "Vorschau der letzten Nachricht",
     "Last message preview",

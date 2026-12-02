@@ -20,6 +20,7 @@ import {
   PinOff,
   Plus,
   Search,
+  SlidersHorizontal,
   Trash2,
 } from "lucide-react";
 import { useAuth } from "../auth/auth-context";
@@ -120,6 +121,8 @@ function ChatDirectory({ actor }: { actor: string }) {
   const permissions = useQuery(permissionsQuery(actor));
   const roles = useQuery(userRolesQuery(actor));
   const [search, setSearch] = useState("");
+  const [showFacets, setShowFacets] = useState(false);
+  const facetTrigger = useRef<HTMLButtonElement>(null);
   const [showIdleCourseRooms, setShowIdleCourseRooms] = useState(false);
   const [filter, setFilter] = useState(() => readDirectory(actor));
   const showArchived = filter.archived;
@@ -451,21 +454,50 @@ function ChatDirectory({ actor }: { actor: string }) {
                 {visibleRooms.length}
               </span>
             </div>
-            <div className="chat-room-search">
-              <Search size={17} />
-              <label className="sr-only" htmlFor="chat-room-search">
-                {t("searchRooms")}
-              </label>
-              <input
-                id="chat-room-search"
-                ref={setRoomSearch}
-                type="search"
-                value={search}
-                onChange={(event) => setSearch(event.target.value)}
-                placeholder={t("searchRooms")}
-              />
+            <div className="chat-directory-search-row">
+              <div className="chat-room-search">
+                <Search size={16} aria-hidden="true" />
+                <label className="sr-only" htmlFor="chat-room-search">
+                  {t("searchRooms")}
+                </label>
+                <input
+                  id="chat-room-search"
+                  ref={setRoomSearch}
+                  type="search"
+                  value={search}
+                  onChange={(event) => setSearch(event.target.value)}
+                  placeholder={t("searchRoomsHint")}
+                />
+              </div>
+              <Button
+                ref={facetTrigger}
+                type="button"
+                variant="ghost"
+                className="chat-facet-toggle"
+                aria-label={t(category ? "filtersActive" : "filters")}
+                aria-expanded={showFacets}
+                aria-controls="chat-directory-filters"
+                onClick={() => setShowFacets((open) => !open)}
+              >
+                <SlidersHorizontal size={17} aria-hidden="true" />
+                {t("filters")}
+                {category && (
+                  <span className="chat-facet-dot" aria-hidden="true" />
+                )}
+              </Button>
             </div>
-            <div className="chat-directory-filters">
+            <div
+              id="chat-directory-filters"
+              className="chat-directory-filters"
+              hidden={!showFacets}
+              onKeyDown={(event) => {
+                if (event.key !== "Escape" || event.defaultPrevented) return;
+                event.preventDefault();
+                event.stopPropagation();
+                setShowFacets(false);
+                facetTrigger.current?.focus();
+              }}
+            >
               <Field id="chat-directory-category" label={t("filterCategory")}>
                 <select
                   value={category}
@@ -508,16 +540,16 @@ function ChatDirectory({ actor }: { actor: string }) {
                   </select>
                 </Field>
               )}
+              {directoryFilters.isError && (
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  onClick={() => void directoryFilters.refetch()}
+                >
+                  {t("retryFilters")}
+                </Button>
+              )}
             </div>
-            {directoryFilters.isError && (
-              <Button
-                size="sm"
-                variant="secondary"
-                onClick={() => void directoryFilters.refetch()}
-              >
-                {t("retryFilters")}
-              </Button>
-            )}
             <div
               className="chat-room-tabs"
               role="group"
@@ -525,7 +557,7 @@ function ChatDirectory({ actor }: { actor: string }) {
             >
               <Button
                 type="button"
-                variant="navigation"
+                variant="ghost"
                 aria-pressed={!showArchived}
                 onClick={() => changeFilter({ archived: false })}
               >
@@ -533,7 +565,7 @@ function ChatDirectory({ actor }: { actor: string }) {
               </Button>
               <Button
                 type="button"
-                variant="navigation"
+                variant="ghost"
                 aria-pressed={showArchived}
                 onClick={() => changeFilter({ archived: true })}
               >
@@ -541,7 +573,7 @@ function ChatDirectory({ actor }: { actor: string }) {
               </Button>
               <Button
                 type="button"
-                variant="navigation"
+                variant="ghost"
                 aria-pressed={filter.unread}
                 onClick={() => changeFilter({ unread: !filter.unread })}
               >
@@ -553,7 +585,7 @@ function ChatDirectory({ actor }: { actor: string }) {
             {idleCourseRooms.size > 0 && (
               <Button
                 type="button"
-                variant="secondary"
+                variant="ghost"
                 className="chat-course-room-toggle"
                 aria-expanded={showIdleCourseRooms}
                 onClick={() => setShowIdleCourseRooms((open) => !open)}
@@ -572,7 +604,7 @@ function ChatDirectory({ actor }: { actor: string }) {
                 disabled={!online || general.isPending}
               >
                 <span aria-hidden="true">✳</span>
-                <strong>{t("lecturerLounge")}</strong>
+                <span>{t("lecturerLounge")}</span>
               </button>
             )}
             {general.isError && (

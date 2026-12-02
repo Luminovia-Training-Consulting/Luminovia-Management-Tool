@@ -252,6 +252,10 @@ it("filters active or archived chats by category and identity without replacing 
   ];
   renderPage("/chats?room=course-room");
   const user = userEvent.setup();
+  const filters = screen.getByRole("button", { name: /^Filters$/ });
+  expect(filters).toHaveAttribute("aria-expanded", "false");
+  expect(screen.queryByRole("combobox", { name: "Filter by" })).toBeNull();
+  await user.click(filters);
   const category = await screen.findByRole("combobox", { name: "Filter by" });
   await waitFor(() => expect(category).toBeEnabled());
   await user.selectOptions(category, "company");
@@ -260,6 +264,11 @@ it("filters active or archived chats by category and identity without replacing 
   expect(screen.getByRole("button", { name: /^Room D/ })).toBeVisible();
   expect(screen.queryByRole("button", { name: /^Room A/ })).toBeNull();
   expect(screen.getByRole("heading", { name: "Open: Room A" })).toBeVisible();
+  await user.keyboard("{Escape}");
+  expect(filters).toHaveFocus();
+  expect(filters).toHaveAttribute("aria-expanded", "false");
+  expect(screen.getByRole("button", { name: /^Room D/ })).toBeVisible();
+  await user.click(filters);
 
   await user.selectOptions(category, "course");
   await user.selectOptions(screen.getByLabelText("Select course"), "one");
@@ -311,6 +320,7 @@ it("combines unread filters with room categories and remembers them only for the
   const user = userEvent.setup();
   renderPage();
   await user.click(await screen.findByRole("button", { name: "Archived" }));
+  await user.click(screen.getByRole("button", { name: /^Filters$/ }));
   await user.selectOptions(
     screen.getByRole("combobox", { name: "Filter by" }),
     "staff",
@@ -336,6 +346,7 @@ it("combines unread filters with room categories and remembers them only for the
     "aria-pressed",
     "true",
   );
+  await user.click(screen.getByRole("button", { name: "Filters active" }));
   expect(screen.getByRole("combobox", { name: "Filter by" })).toHaveValue(
     "staff",
   );

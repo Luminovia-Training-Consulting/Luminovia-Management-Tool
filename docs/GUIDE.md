@@ -599,7 +599,7 @@ Use **Löschfrist für diesen Chat / Retention for this chat** in the chat heade
 
 Open **Kurschats ohne Nachrichten / Course chats without messages** to show empty course rooms. Search and direct links from courses can also open these rooms. Chats with activity and pinned chats appear directly in their usual list.
 
-Use **Filtern nach / Filter by** to show conversations by company, staff member, course or lecturer. Choose a specific entry when available. Text search matches names and course or company labels from your accessible rooms. The filters work in both the active list and the archive. On mobile, use the back arrow in a conversation to return to the same filtered list.
+Open **Filter / Filters** beside the chat search to show conversations by company, staff member, course or lecturer. Choose a specific entry when available. The filter button marks an active category even after you close the controls. Text search matches names and course or company labels from your accessible rooms. The filters work in both the active list and the archive. On mobile, use the back arrow in a conversation to return to the same filtered list.
 
 Write the message and choose **Nachricht senden / Send message** while connected. A failed request leaves the draft available to retry. A message is shown as sent only after server confirmation. Search the room’s text, load earlier messages, mark it read or mute it through the available controls. Reactions use the displayed emoji choices. Your own messages can be edited within the server’s 15-minute window; deletion asks for confirmation and leaves a tombstone. Safe web links open as links;
 pasted HTML remains text.
