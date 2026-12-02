@@ -365,6 +365,46 @@ describe("connected administration audit reader", () => {
     await user.click(screen.getByRole("button", { name: "Neuere Seite" }));
     expect(await screen.findByText(event.actor_name)).toBeInTheDocument();
   });
+  it("keeps an unapplied action draft selectable while the next audit page loads", async () => {
+    const cursor = { at: event.created_at, id: event.id };
+    let resolvePage!: (result: { data: unknown; error: null }) => void;
+    const pending = Object.assign(
+      new Promise<{ data: unknown; error: null }>((resolve) => {
+        resolvePage = resolve;
+      }),
+      {
+        abortSignal() {
+          return this;
+        },
+      },
+    );
+    state.rpc.mockImplementation((_name, args) =>
+      args.p_before_id
+        ? pending
+        : response({ ...data, has_more: true, next_cursor: cursor }),
+    );
+    mount();
+    const user = userEvent.setup();
+    await screen.findByText(event.actor_name);
+    const action = screen.getByLabelText("Aktion");
+    await user.selectOptions(action, "taxonomy.created");
+    await user.click(screen.getByRole("button", { name: "Ältere Seite" }));
+
+    expect(action).toHaveValue("taxonomy.created");
+    expect(within(action).getAllByRole("option")).toHaveLength(3);
+    expect(state.rpc).toHaveBeenLastCalledWith(
+      "admin_audit_events",
+      expect.objectContaining({ p_action: "", p_before_id: cursor.id }),
+    );
+    await act(() =>
+      resolvePage({
+        data: { ...data, items: [{ ...event, actor_name: "Older actor" }] },
+        error: null,
+      }),
+    );
+    expect(await screen.findByText("Older actor")).toBeInTheDocument();
+    expect(action).toHaveValue("taxonomy.created");
+  });
   it("waits for a real filter response and redacts stale rows after server access denial", async () => {
     mount();
     await screen.findByText(event.actor_name);

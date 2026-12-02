@@ -92,9 +92,9 @@ function AuditReader({ actor, zone }: { actor: string; zone: string }) {
       void cache.resetQueries({ queryKey: auditEventsKey(actor) });
     },
   });
-  // The reviewed action vocabulary comes from the server, never from a wider
-  // raw audit query. Deriving options avoids effects or background refetches.
-  const options = page.data?.actions ?? actions;
+  // Keep the last reviewed vocabulary while another page is loading. A failed
+  // read cannot supply current options, and a draft is still editable.
+  const options = page.isError ? [] : (page.data?.actions ?? actions);
 
   function apply(event: FormEvent) {
     event.preventDefault();
@@ -192,6 +192,11 @@ function AuditReader({ actor, zone }: { actor: string; zone: string }) {
             onChange={(e) => setDraft({ ...draft, action: e.target.value })}
           >
             <option value="">{t("all")}</option>
+            {draft.action && !options.includes(draft.action) && (
+              <option value={draft.action}>
+                {actionLabel(t, draft.action)}
+              </option>
+            )}
             {options.map((action) => (
               <option key={action} value={action}>
                 {actionLabel(t, action)} · {action}
@@ -295,7 +300,10 @@ function AuditReader({ actor, zone }: { actor: string; zone: string }) {
             <Button
               variant="secondary"
               disabled={!online || pageIndex === 0 || page.isFetching}
-              onClick={() => setPageIndex((value) => value - 1)}
+              onClick={() => {
+                setActions(page.data.actions);
+                setPageIndex((value) => value - 1);
+              }}
             >
               {t("previous")}
             </Button>
@@ -316,6 +324,7 @@ function AuditReader({ actor, zone }: { actor: string; zone: string }) {
               onClick={() => {
                 const cursor = page.data.next_cursor;
                 if (!cursor) return;
+                setActions(page.data.actions);
                 // Reuse the server's exact bounds; the tuple cursor avoids
                 // offset-based skips when newer events arrive between pages.
                 if (pageIndex === 0)
