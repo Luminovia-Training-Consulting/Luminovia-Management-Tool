@@ -571,7 +571,8 @@ export const guideModules: GuideModule[] = [
   },
   {
     id: "contracts",
-    path: "/profile/contracts",
+    path: "/profile",
+    roles: ["lecturer", "senior_lecturer"],
     title: { de: "Verträge", en: "Contracts" },
     summary: {
       de: "Prüfe die für dich freigegebenen Vertragsversionen, Laufzeiten und Bestätigungen.",
@@ -579,12 +580,12 @@ export const guideModules: GuideModule[] = [
     },
     steps: {
       de: [
-        "Öffne den relevanten Rahmenvertrag oder Nachtrag.",
+        "Öffne Mein Vertrag in deinem Profil. Frühere Fassungen und Nachträge stehen im Vertragsverlauf.",
         "Prüfe Dokument, Version und Gültigkeitszeitraum vor einer Bestätigung.",
         "Bestätige nur die tatsächlich gelesene Version und kontrolliere den gespeicherten Beleg.",
       ],
       en: [
-        "Open the relevant master agreement or addendum.",
+        "Open My contract in your profile. Earlier versions and addenda are in the contract history.",
         "Review the document, version and effective dates before acknowledging it.",
         "Acknowledge only the version you have read and check the saved receipt.",
       ],

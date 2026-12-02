@@ -54,6 +54,38 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 describe("live portal guidance", () => {
+  it("keeps personal contracts and invoice guidance with the actual lecturer role", () => {
+    const staff = permittedTourModules(
+      ["admin"],
+      ["contracts.read", "finance.manage"],
+    );
+    expect(staff.map(({ id }) => id)).not.toContain("contracts");
+    expect(staff.map(({ id }) => id)).not.toContain("finance");
+    expect(staff.map(({ id }) => id)).toContain("analytics");
+    const lecturer = permittedTourModules(["admin", "lecturer"], []);
+    expect(lecturer.find(({ id }) => id === "contracts")?.path).toBe(
+      "/profile",
+    );
+    expect(lecturer.map(({ id }) => id)).toContain("finance");
+    expect(
+      permittedTourModules(["participant"], []).map(({ id }) => id),
+    ).not.toContain("analytics");
+  });
+
+  it("omits the open button when the tour is already on the specified forum tab", async () => {
+    const user = userEvent.setup();
+    mount();
+    await user.click(screen.getByRole("button", { name: "Portal-Rundgang" }));
+    await user.selectOptions(
+      screen.getByRole("combobox", { name: "Bereich auswählen" }),
+      "wiki",
+    );
+    expect(screen.getByLabelText("route")).toHaveTextContent("/chats/forum");
+    expect(
+      screen.queryByRole("button", { name: "Diesen Bereich öffnen" }),
+    ).toBeNull();
+  });
+
   it("returns focus to the resume control when settings navigation commits after pause", async () => {
     const user = userEvent.setup();
     const navigator = {

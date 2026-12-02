@@ -93,19 +93,25 @@ export function FinanceWorkspace({ scope }: { scope: FinanceScope }) {
     // Older links had one URL for all three audiences. Retain explicit
     // company/management links and management invoice-series notices.
     const requested = params.get("scope");
+    const section =
+      suffix === "/analytics/learning"
+        ? "learning"
+        : tabs.find((tab) => tab.suffix === suffix)?.key;
     const legacyScope =
       suffix.startsWith("/analytics") &&
-      requested === "company" &&
-      access.company.analytics
-        ? "company"
-        : (suffix.startsWith("/analytics") &&
-              requested === "staff" &&
-              (access.staff.analytics || access.staff.learning)) ||
-            (!suffix && params.has("series") && access.staff.overview)
+      section &&
+      (requested === "company" || requested === "staff") &&
+      access[requested][section]
+        ? requested
+        : !suffix && params.has("series") && access.staff.overview
           ? "staff"
           : undefined;
-    const fallback =
-      access.staff.overview || access.staff.analytics || access.staff.learning
+    // A staff LMS report grant does not authorize platform finance analytics.
+    // Check the requested tab before choosing between organizational scopes.
+    const fallback = suffix
+      ? section &&
+        (["staff", "company"] as const).find((area) => access[area][section])
+      : access.staff.overview || access.staff.analytics || access.staff.learning
         ? "staff"
         : access.company.accounting
           ? "company"

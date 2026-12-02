@@ -9,7 +9,7 @@ import {
   useRef,
   useState,
 } from "react";
-import { Link, useLocation, useNavigate } from "react-router-dom";
+import { Link, parsePath, useLocation, useNavigate } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import { CircleHelp, Compass } from "lucide-react";
 import { Button } from "../../components/ui/button";
@@ -101,6 +101,11 @@ export function PortalTour({
     modules.findIndex((module) => module.id === state.step),
   );
   const step = modules[index];
+  const destination = step && parsePath(step.path);
+  const atDestination =
+    destination?.pathname === location.pathname &&
+    (!destination.search || destination.search === location.search) &&
+    (!destination.hash || destination.hash === location.hash);
   const manualWelcome = /^\/welcome\/?$/.test(location.pathname);
   const active =
     ready && !manualWelcome && state.status === "active" && Boolean(step);
@@ -235,7 +240,7 @@ export function PortalTour({
               >
                 {text.back}
               </Button>
-              {location.pathname !== step.path && (
+              {!atDestination && (
                 <Button variant="secondary" onClick={() => navigate(step.path)}>
                   {text.open}
                 </Button>

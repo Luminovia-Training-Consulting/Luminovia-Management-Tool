@@ -3,6 +3,8 @@
  * Stored progress is validated against the public catalog; current capabilities filter stops.
  */
 import { type GuideModule, guideModules } from "./catalog";
+import { financeWorkspaceAccess } from "../../app/finance-access";
+import { hasTeachingRole } from "../auth/internal-capabilities";
 
 /** Progress stores only a status and catalog ID; it contains no private record or access grant. */
 export type TourState = {
@@ -17,16 +19,12 @@ export function permittedTourModules(
   roles: readonly string[],
   permissions: readonly string[],
 ): GuideModule[] {
-  const teaching = roles.some((role) =>
-    ["owner", "admin", "lecturer", "senior_lecturer"].includes(role),
-  );
+  const finance = financeWorkspaceAccess(roles, permissions);
   return guideModules.filter((module) => {
-    // Commercial navigation accepts teaching roles OR the corresponding scoped
-    // permission; qualification administration requires BOTH permissions.
-    if (module.path === "/profile/contracts")
-      return teaching || permissions.includes("contracts.read");
-    if (module.path === "/finance")
-      return teaching || permissions.includes("finance.manage");
+    if (module.id === "contracts") return hasTeachingRole(roles);
+    if (module.id === "finance") return finance.personal.overview;
+    if (module.id === "analytics")
+      return Object.values(finance).some((workspace) => workspace.analytics);
     if (module.id === "admin-people")
       return (
         permissions.includes("users.manage") &&

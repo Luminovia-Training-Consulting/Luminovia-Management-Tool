@@ -129,6 +129,19 @@ it("keeps management tabs together and forwards query and fragment from legacy a
   ).toBeNull();
 });
 
+it("opens company analytics for a client with an independent staff LMS grant", async () => {
+  state.roles = ["management", "client"];
+  state.permissions = ["courses.manage"];
+  state.learningStaff = true;
+  open("/finance/analytics");
+  expect(
+    await screen.findByRole("heading", { name: "Company analytics" }),
+  ).toBeVisible();
+  expect(
+    screen.queryByRole("heading", { name: "Platform analytics" }),
+  ).toBeNull();
+});
+
 it("shows LMS analytics in the same navigation with its own selected state", async () => {
   state.roles = ["management"];
   state.permissions = ["finance.manage"];

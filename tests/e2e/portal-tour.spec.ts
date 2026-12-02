@@ -50,6 +50,9 @@ test("a real lecturer follows the permission-aware portal tour without changing 
     expect(options).not.toContain("accounts");
     expect(options).not.toContain("audit");
     expect(options).not.toContain("clients");
+    await section.selectOption("contracts");
+    await expect(page).toHaveURL((url) => url.pathname === "/profile");
+    await expect(page.getByRole("heading", {name: "Mein Vertrag", exact: true})).toBeVisible();
     await section.selectOption("jobs");
     await expect(page).toHaveURL((url) => url.pathname === "/jobs");
     await expect(
