@@ -19,6 +19,7 @@ import { db } from "../../lib/supabase";
 import { profileQuery, userRolesQuery } from "../../lib/queries";
 import { PageNotFound } from "../../components/page-not-found";
 import { dateTime, zonedInstant } from "../../lib/dates";
+import { useDeadlineClock } from "../../lib/deadline-clock";
 import { requireOnline, useOnline } from "../../lib/online";
 import { Button } from "../../components/ui/button";
 import { Dialog } from "../../components/ui/dialog";
@@ -695,7 +696,7 @@ function OwnContractFiles({
   );
 }
 
-/** Keep the newest registered version in the profile and the complete ledger at its existing URL. */
+/** Show the current contract in the profile and link to the complete history. */
 export function ProfileContract({
   actor,
   zone,
@@ -708,11 +709,34 @@ export function ProfileContract({
   const { t } = useTranslation("commercial");
   const records = useQuery(contractsQuery(actor, false));
   const [filesOpened, setFilesOpened] = useState(false);
-  const latest = records.isSuccess
-    ? records.data
-        .filter(({ user_id }) => user_id === actor)
-        .sort((a, b) => b.version - a.version)[0]
-    : undefined;
+  const [observedAt, setObservedAt] = useState(Date.now);
+  const now = Math.max(observedAt, records.dataUpdatedAt);
+  let latest: ContractRecord | undefined;
+  let current: ContractRecord | undefined;
+  let nextChange = Infinity;
+  for (const contract of records.isSuccess ? records.data : []) {
+    if (contract.user_id !== actor) continue;
+    if (!latest || contract.version > latest.version) latest = contract;
+    if (contract.status !== "active") continue;
+    const start = Date.parse(contract.effective_from);
+    const end = contract.expires_at
+      ? Date.parse(contract.expires_at)
+      : Infinity;
+    if (start > now && start < end) nextChange = Math.min(nextChange, start);
+    if (end > now && start <= now) {
+      nextChange = Math.min(nextChange, end);
+      const master = contract.kind === "master";
+      if (
+        !current ||
+        (master && current.kind !== "master") ||
+        (contract.kind === current.kind && contract.version > current.version)
+      ) {
+        current = contract;
+      }
+    }
+  }
+  useDeadlineClock(nextChange, setObservedAt);
+  const displayed = current ?? latest;
   return (
     <section
       className="panel profile-contract"
@@ -726,11 +750,11 @@ export function ProfileContract({
         <Loading />
       ) : records.isError ? (
         <ErrorState retry={() => void records.refetch()} />
-      ) : latest ? (
+      ) : displayed ? (
         <ContractCard
-          key={latest.id}
+          key={displayed.id}
           actor={actor}
-          contract={latest}
+          contract={displayed}
           zone={zone}
           manager={false}
           delegatedDownload={false}

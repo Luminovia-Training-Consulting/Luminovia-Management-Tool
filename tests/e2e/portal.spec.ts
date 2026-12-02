@@ -358,14 +358,16 @@ test("lecturer signs in, edits bilingual profile and persists it on reload", asy
     await a11y(page);
 });
 
-test("opens the newest teaching agreement from the profile and retains earlier versions in the history", async ({page}) => {
+test("opens the current teaching agreement from the profile and retains earlier versions in the history", async ({page}) => {
     const lecturer = await actor("Fictional profile contract lecturer", "lecturer");
     const control = api(process.env.SUPABASE_SERVICE_ROLE_KEY!);
     const earlier = "Fictional earlier version";
-    const latest = "Fictional latest version";
+    const latest = "Fictional current version";
+    const expired = "Fictional newer expired version";
     await checked(control.from("contracts").insert([
         {user_id: lecturer.id, title: earlier, version: 1, status: "expired", effective_from: "2025-01-01T00:00:00Z"},
         {user_id: lecturer.id, title: latest, version: 2, status: "active", effective_from: "2026-01-01T00:00:00Z"},
+        {user_id: lecturer.id, title: expired, version: 3, status: "expired", effective_from: "2026-03-01T00:00:00Z"},
     ]));
     await login(page, lecturer.email);
     await page.locator(".account-menu summary").click();
@@ -375,12 +377,14 @@ test("opens the newest teaching agreement from the profile and retains earlier v
     const contract = page.getByRole("region", {name: "Mein Vertrag", exact: true});
     await expect(contract.getByRole("heading", {name: latest, exact: true})).toBeVisible();
     await expect(contract.getByText(earlier, {exact: true})).toHaveCount(0);
+    await expect(contract.getByText(expired, {exact: true})).toHaveCount(0);
     const files = contract.locator("summary").filter({hasText: "Eigene Vertragsdateien"});
     await files.press("Enter");
     await expect(contract.getByText("Eigenen Vertrag hochladen", {exact: true})).toBeVisible();
     await contract.getByRole("link", {name: "Vertragsverlauf", exact: true}).click();
     await expect(page.getByRole("heading", {name: earlier, exact: true})).toBeVisible();
     await expect(page.getByRole("heading", {name: latest, exact: true})).toBeVisible();
+    await expect(page.getByRole("heading", {name: expired, exact: true})).toBeVisible();
 });
 
 test("combined filters find a real job, claim confirms all five sessions and immutable fee", async ({

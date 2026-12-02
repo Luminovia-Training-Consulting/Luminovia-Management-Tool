@@ -1,5 +1,6 @@
 /** Exercise scoped registration and exact-version access using isolated SDK and file-gateway fixtures. */
 import {
+  act,
   cleanup,
   render,
   screen,
@@ -12,7 +13,7 @@ import { MemoryRouter } from "react-router-dom";
 import { afterEach, expect, it, vi } from "vitest";
 import i18n from "../../lib/i18n";
 import { PersonContractAction } from "../accounts/person-contract-action";
-import { ContractsPage } from "./contracts";
+import { ContractsPage, ProfileContract } from "./contracts";
 import type { ContractRecord } from "./types";
 
 const target = "d415d832-e22e-4e32-bacc-180811de988c";
@@ -572,4 +573,67 @@ it("retains the owner's download and version-specific receipt acknowledgement on
       }),
     ),
   );
+});
+
+it("shows the current main contract and switches to a newer effective version without refetching", async () => {
+  await i18n.changeLanguage("en");
+  vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
+  try {
+    vi.setSystemTime(new Date("2030-04-01T00:00:00Z"));
+    const current = record("current", "actor", "Fictional current contract");
+    const addendum = {
+      ...record("addendum", "actor", "Fictional addendum"),
+      kind: "addendum",
+      parent_contract_id: current.id,
+      version: 2,
+    };
+    const newer = {
+      ...record("newer", "actor", "Fictional scheduled contract"),
+      effective_from: new Date(Date.now() + 2_000).toISOString(),
+      version: 3,
+    };
+    fake.rpc.mockResolvedValue({
+      data: [
+        {
+          ...record("expired", "actor", "Fictional expired contract"),
+          version: 4,
+          status: "expired",
+        },
+        newer,
+        addendum,
+        current,
+        { ...record("other", target, "Fictional other contract"), version: 9 },
+      ],
+      error: null,
+    });
+    client = new QueryClient();
+    render(
+      <QueryClientProvider client={client}>
+        <MemoryRouter>
+          <ProfileContract
+            actor="actor"
+            zone="Europe/Berlin"
+            canUpload={false}
+          />
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(100);
+    });
+    expect(screen.getByRole("heading", { name: current.title })).toBeVisible();
+    expect(screen.queryByText(newer.title)).toBeNull();
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1_900);
+    });
+    expect(screen.getByRole("heading", { name: newer.title })).toBeVisible();
+    expect(screen.queryByText(current.title)).toBeNull();
+    expect(
+      screen.getByRole("link", { name: "Contract history" }),
+    ).toHaveAttribute("href", "/profile/contracts");
+    expect(fake.rpc).toHaveBeenCalledTimes(1);
+  } finally {
+    vi.useRealTimers();
+  }
 });
