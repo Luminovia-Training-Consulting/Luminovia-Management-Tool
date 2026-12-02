@@ -123,7 +123,16 @@ test("opens only the assigned course, member chat and own assignment calendar", 
         .filter({hasText: title});
     await expect(assignment).toBeVisible();
     await expect(assignment).toHaveAttribute("href", `/jobs/${job}`);
-    await page.goto(`/jobs/${job}`);
+    const calendarDocument = await page.evaluate(() => performance.timeOrigin);
+    await assignment.press("Enter");
+    await expect(page).toHaveURL(new RegExp(`/jobs/${job}$`));
+    await expect(course).toBeVisible();
+    expect(await page.evaluate(() => performance.timeOrigin)).toBe(calendarDocument);
+    await page.goBack();
+    await expect(page).toHaveURL(new RegExp(`/calendar\\?assignment=${job}`));
+    await assignment.click();
+    await expect(page).toHaveURL(new RegExp(`/jobs/${job}$`));
+    expect(await page.evaluate(() => performance.timeOrigin)).toBe(calendarDocument);
     await checked(
         service
             .from("chat_members")

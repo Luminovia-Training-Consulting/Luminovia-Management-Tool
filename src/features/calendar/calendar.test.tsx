@@ -50,6 +50,12 @@ function MemoryRouter({
   return <RouterProvider router={router} />;
 }
 
+/** Expose the in-app URL without simulating a browser document reload. */
+function CalendarLocation() {
+  const { pathname, search } = useLocation();
+  return <output aria-label="Calendar route">{pathname + search}</output>;
+}
+
 const state = vi.hoisted(() => ({
   claims: [] as {
     id: string;
@@ -206,8 +212,8 @@ vi.mock("@fullcalendar/react", () => ({
     }[];
     datesSet?: (value: { start: Date; end: Date }) => void;
     eventClick?: (value: {
-      event: { id: string; extendedProps: { kind?: string } };
-      jsEvent: { preventDefault: () => void };
+      event: { id: string; url?: string; extendedProps: { kind?: string } };
+      jsEvent: React.MouseEvent<HTMLAnchorElement>;
     }) => void;
     locale: unknown;
     timeZone: string;
@@ -301,6 +307,7 @@ vi.mock("@fullcalendar/react", () => ({
               eventClick?.({
                 event: {
                   id: event.id,
+                  url: event.url,
                   extendedProps: event.extendedProps ?? {},
                 },
                 jsEvent,
@@ -567,6 +574,7 @@ it("global published session links open the precise authorised course detail rat
     <QueryClientProvider client={client}>
       <MemoryRouter>
         <CalendarPage />
+        <CalendarLocation />
       </MemoryRouter>
     </QueryClientProvider>,
   );
@@ -574,9 +582,12 @@ it("global published session links open the precise authorised course detail rat
   await user.click(
     await screen.findByRole("button", { name: "Globale Termine" }),
   );
-  expect(
-    await screen.findByRole("link", { name: "Published course" }),
-  ).toHaveAttribute("href", "/courses?run=specific-course");
+  const course = await screen.findByRole("link", { name: "Published course" });
+  expect(course).toHaveAttribute("href", "/courses?run=specific-course");
+  await user.click(course);
+  expect(screen.getByLabelText("Calendar route")).toHaveTextContent(
+    "/courses?run=specific-course",
+  );
   expect(calendarCalls()).toHaveLength(1);
   expect(state.rpc).not.toHaveBeenCalledWith("my_calendar_subscriptions");
   expect(state.rpc).toHaveBeenCalledWith(
@@ -624,12 +635,18 @@ it("loads titles only for own confirmed assignment IDs rather than the entire ma
     <QueryClientProvider client={client}>
       <MemoryRouter>
         <CalendarPage />
+        <CalendarLocation />
       </MemoryRouter>
     </QueryClientProvider>,
   );
-  expect(
-    await screen.findByRole("link", { name: "Own old teaching block" }),
-  ).toHaveAttribute("href", `/jobs/${jobID}`);
+  const assignment = await screen.findByRole("link", {
+    name: "Own old teaching block",
+  });
+  expect(assignment).toHaveAttribute("href", `/jobs/${jobID}`);
+  await userEvent.click(assignment);
+  expect(screen.getByLabelText("Calendar route")).toHaveTextContent(
+    `/jobs/${jobID}`,
+  );
   expect(calendarCalls()).toHaveLength(1);
   expect(state.rpc).toHaveBeenCalledWith("assignment_calendar_metadata", {
     p_job_ids: [jobID],

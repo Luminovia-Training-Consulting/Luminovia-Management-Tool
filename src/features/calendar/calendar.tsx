@@ -1080,16 +1080,35 @@ export function CalendarPage() {
   );
   const handleEventClick = useCallback(
     (info: EventClickArg) => {
-      if (info.event.extendedProps.kind === "global") {
+      const { url, extendedProps } = info.event;
+      const click = info.jsEvent;
+      // Keep native links for new-tab gestures. Ordinary activation uses the
+      // app router, so the shell and its current session stay mounted.
+      if (
+        url &&
+        (extendedProps.kind === "course" ||
+          extendedProps.kind === "assignment") &&
+        !click.defaultPrevented &&
+        click.button === 0 &&
+        !click.ctrlKey &&
+        !click.metaKey &&
+        !click.shiftKey &&
+        !click.altKey
+      ) {
+        click.preventDefault();
+        void navigate(url);
+        return;
+      }
+      if (extendedProps.kind === "global") {
         info.jsEvent.preventDefault();
         setGlobalID(info.event.id);
       }
-      if (info.event.extendedProps.kind === "private") {
+      if (extendedProps.kind === "private") {
         const next = personalRows?.find((event) => event.id === info.event.id);
         if (next) openPersonalEditor({ event: next });
       }
     },
-    [openPersonalEditor, personalRows],
+    [navigate, openPersonalEditor, personalRows],
   );
   const eventTimeLabel = useMemo(
     () => calendarEventTimeLabels(sourceEvents, zone, language),
