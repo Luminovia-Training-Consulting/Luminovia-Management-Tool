@@ -419,7 +419,7 @@ test("opens price and compensation directly from a template and saves the linked
 
     await login(page, operator.email);
     await page.goto("/courses?tab=templates");
-    await page.getByRole("searchbox", {name: "Suchen"}).fill(title);
+    await page.getByRole("searchbox", {name: "Suchen", exact: true}).fill(title);
     const source = page.getByRole("article").filter({
         has: page.getByRole("heading", {name: title, exact: true}),
     });
