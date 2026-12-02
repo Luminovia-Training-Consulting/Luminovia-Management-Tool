@@ -1818,6 +1818,11 @@ Migration `20261116091015_course_learning_workspace.sql` adds private RLS tables
 | `repeat_client_request(p_request_id,p_sessions,p_client_id)`              | New idempotent client request from a delivered original                                                |
 | `course_document_access(p_kind,p_id)`                                     | Current authorised exact resource-version or stored completion/report facts                            |
 
+For a completed course, company contacts can open **Diesen Kurs erneut anfragen /
+Request this course again** in the course overview. Once the server confirms
+the new request, **Anfrage im Unternehmensportal ansehen / View request in
+company portal** opens that exact booking request.
+
 The `course-documents` Edge endpoint supports exact shared resource bytes, course completion/attendance PDFs, and the separately owned reviewed financial statement/assignment-confirmation RPCs. It checks actual Auth plus current active database permissions before and after storage/rendering; changed or revoked facts fail closed. Reviewed resource bytes must match their stored SHA-256. Responses are attachments with private/no-store headers and no public signed-link bypass. Browser downloads
 recheck the current actor before releasing a blob.
 

@@ -1117,8 +1117,8 @@ function RepeatBooking({ course }: WorkProps) {
     },
   });
   return (
-    <section className="panel learning-panel">
-      <h2>{t("repeatBooking")}</h2>
+    <details className="panel learning-panel">
+      <summary>{t("repeatBooking")}</summary>
       <p>{t("repeatHelp")}</p>
       <form
         onSubmit={(event) => {
@@ -1156,9 +1156,11 @@ function RepeatBooking({ course }: WorkProps) {
           {t("requestRepeat")}
         </Button>
         <Result error={save.isError} success={save.isSuccess} />
-        {save.isSuccess && <Link to="/client">{t("viewRequest")}</Link>}
+        {save.isSuccess && (
+          <Link to={`/client?request=${save.data}`}>{t("viewRequest")}</Link>
+        )}
       </form>
-    </section>
+    </details>
   );
 }
 
@@ -1536,6 +1538,17 @@ function CourseWorkspaceLayout({
               <CourseTeachingChecklist course={course} classroom={classroom} />
             )}
             <CourseBasics course={course} writable={canEdit} />
+            {__PORTAL_INTERNAL_EDITION__ &&
+              !academy &&
+              course.access.client &&
+              course.ended &&
+              Boolean(course.repeat_request?.sessions.length) && (
+                <RepeatBooking
+                  key={course.repeat_request?.id}
+                  course={course}
+                  actor={actor}
+                />
+              )}
             <CourseClasses
               key={`classes:${actor}:${course.id}`}
               actor={actor}
@@ -1935,13 +1948,6 @@ function CourseWorkspaceLayout({
                   academy={academy}
                 />
               )}
-              {__PORTAL_INTERNAL_EDITION__ &&
-                !academy &&
-                course.access.client &&
-                course.ended &&
-                course.repeat_request && (
-                  <RepeatBooking course={course} actor={actor} />
-                )}
             </div>
           )}
           {hasRatingSection && (

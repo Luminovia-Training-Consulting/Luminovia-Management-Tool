@@ -241,6 +241,65 @@ function setup(hash = "", academy?: "active" | "grace") {
 }
 
 describe("connected course workspace", () => {
+  it("opens the exact newly requested booking from the company course overview", async () => {
+    vi.spyOn(window.navigator, "onLine", "get").mockReturnValue(true);
+    fake.workspace.access = {
+      ...fake.workspace.access,
+      teacher: false,
+      staff: false,
+      client: true,
+    };
+    const originalId = "80000000-0000-4000-8000-000000000001";
+    const newId = "80000000-0000-4000-8000-000000000002";
+    fake.workspace.repeat_request = {
+      id: originalId,
+      sessions: [
+        {
+          starts_at: "2020-04-08T07:00:00+00:00",
+          ends_at: "2020-04-08T15:00:00+00:00",
+        },
+      ],
+    };
+    const baselineRpc = fake.rpc.getMockImplementation()!;
+    let receipt: string | null = null;
+    fake.rpc.mockImplementation((name, args) =>
+      name === "repeat_client_request"
+        ? Promise.resolve({ data: receipt, error: null })
+        : baselineRpc(name, args),
+    );
+    setup();
+    const user = userEvent.setup();
+    await user.click(await screen.findByText("Diesen Kurs erneut anfragen"));
+    const submit = screen.getByRole("button", {
+      name: "Neue Kursanfrage senden",
+    });
+    await user.click(submit);
+    expect(
+      await screen.findByText(/Die Änderung konnte nicht bestätigt werden/),
+    ).toBeVisible();
+    expect(
+      screen.queryByRole("link", {
+        name: "Anfrage im Unternehmensportal ansehen",
+      }),
+    ).toBeNull();
+    receipt = newId;
+    await user.click(submit);
+    expect(
+      await screen.findByRole("link", {
+        name: "Anfrage im Unternehmensportal ansehen",
+      }),
+    ).toHaveAttribute("href", `/client?request=${newId}`);
+    const attempts = fake.rpc.mock.calls.filter(
+      ([name]) => name === "repeat_client_request",
+    );
+    expect(attempts).toHaveLength(2);
+    expect(attempts[0][1]).toMatchObject({
+      p_request_id: originalId,
+      p_client_id: expect.any(String),
+    });
+    expect(attempts[1][1]).toEqual(attempts[0][1]);
+  });
+
   it.each(["active", "grace"] as const)(
     "opens the saved series from the Academy course overview in %s",
     async (academy) => {

@@ -1,6 +1,7 @@
 import type { H5pAttribution } from "./h5p-import-schema";
 /** Permission-scoped course DTOs and online mutation/download boundaries for the learning workspace. */
 import { queryOptions, useQuery } from "@tanstack/react-query";
+import { z } from "zod";
 import { saveBlob } from "../../lib/blob-download";
 import { db } from "../../lib/supabase";
 import { throwPagedReadError } from "../../lib/paged-read";
@@ -464,7 +465,7 @@ export async function repeatCourse(
     p_client_id: key,
   });
   if (error) throw error;
-  return data as string;
+  return z.uuid().parse(data);
 }
 
 export type PortalDocumentRequest =
