@@ -19,11 +19,13 @@ import { Link, MemoryRouter, useLocation } from "react-router-dom";
 import i18n from "../../lib/i18n";
 import { documentDiscoveryQuery } from "./discovery-api";
 import { FilesPage, JobDocuments, SubjectDocuments } from "./files";
+import type { PortalDocument } from "./api";
 
 const state = vi.hoisted(() => ({
   rpc: vi.fn(),
   reads: vi.fn(),
   exact: vi.fn(),
+  upload: vi.fn(),
   online: true,
   roles: ["lecturer"],
 }));
@@ -67,6 +69,10 @@ vi.mock("../../lib/supabase", () => ({
     },
   }),
 }));
+vi.mock("./api", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("./api")>()),
+  uploadDocument: state.upload,
+}));
 const documents = Array.from({ length: 1001 }, (_, n) => ({
   id: `47000000-0000-4000-8000-${String(n + 2).padStart(12, "0")}`,
   owner_id: actor,
@@ -89,6 +95,7 @@ beforeEach(async () => {
   vi.spyOn(navigator, "onLine", "get").mockImplementation(() => state.online);
   state.roles = ["lecturer"];
   state.reads.mockReset();
+  state.upload.mockReset();
   state.exact.mockReset();
   state.exact.mockImplementation((id: string) =>
     response(documents.find((file) => file.id === id) ?? null),
@@ -159,6 +166,25 @@ it("opens the exact linked file without searching by the shared filename", async
   );
 });
 
+it.each(["#", "?"])(
+  "opens an uppercase document UUID in a %s link using the canonical identifier",
+  async (separator) => {
+    const linked = {
+      ...documents[1000],
+      id: "47000000-0000-4000-8000-00000000abcd",
+    };
+    state.exact.mockImplementation((id: string) =>
+      response(id.toLowerCase() === linked.id ? linked : null),
+    );
+    mount(
+      <FilesPage />,
+      `/files${separator}document=${linked.id.toUpperCase()}`,
+    );
+    expect(await screen.findByText(linked.original_name)).toBeVisible();
+    expect(state.exact).toHaveBeenCalledWith(linked.id);
+  },
+);
+
 it("moves a legacy document identifier into the fragment without changing the linked file", async () => {
   const linked = documents[1000];
   mount(<FilesPage />, `/files?document=${linked.id}&view=files`);
@@ -194,6 +220,42 @@ it("shows the invoice document kind only while the actor has a teaching role", a
     client.setQueryData(["user-roles"], ["client", "lecturer"]),
   );
   expect(await screen.findByRole("option", { name: "Rechnung" })).toBeVisible();
+});
+
+it("keeps a newer upload draft open when an earlier upload finishes", async () => {
+  state.rpc.mockReturnValue(
+    response({ items: [], has_more: false, next_cursor: null }),
+  );
+  let confirm!: (document: PortalDocument) => void;
+  state.upload.mockReturnValue(new Promise((resolve) => (confirm = resolve)));
+  const user = userEvent.setup();
+  const { client } = mount();
+  await user.click(screen.getByRole("button", { name: "Datei hochladen" }));
+  const dialog = within(screen.getByRole("dialog"));
+  const first = new File(["fictional"], "old.txt", { type: "text/plain" });
+  await user.upload(dialog.getByLabelText("Datei auswählen"), first);
+  await user.click(dialog.getByRole("button", { name: "Datei hochladen" }));
+  await waitFor(() => expect(state.upload).toHaveBeenCalledTimes(1));
+
+  await user.selectOptions(
+    dialog.getByRole("combobox", { name: "Kategorie" }),
+    "certificate",
+  );
+  const second = new File(["fictional"], "next.pdf", {
+    type: "application/pdf",
+  });
+  await user.upload(dialog.getByLabelText("Datei auswählen"), second);
+  await act(async () => confirm({ ...documents[0], scope: "personal" }));
+  await waitFor(() =>
+    expect(client.getMutationCache().getAll()[0]?.state.status).toBe("success"),
+  );
+
+  const current = within(screen.getByRole("dialog"));
+  expect(current.getByText(/next\.pdf/)).toBeVisible();
+  expect(
+    current.getByRole("button", { name: "Datei hochladen" }),
+  ).toBeEnabled();
+  expect(state.upload).toHaveBeenCalledTimes(1);
 });
 
 it("finds an authorized old file beyond the actual 1000-row list-response contract through its q deep link", async () => {
