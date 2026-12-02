@@ -111,6 +111,15 @@ const de = {
   noOrganisationMemberships:
     "Dieses Konto ist noch keiner Organisation zugeordnet.",
   choose: "Organisation wählen",
+  newOrganisation: "Neue Organisation anlegen",
+  newOrganisationName: "Name der Organisation",
+  newOrganisationSaved: "Unternehmensprofil „{{name}}“ gespeichert.",
+  newOrganisationHint:
+    "Das Unternehmensprofil wird vor dem Konto angelegt und automatisch zugeordnet. Bei einem Fehler kannst du denselben Vorgang erneut versuchen.",
+  newOrganisationError:
+    "Das Unternehmensprofil konnte nicht angelegt werden. Prüfe deine Berechtigung und versuche es erneut.",
+  newOrganisationWithAccount: "Unternehmen mit Zugang anlegen",
+  addOrganisationAccount: "Unternehmenskonto hinzufügen",
   clientLink: "Organisation zuordnen",
   clientUnlink: "Organisationszugriff entziehen",
   clientLinked: "Organisationszugriff wurde aktualisiert.",
@@ -233,6 +242,15 @@ const en: typeof de = {
   noOrganisationMemberships:
     "This account has no organisation assignments yet.",
   choose: "Choose organisation",
+  newOrganisation: "Create new organisation",
+  newOrganisationName: "Organisation name",
+  newOrganisationSaved: "Company profile “{{name}}” saved.",
+  newOrganisationHint:
+    "The company profile is created first and linked automatically. If an error occurs, you can retry the same request.",
+  newOrganisationError:
+    "The company profile could not be created. Check your access and try again.",
+  newOrganisationWithAccount: "Create company with an account",
+  addOrganisationAccount: "Add company account",
   clientLink: "Assign organisation",
   clientUnlink: "Revoke organisation access",
   clientLinked: "Organisation access updated.",

@@ -15,10 +15,15 @@ import { requireOnline, useOnline } from "../../lib/online";
 import { db } from "../../lib/supabase";
 import {
   accountRequest,
-  accountOrganisationsQuery,
   accountRoleCatalogQuery,
   accountRoles,
 } from "../accounts/api";
+import {
+  newAccountOrganisation,
+  useAccountOrganisation,
+  validAccountOrganisation,
+} from "../accounts/account-organisation-model";
+import { AccountOrganisationField } from "../accounts/account-organisation";
 import { useAuth } from "../auth/auth-context";
 import { commissionAccessQuery } from "../commercial/commission-api";
 import "../accounts/i18n";
@@ -31,6 +36,7 @@ const schema = z.object({
     .union([z.literal(""), z.enum(accountRoles)])
     .pipe(z.enum(accountRoles)),
   organisation_id: z.string(),
+  organisation_name: z.string().trim().max(200),
 });
 /** Derive form values from the validation schema so runtime input checks and TypeScript agree. */
 type FormValues = z.input<typeof schema>;
@@ -60,6 +66,7 @@ const signature = (values: Partial<FormValues>) =>
     values.display_name?.trim() ?? "",
     values.role ?? "lecturer",
     values.organisation_id ?? "",
+    values.organisation_name?.trim() ?? "",
   ]);
 
 /** Accept only known invitation statuses from response data; unknown responses cannot become success. */
@@ -88,9 +95,11 @@ function resultFrom(value: unknown): Result {
 export function InviteForm({
   allRoles = false,
   canAssignRoles = false,
+  canCreateOrganisations = false,
 }: {
   allRoles?: boolean;
   canAssignRoles?: boolean;
+  canCreateOrganisations?: boolean;
 }) {
   const { t } = useTranslation();
   const { session } = useAuth();
@@ -99,7 +108,9 @@ export function InviteForm({
     ...commissionAccessQuery(actor),
     enabled: allRoles && canAssignRoles && Boolean(actor),
   });
-  const canLinkOrganisations = Boolean(clientAccess.data?.can_manage_gross);
+  const canLinkOrganisations = Boolean(
+    clientAccess.data?.can_manage_client_memberships,
+  );
   const catalog = useQuery({
     ...accountRoleCatalogQuery(actor),
     enabled: allRoles && Boolean(actor),
@@ -109,16 +120,15 @@ export function InviteForm({
       (entry) => entry.assignable && entry.role !== "owner",
     ) ?? [];
   const accountText = useTranslation("accounts").t;
-  const organisations = useQuery({
-    ...accountOrganisationsQuery(actor),
-    enabled: allRoles && canLinkOrganisations,
-  });
+  const { resolve: resolveOrganisation, createdName } =
+    useAccountOrganisation(actor);
   const online = useOnline();
   const retry = useRequestKey();
   const {
     register,
     control,
     handleSubmit,
+    setValue,
     formState: { errors },
   } = useForm<FormValues, undefined, Values>({
     resolver: zodResolver(schema),
@@ -127,10 +137,19 @@ export function InviteForm({
       display_name: "",
       role: allRoles ? "" : "lecturer",
       organisation_id: "",
+      organisation_name: "",
     },
   });
   const watched = useWatch({ control });
   const current = signature(watched);
+  const validOrganisation =
+    watched.role !== "client" ||
+    (canLinkOrganisations &&
+      validAccountOrganisation(
+        watched.organisation_id ?? "",
+        watched.organisation_name ?? "",
+        canCreateOrganisations,
+      ));
   const invitation = useMutation({
     mutationFn: async (values: Values): Promise<Result> => {
       requireOnline();
@@ -140,7 +159,11 @@ export function InviteForm({
         role: values.role,
         organisation_id:
           values.role === "client" && canLinkOrganisations
-            ? values.organisation_id
+            ? await resolveOrganisation(
+                values.organisation_id,
+                values.organisation_name,
+                canCreateOrganisations,
+              )
             : "",
       };
       const next = signature(normalized);
@@ -185,7 +208,11 @@ export function InviteForm({
     <form
       className="panel admin-form"
       noValidate
-      onSubmit={handleSubmit((values) => invitation.mutate(values))}
+      onSubmit={handleSubmit((values) => {
+        if (!online || invitation.isPending || !validOrganisation || sent)
+          return;
+        invitation.mutate(values);
+      })}
     >
       <h2>{allRoles ? accountText("invite") : t("inviteTitle")}</h2>
       <p>{allRoles ? accountText("inviteHint") : t("inviteHint")}</p>
@@ -248,34 +275,26 @@ export function InviteForm({
             <Notice>{accountText("organisationAdmin")}</Notice>
           )}
           {watched.role === "client" && canLinkOrganisations && (
-            <Field
-              id="invite-organisation"
-              label={accountText("organisation")}
-              hint={accountText("organisationHint")}
-            >
-              <select
-                id="invite-organisation"
-                {...register("organisation_id")}
-                disabled={
-                  invitation.isPending ||
-                  organisations.isPending ||
-                  organisations.isError
-                }
-              >
-                <option value="">{accountText("choose")}</option>
-                {organisations.data?.map((org) => (
-                  <option value={org.id} key={org.id}>
-                    {org.name}
-                  </option>
-                ))}
-              </select>
-            </Field>
+            <AccountOrganisationField
+              actor={actor}
+              selection={watched.organisation_id ?? ""}
+              name={watched.organisation_name ?? ""}
+              canCreate={canCreateOrganisations}
+              disabled={!online || invitation.isPending}
+              change={(value) => {
+                setValue("organisation_id", value);
+                if (
+                  value === newAccountOrganisation &&
+                  !watched.organisation_name
+                )
+                  setValue(
+                    "organisation_name",
+                    watched.display_name?.trim() ?? "",
+                  );
+              }}
+              changeName={(value) => setValue("organisation_name", value)}
+            />
           )}
-          {watched.role === "client" &&
-            canLinkOrganisations &&
-            organisations.isError && (
-              <Notice kind="error">{accountText("error")}</Notice>
-            )}
         </>
       )}
       <Button
@@ -283,6 +302,7 @@ export function InviteForm({
           !online ||
           invitation.isPending ||
           Boolean(sent) ||
+          !validOrganisation ||
           (allRoles &&
             (catalog.isPending ||
               catalog.isError ||
@@ -297,6 +317,14 @@ export function InviteForm({
       {Object.keys(errors).length > 0 && (
         <Notice kind="error">{t("invalidForm")}</Notice>
       )}
+      {createdName &&
+        watched.role === "client" &&
+        watched.organisation_id === newAccountOrganisation &&
+        createdName === watched.organisation_name?.trim() && (
+          <Notice>
+            {accountText("newOrganisationSaved", { name: createdName })}
+          </Notice>
+        )}
       {result && (
         <Notice kind={sent ? "success" : "error"}>
           {allRoles && sent
@@ -308,7 +336,9 @@ export function InviteForm({
       )}
       {sameRequest && invitation.isError && (
         <Notice kind="error">
-          {t(online ? "invite_unavailable" : "offline")}
+          {invitation.error.message === "organisation_create_failed"
+            ? accountText("newOrganisationError")
+            : t(online ? "invite_unavailable" : "offline")}
         </Notice>
       )}
     </form>

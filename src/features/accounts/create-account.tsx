@@ -1,24 +1,28 @@
 /** Direct account creation uses the privileged Edge facade after current role reservation. */
 import { useState } from "react";
 import { useRequestKey } from "../../lib/request-key";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router-dom";
 import { requireOnline, useOnline } from "../../lib/online";
 import { Button } from "../../components/ui/button";
-import { ErrorState, Field, Notice } from "../../components/common";
+import { Field, Notice } from "../../components/common";
 import { ParticipantPlacementFields } from "../operations/participant-placement-fields";
 import { emptyParticipantPlacement } from "../operations/company-participant-schema";
+import { accountRequest, type AccountRoleCapability } from "./api";
 import {
-  accountOrganisationsQuery,
-  accountRequest,
-  type AccountRoleCapability,
-} from "./api";
+  newAccountOrganisation,
+  useAccountOrganisation,
+  validAccountOrganisation,
+} from "./account-organisation-model";
+import { AccountOrganisationField } from "./account-organisation";
 import "./i18n";
 
 /** Explain actionable server responses without exposing internal failure details. */
 function creationErrorKey(error: unknown) {
   switch (error instanceof Error ? error.message : null) {
+    case "organisation_create_failed":
+      return "newOrganisationError";
     case "creation_in_progress":
       return "creationInProgress";
     case "permission_required":
@@ -38,10 +42,16 @@ export function CreateAccountForm({
   actor,
   roles,
   canLinkOrganisations,
+  canCreateOrganisations = false,
+  initialCompany,
+  onBusyChange,
 }: {
   actor: string;
   roles: AccountRoleCapability[];
   canLinkOrganisations: boolean;
+  canCreateOrganisations?: boolean;
+  initialCompany?: string;
+  onBusyChange?: (busy: boolean) => void;
 }) {
   const { t } = useTranslation("accounts");
   const common = useTranslation().t;
@@ -63,14 +73,18 @@ export function CreateAccountForm({
     /[a-z]/.test(password) &&
     /[0-9]/.test(password) &&
     /[!@#$%^&*()_+\-=[\]{}|;:,.<>?/]/.test(password);
-  const [role, setRole] = useState("");
-  const [organisation, setOrganisation] = useState("");
+  const [role, setRole] = useState(initialCompany ? "client" : "");
+  const [organisation, setOrganisation] = useState(initialCompany ?? "");
+  const [organisationName, setOrganisationName] = useState("");
+  const validOrganisation = validAccountOrganisation(
+    organisation,
+    organisationName,
+    canCreateOrganisations,
+  );
   const [placement, setPlacement] = useState(emptyParticipantPlacement);
   const request = useRequestKey();
-  const organisations = useQuery({
-    ...accountOrganisationsQuery(actor),
-    enabled: role === "client" && canLinkOrganisations,
-  });
+  const { resolve: resolveOrganisation, createdName } =
+    useAccountOrganisation(actor);
   const create = useMutation({
     mutationFn: async () => {
       requireOnline();
@@ -81,7 +95,11 @@ export function CreateAccountForm({
         role,
         organisation_id:
           role === "client"
-            ? organisation
+            ? await resolveOrganisation(
+                organisation,
+                organisationName,
+                canCreateOrganisations,
+              )
             : role === "participant"
               ? placement.organisation || null
               : null,
@@ -98,6 +116,8 @@ export function CreateAccountForm({
         idempotency_key: request.forInput(JSON.stringify(values)),
       });
     },
+    onMutate: () => onBusyChange?.(true),
+    onSettled: () => onBusyChange?.(false),
     onError: (error) => {
       if (error instanceof Error && error.message === "creation_failed")
         request.clear();
@@ -117,7 +137,7 @@ export function CreateAccountForm({
   if (!available.length) return null;
   return (
     <form
-      className="panel profile-form"
+      className="profile-form"
       onSubmit={(event) => {
         event.preventDefault();
         // Prevent a forged submit event from sending an invalid credential to the Edge handler.
@@ -126,14 +146,12 @@ export function CreateAccountForm({
           create.isPending ||
           !validInitialPassword ||
           !available.some((entry) => entry.role === role) ||
-          (role === "client" && !organisation)
+          (role === "client" && !validOrganisation)
         )
           return;
         create.mutate();
       }}
     >
-      <h2>{t("createTitle")}</h2>
-      <p>{t("createHint")}</p>
       <Field id="create-account-name" label={common("displayName")}>
         <input
           id="create-account-name"
@@ -171,6 +189,7 @@ export function CreateAccountForm({
           onChange={(event) => {
             setRole(event.target.value);
             setOrganisation("");
+            setOrganisationName("");
             setPlacement(emptyParticipantPlacement);
             create.reset();
           }}
@@ -186,32 +205,23 @@ export function CreateAccountForm({
         </select>
       </Field>
       {role === "client" && (
-        <Field id="create-account-organisation" label={t("organisation")}>
-          <select
-            id="create-account-organisation"
-            required
-            value={organisation}
-            disabled={
-              create.isPending ||
-              organisations.isPending ||
-              organisations.isError
-            }
-            onChange={(event) => {
-              setOrganisation(event.target.value);
-              create.reset();
-            }}
-          >
-            <option value="">{t("choose")}</option>
-            {organisations.data?.map((item) => (
-              <option key={item.id} value={item.id}>
-                {item.name}
-              </option>
-            ))}
-          </select>
-          {organisations.isError && (
-            <ErrorState retry={() => void organisations.refetch()} />
-          )}
-        </Field>
+        <AccountOrganisationField
+          actor={actor}
+          selection={organisation}
+          name={organisationName}
+          canCreate={canCreateOrganisations}
+          disabled={!online || create.isPending}
+          change={(value) => {
+            setOrganisation(value);
+            if (value === newAccountOrganisation && !organisationName)
+              setOrganisationName(name.trim());
+            create.reset();
+          }}
+          changeName={(value) => {
+            setOrganisationName(value);
+            create.reset();
+          }}
+        />
       )}
       {role === "participant" && (
         <ParticipantPlacementFields
@@ -246,11 +256,17 @@ export function CreateAccountForm({
           create.isPending ||
           !validInitialPassword ||
           !available.some((entry) => entry.role === role) ||
-          (role === "client" && !organisation)
+          (role === "client" && !validOrganisation)
         }
       >
         {t(create.isPending ? "creating" : "createTitle")}
       </Button>
+      {createdName &&
+        role === "client" &&
+        organisation === newAccountOrganisation &&
+        createdName === organisationName.trim() && (
+          <Notice>{t("newOrganisationSaved", { name: createdName })}</Notice>
+        )}
       {create.isError && (
         <Notice kind="error">{t(creationErrorKey(create.error))}</Notice>
       )}

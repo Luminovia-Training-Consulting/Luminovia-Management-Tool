@@ -9,6 +9,10 @@ import { useTranslation } from "react-i18next";
 import { useAuth } from "../auth/auth-context";
 import { PermanentDeleteAction } from "../deletions/deletions";
 import { CreateAccountForm } from "./create-account";
+import {
+  newAccountOrganisation,
+  validAccountOrganisation,
+} from "./account-organisation-model";
 import { ParticipantPlacementFields } from "../operations/participant-placement-fields";
 import { emptyParticipantPlacement } from "../operations/company-participant-schema";
 import { LecturerCompensation } from "../commercial/lecturer-compensation";
@@ -159,11 +163,22 @@ function AccountsDirectory({
   const common = useTranslation().t;
   const online = useOnline();
   const cache = useQueryClient();
-  const [params] = useSearchParams();
+  const [params, setParams] = useSearchParams();
   const [search, setSearch] = useState((params.get("q") ?? "").slice(0, 120));
   const [appliedSearch, setAppliedSearch] = useState(search.trim());
   const [openAccount, setOpenAccount] = useState<AccountPerson | null>(null);
+  const requestedCompany = params.get("company");
+  const initialCompany =
+    requestedCompany === "new"
+      ? newAccountOrganisation
+      : requestedCompany &&
+          validAccountOrganisation(requestedCompany, "", false)
+        ? requestedCompany
+        : undefined;
   const [createOpen, setCreateOpen] = useState(false);
+  const [createBusy, setCreateBusy] = useState(false);
+  const [companyEntry, setCompanyEntry] = useState(initialCompany);
+
   const [offset, setOffset] = useState(0);
   const [selected, setSelected] = useState<AccountPerson | null>(null);
   const [roles, setRoles] = useState<AccountRole[]>([]);
@@ -191,6 +206,21 @@ function AccountsDirectory({
   const canLinkOrganisations = Boolean(
     clientAccess.data?.can_manage_client_memberships,
   );
+  const companyEntryAllowed = Boolean(
+    companyEntry &&
+    canAssign &&
+    canLinkOrganisations &&
+    (companyEntry !== newAccountOrganisation || canManageCompanies),
+  );
+  function closeCreateAccount() {
+    setCreateOpen(false);
+    setCompanyEntry(undefined);
+    if (params.has("company")) {
+      const next = new URLSearchParams(params);
+      next.delete("company");
+      setParams(next, { replace: true });
+    }
+  }
   const catalog = useQuery({
     ...accountRoleCatalogQuery(actorId),
     enabled: canAssign,
@@ -431,7 +461,11 @@ function AccountsDirectory({
           {accountPage && t("count", { count: accountPage.total })}
         </p>
       </section>
-      <InviteForm allRoles canAssignRoles={canAssign} />
+      <InviteForm
+        allRoles
+        canAssignRoles={canAssign}
+        canCreateOrganisations={canManageCompanies}
+      />
       <section
         className="panel"
         aria-busy={searchPending || accounts.isFetching}
@@ -539,18 +573,28 @@ function AccountsDirectory({
         <ErrorState retry={() => void catalog.refetch()} />
       )}
       <Dialog
-        open={createOpen}
-        onOpenChange={setCreateOpen}
+        open={
+          canAssign && catalog.isSuccess && (createOpen || companyEntryAllowed)
+        }
+        closeDisabled={createBusy}
+        onOpenChange={(open) => {
+          if (!open) closeCreateAccount();
+        }}
         title={t("createTitle")}
         description={t("createHint")}
       >
-        {createOpen && canAssign && catalog.isSuccess && (
-          <CreateAccountForm
-            actor={actorId}
-            roles={catalog.data}
-            canLinkOrganisations={canLinkOrganisations}
-          />
-        )}
+        {(createOpen || companyEntryAllowed) &&
+          canAssign &&
+          catalog.isSuccess && (
+            <CreateAccountForm
+              actor={actorId}
+              roles={catalog.data}
+              canLinkOrganisations={canLinkOrganisations}
+              canCreateOrganisations={canManageCompanies}
+              initialCompany={companyEntryAllowed ? companyEntry : undefined}
+              onBusyChange={setCreateBusy}
+            />
+          )}
       </Dialog>
       {openAccount && (
         <AccountProfileDialog

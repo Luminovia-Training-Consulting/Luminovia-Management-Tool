@@ -14,6 +14,8 @@ import { ArrowRight, Building2, Mail, Phone, Plus } from "lucide-react";
 import "./i18n";
 import "./styles.css";
 import { useAuth } from "../auth/auth-context";
+import { commissionAccessQuery } from "../commercial/commission-api";
+import "../accounts/i18n";
 import { permissionsQuery, userRolesQuery } from "../../lib/queries";
 import { validZone } from "../../lib/dates";
 import { db } from "../../lib/supabase";
@@ -294,6 +296,7 @@ function ClientWorkspace({
   canSubscribeAccounting,
   canManageCourses,
   canManageContracts,
+  canCreateCompanyAccounts,
 }: {
   actor: string;
   isAdmin: boolean;
@@ -302,8 +305,10 @@ function ClientWorkspace({
   canSubscribeAccounting: boolean;
   canManageCourses: boolean;
   canManageContracts: boolean;
+  canCreateCompanyAccounts: boolean;
 }) {
   const { t, i18n } = useTranslation("operations");
+  const accounts = useTranslation("accounts").t;
   const de = i18n.language.startsWith("de");
   const client = useQueryClient();
   const refresh = () => client.invalidateQueries({ queryKey: ["operations"] });
@@ -366,6 +371,13 @@ function ClientWorkspace({
               <Plus size={18} />
               {t("newClient")}
             </Button>
+            {canCreateCompanyAccounts && (
+              <Button asChild variant="secondary">
+                <Link to="/admin/accounts?company=new">
+                  {accounts("newOrganisationWithAccount")}
+                </Link>
+              </Button>
+            )}
             <TableImport
               inDialog
               label={de ? "Firmen importieren" : "Import companies"}
@@ -459,6 +471,15 @@ function ClientWorkspace({
                   {t("editClient")}
                 </Button>
               </div>
+              {canCreateCompanyAccounts && !organisation.archived_at && (
+                <div className="form-actions">
+                  <Button asChild variant="secondary">
+                    <Link to={`/admin/accounts?company=${organisation.id}`}>
+                      {accounts("addOrganisationAccount")}
+                    </Link>
+                  </Button>
+                </div>
+              )}
               {(organisation.tags.length > 0 ||
                 canManageCourses ||
                 canManageContracts) && (
@@ -753,6 +774,15 @@ export function ClientsPage() {
   const { session } = useAuth();
   const permissions = useQuery(permissionsQuery(session!.user.id));
   const roles = useQuery(userRolesQuery(session!.user.id));
+  const companyAccountPermission = Boolean(
+    permissions.data?.includes("organisations.manage") &&
+    permissions.data.includes("users.manage") &&
+    permissions.data.includes("users.roles.manage"),
+  );
+  const companyAccess = useQuery({
+    ...commissionAccessQuery(session!.user.id),
+    enabled: companyAccountPermission,
+  });
   if (permissions.isPending || roles.isPending) return <Loading />;
   if (permissions.isError || roles.isError)
     return (
@@ -783,6 +813,11 @@ export function ClientsPage() {
       canSubscribeAccounting={permissions.data.includes("finance.gross.read")}
       canManageCourses={permissions.data.includes("courses.manage")}
       canManageContracts={permissions.data.includes("contracts.manage")}
+      canCreateCompanyAccounts={
+        companyAccountPermission &&
+        companyAccess.isSuccess &&
+        companyAccess.data.can_manage_client_memberships
+      }
     />
   );
 }

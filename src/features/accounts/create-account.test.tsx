@@ -7,7 +7,7 @@ import { MemoryRouter } from "react-router-dom";
 import i18n from "../../lib/i18n";
 import { CreateAccountForm } from "./create-account";
 
-const fake = vi.hoisted(() => ({ request: vi.fn() }));
+const fake = vi.hoisted(() => ({ request: vi.fn(), organisation: vi.fn() }));
 const classes = {
   first: "11111111-1111-4111-8111-111111111111",
   second: "22222222-2222-4222-8222-222222222222",
@@ -24,33 +24,40 @@ vi.mock("../../lib/supabase", () => ({
         is: () => ({
           order: async () => ({
             data: [
-              { id: "org-a", name: "Fictional company" },
-              { id: "org-b", name: "Training campus" },
+              {
+                id: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+                name: "Fictional company",
+              },
+              {
+                id: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+                name: "Training campus",
+              },
             ],
             error: null,
           }),
         }),
       }),
     }),
-    rpc: (
-      _operation: string,
-      { p_organisation_id }: { p_organisation_id: string },
-    ) => ({
-      abortSignal: async () => ({
-        data: {
-          classes: (p_organisation_id === "org-a"
-            ? [
-                { id: classes.first, name: "Linux basics" },
-                { id: classes.second, name: "Cloud practice" },
-              ]
-            : [{ id: classes.third, name: "Network practice" }]
-          ).map((entry) => ({ ...entry, meeting_url: null })),
-          contact_id: null,
-          contacts: [],
-        },
-        error: null,
-      }),
-    }),
+    rpc: (operation: string, args: { p_organisation_id: string }) =>
+      operation === "create_account_organisation"
+        ? fake.organisation(args)
+        : {
+            abortSignal: async () => ({
+              data: {
+                classes: (args.p_organisation_id ===
+                "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
+                  ? [
+                      { id: classes.first, name: "Linux basics" },
+                      { id: classes.second, name: "Cloud practice" },
+                    ]
+                  : [{ id: classes.third, name: "Network practice" }]
+                ).map((entry) => ({ ...entry, meeting_url: null })),
+                contact_id: null,
+                contacts: [],
+              },
+              error: null,
+            }),
+          },
   }),
 }));
 let client: QueryClient;
@@ -60,7 +67,7 @@ afterEach(() => {
   vi.clearAllMocks();
 });
 
-function mount() {
+function mount(initialCompany?: string, canCreateOrganisations = false) {
   client = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
   });
@@ -70,6 +77,8 @@ function mount() {
         <CreateAccountForm
           actor="admin"
           canLinkOrganisations
+          canCreateOrganisations={canCreateOrganisations}
+          initialCompany={initialCompany}
           roles={[
             { role: "owner", assignable: false, permissions: [] },
             { role: "admin", assignable: true, permissions: [] },
@@ -107,7 +116,7 @@ it("creates a company with an explicit organisation and accepts the eight-charac
   await screen.findByRole("option", { name: "Fictional company" });
   await userEvent.selectOptions(
     screen.getByLabelText("Zugeordnetes Unternehmen"),
-    "org-a",
+    "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
   );
   await userEvent.type(screen.getByLabelText(/Startpasswort/), "Aa1!aaaa");
   expect(screen.getByLabelText(/Startpasswort/)).toHaveAttribute(
@@ -123,7 +132,7 @@ it("creates a company with an explicit organisation and accepts the eight-charac
       "POST",
       expect.objectContaining({
         role: "client",
-        organisation_id: "org-a",
+        organisation_id: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
         email: "fictional@example.invalid",
         display_name: "Fictional account",
         idempotency_key: expect.any(String),
@@ -228,7 +237,7 @@ it("explains rejected participant placement without claiming account success", a
   await screen.findByRole("option", { name: "Fictional company" });
   await userEvent.selectOptions(
     screen.getByLabelText("Participant company"),
-    "org-a",
+    "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
   );
   await userEvent.type(screen.getByLabelText(/Initial password/), "Aa1!aaaa");
   await userEvent.click(
@@ -269,7 +278,10 @@ it("searches participant companies and classes, clears the old class on company 
     screen.queryByRole("option", { name: "Training campus" }),
   ).not.toBeInTheDocument();
   const company = screen.getByLabelText("Unternehmen für die Teilnahme");
-  await userEvent.selectOptions(company, "org-a");
+  await userEvent.selectOptions(
+    company,
+    "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+  );
 
   await screen.findByRole("option", { name: "Linux basics" });
   await userEvent.type(
@@ -284,7 +296,10 @@ it("searches participant companies and classes, clears the old class on company 
     classes.second,
   );
   await userEvent.clear(companySearch);
-  await userEvent.selectOptions(company, "org-b");
+  await userEvent.selectOptions(
+    company,
+    "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+  );
   await screen.findByRole("option", { name: "Network practice" });
   expect(screen.getByLabelText("Klasse")).toHaveValue("");
   expect(
@@ -300,9 +315,58 @@ it("searches participant companies and classes, clears the old class on company 
       "POST",
       expect.objectContaining({
         role: "participant",
-        organisation_id: "org-b",
+        organisation_id: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
         class_id: classes.third,
       }),
     ),
+  );
+});
+
+// The first account request can fail after organisation creation has committed.
+it("creates and links a new organisation and retries with the same request identities", async () => {
+  await i18n.changeLanguage("en");
+  const id = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
+  fake.organisation.mockResolvedValue({ data: id, error: null });
+  fake.request
+    .mockRejectedValueOnce(new Error("creation_in_progress"))
+    .mockResolvedValueOnce({ status: "created", user_id: "new-user" });
+  mount("new-organisation", true);
+  expect(screen.getByLabelText("Account role")).toHaveValue("client");
+  await userEvent.type(
+    screen.getByLabelText("Display name"),
+    "Fictional contact",
+  );
+  await userEvent.type(
+    screen.getByLabelText("Email"),
+    "contact@example.invalid",
+  );
+  await userEvent.type(
+    screen.getByLabelText("Organisation name"),
+    "Fictional new company",
+  );
+  await userEvent.type(screen.getByLabelText(/Initial password/), "Aa1!aaaa");
+  const submit = screen.getByRole("button", { name: "Create user account" });
+  await userEvent.click(submit);
+  expect(await screen.findByRole("alert")).toHaveTextContent(
+    "still being finalized",
+  );
+  expect(
+    screen.getByText("Company profile “Fictional new company” saved."),
+  ).toBeVisible();
+  await userEvent.click(submit);
+  await screen.findByRole("link", { name: "Open user account" });
+  expect(fake.organisation).toHaveBeenCalledTimes(2);
+  expect(fake.organisation.mock.calls[0][0]).toMatchObject({
+    p_name: "Fictional new company",
+    p_request_id: expect.any(String),
+  });
+  expect(fake.organisation.mock.calls[1][0]).toEqual(
+    fake.organisation.mock.calls[0][0],
+  );
+  expect(
+    fake.request.mock.calls.map((call) => call[2].organisation_id),
+  ).toEqual([id, id]);
+  expect(fake.request.mock.calls[1][2].idempotency_key).toBe(
+    fake.request.mock.calls[0][2].idempotency_key,
   );
 });
