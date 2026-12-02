@@ -38,6 +38,7 @@ import {
   Wallet,
 } from "lucide-react";
 import { useAuth } from "../auth/auth-context";
+import { sessionCacheBoundary } from "../auth/session-cache-boundary";
 import { hasTeachingRole } from "../auth/internal-capabilities";
 import { type PortalDocument, saveDownload } from "../files/api";
 import { profileQuery, userRolesQuery } from "../../lib/queries";
@@ -1104,6 +1105,7 @@ export function FinancePage({
   const profile = useQuery(profileQuery(actor));
   const manager =
     scope === "staff" && access.isSuccess && access.data.can_manage_finance;
+  const boundary = sessionCacheBoundary(session?.access_token);
   const mayRead = access.isSuccess && (manager || teaching);
   const linkedClaim = z.uuid().safeParse(searchParams.get("series"));
   const linkedSeriesId =
@@ -1217,7 +1219,12 @@ export function FinancePage({
         action={
           manager ? (
             <Suspense fallback={<Loading />}>
-              <AssignmentFinanceExport actor={actor} zone={zone} />
+              <AssignmentFinanceExport
+                key={`${actor}:${boundary}`}
+                actor={actor}
+                boundary={boundary}
+                zone={zone}
+              />
             </Suspense>
           ) : (
             canSubmit && (

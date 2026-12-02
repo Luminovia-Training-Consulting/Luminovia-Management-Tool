@@ -10,6 +10,7 @@ import { Button } from "../../components/ui/button";
 import { Dialog } from "../../components/ui/dialog";
 import { requireOnline, useOnline } from "../../lib/online";
 import { db } from "../../lib/supabase";
+import { sessionCacheBoundary } from "../auth/session-cache-boundary";
 import { saveAssignmentFinanceExport } from "./assignment-finance-export-file";
 import { assignmentFinanceExportSchema } from "./assignment-finance-schema";
 import "./assignment-finance-i18n";
@@ -17,9 +18,11 @@ import "./commercial.css";
 
 export default function AssignmentFinanceExport({
   actor,
+  boundary,
   zone,
 }: {
   actor: string;
+  boundary: string | null;
   zone: string;
 }) {
   const { t } = useTranslation("assignmentFinance");
@@ -33,8 +36,11 @@ export default function AssignmentFinanceExport({
     DateTime.now().setZone(zone).toISODate()!,
   );
   const [requested, setRequested] = useState(false);
+  const [outcome, setOutcome] = useState<"empty" | "ready" | "failed">();
   const download = useMutation({
-    mutationFn: async (format: "csv" | "json") => {
+    gcTime: 0,
+    networkMode: "always",
+    mutationFn: async () => {
       requireOnline();
       const client = db();
       const { data, error } = await client.rpc(
@@ -45,11 +51,16 @@ export default function AssignmentFinanceExport({
       if (error) throw error;
       const report = assignmentFinanceExportSchema.parse(data);
       const latest = await client.auth.getSession();
-      if (latest.error || latest.data.session?.user.id !== actor)
-        throw new Error("Export session changed");
-      if (report.assignments.length > 0)
-        saveAssignmentFinanceExport(report, format);
-      return report.assignments.length;
+      requireOnline();
+      if (
+        latest.error ||
+        latest.data.session?.user.id !== actor ||
+        sessionCacheBoundary(latest.data.session?.access_token) !== boundary ||
+        report.from !== from ||
+        report.through !== through
+      )
+        throw new Error("Export context changed");
+      return report;
     },
   });
   const begin = DateTime.fromISO(from, { zone: "UTC" });
@@ -60,6 +71,31 @@ export default function AssignmentFinanceExport({
     .object({ code: z.literal("54000") })
     .safeParse(download.error).success;
 
+  /** The per-call callback is retired when the export control unmounts. */
+  function requestDownload(format: "csv" | "json") {
+    setRequested(true);
+    setOutcome(undefined);
+    if (!valid) return;
+    download.mutate(undefined, {
+      onSuccess(report) {
+        if (!navigator.onLine) {
+          setOutcome("failed");
+          return;
+        }
+        if (!report.assignments.length) {
+          setOutcome("empty");
+          return;
+        }
+        try {
+          saveAssignmentFinanceExport(report, format);
+          setOutcome("ready");
+        } catch {
+          setOutcome("failed");
+        }
+      },
+    });
+  }
+
   return (
     <>
       <Button
@@ -68,6 +104,7 @@ export default function AssignmentFinanceExport({
         disabled={!online}
         onClick={() => {
           download.reset();
+          setOutcome(undefined);
           setRequested(false);
           setOpen(true);
         }}
@@ -93,6 +130,7 @@ export default function AssignmentFinanceExport({
                 onChange={(event) => {
                   setFrom(event.target.value);
                   download.reset();
+                  setOutcome(undefined);
                 }}
               />
             </Field>
@@ -105,6 +143,7 @@ export default function AssignmentFinanceExport({
                 onChange={(event) => {
                   setThrough(event.target.value);
                   download.reset();
+                  setOutcome(undefined);
                 }}
               />
             </Field>
@@ -112,7 +151,7 @@ export default function AssignmentFinanceExport({
           {requested && !valid && (
             <Notice kind="error">{t("exportPeriod")}</Notice>
           )}
-          {download.isError && (
+          {(download.isError || outcome === "failed") && (
             <Notice kind="error">
               {t(tooMany ? "exportLimit" : "exportFailure")}
             </Notice>
@@ -122,9 +161,9 @@ export default function AssignmentFinanceExport({
               {t("exportPending")}
             </p>
           )}
-          {download.isSuccess && (
+          {(outcome === "empty" || outcome === "ready") && (
             <Notice>
-              {t(download.data === 0 ? "exportEmpty" : "exportReady")}
+              {t(outcome === "empty" ? "exportEmpty" : "exportReady")}
             </Notice>
           )}
           <div className="form-actions">
@@ -134,10 +173,7 @@ export default function AssignmentFinanceExport({
                 type="button"
                 variant={format === "csv" ? "default" : "secondary"}
                 disabled={!online || download.isPending}
-                onClick={() => {
-                  setRequested(true);
-                  if (valid) download.mutate(format);
-                }}
+                onClick={() => requestDownload(format)}
               >
                 {t(format === "csv" ? "exportCsv" : "exportJson")}
               </Button>

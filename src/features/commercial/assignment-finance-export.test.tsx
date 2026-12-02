@@ -5,6 +5,7 @@ import {
   fireEvent,
   render,
   screen,
+  waitFor,
   within,
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -87,20 +88,28 @@ async function openDialog() {
   const queryClient = new QueryClient({
     defaultOptions: { mutations: { retry: false } },
   });
-  render(
+  const view = render(
     <QueryClientProvider client={queryClient}>
-      <AssignmentFinanceExport actor={actor} zone={report.time_zone} />
+      <AssignmentFinanceExport
+        actor={actor}
+        boundary={null}
+        zone={report.time_zone}
+      />
     </QueryClientProvider>,
   );
   await user.click(
     screen.getByRole("button", { name: "Auftragsabrechnungen exportieren" }),
   );
-  return {
-    user,
-    dialog: within(
-      screen.getByRole("dialog", { name: "Abrechnung exportieren" }),
-    ),
-  };
+  const dialog = within(
+    screen.getByRole("dialog", { name: "Abrechnung exportieren" }),
+  );
+  fireEvent.change(dialog.getByLabelText("Von"), {
+    target: { value: report.from },
+  });
+  fireEvent.change(dialog.getByLabelText("Bis einschließlich"), {
+    target: { value: report.through },
+  });
+  return { user, dialog, view, queryClient };
 }
 
 it("validates the complete period and downloads the live results in the selected format", async () => {
@@ -145,6 +154,30 @@ it("discards the response when the session belongs to another user", async () =>
   expect(fake.save).not.toHaveBeenCalled();
 });
 
+it("discards the response when the same user now has a different session", async () => {
+  const { user, dialog } = await openDialog();
+  const payload = btoa(
+    JSON.stringify({
+      session_id: "c3490000-0000-4000-8000-000000000001",
+      aal: "aal1",
+    }),
+  );
+  fake.session.mockResolvedValue({
+    data: {
+      session: {
+        user: { id: actor },
+        access_token: `fixture.${payload}.fixture`,
+      },
+    },
+    error: null,
+  });
+  await user.click(dialog.getByRole("button", { name: "CSV herunterladen" }));
+  expect(
+    await dialog.findByText("Die Abrechnung konnte nicht exportiert werden."),
+  ).toBeVisible();
+  expect(fake.save).not.toHaveBeenCalled();
+});
+
 it("keeps the export formats identifiable and announces one pending status", async () => {
   const { user, dialog } = await openDialog();
   let resolveReport!: (value: { data: typeof report; error: null }) => void;
@@ -168,4 +201,34 @@ it("keeps the export formats identifiable and announces one pending status", asy
 
   resolveReport({ data: report, error: null });
   expect(await dialog.findByText(/zum Download bereitgestellt/)).toBeVisible();
+});
+
+it("does not start a download after navigation removes the export control", async () => {
+  const { user, dialog, view, queryClient } = await openDialog();
+  let finish!: (value: { data: typeof report; error: null }) => void;
+  fake.rpc.mockReturnValue(
+    new Promise((resolve) => {
+      finish = resolve;
+    }),
+  );
+  await user.click(dialog.getByRole("button", { name: "CSV herunterladen" }));
+  await dialog.findByText(/Export wird erstellt/);
+  const [request] = queryClient.getMutationCache().getAll();
+  view.unmount();
+  finish({ data: report, error: null });
+  await waitFor(() => expect(request.state.status).toBe("success"));
+  expect(fake.save).not.toHaveBeenCalled();
+});
+
+it("does not download an unrequested period", async () => {
+  const { user, dialog } = await openDialog();
+  fake.rpc.mockResolvedValue({
+    data: { ...report, from: "2026-06-07" },
+    error: null,
+  });
+  await user.click(dialog.getByRole("button", { name: "CSV herunterladen" }));
+  expect(
+    await dialog.findByText("Die Abrechnung konnte nicht exportiert werden."),
+  ).toBeVisible();
+  expect(fake.save).not.toHaveBeenCalled();
 });
