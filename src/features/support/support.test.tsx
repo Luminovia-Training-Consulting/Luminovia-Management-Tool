@@ -2,6 +2,7 @@
 import {
   act,
   cleanup,
+  fireEvent,
   render,
   screen,
   waitFor,
@@ -9,7 +10,13 @@ import {
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { MemoryRouter, Route, Routes } from "react-router-dom";
+import {
+  createMemoryRouter,
+  MemoryRouter,
+  Route,
+  RouterProvider,
+  Routes,
+} from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import i18n from "../../lib/i18n";
 import { SupportDeskPage } from "./support";
@@ -108,6 +115,19 @@ function mount(path = `/support/${id}`) {
     </QueryClientProvider>
   );
   return { ...render(element()), client, element };
+}
+
+/** Capture a deliberate write while allowing existing scoped reads to proceed. */
+function holdWrite(name: string) {
+  const current = state.rpc.getMockImplementation()!;
+  let resolve!: (result: unknown) => void;
+  const pending = new Promise((finish) => {
+    resolve = finish;
+  });
+  state.rpc.mockImplementation((method, ...args) =>
+    method === name ? pending : current(method, ...args),
+  );
+  return resolve;
 }
 
 beforeEach(async () => {
@@ -271,6 +291,104 @@ describe("connected private support desk", () => {
       await screen.findByText(/current account does not have access/),
     ).toBeInTheDocument();
   });
+  it("keeps the new-ticket dialog open and accepts only one write while creation is pending", async () => {
+    const finish = holdWrite("create_support_ticket");
+    mount("/support");
+    const user = userEvent.setup();
+    await user.click(
+      await screen.findByRole("button", { name: "Supportticket erstellen" }),
+    );
+    const dialog = within(screen.getByRole("dialog"));
+    await user.type(dialog.getByLabelText("Betreff"), "Fictional subject");
+    await user.type(
+      dialog.getByLabelText("Problem und erwartetes Ergebnis"),
+      "Fictional reproduction",
+    );
+    await user.click(dialog.getByRole("button", { name: "Ticket absenden" }));
+    const close = dialog.getByRole("button", { name: "Schließen" });
+    expect(close).toBeDisabled();
+    await user.keyboard("{Escape}");
+    await act(async () => {
+      fireEvent.submit(dialog.getByLabelText("Betreff").closest("form")!);
+    });
+    expect(dialog.getByLabelText("Betreff")).toHaveValue("Fictional subject");
+    expect(
+      state.rpc.mock.calls.filter(([name]) => name === "create_support_ticket"),
+    ).toHaveLength(1);
+    expect(screen.queryByRole("heading", { name: ticket.title })).toBeNull();
+
+    await act(() => finish({ data: id, error: null }));
+    expect(
+      await screen.findByRole("heading", { name: ticket.title }),
+    ).toBeVisible();
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("does not leave the current page when a ticket finishes creating after navigation", async () => {
+    const finish = holdWrite("create_support_ticket");
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    clients.push(client);
+    const router = createMemoryRouter(
+      [
+        { path: "/support", element: <SupportDeskPage /> },
+        { path: "/support/:id", element: <SupportDeskPage /> },
+        { path: "/elsewhere", element: <h1>Another page</h1> },
+      ],
+      { initialEntries: ["/support"] },
+    );
+    render(
+      <QueryClientProvider client={client}>
+        <RouterProvider router={router} />
+      </QueryClientProvider>,
+    );
+    const user = userEvent.setup();
+    await user.click(
+      await screen.findByRole("button", { name: "Supportticket erstellen" }),
+    );
+    const dialog = within(screen.getByRole("dialog"));
+    await user.type(dialog.getByLabelText("Betreff"), "Fictional subject");
+    await user.type(
+      dialog.getByLabelText("Problem und erwartetes Ergebnis"),
+      "Fictional reproduction",
+    );
+    await user.click(dialog.getByRole("button", { name: "Ticket absenden" }));
+    await waitFor(() => expect(client.isMutating()).toBe(1));
+
+    await act(() => router.navigate("/elsewhere"));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    await act(() => finish({ data: id, error: null }));
+    await waitFor(() => expect(client.isMutating()).toBe(0));
+    expect(router.state.location.pathname).toBe("/elsewhere");
+    expect(screen.getByRole("heading", { name: "Another page" })).toBeVisible();
+  });
+
+  it("keeps the reviewed reply open and non-dismissible while the update is pending", async () => {
+    const finish = holdWrite("update_support_ticket");
+    mount();
+    await screen.findByRole("heading", { name: ticket.title });
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("button", { name: "Antwort senden" }));
+    const dialog = within(screen.getByRole("dialog"));
+    const draft = dialog.getByLabelText("Nachricht");
+    await user.type(draft, "A delayed fictional reply");
+    await user.click(dialog.getByRole("button", { name: "Antwort senden" }));
+    expect(dialog.getByRole("button", { name: "Schließen" })).toBeDisabled();
+    await user.keyboard("{Escape}");
+    await act(async () => {
+      fireEvent.submit(draft.closest("form")!);
+    });
+    expect(draft).toHaveValue("A delayed fictional reply");
+    expect(
+      state.rpc.mock.calls.filter(([name]) => name === "update_support_ticket"),
+    ).toHaveLength(1);
+
+    activeTicket = { ...activeTicket, version: 2 };
+    await act(() => finish({ data: id, error: null }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  });
+
   it("disables business mutations and file transfers while offline", async () => {
     const view = mount();
     await screen.findByRole("heading", { name: ticket.title });

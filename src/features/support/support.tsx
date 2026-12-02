@@ -81,9 +81,11 @@ function RelatedFields({
 /** Create a private ticket from reviewed input and retain the same retry identity across uncertain transport results. */
 function NewTicket({
   context,
+  onClose,
   onCreated,
 }: {
   context: SupportContext;
+  onClose: () => void;
   onCreated: (id: string) => void;
 }) {
   const { t } = useTranslation("support");
@@ -110,13 +112,18 @@ function NewTicket({
       const retryId = retry.forInput(signature);
       return createTicket(parsed.data, retryId);
     },
-    onSuccess: onCreated,
   });
-  return (
+  const canSubmit =
+    online &&
+    !create.isPending &&
+    values.title.trim() &&
+    values.description.trim();
+  const form = (
     <form
       onSubmit={(event) => {
         event.preventDefault();
-        create.mutate();
+        // Only navigate while this form is still mounted.
+        if (canSubmit) create.mutate(undefined, { onSuccess: onCreated });
       }}
     >
       <Field
@@ -183,20 +190,26 @@ function NewTicket({
           />
         </details>
       )}
-      <Button
-        disabled={
-          !online ||
-          create.isPending ||
-          !values.title.trim() ||
-          !values.description.trim()
-        }
-      >
+      <Button disabled={!canSubmit}>
         {t(create.isPending ? "creating" : "create")}
       </Button>
       {create.isError && (
         <Notice kind="error">{t(supportError(create.error))}</Notice>
       )}
     </form>
+  );
+  return (
+    <Dialog
+      open
+      onOpenChange={(open) => {
+        if (!open) onClose();
+      }}
+      title={t("new")}
+      description={t("privacy")}
+      closeDisabled={create.isPending}
+    >
+      {form}
+    </Dialog>
   );
 }
 
@@ -403,20 +416,16 @@ function TicketList({
           )}
         </section>
       )}
-      <Dialog
-        open={creating}
-        onOpenChange={setCreating}
-        title={t("new")}
-        description={t("privacy")}
-      >
+      {creating && (
         <NewTicket
           context={context}
+          onClose={() => setCreating(false)}
           onCreated={(id) => {
             setCreating(false);
             navigate(`/support/${id}`);
           }}
         />
-      </Dialog>
+      )}
     </>
   );
 }
@@ -426,12 +435,16 @@ function TicketActionForm({
   ticket,
   context,
   action,
-  onDone,
+  title,
+  refresh,
+  onClose,
 }: {
   ticket: SupportTicket;
   context: SupportContext;
   action: SupportAction;
-  onDone: () => Promise<void>;
+  title: string;
+  refresh: () => Promise<void>;
+  onClose: () => void;
 }) {
   const { t } = useTranslation("support");
   const online = useOnline();
@@ -465,13 +478,18 @@ function TicketActionForm({
       const retryId = retry.forInput(signature);
       return updateTicket(ticket.id, action, payload, ticket.version, retryId);
     },
-    onSuccess: onDone,
+    onSuccess: refresh,
   });
-  return (
+  const canSubmit =
+    online &&
+    !update.isPending &&
+    (!(action === "reply" || action === "internal_note") || body.trim()) &&
+    (!(action === "status" || action === "reopen") || reason.trim());
+  const form = (
     <form
       onSubmit={(event) => {
         event.preventDefault();
-        update.mutate();
+        if (canSubmit) update.mutate(undefined, { onSuccess: onClose });
       }}
     >
       {(action === "reply" || action === "internal_note") && (
@@ -558,15 +576,7 @@ function TicketActionForm({
           onChange={(key, value) => setLinks({ ...links, [key]: value })}
         />
       )}
-      <Button
-        disabled={
-          !online ||
-          update.isPending ||
-          ((action === "reply" || action === "internal_note") &&
-            !body.trim()) ||
-          ((action === "status" || action === "reopen") && !reason.trim())
-        }
-      >
+      <Button disabled={!canSubmit}>
         {t(
           action === "internal_note"
             ? "note"
@@ -579,6 +589,19 @@ function TicketActionForm({
         <Notice kind="error">{t(supportError(update.error))}</Notice>
       )}
     </form>
+  );
+  return (
+    <Dialog
+      open
+      onOpenChange={(open) => {
+        if (!open) onClose();
+      }}
+      title={title}
+      description={t(action === "internal_note" ? "internalHint" : "privacy")}
+      closeDisabled={update.isPending}
+    >
+      {form}
+    </Dialog>
   );
 }
 
@@ -997,29 +1020,17 @@ function TicketDetail({
           ))}
         </ol>
       </section>
-      <Dialog
-        open={editing !== null}
-        onOpenChange={(open) => {
-          if (!open) setEditing(null);
-        }}
-        title={t(editing ? title(editing.action) : "title")}
-        description={t(
-          editing?.action === "internal_note" ? "internalHint" : "privacy",
-        )}
-      >
-        {editing && (
-          <TicketActionForm
-            key={`${editing.action}:${editing.ticket.version}`}
-            ticket={editing.ticket}
-            context={context}
-            action={editing.action}
-            onDone={async () => {
-              await refresh();
-              setEditing(null);
-            }}
-          />
-        )}
-      </Dialog>
+      {editing && (
+        <TicketActionForm
+          key={`${editing.action}:${editing.ticket.version}`}
+          ticket={editing.ticket}
+          context={context}
+          action={editing.action}
+          title={t(title(editing.action))}
+          refresh={refresh}
+          onClose={() => setEditing(null)}
+        />
+      )}
     </div>
   );
 }
