@@ -114,11 +114,13 @@ export const MessageBubble = memo(function MessageBubble({
     resolver: zodResolver(editSchema),
     defaultValues: { body: message.body },
   });
+  const invalidateHistory = () =>
+    client.invalidateQueries({
+      queryKey: chatKeys.messages(actor, message.room_id),
+    });
   const invalidate = () =>
     Promise.all([
-      client.invalidateQueries({
-        queryKey: chatKeys.messages(actor, message.room_id),
-      }),
+      invalidateHistory(),
       client.invalidateQueries({ queryKey: chatKeys.rooms(actor) }),
     ]);
   const edit = useMutation({
@@ -191,7 +193,8 @@ export const MessageBubble = memo(function MessageBubble({
       });
       if (error) throw error;
     },
-    onSuccess: invalidate,
+    // Reactions change history, but not the room preview or its unread count.
+    onSuccess: invalidateHistory,
   });
   const time = dateTime(message.created_at, i18n.language, zone, "short");
   return (

@@ -12,9 +12,15 @@ import {
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import {
+  QueryClient,
+  QueryClientProvider,
+  useInfiniteQuery,
+  useQuery,
+} from "@tanstack/react-query";
 import { MessageBubble, MessageText } from "./message";
 import { orderedCursorRows } from "../../lib/cursor-rows";
+import { chatMessagesQuery, chatRoomsQuery, chatUnreadCountQuery } from "./api";
 import type { ChatMessage } from "./types";
 
 const { rpc } = vi.hoisted(() => ({ rpc: vi.fn() }));
@@ -180,4 +186,79 @@ describe("safe chat presentation and confirmed edits", () => {
       b,
     ]);
   });
+});
+
+it("refreshes the authorised transcript after a reaction without refetching either room observer", async () => {
+  const actor = message.sender_id;
+  let reacted = false;
+  rpc.mockImplementation((name) => {
+    if (name === "react_to_message") reacted = true;
+    const data =
+      name === "chat_messages_with_mentions"
+        ? [
+            {
+              ...message,
+              reactions: reacted ? [{ emoji: "👍", count: 1, mine: true }] : [],
+            },
+          ]
+        : name === "chat_reply_previews"
+          ? {}
+          : [];
+    const response = Promise.resolve({ data, error: null, status: 200 });
+    return Object.assign(response, { abortSignal: () => response });
+  });
+  function Conversation() {
+    useQuery({ ...chatRoomsQuery(actor), refetchInterval: false });
+    useQuery(chatUnreadCountQuery(actor));
+    const history = useInfiniteQuery({
+      ...chatMessagesQuery(actor, message.room_id, ""),
+      refetchInterval: false,
+    });
+    const item = history.data?.pages[0]?.[0];
+    return item ? (
+      <MessageBubble
+        message={item}
+        actor={actor}
+        zone="Europe/Berlin"
+        editable
+        online
+      />
+    ) : null;
+  }
+  const reads = (name: string) =>
+    rpc.mock.calls.filter(([call]) => call === name).length;
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+  const view = render(
+    <QueryClientProvider client={client}>
+      <MemoryRouter>
+        <Conversation />
+      </MemoryRouter>
+    </QueryClientProvider>,
+  );
+  try {
+    await screen.findByText(message.body);
+    const initialRoomReads = reads("chat_rooms_with_manual_unread");
+    expect(initialRoomReads).toBeGreaterThanOrEqual(1);
+    expect(reads("chat_messages_with_mentions")).toBe(1);
+
+    const user = userEvent.setup();
+    await user.click(
+      screen.getByLabelText("Reaktionen", { selector: "summary" }),
+    );
+    await user.click(screen.getByRole("button", { name: "👍 hinzufügen" }));
+    expect(await screen.findByRole("button", { name: /👍 1/ })).toBeVisible();
+    expect(rpc).toHaveBeenCalledWith("react_to_message", {
+      p_message_id: message.id,
+      p_emoji: "👍",
+      p_remove: false,
+    });
+    expect(reads("chat_messages_with_mentions")).toBe(2);
+    expect(reads("chat_reply_previews")).toBe(2);
+    expect(reads("chat_rooms_with_manual_unread")).toBe(initialRoomReads);
+  } finally {
+    view.unmount();
+    client.clear();
+  }
 });

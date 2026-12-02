@@ -2813,7 +2813,7 @@ The directory refreshes authorized rooms independently of personal pins and
 archives. Preferences refresh every 30 seconds while the directory is visible,
 and changes made in this session refresh preferences immediately. A delayed or
 failed preference read cannot prevent the directory from discarding rooms that
-are no longer authorized. History refreshes after joining or rejoining Realtime.
+are no longer authorized. History refreshes after joining or rejoining Realtime. After a reaction, only the room's conversation refreshes because reactions do not change its preview or unread count.
 Leaving a room or replacing a message search cancels its in-flight history and
 reply-preview requests. Polling still revalidates the authorized history and
 catches changes that do not emit a subscribed event.
