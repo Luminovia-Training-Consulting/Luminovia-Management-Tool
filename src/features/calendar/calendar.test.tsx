@@ -61,6 +61,7 @@ const state = vi.hoisted(() => ({
   loadEvents: vi.fn(),
   deleteEvent: vi.fn(),
   saveEvent: vi.fn(),
+  filterEventUpdate: vi.fn(),
   rpc: vi.fn(),
   datesSetOnLocale: false,
   reportInitialWindow: true,
@@ -99,13 +100,16 @@ vi.mock("../../lib/supabase", () => ({
       insert: (payload: unknown) => ({
         select: () => ({ single: () => state.saveEvent(payload) }),
       }),
-      update: (payload: unknown) => ({
-        eq: () => ({
-          eq: () => ({
-            select: () => ({ single: () => state.saveEvent(payload) }),
-          }),
-        }),
-      }),
+      update: (payload: unknown) => {
+        const update = {
+          eq: (column: string, value: unknown) => {
+            state.filterEventUpdate(column, value);
+            return update;
+          },
+          select: () => ({ maybeSingle: () => state.saveEvent(payload) }),
+        };
+        return update;
+      },
       delete: () => ({
         eq: () => ({
           eq: () => ({ select: () => ({ single: state.deleteEvent }) }),
@@ -1059,13 +1063,13 @@ it("switches calendar zones without writing and preserves the original DST-fold 
   state.saveEvent.mockResolvedValue({ data: { id: "event" }, error: null });
   await user.click(dialog.getByRole("button", { name: "Termin speichern" }));
   await screen.findByText("Termin gespeichert.");
-  expect(state.saveEvent).toHaveBeenCalledExactlyOnceWith(
-    expect.objectContaining({
-      starts_at: "2030-10-27T02:30:18+02:00",
-      ends_at: "2030-10-27T02:15:40+01:00",
-      time_zone: "Europe/Berlin",
-    }),
-  );
+  expect(state.saveEvent).toHaveBeenCalledExactlyOnceWith({
+    description: "Fictional detail",
+  });
+  expect(state.filterEventUpdate.mock.calls).toEqual([
+    ["id", "event"],
+    ["user_id", "actor"],
+  ]);
   await act(async () => {
     await i18n.changeLanguage("en");
   });
@@ -1085,6 +1089,62 @@ it("switches calendar zones without writing and preserves the original DST-fold 
   );
   await user.selectOptions(screen.getByLabelText("Show calendar in"), "");
   expect(state.displayedZone).toBe("Europe/Berlin");
+  client.clear();
+});
+
+it("does not confirm a reschedule after the original interval or zone changed", async () => {
+  const original = {
+    id: "event",
+    user_id: "actor",
+    title: "Fictional appointment",
+    description: "Private note",
+    meeting_url: "",
+    starts_at: "2030-10-27T10:00:18+01:00",
+    ends_at: "2030-10-27T12:30:40+01:00",
+    time_zone: "Europe/Berlin",
+  };
+  state.events = [original];
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+  render(
+    <QueryClientProvider client={client}>
+      <MemoryRouter>
+        <CalendarPage />
+      </MemoryRouter>
+    </QueryClientProvider>,
+  );
+  const user = userEvent.setup();
+  await user.click(await screen.findByText(original.title));
+  const dialog = within(
+    screen.getByRole("dialog", { name: "Privater Termin" }),
+  );
+  const start = dialog.getByLabelText("Beginn", { exact: true });
+  fireEvent.change(start, { target: { value: "2030-10-27T11:00" } });
+
+  state.events = [{ ...original, starts_at: "2030-10-27T10:30:18+01:00" }];
+  state.saveEvent.mockResolvedValue({ data: null, error: null });
+  await user.click(dialog.getByRole("button", { name: "Termin speichern" }));
+
+  expect(await dialog.findByRole("alert")).toHaveTextContent(
+    "inzwischen geändert oder gelöscht",
+  );
+  expect(dialog.getByLabelText("Beginn", { exact: true })).toHaveValue(
+    "2030-10-27T11:00",
+  );
+  expect(screen.queryByText("Termin gespeichert.")).not.toBeInTheDocument();
+  expect(state.saveEvent).toHaveBeenCalledExactlyOnceWith({
+    starts_at: "2030-10-27T10:00:00.000Z",
+    ends_at: original.ends_at,
+    time_zone: original.time_zone,
+  });
+  expect(state.filterEventUpdate.mock.calls).toEqual([
+    ["id", original.id],
+    ["user_id", original.user_id],
+    ["starts_at", original.starts_at],
+    ["ends_at", original.ends_at],
+    ["time_zone", original.time_zone],
+  ]);
   client.clear();
 });
 

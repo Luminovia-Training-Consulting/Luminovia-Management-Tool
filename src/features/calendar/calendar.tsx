@@ -63,12 +63,7 @@ import {
   privateCalendarEventsQuery,
 } from "./calendar-window-api";
 import type { PersonalEvent } from "../../lib/types";
-import {
-  dateTime,
-  validZone,
-  zonedInstant,
-  zonedInstantForEdit,
-} from "../../lib/dates";
+import { dateTime, resolveScheduleWindow, validZone } from "../../lib/dates";
 import { calendarCourseHref } from "../../lib/course-calendar-link";
 import { useRequestKey } from "../../lib/request-key";
 import { RecurrenceFields } from "../../components/recurrence-fields";
@@ -176,7 +171,7 @@ function EventForm({
     register,
     handleSubmit,
     control,
-    formState: { errors, isDirty },
+    formState: { errors, isDirty, dirtyFields },
   } = useForm<z.infer<typeof schema>>({
     resolver: zodResolver(schema),
     defaultValues: event
@@ -209,44 +204,58 @@ function EventForm({
     mutationFn: async (values: z.infer<typeof schema>) => {
       requireOnline();
       setTimeError(false);
-      const convert = (input: string, original: string | undefined) =>
-        original && values.time_zone === event?.time_zone
-          ? zonedInstantForEdit(
-              input,
-              values.time_zone,
-              localTime(original, values.time_zone),
-              original,
-            )
-          : zonedInstant(input, values.time_zone);
-      const starts = convert(values.starts_at, event?.starts_at);
-      const ends = convert(values.ends_at, event?.ends_at);
-      if (!starts || !ends || Date.parse(ends) <= Date.parse(starts)) {
+      // Preserve untouched metadata and schedules from other tabs. The three
+      // schedule fields are one unit, since the times are interpreted in the zone.
+      const scheduleEdited =
+        !event ||
+        dirtyFields.starts_at ||
+        dirtyFields.ends_at ||
+        dirtyFields.time_zone;
+      const schedule = scheduleEdited
+        ? resolveScheduleWindow(values, event)
+        : null;
+      if (scheduleEdited && !schedule) {
         setTimeError(true);
         throw new Error("invalid_time");
       }
       const payload = {
-        title: values.title,
-        description: values.description,
-        meeting_url: values.meeting_url,
-        starts_at: starts,
-        ends_at: ends,
-        time_zone: values.time_zone,
+        ...((!event || dirtyFields.title) && { title: values.title }),
+        ...((!event || dirtyFields.description) && {
+          description: values.description,
+        }),
+        ...((!event || dirtyFields.meeting_url) && {
+          meeting_url: values.meeting_url,
+        }),
+        ...(schedule && { ...schedule, time_zone: values.time_zone }),
       };
-      const result = event
-        ? await db()
-            .from("personal_events")
-            .update(payload)
-            .eq("id", event.id)
-            .eq("user_id", userId)
-            .select("id")
-            .single()
-        : await db()
-            .from("personal_events")
-            .insert({ ...payload, user_id: userId })
-            .select("id")
-            .single();
-      if (result.error || !result.data)
-        throw result.error ?? new Error("not_saved");
+      if (event) {
+        let update = db()
+          .from("personal_events")
+          .update(payload)
+          .eq("id", event.id)
+          .eq("user_id", userId);
+        // PostgreSQL checks the original interval and zone on the same UPDATE.
+        // A reschedule must not combine its endpoints with a newer revision.
+        if (schedule)
+          update = update
+            .eq("starts_at", event.starts_at)
+            .eq("ends_at", event.ends_at)
+            .eq("time_zone", event.time_zone);
+        const { data, error } = await update.select("id").maybeSingle();
+        if (error) throw error;
+        if (!data) throw new Error("event_changed");
+      } else {
+        const { data, error } = await db()
+          .from("personal_events")
+          .insert({ ...payload, user_id: userId })
+          .select("id")
+          .single();
+        if (error || !data) throw error ?? new Error("not_saved");
+      }
+    },
+    onError: async (error) => {
+      if (error instanceof Error && error.message === "event_changed")
+        await client.invalidateQueries({ queryKey: ["events", userId] });
     },
     onSuccess: async () => {
       await client.invalidateQueries({ queryKey: ["events", userId] });
@@ -292,7 +301,7 @@ function EventForm({
   });
   const busy = save.isPending || remove.isPending || saveSeries.isPending;
   const prepare = (values: z.infer<typeof schema>) => {
-    if (busy || !online) return;
+    if (busy || !online || (event && !isDirty)) return;
     if (!rule || event) {
       save.mutate(values);
       return;
@@ -392,10 +401,17 @@ function EventForm({
       {invalidSeries && <Notice kind="error">{seriesText("invalid")}</Notice>}
       {event?.recurrence_series_id && <p>{seriesText("occurrence")}</p>}
       {save.isError && (
-        <Notice kind="error">{t(timeError ? "invalidTime" : "error")}</Notice>
+        <Notice kind="error">
+          {save.error instanceof Error && save.error.message === "event_changed"
+            ? detailText("changed")
+            : t(timeError ? "invalidTime" : "error")}
+        </Notice>
       )}
       <div className="form-actions">
-        <Button ref={setReviewTrigger} disabled={!online || busy}>
+        <Button
+          ref={setReviewTrigger}
+          disabled={!online || busy || Boolean(event && !isDirty)}
+        >
           {rule && !event ? seriesText("review") : t("saveEvent")}
         </Button>
         {event && (
