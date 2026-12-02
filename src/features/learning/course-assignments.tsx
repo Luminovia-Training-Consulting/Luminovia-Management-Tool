@@ -458,31 +458,39 @@ function AssignmentReview({
   command: Command;
 }) {
   const { t } = useTranslation("learning");
-  const [scores, setScores] = useState(
-    attempt.review?.scores ?? attempt.rubric.map(() => 0),
-  );
-  const [feedback, setFeedback] = useState(attempt.review?.feedback ?? "");
-  const [note, setNote] = useState(attempt.review?.private_note ?? "");
-  const [state, setState] = useState("draft");
+  type Review = NonNullable<CourseAssignmentAttempt["review"]>;
+  const latest: Review = attempt.review ?? {
+    scores: attempt.rubric.map(() => 0),
+    feedback: "",
+    private_note: "",
+    state: "draft",
+    version: 0,
+  };
+  const [draft, setDraft] = useState<Review | null>(null);
+  const review = draft ?? latest;
+  const conflicting = review.version !== latest.version;
+  const edit = (patch: Partial<Omit<Review, "version">>) =>
+    setDraft((previous) => ({ ...(previous ?? latest), ...patch }));
   const save = useMutation({
-    mutationFn: () =>
+    mutationFn: (submitted: Review) =>
       command(
         "review",
         {
           attempt_id: attempt.id,
-          scores,
-          feedback,
-          private_note: note,
-          state,
+          scores: submitted.scores,
+          feedback: submitted.feedback,
+          private_note: submitted.private_note ?? "",
+          state: submitted.state,
         },
-        attempt.review?.version ?? 0,
+        submitted.version,
       ),
+    onSuccess: () => setDraft(null),
   });
   return (
     <form
       onSubmit={(event) => {
         event.preventDefault();
-        save.mutate();
+        if (!conflicting && !save.isPending) save.mutate(review);
       }}
     >
       <fieldset disabled={save.isPending} className="space-y-2">
@@ -491,12 +499,14 @@ function AssignmentReview({
           <label key={label}>
             {label}
             <select
-              value={scores[index]}
+              value={review.scores[index]}
               onChange={(event) => {
                 const points = Number(event.currentTarget.value);
-                setScores(
-                  scores.map((score, n) => (n === index ? points : score)),
-                );
+                edit({
+                  scores: review.scores.map((score, n) =>
+                    n === index ? points : score,
+                  ),
+                });
               }}
             >
               {levels.map(({ label, points }) => (
@@ -511,24 +521,28 @@ function AssignmentReview({
           {t("assignmentsFeedback")}
           <textarea
             maxLength={4000}
-            required={state === "revision_requested"}
-            value={feedback}
-            onChange={(event) => setFeedback(event.currentTarget.value)}
+            required={review.state === "revision_requested"}
+            value={review.feedback}
+            onChange={(event) => edit({ feedback: event.currentTarget.value })}
           />
         </label>
         <label>
           {t("assignmentsPrivateNote")}
           <textarea
             maxLength={4000}
-            value={note}
-            onChange={(event) => setNote(event.currentTarget.value)}
+            value={review.private_note ?? ""}
+            onChange={(event) =>
+              edit({ private_note: event.currentTarget.value })
+            }
           />
         </label>
         <label>
           {t("assignmentsStatus")}
           <select
-            value={state}
-            onChange={(event) => setState(event.currentTarget.value)}
+            value={review.state}
+            onChange={(event) =>
+              edit({ state: event.currentTarget.value as Review["state"] })
+            }
           >
             <option value="draft">{t("assignmentsStateDraft")}</option>
             <option value="revision_requested">
@@ -537,9 +551,27 @@ function AssignmentReview({
             <option value="released">{t("assignmentsStateReleased")}</option>
           </select>
         </label>
-        <Button type="submit">{t("assignmentsReviewSave")}</Button>
+        <Button type="submit" disabled={conflicting}>
+          {t("assignmentsReviewSave")}
+        </Button>
       </fieldset>
-      <AssignmentError error={save.error} />
+      {conflicting && !save.isPending ? (
+        <>
+          <Notice kind="error">{t("assignmentsReviewConflict")}</Notice>
+          <Button
+            type="button"
+            variant="secondary"
+            onClick={() => {
+              setDraft(null);
+              save.reset();
+            }}
+          >
+            {t("assignmentsReviewUseLatest")}
+          </Button>
+        </>
+      ) : (
+        <AssignmentError error={save.error} />
+      )}
     </form>
   );
 }
@@ -626,11 +658,7 @@ function AssignmentAttemptCard({
         <p className="preserve-text">{attempt.review.feedback}</p>
       )}
       {canManage && actor !== attempt.user_id && (
-        <AssignmentReview
-          key={attempt.review?.version ?? 0}
-          attempt={attempt}
-          command={command}
-        />
+        <AssignmentReview attempt={attempt} command={command} />
       )}
     </li>
   );

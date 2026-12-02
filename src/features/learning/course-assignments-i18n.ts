@@ -121,6 +121,14 @@ const assignmentTexts = {
   assignmentsStateRevision: ["Überarbeitung anfordern", "Request revision"],
   assignmentsStateReleased: ["Freigeben", "Release feedback"],
   assignmentsReviewSave: ["Rückmeldung speichern", "Save feedback"],
+  assignmentsReviewConflict: [
+    "Die gespeicherte Rückmeldung wurde geändert. Kopiere bei Bedarf deinen Entwurf und übernimm dann die aktuelle Rückmeldung.",
+    "The saved feedback changed. Copy your draft if needed, then load the latest feedback.",
+  ],
+  assignmentsReviewUseLatest: [
+    "Aktuelle Rückmeldung übernehmen",
+    "Use latest saved feedback",
+  ],
   assignmentsReviewed: ["Rückmeldung freigegeben", "Feedback released"],
   assignmentsRevisionRequested: ["Überarbeitung erbeten", "Revision requested"],
   assignmentsWaiting: [

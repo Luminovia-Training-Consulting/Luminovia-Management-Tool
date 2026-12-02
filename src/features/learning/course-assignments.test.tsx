@@ -40,6 +40,7 @@ const fileVersion = "55555555-5555-4555-8555-555555555555";
 const attempt = "66666666-6666-4666-8666-666666666666";
 const dueAt = "2026-11-27T04:00:00+00:00";
 let data: CourseAssignment;
+let canManage: boolean;
 
 function mount(staff = false, readOnly = false, zone = "Australia/Brisbane") {
   const client = new QueryClient({
@@ -65,6 +66,7 @@ function mount(staff = false, readOnly = false, zone = "Australia/Brisbane") {
 beforeEach(async () => {
   await i18n.changeLanguage("en");
   online.mockReturnValue(true);
+  canManage = false;
   data = {
     assignment_id: assignment,
     title: "Fictional practical assignment",
@@ -92,7 +94,7 @@ beforeEach(async () => {
     name === "course_assignments"
       ? {
           data: {
-            can_manage: false,
+            can_manage: canManage,
             assignments: [
               {
                 id: assignment,
@@ -169,33 +171,131 @@ it("keeps the submitted exact scanned version on retry after a failed acknowledg
   );
 });
 
-it("shows released feedback in grace with no mutation controls or private notes", async () => {
-  data.attempts = [
-    {
-      id: attempt,
-      user_id: student,
-      display_name: "Fictional learner",
-      team_title: null,
-      attempt_no: 1,
-      file_version_id: fileVersion,
-      file_name: "fixture.pdf",
-      submitted_at: dueAt,
-      rubric: data.rubric,
-      review: {
-        version: 1,
-        state: "released",
-        scores: [8],
-        feedback: "Clear evidence",
-        private_note: null,
-      },
+function reviewedAttempt(): CourseAssignment["attempts"][number] {
+  return {
+    id: attempt,
+    user_id: student,
+    display_name: "Fictional learner",
+    team_title: null,
+    attempt_no: 1,
+    file_version_id: fileVersion,
+    file_name: "fixture.pdf",
+    submitted_at: dueAt,
+    rubric: data.rubric,
+    review: {
+      version: 1,
+      state: "released",
+      scores: [8],
+      feedback: "Clear evidence",
+      private_note: null,
     },
-  ];
+  };
+}
+
+it("shows released feedback in grace with no mutation controls or private notes", async () => {
+  data.attempts = [reviewedAttempt()];
   mount(false, true);
   await selectAssignment();
   expect(screen.getByText("Clear evidence")).toBeVisible();
   expect(screen.getByText("8 / 8 points")).toBeVisible();
   expect(screen.queryByText("Private course-staff note")).toBeNull();
   expect(screen.queryByRole("button", { name: "Submit file" })).toBeNull();
+});
+
+it("keeps released feedback released when a reviewer corrects the text", async () => {
+  canManage = true;
+  data.can_submit = false;
+  data.attempts = [reviewedAttempt()];
+  mount(true);
+  await selectAssignment();
+
+  expect(screen.getByLabelText("Visibility")).toHaveValue("released");
+  fireEvent.change(screen.getByLabelText("Feedback for the participant"), {
+    target: { value: "Clear evidence with one clarification." },
+  });
+  fireEvent.click(screen.getByRole("button", { name: "Save feedback" }));
+  await waitFor(() =>
+    expect(rpc).toHaveBeenCalledWith("course_assignment_action", {
+      p_run_id: course,
+      p_assignment_id: assignment,
+      p_action: "review",
+      p_payload: {
+        attempt_id: attempt,
+        feedback: "Clear evidence with one clarification.",
+        private_note: "",
+        scores: [8],
+        state: "released",
+      },
+      p_expected_version: 1,
+    }),
+  );
+});
+
+it("retains a review draft on refresh but saves only after explicit adoption of the newer review", async () => {
+  canManage = true;
+  data.can_submit = false;
+  const first = reviewedAttempt();
+  data.attempts = [first];
+  mount(true);
+  await selectAssignment();
+  fireEvent.change(screen.getByLabelText("Feedback for the participant"), {
+    target: { value: "Unsaved clarification" },
+  });
+  data = {
+    ...data,
+    attempts: [
+      {
+        ...first,
+        review: {
+          ...first.review!,
+          version: 2,
+          state: "revision_requested",
+          scores: [0],
+          feedback: "Concurrent feedback",
+          private_note: "New staff note",
+        },
+      },
+    ],
+  };
+  fireEvent.click(screen.getByRole("button", { name: "Refresh course" }));
+  await screen.findByText("Concurrent feedback", { selector: "p" });
+  expect(screen.getByLabelText("Feedback for the participant")).toHaveValue(
+    "Unsaved clarification",
+  );
+  const save = screen.getByRole("button", { name: "Save feedback" });
+  expect(save).toBeDisabled();
+  fireEvent.submit(save.closest("form")!);
+  expect(
+    rpc.mock.calls.some(([name]) => name === "course_assignment_action"),
+  ).toBe(false);
+
+  fireEvent.click(
+    screen.getByRole("button", { name: "Use latest saved feedback" }),
+  );
+  expect(screen.getByLabelText("Feedback for the participant")).toHaveValue(
+    "Concurrent feedback",
+  );
+  expect(screen.getByLabelText("Visibility")).toHaveValue("revision_requested");
+  expect(screen.getByLabelText("Evidence")).toHaveValue("0");
+  fireEvent.change(screen.getByLabelText("Private course-staff note"), {
+    target: { value: "New staff note plus clarification" },
+  });
+  fireEvent.click(screen.getByRole("button", { name: "Save feedback" }));
+  await waitFor(() =>
+    expect(rpc).toHaveBeenCalledWith("course_assignment_action", {
+      p_run_id: course,
+      p_assignment_id: assignment,
+      p_action: "review",
+      p_payload: {
+        attempt_id: attempt,
+        feedback: "Concurrent feedback",
+        private_note: "New staff note plus clarification",
+        scores: [0],
+        state: "revision_requested",
+      },
+      p_expected_version: 2,
+    }),
+  );
 });
 
 it("requires unique rubric names, a zero floor and ascending levels", () => {
