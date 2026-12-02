@@ -756,6 +756,21 @@ class OutboxTests(unittest.TestCase):
         rpc.call.assert_called_once_with("refresh_notification_reminders", {"p_limit": 100})
         sender.assert_not_called()
 
+    def test_batch_start_errors_log_the_failed_stage_without_rpc_details(self):
+        for stage, responses, completed in (
+                ("reminders_refresh_failed", [worker.RpcError("private details")], []),
+                ("message_lease_failed", [0, worker.RpcError("private details")],
+                 [unittest.mock.call("reminders_refreshed", duration_ms=unittest.mock.ANY, count=0)]),
+        ):
+            rpc, sender, record = Mock(), Mock(), Mock()
+            rpc.call.side_effect = responses
+            with self.subTest(stage=stage), self.assertRaises(worker.RpcError):
+                worker.run(self.config, rpc, sender, record=record)
+            self.assertEqual(record.call_args_list, [
+                *completed, unittest.mock.call(stage, duration_ms=unittest.mock.ANY),
+            ])
+            sender.assert_not_called()
+
     def test_invalid_reminder_count_stops_before_lease(self):
         for count in (None, True, -1, 100001):
             rpc, sender = Mock(), Mock()

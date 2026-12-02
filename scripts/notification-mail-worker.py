@@ -357,16 +357,24 @@ def _run(config, rpc, sender, result, deadline, record=None):
         if record is not None:
             record(event, duration_ms=round((time.monotonic() - start) * 1000), **fields)
 
-    started = time.monotonic()
     if not config.academy:
-        refreshed = rpc.call("refresh_notification_reminders", {"p_limit": 100})
-        if type(refreshed) is not int or not 0 <= refreshed <= 100000:
-            raise RpcError("invalid_reminder_count")
+        started = time.monotonic()
+        try:
+            refreshed = rpc.call("refresh_notification_reminders", {"p_limit": 100})
+            if type(refreshed) is not int or not 0 <= refreshed <= 100000:
+                raise RpcError("invalid_reminder_count")
+        except RpcError:
+            log("reminders_refresh_failed", started)
+            raise
         log("reminders_refreshed", started, count=refreshed)
     started = time.monotonic()
-    leases = rpc.call("lease_notification_emails", {"p_limit": config.batch})
-    if not isinstance(leases, list) or len(leases) > config.batch or not all(map(lease_valid, leases)):
-        raise RpcError("invalid_leases")
+    try:
+        leases = rpc.call("lease_notification_emails", {"p_limit": config.batch})
+        if not isinstance(leases, list) or len(leases) > config.batch or not all(map(lease_valid, leases)):
+            raise RpcError("invalid_leases")
+    except RpcError:
+        log("message_lease_failed", started)
+        raise
     log("messages_leased", started, count=len(leases))
     for ordinal, lease in enumerate(leases, start=1):
         if time.monotonic() >= deadline:

@@ -25,20 +25,20 @@ test("blocked preference storage still permits boot, language and theme controls
     });
     await page.goto("/login");
     await expect(
-        page.getByRole("button", {name: "Anmelden", exact: true}),
-    ).toBeVisible();
-    await page
-        .getByLabel("E-Mail", {exact: true})
-        .fill("draft@example.invalid");
-    await page.getByLabel("Sprache", {exact: true}).selectOption("en");
-    await page.getByLabel("Theme", {exact: true}).selectOption("dark");
-    await expect(
         page.getByRole("button", {name: "Sign in", exact: true}),
     ).toBeVisible();
-    await expect(page.getByLabel("Email", {exact: true})).toHaveValue(
+    await page
+        .getByLabel("Email", {exact: true})
+        .fill("draft@example.invalid");
+    await page.getByLabel("Theme", {exact: true}).selectOption("dark");
+    await page.getByLabel("Language", {exact: true}).selectOption("de");
+    await expect(
+        page.getByRole("button", {name: "Anmelden", exact: true}),
+    ).toBeVisible();
+    await expect(page.getByLabel("E-Mail", {exact: true})).toHaveValue(
         "draft@example.invalid",
     );
-    await expect(page.locator("html")).toHaveAttribute("lang", "en");
+    await expect(page.locator("html")).toHaveAttribute("lang", "de");
     await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
     expect(errors).toEqual([]);
     const result = await new AxeBuilder({page})

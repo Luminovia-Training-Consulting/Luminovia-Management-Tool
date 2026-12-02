@@ -549,19 +549,26 @@ export function CoursesPage() {
   const [copyTitle, setCopyTitle] = useState("");
   const [message, setMessage] = useState("");
   const [savedRun, setSavedRun] = useState<string>();
-  const bulkItem = (run: CourseRun) => ({
-    id: run.id,
-    title: findTemplate(run)?.title ?? t("courses"),
-    published: run.published,
-    archived_at: run.archived_at,
-    organisation_id: run.organisation_id,
-    organisation_name: organisationName(run.organisation_id) ?? t("noCustomer"),
-    starts_at: run.course_sessions[0]?.starts_at ?? null,
-    time_zone: run.time_zone,
-  });
-  const bulkArchive = useCourseBulkArchive(
-    (runs.data ?? []).map(bulkItem),
-    () => setMessage(t("archiveSaved")),
+  const bulkItem = useCallback(
+    (run: CourseRun) => ({
+      id: run.id,
+      title: findTemplate(run)?.title ?? t("courses"),
+      published: run.published,
+      archived_at: run.archived_at,
+      organisation_id: run.organisation_id,
+      organisation_name:
+        organisationName(run.organisation_id) ?? t("noCustomer"),
+      starts_at: run.course_sessions[0]?.starts_at ?? null,
+      time_zone: run.time_zone,
+    }),
+    [findTemplate, organisationName, t],
+  );
+  const bulkItems = useMemo(
+    () => (manage ? (runs.data ?? []).map(bulkItem) : []),
+    [manage, runs.data, bulkItem],
+  );
+  const bulkArchive = useCourseBulkArchive(bulkItems, () =>
+    setMessage(t("archiveSaved")),
   );
   const archiveRun = useMutation({
     mutationFn: async ({

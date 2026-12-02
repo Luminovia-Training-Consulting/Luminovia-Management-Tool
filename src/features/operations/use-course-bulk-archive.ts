@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { requireOnline } from "../../lib/online";
 import { db } from "../../lib/supabase";
@@ -16,7 +16,10 @@ export function useCourseBulkArchive(
     archive: boolean;
     items: CourseBulkArchiveItem[];
   }>();
-  const displayed = new Map(items.map((item) => [item.id, item]));
+  const displayed = useMemo(
+    () => new Map(items.map((item) => [item.id, item])),
+    [items],
+  );
   const selection = [...selected.values()].map(
     (item) => displayed.get(item.id) ?? item,
   );
