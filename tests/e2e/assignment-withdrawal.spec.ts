@@ -167,9 +167,12 @@ test("short-notice withdrawal remains assigned until Management reviews it, with
         await login(page, teacher.email);
         await page.goto(`/jobs/${job}`);
         const own = page.getByRole("region", {
-            name: "Vom Auftrag zurücktreten",
+            name: "Mein Auftrag",
             exact: true,
         });
+        const withdrawal = own.locator(".job-withdrawal-details");
+        await expect(withdrawal).not.toHaveAttribute("open");
+        await withdrawal.getByText("Vom Auftrag zurücktreten", {exact: true}).click();
         await expect(
             own.getByRole("button", {name: "Rücktritt beantragen", exact: true}),
         ).toBeVisible();

@@ -1,5 +1,6 @@
 import { afterEach, expect, it, vi } from "vitest";
 import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MemoryRouter } from "react-router-dom";
 import i18n from "../../lib/i18n";
@@ -38,12 +39,21 @@ it("shows exact authorized destinations and removes retained links on revocation
   expect(
     await screen.findByRole("link", { name: "Kursarbeitsraum öffnen" }),
   ).toHaveAttribute("href", `/courses/${course}/workspace`);
+  const tools = screen.getByText("Kurs & Chat");
+  expect(tools.closest("details")).not.toHaveAttribute("open");
+  const user = userEvent.setup();
+  await user.click(tools);
   expect(
     screen.getByRole("link", { name: "Dozierenden-Chat öffnen" }),
   ).toHaveAttribute("href", `/chats?room=${room}`);
   expect(
     screen.getByRole("link", { name: "Kursbereitschaft" }),
   ).toHaveAttribute("href", `/readiness/${course}`);
+  await user.tab();
+  await user.keyboard("{Escape}");
+  expect(tools).toHaveFocus();
+  expect(tools.closest("details")).not.toHaveAttribute("open");
+  await user.click(tools);
   expect(rpc).toHaveBeenCalledWith("job_related_navigation", { p_job_id: job });
   rpc.mockImplementation(() => ({
     abortSignal: async () => ({ data: null, error: { code: "42501" } }),

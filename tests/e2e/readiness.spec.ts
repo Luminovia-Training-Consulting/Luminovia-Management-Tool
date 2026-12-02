@@ -204,6 +204,7 @@ test("management preparation and assigned lecturer acknowledgements update actua
             .click();
         await expect(dialog).not.toBeVisible();
         await lecturer.goto(`/jobs/${job}`);
+        await lecturer.getByText("Kurs & Chat", {exact: true}).click();
         await lecturer.getByRole("link", {name: "Kursbereitschaft", exact: true}).click();
         await expect(lecturer).toHaveURL(new RegExp(`/readiness/${run}$`));
         await expect(

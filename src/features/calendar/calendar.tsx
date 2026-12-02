@@ -577,6 +577,7 @@ function CalendarTools({ actor, zone }: { actor: string; zone: string }) {
           />
           <CalendarExport key={actor} actor={actor} zone={zone} />
           <OfflineSchedule key={`offline-${actor}`} actor={actor} zone={zone} />
+          <CalendarColorPreferences actor={actor} />
         </div>
       )}
     </details>
@@ -1140,188 +1141,190 @@ export function CalendarPage() {
           </Button>
         }
       />
-      <div className="calendar-utilities">
-        <CalendarInvitationOverview actor={session!.user.id} />
-        <CalendarTools actor={session!.user.id} zone={zone} />
-        <CalendarColorPreferences actor={session!.user.id} />
-      </div>
-      <div className="calendar-controls">
-        <div
-          className="segmented"
-          role="group"
-          aria-label={filterText("calendarScope")}
-        >
-          <Button
-            variant={!global ? "default" : "ghost"}
-            aria-pressed={!global}
-            onClick={() => {
-              if (!global) return;
-              setGlobal(false);
-              closeGlobalDraft();
-              setEventType("all");
-              setCustomer("");
-              setTopicIds([]);
-            }}
-          >
-            {t("privateCalendar")}
-          </Button>
-          <Button
-            variant={global ? "default" : "ghost"}
-            aria-pressed={global}
-            onClick={() => {
-              if (global) return;
-              setGlobal(true);
-              clearGridSelection();
-              setEventType("all");
-              setCustomer("");
-              setTopicIds([]);
-            }}
-          >
-            {publicationText("global")}
-          </Button>
-        </div>
-        <CalendarDisplayZone
-          profileZone={profileZone}
-          value={displayZone}
-          onChange={(nextZone) => {
-            const date = currentCalendarDate();
-            if (date) setViewAnchor({ assignment, date });
-            setDisplayZone(nextZone);
-            writePreference(displayZonePreference, nextZone);
-          }}
-        />
-      </div>
-      <details className="calendar-filter-menu">
-        <summary>
-          {filterText("filters")}
-          {filtersActive && (
-            <span className="calendar-filter-count">
-              {filterText("activeFilters", { count: activeFilterCount })}
-            </span>
-          )}
-        </summary>
-        <div className="calendar-filters">
-          <Field id="calendar-customer" label={filterText("customer")}>
-            <select
-              id="calendar-customer"
-              value={customerUnavailable ? "unavailable" : customer}
-              onChange={(event) => setCustomer(event.target.value)}
-            >
-              <option value="">{filterText("allCustomers")}</option>
-              {/* Report the active filter without putting a previously authorised
-                  name in the DOM. Some legacy company keys include that name. */}
-              {customerUnavailable && (
-                <option value="unavailable" disabled>
-                  {filterText("unavailableCustomer")}
-                </option>
-              )}
-              {customerOptions.map(([id, name]) => (
-                <option key={id} value={id}>
-                  {name}
-                </option>
-              ))}
-            </select>
-          </Field>
-          <Field id="calendar-topic" label={filterText("topics")}>
-            <select
-              id="calendar-topic"
-              value=""
-              onChange={(event) => {
-                if (event.target.value)
-                  setTopicIds((current) => [
-                    ...new Set([...current, event.target.value]),
-                  ]);
-              }}
-            >
-              <option value="">{filterText("addTopic")}</option>
-              {topicOptions
-                .filter((topic) => !selectedTopics.has(topic.id))
-                .map((topic) => (
-                  <option key={topic.id} value={topic.id}>
-                    {i18n.language.startsWith("de")
-                      ? topic.label_de
-                      : topic.label_en}
-                  </option>
-                ))}
-            </select>
-          </Field>
-          <Field id="calendar-search" label={filterText("search")}>
-            <input
-              id="calendar-search"
-              ref={searchField}
-              type="search"
-              value={search}
-              onChange={(event) => setSearch(event.target.value)}
-            />
-          </Field>
-          <Field id="calendar-event-type" label={filterText("type")}>
-            <select
-              id="calendar-event-type"
-              value={eventType}
-              onChange={(event) => setEventType(event.target.value)}
-            >
-              <option value="all">{filterText("all")}</option>
-              {(global ? ["global", "course"] : ["private", "assignment"]).map(
-                (kind) => (
-                  <option key={kind} value={kind}>
-                    {filterText(kind)}
-                  </option>
-                ),
-              )}
-            </select>
-          </Field>
-        </div>
-        {topicIds.length > 0 && (
+      <div className="calendar-settings">
+        <div className="calendar-controls">
           <div
-            className="calendar-topic-tags"
-            aria-label={filterText("selectedTopics")}
+            className="segmented"
+            role="group"
+            aria-label={filterText("calendarScope")}
           >
-            {topicIds.map((id) => {
-              const topic = eventTopics.get(id);
-              const label = topic
-                ? i18n.language.startsWith("de")
-                  ? topic.label_de
-                  : topic.label_en
-                : filterText("unavailableTopic");
-              return (
-                <Button
-                  key={id}
-                  type="button"
-                  variant="secondary"
-                  size="sm"
-                  aria-label={filterText("removeTopic", { topic: label })}
-                  onClick={() =>
-                    setTopicIds((current) =>
-                      current.filter((value) => value !== id),
-                    )
-                  }
-                >
-                  {label}
-                  <X size={14} aria-hidden="true" />
-                </Button>
-              );
-            })}
-          </div>
-        )}
-        <div className="calendar-filter-summary">
-          <p>{filterText("scope")}</p>
-          {filtersActive && (
             <Button
-              type="button"
-              variant="ghost"
+              variant={!global ? "default" : "ghost"}
+              aria-pressed={!global}
               onClick={() => {
+                if (!global) return;
+                setGlobal(false);
+                closeGlobalDraft();
+                setEventType("all");
                 setCustomer("");
                 setTopicIds([]);
-                setSearch("");
-                setEventType("all");
-                searchField.current?.focus();
               }}
             >
-              {filterText("clear")}
+              {t("privateCalendar")}
             </Button>
-          )}
+            <Button
+              variant={global ? "default" : "ghost"}
+              aria-pressed={global}
+              onClick={() => {
+                if (global) return;
+                setGlobal(true);
+                clearGridSelection();
+                setEventType("all");
+                setCustomer("");
+                setTopicIds([]);
+              }}
+            >
+              {publicationText("global")}
+            </Button>
+          </div>
+          <CalendarDisplayZone
+            profileZone={profileZone}
+            value={displayZone}
+            onChange={(nextZone) => {
+              const date = currentCalendarDate();
+              if (date) setViewAnchor({ assignment, date });
+              setDisplayZone(nextZone);
+              writePreference(displayZonePreference, nextZone);
+            }}
+          />
         </div>
-      </details>
+        <div className="calendar-utilities">
+          <details className="calendar-filter-menu">
+            <summary>
+              {filterText("filters")}
+              {filtersActive && (
+                <span className="calendar-filter-count">
+                  {filterText("activeFilters", { count: activeFilterCount })}
+                </span>
+              )}
+            </summary>
+            <div className="calendar-filters">
+              <Field id="calendar-customer" label={filterText("customer")}>
+                <select
+                  id="calendar-customer"
+                  value={customerUnavailable ? "unavailable" : customer}
+                  onChange={(event) => setCustomer(event.target.value)}
+                >
+                  <option value="">{filterText("allCustomers")}</option>
+                  {/* Report the active filter without putting a previously authorised
+                  name in the DOM. Some legacy company keys include that name. */}
+                  {customerUnavailable && (
+                    <option value="unavailable" disabled>
+                      {filterText("unavailableCustomer")}
+                    </option>
+                  )}
+                  {customerOptions.map(([id, name]) => (
+                    <option key={id} value={id}>
+                      {name}
+                    </option>
+                  ))}
+                </select>
+              </Field>
+              <Field id="calendar-topic" label={filterText("topics")}>
+                <select
+                  id="calendar-topic"
+                  value=""
+                  onChange={(event) => {
+                    if (event.target.value)
+                      setTopicIds((current) => [
+                        ...new Set([...current, event.target.value]),
+                      ]);
+                  }}
+                >
+                  <option value="">{filterText("addTopic")}</option>
+                  {topicOptions
+                    .filter((topic) => !selectedTopics.has(topic.id))
+                    .map((topic) => (
+                      <option key={topic.id} value={topic.id}>
+                        {i18n.language.startsWith("de")
+                          ? topic.label_de
+                          : topic.label_en}
+                      </option>
+                    ))}
+                </select>
+              </Field>
+              <Field id="calendar-search" label={filterText("search")}>
+                <input
+                  id="calendar-search"
+                  ref={searchField}
+                  type="search"
+                  value={search}
+                  onChange={(event) => setSearch(event.target.value)}
+                />
+              </Field>
+              <Field id="calendar-event-type" label={filterText("type")}>
+                <select
+                  id="calendar-event-type"
+                  value={eventType}
+                  onChange={(event) => setEventType(event.target.value)}
+                >
+                  <option value="all">{filterText("all")}</option>
+                  {(global
+                    ? ["global", "course"]
+                    : ["private", "assignment"]
+                  ).map((kind) => (
+                    <option key={kind} value={kind}>
+                      {filterText(kind)}
+                    </option>
+                  ))}
+                </select>
+              </Field>
+            </div>
+            {topicIds.length > 0 && (
+              <div
+                className="calendar-topic-tags"
+                aria-label={filterText("selectedTopics")}
+              >
+                {topicIds.map((id) => {
+                  const topic = eventTopics.get(id);
+                  const label = topic
+                    ? i18n.language.startsWith("de")
+                      ? topic.label_de
+                      : topic.label_en
+                    : filterText("unavailableTopic");
+                  return (
+                    <Button
+                      key={id}
+                      type="button"
+                      variant="secondary"
+                      size="sm"
+                      aria-label={filterText("removeTopic", { topic: label })}
+                      onClick={() =>
+                        setTopicIds((current) =>
+                          current.filter((value) => value !== id),
+                        )
+                      }
+                    >
+                      {label}
+                      <X size={14} aria-hidden="true" />
+                    </Button>
+                  );
+                })}
+              </div>
+            )}
+            <div className="calendar-filter-summary">
+              <p>{filterText("scope")}</p>
+              {filtersActive && (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  onClick={() => {
+                    setCustomer("");
+                    setTopicIds([]);
+                    setSearch("");
+                    setEventType("all");
+                    searchField.current?.focus();
+                  }}
+                >
+                  {filterText("clear")}
+                </Button>
+              )}
+            </div>
+          </details>
+          <CalendarTools actor={session!.user.id} zone={zone} />
+          <CalendarInvitationOverview actor={session!.user.id} />
+        </div>
+      </div>
       {message && <Notice>{message}</Notice>}
       <div className="panel calendar-panel">
         <CalendarToolbar

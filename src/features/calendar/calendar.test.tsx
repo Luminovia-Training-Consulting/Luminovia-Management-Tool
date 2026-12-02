@@ -362,6 +362,7 @@ it("keeps calendar tools collapsed until explicitly opened and preserves the dis
   const tools = summary.closest("details");
   expect(tools).not.toHaveAttribute("open");
   expect(screen.getByLabelText("Kalenderanzeige in")).toBeVisible();
+  expect(screen.queryByText("Kalenderfarben")).not.toBeInTheDocument();
   expect(
     tools?.querySelectorAll(".calendar-tools-content > details"),
   ).toHaveLength(0);
@@ -376,8 +377,9 @@ it("keeps calendar tools collapsed until explicitly opened and preserves the dis
   await waitFor(() =>
     expect(
       tools?.querySelectorAll(".calendar-tools-content > details > summary"),
-    ).toHaveLength(5),
+    ).toHaveLength(6),
   );
+  expect(within(tools!).getByText("Kalenderfarben")).toBeVisible();
   await act(async () => {
     await i18n.changeLanguage("en");
   });

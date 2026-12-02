@@ -26,9 +26,11 @@ type Action =
 export function JobWithdrawalPanel({
   jobId,
   zone,
+  compact = false,
 }: {
   jobId: string;
   zone: string;
+  compact?: boolean;
 }) {
   const actor = useAuth().session!.user.id;
   const { t, i18n } = useTranslation("withdrawal");
@@ -96,9 +98,8 @@ export function JobWithdrawalPanel({
         {t("firstSession", { start: dateTime(start, i18n.language, zone) })}
       </p>
     );
-  return (
-    <section className="panel job-lifecycle" aria-label={t("heading")}>
-      <h2>{t("heading")}</h2>
+  const content = (
+    <>
       <p>{t("help")}</p>
       {!online && <Notice>{t("offline")}</Notice>}
       {query.data.claims
@@ -248,6 +249,21 @@ export function JobWithdrawalPanel({
           )}
         </form>
       </Dialog>
+    </>
+  );
+  // Keep decisions and pending requests visible even in the compact action block.
+  return compact ? (
+    <details
+      className="job-withdrawal-details"
+      open={query.data.items.length > 0 || undefined}
+    >
+      <summary>{t("heading")}</summary>
+      {content}
+    </details>
+  ) : (
+    <section className="panel job-lifecycle" aria-label={t("heading")}>
+      <h2>{t("heading")}</h2>
+      {content}
     </section>
   );
 }

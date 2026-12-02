@@ -43,12 +43,7 @@ import {
 } from "./assignment-conflicts";
 import { requireOnline, useOnline } from "../../lib/online";
 import { Button } from "../../components/ui/button";
-import {
-  ErrorState,
-  Loading,
-  Notice,
-  PageHeading,
-} from "../../components/common";
+import { ErrorState, Loading, Notice } from "../../components/common";
 
 const OfferDeliverySummary = lazy(
   () => import("../training/offer-delivery-summary"),
@@ -97,7 +92,7 @@ function JobDetailLabels({ actor, job }: { actor: string; job: Job }) {
           ? t("sickDay:urgent")
           : t(job.status)}
       </span>
-      <span className="badge">
+      <span>
         {job.customer_hidden
           ? job.customer_reveal_at
             ? lifeText("customerRevealAt", {
@@ -113,7 +108,7 @@ function JobDetailLabels({ actor, job }: { actor: string; job: Job }) {
             : lifeText("noCompany")}
       </span>
       {lecturers.length > 0 && (
-        <span className="badge">
+        <span>
           {lifeText("detailLecturers", {
             count: lecturers.length,
             names: new Intl.ListFormat(i18n.language).format(lecturers),
@@ -248,6 +243,10 @@ export function JobDetail() {
       </>
     );
   const companyDispatchOnly = job.dispatch_only === true;
+  const personalAssignment =
+    !companyDispatchOnly && teaching && ownClaim?.status === "confirmed"
+      ? ownClaim
+      : null;
   const zone = profile.data?.time_zone ?? job.time_zone;
   // An accepted claim remains the source for agreed fees and conditions
   // even if the current offer is subsequently edited.
@@ -306,9 +305,14 @@ export function JobDetail() {
   return (
     <>
       <BackLink companyDispatchOnly={companyDispatchOnly} />
-      <PageHeading title={job.title} />
-      <div className="section-stack job-detail-sections">
-        <div className="job-detail-toolbar">
+      <div className="section-stack job-detail-sections job-detail-overview">
+        <header className="job-detail-toolbar">
+          <div className="page-heading job-detail-heading">
+            <div>
+              <h1>{job.title}</h1>
+              <JobDetailLabels actor={session!.user.id} job={job} />
+            </div>
+          </div>
           {!companyDispatchOnly && (
             <JobRelatedNavigation
               actor={session!.user.id}
@@ -319,43 +323,52 @@ export function JobDetail() {
                   claimDetail.isSuccess &&
                   ownClaim?.status === "confirmed")
               }
-              afterWorkspace={<div ref={setEditButtonTarget} />}
+              afterWorkspace={
+                <div className="job-detail-edit" ref={setEditButtonTarget} />
+              }
             />
           )}
-          <JobDetailLabels actor={session!.user.id} job={job} />
-        </div>
+        </header>
         {permissions.data?.includes("jobs.manage") && (
           <div id="job-pricing" tabIndex={-1}>
             <JobPricingPanel job={job} />
           </div>
         )}
-        {!companyDispatchOnly &&
-          teaching &&
-          ownClaim?.status === "confirmed" && (
-            <Suspense fallback={null}>
-              <TrainingAssignmentCompensation
-                actor={session!.user.id}
-                claimId={ownClaim.id}
-              />
-            </Suspense>
-          )}
-        {!companyDispatchOnly &&
-          teaching &&
-          ownClaim?.status === "confirmed" && (
+        {personalAssignment && (
+          <section
+            className="panel job-personal-assignment"
+            aria-label={t("jobRelated:personalAssignment")}
+          >
+            <h2>{t("jobRelated:personalAssignment")}</h2>
             <div className="form-actions">
-              <JobSickDay
-                key={ownClaim.id}
-                claim={ownClaim}
-                zone={job.time_zone}
-              />
               <Button asChild variant="secondary">
-                <Link to={`/finance?claim=${encodeURIComponent(ownClaim.id)}`}>
+                <Link
+                  to={`/finance?claim=${encodeURIComponent(personalAssignment.id)}`}
+                >
                   {t("submitInvoice")}
                 </Link>
               </Button>
+              <JobSickDay
+                key={personalAssignment.id}
+                claim={personalAssignment}
+                zone={job.time_zone}
+              />
             </div>
-          )}
-        {!companyDispatchOnly && (
+            <JobWithdrawalPanel
+              key={job.id}
+              jobId={job.id}
+              zone={job.time_zone}
+              compact
+            />
+            <Suspense fallback={null}>
+              <TrainingAssignmentCompensation
+                actor={session!.user.id}
+                claimId={personalAssignment.id}
+              />
+            </Suspense>
+          </section>
+        )}
+        {!companyDispatchOnly && !personalAssignment && (
           <JobWithdrawalPanel
             key={job.id}
             jobId={job.id}

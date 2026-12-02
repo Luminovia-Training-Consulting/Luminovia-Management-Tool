@@ -109,7 +109,15 @@ test("opens only the assigned course, member chat and own assignment calendar", 
         exact: true,
     });
     await expect(course).toHaveAttribute("href", `/courses/${run}/workspace`);
+    const tools = toolbar.getByText("Kurs & Chat", {exact: true});
+    await expect(chat).toBeHidden();
+    await tools.focus();
+    await tools.press("Enter");
     await expect(chat).toHaveAttribute("href", `/chats?room=${room}`);
+    await expect(chat).toBeVisible();
+    const actions = page.getByRole("region", {name: "Mein Auftrag"});
+    await expect(actions.getByRole("link", {name: "Rechnung einreichen"})).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(true);
     await chat.click();
     await expect(page).toHaveURL(new RegExp(`/chats\\?room=${room}`));
     await expect(

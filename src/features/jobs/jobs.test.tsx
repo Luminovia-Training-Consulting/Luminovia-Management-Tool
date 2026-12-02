@@ -213,7 +213,7 @@ it("opens description and coordinated course dates from the course action row", 
   const edit = await screen.findByRole("button", {
     name: "Auftrag bearbeiten",
   });
-  expect(edit).toHaveClass("button-danger");
+  expect(edit).toHaveClass("button-secondary");
   const toolbar = within(edit.closest(".job-detail-toolbar")! as HTMLElement);
   expect(
     await toolbar.findByRole("link", { name: "Kursarbeitsraum öffnen" }),

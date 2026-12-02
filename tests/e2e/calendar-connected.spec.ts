@@ -95,6 +95,9 @@ test("calendar secret links and explicit minimal offline schedule survive reload
             exact: true,
         });
         await views.getByRole("button", {name: "Monat", exact: true}).click();
+        const tools = page.locator(".calendar-tools"),
+            toolSummary = tools.locator(":scope > summary");
+        await toolSummary.click();
         await page.getByText("Kalenderfarben", {exact: true}).click();
         await page
             .getByLabel("Eigene private Termine", {exact: true})
@@ -135,6 +138,7 @@ test("calendar secret links and explicit minimal offline schedule survive reload
             ).toHaveCSS("border-top-color", colour);
         }
         await page.reload();
+        await toolSummary.click();
         await page.getByText("Kalenderfarben", {exact: true}).click();
         await expect(
             page.getByLabel("Eigene private Termine", {exact: true}),
@@ -143,8 +147,7 @@ test("calendar secret links and explicit minimal offline schedule survive reload
             page.getByLabel("Von Unternehmen erstellte Kurse und Aufträge", {exact: true}),
         ).toHaveValue("#F5DDE7");
         await page.getByText("Kalenderfarben", {exact: true}).click();
-        const tools = page.locator(".calendar-tools"),
-            toolSummary = tools.locator(":scope > summary");
+        await toolSummary.click();
         await toolSummary.focus();
         await page.keyboard.press("Tab");
         await page.keyboard.press("Shift+Tab");
@@ -158,12 +161,12 @@ test("calendar secret links and explicit minimal offline schedule survive reload
             ),
         ).toBe(true);
         const panelSummaries = tools.locator(".calendar-tools-content > details > summary");
-        await expect(panelSummaries).toHaveCount(5);
+        await expect(panelSummaries).toHaveCount(6);
         for (const summary of await panelSummaries.all()) {
             await summary.press("Enter");
             await expect(summary).toBeFocused();
         }
-        await expect(tools.locator(".calendar-tools-content > details[open]")).toHaveCount(5);
+        await expect(tools.locator(".calendar-tools-content > details[open]")).toHaveCount(6);
         for (const language of ["en", "de"]) {
             await page.getByLabel(/^(Sprache|Language)$/).selectOption(language);
             const subscriptionButton = page.getByRole("button", {
@@ -188,12 +191,12 @@ test("calendar secret links and explicit minimal offline schedule survive reload
                 for (const width of [390, 768, 1280, 1920]) {
                     await page.setViewportSize({width, height: 900});
                     const boxes = await page.locator(
-                        ".calendar-tools, .calendar-tools-content > details, .calendar-controls",
+                        ".calendar-tools, .calendar-tools-content > details, .calendar-panel",
                     ).evaluateAll((elements) => elements.map((element) => {
                         const {x, right, y, bottom} = element.getBoundingClientRect();
                         return {x, right, y, bottom};
                     }));
-                    expect(boxes).toHaveLength(7);
+                    expect(boxes).toHaveLength(8);
                     const [group, ...panels] = boxes;
                     const calendar = panels.pop();
                     expect(group!.bottom).toBeLessThanOrEqual(calendar!.y + 1);

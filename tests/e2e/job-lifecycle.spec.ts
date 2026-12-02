@@ -154,6 +154,7 @@ test("reasoned cancellation, automatic reopening, same-page reclaim and safe cop
         await page.screenshot({path: `.local/screenshots/${testInfo.project.name}-filled-assignment-editor.png`});
         await occupiedEditor.getByRole("button", {name: "Auftrag speichern", exact: true}).click();
         await expect(page.getByRole("heading", {name: "Fictional revised lifecycle block", exact: true})).toBeVisible();
+        await lecturerPage.locator(".job-withdrawal-details > summary").click();
         await lecturerPage
             .getByRole("button", {
                 name: "Von diesem Auftrag zurücktreten",
@@ -338,6 +339,7 @@ test("long schedules scroll in the marketplace, course details and offer preview
             job_id: job, course_session_id: id, starts_at, ends_at,
         }))));
         await login(page, process.env.E2E_ADMIN_EMAIL!);
+        await page.getByLabel(/^(Sprache|Language)$/).selectOption("de");
         await page.goto(`/jobs/${job}`);
         await expect(page.getByRole("heading", {name: "Durchführungszeitraum"})).toBeVisible();
         const checkSchedule = async (name: string, expected = sessions.length) => {

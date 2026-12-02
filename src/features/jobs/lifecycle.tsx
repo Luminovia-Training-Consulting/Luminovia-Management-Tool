@@ -276,7 +276,7 @@ export function JobLifecyclePanel({
   const editorPending = change.isPending || savingScheduleDraft;
   const editButton = (label: string) => (
     <Button
-      variant={editButtonTarget ? "danger" : "secondary"}
+      variant="secondary"
       disabled={!online || editorPending}
       onClick={() => {
         change.reset();

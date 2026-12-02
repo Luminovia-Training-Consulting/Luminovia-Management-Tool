@@ -53,7 +53,10 @@ test("calendar jumps to a civil date, keeps the view and restores keyboard focus
     await toolsToggle.press("Enter");
     await expect(
       tools.locator(".calendar-tools-content > details"),
-    ).toHaveCount(5);
+    ).toHaveCount(6);
+    await expect(
+      tools.getByText("Kalenderfarben", { exact: true }),
+    ).toBeVisible();
     await expect(
       tools.getByRole("combobox", { name: "Kalenderanzeige in" }),
     ).toHaveCount(0);
@@ -62,7 +65,7 @@ test("calendar jumps to a civil date, keeps the view and restores keyboard focus
     await expect(tools).not.toHaveAttribute("open");
     await expect(
       tools.locator(".calendar-tools-content > details"),
-    ).toHaveCount(5);
+    ).toHaveCount(6);
 
     const dayView = page
       .getByRole("group", { name: "Kalenderansicht" })
