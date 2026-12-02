@@ -1551,6 +1551,14 @@ it("filters confirmed course sessions by customer and any selected topic while r
   await user.selectOptions(screen.getByLabelText("Themen & Tags"), topicA);
   expect(screen.getByRole("link", { name: "Python course" })).toBeVisible();
   expect(screen.getByRole("link", { name: "Linux course" })).toBeVisible();
+  const search = screen.getByLabelText("Kalendertermine suchen");
+  await user.type(search, "lInUx");
+  expect(
+    screen.queryByRole("link", { name: "Python course" }),
+  ).not.toBeInTheDocument();
+  expect(screen.getByRole("link", { name: "Linux course" })).toBeVisible();
+  await user.clear(search);
+  expect(screen.getByRole("link", { name: "Python course" })).toBeVisible();
   await user.click(
     screen.getByRole("button", { name: "Thema Linux entfernen" }),
   );
@@ -1565,6 +1573,83 @@ it("filters confirmed course sessions by customer and any selected topic while r
     state.rpc.mock.calls.some(([name]) => name === "my_calendar_subscriptions"),
   ).toBe(false);
   client.clear();
+});
+
+it("reuses case-folded titles while typing and refreshes them when titles or locale change", async () => {
+  const initial = "Fictional Training Title";
+  const renamed = "Fictional Renamed Workshop";
+  const other = "Unrelated planning session";
+  const appointment = {
+    id: "private",
+    starts_at: "2060-01-01T08:00:00Z",
+    ends_at: "2060-01-01T09:00:00Z",
+  };
+  state.events = [
+    { ...appointment, title: initial },
+    { ...appointment, id: "other", title: other },
+  ];
+  const original = String.prototype.toLocaleLowerCase;
+  const normalizations: [string, Parameters<typeof original>[0]][] = [];
+  const lower = vi
+    .spyOn(String.prototype, "toLocaleLowerCase")
+    .mockImplementation(function (this: string, locales) {
+      const text = String(this);
+      if (text === initial || text === renamed || text === other)
+        normalizations.push([text, locales]);
+      return original.call(this, locales);
+    });
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+  try {
+    render(
+      <QueryClientProvider client={client}>
+        <MemoryRouter>
+          <CalendarPage />
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+    const user = userEvent.setup();
+    await screen.findByText(initial, { exact: true });
+    expect(normalizations).toEqual([]);
+
+    await user.click(screen.getByText("Kalenderfilter", { exact: true }));
+    const search = screen.getByLabelText("Kalendertermine suchen");
+    await user.type(search, "  TRAINING  ");
+    await waitFor(() =>
+      expect(screen.queryByText(other)).not.toBeInTheDocument(),
+    );
+    expect(screen.getByText(initial, { exact: true })).toBeVisible();
+    expect(normalizations).toEqual([
+      [initial, "de"],
+      [other, "de"],
+    ]);
+
+    act(() => {
+      client.setQueriesData({ queryKey: ["events", "actor"] }, [
+        { ...appointment, title: renamed },
+        { ...appointment, id: "other", title: other },
+      ]);
+    });
+    expect(
+      await screen.findByText("Keine geladenen Termine passen zu den Filtern."),
+    ).toBeVisible();
+    expect(screen.queryByText(initial)).not.toBeInTheDocument();
+    expect(normalizations).toContainEqual([renamed, "de"]);
+    await user.clear(search);
+    await user.type(search, "ReNaMeD");
+    expect(await screen.findByText(renamed, { exact: true })).toBeVisible();
+
+    await act(async () => {
+      await i18n.changeLanguage("en");
+    });
+    expect(screen.getByText(renamed, { exact: true })).toBeVisible();
+    expect(normalizations).toContainEqual([renamed, "en"]);
+    expect(normalizations).toContainEqual([other, "en"]);
+  } finally {
+    lower.mockRestore();
+    client.clear();
+  }
 });
 
 it("prefills a dragged range through the DST change and saves its exclusive end in the selected zone", async () => {

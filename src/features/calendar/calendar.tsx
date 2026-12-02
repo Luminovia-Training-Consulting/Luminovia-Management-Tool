@@ -974,7 +974,10 @@ export function CalendarPage() {
     }),
     [customers, eventTopics, german, language],
   );
-  const searchTerm = useDeferredValue(search.trim().toLocaleLowerCase());
+  const searchTerm = useDeferredValue(search.trim()).toLocaleLowerCase(
+    language,
+  );
+  const searching = searchTerm.length > 0;
   const selectedTopics = useMemo(() => new Set(topicIds), [topicIds]);
   const customerUnavailable = Boolean(customer && !customers.has(customer));
   const activeFilterCount =
@@ -989,9 +992,8 @@ export function CalendarPage() {
       personal.isSuccess &&
       assignments.isSuccess &&
       (!jobOptions.enabled || jobs.isSuccess);
-  const visibleEvents = useMemo(() => {
-    if (eventType === "all" && !customer && !selectedTopics.size && !searchTerm)
-      return events;
+  const filteredEvents = useMemo(() => {
+    if (eventType === "all" && !customer && !selectedTopics.size) return events;
     return events.filter(
       (event) =>
         (eventType === "all" || event.extendedProps.kind === eventType) &&
@@ -999,10 +1001,30 @@ export function CalendarPage() {
         (!selectedTopics.size ||
           event.extendedProps.topics.some((topic) =>
             selectedTopics.has(topic.id),
-          )) &&
-        (!searchTerm || event.title.toLocaleLowerCase().includes(searchTerm)),
+          )),
     );
-  }, [events, eventType, customer, selectedTopics, searchTerm]);
+  }, [events, eventType, customer, selectedTopics]);
+  // Ordinary calendar browsing does no search preparation. While searching,
+  // reuse title normalization until the authorized event snapshot, filters or
+  // interface language change.
+  const searchableEvents = useMemo(
+    () =>
+      searching
+        ? filteredEvents.map((event) => ({
+            event,
+            title: event.title.toLocaleLowerCase(language),
+          }))
+        : null,
+    [filteredEvents, language, searching],
+  );
+  const visibleEvents = useMemo(() => {
+    if (!searchableEvents) return filteredEvents;
+    const matching: typeof filteredEvents = [];
+    for (const { event, title } of searchableEvents) {
+      if (title.includes(searchTerm)) matching.push(event);
+    }
+    return matching;
+  }, [filteredEvents, searchableEvents, searchTerm]);
   const weekView = calendarView === "timeGridWeek";
   const scopeAllowsSelection = !global || canManageGlobal;
   const gridSelectionEnabled =
