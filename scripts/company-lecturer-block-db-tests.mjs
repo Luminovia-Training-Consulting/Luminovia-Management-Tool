@@ -563,6 +563,15 @@ for (const edition of [
       await assert.rejects(submit({...audienceRequest, own_lecturers_only: "true"}), /22023/);
       const request = await submit(audienceRequest);
       assert.equal(await submit(audienceRequest), request);
+      const exactRequest = async () => JSON.parse(await actor(contact,
+        `${gate("client_requests", "GET")} select jsonb_agg(row)
+         from public.client_requests(${q(org)},${q(request)}) row;`,
+      ));
+      const awaitingPublication = await exactRequest();
+      assert.equal(awaitingPublication.length, 1);
+      assert.equal(awaitingPublication[0].id, request);
+      assert.equal(awaitingPublication[0].gross_amount, null);
+      assert.equal(awaitingPublication[0].gross_total_amount, null);
       await assert.rejects(submit({...audienceRequest, own_lecturers_only: false}), /22023/);
       const restrictedJob = await call(admin, "publish_client_request", `${q(request)},null,'Reviewed terms',false,null`);
       assert.equal(await actor(teacher, `select count(*) from public.jobs where id=${q(restrictedJob)}`), "0");
@@ -583,6 +592,7 @@ for (const edition of [
       const requestRow = requestView.find(row => row.id === request);
       assert.equal(requestRow.gross_amount, null);
       assert.equal(requestRow.gross_total_amount, null);
+      assert.deepEqual(await exactRequest(), [requestRow]);
       assert.equal(await sql(`select count(*) from private.job_commission_offers where job_id=${q(restrictedJob)}`), "0");
       const priceFiltered = await call(otherTeacher, "job_discovery", `'{"currency":"EUR","min_total":1}',null,50`);
       assert.ok(!priceFiltered.items.some(({id}) => id === restrictedJob));
