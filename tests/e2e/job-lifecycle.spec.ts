@@ -154,6 +154,7 @@ test("reasoned cancellation, automatic reopening, same-page reclaim and safe cop
         await page.screenshot({path: `.local/screenshots/${testInfo.project.name}-filled-assignment-editor.png`});
         await occupiedEditor.getByRole("button", {name: "Auftrag speichern", exact: true}).click();
         await expect(page.getByRole("heading", {name: "Fictional revised lifecycle block", exact: true})).toBeVisible();
+        await lecturerPage.getByText("Mein Auftrag", {exact: true}).click();
         await lecturerPage.locator(".job-withdrawal-details > summary").click();
         await lecturerPage
             .getByRole("button", {

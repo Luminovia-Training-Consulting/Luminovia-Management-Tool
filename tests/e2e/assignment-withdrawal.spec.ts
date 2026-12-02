@@ -170,6 +170,7 @@ test("short-notice withdrawal remains assigned until Management reviews it, with
             name: "Mein Auftrag",
             exact: true,
         });
+        await page.getByText("Mein Auftrag", {exact: true}).click();
         const withdrawal = own.locator(".job-withdrawal-details");
         await expect(withdrawal).not.toHaveAttribute("open");
         await withdrawal.getByText("Vom Auftrag zurücktreten", {exact: true}).click();
@@ -246,6 +247,7 @@ test("short-notice withdrawal remains assigned until Management reviews it, with
             .locator("#main .notification-row")
             .filter({hasText: "Rücktrittsantrag abgelehnt"});
         await rejected.getByRole("link", {name: "Öffnen", exact: true}).click();
+        await page.getByText("Mein Auftrag", {exact: true}).click();
         await expect(
             own.getByText("Fictional review: no replacement coverage yet", {
                 exact: false,

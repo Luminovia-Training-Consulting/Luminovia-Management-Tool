@@ -155,8 +155,7 @@
   min-inline-size: 0;
 }
 
-.job-detail-toolbar .job-detail-heading,
-.job-detail-overview .platform-pricing {
+.job-detail-toolbar .job-detail-heading {
   margin: 0;
 }
 
@@ -175,7 +174,7 @@
 }
 
 .job-detail-toolbar .job-detail-edit:empty,
-.job-detail-overview > #job-pricing:empty {
+.job-detail-disclosures:empty {
   display: none;
 }
 
@@ -253,6 +252,31 @@
   gap: 0.875rem;
 }
 
+/* Compact summaries share one surface and expand inline on touch and keyboard. */
+.job-detail-disclosures {
+  padding: 0 1rem;
+}
+
+.job-detail-disclosure + .job-detail-disclosure {
+  border-block-start: 1px solid var(--line);
+}
+
+.job-detail-disclosure > summary {
+  min-block-size: 44px;
+  align-content: center;
+  cursor: pointer;
+  font-weight: 600;
+  padding-block: 0.5rem;
+}
+
+.job-disclosure-content {
+  padding-block-end: 1rem;
+}
+
+.job-disclosure-content > .platform-split:first-child {
+  margin-block-start: 0.25rem;
+}
+
 .job-personal-assignment > .form-actions {
   margin: 0;
 }
@@ -295,7 +319,8 @@
   }
 }
 
-.job-detail-sections > [tabindex="-1"] {
+.job-detail-sections > [tabindex="-1"],
+#job-pricing {
   scroll-margin-block-start: 1rem;
 }
 

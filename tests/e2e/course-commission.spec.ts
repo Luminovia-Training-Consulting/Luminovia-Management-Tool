@@ -44,6 +44,14 @@ test("management prices its own offer and edits it before acceptance", async ({p
     const policy = () => checked(managerApi.rpc("commission_offer_policy", {p_job_id: id}));
     expect(await policy()).toMatchObject({platform_percent_override: 25});
     await page.goto(`/jobs/${id}`);
+    const price = page.locator("#job-pricing");
+    await expect(price).toBeVisible();
+    await expect(price).not.toHaveAttribute("open");
+    await page.getByRole("button", {name: "Auftrag bearbeiten", exact: true}).click();
+    await page.getByRole("dialog", {name: "Auftrag bearbeiten", exact: true})
+        .getByRole("link", {name: "Preisaufteilung", exact: true}).click();
+    await expect(price).toHaveAttribute("open", "");
+    await expect(price).toBeFocused();
     await page.getByRole("button", {name: "Preisaufteilung bearbeiten", exact: true}).click();
     const editor = page.getByRole("dialog", {name: "Auftragspreis & Aufteilung", exact: true});
     await expect(editor.getByLabel(percentage, {exact: true})).toHaveValue("25");

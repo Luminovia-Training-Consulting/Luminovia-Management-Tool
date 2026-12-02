@@ -1546,8 +1546,8 @@ confirmed, first-come, first-served; this adds no claim approval queue.
 
 ## Lecturer and management flow
 
-Open the confirmed job, expand **Withdraw from assignment** under **My assignment**,
-and choose the available withdrawal action. The displayed
+Open the confirmed job, expand **My assignment** and then **Withdraw from assignment**.
+Choose the available withdrawal action. The displayed
 window comes from PostgreSQL. At least seven days (168 elapsed hours) before the
 first session, a direct withdrawal can be confirmed; its reason is optional. At
 less than seven days, the dialog requires a 5–1000-character reason and submits a

@@ -27,7 +27,7 @@ import {
   userRolesQuery,
 } from "../../lib/queries";
 import { lazy, Suspense, useMemo, useRef, useState } from "react";
-import { Link, NavLink, useParams } from "react-router-dom";
+import { Link, NavLink, useLocation, useParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { CalendarDays, CheckCircle2, ChevronLeft, MapPin } from "lucide-react";
@@ -122,6 +122,7 @@ function JobDetailLabels({ actor, job }: { actor: string; job: Job }) {
 /** Display own accepted terms and request new allocation only through the atomic claim RPC. */
 export function JobDetail() {
   const { id } = useParams();
+  const { hash } = useLocation();
   const { t, i18n } = useTranslation();
   const lifeText = useTranslation("jobLifecycle").t;
   const { session } = useAuth();
@@ -329,45 +330,47 @@ export function JobDetail() {
             />
           )}
         </header>
-        {permissions.data?.includes("jobs.manage") && (
-          <div id="job-pricing" tabIndex={-1}>
-            <JobPricingPanel job={job} />
-          </div>
-        )}
-        {personalAssignment && (
-          <section
-            className="panel job-personal-assignment"
-            aria-label={t("jobRelated:personalAssignment")}
-          >
-            <h2>{t("jobRelated:personalAssignment")}</h2>
-            <div className="form-actions">
-              <Button asChild variant="secondary">
-                <Link
-                  to={`/finance?claim=${encodeURIComponent(personalAssignment.id)}`}
-                >
-                  {t("submitInvoice")}
-                </Link>
-              </Button>
-              <JobSickDay
-                key={personalAssignment.id}
-                claim={personalAssignment}
-                zone={job.time_zone}
-              />
-            </div>
-            <JobWithdrawalPanel
-              key={job.id}
-              jobId={job.id}
-              zone={job.time_zone}
-              compact
-            />
-            <Suspense fallback={null}>
-              <TrainingAssignmentCompensation
-                actor={session!.user.id}
-                claimId={personalAssignment.id}
-              />
-            </Suspense>
-          </section>
-        )}
+        <div className="panel job-detail-disclosures">
+          {permissions.data?.includes("jobs.manage") && (
+            <JobPricingPanel job={job} openOnLink={hash === "#job-pricing"} />
+          )}
+          {personalAssignment && (
+            <details className="job-detail-disclosure">
+              <summary>{t("jobRelated:personalAssignment")}</summary>
+              <section
+                className="job-personal-assignment job-disclosure-content"
+                aria-label={t("jobRelated:personalAssignment")}
+              >
+                <div className="form-actions">
+                  <Button asChild variant="secondary">
+                    <Link
+                      to={`/finance?claim=${encodeURIComponent(personalAssignment.id)}`}
+                    >
+                      {t("submitInvoice")}
+                    </Link>
+                  </Button>
+                  <JobSickDay
+                    key={personalAssignment.id}
+                    claim={personalAssignment}
+                    zone={job.time_zone}
+                  />
+                </div>
+                <JobWithdrawalPanel
+                  key={job.id}
+                  jobId={job.id}
+                  zone={job.time_zone}
+                  compact
+                />
+                <Suspense fallback={null}>
+                  <TrainingAssignmentCompensation
+                    actor={session!.user.id}
+                    claimId={personalAssignment.id}
+                  />
+                </Suspense>
+              </section>
+            </details>
+          )}
+        </div>
         {!companyDispatchOnly && !personalAssignment && (
           <JobWithdrawalPanel
             key={job.id}

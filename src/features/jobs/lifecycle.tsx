@@ -294,9 +294,10 @@ export function JobLifecyclePanel({
     }
     if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey)
       return;
-    setEditReturnTarget(
-      document.getElementById(event.currentTarget.hash.slice(1)),
-    );
+    const target = document.getElementById(event.currentTarget.hash.slice(1));
+    // A jump from the editor reveals a collapsed destination before focusing it.
+    if (target instanceof HTMLDetailsElement) target.open = true;
+    setEditReturnTarget(target);
     setEditing(false);
   };
   const changeError = change.isError && (

@@ -403,6 +403,7 @@ test("client full-fee request becomes a net-only lecturer assignment with immuta
             fullPage: true,
         });
         await ownerPage.goto(`/jobs/${linked.job_id}`);
+        await ownerPage.locator("#job-pricing > summary").click();
         await expect(
             ownerPage.getByText(
                 "Die angenommene Preisaufteilung ist unveränderlich.",

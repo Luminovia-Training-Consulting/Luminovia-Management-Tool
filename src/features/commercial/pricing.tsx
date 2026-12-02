@@ -344,7 +344,13 @@ function EditPrice({
 }
 
 /** Load the authorized price projection and offer the dialog only for editable offers. */
-export function JobPricingPanel({ job }: { job: Job }) {
+export function JobPricingPanel({
+  job,
+  openOnLink,
+}: {
+  job: Job;
+  openOnLink: boolean;
+}) {
   const { t } = useTranslation("platform");
   const { session } = useAuth();
   const actor = session!.user.id;
@@ -400,71 +406,78 @@ export function JobPricingPanel({ job }: { job: Job }) {
     (job.status !== "draft" && job.status !== "published") ||
     Boolean(fullFinance && report.data?.some((row) => row.claim_id));
   return (
-    <section className="panel platform-pricing">
-      <h2>{t("pricingTitle")}</h2>
-      {record?.pricing_model === "commission" &&
-      record.gross_total_amount !== null ? (
-        record.claim_id || !policy.data ? (
-          <FeeSplitPreview
-            gross={Number(record.gross_total_amount)}
-            percent={Number(record.platform_percent)}
-            currency={record.currency}
-            lecturerAmount={Number(record.lecturer_net_total_amount)}
+    <details
+      className="job-detail-disclosure"
+      id="job-pricing"
+      tabIndex={-1}
+      open={openOnLink || undefined}
+    >
+      <summary>{t("pricingTitle")}</summary>
+      <div className="job-disclosure-content">
+        {record?.pricing_model === "commission" &&
+        record.gross_total_amount !== null ? (
+          record.claim_id || !policy.data ? (
+            <FeeSplitPreview
+              gross={Number(record.gross_total_amount)}
+              percent={Number(record.platform_percent)}
+              currency={record.currency}
+              lecturerAmount={Number(record.lecturer_net_total_amount)}
+            />
+          ) : (
+            <RoleFeePreview
+              gross={Number(record.gross_total_amount)}
+              currency={record.currency}
+              grossRate={Number(record.gross_amount)}
+              platformPercent={policy.data.platform_percent_override}
+              access={{ ...access.data, ...policy.data }}
+            />
+          )
+        ) : scopePolicy ? (
+          <RoleFeePreview
+            gross={scopePolicy.gross_total_amount}
+            grossRate={scopePolicy.gross_amount}
+            currency={job.currency}
+            platformPercent={policy.data?.platform_percent_override}
+            access={access.data}
           />
         ) : (
-          <RoleFeePreview
-            gross={Number(record.gross_total_amount)}
-            currency={record.currency}
-            grossRate={Number(record.gross_amount)}
-            platformPercent={policy.data.platform_percent_override}
-            access={{ ...access.data, ...policy.data }}
-          />
-        )
-      ) : scopePolicy ? (
-        <RoleFeePreview
-          gross={scopePolicy.gross_total_amount}
-          grossRate={scopePolicy.gross_amount}
-          currency={job.currency}
-          platformPercent={policy.data?.platform_percent_override}
-          access={access.data}
-        />
-      ) : (
-        <p className="muted">{t("legacyPricing")}</p>
-      )}
-      {locked ? (
-        <p className="muted commercial-small">{t("acceptedImmutable")}</p>
-      ) : (
-        <Button variant="secondary" onClick={() => setEditing(true)}>
-          {t("configurePrice")}
-        </Button>
-      )}
-      {fullFinance && (
-        <Suspense fallback={null}>
-          <TrainingCompensationPanel
-            actor={actor}
-            jobId={job.id}
-            zone={job.time_zone}
-          />
-        </Suspense>
-      )}
-      <Dialog
-        open={editing}
-        onOpenChange={setEditing}
-        title={t("pricingTitle")}
-        description={t("splitHint")}
-      >
-        {editing && (
-          <EditPrice
-            actor={actor}
-            job={job}
-            record={record ?? scopePolicy}
-            access={access.data}
-            platformPercentOverride={policy.data?.platform_percent_override}
-            onDone={() => setEditing(false)}
-          />
+          <p className="muted">{t("legacyPricing")}</p>
         )}
-      </Dialog>
-    </section>
+        {locked ? (
+          <p className="muted commercial-small">{t("acceptedImmutable")}</p>
+        ) : (
+          <Button variant="secondary" onClick={() => setEditing(true)}>
+            {t("configurePrice")}
+          </Button>
+        )}
+        {fullFinance && (
+          <Suspense fallback={null}>
+            <TrainingCompensationPanel
+              actor={actor}
+              jobId={job.id}
+              zone={job.time_zone}
+            />
+          </Suspense>
+        )}
+        <Dialog
+          open={editing}
+          onOpenChange={setEditing}
+          title={t("pricingTitle")}
+          description={t("splitHint")}
+        >
+          {editing && (
+            <EditPrice
+              actor={actor}
+              job={job}
+              record={record ?? scopePolicy}
+              access={access.data}
+              platformPercentOverride={policy.data?.platform_percent_override}
+              onDone={() => setEditing(false)}
+            />
+          )}
+        </Dialog>
+      </div>
+    </details>
   );
 }
 
