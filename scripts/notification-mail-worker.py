@@ -44,6 +44,20 @@ class WorkerDeadline(Exception):
     """Interrupt even a peer that keeps a per-socket timeout alive."""
 
 
+# Log only worker-defined reasons. Transport responses can contain recipient data.
+DELIVERY_LOG_REASONS = frozenset({
+    "payload_invalid",
+    "smtp_relay_config",
+    "smtp_sender_rejected",
+    "smtp_recipient_rejected",
+    "smtp_data_rejected",
+    "smtp_explicit_rejection",
+    "smtp_ambiguous",
+    "smtp_tls",
+    "smtp_connection",
+    "worker_deadline",
+})
+
 SCOPED_NOTICE_SUBJECTS = {
     "calendar_invitation": ("Neue Kalendereinladung", "New calendar invitation"),
     "chat_message": ("Neue Chatnachricht", "New chat message"),
@@ -353,6 +367,8 @@ def smtp_delivery(config: Config, delivery: dict[str, Any]) -> tuple[str, str | 
 
 
 def _run(config, rpc, sender, result, deadline, record=None):
+    batch_started = time.monotonic()
+
     def log(event, start, **fields):
         if record is not None:
             record(event, duration_ms=round((time.monotonic() - start) * 1000), **fields)
@@ -370,7 +386,12 @@ def _run(config, rpc, sender, result, deadline, record=None):
     started = time.monotonic()
     try:
         leases = rpc.call("lease_notification_emails", {"p_limit": config.batch})
-        if not isinstance(leases, list) or len(leases) > config.batch or not all(map(lease_valid, leases)):
+        if (
+            not isinstance(leases, list)
+            or len(leases) > config.batch
+            or not all(map(lease_valid, leases))
+            or len({lease["id"] for lease in leases}) != len(leases)
+        ):
             raise RpcError("invalid_leases")
     except RpcError:
         log("message_lease_failed", started)
@@ -379,7 +400,7 @@ def _run(config, rpc, sender, result, deadline, record=None):
     for ordinal, lease in enumerate(leases, start=1):
         if time.monotonic() >= deadline:
             result["rpc_errors"] += 1
-            log("batch_deadline_reached", started, ordinal=ordinal)
+            log("batch_deadline_reached", batch_started, ordinal=ordinal)
             break
         parameters = {"p_id": lease["id"], "p_lease_token": lease["lease_token"]}
         started = time.monotonic()
@@ -402,7 +423,13 @@ def _run(config, rpc, sender, result, deadline, record=None):
         else:
             outcome, error = sender(config, delivery)
         result[outcome] += 1
-        log("delivery_decided", started, ordinal=ordinal, outcome=outcome)
+        reason_fields = {}
+        if error is not None:
+            reason_fields["reason"] = (
+                error if isinstance(error, str) and error in DELIVERY_LOG_REASONS
+                else "unclassified"
+            )
+        log("delivery_decided", started, ordinal=ordinal, outcome=outcome, **reason_fields)
         if time.monotonic() >= deadline:
             # The batch alarm may have been handled inside SMTP so its exact
             # stage can be recorded. Permit one separately bounded completion

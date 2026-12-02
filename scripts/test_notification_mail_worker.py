@@ -733,12 +733,30 @@ class OutboxTests(unittest.TestCase):
                 self.assertEqual(rpc.call.call_args.args[1]["p_error_code"], "payload_invalid")
 
     def test_batch_bounds_and_invalid_ids_fail_closed(self):
-        for leases in ({}, [{"id": "unsafe", "lease_token": TOKEN}], [LEASE] * 21):
+        for leases in ({}, [{"id": "unsafe", "lease_token": TOKEN}], [LEASE] * 21, [LEASE, LEASE]):
             rpc, sender = Mock(), Mock()
             rpc.call.side_effect = [0, leases]
             with self.subTest(leases=leases), self.assertRaises(worker.RpcError):
                 worker.run(self.config, rpc, sender)
             sender.assert_not_called()
+
+    def test_delivery_diagnostics_group_safe_reasons_without_provider_data(self):
+        for error, expected in (
+            ("smtp_recipient_rejected", "smtp_recipient_rejected"),
+            ("unknown SMTP response for recipient@example.invalid", "unclassified"),
+        ):
+            rpc = Mock()
+            rpc.call.side_effect = [0, [LEASE], DELIVERY, True]
+            record = Mock()
+            with self.subTest(reason=expected):
+                result = worker.run(self.config, rpc, Mock(return_value=("failed", error)), record=record)
+                self.assertEqual(result["failed"], 1)
+                self.assertEqual(result["rpc_errors"], 0)
+                stage = next(call.kwargs for call in record.call_args_list if call.args == ("delivery_decided",))
+                self.assertEqual(stage["reason"], expected)
+                self.assertEqual(stage["ordinal"], 1)
+                self.assertEqual(stage["outcome"], "failed")
+                self.assertNotIn("recipient@example.invalid", str(record.call_args_list))
 
     def test_uncertain_outcome_recorded_without_auto_resend(self):
         rpc, sender = Mock(), Mock(return_value=("uncertain", "smtp_ambiguous"))

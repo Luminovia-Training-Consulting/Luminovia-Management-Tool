@@ -115,8 +115,10 @@ distinguish delivery acceptance from durable confirmation. A
 dispatch state before any retry.
 The mail and Web Push workers record a batch identifier, delivery ordinal, stage, outcome,
 and elapsed time. `reminders_refresh_failed` and `message_lease_failed` identify
-batches that stopped before message processing. A failed finish event means
-recording the outcome failed.
+batches that stopped before message processing. The mail worker's
+`delivery_decided` event includes a reason from a fixed set for failed,
+retryable, or uncertain delivery. A failed finish event means recording the
+outcome failed.
 Follow the outbox recovery process before retrying a message. Structured diagnostic records
 omit request headers, URLs, payloads, credentials, email addresses and message
 text. The course webhook worker records stages by batch and delivery ordinal. Its
