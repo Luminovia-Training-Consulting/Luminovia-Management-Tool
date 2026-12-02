@@ -691,7 +691,10 @@ function JobForm({
           <BuildingBlockReference templateId={courseRun.template_id} />
         </>
       )}
-      <fieldset className="contents" disabled={Boolean(courseRun && done)}>
+      <fieldset
+        className="contents"
+        disabled={create.isPending || Boolean(courseRun && done)}
+      >
         {courseRun && (
           <fieldset>
             <legend>{courseText("listingHeading")}</legend>

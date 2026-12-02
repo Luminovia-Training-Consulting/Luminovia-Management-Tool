@@ -457,6 +457,7 @@ test("opens price and compensation directly from a template and saves the linked
         await offer.getByRole("button", {name: "Als Entwurf speichern", exact: true}).click();
         await request;
         await expect(offer.getByRole("button", {name: "Schließen", exact: true})).toBeDisabled();
+        await expect(total).toBeDisabled();
         await page.keyboard.press("Escape");
         await expect(total).toHaveValue("420");
         release();
