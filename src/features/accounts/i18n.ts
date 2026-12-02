@@ -11,12 +11,14 @@ const de = {
   createTitle: "Benutzerkonto erstellen",
   creating: "Konto wird erstellt …",
   createHint:
-    "Lege einen eigenen Zugang mit Rolle und Startpasswort an. Das Passwort benötigt mindestens 8 Zeichen, Groß- und Kleinbuchstaben, eine Zahl und ein Sonderzeichen. Es wird keine E-Mail versendet. Teile das Startpasswort persönlich mit; die Person kann es anschließend ändern.",
+    "Lege einen eigenen Zugang mit Rolle und Startpasswort an. Das Passwort benötigt mindestens 8 Zeichen, Groß- und Kleinbuchstaben, eine Zahl und ein Sonderzeichen. Wenn der Mailversand eingerichtet ist, fordert das Portal eine Zugangsmail an. Teile das Startpasswort persönlich mit. Die Person kann es anschließend ändern.",
   initialPassword: "Startpasswort (mindestens 8 Zeichen)",
   createError:
     "Das Konto wurde nicht bestätigt. Prüfe Berechtigung, Organisation und ob diese E-Mail-Adresse bereits vergeben ist.",
   creationInProgress:
     "Diese Kontoerstellung wird noch abgeschlossen. Warte kurz und versuche es erneut; derselbe Schlüssel verhindert doppelte Konten.",
+  creationUnconfirmed:
+    "Die Kontoerstellung konnte nicht bestätigt werden. Lass die Angaben unverändert und versuche es erneut.",
   creationPermissionRequired:
     "Die gewählte Rolle oder Firmenzuordnung ist nicht freigegeben. Prüfe deine Berechtigung sowie das ausgewählte Unternehmen und gegebenenfalls die Klasse.",
   creationInvalid:
@@ -166,12 +168,14 @@ const en: typeof de = {
   createTitle: "Create user account",
   creating: "Creating account …",
   createHint:
-    "Create an individual login with a role and initial password. Passwords need at least 8 characters, uppercase and lowercase letters, a number, and a symbol. No email is sent. Share the initial password personally; the person can change it afterwards.",
+    "Create an individual login with a role and initial password. Passwords need at least 8 characters, uppercase and lowercase letters, a number, and a symbol. When email is configured, the portal requests an access email. Share the initial password personally. The person can change it afterwards.",
   initialPassword: "Initial password (at least 8 characters)",
   createError:
     "Account creation was not confirmed. Check your permission, organisation and whether this email address is already registered.",
   creationInProgress:
     "This account request is still being finalized. Wait a moment and retry; the same request key prevents duplicate accounts.",
+  creationUnconfirmed:
+    "Account creation could not be confirmed. Keep the details unchanged and try again.",
   creationPermissionRequired:
     "The selected role or company placement is not authorised. Check your permissions and the selected company and class, if applicable.",
   creationInvalid:

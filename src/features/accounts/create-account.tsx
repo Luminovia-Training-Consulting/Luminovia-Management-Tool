@@ -1,5 +1,6 @@
 /** Direct account creation uses the privileged Edge facade after current role reservation. */
 import { useState } from "react";
+import { z } from "zod";
 import { useRequestKey } from "../../lib/request-key";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
@@ -17,6 +18,13 @@ import {
 import { AccountOrganisationField } from "./account-organisation";
 import "./i18n";
 
+const accountCreationReceipt = z.object({
+  status: z.literal("created"),
+  creation_id: z.uuid(),
+  user_id: z.uuid(),
+  access_email: z.enum(["requested", "failed"]).optional(),
+});
+
 /** Explain actionable server responses without exposing internal failure details. */
 function creationErrorKey(error: unknown) {
   switch (error instanceof Error ? error.message : null) {
@@ -24,6 +32,8 @@ function creationErrorKey(error: unknown) {
       return "newOrganisationError";
     case "creation_in_progress":
       return "creationInProgress";
+    case "creation_unconfirmed":
+      return "creationUnconfirmed";
     case "permission_required":
       return "creationPermissionRequired";
     case "invalid_request":
@@ -112,14 +122,14 @@ export function CreateAccountForm({
           ? { class_id: placement.classId }
           : {}),
       };
-      return accountRequest<{
-        status: string;
-        user_id?: string;
-        access_email?: "requested" | "failed";
-      }>("users", "POST", {
-        ...values,
-        idempotency_key: request.forInput(JSON.stringify(values)),
-      });
+      const receipt = accountCreationReceipt.safeParse(
+        await accountRequest("users", "POST", {
+          ...values,
+          idempotency_key: request.forInput(JSON.stringify(values)),
+        }),
+      );
+      if (!receipt.success) throw new Error("creation_unconfirmed");
+      return receipt.data;
     },
     onMutate: () => onBusyChange?.(true),
     onSettled: () => onBusyChange?.(false),
@@ -127,16 +137,14 @@ export function CreateAccountForm({
       if (error instanceof Error && error.message === "creation_failed")
         request.clear();
     },
-    onSuccess: async (result) => {
-      if (result.status === "created") {
-        setPassword("");
-        request.clear();
-        await cache.invalidateQueries({ queryKey: ["accounts", actor] });
-        if (placement.organisation)
-          void cache.invalidateQueries({
-            queryKey: ["company-participants", actor, placement.organisation],
-          });
-      }
+    onSuccess: async () => {
+      setPassword("");
+      request.clear();
+      await cache.invalidateQueries({ queryKey: ["accounts", actor] });
+      if (placement.organisation)
+        void cache.invalidateQueries({
+          queryKey: ["company-participants", actor, placement.organisation],
+        });
     },
   });
   if (!available.length) return null;
@@ -281,14 +289,10 @@ export function CreateAccountForm({
       {create.data?.access_email === "requested" && (
         <Notice>{t("accessEmailRequested")}</Notice>
       )}
-      {create.data?.status === "created" && (
+      {create.data && (
         <Notice>
           {t("created")}{" "}
-          {create.data.user_id && (
-            <Link to={`/people/${create.data.user_id}`}>
-              {t("openCreated")}
-            </Link>
-          )}
+          <Link to={`/people/${create.data.user_id}`}>{t("openCreated")}</Link>
         </Notice>
       )}
     </form>

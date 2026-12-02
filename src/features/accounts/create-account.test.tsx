@@ -14,6 +14,11 @@ import i18n from "../../lib/i18n";
 import { CreateAccountForm } from "./create-account";
 
 const fake = vi.hoisted(() => ({ request: vi.fn(), organisation: vi.fn() }));
+const createdAccount = {
+  status: "created",
+  creation_id: "99999999-9999-4999-8999-999999999999",
+  user_id: "44444444-4444-4444-8444-444444444444",
+};
 const classes = {
   first: "11111111-1111-4111-8111-111111111111",
   second: "22222222-2222-4222-8222-222222222222",
@@ -104,7 +109,7 @@ function mount(initialCompany?: string, canCreateOrganisations = false) {
 
 it("creates a company with an explicit organisation and accepts the eight-character floor", async () => {
   await i18n.changeLanguage("de");
-  fake.request.mockResolvedValue({ status: "created", user_id: "new-user" });
+  fake.request.mockResolvedValue(createdAccount);
   mount();
   expect(
     screen.getByRole("option", { name: "Kursteilnehmer:in" }),
@@ -150,12 +155,12 @@ it("creates a company with an explicit organisation and accepts the eight-charac
   );
   expect(
     await screen.findByRole("link", { name: "Benutzerkonto öffnen" }),
-  ).toHaveAttribute("href", "/people/new-user");
+  ).toHaveAttribute("href", `/people/${createdAccount.user_id}`);
   expect(screen.getByLabelText(/Startpasswort/)).toHaveValue("");
 });
 it("preserves the account draft when its preselected company is unavailable", async () => {
   await i18n.changeLanguage("en");
-  fake.request.mockResolvedValue({ status: "created", user_id: "new-user" });
+  fake.request.mockResolvedValue(createdAccount);
   mount("cccccccc-cccc-4ccc-8ccc-cccccccccccc");
   await userEvent.type(screen.getByLabelText("Display name"), "Fictional user");
   await userEvent.type(screen.getByLabelText("Email"), "staff@example.invalid");
@@ -233,35 +238,63 @@ it("allows guest creation without a company but never displays success for rejec
     expect.objectContaining({ role: "guest", organisation_id: null }),
   );
 });
-it("keeps the same idempotency key visible and reusable while a prior request is still finalizing", async () => {
-  await i18n.changeLanguage("en");
-  fake.request
-    .mockRejectedValueOnce(new Error("creation_in_progress"))
-    .mockResolvedValueOnce({ status: "created", user_id: "new-user" });
-  mount();
-  await userEvent.type(screen.getByLabelText("Display name"), "Fictional user");
-  await userEvent.type(screen.getByLabelText("Email"), "retry@example.invalid");
-  await userEvent.selectOptions(
-    screen.getByLabelText("Account role"),
-    "lecturer",
-  );
-  await userEvent.type(screen.getByLabelText(/Initial password/), "Aa1!aaaa");
-  const submit = () =>
-    userEvent.click(
-      screen.getByRole("button", { name: "Create user account" }),
+it.each([
+  {
+    name: "an in-progress operation",
+    firstReply: () => Promise.reject(new Error("creation_in_progress")),
+    message: "still being finalized",
+  },
+  {
+    name: "an incomplete creation receipt",
+    firstReply: () => Promise.resolve({ status: "created" }),
+    message: "could not be confirmed",
+  },
+  {
+    name: "an invalid account identifier",
+    firstReply: () =>
+      Promise.resolve({ ...createdAccount, user_id: "unconfirmed-user" }),
+    message: "could not be confirmed",
+  },
+])(
+  "preserves the initial password and retries $name with the same key",
+  async ({ firstReply, message }) => {
+    await i18n.changeLanguage("en");
+    fake.request
+      .mockImplementationOnce(firstReply)
+      .mockResolvedValueOnce(createdAccount);
+    mount();
+    await userEvent.type(
+      screen.getByLabelText("Display name"),
+      "Fictional user",
     );
-  await submit();
-  expect(await screen.findByRole("alert")).toHaveTextContent(
-    "still being finalized",
-  );
-  const firstRequest = fake.request.mock.calls[0][2];
-  await submit();
-  await screen.findByRole("link", { name: "Open user account" });
-  expect(fake.request).toHaveBeenCalledTimes(2);
-  expect(fake.request.mock.calls[1][2]).toMatchObject({
-    idempotency_key: firstRequest.idempotency_key,
-  });
-});
+    await userEvent.type(
+      screen.getByLabelText("Email"),
+      "retry@example.invalid",
+    );
+    await userEvent.selectOptions(
+      screen.getByLabelText("Account role"),
+      "lecturer",
+    );
+    const password = screen.getByLabelText(/Initial password/);
+    await userEvent.type(password, "Aa1!aaaa");
+    const submit = () =>
+      userEvent.click(
+        screen.getByRole("button", { name: "Create user account" }),
+      );
+    await submit();
+    expect(await screen.findByRole("alert")).toHaveTextContent(message);
+    expect(screen.queryByText("User account created.")).toBeNull();
+    expect(password).toHaveValue("Aa1!aaaa");
+    const firstRequest = fake.request.mock.calls[0][2];
+    await submit();
+    await screen.findByRole("link", { name: "Open user account" });
+    expect(password).toHaveValue("");
+    expect(fake.request).toHaveBeenCalledTimes(2);
+    expect(fake.request.mock.calls[1][2]).toMatchObject({
+      idempotency_key: firstRequest.idempotency_key,
+    });
+  },
+);
 
 it("explains rejected participant placement without claiming account success", async () => {
   await i18n.changeLanguage("en");
@@ -295,7 +328,7 @@ it("explains rejected participant placement without claiming account success", a
 
 it("searches participant companies and classes, clears the old class on company change and submits the new placement", async () => {
   await i18n.changeLanguage("de");
-  fake.request.mockResolvedValue({ status: "created", user_id: "new-learner" });
+  fake.request.mockResolvedValue(createdAccount);
   mount();
   await userEvent.type(
     screen.getByLabelText("Anzeigename"),
@@ -371,7 +404,7 @@ it("creates and links a new organisation and retries with the same request ident
   fake.organisation.mockResolvedValue({ data: id, error: null });
   fake.request
     .mockRejectedValueOnce(new Error("creation_in_progress"))
-    .mockResolvedValueOnce({ status: "created", user_id: "new-user" });
+    .mockResolvedValueOnce(createdAccount);
   mount("new-organisation", true);
   expect(screen.getByLabelText("Account role")).toHaveValue("client");
   await userEvent.type(
@@ -426,7 +459,7 @@ it("reuses the original company creation after a failed response and an interven
     .mockResolvedValueOnce({ data: original, error: null });
   fake.request
     .mockRejectedValueOnce(new Error("creation_in_progress"))
-    .mockResolvedValueOnce({ status: "created", user_id: "new-user" });
+    .mockResolvedValueOnce(createdAccount);
   mount("new-organisation", true);
   const user = userEvent.setup();
   await user.type(screen.getByLabelText("Display name"), "Fictional contact");
