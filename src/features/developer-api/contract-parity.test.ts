@@ -1052,6 +1052,17 @@ describe("documented Premium course and spending operations", () => {
         participantSession: false,
         guestSession: false,
       },
+      requestBody: {
+        required: false,
+        content: {
+          "application/json": {
+            schema: {
+              required: [],
+              properties: { p_request_id: { type: "string", format: "uuid" } },
+            },
+          },
+        },
+      },
       responses: {
         "200": {
           content: {

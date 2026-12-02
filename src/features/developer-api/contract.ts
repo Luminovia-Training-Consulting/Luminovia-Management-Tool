@@ -4089,8 +4089,8 @@ const nativePaths = {
     "native_client_requests",
     "Courses",
     "List the current company course requests",
-    "Returns up to 500 requests in the caller's current company or authorised finance scope. An optional organisation ID narrows this scope. Amounts refer to the requested or saved company quote, or are null for internal staffing.",
-    { p_organisation_id: nullableUuid },
+    "Returns up to 500 requests in the caller's current company or authorised finance scope. An optional organisation ID narrows this scope. To read an exact request before the list limit, supply p_request_id along with p_organisation_id (null searches the caller's entire authorised scope). An unknown or inaccessible request returns an empty array. Amounts refer to the requested or saved company quote, or are null for internal staffing.",
+    { p_organisation_id: nullableUuid, p_request_id: uuid },
     {
       type: "array",
       maxItems: 500,
@@ -4112,7 +4112,7 @@ const nativePaths = {
         created_at: sessionInstant,
       }),
     },
-    ["p_organisation_id"],
+    ["p_organisation_id", "p_request_id"],
   ),
   "/rest/v1/rpc/client_request_brief": rpc(
     "native_client_request_brief",

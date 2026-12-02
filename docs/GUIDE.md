@@ -1337,7 +1337,10 @@ The legacy `set_job_status` remains for compatible never-accepted publication
 changes. It cannot reopen cancelled work or bypass immutable history.
 `commission_report` appends capacity; `client_requests` appends the
 `assigned_lecturers` array while preserving the original first-lecturer scalar
-fields for old API consumers.
+fields for old API consumers. The Control Center opens the selected request
+directly. API consumers can pass `p_request_id` with `p_organisation_id` to
+fetch that request even if it falls beyond the 500-row list limit. An unknown
+or inaccessible request returns an empty array.
 
 <a id="section-job-lifecycle-migration-and-verification"></a>
 

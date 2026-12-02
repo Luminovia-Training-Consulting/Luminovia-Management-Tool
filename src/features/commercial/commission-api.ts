@@ -160,17 +160,25 @@ export const clientOrganisationsQuery = (
     },
   });
 };
-/** Read the client_requests server projection, propagate RPC errors and scope cached data to the actor and requested resource. */
+/** Read the bounded company list or the exact request before the server applies the list cap. */
 export const clientRequestsQuery = (
   actor: string,
   organisation: string | null = null,
+  requestId?: string,
 ) =>
   queryOptions({
-    queryKey: [...commissionKeys.requests(actor), organisation],
-    queryFn: async () => {
-      const { data, error } = await db().rpc("client_requests", {
-        p_organisation_id: organisation,
-      });
+    queryKey: [
+      ...commissionKeys.requests(actor),
+      organisation,
+      requestId ?? null,
+    ],
+    queryFn: async ({ signal }) => {
+      const { data, error } = await db()
+        .rpc("client_requests", {
+          p_organisation_id: organisation,
+          ...(requestId ? { p_request_id: requestId } : {}),
+        })
+        .abortSignal(signal);
       if (error) throw error;
       return (data ?? []) as ClientRequest[];
     },

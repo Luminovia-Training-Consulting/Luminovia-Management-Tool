@@ -739,7 +739,7 @@ export function ClientPortalPage() {
   const [selectedOrganisation, setOrganisation] = useState("");
   const organisation = linkedCompany ?? selectedOrganisation;
   const requests = useQuery({
-    ...clientRequestsQuery(actor, organisation || null),
+    ...clientRequestsQuery(actor, organisation || null, linkedRequest),
     enabled: eligible,
     refetchInterval: 30000,
   });

@@ -320,6 +320,47 @@ try {
         },
     );
     await check(
+        "Exact request reads preserve tenant isolation and reach records outside the bounded list",
+        async () => {
+            const exact = await rows(client, "client_requests", [org, r]);
+            assert.deepEqual(exact, await rows(client, "client_requests", [org]));
+            assert.deepEqual(await rows(client, "client_requests", [null, r]), exact);
+            assert.deepEqual(await rows(admin, "client_requests", [org, r]), exact);
+            assert.deepEqual(await rows(client, "client_requests", [otherOrg, r]), []);
+            assert.deepEqual(await rows(otherClient, "client_requests", [org, r]), []);
+            assert.deepEqual(await rows(lecturer, "client_requests", [org, r]), []);
+            assert.deepEqual(await rows(client, "client_requests", [org, randomUUID()]), []);
+            assert.deepEqual(await rows(client, "client_requests", [org, null]), []);
+            await assert.rejects(
+                sql(`begin; set local role anon; select * from public.client_requests('${org}', '${r}'); rollback;`),
+                /permission denied/,
+            );
+            const capped = await sql(`
+                begin;
+                insert into private.client_course_requests (
+                    organisation_id, requested_by, client_id, payload, status, created_at
+                )
+                select r.organisation_id, r.requested_by, gen_random_uuid(), r.payload,
+                       'cancelled', r.created_at + interval '1 hour'
+                from private.client_course_requests r cross join generate_series(1, 500)
+                where r.id = '${r}';
+                set local role authenticated;
+                set local request.jwt.claims = ${quote(JSON.stringify({sub: client, aal: "aal1", role: "authenticated"}))};
+                select json_build_object(
+                    'list_count', (select count(*) from public.client_requests('${org}')),
+                    'list_contains_exact', exists(
+                        select 1 from public.client_requests('${org}') where id = '${r}'
+                    ),
+                    'exact_count', (select count(*) from public.client_requests('${org}', '${r}'))
+                );
+                rollback;
+            `);
+            assert.deepEqual(JSON.parse(capped), {
+                list_count: 500, list_contains_exact: false, exact_count: 1,
+            });
+        },
+    );
+    await check(
         "Request validators reject hidden commercial/status fields, fractional cents, mixed currency and overlapping sessions",
         async () => {
             for (const invalid of [
