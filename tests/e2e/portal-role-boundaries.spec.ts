@@ -207,6 +207,35 @@ for (const role of actors) {
       await page.setViewportSize(viewport);
       const sidebarLink = (href: string) =>
         page.locator(`.sidebar a[href="${href}"]`);
+      if (role.primary === "lecturer" || role.primary === "senior_lecturer") {
+        await test.step("Open the visible teaching navigation on desktop and mobile", async () => {
+          const nav = isMobile
+            ? page.locator("#mobile-shell-navigation")
+            : page.locator(".sidebar nav");
+          const main = page.getByRole("main");
+          for (const destination of [
+            "/calendar", "/courses", "/chats", "/files", "/finance",
+            "/changes", "/people", "/assistance",
+          ]) {
+            if (isMobile) await page.locator(".mobile-more > summary").click();
+            const link = nav.locator(`a[href="${destination}"]`);
+            await expect(link).toBeVisible();
+            await link.click();
+            await expect(page).toHaveURL((url) => url.pathname === destination);
+            await expect(main.getByRole("heading", { level: 1 }).first()).toBeVisible();
+            await expect(
+              main.getByRole("heading", {
+                name: /Diese Seite wurde nicht gefunden|This page could not be found/,
+              }),
+            ).toHaveCount(0);
+          }
+          if (isMobile) {
+            await page.locator(".mobile-dashboard-link").click();
+            await expect(page).toHaveURL((url) => url.pathname === "/");
+            await expect(main.getByRole("heading", { level: 1 }).first()).toBeVisible();
+          }
+        });
+      }
       const consent = page.getByRole("checkbox", { name: claimTerms });
       const claim = page.getByRole("button", { name: claimAssignment });
 
