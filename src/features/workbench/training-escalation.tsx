@@ -21,6 +21,7 @@ export default function TrainingEscalation({
   issue,
   period,
   zone,
+  now,
   organisation,
   topic,
   close,
@@ -30,6 +31,7 @@ export default function TrainingEscalation({
   issue: TrainingIssue;
   period: FinancePeriod;
   zone: string;
+  now: number;
   organisation: string;
   topic: string;
   close: () => void;
@@ -37,7 +39,7 @@ export default function TrainingEscalation({
 }) {
   const { t } = useTranslation("trainingControl");
   const id = useId();
-  const [now] = useState(Date.now);
+  const [checkedAt, setCheckedAt] = useState(0);
   const online = useOnline();
   const [assignee, setAssignee] = useState(actor);
   const [deadline, setDeadline] = useState("");
@@ -53,12 +55,11 @@ export default function TrainingEscalation({
     },
   });
   const due = deadline ? zonedInstant(deadline, zone) : null;
-  const valid =
-    due &&
-    Date.parse(due) > now &&
-    Date.parse(due) <= Date.parse(issue.starts_at) &&
-    reason.trim().length >= 3;
-  const eligibleAssignee = options.data?.some((staff) => staff.id === assignee);
+  const dueAt = due ? Date.parse(due) : Number.NaN;
+  const validDeadline =
+    dueAt > Math.max(now, checkedAt) && dueAt <= Date.parse(issue.starts_at);
+  const eligibleAssignee =
+    options.isSuccess && options.data.some((staff) => staff.id === assignee);
   const create = useMutation({
     mutationFn: async () => {
       requireOnline();
@@ -83,7 +84,11 @@ export default function TrainingEscalation({
     },
   });
   const canSubmit = Boolean(
-    online && valid && eligibleAssignee && !create.isPending,
+    online &&
+    validDeadline &&
+    reason.trim().length >= 3 &&
+    eligibleAssignee &&
+    !create.isPending,
   );
   return (
     <Dialog
@@ -105,7 +110,11 @@ export default function TrainingEscalation({
           className="section-stack training-escalation-form"
           onSubmit={(event) => {
             event.preventDefault();
-            if (canSubmit) create.mutate();
+            // The list clock updates once per minute. Check the actual time
+            // again at submit so a just-expired deadline never reaches the RPC.
+            const submittedAt = Date.now();
+            setCheckedAt(submittedAt);
+            if (canSubmit && dueAt > submittedAt) create.mutate();
           }}
         >
           <div className="form-row">
@@ -125,7 +134,11 @@ export default function TrainingEscalation({
                 ))}
               </select>
             </Field>
-            <Field id={`${id}-due`} label={t("escalationDue", { zone })}>
+            <Field
+              id={`${id}-due`}
+              label={t("escalationDue", { zone })}
+              error={Boolean(deadline && !validDeadline)}
+            >
               <input
                 id={`${id}-due`}
                 type="datetime-local"
@@ -147,12 +160,9 @@ export default function TrainingEscalation({
               onChange={(event) => setReason(event.target.value)}
             />
           </Field>
-          {deadline &&
-            (!due ||
-              Date.parse(due) > Date.parse(issue.starts_at) ||
-              Date.parse(due) <= now) && (
-              <Notice kind="error">{t("escalationDueError")}</Notice>
-            )}
+          {deadline && !validDeadline && (
+            <Notice kind="error">{t("escalationDueError")}</Notice>
+          )}
           {create.isError && (
             <Notice kind="error">{t("escalationError")}</Notice>
           )}

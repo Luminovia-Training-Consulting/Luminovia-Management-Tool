@@ -508,6 +508,21 @@ it("acknowledges the exact displayed issue and retains its corrective link", asy
     expect.anything(),
   );
   await user.selectOptions(assignee, teacher);
+  expect(submit).toBeEnabled();
+  const clock = vi
+    .spyOn(Date, "now")
+    .mockReturnValue(Date.parse("2030-01-05T07:01:00Z"));
+  try {
+    fireEvent.submit(due.closest("form")!);
+    expect(submit).toBeDisabled();
+    expect(fake.rpc).not.toHaveBeenCalledWith(
+      "escalate_training_issue",
+      expect.anything(),
+    );
+  } finally {
+    clock.mockRestore();
+  }
+  fireEvent.change(due, { target: { value: "2030-01-05T07:30" } });
   await user.click(submit);
   expect(
     await screen.findByRole("link", { name: "Aufgabe ansehen" }),
@@ -517,6 +532,7 @@ it("acknowledges the exact displayed issue and retains its corrective link", asy
     expect.objectContaining({
       p_run_id: job,
       p_assignee_id: teacher,
+      p_due_at: "2030-01-05T07:30:00.000Z",
       p_organisation_id: job,
       p_topic_id: job,
     }),

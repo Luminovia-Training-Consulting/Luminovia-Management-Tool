@@ -97,13 +97,32 @@ test("delegates a staffing issue and opens the shared task after a reload", asyn
     await dialog
       .getByLabel("Zuständig", { exact: true })
       .selectOption(reviewer.id);
-    await dialog.getByLabel("Frist (UTC)", { exact: true }).fill(deadline);
+    const dueField = dialog.getByLabel("Frist (UTC)", { exact: true });
+    const expiring = Date.now() + 5 * 60_000;
+    await dueField.fill(new Date(expiring).toISOString().slice(0, 16));
     await dialog
       .getByLabel("Nächster Schritt", { exact: true })
       .fill("Vertretung für den Kursstart abstimmen");
-    await dialog
-      .getByRole("button", { name: "Eskalieren", exact: true })
-      .click();
+    const submit = dialog.getByRole("button", {
+      name: "Eskalieren",
+      exact: true,
+    });
+    await expect(submit).toBeEnabled();
+    const requests: string[] = [];
+    page.on("request", (request) => {
+      if (request.url().endsWith("/rest/v1/rpc/escalate_training_issue"))
+        requests.push(request.url());
+    });
+    // Move only the browser clock beyond the entered deadline. The test's
+    // real database clock and the user's session remain valid.
+    await page.clock.setFixedTime(new Date(expiring + 60_000));
+    await submit.click();
+    await expect(dueField).toHaveAttribute("aria-invalid", "true");
+    await expect(submit).toBeDisabled();
+    expect(requests).toHaveLength(0);
+    await page.clock.setFixedTime(new Date());
+    await dueField.fill(deadline);
+    await submit.click();
     const link = page
       .getByRole("listitem")
       .filter({ has: page.getByRole("link", { name: title, exact: true }) })

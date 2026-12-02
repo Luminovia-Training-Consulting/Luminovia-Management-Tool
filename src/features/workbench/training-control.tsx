@@ -375,6 +375,7 @@ export default function TrainingControl({
             issue={selectedIssue}
             period={period}
             zone={zone}
+            now={now}
             organisation={organisation}
             topic={topic}
             close={() => setSelectedIssue(undefined)}
