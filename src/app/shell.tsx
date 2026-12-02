@@ -52,10 +52,7 @@ import {
   isGuestOnly,
   isParticipantOnly,
 } from "../features/auth/guest-navigation";
-import {
-  hasJobStaffRole,
-  hasTeachingRole,
-} from "../features/auth/internal-capabilities";
+import { hasJobStaffRole } from "../features/auth/internal-capabilities";
 import { administrationLinks } from "../features/admin/navigation-links";
 import { useAuth } from "../features/auth/auth-context";
 import { useAuthorizationRefresh } from "../features/auth/authorization-refresh";
@@ -218,12 +215,6 @@ export function Shell() {
   useEffect(() => {
     if (profileDenied) void clearOfflineSchedule().catch(() => {});
   }, [profileDenied, actor]);
-  const personalContracts =
-    !limitedAccount &&
-    roles.isSuccess &&
-    (hasTeachingRole(roles.data) ||
-      permissions.data?.includes("contracts.read") ||
-      permissions.data?.includes("contracts.manage"));
   const staff = roles.isSuccess && hasJobStaffRole(roles.data);
   const clientPortalAccess = roles.data?.includes("client") ?? false;
   const learnerAccess = roles.data?.includes("participant") ?? false;
@@ -435,9 +426,6 @@ export function Shell() {
               </summary>
               <div className="account-menu-panel">
                 <NavLink to="/profile">{t("profile")}</NavLink>
-                {personalContracts && (
-                  <NavLink to="/profile/contracts">{t("myContracts")}</NavLink>
-                )}
                 {!participantOnly && (
                   <NavLink to="/settings">{t("personalSettings")}</NavLink>
                 )}

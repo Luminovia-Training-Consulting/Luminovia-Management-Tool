@@ -97,9 +97,12 @@ test("administration navigation keeps shared workflows together on desktop and m
         await expect(mainMenu.getByRole("link", {name, exact: true})).toHaveCount(0);
     if (mobile) await more.click();
     await page.locator(".account-menu summary").click();
-    const personalContracts = page.locator(".account-menu").getByRole("link", {name: "Meine Verträge", exact: true});
-    await expect(personalContracts).toHaveAttribute("href", "/profile/contracts");
-    await personalContracts.click();
+    const accountMenu = page.locator(".account-menu");
+    await expect(accountMenu.getByRole("link", {name: "Meine Verträge", exact: true})).toHaveCount(0);
+    await accountMenu.getByRole("link", {name: "Mein Profil", exact: true}).click();
+    await expect(page).toHaveURL(/\/profile$/);
+    const ownContract = page.getByRole("region", {name: "Mein Vertrag", exact: true});
+    await ownContract.getByRole("link", {name: "Vertragsverlauf", exact: true}).click();
     await expect(page).toHaveURL(/\/profile\/contracts$/);
     await expect(page.getByRole("heading", {name: "Verträge", exact: true})).toBeVisible();
     await page.goto("/admin");
@@ -352,6 +355,31 @@ test("lecturer signs in, edits bilingual profile and persists it on reload", asy
     await expect(form.getByLabel("Über mich (Deutsch)", {exact: true})).toHaveValue(text);
     await expect(form.getByLabel("Über mich (Englisch)", {exact: true})).toHaveValue(english);
     await a11y(page);
+});
+
+test("opens the newest teaching agreement from the profile and retains earlier versions in the history", async ({page}) => {
+    const lecturer = await actor("Fictional profile contract lecturer", "lecturer");
+    const control = api(process.env.SUPABASE_SERVICE_ROLE_KEY!);
+    const earlier = "Fictional earlier version";
+    const latest = "Fictional latest version";
+    await checked(control.from("contracts").insert([
+        {user_id: lecturer.id, title: earlier, version: 1, status: "expired", effective_from: "2025-01-01T00:00:00Z"},
+        {user_id: lecturer.id, title: latest, version: 2, status: "active", effective_from: "2026-01-01T00:00:00Z"},
+    ]));
+    await login(page, lecturer.email);
+    await page.locator(".account-menu summary").click();
+    const account = page.locator(".account-menu");
+    await expect(account.locator('a[href="/profile/contracts"]')).toHaveCount(0);
+    await account.getByRole("link", {name: "Mein Profil", exact: true}).click();
+    const contract = page.getByRole("region", {name: "Mein Vertrag", exact: true});
+    await expect(contract.getByRole("heading", {name: latest, exact: true})).toBeVisible();
+    await expect(contract.getByText(earlier, {exact: true})).toHaveCount(0);
+    const files = contract.locator("summary").filter({hasText: "Eigene Vertragsdateien"});
+    await files.press("Enter");
+    await expect(contract.getByText("Eigenen Vertrag hochladen", {exact: true})).toBeVisible();
+    await contract.getByRole("link", {name: "Vertragsverlauf", exact: true}).click();
+    await expect(page.getByRole("heading", {name: earlier, exact: true})).toBeVisible();
+    await expect(page.getByRole("heading", {name: latest, exact: true})).toBeVisible();
 });
 
 test("combined filters find a real job, claim confirms all five sessions and immutable fee", async ({

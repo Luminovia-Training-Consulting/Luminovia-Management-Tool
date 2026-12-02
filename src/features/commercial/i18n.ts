@@ -79,6 +79,8 @@ const pairs: Record<string, [string, string]> = {
     "The PDF was not uploaded or approved. Check its type, size and connection and retry.",
   ],
   fileReady: ["PDF geprüft und bereit.", "PDF checked and ready."],
+  profileContract: ["Mein Vertrag", "My contract"],
+  contractHistory: ["Vertragsverlauf", "Contract history"],
   ownContractFiles: ["Eigene Vertragsdateien", "Your contract files"],
   ownContractFilesIntro: [
     "Deine geprüften PDFs werden in deiner persönlichen Ablage gespeichert. Die Verwaltung registriert ausgeführte Verträge separat.",

@@ -28,6 +28,7 @@ import {
   Loading,
   Notice,
   PageHeading,
+  TextLink,
 } from "../../components/common";
 import {
   commercialAccessQuery,
@@ -339,12 +340,14 @@ function ContractCard({
   zone,
   manager,
   delegatedDownload,
+  embedded = false,
 }: {
   actor: string;
   contract: ContractRecord;
   zone: string;
   manager: boolean;
   delegatedDownload: boolean;
+  embedded?: boolean;
 }) {
   const { t, i18n } = useTranslation("commercial");
   const common = useTranslation().t;
@@ -358,6 +361,7 @@ function ContractCard({
   const { document_id: documentId, document_version_id: versionId } = contract;
   const canDownload = own || delegatedDownload;
   const key = useRef(crypto.randomUUID());
+  const Title = embedded ? "h3" : "h2";
   const acknowledge = useMutation({
     mutationFn: async () => {
       requireOnline();
@@ -390,7 +394,11 @@ function ContractCard({
     },
   });
   return (
-    <article className="panel commercial-contract-card">
+    <article
+      className={
+        embedded ? "commercial-contract-card" : "panel commercial-contract-card"
+      }
+    >
       <div className="commercial-card-heading">
         <span className="commercial-document-icon" aria-hidden="true">
           <FileSignature size={23} />
@@ -399,7 +407,7 @@ function ContractCard({
           <span className="eyebrow">
             {t(contract.kind)} · {t("version", { version: contract.version })}
           </span>
-          <h2>{contract.title}</h2>
+          <Title>{contract.title}</Title>
           {manager && <p>{contract.user_name}</p>}
         </div>
         <span className={`badge commercial-status-${contract.status}`}>
@@ -658,6 +666,94 @@ export function LecturerContracts({
 }
 
 /** Choose own or permitted administrative contract views using commercial capabilities. */
+/** PDF filing is separate from registration and shared by the profile and its history. */
+function OwnContractFiles({
+  actor,
+  heading = true,
+}: {
+  actor: string;
+  heading?: boolean;
+}) {
+  const { t } = useTranslation("commercial");
+  return (
+    <>
+      <div className={heading ? "panel form-stack" : "form-stack"}>
+        {heading && <h2 id="own-contract-files">{t("ownContractFiles")}</h2>}
+        <p>{t("ownContractFilesIntro")}</p>
+        <CommercialPdfUpload
+          key={actor}
+          kind="contract"
+          ownerId={actor}
+          expectedActor={actor}
+          label={t("ownContractUpload")}
+        />
+      </div>
+      <Suspense fallback={<Loading />}>
+        <SubjectDocuments ownerId={actor} kind="contract" />
+      </Suspense>
+    </>
+  );
+}
+
+/** Keep the newest registered version in the profile and the complete ledger at its existing URL. */
+export function ProfileContract({
+  actor,
+  zone,
+  canUpload,
+}: {
+  actor: string;
+  zone: string;
+  canUpload: boolean;
+}) {
+  const { t } = useTranslation("commercial");
+  const records = useQuery(contractsQuery(actor, false));
+  const [filesOpened, setFilesOpened] = useState(false);
+  const latest = records.isSuccess
+    ? records.data
+        .filter(({ user_id }) => user_id === actor)
+        .sort((a, b) => b.version - a.version)[0]
+    : undefined;
+  return (
+    <section
+      className="panel profile-contract"
+      aria-labelledby="profile-own-contract"
+    >
+      <div className="section-heading">
+        <h2 id="profile-own-contract">{t("profileContract")}</h2>
+        <TextLink to="/profile/contracts">{t("contractHistory")}</TextLink>
+      </div>
+      {records.isPending ? (
+        <Loading />
+      ) : records.isError ? (
+        <ErrorState retry={() => void records.refetch()} />
+      ) : latest ? (
+        <ContractCard
+          key={latest.id}
+          actor={actor}
+          contract={latest}
+          zone={zone}
+          manager={false}
+          delegatedDownload={false}
+          embedded
+        />
+      ) : (
+        <p className="muted">{t("noContracts")}</p>
+      )}
+      {canUpload && (
+        <details
+          className="profile-contract-files"
+          onToggle={(event) => {
+            if (event.currentTarget.open) setFilesOpened(true);
+          }}
+        >
+          <summary>{t("ownContractFiles")}</summary>
+          {filesOpened && <OwnContractFiles actor={actor} heading={false} />}
+        </details>
+      )}
+    </section>
+  );
+}
+
 export function ContractsPage({ scope }: { scope: "personal" | "staff" }) {
   const { t } = useTranslation("commercial");
   const { session } = useAuth();
@@ -716,20 +812,7 @@ export function ContractsPage({ scope }: { scope: "personal" | "staff" }) {
               aria-labelledby="own-contract-files"
               className="section-stack"
             >
-              <div className="panel form-stack">
-                <h2 id="own-contract-files">{t("ownContractFiles")}</h2>
-                <p>{t("ownContractFilesIntro")}</p>
-                <CommercialPdfUpload
-                  key={actor}
-                  kind="contract"
-                  ownerId={actor}
-                  expectedActor={actor}
-                  label={t("ownContractUpload")}
-                />
-              </div>
-              <Suspense fallback={<Loading />}>
-                <SubjectDocuments ownerId={actor} kind="contract" />
-              </Suspense>
+              <OwnContractFiles actor={actor} />
             </section>
           ) : null)}
         <div className="panel contract-toolbar">

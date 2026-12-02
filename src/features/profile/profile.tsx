@@ -55,6 +55,11 @@ const ProfileOutlook = lazy(() =>
     default: ProfileOutlook,
   })),
 );
+const ProfileContract = lazy(() =>
+  import("../commercial/contracts").then(({ ProfileContract }) => ({
+    default: ProfileContract,
+  })),
+);
 const ProfileCompanyContracts = lazy(() =>
   import("./company-contracts").then(({ ProfileCompanyContracts }) => ({
     default: ProfileCompanyContracts,
@@ -348,14 +353,6 @@ export function ProfilePage() {
             <Button asChild variant="secondary">
               <Link to={`/people/${session!.user.id}`}>{t("people:open")}</Link>
             </Button>
-            {portalInternalEdition &&
-              (hasTeachingRole(roles.data) ||
-                permissions.data?.includes("contracts.read") ||
-                permissions.data?.includes("contracts.manage")) && (
-                <Button asChild variant="secondary">
-                  <Link to="/profile/contracts">{t("myContracts")}</Link>
-                </Button>
-              )}
           </div>
         }
       />
@@ -365,6 +362,19 @@ export function ProfilePage() {
       </p>
       <div className="section-stack profile-sections">
         <AvatarEditor name={profile.data.display_name} />
+        {portalInternalEdition &&
+          (hasTeachingRole(roles.data) ||
+            permissions.data?.includes("contracts.read") ||
+            permissions.data?.includes("contracts.manage")) && (
+            <Suspense fallback={<Loading />}>
+              <ProfileContract
+                key={session!.user.id}
+                actor={session!.user.id}
+                zone={profile.data.time_zone}
+                canUpload={hasTeachingRole(roles.data)}
+              />
+            </Suspense>
+          )}
         {portalInternalEdition && roles.data?.includes("client") && (
           <Suspense fallback={<Loading />}>
             <ProfileCompanyContracts

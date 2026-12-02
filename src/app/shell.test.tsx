@@ -502,7 +502,7 @@ it.each(["admin", "management"])(
   },
 );
 
-it("puts a lecturer's own contracts in the profile menu only", async () => {
+it("uses the profile as the lecturer account-menu entry", async () => {
   access.roles = ["lecturer"];
   const { user } = setup("/profile", false);
   const sidebar = within(screen.getByRole("complementary"));
@@ -511,14 +511,13 @@ it("puts a lecturer's own contracts in the profile menu only", async () => {
     .getByRole("banner")
     .querySelector(".account-menu summary");
   await user.click(account!);
-  const contracts = screen.getByRole("link", {
-    name: "Meine Verträge",
-  });
-  expect(contracts).toHaveAttribute("href", "/profile/contracts");
-  await user.click(contracts);
-  expect(await screen.findByLabelText("Fixture location")).toHaveTextContent(
-    "/profile/contracts",
-  );
+  const accountMenu = within(screen.getByRole("banner"));
+  expect(
+    accountMenu.queryByRole("link", { name: "Meine Verträge" }),
+  ).toBeNull();
+  expect(
+    accountMenu.getByRole("link", { name: "Mein Profil" }),
+  ).toHaveAttribute("href", "/profile");
   expect(
     sidebar.getByRole("link", { name: "Auftragsänderungen" }),
   ).toHaveAttribute("href", "/changes");
