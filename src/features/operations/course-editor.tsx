@@ -487,7 +487,7 @@ export function RunForm({
     owner: string;
   } | null>(null);
   const [timeError, setTimeError] = useState(false);
-  const sessionOrigins = useRef({
+  const [sessionOrigins, setSessionOrigins] = useState(() => ({
     zone: original?.time_zone ?? "Europe/Berlin",
     sessions: new Map(
       original?.course_sessions.map(({ id, starts_at, ends_at }) => [
@@ -495,7 +495,7 @@ export function RunForm({
         { starts_at, ends_at },
       ]) ?? [],
     ),
-  });
+  }));
   const schema = original
     ? newCourseSchema
     : newCourseSchema.extend({ sessions: plannedSessions });
@@ -668,7 +668,7 @@ export function RunForm({
   );
   function changeZone(next: string) {
     if (!validZone(next) || next === zone) return;
-    const previous = sessionOrigins.current;
+    const previous = sessionOrigins;
     const rebased = [];
     for (const row of getValues("sessions")) {
       const source = previous.sessions.get(row.source_session_id ?? "");
@@ -698,7 +698,7 @@ export function RunForm({
         ends_at,
       });
     }
-    sessionOrigins.current = {
+    setSessionOrigins({
       zone: next,
       sessions: new Map(
         rebased.map(({ id, starts_at, ends_at }) => [
@@ -706,7 +706,7 @@ export function RunForm({
           { starts_at, ends_at },
         ]),
       ),
-    };
+    });
     for (const [index, row] of rebased.entries()) {
       setValue(`sessions.${index}.source_session_id`, row.id);
       for (const endpoint of ["starts_at", "ends_at"] as const) {
@@ -750,7 +750,7 @@ export function RunForm({
       const sessions = resolveCourseSessions(
         values.sessions,
         values.time_zone,
-        sessionOrigins.current,
+        sessionOrigins,
       );
       if (!sessions) {
         setTimeError(true);
@@ -974,7 +974,7 @@ export function RunForm({
       ? resolveCourseSessions(
           enteredSessions(editedSessions),
           zone,
-          sessionOrigins.current,
+          sessionOrigins,
         )
       : null;
   async function advance() {
@@ -985,8 +985,7 @@ export function RunForm({
     if (step === "schedule") {
       const rows = enteredSessions(getValues("sessions"));
       const invalid =
-        rows.length > 0 &&
-        !resolveCourseSessions(rows, zone, sessionOrigins.current);
+        rows.length > 0 && !resolveCourseSessions(rows, zone, sessionOrigins);
       setTimeError(invalid);
       if (invalid) {
         focusScheduleError();
@@ -1405,7 +1404,7 @@ export function RunForm({
                           ({ starts_at, ends_at }) => starts_at || ends_at,
                         ),
                         zone,
-                        sessionOrigins.current,
+                        sessionOrigins,
                       ),
                     )
                   }
