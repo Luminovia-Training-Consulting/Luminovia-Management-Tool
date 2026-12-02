@@ -647,7 +647,8 @@ export function CoursesPage() {
   const courseNow = Math.max(courseClock, runs.dataUpdatedAt);
   const { indexedRuns, nextBoundary } = useMemo(() => {
     let nextBoundary = Infinity;
-    const indexedRuns = (runs.data ?? []).map((run) => {
+    const indexedRuns = [];
+    for (const run of runs.data ?? []) {
       const schedule = scheduledCourseSummary(run.course_sessions, courseNow);
       nextBoundary = Math.min(nextBoundary, schedule.nextBoundary);
       for (const offer of run.jobs ?? []) {
@@ -658,8 +659,8 @@ export function CoursesPage() {
           nextBoundary = Math.min(nextBoundary, deadline);
         if (start > courseNow) nextBoundary = Math.min(nextBoundary, start);
       }
-      return { run, status: courseRunStatus(run), ...schedule };
-    });
+      indexedRuns.push({ run, status: courseRunStatus(run), ...schedule });
+    }
     return { indexedRuns, nextBoundary };
   }, [runs.data, courseNow]);
   useDeadlineClock(
