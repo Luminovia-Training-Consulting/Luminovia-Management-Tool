@@ -73,9 +73,20 @@ const labels = {
     "Prüfe die übernommenen Texte auf private Angaben, bevor du den Kurs anlegst.",
     "Review the imported text for private details before creating the course.",
   ],
-  schedule: ["Termine und Durchführung", "Schedule and delivery"],
+  delivery: ["Durchführung", "Delivery"],
+  schedule: ["Termine", "Dates"],
+  scheduleHeading: ["Terminplanung", "Session planning"],
+  venueOptional: [
+    "Optional. Raum oder Zugangslink kannst du später ergänzen.",
+    "Optional. You can add the venue or access link later.",
+  ],
+  datesRequiredToFinish: [
+    "Für die Durchführung brauchst du mindestens einen Termin. Den Zwischenstand kannst du bereits speichern.",
+    "Add at least one session to create the course run. You can save your progress now.",
+  ],
   steps: ["Schritte der Kursplanung", "Course planning steps"],
   reviewStep: ["Prüfen und speichern", "Review and save"],
+  editDates: ["Termine bearbeiten", "Edit dates"],
   reviewDates: ["Geplante Termine ansehen", "View scheduled sessions"],
   reviewSchedule: [
     "{{count}} geplant · {{zone}}",

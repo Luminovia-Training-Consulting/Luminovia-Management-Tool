@@ -180,6 +180,7 @@ test("admin persists private customer/contact, course template/run and safe unpu
     await dialog
         .getByLabel("Ort / Zugangslink", {exact: true})
         .fill("Fiktiver Schulungsraum");
+    await dialog.getByRole("button", {name: "Weiter", exact: true}).click();
     const first = DateTime.now()
         .setZone("Europe/Berlin")
         .plus({days: 100})
@@ -364,9 +365,11 @@ test("course workspace reviews and publishes a nonbillable company-only offer", 
     })).error).toBeNull();
 
     await login(page, admin.email);
-    await page.goto(`/courses?run=${run}`);
-    await page.getByRole("link", {name: "Auftrag für die Stellenbörse erstellen", exact: true}).click();
-    const form = page.getByRole("dialog", {name: "Auftrag für die Stellenbörse erstellen"});
+    await page.goto("/courses");
+    await page.getByRole("searchbox", {name: "Suchen", exact: true}).fill(title);
+    const card = page.getByRole("article").filter({has: page.getByRole("heading", {name: title, exact: true})});
+    await card.getByRole("link", {name: "Auftrag erstellen", exact: true}).click();
+    const form = page.getByRole("dialog", {name: "Auftrag erstellen"});
     await form.getByRole("checkbox", {name: "Nur für eigene Dozierende ausschreiben"}).check();
     await expect(form.getByLabel("Voller Auftragspreis gesamt")).toHaveCount(0);
     await form.getByRole("button", {name: "Speichern und Ausschreibung prüfen"}).click();
@@ -385,7 +388,6 @@ test("course workspace reviews and publishes a nonbillable company-only offer", 
     const details = page.getByRole("dialog", {name: title, exact: true});
     await expect(details.getByRole("link", {name: `Interne Ausschreibung öffnen: ${title}`})).toBeVisible();
     await details.getByRole("button", {name: "Schließen", exact: true}).click();
-    const card = page.locator(".operations-course").filter({has: page.getByRole("heading", {name: title, exact: true})});
     await expect(card.getByText("Intern ausgeschrieben", {exact: true})).toBeVisible();
 
     const unassigned = await apiAs(outsider.email);
@@ -425,12 +427,22 @@ test("opens price and compensation directly from a template and saves the linked
     });
     await source.getByRole("button", {name: "Durchführung und Auftrag vorbereiten"}).click();
     const wizard = page.getByRole("dialog", {name: "Kurs- und Auftragsassistent starten"});
+    const steps = wizard.getByRole("navigation", {name: "Schritte der Kursplanung"});
+    await expect(steps.getByRole("button")).toHaveCount(4);
+    for (const name of ["Kursinformationen", "Durchführung", "Termine", "Prüfen und speichern"]) {
+        await expect(steps.getByRole("button", {name, exact: true})).toBeVisible();
+    }
+    await a11y(page);
     await expect(wizard.getByLabel("Kursvorlage")).toHaveValue(templateId);
     await wizard.getByLabel("Organisation").selectOption(organisationId);
     await wizard.getByRole("button", {name: "Weiter", exact: true}).click();
+    await wizard.getByRole("button", {name: "Weiter", exact: true}).click();
+    await expect(steps.getByRole("button", {name: "Termine", exact: true})).toHaveAttribute("aria-current", "step");
+    await expect(wizard.getByLabel("Ort / Zugangslink")).toBeHidden();
     const start = DateTime.now().setZone("Europe/Berlin").plus({days: 100}).set({hour: 9, minute: 0});
     await wizard.getByLabel("Beginn 1").fill(start.toFormat("yyyy-MM-dd'T'HH:mm"));
     await wizard.getByLabel("Ende 1").fill(start.plus({hours: 2}).toFormat("yyyy-MM-dd'T'HH:mm"));
+    await wizard.getByRole("button", {name: "Termin ergänzen"}).click();
     await wizard.getByRole("button", {name: "Weiter", exact: true}).click();
     await wizard.getByRole("button", {name: "Speichern und zum Auftrag"}).click();
     await expect(page).toHaveURL(/\/courses\?offer=[0-9a-f-]+$/);

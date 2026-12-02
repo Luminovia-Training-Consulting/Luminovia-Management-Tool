@@ -4,7 +4,7 @@
  */
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
-import { FileCheck2 } from "lucide-react";
+import { FileCheck2, Plus } from "lucide-react";
 import { DateTime } from "luxon";
 import { Link } from "react-router-dom";
 import { useAuth } from "../auth/auth-context";
@@ -194,16 +194,15 @@ function BuildingBlockSources({
 export function CourseRunOfferLink({
   runId,
   additional = false,
-  compact = false,
 }: {
   runId: string;
   additional?: boolean;
-  compact?: boolean;
 }) {
   const { t } = useTranslation("operations");
   return (
-    <Button asChild variant={compact ? "ghost" : "secondary"}>
+    <Button asChild variant={additional ? "secondary" : "default"}>
       <Link to={`/courses?offer=${runId}`}>
+        <Plus size={16} aria-hidden="true" />
         {t(additional ? "createAdditionalRunOffer" : "createRunOffer")}
       </Link>
     </Button>
