@@ -202,6 +202,55 @@ describe("private connected website enquiry management", () => {
     ).toBe(false);
   });
 
+  it("retains the confirmed draft without redirecting after leaving the enquiry", async () => {
+    active = {
+      ...enquiry,
+      organisation_id: "44444444-4444-4444-8444-444444444444",
+    };
+    const draft = {
+      id: "55555555-5555-4555-8555-555555555555",
+      state: "editing",
+      revision: 1,
+      title: active.payload.topic,
+      updated_at: active.updated_at,
+      course_run_id: null,
+      next_action: null,
+      from_enquiry: true,
+      payload: null,
+    };
+    let finish!: (reply: { data: typeof draft; error: null }) => void;
+    const pending = new Promise((resolve) => {
+      finish = resolve;
+    });
+    const baseRpc = state.rpc.getMockImplementation()!;
+    state.rpc.mockImplementation((name) =>
+      name === "course_creator_draft_action" ? pending : baseRpc(name),
+    );
+    const { client } = mount();
+    const user = userEvent.setup();
+    await user.click(
+      await screen.findByRole("button", {
+        name: "Kursentwurf aus Anfrage öffnen",
+      }),
+    );
+    await user.click(
+      screen.getByRole("link", { name: "Alle Website-Anfragen" }),
+    );
+    expect(
+      await screen.findByRole("heading", { name: "Unternehmensanfragen" }),
+    ).toBeVisible();
+    await act(() => finish({ data: draft, error: null }));
+
+    await waitFor(() =>
+      expect(
+        client.getQueryData(["course-creator-drafts", state.actor, draft.id]),
+      ).toEqual([draft]),
+    );
+    expect(
+      screen.getByRole("heading", { name: "Unternehmensanfragen" }),
+    ).toBeVisible();
+  });
+
   it("links a converted enquiry to the exact course and recoverable offer editor", async () => {
     const run = "55555555-5555-4555-8555-555555555555";
     active = { ...enquiry, status: "converted", course_run_id: run };

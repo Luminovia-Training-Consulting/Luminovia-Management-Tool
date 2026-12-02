@@ -338,7 +338,6 @@ function EnquiryDetail({
         queryKey: [...draftKey(actor), ""],
         exact: true,
       });
-      void navigate(`/courses?creator=${encodeURIComponent(draft.id)}`);
     },
   });
   const refresh = async () => {
@@ -443,7 +442,16 @@ function EnquiryDetail({
               <Button
                 type="button"
                 disabled={!online || start.isPending}
-                onClick={() => start.mutate(row.version)}
+                onClick={() =>
+                  start.mutate(row.version, {
+                    // Only the enquiry that is still open may redirect.
+                    onSuccess: (draft) => {
+                      void navigate(
+                        `/courses?creator=${encodeURIComponent(draft.id)}`,
+                      );
+                    },
+                  })
+                }
               >
                 {t("convertAction")}
               </Button>
