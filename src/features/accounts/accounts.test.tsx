@@ -9,6 +9,7 @@ import {
   QueryClientProvider,
 } from "@tanstack/react-query";
 import { MemoryRouter } from "react-router-dom";
+import { FunctionsHttpError } from "@supabase/supabase-js";
 import {
   act,
   cleanup,
@@ -443,7 +444,87 @@ describe("Account administration", () => {
         "accounts/v1/users/teacher-id/roles",
         {
           method: "PUT",
-          body: { roles: ["lecturer", "management", "participant"] },
+          body: {
+            roles: ["lecturer", "management", "participant"],
+            expected_roles: ["lecturer"],
+          },
+        },
+      ),
+    );
+  });
+  it("rebases role choices after a conflicting update and requires a new confirmation", async () => {
+    fake.capabilities = ["users.manage", "users.roles.manage"];
+    const previous = fake.invoke.getMockImplementation()!;
+    let conflicts = 0;
+    fake.invoke.mockImplementation(
+      async (path: string, options: { method: string }) => {
+        if (options.method === "PUT" && conflicts++ === 0) {
+          return {
+            data: null,
+            error: new FunctionsHttpError(
+              new Response(
+                JSON.stringify({ error: "account_access_conflict" }),
+                { status: 409 },
+              ),
+            ),
+          };
+        }
+        const result = await previous(path);
+        if (path.includes("q=teacher-id"))
+          result.data.items[0].roles = ["guest", "lecturer"];
+        return result;
+      },
+    );
+    page();
+    const edit = await screen.findByRole("button", {
+      name: "Rollen bearbeiten",
+    });
+    await waitFor(() => expect(edit).toBeEnabled());
+    await userEvent.click(edit);
+    let editor = within(
+      screen.getByRole("dialog", { name: "Rollen bearbeiten" }),
+    );
+    await userEvent.click(
+      editor.getByRole("checkbox", { name: "Kursteilnehmer:in" }),
+    );
+    await userEvent.click(
+      editor.getByRole("button", { name: "Rollen speichern" }),
+    );
+    let confirm = within(
+      await screen.findByRole("dialog", { name: "Rollen für Anna ändern?" }),
+    );
+    await userEvent.click(
+      confirm.getByRole("button", { name: "Rollen speichern" }),
+    );
+    await userEvent.click(
+      await confirm.findByRole("button", { name: "Aktuelle Rollen laden" }),
+    );
+    editor = within(
+      await screen.findByRole("dialog", { name: "Rollen bearbeiten" }),
+    );
+    expect(editor.getByRole("checkbox", { name: "Gast" })).toBeChecked();
+    expect(
+      editor.getByRole("checkbox", { name: "Kursteilnehmer:in" }),
+    ).toBeChecked();
+    expect(conflicts).toBe(1);
+    await userEvent.click(
+      editor.getByRole("button", { name: "Rollen speichern" }),
+    );
+    confirm = within(
+      await screen.findByRole("dialog", { name: "Rollen für Anna ändern?" }),
+    );
+    await userEvent.click(
+      confirm.getByRole("button", { name: "Rollen speichern" }),
+    );
+    await waitFor(() =>
+      expect(fake.invoke).toHaveBeenCalledWith(
+        "accounts/v1/users/teacher-id/roles",
+        {
+          method: "PUT",
+          body: {
+            roles: ["guest", "lecturer", "participant"],
+            expected_roles: ["guest", "lecturer"],
+          },
         },
       ),
     );
@@ -507,7 +588,11 @@ describe("Account administration", () => {
         "accounts/v1/users/teacher-id/roles",
         {
           method: "PUT",
-          body: { roles: ["client"], organisation_id: "company-a" },
+          body: {
+            roles: ["client"],
+            expected_roles: ["lecturer"],
+            organisation_id: "company-a",
+          },
         },
       ),
     );
@@ -631,14 +716,12 @@ describe("Account administration", () => {
       confirm.getByRole("button", { name: "Rollen speichern" }),
     );
     await waitFor(() =>
-      expect(fake.rpc).toHaveBeenCalledWith(
-        "set_account_roles_with_organisation",
-        {
-          p_user_id: "own-actor",
-          p_roles: ["admin", "management", "lecturer", "participant", "client"],
-          p_organisation_id: "company-a",
-        },
-      ),
+      expect(fake.rpc).toHaveBeenCalledWith("set_account_roles_checked", {
+        p_user_id: "own-actor",
+        p_roles: ["admin", "management", "lecturer", "participant", "client"],
+        p_expected_roles: ["admin"],
+        p_organisation_id: "company-a",
+      }),
     );
   });
   it("confirms relinquishing administration and surfaces the last-admin denial", async () => {
@@ -656,7 +739,7 @@ describe("Account administration", () => {
     });
     const priorRpc = fake.rpc.getMockImplementation()!;
     fake.rpc.mockImplementation((name: string, args: unknown) =>
-      name === "set_account_roles"
+      name === "set_account_roles_checked"
         ? Promise.resolve({
             data: null,
             error: { message: "Last active administrator protected" },
@@ -688,9 +771,10 @@ describe("Account administration", () => {
     expect(await confirm.findByRole("alert")).toHaveTextContent(
       "Mindestens ein anderes aktives Konto mit Administrationsrechten oder Plattformleitung",
     );
-    expect(fake.rpc).toHaveBeenCalledWith("set_account_roles", {
+    expect(fake.rpc).toHaveBeenCalledWith("set_account_roles_checked", {
       p_user_id: "own-actor",
       p_roles: ["management"],
+      p_expected_roles: ["admin", "management"],
     });
   });
   it("does not offer editing for a server-protected target", async () => {

@@ -415,3 +415,39 @@ test("still sends a lecturer invitation when company access cannot be loaded", a
     const roles = await checked(service.from("user_roles").select("role").eq("user_id", user!.id), {requireData: true});
     expect(roles).toEqual([{role: "lecturer"}]);
 });
+
+test("refreshes a stale role editor without dropping a second administrator's change", async ({page}) => {
+    const suffix = randomUUID().slice(0, 8);
+    const editor = await actor(`Fictional role editor ${suffix}`, "admin");
+    const other = await actor(`Fictional concurrent role editor ${suffix}`, "admin");
+    const teacher = await actor(`Fictional managed lecturer ${suffix}`, "lecturer");
+    const service = api(process.env.SUPABASE_SERVICE_ROLE_KEY!);
+    const concurrent = api(process.env.SUPABASE_ANON_KEY!);
+    await checked(concurrent.auth.signInWithPassword({email: other.email, password: process.env.E2E_PASSWORD!}), {requireData: true});
+    await adminLogin(page, editor);
+    await page.goto(`/admin/accounts?user=${teacher.id}`);
+    await page.getByRole("dialog", {name: "Kontodetails", exact: true})
+        .getByRole("button", {name: "Rollen bearbeiten", exact: true}).click();
+    const roles = page.getByRole("dialog", {name: "Rollen bearbeiten", exact: true});
+    await roles.getByRole("checkbox", {name: "Kursteilnehmer:in", exact: true}).check();
+    await checked(concurrent.rpc("set_account_roles", {p_user_id: teacher.id, p_roles: ["lecturer", "guest"]}));
+
+    await roles.getByRole("button", {name: "Rollen speichern", exact: true}).click();
+    const confirm = page.getByRole("dialog", {name: `Rollen für ${teacher.name} ändern?`, exact: true});
+    const stale = page.waitForResponse((response) =>
+        response.request().method() === "PUT" && response.url().endsWith(`/users/${teacher.id}/roles`));
+    await confirm.getByRole("button", {name: "Rollen speichern", exact: true}).click();
+    expect((await stale).status()).toBe(409);
+    const currentRoles = async () =>
+        (await checked(service.from("user_roles").select("role").eq("user_id", teacher.id), {requireData: true}))
+            .map(({role}) => role).sort();
+    expect(await currentRoles()).toEqual(["guest", "lecturer"]);
+
+    await confirm.getByRole("button", {name: "Aktuelle Rollen laden", exact: true}).click();
+    await expect(roles.getByRole("checkbox", {name: "Gast", exact: true})).toBeChecked();
+    await expect(roles.getByRole("checkbox", {name: "Kursteilnehmer:in", exact: true})).toBeChecked();
+    await roles.getByRole("button", {name: "Rollen speichern", exact: true}).click();
+    await confirm.getByRole("button", {name: "Rollen speichern", exact: true}).click();
+    await expect(confirm).toBeHidden();
+    expect(await currentRoles()).toEqual(["guest", "lecturer", "participant"]);
+});

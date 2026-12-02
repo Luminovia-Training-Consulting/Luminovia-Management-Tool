@@ -289,6 +289,7 @@ function AccountsDirectory({
           setOrganisationSearch("");
           setPlacement(emptyParticipantPlacement);
           change.reset();
+          roleRefresh.reset();
           link.reset();
         }}
       >
@@ -328,18 +329,20 @@ function AccountsDirectory({
       requireOnline();
       if (!selected) throw new Error("account_required");
       if (ownRoles) {
-        const payload = { p_user_id: actorId, p_roles: roles };
-        const { data, error } = companyChange.organisation_id
-          ? await db().rpc("set_account_roles_with_organisation", {
-              ...payload,
-              p_organisation_id: companyChange.organisation_id,
-            })
-          : await db().rpc("set_account_roles", payload);
+        const { data, error } = await db().rpc("set_account_roles_checked", {
+          p_user_id: actorId,
+          p_roles: roles,
+          p_expected_roles: selected.roles,
+          ...(companyChange.organisation_id
+            ? { p_organisation_id: companyChange.organisation_id }
+            : {}),
+        });
         if (error) throw error;
         return data;
       }
       return await accountRequest(`users/${selected.id}/roles`, "PUT", {
         roles,
+        expected_roles: selected.roles,
         ...companyChange,
         ...(roles.includes("participant") && placement.organisation
           ? {
@@ -355,6 +358,37 @@ function AccountsDirectory({
       await cache.invalidateQueries();
       setConfirm(false);
       setSelected(null);
+    },
+  });
+  const roleRefresh = useMutation({
+    mutationFn: async (target: AccountPerson) => {
+      requireOnline();
+      const page = await cache.fetchQuery({
+        ...accountListQuery(actorId, target.id, 0),
+        staleTime: 0,
+      });
+      const latest = page.items.find(({ id }) => id === target.id);
+      if (
+        !latest ||
+        !(latest.id === actorId
+          ? latest.roles.some((role) => role === "admin" || role === "owner")
+          : latest.can_assign_roles)
+      )
+        throw new Error("permission_required");
+      return latest;
+    },
+    onSuccess: (latest, previous) => {
+      setRoles((draft) => {
+        const added = draft.filter((role) => !previous.roles.includes(role));
+        const removed = previous.roles.filter((role) => !draft.includes(role));
+        return [
+          ...latest.roles.filter((role) => !removed.includes(role)),
+          ...added.filter((role) => !latest.roles.includes(role)),
+        ];
+      });
+      setSelected(latest);
+      setConfirm(false);
+      change.reset();
     },
   });
   const link = useMutation({
@@ -387,8 +421,13 @@ function AccountsDirectory({
     "message" in change.error
       ? change.error.message
       : undefined;
-  const changeErrorLabel =
-    ownChangeError === "Last active administrator protected"
+  const rolesConflict =
+    change.error?.message === "account_access_conflict" ||
+    (change.error && "code" in change.error && change.error.code === "PT409");
+  const rolesBusy = change.isPending || roleRefresh.isPending;
+  const changeErrorLabel = rolesConflict
+    ? "rolesConflict"
+    : ownChangeError === "Last active administrator protected"
       ? "lastAdminProtected"
       : ownChangeError ===
           "Complete or transfer active teaching assignments first"
@@ -683,8 +722,9 @@ function AccountsDirectory({
       )}
       <Dialog
         open={selected !== null}
+        closeDisabled={rolesBusy || link.isPending}
         onOpenChange={(value) => {
-          if (!value && !change.isPending && !link.isPending) setSelected(null);
+          if (!value && !rolesBusy && !link.isPending) setSelected(null);
         }}
         title={t(ownRoles ? "ownRoles" : "roles")}
         description={selected?.display_name || selected?.email || ""}
@@ -706,7 +746,7 @@ function AccountsDirectory({
               <input
                 type="checkbox"
                 checked={roles.includes(role)}
-                disabled={change.isPending || link.isPending}
+                disabled={rolesBusy || link.isPending}
                 onChange={(event) => {
                   if (role === "participant" && !event.target.checked)
                     setPlacement(emptyParticipantPlacement);
@@ -736,9 +776,7 @@ function AccountsDirectory({
             <ParticipantPlacementFields
               actor={actorId}
               value={placement}
-              disabled={
-                !online || confirm || change.isPending || link.isPending
-              }
+              disabled={!online || confirm || rolesBusy || link.isPending}
               change={setPlacement}
             />
           </div>
@@ -747,7 +785,8 @@ function AccountsDirectory({
           disabled={
             !online ||
             !roles.length ||
-            change.isPending ||
+            rolesBusy ||
+            Boolean(rolesConflict) ||
             link.isPending ||
             (addingCompanyRole && (!canLinkOrganisations || !organisation))
           }
@@ -758,6 +797,22 @@ function AccountsDirectory({
         {change.isError && !confirm && (
           <Notice kind="error">{t(changeErrorLabel)}</Notice>
         )}
+        {rolesConflict && !confirm && selected && (
+          <Button
+            type="button"
+            variant="secondary"
+            disabled={!online || rolesBusy}
+            onClick={() => roleRefresh.mutate(selected)}
+          >
+            {t("rolesReload")}
+          </Button>
+        )}
+        {!rolesConflict && roleRefresh.isSuccess && (
+          <Notice>{t("rolesReloaded")}</Notice>
+        )}
+        {roleRefresh.isError && !confirm && (
+          <Notice kind="error">{t("rolesReloadFailed")}</Notice>
+        )}
         {editingCompany && !canLinkOrganisations && (
           <Notice>{t("organisationAdmin")}</Notice>
         )}
@@ -765,8 +820,9 @@ function AccountsDirectory({
       </Dialog>
       <Dialog
         open={confirm && selected !== null}
+        closeDisabled={rolesBusy}
         onOpenChange={(open) => {
-          if (!open && !change.isPending) setConfirm(false);
+          if (!open && !rolesBusy) setConfirm(false);
         }}
         title={t("confirm", {
           name: selected?.display_name || selected?.email,
@@ -784,20 +840,33 @@ function AccountsDirectory({
           </p>
         )}
         {change.isError && <Notice kind="error">{t(changeErrorLabel)}</Notice>}
+        {roleRefresh.isError && (
+          <Notice kind="error">{t("rolesReloadFailed")}</Notice>
+        )}
         <div className="form-actions">
           <Button
             variant="secondary"
-            disabled={change.isPending}
+            disabled={rolesBusy}
             onClick={() => setConfirm(false)}
           >
             {common("cancel")}
           </Button>
-          <Button
-            disabled={!online || change.isPending}
-            onClick={() => change.mutate()}
-          >
-            {t("save")}
-          </Button>
+          {rolesConflict && selected ? (
+            <Button
+              type="button"
+              disabled={!online || rolesBusy}
+              onClick={() => roleRefresh.mutate(selected)}
+            >
+              {t("rolesReload")}
+            </Button>
+          ) : (
+            <Button
+              disabled={!online || rolesBusy}
+              onClick={() => change.mutate()}
+            >
+              {t("save")}
+            </Button>
+          )}
         </div>
       </Dialog>
     </div>

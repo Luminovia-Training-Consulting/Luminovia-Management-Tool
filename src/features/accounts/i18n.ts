@@ -67,6 +67,12 @@ const de = {
   backToAccountSearch: "Zur Kontensuche",
   searchEmpty: "Keine passenden Konten gefunden.",
   roles: "Rollen bearbeiten",
+  rolesConflict:
+    "Die Rollen wurden inzwischen geändert. Lade den aktuellen Stand, bevor du speicherst.",
+  rolesReload: "Aktuelle Rollen laden",
+  rolesReloaded:
+    "Aktuelle Rollen geladen. Prüfe deine Auswahl vor dem Speichern.",
+  rolesReloadFailed: "Die aktuellen Rollen konnten nicht geladen werden.",
   ownRoles: "Meine Rollen",
   ownRoleHint:
     "Du kannst mehrere Rollen für dein Konto kombinieren. Wähle für die Unternehmensrolle ein Unternehmen aus.",
@@ -216,6 +222,10 @@ const en: typeof de = {
   backToAccountSearch: "Back to account search",
   searchEmpty: "No matching accounts found.",
   roles: "Edit roles",
+  rolesConflict: "The roles changed. Load the current role set before saving.",
+  rolesReload: "Load current roles",
+  rolesReloaded: "Current roles loaded. Review your selection before saving.",
+  rolesReloadFailed: "The current roles could not be loaded.",
   ownRoles: "My roles",
   ownRoleHint:
     "You can combine multiple roles on your account. Choose a company when adding the company role.",
