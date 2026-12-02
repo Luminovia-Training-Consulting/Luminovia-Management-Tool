@@ -151,7 +151,8 @@ test("section cards remain visible and file search clears its icon on desktop an
     await expect(forum).toHaveAccessibleName(/diskutiere/i);
     await forum.click();
     await expect(forum).toHaveAttribute("aria-current", "page");
-    await expect(page.getByRole("button", {name: /^Diskussionen(?: |$)/})).toBeVisible();
+    await expect(page.getByRole("searchbox", {name: "Beiträge durchsuchen"})).toBeVisible();
+    await expect(page.getByRole("navigation", {name: "Forum-Inhalte"})).toHaveCount(0);
 
     await page.goto("/courses");
     const courseSections = page.getByRole("navigation", {name: "Kursbereiche"});

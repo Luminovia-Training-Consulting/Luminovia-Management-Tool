@@ -11,6 +11,20 @@ const pairs: Record<string, [string, string]> = {
     "Wissen festhalten, Erfahrungen teilen und gemeinsam besser lehren.",
     "Capture knowledge, share experience and teach better together.",
   ],
+  unifiedForumIntro: [
+    "Finde Antworten, lies Artikel oder stelle deine Frage im Forum.",
+    "Find answers, read articles or ask a question in the forum.",
+  ],
+  chooseKnowledgeEntry: ["Beitrag auswählen", "Select a post"],
+  searchKnowledge: ["Beiträge durchsuchen", "Search posts"],
+  entryType: ["Beitragstyp", "Post type"],
+  threadType: ["Diskussion", "Discussion"],
+  articleType: ["Fachartikel", "Article"],
+  knowledgeFilters: ["Filter", "Filters"],
+  noKnowledgeResults: [
+    "Keine passenden Beiträge gefunden.",
+    "No matching posts found.",
+  ],
   forumIntro: [
     "Fragen, Ideen und hilfreiche Antworten aus dem Team.",
     "Questions, ideas and helpful answers from the team.",

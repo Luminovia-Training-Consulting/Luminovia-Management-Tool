@@ -1,6 +1,7 @@
 /** Shared entry points for related workflows, retaining server-scoped module data. */
 import { lazy, Suspense, type ReactNode } from "react";
 import {
+  Link,
   Navigate,
   Outlet,
   useLocation,
@@ -10,6 +11,8 @@ import {
 import { useTranslation } from "react-i18next";
 import { PageNotFound } from "../components/page-not-found";
 import { isDatabasePermissionDenied } from "../lib/database-errors";
+import { Button } from "../components/ui/button";
+import "../features/knowledge/i18n";
 import { SectionButton, SectionLink } from "../components/section-card";
 import { ErrorState, Loading } from "../components/common";
 import { useQuery } from "@tanstack/react-query";
@@ -30,6 +33,11 @@ const Courses = lazy(() =>
 const Readiness = lazy(() =>
   import("../features/readiness/readiness").then((m) => ({
     default: m.CourseReadinessPage,
+  })),
+);
+const ForumDirectory = lazy(() =>
+  import("../features/knowledge/forum-directory").then((m) => ({
+    default: m.ForumDirectory,
   })),
 );
 const Articles = lazy(() =>
@@ -269,53 +277,41 @@ export function CommunicationWorkspace() {
 }
 
 export function CommunicationForum() {
-  const { i18n } = useTranslation();
+  const { t } = useTranslation("knowledge");
   const actor = useAuth().session!.user.id;
   const roles = useQuery(userRolesQuery(actor));
-  const [params, setParams] = useSearchParams();
+  const [params] = useSearchParams();
   const articles = params.get("view") === "articles";
-  const de = i18n.language.startsWith("de");
   if (roles.isPending) return <Loading />;
   if (roles.isError) return <ErrorState retry={() => void roles.refetch()} />;
   const canReadArticles = hasJobStaffRole(roles.data);
   if (articles && !canReadArticles) return <PageNotFound />;
+
+  const create = new URLSearchParams(params);
+  create.delete("thread");
+  create.delete("page");
+  create.set("compose", "1");
+  if (articles) create.delete("view");
+  else create.set("view", "articles");
+  const directory = canReadArticles ? (
+    <ForumDirectory actor={actor} />
+  ) : undefined;
+  const alternateAction = canReadArticles ? (
+    <Button asChild variant="secondary">
+      <Link to={{ search: create.toString() }}>
+        {t(articles ? "newThread" : "newArticle")}
+      </Link>
+    </Button>
+  ) : undefined;
+
   return (
-    <>
-      {canReadArticles && (
-        <nav
-          className="section-navigation"
-          aria-label={de ? "Forum-Inhalte" : "Forum content"}
-        >
-          <SectionButton
-            title={de ? "Diskussionen" : "Discussions"}
-            description={
-              de
-                ? "Fragen stellen und Erfahrungen austauschen."
-                : "Ask questions and share experiences."
-            }
-            aria-current={!articles ? "page" : undefined}
-            onClick={() => {
-              if (articles) setParams({});
-            }}
-          />
-          <SectionButton
-            title={de ? "Fachartikel" : "Articles"}
-            description={
-              de
-                ? "Wissen zu Kursen und zur Portalnutzung nachlesen."
-                : "Read about courses and using the portal."
-            }
-            aria-current={articles ? "page" : undefined}
-            onClick={() => {
-              if (!articles) setParams({ view: "articles" });
-            }}
-          />
-        </nav>
+    <Suspense fallback={<Loading />}>
+      {articles ? (
+        <Articles directory={directory} alternateAction={alternateAction} />
+      ) : (
+        <Forum directory={directory} alternateAction={alternateAction} />
       )}
-      <Suspense fallback={<Loading />}>
-        {articles ? <Articles /> : <Forum />}
-      </Suspense>
-    </>
+    </Suspense>
   );
 }
 

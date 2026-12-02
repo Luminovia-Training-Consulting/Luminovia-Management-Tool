@@ -29,10 +29,37 @@ vi.mock("../features/operations/courses", () => ({
   CoursesPage: () => <p>Course catalogue</p>,
 }));
 vi.mock("../features/knowledge/articles", () => ({
-  KnowledgeArticles: () => <p>Article content</p>,
+  KnowledgeArticles: ({
+    directory,
+    alternateAction,
+  }: {
+    directory?: React.ReactNode;
+    alternateAction?: React.ReactNode;
+  }) => (
+    <>
+      {directory}
+      {alternateAction}
+      <p>Article content</p>
+    </>
+  ),
 }));
 vi.mock("../features/knowledge/forum", () => ({
-  ForumPage: () => <p>Discussion content</p>,
+  ForumPage: ({
+    directory,
+    alternateAction,
+  }: {
+    directory?: React.ReactNode;
+    alternateAction?: React.ReactNode;
+  }) => (
+    <>
+      {directory}
+      {alternateAction}
+      <p>Discussion content</p>
+    </>
+  ),
+}));
+vi.mock("../features/knowledge/forum-directory", () => ({
+  ForumDirectory: () => <p>Shared directory</p>,
 }));
 vi.mock("../features/help/help", () => ({
   HelpCenter: ({ embedded }: { embedded?: boolean }) => {
@@ -111,21 +138,23 @@ function renderForum(url: string) {
   );
 }
 
-it("makes existing article links open in the forum and switches to discussions in place", async () => {
+it("opens an old article link in the shared directory and can start a discussion there", async () => {
   renderForum("/wiki?section=wiki&page=sample#revision");
   expect(
     await screen.findByText("/chats/forum?page=sample&view=articles#revision"),
   ).toBeVisible();
   expect(await screen.findByText("Article content")).toBeVisible();
   expect(screen.queryByText("Discussion content")).not.toBeInTheDocument();
+  expect(await screen.findByText("Shared directory")).toBeVisible();
   await userEvent.click(
-    screen.getByRole("button", { name: /Diskussionen|Discussions/ }),
+    screen.getByRole("link", { name: /Thema eröffnen|Start a thread/ }),
   );
   expect(await screen.findByText("Discussion content")).toBeVisible();
-  expect(screen.getByText("/chats/forum")).toBeVisible();
+  expect(screen.getByText("/chats/forum?compose=1")).toBeVisible();
+  expect(screen.getAllByText("Shared directory")).toHaveLength(1);
 });
 
-it("does not mount articles or offer the tab to an account with discussion-only access", async () => {
+it("does not mount articles or offer their directory to an account with discussion-only access", async () => {
   state.roles = ["client"];
   renderForum("/chats/forum?view=articles&page=sample");
   expect(

@@ -2,7 +2,7 @@
  * Wiki lists, article views, drafts and revision history. Saved drafts and published versions
  * remain distinct so editing cannot silently publish changes.
  */
-import { useState } from "react";
+import { type ReactNode, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { useForm } from "react-hook-form";
 import { z } from "zod";
@@ -383,7 +383,10 @@ function WikiArticle({
 }
 
 /** Coordinate wiki search, categories and article routes using authorized server lists. */
-export function KnowledgeArticles() {
+export function KnowledgeArticles({
+  directory,
+  alternateAction,
+}: { directory?: ReactNode; alternateAction?: ReactNode } = {}) {
   const { t, i18n } = useTranslation("knowledge");
   const online = useOnline();
   const { session } = useAuth();
@@ -404,18 +407,21 @@ export function KnowledgeArticles() {
   const [category, setCategory] = useState("");
   const [locale, setLocale] = useState("");
   const [archived, setArchived] = useState(false);
-  const [writing, setWriting] = useState(false);
+  const [writingHere, setWriting] = useState(false);
+  const writing = directory ? params.has("compose") : writingHere;
   const [managing, setManaging] = useState(false);
   const list = useQuery({
     ...wikiListQuery(actor, search, locale, category, archived),
-    enabled: Boolean(access.data?.can_author),
+    enabled: !directory && Boolean(access.data?.can_author),
   });
-  const select = (nextId: string | null) => {
+  const select = (nextId: string | null, compose = false) => {
     const next = new URLSearchParams(params);
+    if (directory && compose) next.set("compose", "1");
+    else next.delete("compose");
     if (nextId) next.set("page", nextId);
     else next.delete("page");
     setParams(next);
-    setWriting(false);
+    setWriting(compose && !directory);
   };
   if (isDatabasePermissionDenied(access.failureReason)) return <PageNotFound />;
   if (access.isPending) return <Loading />;
@@ -439,23 +445,18 @@ export function KnowledgeArticles() {
   return (
     <>
       <PageHeading
-        title={t("wiki")}
-        description={t("wikiIntro")}
+        title={t(directory ? "forum" : "wiki")}
+        description={t(directory ? "unifiedForumIntro" : "wikiIntro")}
         action={
           <div className="knowledge-page-actions">
+            {alternateAction}
             {access.data.can_publish_wiki && (
               <Button variant="secondary" onClick={() => setManaging(true)}>
                 <Settings2 size={16} />
                 {t("manageCategories")}
               </Button>
             )}
-            <Button
-              onClick={() => {
-                select(null);
-                setWriting(true);
-              }}
-              disabled={!online}
-            >
+            <Button onClick={() => select(null, true)} disabled={!online}>
               <Plus size={17} />
               {t("newArticle")}
             </Button>
@@ -465,77 +466,79 @@ export function KnowledgeArticles() {
       <div
         className={`knowledge-workspace ${id || writing ? "knowledge-has-selection" : ""}`}
       >
-        <aside className="knowledge-directory panel">
-          <KnowledgeListSearch
-            kind="wiki"
-            draft={input}
-            onDraftChange={setInput}
-            onSearch={setSearch}
-          />
-          <div className="form-row">
-            <KnowledgeCategoryFilter
+        {directory ?? (
+          <aside className="knowledge-directory panel">
+            <KnowledgeListSearch
               kind="wiki"
-              categories={categories.data}
-              value={category}
-              onChange={setCategory}
+              draft={input}
+              onDraftChange={setInput}
+              onSearch={setSearch}
             />
-            <Field id="wiki-filter-language" label={t("language")}>
-              <select
-                id="wiki-filter-language"
-                value={locale}
-                onChange={(event) => setLocale(event.target.value)}
-              >
-                <option value="">{t("all")}</option>
-                <option value="de">Deutsch</option>
-                <option value="en">English</option>
-              </select>
-            </Field>
-          </div>
-          {access.data.can_publish_wiki && (
-            <label className="checkbox-label">
-              <input
-                type="checkbox"
-                checked={archived}
-                onChange={(event) => setArchived(event.target.checked)}
+            <div className="form-row">
+              <KnowledgeCategoryFilter
+                kind="wiki"
+                categories={categories.data}
+                value={category}
+                onChange={setCategory}
               />
-              {t("includeArchived")}
-            </label>
-          )}
-          {list.isPending ? (
-            <Loading />
-          ) : list.isError ? (
-            <ErrorState retry={() => void list.refetch()} />
-          ) : list.data.length ? (
-            <ul className="knowledge-item-list">
-              {list.data.map((item) => (
-                <li key={item.id}>
-                  <button
-                    className={id === item.id ? "is-selected" : ""}
-                    type="button"
-                    aria-pressed={id === item.id}
-                    onClick={() => select(item.id)}
-                  >
-                    <span>
-                      <strong>{item.title}</strong>
-                      <small>
-                        {i18n.language.startsWith("de")
-                          ? item.category_label_de
-                          : item.category_label_en}
-                      </small>
-                    </span>
-                    <span className="badge">{t(item.status)}</span>
-                  </button>
-                </li>
-              ))}
-            </ul>
-          ) : (
-            <div className="knowledge-empty-list">
-              <BookOpenText size={28} />
-              <h3>{t("noPages")}</h3>
-              <p>{t("noPagesHint")}</p>
+              <Field id="wiki-filter-language" label={t("language")}>
+                <select
+                  id="wiki-filter-language"
+                  value={locale}
+                  onChange={(event) => setLocale(event.target.value)}
+                >
+                  <option value="">{t("all")}</option>
+                  <option value="de">Deutsch</option>
+                  <option value="en">English</option>
+                </select>
+              </Field>
             </div>
-          )}
-        </aside>
+            {access.data.can_publish_wiki && (
+              <label className="checkbox-label">
+                <input
+                  type="checkbox"
+                  checked={archived}
+                  onChange={(event) => setArchived(event.target.checked)}
+                />
+                {t("includeArchived")}
+              </label>
+            )}
+            {list.isPending ? (
+              <Loading />
+            ) : list.isError ? (
+              <ErrorState retry={() => void list.refetch()} />
+            ) : list.data.length ? (
+              <ul className="knowledge-item-list">
+                {list.data.map((item) => (
+                  <li key={item.id}>
+                    <button
+                      className={id === item.id ? "is-selected" : ""}
+                      type="button"
+                      aria-pressed={id === item.id}
+                      onClick={() => select(item.id)}
+                    >
+                      <span>
+                        <strong>{item.title}</strong>
+                        <small>
+                          {i18n.language.startsWith("de")
+                            ? item.category_label_de
+                            : item.category_label_en}
+                        </small>
+                      </span>
+                      <span className="badge">{t(item.status)}</span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <div className="knowledge-empty-list">
+                <BookOpenText size={28} />
+                <h3>{t("noPages")}</h3>
+                <p>{t("noPagesHint")}</p>
+              </div>
+            )}
+          </aside>
+        )}
         <div className="knowledge-main">
           {writing ? (
             categories.isError ? (
@@ -546,7 +549,7 @@ export function KnowledgeArticles() {
                 categories={categories.data}
                 canPublish={access.data.can_publish_wiki}
                 onDone={select}
-                onCancel={() => setWriting(false)}
+                onCancel={() => select(null)}
               />
             ) : (
               <Notice>{t("categoryMissing")}</Notice>
@@ -561,10 +564,16 @@ export function KnowledgeArticles() {
               onBack={() => select(null)}
             />
           ) : (
-            <div className="panel knowledge-welcome">
+            <div
+              className={
+                directory
+                  ? "panel knowledge-welcome knowledge-unified-welcome"
+                  : "panel knowledge-welcome"
+              }
+            >
               <BookOpenText size={42} />
-              <h2>{t("chooseArticle")}</h2>
-              <p>{t("chooseArticleHint")}</p>
+              <h2>{t(directory ? "chooseKnowledgeEntry" : "chooseArticle")}</h2>
+              {!directory && <p>{t("chooseArticleHint")}</p>}
             </div>
           )}
         </div>

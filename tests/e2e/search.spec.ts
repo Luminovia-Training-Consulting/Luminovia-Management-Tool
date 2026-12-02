@@ -361,4 +361,20 @@ test("real portal search combines authorized sources, excludes foreign private r
         path: `.local/screenshots/${testInfo.project.name}-functional-search.png`,
         fullPage: true,
     });
+    await page.goto("/chats/forum");
+    const directory = page.locator(".knowledge-directory");
+    const forumSearch = directory.getByRole("searchbox", {name: "Search posts"});
+    await forumSearch.fill(marker);
+    await forumSearch.press("Enter");
+    const articleEntry = directory.getByRole("button", {name: new RegExp(wikiTitle)});
+    const threadEntry = directory.getByRole("button", {name: new RegExp(forumTitle)});
+    await expect(articleEntry).toBeVisible();
+    await expect(threadEntry).toBeVisible();
+    await expect(directory.getByText(hiddenWikiTitle, {exact: true})).toHaveCount(0);
+    await articleEntry.click();
+    await expect(page.getByRole("heading", {name: wikiTitle, exact: true})).toBeVisible();
+    await page.goBack();
+    await expect(forumSearch).toHaveValue(marker);
+    await threadEntry.click();
+    await expect(page.getByRole("heading", {name: forumTitle, exact: true})).toBeVisible();
 });

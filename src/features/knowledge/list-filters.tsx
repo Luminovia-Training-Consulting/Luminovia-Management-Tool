@@ -12,7 +12,7 @@ export function KnowledgeListSearch({
   onDraftChange,
   onSearch,
 }: {
-  kind: "wiki" | "forum";
+  kind: "wiki" | "forum" | "combined";
   draft: string;
   onDraftChange: (draft: string) => void;
   onSearch: (search: string) => void;
@@ -28,7 +28,16 @@ export function KnowledgeListSearch({
         onSearch(draft.trim());
       }}
     >
-      <Field id={id} label={t(kind === "wiki" ? "searchWiki" : "searchForum")}>
+      <Field
+        id={id}
+        label={t(
+          kind === "combined"
+            ? "searchKnowledge"
+            : kind === "wiki"
+              ? "searchWiki"
+              : "searchForum",
+        )}
+      >
         <input
           id={id}
           type="search"

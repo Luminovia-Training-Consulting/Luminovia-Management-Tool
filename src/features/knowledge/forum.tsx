@@ -3,7 +3,13 @@
  * server confirmation and invalidate only the affected query scopes.
  */
 import { useRequestKey } from "../../lib/request-key";
-import { type Ref, useImperativeHandle, useRef, useState } from "react";
+import {
+  type ReactNode,
+  type Ref,
+  useImperativeHandle,
+  useRef,
+  useState,
+} from "react";
 import { useSearchParams } from "react-router-dom";
 import { useForm } from "react-hook-form";
 import { z } from "zod";
@@ -879,7 +885,10 @@ function Reports({
 }
 
 /** Coordinate category/thread selection, search and authorized forum moderation. */
-export function ForumPage() {
+export function ForumPage({
+  directory,
+  alternateAction,
+}: { directory?: ReactNode; alternateAction?: ReactNode } = {}) {
   const { t, i18n } = useTranslation("knowledge");
   const online = useOnline();
   const { session } = useAuth();
@@ -903,19 +912,22 @@ export function ForumPage() {
   const [search, setSearch] = useState("");
   const [category, setCategory] = useState("");
   const [archived, setArchived] = useState(false);
-  const [writing, setWriting] = useState(false);
+  const [writingHere, setWriting] = useState(false);
+  const writing = directory ? params.has("compose") : writingHere;
   const [managing, setManaging] = useState(false);
   const [reports, setReports] = useState(false);
   const threads = useQuery({
     ...forumListQuery(actor, search, category, archived),
-    enabled: Boolean(access.data?.can_author),
+    enabled: !directory && Boolean(access.data?.can_author),
   });
-  const select = (nextId: string | null) => {
+  const select = (nextId: string | null, compose = false) => {
     const next = new URLSearchParams(params);
+    if (directory && compose) next.set("compose", "1");
+    else next.delete("compose");
     if (nextId) next.set("thread", nextId);
     else next.delete("thread");
     setParams(next);
-    setWriting(false);
+    setWriting(compose && !directory);
   };
   if (access.isPending) return <Loading />;
   if (access.isError) return <ErrorState retry={() => void access.refetch()} />;
@@ -934,10 +946,11 @@ export function ForumPage() {
   return (
     <>
       <PageHeading
-        title={t("forum")}
-        description={t("forumIntro")}
+        title={t(directory ? "forum" : "forum")}
+        description={t(directory ? "unifiedForumIntro" : "forumIntro")}
         action={
           <div className="knowledge-page-actions">
+            {alternateAction}
             {access.data.can_moderate_forum && (
               <>
                 <Button variant="secondary" onClick={() => setReports(true)}>
@@ -950,13 +963,7 @@ export function ForumPage() {
                 </Button>
               </>
             )}
-            <Button
-              onClick={() => {
-                select(null);
-                setWriting(true);
-              }}
-              disabled={!online}
-            >
+            <Button onClick={() => select(null, true)} disabled={!online}>
               <Plus size={17} />
               {t("newThread")}
             </Button>
@@ -966,72 +973,74 @@ export function ForumPage() {
       <div
         className={`knowledge-workspace ${id || writing ? "knowledge-has-selection" : ""}`}
       >
-        <aside className="knowledge-directory panel">
-          <KnowledgeListSearch
-            kind="forum"
-            draft={input}
-            onDraftChange={setInput}
-            onSearch={setSearch}
-          />
-          <KnowledgeCategoryFilter
-            kind="forum"
-            categories={categories.data}
-            value={category}
-            onChange={setCategory}
-          />
-          {access.data.can_moderate_forum && (
-            <label className="checkbox-label">
-              <input
-                type="checkbox"
-                checked={archived}
-                onChange={(event) => setArchived(event.target.checked)}
-              />
-              {t("includeArchived")}
-            </label>
-          )}
-          {threads.isPending ? (
-            <Loading />
-          ) : threads.isError ? (
-            <ErrorState retry={() => void threads.refetch()} />
-          ) : threads.data.length ? (
-            <ul className="knowledge-item-list forum-thread-list">
-              {threads.data.map((thread) => (
-                <li key={thread.id}>
-                  <button
-                    className={id === thread.id ? "is-selected" : ""}
-                    type="button"
-                    aria-pressed={id === thread.id}
-                    onClick={() => select(thread.id)}
-                  >
-                    <span>
-                      <strong>{thread.title}</strong>
-                      <small>
-                        {i18n.language.startsWith("de")
-                          ? thread.category_label_de
-                          : thread.category_label_en}{" "}
-                        · {t("replies", { count: Number(thread.post_count) })}
-                      </small>
-                    </span>
-                    <span className="forum-list-icons">
-                      {thread.pinned && (
-                        <Pin size={14} aria-label={t("pinned")} />
-                      )}
-                      {thread.locked && (
-                        <LockKeyhole size={14} aria-label={t("locked")} />
-                      )}
-                    </span>
-                  </button>
-                </li>
-              ))}
-            </ul>
-          ) : (
-            <div className="knowledge-empty-list">
-              <MessageCircle size={28} />
-              <h3>{t("noThreads")}</h3>
-              <p>{t("noThreadsHint")}</p>
-            </div>
-          )}
-        </aside>
+        {directory ?? (
+          <aside className="knowledge-directory panel">
+            <KnowledgeListSearch
+              kind="forum"
+              draft={input}
+              onDraftChange={setInput}
+              onSearch={setSearch}
+            />
+            <KnowledgeCategoryFilter
+              kind="forum"
+              categories={categories.data}
+              value={category}
+              onChange={setCategory}
+            />
+            {access.data.can_moderate_forum && (
+              <label className="checkbox-label">
+                <input
+                  type="checkbox"
+                  checked={archived}
+                  onChange={(event) => setArchived(event.target.checked)}
+                />
+                {t("includeArchived")}
+              </label>
+            )}
+            {threads.isPending ? (
+              <Loading />
+            ) : threads.isError ? (
+              <ErrorState retry={() => void threads.refetch()} />
+            ) : threads.data.length ? (
+              <ul className="knowledge-item-list forum-thread-list">
+                {threads.data.map((thread) => (
+                  <li key={thread.id}>
+                    <button
+                      className={id === thread.id ? "is-selected" : ""}
+                      type="button"
+                      aria-pressed={id === thread.id}
+                      onClick={() => select(thread.id)}
+                    >
+                      <span>
+                        <strong>{thread.title}</strong>
+                        <small>
+                          {i18n.language.startsWith("de")
+                            ? thread.category_label_de
+                            : thread.category_label_en}{" "}
+                          · {t("replies", { count: Number(thread.post_count) })}
+                        </small>
+                      </span>
+                      <span className="forum-list-icons">
+                        {thread.pinned && (
+                          <Pin size={14} aria-label={t("pinned")} />
+                        )}
+                        {thread.locked && (
+                          <LockKeyhole size={14} aria-label={t("locked")} />
+                        )}
+                      </span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <div className="knowledge-empty-list">
+                <MessageCircle size={28} />
+                <h3>{t("noThreads")}</h3>
+                <p>{t("noThreadsHint")}</p>
+              </div>
+            )}
+          </aside>
+        )}
         <div className="knowledge-main">
           {writing ? (
             categories.isError ? (
@@ -1041,7 +1050,7 @@ export function ForumPage() {
                 actor={actor}
                 categories={categories.data}
                 onDone={select}
-                onCancel={() => setWriting(false)}
+                onCancel={() => select(null)}
               />
             ) : (
               <Notice>{t("categoryMissing")}</Notice>
@@ -1055,9 +1064,15 @@ export function ForumPage() {
               onBack={() => select(null)}
             />
           ) : (
-            <div className="panel knowledge-welcome">
+            <div
+              className={
+                directory
+                  ? "panel knowledge-welcome knowledge-unified-welcome"
+                  : "panel knowledge-welcome"
+              }
+            >
               <MessageCircle size={42} />
-              <h2>{t("chooseThread")}</h2>
+              <h2>{t(directory ? "chooseKnowledgeEntry" : "chooseThread")}</h2>
             </div>
           )}
         </div>
