@@ -681,6 +681,24 @@ export function CoursesPage() {
         : visibleTemplates,
     [tab, needle, visibleTemplates, blockCodes],
   );
+  const feedback = message && (
+    <Notice>
+      {message}
+      {savedRun && runs.data?.some(({ id }) => id === savedRun) && (
+        <>
+          {" "}
+          <Link to={`/courses?run=${encodeURIComponent(savedRun)}`}>
+            {t("openSavedRun")}
+          </Link>
+        </>
+      )}
+    </Notice>
+  );
+  // A confirmed write should be acknowledged while the destination catalogue loads.
+  const savedDraftFeedback =
+    scopeReady && savedRun && message === t("courseDraftCreated") ? (
+      <Notice>{message}</Notice>
+    ) : null;
   if (
     (useRunMetadata && templates.isError) ||
     (Boolean(templateCompany) && companyLibrary.isError) ||
@@ -693,18 +711,21 @@ export function CoursesPage() {
     permissions.isError
   )
     return (
-      <ErrorState
-        retry={() => {
-          if (scopeReady && useRunMetadata) void templates.refetch();
-          if (templateCompany) void companyLibrary.refetch();
-          if (companyViewer) void ownCompanies.refetch();
-          void roles.refetch();
-          if (scopeReady && needsRuns) void runs.refetch();
-          if (scopeReady && needsOrganisationDirectory) void orgs.refetch();
-          if (scopeReady && needsTopics) void topics.refetch();
-          void permissions.refetch();
-        }}
-      />
+      <>
+        {savedDraftFeedback}
+        <ErrorState
+          retry={() => {
+            if (scopeReady && useRunMetadata) void templates.refetch();
+            if (templateCompany) void companyLibrary.refetch();
+            if (companyViewer) void ownCompanies.refetch();
+            void roles.refetch();
+            if (scopeReady && needsRuns) void runs.refetch();
+            if (scopeReady && needsOrganisationDirectory) void orgs.refetch();
+            if (scopeReady && needsTopics) void topics.refetch();
+            void permissions.refetch();
+          }}
+        />
+      </>
     );
   if (
     (useRunMetadata && templates.isPending) ||
@@ -717,7 +738,12 @@ export function CoursesPage() {
         (needsTopics && topics.isPending))) ||
     permissions.isPending
   )
-    return <Loading />;
+    return (
+      <>
+        {savedDraftFeedback}
+        <Loading />
+      </>
+    );
   const findTemplate = (run: CourseRun) => templatesById.get(run.template_id);
   const creatorTemplate =
     creatorId && creatorFresh && !creatorRecord
@@ -1271,19 +1297,7 @@ export function CoursesPage() {
       {manage && tab === "templates" && blockPlanning.isError && (
         <ErrorState retry={() => void blockPlanning.refetch()} />
       )}
-      {message && (
-        <Notice>
-          {message}
-          {savedRun && runs.data?.some(({ id }) => id === savedRun) && (
-            <>
-              {" "}
-              <Link to={`/courses?run=${encodeURIComponent(savedRun)}`}>
-                {t("openSavedRun")}
-              </Link>
-            </>
-          )}
-        </Notice>
-      )}
+      {feedback}
       {archiveRun.isError && (
         <Notice kind="error">
           {t(archiveRun.error.message === "course_locked" ? "locked" : "error")}
