@@ -127,17 +127,28 @@ export function QuizAttempt({
       : null;
   const newerAnswersConflict =
     newerDraft && dirty && !sameAnswers(answers, newerDraft.answers);
-  if (newerDraft && !newerAnswersConflict && !saving) {
+  if (newerDraft && !newerAnswersConflict && !saving && !draftError) {
     setDraft(newerDraft);
     setAnswers(newerDraft.answers);
   }
   const conflict =
     Boolean(newerAnswersConflict) ||
-    (dirty &&
+    (draftError &&
       typeof save.error === "object" &&
       save.error !== null &&
       "code" in save.error &&
       save.error.code === "PT409");
+
+  const draftNeedsReload = conflict || (draftError && !dirty);
+  const canSubmit =
+    online &&
+    canAttempt &&
+    !dirty &&
+    !saving &&
+    !draftError &&
+    !conflict &&
+    !attempt.isPending &&
+    !reload.isPending;
 
   // Only a settled prior revision may be the base for another write. Debounce
   // within a tab and keep any newer edits while the earlier snapshot finishes.
@@ -170,16 +181,7 @@ export function QuizAttempt({
 
   function submit(event: FormEvent) {
     event.preventDefault();
-    if (
-      !online ||
-      !canAttempt ||
-      dirty ||
-      attempt.isPending ||
-      conflict ||
-      reload.isPending ||
-      answers.some((answer) => answer === null)
-    )
-      return;
+    if (!canSubmit || answers.some((answer) => answer === null)) return;
     attempt.mutate(answers);
   }
 
@@ -229,35 +231,26 @@ export function QuizAttempt({
         </p>
       )}
       {saving && <p role="status">{t("quizDraftSaving")}</p>}
-      {!dirty && draft.revision > 0 && (
+      {!dirty && !saving && !draftError && draft.revision > 0 && (
         <p role="status">{t("quizDraftSaved")}</p>
       )}
       {!online && dirty && <p role="status">{t("quizDraftOffline")}</p>}
-      {(conflict || (draftError && dirty)) && (
+      {(conflict || draftError) && (
         <Notice kind="error">
           {t(conflict ? "quizDraftConflict" : "quizDraftFailure")}
           <Button
             type="button"
             variant="secondary"
-            disabled={!online || reload.isPending || attempt.isPending}
-            onClick={() => (conflict ? reload.mutate() : save.reset())}
+            disabled={
+              !online || saving || reload.isPending || attempt.isPending
+            }
+            onClick={() => (draftNeedsReload ? reload.mutate() : save.reset())}
           >
-            {t(conflict ? "quizDraftReload" : "quizDraftRetry")}
+            {t(draftNeedsReload ? "quizDraftReload" : "quizDraftRetry")}
           </Button>
         </Notice>
       )}
-      <Button
-        disabled={
-          !online ||
-          !canAttempt ||
-          dirty ||
-          attempt.isPending ||
-          conflict ||
-          reload.isPending
-        }
-      >
-        {t("submitQuiz")}
-      </Button>
+      <Button disabled={!canSubmit}>{t("submitQuiz")}</Button>
       {(attempt.isError || reload.isError) && (
         <Notice kind="error">{t("saveError")}</Notice>
       )}

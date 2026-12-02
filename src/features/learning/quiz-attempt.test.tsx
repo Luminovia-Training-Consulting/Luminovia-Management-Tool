@@ -93,3 +93,54 @@ it("keeps dirty edits visible and stops autosave and submission when a newer ver
   expect(rpc).not.toHaveBeenCalled();
   expect(courseAction).not.toHaveBeenCalled();
 });
+
+it.each(["confirmed", "unconfirmed"] as const)(
+  "does not submit reverted answers while the previous quiz save is %s",
+  async (result) => {
+    await i18n.changeLanguage("en");
+    vi.useFakeTimers();
+    let finish!: (value: { data: number | null; error: Error | null }) => void;
+    const pending = new Promise((resolve) => {
+      finish = resolve;
+    });
+    rpc
+      .mockReturnValueOnce(pending)
+      .mockResolvedValueOnce({ data: 3, error: null });
+    render(view(1, [0, 0]));
+    const submit = screen.getByRole("button", { name: "Submit answers" });
+    fireEvent.click(screen.getByRole("radio", { name: "First B" }));
+    await act(() => vi.advanceTimersByTimeAsync(550));
+    expect(rpc).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByRole("radio", { name: "First A" }));
+    expect(submit).toBeDisabled();
+    fireEvent.submit(submit.closest("form")!);
+    expect(courseAction).not.toHaveBeenCalled();
+
+    await act(async () =>
+      finish(
+        result === "confirmed"
+          ? { data: 2, error: null }
+          : { data: null, error: new Error("Response lost") },
+      ),
+    );
+    expect(submit).toBeDisabled();
+    if (result === "confirmed") {
+      await act(() => vi.advanceTimersByTimeAsync(550));
+      expect(rpc).toHaveBeenLastCalledWith(
+        "save_course_quiz_draft",
+        expect.objectContaining({
+          p_expected_revision: 2,
+          p_answers: [0, 0],
+        }),
+      );
+      expect(submit).toBeEnabled();
+    } else {
+      await act(() => vi.advanceTimersByTimeAsync(1));
+      expect(
+        screen.getByRole("button", { name: "Reload answer draft" }),
+      ).toBeEnabled();
+      fireEvent.submit(submit.closest("form")!);
+      expect(courseAction).not.toHaveBeenCalled();
+    }
+  },
+);
