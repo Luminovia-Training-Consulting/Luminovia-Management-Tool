@@ -2,7 +2,15 @@ import { CourseCloseout } from "./course-closeout";
 import { CourseTimeline } from "../../components/course-timeline";
 /** Operational course workspace: scoped preparation, contacts, dates and exact shared file versions. */
 import { useRequestKey } from "../../lib/request-key";
-import { lazy, Suspense, useContext, useEffect, useState } from "react";
+import {
+  lazy,
+  Suspense,
+  useContext,
+  useEffect,
+  useMemo,
+  useState,
+} from "react";
+import { useDeadlineClock } from "../../lib/deadline-clock";
 import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
@@ -1338,9 +1346,30 @@ function CourseWorkspaceLayout({
     id === currentSection
       ? "course-room-section"
       : "course-room-section course-room-section-inactive";
-  const next = course.sessions.find(
-    (session) => Date.parse(session.ends_at) > now,
+  const [sessionClock, setSessionClock] = useState(Date.now);
+  const sessionNow = Math.max(now, sessionClock);
+  const schedule = useMemo(
+    () =>
+      course.sessions
+        .map((session) => ({
+          session,
+          start: Date.parse(session.starts_at),
+          end: Date.parse(session.ends_at),
+        }))
+        .filter(
+          ({ start, end }) =>
+            Number.isFinite(start) && Number.isFinite(end) && end > start,
+        )
+        .sort((first, second) => first.start - second.start),
+    [course.sessions],
   );
+  const next = schedule.find(({ end }) => end > sessionNow);
+  const nextChange = next
+    ? next.start > sessionNow
+      ? next.start
+      : next.end
+    : Infinity;
+  useDeadlineClock(nextChange, setSessionClock);
   const classroom = courseClassroom(course);
   const pageTarget = academy || learner ? "/learning" : "/courses";
   const showManagementActions =
@@ -1397,13 +1426,17 @@ function CourseWorkspaceLayout({
             <div>
               <span>
                 {t(
-                  Date.parse(next.starts_at) <= now
+                  next.start <= sessionNow
                     ? "workspaceInSession"
                     : "workspaceNextSession",
                 )}
               </span>
               <strong>
-                {dateTime(next.starts_at, i18n.language, course.time_zone)}
+                {dateTime(
+                  next.session.starts_at,
+                  i18n.language,
+                  course.time_zone,
+                )}
               </strong>
             </div>
           </div>

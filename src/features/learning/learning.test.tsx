@@ -241,6 +241,54 @@ function setup(hash = "", academy?: "active" | "grace") {
 }
 
 describe("connected course workspace", () => {
+  it("updates the earliest active session in the course header at its actual boundaries", async () => {
+    vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
+    try {
+      const now = Date.now();
+      fake.workspace.ended = false;
+      fake.workspace.sessions = [
+        { id: "second", start: 3_000, end: 4_000 },
+        { id: "first", start: 1_000, end: 2_000 },
+      ].map(({ id, start, end }) => ({
+        id,
+        starts_at: new Date(now + start).toISOString(),
+        ends_at: new Date(now + end).toISOString(),
+        attendance: null,
+        minutes: null,
+        version: 0,
+        can_check_in: false,
+        can_verify: false,
+      }));
+      setup();
+      await act(() => vi.advanceTimersByTimeAsync(100));
+      expect(
+        screen.getByText("Nächster Termin", { exact: true }),
+      ).toBeVisible();
+      await act(() => vi.advanceTimersByTimeAsync(900));
+      expect(
+        screen.getByText("Aktueller Termin", { exact: true }),
+      ).toBeVisible();
+      await act(() => vi.advanceTimersByTimeAsync(1_000));
+      expect(
+        screen.getByText("Nächster Termin", { exact: true }),
+      ).toBeVisible();
+      await act(() => vi.advanceTimersByTimeAsync(1_000));
+      expect(
+        screen.getByText("Aktueller Termin", { exact: true }),
+      ).toBeVisible();
+      await act(() => vi.advanceTimersByTimeAsync(1_000));
+      expect(screen.queryByText("Nächster Termin", { exact: true })).toBeNull();
+      expect(
+        screen.queryByText("Aktueller Termin", { exact: true }),
+      ).toBeNull();
+      expect(
+        fake.rpc.mock.calls.filter(([name]) => name === "course_workspace"),
+      ).toHaveLength(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("opens the exact newly requested booking from the company course overview", async () => {
     vi.spyOn(window.navigator, "onLine", "get").mockReturnValue(true);
     fake.workspace.access = {
