@@ -13,6 +13,10 @@ export type {
   JobBuildingBlockSource,
 } from "./course-building-block-schema";
 
+/** Let the course dialog observe the save owned by its offer editor. */
+export const courseOfferSaveKey = (actor: string, runId: string | null) =>
+  ["operations", "save-run-offer", actor, runId] as const;
+
 /** Read the course_run_job_defaults server projection, propagate RPC errors and scope cached data to the actor and requested resource. */
 export const courseRunJobDefaultsQuery = (actor: string, runId: string) =>
   queryOptions({

@@ -32,6 +32,7 @@ import { orgQuery } from "../operations/data";
 import {
   type CourseRunJobDefaults,
   courseRunJobDefaultsQuery,
+  courseOfferSaveKey,
 } from "../operations/building-blocks-api";
 import {
   courseRecordId,
@@ -244,6 +245,9 @@ function JobForm({
   }
 
   const create = useMutation({
+    mutationKey: courseRun
+      ? courseOfferSaveKey(actor, courseRun.course_run_id)
+      : undefined,
     mutationFn: async (values: Values) => {
       requireOnline();
       if (

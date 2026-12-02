@@ -32,7 +32,12 @@ import {
   scheduledCourseSummary,
   type CoursePhaseSelection,
 } from "../learning/course-phase";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  useIsMutating,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import {
   BookOpen,
@@ -83,6 +88,7 @@ import {
   templatesQuery,
 } from "./data";
 import { BuildingBlockReference, CourseRunOfferLink } from "./building-blocks";
+import { courseOfferSaveKey } from "./building-blocks-api";
 import "./course-creator-drafts-i18n";
 import {
   courseCreatorDraftId,
@@ -447,6 +453,11 @@ export function CoursesPage() {
       : runs.data?.find((run) => run.id === editId && !run.archived_at);
 
   const offerRunId = canPrepareOffer ? params.get("offer") : null;
+  const offerSaving =
+    useIsMutating({
+      mutationKey: courseOfferSaveKey(actor, offerRunId),
+      exact: true,
+    }) > 0;
   const workspaceEntitlement = useQuery({
     ...courseWorkspaceEntitlementQuery(actor, detail?.id ?? ""),
     enabled: Boolean(detail && !detail.archived_at),
@@ -1952,6 +1963,7 @@ export function CoursesPage() {
       </Dialog>
       <Dialog
         open={Boolean(offerRunId)}
+        closeDisabled={offerSaving}
         onOpenChange={(open) => {
           if (!open)
             setCourseView(
