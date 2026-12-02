@@ -9,7 +9,7 @@ import { PublishOfferDraft } from "../jobs/publish-draft";
 import { OfferBoard } from "../jobs/board";
 import { JobDateRange } from "../jobs/session-range";
 import { resolveJobSessions } from "../jobs/session-schedule";
-import { lazy, Suspense, useState } from "react";
+import { lazy, Suspense, useRef, useState } from "react";
 import { useFieldArray, useForm, useWatch } from "react-hook-form";
 import { z } from "zod";
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -118,6 +118,7 @@ function JobForm({
   const [internalOnly, setInternalOnly] = useState(
     draft?.restored?.internal_only ?? Boolean(courseRun?.company_only_course),
   );
+  const pricingSection = useRef<HTMLFieldSetElement>(null);
   const gross =
     !internalOnly && (fullFinance || (scopedPricing && commission !== ""));
   const percent = gross ? parseCourseCommission(commission) : null;
@@ -440,6 +441,166 @@ function JobForm({
         }}
       />
     );
+  const pricingFields = !internalOnly && (
+    <>
+      {fullFinance && courseRun?.organisation_id && (
+        <>
+          <Suspense fallback={null}>
+            <TrainingCoursePreset
+              actor={actor}
+              organisationId={courseRun.organisation_id}
+              applied={appliedPreset}
+              disabled={create.isPending}
+              onApply={(selected) => {
+                setAppliedPreset(selected);
+                if (!selected) return;
+                setValue("currency", selected.currency, {
+                  shouldDirty: true,
+                  shouldValidate: true,
+                });
+                const initialTotal = presetBaseTotal(
+                  selected,
+                  courseRun.sessions,
+                  courseRun.time_zone,
+                );
+                if (
+                  selected.base_rate &&
+                  selected.rate_unit &&
+                  initialTotal !== null
+                ) {
+                  setValue("amount", Number(selected.base_rate), {
+                    shouldDirty: true,
+                    shouldValidate: true,
+                  });
+                  setValue("rate_unit", selected.rate_unit, {
+                    shouldDirty: true,
+                    shouldValidate: true,
+                  });
+                  setValue("total_amount", initialTotal, {
+                    shouldDirty: true,
+                    shouldValidate: true,
+                  });
+                }
+              }}
+            />
+          </Suspense>
+          {appliedPreset && watchedCurrency !== appliedPreset.currency && (
+            <Notice kind="error">{trainingPriceText("changedCurrency")}</Notice>
+          )}
+        </>
+      )}
+      {(fullFinance || scopedPricing) && (
+        <CourseCommissionField
+          id="job-course-commission"
+          value={commission}
+          onChange={(value) => {
+            setCommission(value);
+            if (!courseRun) setDone(false);
+          }}
+          netWhenBlank={!fullFinance}
+          disabled={create.isPending}
+        />
+      )}
+      <div className="form-row">
+        <Field
+          id="job-amount"
+          label={gross ? priceText("grossRate") : t("amount")}
+          error={Boolean(errors.amount)}
+        >
+          <input
+            id="job-amount"
+            type="number"
+            min="0"
+            step="0.01"
+            {...register("amount", {
+              valueAsNumber: true,
+              onChange: (event) => {
+                if (getValues("rate_unit") === "fixed_total")
+                  setValue("total_amount", Number(event.target.value));
+              },
+            })}
+          />
+        </Field>
+        <Field id="job-currency" label={t("currency")}>
+          <select id="job-currency" {...register("currency")}>
+            {currencyCodes.map((code) => (
+              <option key={code} value={code}>
+                {code}
+              </option>
+            ))}
+          </select>
+        </Field>
+        <Field id="job-unit" label={t("unit")}>
+          <select
+            id="job-unit"
+            {...register("rate_unit", {
+              onChange: (event) => {
+                if (event.target.value === "fixed_total")
+                  setValue("amount", getValues("total_amount"));
+              },
+            })}
+          >
+            {["per_day", "per_teaching_unit", "per_hour", "fixed_total"].map(
+              (unit) => (
+                <option key={unit} value={unit}>
+                  {t(unit)}
+                </option>
+              ),
+            )}
+          </select>
+        </Field>
+        <Field
+          id="job-total"
+          label={gross ? priceText("grossTotal") : t("total")}
+          error={Boolean(errors.total_amount)}
+        >
+          <input
+            id="job-total"
+            type="number"
+            min="0"
+            step="0.01"
+            {...register("total_amount", {
+              valueAsNumber: true,
+              onChange: (event) => {
+                if (getValues("rate_unit") === "fixed_total")
+                  setValue("amount", Number(event.target.value));
+              },
+            })}
+          />
+        </Field>
+      </div>
+      {Number.isFinite(Number(watchedCapacity)) &&
+        Number(watchedCapacity) >= 1 &&
+        Number.isFinite(Number(watchedTotal)) && (
+          <p className="job-life-budget">
+            <strong>
+              {lifeText(gross ? "maxGrossBudget" : "maxNetBudget")}:{" "}
+              {money(
+                (Math.round(Number(watchedTotal) * 100) *
+                  Number(watchedCapacity)) /
+                  100,
+                watchedCurrency,
+                i18n.language,
+              )}
+            </strong>
+          </p>
+        )}
+      {gross && (
+        <>
+          <RoleFeePreview
+            gross={Number(watchedTotal)}
+            grossRate={watchedRate}
+            access={pricing.data}
+            currency={watchedCurrency}
+            platformPercent={percent}
+          />
+          <p className="muted commercial-small">
+            {priceText("splitHint")} {priceText("feeBasis")}
+          </p>
+        </>
+      )}
+    </>
+  );
   return (
     <form
       className="panel admin-form"
@@ -476,6 +637,19 @@ function JobForm({
               .filter(Boolean)
               .join(" · ")}
           </p>
+          {!internalOnly && !done && (
+            <div className="form-actions">
+              <Button
+                type="button"
+                variant="secondary"
+                onClick={() => pricingSection.current?.focus()}
+              >
+                {courseText(
+                  gross ? "jumpToGrossPricing" : "jumpToLecturerPricing",
+                )}
+              </Button>
+            </div>
+          )}
           <section className="course-offer-schedule">
             <h3>{courseText("schedule")}</h3>
             <SessionScroll label={courseText("schedule")}>
@@ -715,172 +889,20 @@ function JobForm({
             {internalOnly && <p>{priceText("internalStaffing")}</p>}
           </>
         )}
-        {!internalOnly && (
-          <>
-            {fullFinance && courseRun?.organisation_id && (
-              <>
-                <Suspense fallback={null}>
-                  <TrainingCoursePreset
-                    actor={actor}
-                    organisationId={courseRun.organisation_id}
-                    applied={appliedPreset}
-                    disabled={create.isPending}
-                    onApply={(selected) => {
-                      setAppliedPreset(selected);
-                      if (!selected) return;
-                      setValue("currency", selected.currency, {
-                        shouldDirty: true,
-                        shouldValidate: true,
-                      });
-                      const initialTotal = presetBaseTotal(
-                        selected,
-                        courseRun.sessions,
-                        courseRun.time_zone,
-                      );
-                      if (
-                        selected.base_rate &&
-                        selected.rate_unit &&
-                        initialTotal !== null
-                      ) {
-                        setValue("amount", Number(selected.base_rate), {
-                          shouldDirty: true,
-                          shouldValidate: true,
-                        });
-                        setValue("rate_unit", selected.rate_unit, {
-                          shouldDirty: true,
-                          shouldValidate: true,
-                        });
-                        setValue("total_amount", initialTotal, {
-                          shouldDirty: true,
-                          shouldValidate: true,
-                        });
-                      }
-                    }}
-                  />
-                </Suspense>
-                {appliedPreset &&
-                  watchedCurrency !== appliedPreset.currency && (
-                    <Notice kind="error">
-                      {trainingPriceText("changedCurrency")}
-                    </Notice>
-                  )}
-              </>
-            )}
-            {(fullFinance || scopedPricing) && (
-              <CourseCommissionField
-                id="job-course-commission"
-                value={commission}
-                onChange={(value) => {
-                  setCommission(value);
-                  if (!courseRun) setDone(false);
-                }}
-                netWhenBlank={!fullFinance}
-                disabled={create.isPending}
-              />
-            )}
-            <div className="form-row">
-              <Field
-                id="job-amount"
-                label={gross ? priceText("grossRate") : t("amount")}
-                error={Boolean(errors.amount)}
-              >
-                <input
-                  id="job-amount"
-                  type="number"
-                  min="0"
-                  step="0.01"
-                  {...register("amount", {
-                    valueAsNumber: true,
-                    onChange: (event) => {
-                      if (getValues("rate_unit") === "fixed_total")
-                        setValue("total_amount", Number(event.target.value));
-                    },
-                  })}
-                />
-              </Field>
-              <Field id="job-currency" label={t("currency")}>
-                <select id="job-currency" {...register("currency")}>
-                  {currencyCodes.map((code) => (
-                    <option key={code} value={code}>
-                      {code}
-                    </option>
-                  ))}
-                </select>
-              </Field>
-              <Field id="job-unit" label={t("unit")}>
-                <select
-                  id="job-unit"
-                  {...register("rate_unit", {
-                    onChange: (event) => {
-                      if (event.target.value === "fixed_total")
-                        setValue("amount", getValues("total_amount"));
-                    },
-                  })}
-                >
-                  {[
-                    "per_day",
-                    "per_teaching_unit",
-                    "per_hour",
-                    "fixed_total",
-                  ].map((unit) => (
-                    <option key={unit} value={unit}>
-                      {t(unit)}
-                    </option>
-                  ))}
-                </select>
-              </Field>
-              <Field
-                id="job-total"
-                label={gross ? priceText("grossTotal") : t("total")}
-                error={Boolean(errors.total_amount)}
-              >
-                <input
-                  id="job-total"
-                  type="number"
-                  min="0"
-                  step="0.01"
-                  {...register("total_amount", {
-                    valueAsNumber: true,
-                    onChange: (event) => {
-                      if (getValues("rate_unit") === "fixed_total")
-                        setValue("amount", Number(event.target.value));
-                    },
-                  })}
-                />
-              </Field>
-            </div>
-            {Number.isFinite(Number(watchedCapacity)) &&
-              Number(watchedCapacity) >= 1 &&
-              Number.isFinite(Number(watchedTotal)) && (
-                <p className="job-life-budget">
-                  <strong>
-                    {lifeText(gross ? "maxGrossBudget" : "maxNetBudget")}:{" "}
-                    {money(
-                      (Math.round(Number(watchedTotal) * 100) *
-                        Number(watchedCapacity)) /
-                        100,
-                      watchedCurrency,
-                      i18n.language,
-                    )}
-                  </strong>
-                </p>
-              )}
-            {gross && (
-              <>
-                <RoleFeePreview
-                  gross={Number(watchedTotal)}
-                  grossRate={watchedRate}
-                  access={pricing.data}
-                  currency={watchedCurrency}
-                  platformPercent={percent}
-                />
-                <p className="muted commercial-small">
-                  {priceText("splitHint")} {priceText("feeBasis")}
-                </p>
-              </>
-            )}
-          </>
-        )}
+        {pricingFields &&
+          (courseRun ? (
+            <fieldset ref={pricingSection} tabIndex={-1}>
+              <legend>
+                {courseText(gross ? "grossPricing" : "lecturerPricing")}
+              </legend>
+              <p className="muted">
+                {courseText(gross ? "grossPricingHint" : "lecturerPricingHint")}
+              </p>
+              {pricingFields}
+            </fieldset>
+          ) : (
+            pricingFields
+          ))}
         <Field
           id="job-terms"
           label={courseRun ? courseText("optionalTerms") : t("terms")}

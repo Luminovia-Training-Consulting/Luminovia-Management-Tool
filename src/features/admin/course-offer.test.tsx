@@ -231,6 +231,23 @@ it("creates two per-position allocations sharing the trusted schedule and a sing
   setup();
   await screen.findByRole("heading", { name: "Auftrag aus diesem Kurs" });
   expect(screen.getByRole("heading", { name: source.title })).toBeVisible();
+  const pricing = screen.getByRole("group", {
+    name: "Kundenpreis und Dozierendenhonorar",
+  });
+  const pricingShortcut = screen.getByRole("button", {
+    name: "Zu Preis und Honorar",
+  });
+  pricingShortcut.focus();
+  await user.keyboard("{Enter}");
+  expect(pricing).toHaveFocus();
+  expect(
+    within(pricing).getByText(/berechnete Dozierendenhonorar/),
+  ).toBeVisible();
+  expect(
+    within(pricing).getByLabelText("Voller Auftragspreis gesamt"),
+  ).toHaveAttribute("id", "job-total");
+  expect(screen.queryByText(/Als Entwurf gespeichert/)).not.toBeInTheDocument();
+
   const title = screen.getByLabelText("Titel der Stellenanzeige");
   const description = screen.getByLabelText("Beschreibung der Stellenanzeige");
   expect(title).toHaveValue(source.title);
@@ -347,6 +364,16 @@ it("keeps fixed-total net offers consistent for management without submitting gr
   const user = userEvent.setup();
   setup();
   await screen.findByRole("heading", { name: "Auftrag aus diesem Kurs" });
+  const pricing = screen.getByRole("group", { name: "Dozierendenhonorar" });
+  await user.click(
+    screen.getByRole("button", { name: "Zum Dozierendenhonorar" }),
+  );
+  expect(pricing).toHaveFocus();
+  expect(within(pricing).getByLabelText("Gesamtvergütung")).toBeVisible();
+  expect(
+    within(pricing).queryByLabelText("Voller Auftragspreis gesamt"),
+  ).not.toBeInTheDocument();
+
   await user.type(
     screen.getByLabelText("Konditionen (optional)"),
     "Management net offer",
@@ -385,7 +412,14 @@ it("saves a scoped management override and previews the lecturer fee and platfor
   const rate = screen.getByRole("spinbutton", {
     name: "Plattformanteil für diesen Auftrag (%)",
   });
+  expect(
+    screen.getByRole("group", { name: "Dozierendenhonorar" }),
+  ).toContainElement(rate);
   await user.type(rate, "32.25");
+  expect(
+    screen.getByRole("group", { name: "Kundenpreis und Dozierendenhonorar" }),
+  ).toContainElement(rate);
+
   await user.selectOptions(screen.getByLabelText("Einheit"), "fixed_total");
   const gross = screen.getByLabelText("Voller Auftragspreis gesamt");
   await user.clear(gross);
@@ -463,6 +497,11 @@ it("saves a roster-only draft without prices and requires reviewing its eligibil
   );
   expect(
     screen.queryByLabelText("Voller Auftragspreis gesamt"),
+  ).not.toBeInTheDocument();
+  expect(
+    screen.queryByRole("button", {
+      name: /Zu Preis und Honorar|Zum Dozierendenhonorar/,
+    }),
   ).not.toBeInTheDocument();
   expect(
     screen.queryByLabelText("Gültiger Rahmenvertrag erforderlich"),
