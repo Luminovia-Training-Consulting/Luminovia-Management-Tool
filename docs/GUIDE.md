@@ -2319,6 +2319,8 @@ Use **Datum wählen / Choose date** next to the calendar period to jump to a spe
 
 Use **Kalenderanzeige in / Show calendar in** beside the calendar view controls to change how the calendar displays appointments. The calendar remembers your choice for your account in the current browser. **Profilzeitzone / Profile time zone** restores the account default. A zone change keeps the selected calendar date and leaves stored events and their original zones intact. In a repeated hour the calendar labels the UTC offsets. Global event details show both the original event times and the displayed times when the zones differ.
 
+If calendar colors changed in another tab, use **Aktuelle Farben laden / Load latest colors**. The form keeps your selected changes and loads the other swatches from the server. Review the combined palette before saving again.
+
 Database values are finite absolute instants with a stored IANA zone. New API payloads contain an explicit UTC/offset component and four-digit years. Form input is converted according to its zone. Nonexistent local times during the DST jump and ambiguous new local times during the fallback are rejected. Unchanged existing time fields retain their exact seconds and already unambiguously stored DST offsets during text-only edits.
 
 Optional links accept only `https://` with ASCII DNS names or a complete IPv4 address and a valid optional port. Credentials, whitespace/control characters, backslashes, invalid hosts/ports and other protocols are rejected server-side and client-side. The browser opens links with `noopener noreferrer`. The platform does not fetch the destination server-side or claim to check its availability or external content.

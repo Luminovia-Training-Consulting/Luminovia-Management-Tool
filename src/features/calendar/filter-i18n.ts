@@ -79,8 +79,13 @@ const values = {
     "Calendar colors could not be saved.",
   ],
   calendarColorsConflict: [
-    "Kalenderfarben wurden parallel geändert. Bitte neu laden.",
-    "Calendar colors changed concurrently. Reload and try again.",
+    "Kalenderfarben wurden parallel geändert. Lade den aktuellen Stand, bevor du erneut speicherst.",
+    "Calendar colors changed concurrently. Load the latest colors before saving again.",
+  ],
+  calendarColorsReload: ["Aktuelle Farben laden", "Load latest colors"],
+  calendarColorsRefreshed: [
+    "Die aktuellen Farben sind geladen. Prüfe deine Änderungen und speichere sie erneut.",
+    "The latest colors are loaded. Review your changes and save them again.",
   ],
   calendarColorBlue: ["Hellblau", "Light blue"],
   calendarColorMint: ["Mint", "Mint"],

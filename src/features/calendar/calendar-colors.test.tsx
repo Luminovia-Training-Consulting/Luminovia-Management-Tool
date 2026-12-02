@@ -162,3 +162,63 @@ it("locks every swatch until the submitted palette receives a server response", 
   expect(customer).toBeEnabled();
   expect(personal).toHaveValue("#E6E0F0");
 });
+
+it("reloads a conflicting palette and retries only after reviewing the rebased choices", async () => {
+  const originalRpc = fake.rpc.getMockImplementation()!;
+  fake.rpc.mockImplementation((name: string, ...args: unknown[]) => {
+    if (name === "save_my_calendar_color_preferences") {
+      const [payload] = args as [{ p_expected_version: number }];
+      if (payload.p_expected_version !== fake.settings.version)
+        return Promise.resolve({ data: null, error: { code: "PT409" } });
+    }
+    return originalRpc(name, ...args);
+  });
+  render(
+    <QueryClientProvider client={client}>
+      <CalendarColorPreferences actor="fictional-calendar-owner" />
+    </QueryClientProvider>,
+  );
+  const user = userEvent.setup();
+  await user.click(await screen.findByText("Kalenderfarben"));
+  const personal = screen.getByLabelText("Eigene private Termine");
+  const assignments = screen.getByLabelText(
+    "Bestätigte Aufträge ohne Unternehmen",
+  );
+  const save = screen.getByRole("button", { name: "Kalenderfarben speichern" });
+  await user.selectOptions(personal, "#E6E0F0");
+  // A different session changes only the assignment swatch after this draft opened.
+  fake.settings.assignment_event_color = "#DFE6EA";
+  fake.settings.version = 1;
+
+  await user.click(save);
+  const reload = await screen.findByRole("button", {
+    name: "Aktuelle Farben laden",
+  });
+  expect(save).toBeDisabled();
+  expect(personal).toHaveValue("#E6E0F0");
+  await user.click(reload);
+  expect(
+    await screen.findByText(/Die aktuellen Farben sind geladen/),
+  ).toBeVisible();
+  expect(personal).toHaveValue("#E6E0F0");
+  expect(assignments).toHaveValue("#DFE6EA");
+  expect(
+    fake.rpc.mock.calls.filter(
+      ([name]) => name === "save_my_calendar_color_preferences",
+    ),
+  ).toHaveLength(1);
+
+  await user.click(save);
+  expect(
+    await screen.findByText("Deine Kalenderfarben wurden gespeichert."),
+  ).toBeVisible();
+  expect(fake.rpc).toHaveBeenLastCalledWith(
+    "save_my_calendar_color_preferences",
+    {
+      p_expected_version: 1,
+      p_personal_event_color: "#E6E0F0",
+      p_assignment_event_color: "#DFE6EA",
+      p_customer_event_color: "#FFF0C5",
+    },
+  );
+});
