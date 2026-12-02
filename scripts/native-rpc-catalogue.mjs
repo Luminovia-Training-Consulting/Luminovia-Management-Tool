@@ -138,11 +138,16 @@ export async function buildNativeRpcCatalogue(sql, references = scanFrontendRpcR
         const former = browserCalls.get(name);
         if (!former || feature < former) browserCalls.set(name, feature);
     }
-    // The full download retains deprecated integration contracts after the
-    // portal removes their interactive call sites.
-    for (const name of legacyHandoverOperations) {
-        if (allByName.has(name) && !browserCalls.has(name))
-            browserCalls.set(name, "jobs");
+    // Preserve published integration contracts after the portal removes its
+    // direct call sites. The migrated grants still determine availability.
+    for (const [feature, names] of [
+        ["jobs", legacyHandoverOperations],
+        ["accounts", ["set_account_roles", "set_account_roles_with_organisation"]],
+    ]) {
+        for (const name of names) {
+            if (allByName.has(name) && !browserCalls.has(name))
+                browserCalls.set(name, feature);
+        }
     }
     const names = [...browserCalls.keys()];
     const access = await probeRestGates(sql, names);

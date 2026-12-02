@@ -13,6 +13,20 @@ const accountRole = {
     "guest",
   ],
 };
+const accountRoleReceipt = {
+  type: "object",
+  properties: {
+    id,
+    roles: {
+      type: "array",
+      minItems: 1,
+      uniqueItems: true,
+      items: accountRole,
+    },
+  },
+  required: ["id", "roles"],
+  additionalProperties: false,
+};
 const requestId = {
   ...id,
   description: "Caller-generated UUID. Keep it for an identical retry.",
@@ -232,25 +246,34 @@ export const operationsRpcDocumentation = {
       p_user_id: id,
       p_roles: { type: "array", minItems: 1, maxItems: 8, items: accountRole },
     },
-    result: {
-      type: "object",
-      properties: {
-        id,
-        roles: {
-          type: "array",
-          minItems: 1,
-          uniqueItems: true,
-          items: accountRole,
-        },
-      },
-      required: ["id", "roles"],
-      additionalProperties: false,
-    },
+    result: accountRoleReceipt,
     errors: {
       "400":
         "Invalid role list, an active teaching assignment, or the last active administrator would lose their role.",
       "403":
         "The caller lacks role assignment authority or attempted an unsupported change to their own account.",
+    },
+  },
+  set_account_roles_checked: {
+    summary: "Apply reviewed account roles and optional placements",
+    description:
+      "Requires current role assignment authority. Supply the last-read complete role set and the desired replacement roles. An optional company or participant placement is committed in the same transaction. Reload the target's roles after a conflict.",
+    parameters: {
+      p_user_id: id,
+      p_roles: { type: "array", minItems: 1, maxItems: 8, items: accountRole },
+      p_expected_roles: { type: "array", maxItems: 8, items: accountRole },
+      p_organisation_id: id,
+      p_participant_organisation_id: id,
+      p_participant_class_id: id,
+    },
+    result: accountRoleReceipt,
+    errors: {
+      "400":
+        "Invalid roles, company or class placement, or a protected final administrative or teaching role.",
+      "403":
+        "The caller lacks authority over the requested roles, account or placement.",
+      "409":
+        "The current account roles changed after review. The requested roles and placements were not saved.",
     },
   },
   set_account_roles_with_organisation: {

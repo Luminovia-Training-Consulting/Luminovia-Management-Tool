@@ -63,11 +63,11 @@ const input = (name: string) =>
   );
 
 describe("internal operation documentation", () => {
-  it("covers the 72 documented operations and keeps deprecated operations download-only", () => {
+  it("covers the 73 documented operations and keeps deprecated operations download-only", () => {
     expect(new Set(definitions.map(([name]) => name)).size).toBe(
       definitions.length,
     );
-    expect(definitions).toHaveLength(72);
+    expect(definitions).toHaveLength(73);
     for (const includeNonInteractive of [true, false]) {
       const document = portalOpenApi(backend, includeNonInteractive);
       const generic = Object.entries(document.paths).filter(([, methods]) =>
@@ -120,6 +120,25 @@ describe("internal operation documentation", () => {
           expect(current.responses["200"]?.content, name).toBeDefined();
       }
     }
+  });
+
+  it("publishes the reviewed role request, receipt and conflict response", () => {
+    const schema = input("set_account_roles_checked");
+    const request = { p_user_id: id, p_roles: ["lecturer"] };
+    expect(schema.safeParse(request).success).toBe(false);
+    expect(schema.safeParse({ ...request, p_expected_roles: [] }).success).toBe(
+      true,
+    );
+    expect(
+      schema.safeParse({ ...request, p_expected_roles: ["guest"] }).success,
+    ).toBe(true);
+    const { responses } = operation("set_account_roles_checked");
+    expect(responses["200"]?.content).toMatchObject({
+      "application/json": { schema: { required: ["id", "roles"] } },
+    });
+    expect(responses["409"]?.description).toContain(
+      "roles changed after review",
+    );
   });
 
   it("documents scoped and legacy wiki template calls", () => {
