@@ -6,6 +6,7 @@ import {
   render,
   screen,
   waitFor,
+  within,
 } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import i18n from "../../lib/i18n";
@@ -40,16 +41,16 @@ const attempt = "66666666-6666-4666-8666-666666666666";
 const dueAt = "2026-11-27T04:00:00+00:00";
 let data: CourseAssignment;
 
-function mount(staff = false, readOnly = false) {
+function mount(staff = false, readOnly = false, zone = "Australia/Brisbane") {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
-  return render(
+  render(
     <QueryClientProvider client={client}>
       <CourseAssignments
         actor={staff ? actor : student}
         course={course}
-        zone="Australia/Brisbane"
+        zone={zone}
         participants={[
           { user_id: student, name: "Fictional learner", status: "enrolled" },
         ]}
@@ -58,6 +59,7 @@ function mount(staff = false, readOnly = false) {
       />
     </QueryClientProvider>,
   );
+  return client;
 }
 
 beforeEach(async () => {
@@ -117,7 +119,9 @@ async function selectAssignment() {
     await screen.findByRole("combobox", { name: "Choose assignment" }),
     { target: { value: assignment } },
   );
-  await screen.findByText("Attach your course exercise.");
+  await screen.findByRole("heading", {
+    name: "Fictional practical assignment",
+  });
 }
 
 it("keeps the submitted exact scanned version on retry after a failed acknowledgement", async () => {
@@ -207,4 +211,74 @@ it("requires unique rubric names, a zero floor and ascending levels", () => {
       { ...data.rubric[0], levels: [...data.rubric[0].levels].reverse() },
     ]),
   ).toBe(false);
+});
+
+it("blocks an ambiguous deadline and requires review before writing over a newer extension", async () => {
+  const result = () => ({
+    can_manage: true,
+    assignments: [
+      {
+        id: assignment,
+        title: data.title,
+        due_at: dueAt,
+        published_version: 1,
+      },
+    ],
+    detail: structuredClone(data),
+  });
+  rpc.mockImplementation(async (name, args) =>
+    name === "course_assignments"
+      ? {
+          data: {
+            ...result(),
+            detail: args.p_assignment_id ? result().detail : null,
+          },
+          error: null,
+        }
+      : { data: { id: assignment }, error: null },
+  );
+  const cache = mount(true, false, "Europe/Berlin");
+  await selectAssignment();
+  const group = await screen.findByRole("group", {
+    name: "Deadline extension",
+  });
+  const participant = within(group).getByLabelText("Participant");
+  const date = within(group).getByLabelText("Deadline (Europe/Berlin)");
+  const save = within(group).getByRole("button", { name: "Save extension" });
+  fireEvent.change(participant, { target: { value: student } });
+  fireEvent.change(date, { target: { value: "2030-10-27T02:30" } });
+  expect(save).toBeDisabled();
+  expect(screen.getByRole("alert")).toHaveTextContent("occurs exactly once");
+  expect(
+    rpc.mock.calls.some(([name]) => name === "course_assignment_action"),
+  ).toBe(false);
+
+  fireEvent.change(date, { target: { value: "2030-10-27T03:30" } });
+  expect(save).toBeEnabled();
+  data.extensions = [
+    { user_id: student, version: 1, due_at: "2030-10-27T02:00:00Z" },
+  ];
+  cache.setQueryData(
+    ["course-assignments", actor, course, assignment, 0],
+    result(),
+  );
+  expect(
+    await screen.findByRole("button", { name: "Load current extension" }),
+  ).toBeVisible();
+  expect(date).toHaveValue("2030-10-27T03:30");
+  expect(save).toBeDisabled();
+  fireEvent.click(
+    screen.getByRole("button", { name: "Load current extension" }),
+  );
+  fireEvent.change(date, { target: { value: "2030-10-27T04:30" } });
+  fireEvent.click(save);
+  await waitFor(() =>
+    expect(rpc).toHaveBeenCalledWith("course_assignment_action", {
+      p_run_id: course,
+      p_assignment_id: assignment,
+      p_action: "extend",
+      p_payload: { user_id: student, due_at: "2030-10-27T03:30:00.000Z" },
+      p_expected_version: 1,
+    }),
+  );
 });
