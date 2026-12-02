@@ -36,6 +36,28 @@ function attemptDraft(quiz: Quiz) {
   );
 }
 
+/** Display the same attempt limits and result before and after a question draw. */
+export function QuizAttemptSummary({ quiz }: { quiz: Quiz }) {
+  const { t } = useTranslation("learning");
+  return (
+    <>
+      <p>
+        {t("quizLimits", {
+          attempts: quiz.attempts,
+          max: quiz.max_attempts,
+          pass: quiz.pass_percent,
+        })}
+      </p>
+      {quiz.last_score !== null && (
+        <p>
+          {t("score", { score: quiz.last_score })} ·{" "}
+          {t(quiz.passed ? "passed" : "notPassed")}
+        </p>
+      )}
+    </>
+  );
+}
+
 export function QuizAttempt({
   course,
   actor,
@@ -217,19 +239,7 @@ export function QuizAttempt({
           ))}
         </fieldset>
       ))}
-      <p>
-        {t("quizLimits", {
-          attempts: quiz.attempts,
-          max: quiz.max_attempts,
-          pass: quiz.pass_percent,
-        })}
-      </p>
-      {quiz.last_score !== null && (
-        <p>
-          {t("score", { score: quiz.last_score })} ·{" "}
-          {t(quiz.passed ? "passed" : "notPassed")}
-        </p>
-      )}
+      <QuizAttemptSummary quiz={quiz} />
       {saving && <p role="status">{t("quizDraftSaving")}</p>}
       {!dirty && !saving && !draftError && draft.revision > 0 && (
         <p role="status">{t("quizDraftSaved")}</p>

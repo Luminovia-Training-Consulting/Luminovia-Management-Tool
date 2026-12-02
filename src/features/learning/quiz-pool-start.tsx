@@ -6,6 +6,7 @@ import { Button } from "../../components/ui/button";
 import { requireOnline, useOnline } from "../../lib/online";
 import { db } from "../../lib/supabase";
 import { courseWorkspaceKey, type CourseWorkspace } from "./api";
+import { QuizAttemptSummary } from "./quiz-attempt";
 import "./quiz-pool-i18n";
 
 export function QuizPoolStart({
@@ -40,19 +41,7 @@ export function QuizPoolStart({
 
   return (
     <div className="space-y-2">
-      <p>
-        {t("quizLimits", {
-          attempts: quiz.attempts,
-          max: quiz.max_attempts,
-          pass: quiz.pass_percent,
-        })}
-      </p>
-      {quiz.last_score !== null && (
-        <p>
-          {t("score", { score: quiz.last_score })} ·{" "}
-          {t(quiz.passed ? "passed" : "notPassed")}
-        </p>
-      )}
+      <QuizAttemptSummary quiz={quiz} />
       {canStart && (
         <>
           <p>{t("quizPoolStartHelp", { count: quiz.pool?.draw_count })}</p>
