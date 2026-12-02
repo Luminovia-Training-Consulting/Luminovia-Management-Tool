@@ -282,3 +282,53 @@ it("blocks an ambiguous deadline and requires review before writing over a newer
     }),
   );
 });
+
+it("retains an edited assignment draft when the saved revision changes", async () => {
+  const result = () => ({
+    can_manage: true,
+    assignments: [
+      {
+        id: assignment,
+        title: data.title,
+        due_at: dueAt,
+        published_version: 1,
+      },
+    ],
+    detail: structuredClone(data),
+  });
+  rpc.mockImplementation(async (name, args) => ({
+    data:
+      name === "course_assignments"
+        ? { ...result(), detail: args.p_assignment_id ? result().detail : null }
+        : { id: assignment },
+    error: null,
+  }));
+  const cache = mount(true);
+  await selectAssignment();
+  const title = await screen.findByRole("textbox", {
+    name: "Assignment title",
+  });
+  fireEvent.change(title, { target: { value: "My unsaved draft" } });
+  data.version = 2;
+  data.title = "Saved from another tab";
+  cache.setQueryData(
+    ["course-assignments", actor, course, assignment, 0],
+    result(),
+  );
+
+  const reload = await screen.findByRole("button", {
+    name: "Discard edits and load current draft",
+  });
+  expect(title).toHaveValue("My unsaved draft");
+  expect(screen.getByRole("button", { name: "Save draft" })).toBeDisabled();
+  expect(
+    screen.getByRole("button", { name: "Publish assignment" }),
+  ).toBeDisabled();
+  expect(
+    rpc.mock.calls.some(([name]) => name === "course_assignment_action"),
+  ).toBe(false);
+
+  fireEvent.click(reload);
+  expect(title).toHaveValue("Saved from another tab");
+  expect(screen.getByRole("button", { name: "Save draft" })).toBeEnabled();
+});

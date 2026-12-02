@@ -99,23 +99,41 @@ function AssignmentEditor({
   nowLabel: string;
 }) {
   const { t } = useTranslation("learning");
-  const [draft, setDraft] = useState<AssignmentDefinition>(() => ({
+  const [working, setWorking] = useState<{
+    values: AssignmentDefinition;
+    version: number;
+    zone: string;
+  } | null>(null);
+  const currentVersion = current?.version ?? 0;
+  const draft = working?.values ?? {
     title: current?.title ?? "",
     instructions: current?.instructions ?? "",
     due_at: current ? localTime(current.due_at, zone) : nowLabel,
     max_attempts: current?.max_attempts ?? 2,
     rubric: current?.rubric ?? [blankCriterion()],
-  }));
+  };
+  const stale =
+    working !== null &&
+    (working.version !== currentVersion || working.zone !== zone);
+  function setDraft(values: AssignmentDefinition) {
+    setWorking({
+      values,
+      version: working?.version ?? currentVersion,
+      zone: working?.zone ?? zone,
+    });
+  }
   const [invalid, setInvalid] = useState(false);
   const saving = useMutation({
     mutationFn: (value: AssignmentDefinition) =>
-      command("save", value, current?.version ?? 0),
+      command("save", value, working?.version ?? currentVersion),
+    onSuccess: () => setWorking(null),
   });
   const publishing = useMutation({
-    mutationFn: () => command("publish", {}, current?.version ?? 0),
+    mutationFn: () => command("publish", {}, currentVersion),
   });
   function save(event: FormEvent) {
     event.preventDefault();
+    if (stale || saving.isPending || publishing.isPending) return;
     const utc = zonedInstantForScheduleEdit(
       draft.due_at,
       zone,
@@ -134,7 +152,7 @@ function AssignmentEditor({
       >
         <legend>
           {t(current ? "assignmentsDraft" : "assignmentsNew", {
-            version: current?.version,
+            version: working?.version ?? current?.version,
           })}
         </legend>
         <label>
@@ -193,11 +211,14 @@ function AssignmentEditor({
           onChange={(rubric) => setDraft({ ...draft, rubric })}
         />
         <div className="flex flex-wrap gap-2">
-          <Button type="submit">{t("assignmentsSave")}</Button>
+          <Button type="submit" disabled={stale}>
+            {t("assignmentsSave")}
+          </Button>
           {current && current.published_version !== current.version && (
             <Button
               type="button"
               variant="secondary"
+              disabled={stale}
               onClick={() => publishing.mutate()}
             >
               {t("assignmentsPublish")}
@@ -206,7 +227,25 @@ function AssignmentEditor({
         </div>
       </fieldset>
       {invalid && <Notice kind="error">{t("assignmentsInvalid")}</Notice>}
-      <AssignmentError error={saving.error ?? publishing.error} />
+      {stale ? (
+        <>
+          <Notice kind="error">{t("assignmentsConflict")}</Notice>
+          <Button
+            type="button"
+            variant="secondary"
+            onClick={() => {
+              setWorking(null);
+              setInvalid(false);
+              saving.reset();
+              publishing.reset();
+            }}
+          >
+            {t("assignmentsUseCurrentDraft")}
+          </Button>
+        </>
+      ) : (
+        <AssignmentError error={saving.error ?? publishing.error} />
+      )}
     </form>
   );
 }
@@ -732,7 +771,7 @@ export function CourseAssignments({
               )}
               {canManage && (
                 <AssignmentEditor
-                  key={`editor:${assignment.assignment_id}:${assignment.version}`}
+                  key={`editor:${assignment.assignment_id}`}
                   current={assignment}
                   command={command}
                   zone={zone}

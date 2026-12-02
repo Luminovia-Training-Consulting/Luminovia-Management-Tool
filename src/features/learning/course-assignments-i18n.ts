@@ -132,6 +132,10 @@ const assignmentTexts = {
     "{{points}} / {{max}} Punkte",
     "{{points}} / {{max}} points",
   ],
+  assignmentsUseCurrentDraft: [
+    "Bearbeitung verwerfen und aktuellen Entwurf laden",
+    "Discard edits and load current draft",
+  ],
   assignmentsConflict: [
     "Der Stand hat sich geändert. Lade die Aufgabe neu und prüfe deine Eingaben.",
     "This assignment has changed. Reload to review your changes.",
