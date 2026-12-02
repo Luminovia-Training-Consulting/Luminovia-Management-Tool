@@ -19,6 +19,7 @@ const state = vi.hoisted(() => ({
   roles: ["client"] as string[],
   rooms: [] as ChatRoom[],
   facets: [] as ChatDirectoryFacet[],
+  loadFacets: vi.fn(),
   openContact: vi.fn(),
   openLounge: vi.fn(),
 }));
@@ -61,7 +62,8 @@ vi.mock("./api", async (original) => ({
   ...(await original<typeof import("./api")>()),
   chatDirectoryFiltersQuery: (actor: string) => ({
     queryKey: ["directory-filters", actor],
-    queryFn: async () => state.facets,
+    queryFn: async () => state.loadFacets(),
+    retry: false,
   }),
   chatContactsQuery: (actor: string) => ({
     queryKey: ["chat-contacts", actor],
@@ -107,6 +109,7 @@ afterEach(() => {
   clients.length = 0;
   state.rooms = [];
   state.facets = [];
+  state.loadFacets.mockReset();
   state.openContact.mockReset();
   state.openLounge.mockReset();
   vi.clearAllMocks();
@@ -119,6 +122,8 @@ function ForumLocation() {
 
 function renderPage(path = "/chats") {
   const client = new QueryClient();
+  if (!state.loadFacets.getMockImplementation())
+    state.loadFacets.mockImplementation(() => state.facets);
   clients.push(client);
   render(
     <QueryClientProvider client={client}>
@@ -244,6 +249,12 @@ it("filters active or archived chats by category and identity without replacing 
       label: "Alex Example",
     },
     {
+      room_id: "lecturer-room",
+      category: "company",
+      facet_key: "org-c",
+      label: "Fictional Archived Company",
+    },
+    {
       room_id: "revoked-room",
       category: "company",
       facet_key: "hidden",
@@ -291,6 +302,19 @@ it("filters active or archived chats by category and identity without replacing 
   await user.selectOptions(screen.getByLabelText("Select lecturer"), "alex");
   expect(screen.getByRole("button", { name: /^Room C/ })).toBeVisible();
   expect(screen.getByRole("heading", { name: "Open: Room A" })).toBeVisible();
+
+  await user.click(screen.getByRole("button", { name: "Active" }));
+  await user.selectOptions(category, "company");
+  await user.selectOptions(screen.getByLabelText("Select company"), "org-b");
+  await user.click(screen.getByRole("button", { name: "Archived" }));
+  expect(screen.queryByRole("button", { name: /^Room C/ })).toBeNull();
+  expect(
+    screen.getByRole("option", {
+      name: "Selection unavailable in this view",
+    }),
+  ).toBeDisabled();
+  await user.click(screen.getByRole("button", { name: "Clear filters" }));
+  expect(screen.getByRole("button", { name: /^Room C/ })).toBeVisible();
 });
 
 it("combines unread filters with room categories and remembers them only for the same account", async () => {
@@ -503,4 +527,56 @@ it("keeps the newer room and draft when the lecturer lounge opens slowly", async
   expect(screen.getByRole("textbox", { name: "Fictional draft" })).toHaveValue(
     "Unsent reply",
   );
+});
+
+it("keeps an active conversation filter while its metadata fails and is retried", async () => {
+  await i18n.changeLanguage("en");
+  state.rooms = [
+    {
+      id: "room-to-filter",
+      title: "Fictional staff chat",
+      kind: "dm",
+      job_id: null,
+      owner_id: null,
+      unread_count: 0,
+      muted: false,
+      last_message_at: null,
+    },
+  ];
+  const facet = {
+    room_id: "room-to-filter",
+    category: "staff",
+    facet_key: "target",
+    label: "Fictional staff member",
+  };
+  let fail!: (error: Error) => void;
+  state.loadFacets
+    .mockImplementationOnce(
+      () =>
+        new Promise((_resolve, reject) => {
+          fail = reject;
+        }),
+    )
+    .mockResolvedValueOnce([facet]);
+  localStorage.setItem(
+    `luminovia.chat-directory.${state.actor}`,
+    JSON.stringify({
+      category: "staff",
+      key: "target",
+    }),
+  );
+  const client = renderPage();
+  await waitFor(() => {
+    expect(client.getQueryData(["chat-rooms", state.actor])).toEqual(
+      state.rooms,
+    );
+    expect(fail).toBeTypeOf("function");
+  });
+  expect(screen.queryByText("Fictional staff chat")).toBeNull();
+
+  await act(async () => fail(new Error("Unable to read metadata")));
+  const retry = await screen.findByRole("button", { name: "Try again" });
+  expect(screen.queryByText("Fictional staff chat")).toBeNull();
+  await userEvent.click(retry);
+  expect(await screen.findByText("Fictional staff chat")).toBeVisible();
 });

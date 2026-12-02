@@ -76,6 +76,10 @@ const pairs: Record<string, [string, string]> = {
   filterValue_lecturer: ["Dozierende auswählen", "Select lecturer"],
   filterUnread: ["Ungelesen", "Unread"],
   filterAllMatches: ["Alle in dieser Kategorie", "All in this category"],
+  unavailableFilterValue: [
+    "Auswahl in dieser Ansicht nicht verfügbar",
+    "Selection unavailable in this view",
+  ],
   noFilterMatches: [
     "Keine passenden Unterhaltungen",
     "No matching conversations",

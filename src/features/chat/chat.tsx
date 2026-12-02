@@ -349,23 +349,37 @@ function ChatDirectory({ actor }: { actor: string }) {
     },
     onSettled: refreshPreferences,
   });
-  const directoryRooms = decoratedRooms.filter(
-    (room) =>
-      !room.personal_deleted &&
-      Boolean(room.personal_archived) === showArchived,
+  const directoryRooms = useMemo(
+    () =>
+      decoratedRooms.filter(
+        (room) =>
+          !room.personal_deleted &&
+          Boolean(room.personal_archived) === showArchived,
+      ),
+    [decoratedRooms, showArchived],
   );
-  const directoryIds = new Set(directoryRooms.map(({ id }) => id));
-  const facetsByRoom = new Map<string, ChatDirectoryFacet[]>();
-  const options = new Map<string, string>();
-  const category = directoryFilters.isSuccess ? filter.category : "";
-  for (const facet of directoryFilters.isSuccess ? directoryFilters.data : []) {
-    if (!directoryIds.has(facet.room_id)) continue;
-    const facets = facetsByRoom.get(facet.room_id) ?? [];
-    facets.push(facet);
-    facetsByRoom.set(facet.room_id, facets);
-    if (facet.category === category) options.set(facet.facet_key, facet.label);
-  }
-  const key = options.has(filter.key) ? filter.key : "";
+  const category = filter.category;
+  const key = category ? filter.key : "";
+  const facetRows = directoryFilters.isSuccess
+    ? directoryFilters.data
+    : undefined;
+  const waitingForFacets = Boolean(category && directoryFilters.isPending);
+  const failedFacets = Boolean(category && directoryFilters.isError);
+  const { facetsByRoom, options } = useMemo(() => {
+    const directoryIds = new Set(directoryRooms.map(({ id }) => id));
+    const facetsByRoom = new Map<string, ChatDirectoryFacet[]>();
+    const options = new Map<string, string>();
+    for (const facet of facetRows ?? []) {
+      if (!directoryIds.has(facet.room_id)) continue;
+      const facets = facetsByRoom.get(facet.room_id) ?? [];
+      facets.push(facet);
+      facetsByRoom.set(facet.room_id, facets);
+      if (facet.category === category)
+        options.set(facet.facet_key, facet.label);
+    }
+    return { facetsByRoom, options };
+  }, [category, directoryRooms, facetRows]);
+  const missingFacet = Boolean(key && !options.has(key));
   const needle = search.trim().toLocaleLowerCase(i18n.language);
   const filtered = directoryRooms
     .filter((room) => {
@@ -518,29 +532,38 @@ function ChatDirectory({ actor }: { actor: string }) {
                   ))}
                 </select>
               </Field>
-              {category && options.size > 0 && (
-                <Field
-                  id="chat-directory-value"
-                  label={t(`filterValue_${category}`)}
-                >
-                  <select
-                    value={key}
-                    onChange={(event) =>
-                      changeFilter({ key: event.target.value })
-                    }
+              {category &&
+                directoryFilters.isSuccess &&
+                (options.size > 0 || key) && (
+                  <Field
+                    id="chat-directory-value"
+                    label={t(`filterValue_${category}`)}
                   >
-                    <option value="">{t("filterAllMatches")}</option>
-                    {[...options]
-                      .sort(([, a], [, b]) => a.localeCompare(b, i18n.language))
-                      .map(([value, label]) => (
-                        <option key={value} value={value}>
-                          {label}
+                    <select
+                      value={missingFacet ? "unavailable" : key}
+                      onChange={(event) =>
+                        changeFilter({ key: event.target.value })
+                      }
+                    >
+                      <option value="">{t("filterAllMatches")}</option>
+                      {missingFacet && (
+                        <option value="unavailable" disabled>
+                          {t("unavailableFilterValue")}
                         </option>
-                      ))}
-                  </select>
-                </Field>
-              )}
-              {directoryFilters.isError && (
+                      )}
+                      {[...options]
+                        .sort(([, a], [, b]) =>
+                          a.localeCompare(b, i18n.language),
+                        )
+                        .map(([value, label]) => (
+                          <option key={value} value={value}>
+                            {label}
+                          </option>
+                        ))}
+                    </select>
+                  </Field>
+                )}
+              {directoryFilters.isError && !failedFacets && (
                 <Button
                   size="sm"
                   variant="secondary"
@@ -628,6 +651,18 @@ function ChatDirectory({ actor }: { actor: string }) {
                   if (preferences.isError) void preferences.refetch();
                 }}
               />
+            ) : waitingForFacets ? (
+              <Loading />
+            ) : failedFacets ? (
+              <div className="chat-list-empty">
+                <ErrorState retry={() => void directoryFilters.refetch()} />
+                <Button
+                  variant="secondary"
+                  onClick={() => changeFilter({ category: "", key: "" })}
+                >
+                  {t("clearFilters")}
+                </Button>
+              </div>
             ) : visibleRooms.length ? (
               <ul className="chat-room-list">
                 {visibleRooms.map((room) => (
