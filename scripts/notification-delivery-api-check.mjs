@@ -225,7 +225,7 @@ await withApiFixture(
         assert.deepEqual(prepared, {
             ...lease,
             recipient: address,
-            locale: "de",
+            locale: "en",
             kind: "claim_cancelled",
             message_id: `<luminovia-notification.${lease.id}@luminovia.org>`,
         });

@@ -29,7 +29,7 @@ await withTestDatabase("ui_preferences", async ({sql}) => {
         return result;
     };
     assert.deepEqual(await read(lecturer), {
-        language: "de",
+        language: "en",
         theme: "system",
         sidebar_collapsed: false,
         version: 0,
@@ -69,7 +69,7 @@ await withTestDatabase("ui_preferences", async ({sql}) => {
     });
     assert.equal(JSON.parse(await as(lecturer,
         `select public.save_account_profile('{"display_name":"Fictional lecturer"}'::jsonb)`)).profile.locale, "de");
-    assert.equal((await read(peer)).language, "de");
+    assert.equal((await read(peer)).language, "en");
     await sql(`update private.delivery_preferences set email_enabled=true where user_id=${q(lecturer)};
         insert into public.notifications(user_id,kind,resource_id)
         values (${q(lecturer)}, 'claim_cancelled', ${q(randomUUID())});`);
@@ -83,7 +83,7 @@ await withTestDatabase("ui_preferences", async ({sql}) => {
         select public.prepare_notification_email(${q(lease.id)},${q(lease.lease_token)});commit;`,
     ));
     assert.equal(delivery?.locale, "de");
-    assert.equal((await read(guest)).language, "de");
+    assert.equal((await read(guest)).language, "en");
     await as(
         guest,
         "set local request.path='/rpc/ui_preferences';select public.require_portal_access()",

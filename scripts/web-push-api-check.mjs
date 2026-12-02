@@ -118,7 +118,7 @@ await withApiFixture(async ({actor, service, checked, sql, defer, url}) => {
                     .toString(),
             );
             assert.equal(message.token, deviceToken);
-            assert.equal(message.locale, "de");
+            assert.equal(message.locale, "en");
             assert.deepEqual(Object.keys(message).sort(), ["id", "locale", "token"]);
             return {outcome: "accepted", code: null};
         },

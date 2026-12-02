@@ -74,7 +74,7 @@ for (const edition of ["customer-managed", "customer-self-hosted"]) {
         rpc(id, "academy_save_appearance", [q(JSON.stringify(patch))]);
       assert.deepEqual(await read(learner), {
         display_name: (await sql(`select display_name from public.profiles where id=${q(learner)}`)),
-        appearance: { language: "de", theme: "system", version: 0 },
+        appearance: { language: "en", theme: "system", version: 0 },
       });
       assert.deepEqual((await read(teacher)).appearance, {
         language: "en",
@@ -87,15 +87,15 @@ for (const edition of ["customer-managed", "customer-self-hosted"]) {
       assert.equal((await read(admin)).display_name, adminName);
       await assert.rejects(saveName(learner, " "), /22023/);
       assert.deepEqual(
-        await appearance(learner, { language: "en", theme: "light" }),
+        await appearance(learner, { language: "de", theme: "light" }),
         {
-          language: "en",
+          language: "de",
           theme: "light",
           version: 1,
         },
       );
       assert.deepEqual(await appearance(learner, { theme: "dark" }), {
-        language: "en",
+        language: "de",
         theme: "dark",
         version: 2,
       });
@@ -114,7 +114,7 @@ for (const edition of ["customer-managed", "customer-self-hosted"]) {
       );
       assert.equal(
         await sql(`select locale from public.profiles where id=${q(learner)}`),
-        "en",
+        "de",
       );
       assert.equal(await sql("select to_regprocedure('public.account_username()') is null"), "t");
       assert.equal(await sql("select to_regprocedure('public.academy_save_username(text,integer)') is null"), "t");
@@ -146,7 +146,7 @@ for (const edition of ["customer-managed", "customer-self-hosted"]) {
         `select private.apply_verified_installation_licence(${q(JSON.stringify(grace))}::jsonb)`,
       );
       assert.deepEqual((await read(learner)).appearance, {
-        language: "en",
+        language: "de",
         theme: "dark",
         version: 2,
       });
