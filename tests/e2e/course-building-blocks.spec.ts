@@ -357,11 +357,24 @@ test("Company portal authors a template and saves an unpublished run", async ({p
 
     await run.getByRole("button", {name: "Weiter", exact: true}).click();
     await expect(run.getByRole("button", {name: "Speichern und zum Auftrag", exact: true})).toHaveCount(0);
-    await run.getByRole("button", {name: "Entwurf speichern", exact: true}).click();
-    await expect(run).toBeHidden({timeout: 20000});
-    await expect(
-        page.getByRole("status").filter({hasText: "Durchführung als Entwurf gespeichert."}),
-    ).toBeVisible();
+    let releaseCatalogue!: () => void;
+    const catalogueHeld = new Promise<void>((resolve) => { releaseCatalogue = resolve; });
+    const isRunList = (url: URL) => url.pathname.endsWith("/rest/v1/course_runs");
+    await page.route(isRunList, async (route) => {
+        await catalogueHeld;
+        await route.continue();
+    });
+    try {
+        const catalogueRequest = page.waitForRequest((request) => isRunList(new URL(request.url())));
+        await run.getByRole("button", {name: "Entwurf speichern", exact: true}).click();
+        await catalogueRequest;
+        await expect(run).toBeHidden({timeout: 20000});
+        await expect(
+            page.getByRole("status").filter({hasText: "Durchführung als Entwurf gespeichert."}),
+        ).toBeVisible();
+    } finally {
+        releaseCatalogue();
+    }
     await expect(page.getByRole("heading", {name: editedTitle, exact: true})).toBeVisible();
     const saved = await checked(service.from("course_runs")
         .select("published,archived_at,course_sessions(id),jobs(id)")
