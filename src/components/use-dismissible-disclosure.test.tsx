@@ -36,3 +36,25 @@ it("dismisses the previous route menu before the next ready interaction", () => 
   expect(stateAtCommit).toEqual([false]);
   expect(menu.open).toBe(true);
 });
+
+it("leaves a reopened menu open when its link already handled dismissal", () => {
+  function Header({ historyKey }: { historyKey?: string }) {
+    const { attributes } = useDismissibleDisclosure(historyKey, true);
+    return (
+      <details {...attributes}>
+        <summary>More</summary>
+      </details>
+    );
+  }
+
+  const { rerender } = render(<Header historyKey="previous" />);
+  const menu = screen.getByText("More").parentElement as HTMLDetailsElement;
+  // The menu was dismissed by a link activation, then opened again while its
+  // route was loading. The route commit has no history dismissal to apply.
+  menu.open = true;
+  rerender(<Header />);
+  expect(menu.open).toBe(true);
+
+  rerender(<Header historyKey="history-back" />);
+  expect(menu.open).toBe(false);
+});

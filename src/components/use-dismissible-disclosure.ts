@@ -22,6 +22,7 @@ export function useDismissibleDisclosure(
   // Close during the route commit. A delayed passive effect can dismiss a
   // menu that the user opened again after the new page was already visible.
   useLayoutEffect(() => {
+    if (navigationKey === undefined) return;
     close(
       restoreFocusOnNavigation &&
         Boolean(ref.current?.contains(document.activeElement)),
