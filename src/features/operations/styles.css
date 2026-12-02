@@ -706,7 +706,7 @@
 
 .course-create-steps ol {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 0.5rem;
   list-style: none;
   margin: 0;
@@ -718,7 +718,10 @@
   text-align: start;
   width: 100%;
   min-height: 44px;
+  height: 100%;
   white-space: normal;
+  overflow-wrap: anywhere;
+  border: 1px solid var(--line);
 }
 
 .course-create-steps .button[aria-current="step"] {
@@ -728,7 +731,7 @@
 
 @media (max-width: 640px) {
   .course-create-steps ol {
-    grid-template-columns: minmax(0, 1fr);
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
   .dialog-body:has(.course-run-editor .course-step-actions) {

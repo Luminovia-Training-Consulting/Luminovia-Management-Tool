@@ -82,6 +82,18 @@ const OperationalPresetPicker = lazy(() =>
 type TemplateValues = z.infer<typeof templateSchema>;
 type PlanningOrganisation = Pick<Organisation, "id" | "name"> &
   Partial<Pick<Organisation, "archived_at">>;
+const sessionFields = runSchema.shape.sessions.element;
+type CourseSessionFields = z.infer<typeof sessionFields>;
+
+function enteredSessions(rows: CourseSessionFields[]) {
+  return rows.filter(({ starts_at, ends_at }) => starts_at || ends_at);
+}
+
+const plannedSessions = z
+  .array(sessionFields.extend({ starts_at: z.string(), ends_at: z.string() }))
+  .transform(enteredSessions)
+  .pipe(runSchema.shape.sessions);
+
 const newCourseSchema = runSchema.extend({
   operational_preset: operationalPresetSelection.nullish(),
   template_id: z.union([z.uuid(), z.literal("")]),
@@ -96,6 +108,7 @@ function resolveCourseSessions(
     sessions: Map<string, { starts_at: string; ends_at: string }>;
   },
 ) {
+  if (!rows.length) return null;
   const sessions = [];
   for (const row of rows) {
     const source = origins.sessions.get(row.source_session_id ?? "");
@@ -372,7 +385,7 @@ export function TemplateForm({
 }
 
 /** Keep the same registered inputs and draft across all creation steps. */
-const courseSteps = ["information", "schedule", "review"] as const;
+const courseSteps = ["information", "delivery", "schedule", "review"] as const;
 type CourseStep = (typeof courseSteps)[number];
 
 /** Plan a run from a template with specific local times, customer and delivery mode. */
@@ -474,7 +487,7 @@ export function RunForm({
     owner: string;
   } | null>(null);
   const [timeError, setTimeError] = useState(false);
-  const sessionOrigins = useRef({
+  const [sessionOrigins, setSessionOrigins] = useState(() => ({
     zone: original?.time_zone ?? "Europe/Berlin",
     sessions: new Map(
       original?.course_sessions.map(({ id, starts_at, ends_at }) => [
@@ -482,7 +495,10 @@ export function RunForm({
         { starts_at, ends_at },
       ]) ?? [],
     ),
-  });
+  }));
+  const schema = original
+    ? newCourseSchema
+    : newCourseSchema.extend({ sessions: plannedSessions });
   const {
     register,
     control,
@@ -493,9 +509,7 @@ export function RunForm({
     formState: { errors, isDirty, dirtyFields },
   } = useForm<z.infer<typeof newCourseSchema>>({
     resolver: zodResolver(
-      academy
-        ? newCourseSchema.extend({ organisation_id: z.uuid() })
-        : newCourseSchema,
+      academy ? schema.extend({ organisation_id: z.uuid() }) : schema,
     ),
     shouldFocusError: Boolean(original),
     defaultValues: creator?.saved?.payload?.run ?? {
@@ -654,7 +668,7 @@ export function RunForm({
   );
   function changeZone(next: string) {
     if (!validZone(next) || next === zone) return;
-    const previous = sessionOrigins.current;
+    const previous = sessionOrigins;
     const rebased = [];
     for (const row of getValues("sessions")) {
       const source = previous.sessions.get(row.source_session_id ?? "");
@@ -684,7 +698,7 @@ export function RunForm({
         ends_at,
       });
     }
-    sessionOrigins.current = {
+    setSessionOrigins({
       zone: next,
       sessions: new Map(
         rebased.map(({ id, starts_at, ends_at }) => [
@@ -692,7 +706,7 @@ export function RunForm({
           { starts_at, ends_at },
         ]),
       ),
-    };
+    });
     for (const [index, row] of rebased.entries()) {
       setValue(`sessions.${index}.source_session_id`, row.id);
       for (const endpoint of ["starts_at", "ends_at"] as const) {
@@ -736,7 +750,7 @@ export function RunForm({
       const sessions = resolveCourseSessions(
         values.sessions,
         values.time_zone,
-        sessionOrigins.current,
+        sessionOrigins,
       );
       if (!sessions) {
         setTimeError(true);
@@ -927,13 +941,14 @@ export function RunForm({
       },
       (invalid) => {
         if (original) return;
-        const scheduleInvalid =
-          invalid.sessions ||
-          invalid.time_zone ||
-          invalid.venue ||
-          invalid.delivery_type;
-        if (invalid.sessions) setTimeError(true);
-        goToStep(scheduleInvalid ? "schedule" : "information");
+        if (invalid.sessions || invalid.time_zone) {
+          setTimeError(true);
+          focusScheduleError();
+        } else {
+          goToStep(
+            invalid.venue || invalid.delivery_type ? "delivery" : "information",
+          );
+        }
       },
     );
   const stepTitle = (item: CourseStep) =>
@@ -948,7 +963,7 @@ export function RunForm({
           else delete stepHeadings.current[item];
         }}
       >
-        {stepTitle(item)}
+        {item === "schedule" ? creatorText("scheduleHeading") : stepTitle(item)}
       </h3>
     );
   const stepIndex = courseSteps.indexOf(step);
@@ -956,10 +971,11 @@ export function RunForm({
   const previousStep = courseSteps[stepIndex - 1];
   const reviewSessions =
     !original && step === "review"
-      ? resolveCourseSessions(editedSessions, zone, {
+      ? resolveCourseSessions(
+          enteredSessions(editedSessions),
           zone,
-          sessions: new Map(),
-        })
+          sessionOrigins,
+        )
       : null;
   async function advance() {
     if (!nextStep || save.isPending) return;
@@ -967,13 +983,11 @@ export function RunForm({
       if (!(await content.trigger(undefined, { shouldFocus: true }))) return;
     }
     if (step === "schedule") {
-      const dates = resolveCourseSessions(
-        getValues("sessions"),
-        zone,
-        sessionOrigins.current,
-      );
-      setTimeError(!dates);
-      if (!dates) {
+      const rows = enteredSessions(getValues("sessions"));
+      const invalid =
+        rows.length > 0 && !resolveCourseSessions(rows, zone, sessionOrigins);
+      setTimeError(invalid);
+      if (invalid) {
         focusScheduleError();
         return;
       }
@@ -1279,54 +1293,39 @@ export function RunForm({
       </div>
       <div
         className="course-create-step"
-        id={`${stepId}-schedule`}
+        id={`${stepId}-delivery`}
         role={original ? undefined : "group"}
-        aria-labelledby={original ? undefined : `${stepId}-schedule-title`}
-        hidden={!original && step !== "schedule"}
+        aria-labelledby={original ? undefined : `${stepId}-delivery-title`}
+        hidden={!original && step !== "delivery"}
       >
-        {heading("schedule")}
+        {heading("delivery")}
         {canEditCourseDetails && (
-          <div className="form-row">
-            <Field
-              id="run-zone"
-              label={t("timezone")}
-              hint={t("courseZoneHelp")}
-              error={Boolean(errors.time_zone)}
+          <Field id="run-delivery" label={t("delivery")}>
+            <select
+              id="run-delivery"
+              {...register("delivery_type", {
+                onChange: (event) => {
+                  if (matchingPreset && event.target.value !== legacyDelivery) {
+                    setValue(
+                      "operational_preset",
+                      { ...matchingPreset, apply_delivery: false },
+                      { shouldDirty: true },
+                    );
+                  }
+                },
+              })}
             >
-              <select
-                id="run-zone"
-                {...register("time_zone")}
-                value={zone}
-                onChange={(event) => changeZone(event.target.value)}
-              >
-                <TimeZoneOptions current={original?.time_zone ?? zone} />
-              </select>
-            </Field>
-            <Field id="run-delivery" label={t("delivery")}>
-              <select
-                id="run-delivery"
-                {...register("delivery_type", {
-                  onChange: (event) => {
-                    if (
-                      matchingPreset &&
-                      event.target.value !== legacyDelivery
-                    ) {
-                      setValue(
-                        "operational_preset",
-                        { ...matchingPreset, apply_delivery: false },
-                        { shouldDirty: true },
-                      );
-                    }
-                  },
-                })}
-              >
-                <option value="online">{t("online")}</option>
-                <option value="onsite">{t("onsite")}</option>
-              </select>
-            </Field>
-          </div>
+              <option value="online">{t("online")}</option>
+              <option value="onsite">{t("onsite")}</option>
+            </select>
+          </Field>
         )}
-        <Field id="run-venue" label={t("venue")} error={Boolean(errors.venue)}>
+        <Field
+          id="run-venue"
+          label={t("venue")}
+          hint={original ? undefined : creatorText("venueOptional")}
+          error={Boolean(errors.venue)}
+        >
           <input
             id="run-venue"
             {...register("venue", {
@@ -1340,6 +1339,32 @@ export function RunForm({
             })}
           />
         </Field>
+      </div>
+      <div
+        className="course-create-step"
+        id={`${stepId}-schedule`}
+        role={original ? undefined : "group"}
+        aria-labelledby={original ? undefined : `${stepId}-schedule-title`}
+        hidden={!original && step !== "schedule"}
+      >
+        {heading("schedule")}
+        {canEditCourseDetails && (
+          <Field
+            id="run-zone"
+            label={t("timezone")}
+            hint={t("courseZoneHelp")}
+            error={Boolean(errors.time_zone)}
+          >
+            <select
+              id="run-zone"
+              {...register("time_zone")}
+              value={zone}
+              onChange={(event) => changeZone(event.target.value)}
+            >
+              <TimeZoneOptions current={original?.time_zone ?? zone} />
+            </select>
+          </Field>
+        )}
         <fieldset
           className="operations-topic-field"
           ref={schedule}
@@ -1379,7 +1404,7 @@ export function RunForm({
                           ({ starts_at, ends_at }) => starts_at || ends_at,
                         ),
                         zone,
-                        sessionOrigins.current,
+                        sessionOrigins,
                       ),
                     )
                   }
@@ -1622,7 +1647,20 @@ export function RunForm({
                 </ol>
               </details>
             ) : (
-              <Notice kind="error">{t("timeInvalid")}</Notice>
+              <div className="form-actions">
+                <Notice>
+                  {editedSessionCount
+                    ? t("timeInvalid")
+                    : creatorText("datesRequiredToFinish")}
+                </Notice>
+                <Button
+                  type="button"
+                  variant="secondary"
+                  onClick={() => goToStep("schedule")}
+                >
+                  {creatorText("editDates")}
+                </Button>
+              </div>
             )}
             <p className="muted">
               {creatorText(

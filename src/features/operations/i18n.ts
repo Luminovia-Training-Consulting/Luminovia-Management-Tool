@@ -436,10 +436,7 @@ const pairs: Record<string, [string, string]> = {
   courseTimeline: ["Kurszeitleiste", "Course timeline"],
   courseTimelineCreated: ["Kurs angelegt", "Course created"],
   courseTimelineArchived: ["Kurs archiviert", "Course archived"],
-  createRunOffer: [
-    "Auftrag für die Stellenbörse erstellen",
-    "Create marketplace offer",
-  ],
+  createRunOffer: ["Auftrag erstellen", "Create assignment"],
   reusableBlock: [
     "Inhalte und Quellenbezug wiederverwenden; Unternehmenszuordnung, Termine und Honorar für jede Durchführung festlegen.",
     "Reuse content and source references; set the company, sessions and fee for each run.",

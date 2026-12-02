@@ -210,10 +210,10 @@ async function newRun(useExistingTemplate = true) {
 async function courseStep(
   dialog: ReturnType<typeof within>,
   step:
-    "Kursinformationen" | "Termine und Durchführung" | "Prüfen und speichern",
+    "Kursinformationen" | "Durchführung" | "Termine" | "Prüfen und speichern",
 ) {
   await userEvent.click(
-    dialog.getByRole("button", { name: step, exact: true }),
+    await dialog.findByRole("button", { name: step, exact: true }),
   );
 }
 
@@ -1230,7 +1230,7 @@ it("keeps the course offer dialog and entered fee visible until the server confi
   });
   const dialog = within(
     await screen.findByRole("dialog", {
-      name: "Auftrag für die Stellenbörse erstellen",
+      name: "Auftrag erstellen",
     }),
   );
   const amount = await dialog.findByRole("spinbutton", {
@@ -1278,6 +1278,23 @@ it("keeps the course offer dialog and entered fee visible until the server confi
   );
 });
 
+it("starts a linked assignment directly from the course card", async () => {
+  renderCourses({
+    permissions: ["courses.manage", "jobs.manage"],
+    organisations: [organisation],
+    runs: [{ ...run, organisation_id: companyId }],
+  });
+  const card = screen.getByRole("article");
+  expect(card.querySelector(".course-card-more")).not.toHaveAttribute("open");
+  const create = within(card).getByRole("link", { name: "Auftrag erstellen" });
+  expect(create).toBeVisible();
+  expect(create).toHaveAttribute("href", `/courses?offer=${runId}`);
+  await userEvent.click(create);
+  expect(
+    screen.getByRole("dialog", { name: "Auftrag erstellen" }),
+  ).toBeVisible();
+});
+
 it("links a saved offer draft from the course card without marking it as listed", async () => {
   renderCourses({
     permissions: ["courses.manage", "jobs.manage"],
@@ -1292,17 +1309,12 @@ it("links a saved offer draft from the course card without marking it as listed"
   );
   expect(
     screen.queryByRole("link", {
-      name: "Auftrag für die Stellenbörse erstellen",
+      name: "Auftrag erstellen",
     }),
   ).not.toBeInTheDocument();
-  await userEvent.click(
-    screen.getByText("Weitere Aktionen", { selector: "summary" }),
-  );
   expect(
-    screen.getAllByRole("button", {
-      name: "Ausschreibung prüfen",
-    }),
-  ).toHaveLength(1);
+    screen.getByRole("button", { name: "Ausschreibung prüfen" }),
+  ).toBeVisible();
   expect(
     screen.queryByRole("link", { name: /Ausschreibung öffnen/ }),
   ).not.toBeInTheDocument();
@@ -1478,7 +1490,7 @@ it("saves only reusable fields from the shared form without requiring dates", as
     within(dialog).getByLabelText("Titel", { exact: true }),
     "Fictional spreadsheet",
   );
-  await courseStep(within(dialog), "Termine und Durchführung");
+  await courseStep(within(dialog), "Durchführung");
   await userEvent.type(
     within(dialog).getByLabelText("Ort / Zugangslink"),
     "Private classroom",
@@ -1547,6 +1559,7 @@ it("appends an editable series to the last course session and preserves the loca
   const user = userEvent.setup();
   const dialog = await newRun();
   const form = within(dialog);
+  await user.click(form.getByRole("button", { name: "Weiter" }));
   await user.click(form.getByRole("button", { name: "Weiter" }));
   interval(dialog, "2030-03-17T09:00", "2030-03-17T10:00");
   await user.click(form.getByRole("button", { name: "Termin ergänzen" }));
@@ -1639,7 +1652,7 @@ describe("course form failure and confirmation boundaries", () => {
       within(dialog).getByLabelText("Unterrichtssprache"),
       "en",
     );
-    await courseStep(within(dialog), "Termine und Durchführung");
+    await courseStep(within(dialog), "Termine");
     interval(dialog, "2030-03-30T09:00", "2030-03-30T10:00");
     await userEvent.click(
       within(dialog).getByRole("button", { name: "Termin ergänzen" }),
@@ -1694,7 +1707,7 @@ describe("course form failure and confirmation boundaries", () => {
     renderCourses();
     const editor = await newRun();
     const dialog = within(editor);
-    await courseStep(dialog, "Termine und Durchführung");
+    await courseStep(dialog, "Termine");
     interval(editor, "2030-04-01T09:00", "2030-04-01T10:00");
     await userEvent.selectOptions(dialog.getByLabelText("Zeitzone"), "UTC");
     expect(dialog.getByLabelText("Beginn 1")).toHaveValue("2030-04-01T07:00");
@@ -1883,7 +1896,11 @@ describe("course form failure and confirmation boundaries", () => {
   });
 
   it("shows published course information without management actions to an ordinary lecturer", () => {
-    renderCourses({ permissions: [], runs: [{ ...run, published: true }] });
+    renderCourses({
+      permissions: [],
+      organisations: [organisation],
+      runs: [{ ...run, organisation_id: companyId, published: true }],
+    });
     expect(screen.getByText(template.title, { exact: true })).toBeVisible();
     for (const name of [
       "Kurs anlegen",
@@ -1896,7 +1913,7 @@ describe("course form failure and confirmation boundaries", () => {
       expect(screen.queryByRole("button", { name })).not.toBeInTheDocument();
     expect(
       screen.queryByRole("link", {
-        name: "Auftrag für die Stellenbörse erstellen",
+        name: "Auftrag erstellen",
       }),
     ).not.toBeInTheDocument();
     expect(state.rpc).not.toHaveBeenCalled();
@@ -2910,12 +2927,14 @@ it("shows confirmed lecturers and filters course runs by current staffing", asyn
   expect(
     actions.getByRole("link", { name: "Auftrag ansehen" }),
   ).toHaveAttribute("href", `/jobs/${jobId}`);
+  const additionalOffer = actions.getByRole("link", {
+    name: "Weiteren Auftrag erstellen",
+  });
+  expect(additionalOffer).toBeVisible();
+  expect(additionalOffer).toHaveAttribute("href", `/courses?offer=${runId}`);
   await userEvent.click(
     actions.getByText("Weitere Aktionen", { selector: "summary" }),
   );
-  expect(
-    actions.getByRole("link", { name: "Weiteren Auftrag erstellen" }),
-  ).toHaveAttribute("href", `/courses?offer=${runId}`);
   expect(
     actions.getByRole("button", { name: "Sicher kopieren" }),
   ).toBeVisible();

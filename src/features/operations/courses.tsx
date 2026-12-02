@@ -830,13 +830,14 @@ export function CoursesPage() {
         <CourseRunOfferLink
           runId={run.id}
           additional={Boolean(run.jobs?.length)}
-          compact={compact}
         />
       );
     if (!directoryOrganisations.some((org) => !org.archived_at)) {
       return (
         <>
-          <p className="muted">{t("offerNeedsActiveOrganisation")}</p>
+          {!compact && (
+            <p className="muted">{t("offerNeedsActiveOrganisation")}</p>
+          )}
           {permissions.data.includes("organisations.manage") && (
             <Button asChild variant="secondary">
               <Link to="/clients">{t("translation:companies")}</Link>
@@ -848,7 +849,7 @@ export function CoursesPage() {
     return (
       <Button
         type="button"
-        variant={compact ? "ghost" : "secondary"}
+        variant="secondary"
         disabled={!online}
         onClick={() => {
           if (detail) setCourseView({}, true);
@@ -1465,6 +1466,7 @@ export function CoursesPage() {
                         </Link>
                       </Button>
                     )}
+                    {marketplaceAction(run, true)}
                   </div>
                   {manage && (
                     <CourseActionDisclosure>
@@ -1481,7 +1483,6 @@ export function CoursesPage() {
                             </Link>
                           </Button>
                         ))}
-                      {marketplaceAction(run, true)}
                       <Button
                         variant="ghost"
                         disabled={!online}

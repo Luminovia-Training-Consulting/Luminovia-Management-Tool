@@ -817,9 +817,7 @@ it("keeps keyboard focus in the shared course schedule when adding and removing 
   open("/learning");
   const user = userEvent.setup();
   const dialog = await openAcademyCreator(user);
-  await user.click(
-    dialog.getByRole("button", { name: "Schedule and delivery" }),
-  );
+  await user.click(dialog.getByRole("button", { name: "Dates" }));
   const firstStart = dialog.getByLabelText("Start 1");
   fireEvent.change(firstStart, { target: { value: "2039-01-02T09:00" } });
 
@@ -842,6 +840,7 @@ it("recovers a shared Academy draft and retries course creation without creating
   const initial = await openAcademyCreator(user);
   await user.selectOptions(initial.getByLabelText("Organisation"), learnerId);
   await user.type(initial.getByLabelText("Title"), "Course from local academy");
+  await user.click(initial.getByRole("button", { name: /^Next$/ }));
   await user.click(initial.getByRole("button", { name: /^Next$/ }));
   await user.selectOptions(
     initial.getByLabelText("Time zone"),
