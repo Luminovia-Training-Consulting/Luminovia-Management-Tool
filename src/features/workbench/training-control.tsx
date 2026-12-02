@@ -1,5 +1,5 @@
 /** Read operating indicators and acknowledge current exceptions in the Control Center. */
-import { lazy, Suspense, useEffect, useId, useState } from "react";
+import { lazy, Suspense, useId, useState } from "react";
 import {
   keepPreviousData,
   useMutation,
@@ -11,6 +11,7 @@ import { Link } from "react-router-dom";
 import { Button } from "../../components/ui/button";
 import { ErrorState, Field, Loading, Notice } from "../../components/common";
 import { dateTime, formatUtcDate, money } from "../../lib/dates";
+import { useDeadlineClock } from "../../lib/deadline-clock";
 import { db } from "../../lib/supabase";
 import { requireOnline, useOnline } from "../../lib/online";
 import { financePeriodSchema, type FinancePeriod } from "./finance-api";
@@ -40,11 +41,7 @@ export default function TrainingControl({
   const cache = useQueryClient();
   const online = useOnline();
   const filterId = useId();
-  const [now, setNow] = useState(Date.now);
-  useEffect(() => {
-    const timer = window.setInterval(() => setNow(Date.now()), 60_000);
-    return () => window.clearInterval(timer);
-  }, []);
+  const [observedAt, setObservedAt] = useState(Date.now);
   const [organisation, setOrganisation] = useState("");
   const [topic, setTopic] = useState("");
   const [selectedIssue, setSelectedIssue] = useState<TrainingIssue>();
@@ -69,6 +66,16 @@ export default function TrainingControl({
       return trainingControlSchema.parse(data);
     },
   });
+  const now = Math.max(observedAt, report.dataUpdatedAt);
+  let nextDue = Infinity;
+  if (report.isSuccess && !report.isPlaceholderData) {
+    for (const { escalation } of report.data.operations?.issues ?? []) {
+      if (!escalation?.due_at || escalation.state === "done") continue;
+      const due = Date.parse(escalation.due_at);
+      if (due > now && due < nextDue) nextDue = due;
+    }
+  }
+  useDeadlineClock(nextDue, setObservedAt);
   const acknowledge = useMutation({
     mutationFn: async (issue: TrainingIssue) => {
       requireOnline();
@@ -223,7 +230,7 @@ export default function TrainingControl({
                                 ` · ${dateTime(issue.escalation.due_at, language, zone)}`}
                               {issue.escalation.state !== "done" &&
                                 issue.escalation.due_at &&
-                                Date.parse(issue.escalation.due_at) < now &&
+                                Date.parse(issue.escalation.due_at) <= now &&
                                 ` · ${t("escalationOverdue")}`}
                             </p>
                           )}

@@ -5,6 +5,7 @@ import { Link } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import { ClipboardCheck } from "lucide-react";
 import { ErrorState, Loading, TextLink } from "../../components/common";
+import { useDeadlineClock } from "../../lib/deadline-clock";
 import { readinessQuery } from "./api";
 import "./i18n";
 import "./readiness.css";
@@ -16,12 +17,17 @@ export function DashboardReadinessWidget({ actor }: { actor: string }) {
     ...readinessQuery(actor),
     refetchInterval: false,
   });
-  const [openedAt] = useState(() => Date.now());
-  const now = Math.max(openedAt, courses.dataUpdatedAt);
+  const [observedAt, setObservedAt] = useState(Date.now);
+  const now = Math.max(observedAt, courses.dataUpdatedAt);
+  let nextEnd = Infinity;
   const upcoming =
-    courses.data?.filter(
-      (course) => !course.ends_at || Date.parse(course.ends_at) >= now,
-    ) ?? [];
+    courses.data?.filter((course) => {
+      if (!course.ends_at) return true;
+      const end = Date.parse(course.ends_at);
+      if (end > now && end < nextEnd) nextEnd = end;
+      return end > now;
+    }) ?? [];
+  useDeadlineClock(courses.isSuccess ? nextEnd : Infinity, setObservedAt);
   const missing = upcoming.filter(
     (course) => course.status !== "ready" && course.status !== "completed",
   );

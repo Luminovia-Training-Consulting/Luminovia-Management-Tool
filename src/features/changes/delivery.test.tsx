@@ -4,6 +4,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { csvText } from "../../lib/csv";
+import { dateTime } from "../../lib/dates";
 import i18n from "../../lib/i18n";
 import { DeliveryPage } from "./delivery";
 import type { DeliverySession } from "./delivery-schema";
@@ -118,6 +119,47 @@ beforeEach(async () => {
 afterEach(() => {
   cleanup();
   client?.clear();
+});
+
+it("shows historical events in the time zone of their recorded revision", async () => {
+  item = { ...item, time_zone: "Europe/Berlin" };
+  const recorded = {
+    ...submission,
+    scheduled_start: start,
+    scheduled_end: end,
+  };
+  const updated = {
+    ...recorded,
+    id: "ed000000-0000-4000-8000-000000000025",
+    revision: 2,
+    time_zone: item.time_zone,
+  };
+  const server = state.rpc.getMockImplementation()!;
+  state.rpc.mockImplementation((name) =>
+    name === "delivery_history"
+      ? response({
+          submissions: [updated, recorded],
+          events: [
+            {
+              id: "ed000000-0000-4000-8000-000000000026",
+              submission_id: recorded.id,
+              action: "confirmed",
+              note: "Fictional reviewed evidence",
+              created_at: end,
+            },
+          ],
+        })
+      : server(name),
+  );
+  mount();
+  const event = (
+    await screen.findByText("Fictional reviewed evidence")
+  ).closest("li");
+  expect(event).toHaveTextContent(dateTime(end, "en", recorded.time_zone));
+  expect(event).not.toHaveTextContent(dateTime(end, "en", updated.time_zone));
+  expect(event?.closest(".delivery-history > li")).toHaveTextContent(
+    recorded.time_zone,
+  );
 });
 
 it("recovers from a session that became unavailable after the lecturer opened the list", async () => {

@@ -16,6 +16,7 @@ import i18n from "../../lib/i18n";
 import { ControlCenterPage } from "./control-center";
 import { financePeriodSchema, type ControlCenter } from "./finance-api";
 import { ForecastExport } from "./forecast-export";
+import TrainingControl from "./training-control";
 
 const fake = vi.hoisted(() => ({
   rpc: vi.fn(),
@@ -364,6 +365,68 @@ it("rejects impossible and oversized periods before any new data request", () =>
     financePeriodSchema.safeParse({ from: "2020-01-01", until: "2020-02-01" })
       .success,
   ).toBe(true);
+});
+
+it("marks escalations overdue at their deadline without polling the report", async () => {
+  vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
+  try {
+    fake.responses.training_control_center = {
+      time_zone: "UTC",
+      filters: { organisations: [], topics: [] },
+      operations: {
+        upcoming: 1,
+        active: 0,
+        assigned_minutes: 0,
+        unassigned_minutes: 60,
+        unstaffed: 1,
+        partly_staffed: 0,
+        attention: 1,
+        issues: [
+          {
+            run_id: job,
+            title: "Fiktive Eskalation mit Frist",
+            starts_at: "2030-01-05T08:00:00Z",
+            code: "staffing",
+            fingerprint: "ab".repeat(16),
+            acknowledged: false,
+            escalation: {
+              id: job,
+              state: "open",
+              due_at: new Date(Date.now() + 2_000).toISOString(),
+              assignee: "Fiktive Verwaltung",
+            },
+          },
+        ],
+      },
+      capacity: null,
+      receivables: null,
+    };
+    mount(
+      <TrainingControl
+        actor={teacher}
+        period={{ from: "2030-01-01", until: "2030-02-01" }}
+      />,
+    );
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(100);
+    });
+    const issue = screen
+      .getByRole("link", { name: "Fiktive Eskalation mit Frist" })
+      .closest("li");
+    expect(issue).not.toHaveTextContent("Überfällig");
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1_900);
+    });
+    expect(issue).toHaveTextContent("Überfällig");
+    expect(
+      fake.rpc.mock.calls.filter(
+        ([name]) => name === "training_control_center",
+      ),
+    ).toHaveLength(1);
+  } finally {
+    vi.useRealTimers();
+  }
 });
 
 it("acknowledges the exact displayed issue and retains its corrective link", async () => {

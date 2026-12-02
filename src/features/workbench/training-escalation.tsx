@@ -6,6 +6,7 @@ import { Button } from "../../components/ui/button";
 import { Dialog } from "../../components/ui/dialog";
 import { ErrorState, Field, Loading, Notice } from "../../components/common";
 import { zonedInstant } from "../../lib/dates";
+import { useDeadlineClock } from "../../lib/deadline-clock";
 import { db } from "../../lib/supabase";
 import { requireOnline, useOnline } from "../../lib/online";
 import type { FinancePeriod } from "./finance-api";
@@ -39,7 +40,7 @@ export default function TrainingEscalation({
 }) {
   const { t } = useTranslation("trainingControl");
   const id = useId();
-  const [checkedAt, setCheckedAt] = useState(0);
+  const [checkedAt, setCheckedAt] = useState(Date.now);
   const online = useOnline();
   const [assignee, setAssignee] = useState(actor);
   const [deadline, setDeadline] = useState("");
@@ -58,6 +59,7 @@ export default function TrainingEscalation({
   const dueAt = due ? Date.parse(due) : Number.NaN;
   const validDeadline =
     dueAt > Math.max(now, checkedAt) && dueAt <= Date.parse(issue.starts_at);
+  useDeadlineClock(validDeadline ? dueAt : Infinity, setCheckedAt);
   const eligibleAssignee =
     options.isSuccess && options.data.some((staff) => staff.id === assignee);
   const create = useMutation({
@@ -110,8 +112,7 @@ export default function TrainingEscalation({
           className="section-stack training-escalation-form"
           onSubmit={(event) => {
             event.preventDefault();
-            // The list clock updates once per minute. Check the actual time
-            // again at submit so a just-expired deadline never reaches the RPC.
+            // Check again at submit in case a background tab delayed the timer.
             const submittedAt = Date.now();
             setCheckedAt(submittedAt);
             if (canSubmit && dueAt > submittedAt) create.mutate();

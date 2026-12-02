@@ -465,6 +465,16 @@ function DeliveryDetail({
   if (query.isError) return <ErrorState retry={() => void query.refetch()} />;
   if (query.isPending) return <Loading />;
   const { item, history } = query.data;
+  const eventsBySubmission = new Map<
+    string,
+    (typeof history.events)[number][]
+  >();
+  for (const event of history.events) {
+    if (!event.submission_id) continue;
+    const events = eventsBySubmission.get(event.submission_id);
+    if (events) events.push(event);
+    else eventsBySubmission.set(event.submission_id, [event]);
+  }
   const refresh = () => void query.refetch();
   const conflict =
     mutation.error &&
@@ -526,41 +536,45 @@ function DeliveryDetail({
         <h2>{t("history")}</h2>
         {!history.submissions.length && <p>{t("noHistory")}</p>}
         <ol className="delivery-history">
-          {history.submissions.map((submission) => (
-            <li key={submission.id}>
-              <strong>
-                {t("revision", { number: submission.revision })} ·{" "}
-                {t(submission.outcome)}
-              </strong>
-              {submission.actual_start && submission.actual_end && (
-                <p>
-                  {time(submission.actual_start, submission.time_zone)} —{" "}
-                  {time(submission.actual_end, submission.time_zone)}
-                </p>
-              )}
-              {submission.notes && (
-                <p className="changes-authored">{submission.notes}</p>
-              )}
-              {submission.correction_reason && (
-                <p className="changes-authored">
-                  {submission.correction_reason}
-                </p>
-              )}
-              <ul className="delivery-stack">
-                {history.events
-                  .filter((event) => event.submission_id === submission.id)
-                  .map((event) => (
-                    <li key={event.id}>
-                      {t(event.action)} ·{" "}
-                      {time(event.created_at, item.time_zone)}
-                      {event.note && (
-                        <p className="changes-authored">{event.note}</p>
-                      )}
-                    </li>
-                  ))}
-              </ul>
-            </li>
-          ))}
+          {history.submissions.map((submission) => {
+            const events = eventsBySubmission.get(submission.id);
+            return (
+              <li key={submission.id}>
+                <strong>
+                  {t("revision", { number: submission.revision })} ·{" "}
+                  {t(submission.outcome)}
+                </strong>
+                {submission.actual_start && submission.actual_end && (
+                  <p>
+                    {time(submission.actual_start, submission.time_zone)} —{" "}
+                    {time(submission.actual_end, submission.time_zone)} ·{" "}
+                    <span className="muted">{submission.time_zone}</span>
+                  </p>
+                )}
+                {submission.notes && (
+                  <p className="changes-authored">{submission.notes}</p>
+                )}
+                {submission.correction_reason && (
+                  <p className="changes-authored">
+                    {submission.correction_reason}
+                  </p>
+                )}
+                {events && (
+                  <ul className="delivery-stack">
+                    {events.map((event) => (
+                      <li key={event.id}>
+                        {t(event.action)} ·{" "}
+                        {time(event.created_at, submission.time_zone)}
+                        {event.note && (
+                          <p className="changes-authored">{event.note}</p>
+                        )}
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </li>
+            );
+          })}
         </ol>
         <Button
           variant="secondary"
