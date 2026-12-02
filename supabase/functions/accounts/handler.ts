@@ -4,6 +4,7 @@
  */
 import {boundedJson} from "../_shared/bounded-body.ts";
 import {definiteInvitationRejection} from "../_shared/invitation-delivery-rejection.ts";
+import type {RequestDiagnostic} from "../_shared/request-logging.ts";
 import type {DeletionResult} from "./deletion-worker.ts";
 
 export const roles = [
@@ -239,14 +240,20 @@ async function deliverCompanyInvitation(deps: AccountDependencies, requestId: st
 
 // Map methods/payloads to caller-scoped RPCs and translate database failures into stable HTTP errors without internal details.
 export function createAccountHandler(deps: AccountDependencies) {
-    async function accessMail(email: string, creationId?: string): Promise<{access_email?: "requested" | "failed"}> {
+    async function accessMail(
+        diagnostic: RequestDiagnostic,
+        email: string,
+        creationId?: string,
+    ): Promise<{access_email?: "requested" | "failed"}> {
         if (!deps.sendAccountAccess) return {};
         let requested = false;
         try {
             await deps.sendAccountAccess(email);
             requested = true;
+            diagnostic("info", "access_mail_requested");
         } catch {
             // The account has committed independently of requesting the email.
+            diagnostic("warn", "access_mail_request_failed");
         }
         if (creationId && deps.privilegedRpc) {
             try {
@@ -254,15 +261,19 @@ export function createAccountHandler(deps: AccountDependencies) {
                     p_creation_id: creationId,
                     p_requested: requested,
                 });
-                if (result.error) console.warn("Account access mail audit write failed");
+                if (result.error) {
+                    diagnostic("warn", "access_mail_audit_failed");
+                } else {
+                    diagnostic("info", "access_mail_audit_recorded");
+                }
             } catch {
-                console.warn("Account access mail audit write failed");
+                diagnostic("warn", "access_mail_audit_failed");
             }
         }
         return {access_email: requested ? "requested" : "failed"};
     }
 
-    return async (request: Request): Promise<Response> => {
+    return async (request: Request, diagnostic: RequestDiagnostic = () => {}): Promise<Response> => {
         const origin = request.headers.get("origin") ?? "";
         // CLI/API clients may omit Origin. Browser origins are an explicit allowlist;
         // authentication uses bearer headers, never ambient cookies.
@@ -416,7 +427,7 @@ export function createAccountHandler(deps: AccountDependencies) {
                         completionCode = completed.error?.code;
                         if (!completed.error && object(completed.data) &&
                             completed.data.status === "created" && completed.data.user_id === identity)
-                            return receipt(201, identity, mode === "password" ? await accessMail(invitation.email) : {});
+                            return receipt(201, identity, mode === "password" ? await accessMail(diagnostic, invitation.email) : {});
                     } catch (error) {
                         if (mode === "invite" && !createdId && definiteInvitationRejection(error)) {
                             const rejected = await deps.privilegedRpc("academy_reject_invitation_delivery", {
@@ -720,7 +731,7 @@ export function createAccountHandler(deps: AccountDependencies) {
                     status: "created",
                     creation_id: result.creation_id,
                     user_id: createdId,
-                    ...await accessMail(creation.email, result.creation_id),
+                    ...await accessMail(diagnostic, creation.email, result.creation_id),
                 });
             }
             if (path === "/v1/users" && request.method === "GET") {

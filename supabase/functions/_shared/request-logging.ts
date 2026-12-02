@@ -1,10 +1,11 @@
 /** Structured Edge Function request timing without inspecting headers, URLs, bodies or errors. */
-type Handler = (request: Request) => Response | Promise<Response>;
 type Level = "info" | "warn" | "error";
+export type RequestDiagnostic = (level: Level, event: string) => void;
+type Handler = (request: Request, diagnostic: RequestDiagnostic) => Response | Promise<Response>;
 const knownMethods = new Set(["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"]);
 
-export function withRequestLogging(service: string, handle: Handler): Handler {
-    return async (request) => {
+export function withRequestLogging(service: string, handle: Handler) {
+    return async (request: Request) => {
         const start = performance.now();
         const requestId = crypto.randomUUID();
         const method = knownMethods.has(request.method) ? request.method : "OTHER";
@@ -19,7 +20,9 @@ export function withRequestLogging(service: string, handle: Handler): Handler {
         };
         if (method !== "OPTIONS") write("info", {event: "request_started"});
         try {
-            const response = await handle(request);
+            const response = await handle(request, (level, event) =>
+                write(level, {event, duration_ms: Math.round(performance.now() - start)})
+            );
             const {status} = response;
             write(status >= 500 ? "error" : status >= 400 ? "warn" : "info", {
                 event: "request_completed",

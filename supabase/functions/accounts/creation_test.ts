@@ -1,5 +1,6 @@
 /** Direct creation cannot reach privileged Auth before a current-role reservation. */
 import assert from "node:assert/strict";
+import {withRequestLogging} from "../_shared/request-logging.ts";
 import {type AccountDependencies, createAccountHandler} from "./handler.ts";
 
 const id = "11111111-1111-4111-8111-111111111111",
@@ -14,7 +15,7 @@ const payload = {
     password: "Aa1!aaaa",
 };
 
-function fixture(overrides: Partial<AccountDependencies> = {}) {
+function fixture(overrides: Partial<AccountDependencies> = {}, log = false) {
     const calls: string[] = [];
     const deps: AccountDependencies = {
         origins: ["http://127.0.0.1:6473"],
@@ -48,7 +49,8 @@ function fixture(overrides: Partial<AccountDependencies> = {}) {
         },
         ...overrides,
     };
-    const handler = createAccountHandler(deps);
+    const handle = createAccountHandler(deps);
+    const handler = log ? withRequestLogging("accounts", handle) : handle;
     return {
         calls,
         request: (data: unknown) =>
@@ -78,6 +80,37 @@ Deno.test(
         assert.deepEqual(f.calls, ["reserve", "create", "complete"]);
     },
 );
+Deno.test("access delivery and audit failures are correlated with a successful account creation", async () => {
+    const lines: string[] = [];
+    const {info, warn} = console;
+    console.info = console.warn = (line) => lines.push(String(line));
+    try {
+        const f = fixture({
+            sendAccountAccess: async () => {
+                throw new Error("provider error containing private data");
+            },
+            privilegedRpc: async (name, args) => {
+                assert.equal(name, "_record_account_access_mail");
+                assert.deepEqual(args, {p_creation_id: id, p_requested: false});
+                return {data: null, error: {details: "private audit data"}};
+            },
+        }, true);
+        const response = await f.request(payload);
+        assert.equal(response.status, 201);
+        assert.equal((await response.json()).access_email, "failed");
+        assert.deepEqual(f.calls, ["reserve", "create", "complete"]);
+        const entries = lines.map((line) => JSON.parse(line));
+        assert.deepEqual(entries.map(({event}) => event), [
+            "request_started", "access_mail_request_failed", "access_mail_audit_failed", "request_completed",
+        ]);
+        assert.ok(entries.every(({request_id}) => request_id === entries[0].request_id));
+        assert.doesNotMatch(lines.join("\n"), /private data|private audit|example.invalid|native-token|Aa1!aaaa/);
+    } finally {
+        console.info = info;
+        console.warn = warn;
+    }
+});
+
 Deno.test(
     "invalid roles, missing explicit role or company, and weak or injected creation are rejected before Auth",
     async () => {
