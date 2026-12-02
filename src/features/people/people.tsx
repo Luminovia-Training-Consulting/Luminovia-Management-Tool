@@ -140,6 +140,8 @@ export function PeopleDirectory() {
     enabled: portalInternalEdition,
   });
   if (portalInternalEdition && roles.isPending) return <Loading />;
+  if (portalInternalEdition && roles.isError)
+    return <ErrorState retry={() => void roles.refetch()} />;
   const company = roles.data?.includes("client");
   const staff = roles.data?.some((role) =>
     ["management", "owner", "admin", "lecturer", "senior_lecturer"].includes(
@@ -173,11 +175,12 @@ function BookedPeopleDirectory({
   const [search, setSearch] = useState("");
   const [appliedSearch, setAppliedSearch] = useState("");
   const [topic, setTopic] = useState("");
+  const searchTerm = search.trim();
   useEffect(() => {
-    if (search === appliedSearch) return;
-    const timer = setTimeout(() => setAppliedSearch(search), 250);
+    if (searchTerm === appliedSearch) return;
+    const timer = setTimeout(() => setAppliedSearch(searchTerm), 250);
     return () => clearTimeout(timer);
-  }, [search, appliedSearch]);
+  }, [searchTerm, appliedSearch]);
   const people = useQuery(
     peopleDirectoryQuery(actor, appliedSearch, "", topic),
   );
@@ -208,7 +211,7 @@ function BookedPeopleDirectory({
             value={topic}
             onChange={(e) => {
               setTopic(e.target.value);
-              setAppliedSearch(search);
+              setAppliedSearch(searchTerm);
             }}
           >
             <option value="">{t("allTopics")}</option>
@@ -367,7 +370,8 @@ function BookedPersonProfile({ id }: { id: string }) {
         <PersonManagementActions id={id} name={details.display_name} />
         {portalInternalEdition &&
           id !== actor &&
-          roles.data?.includes("client") && (
+          roles.isSuccess &&
+          roles.data.includes("client") && (
             <Button asChild variant="secondary">
               <Link to={`/people/${id}?lecturers=feedback`}>
                 {t("companyFeedbackView")}

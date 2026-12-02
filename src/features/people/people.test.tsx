@@ -13,7 +13,11 @@ import type { PersonDetails } from "./api";
 import i18n from "../../lib/i18n";
 import { PeopleDirectory, PersonProfile } from "./people";
 
-const fixture = vi.hoisted(() => ({ rpc: vi.fn(), avatar: vi.fn() }));
+const fixture = vi.hoisted(() => ({
+  rpc: vi.fn(),
+  avatar: vi.fn(),
+  roles: vi.fn(),
+}));
 vi.mock("../../lib/supabase", () => ({ db: () => ({ rpc: fixture.rpc }) }));
 vi.mock("../../lib/queries", () => ({
   topicsQuery: {
@@ -22,7 +26,7 @@ vi.mock("../../lib/queries", () => ({
   },
   userRolesQuery: (id: string) => ({
     queryKey: ["user-roles", id],
-    queryFn: async () => ["lecturer"],
+    queryFn: fixture.roles,
   }),
 }));
 vi.mock("../auth/auth-context", () => ({
@@ -84,12 +88,43 @@ function setup(path = "/people") {
 
 beforeEach(async () => {
   await i18n.changeLanguage("en");
+  fixture.roles.mockResolvedValue(["lecturer"]);
 });
 afterEach(() => {
   cleanup();
   clients.splice(0).forEach((client) => client.clear());
   vi.resetAllMocks();
   vi.useRealTimers();
+});
+
+it("retries role resolution before selecting a company lecturer directory", async () => {
+  fixture.roles
+    .mockRejectedValueOnce(new Error("temporary failure"))
+    .mockResolvedValue(["client"]);
+  fixture.rpc.mockImplementation(() => {
+    const response = Promise.resolve({
+      data: { items: [], next_cursor: null },
+      error: null,
+    });
+    return Object.assign(response, { abortSignal: () => response });
+  });
+  setup().show();
+  const retry = await screen.findByRole("button", { name: "Try again" });
+  expect(fixture.rpc).not.toHaveBeenCalledWith(
+    "people_directory",
+    expect.anything(),
+  );
+  fireEvent.click(retry);
+  await waitFor(() =>
+    expect(fixture.rpc).toHaveBeenCalledWith(
+      "company_lecturer_feedback",
+      expect.anything(),
+    ),
+  );
+  expect(fixture.rpc).not.toHaveBeenCalledWith(
+    "people_directory",
+    expect.anything(),
+  );
 });
 
 it("debounces the directory request and aborts a superseded server read", async () => {
@@ -125,6 +160,9 @@ it("debounces the directory request and aborts a superseded server read", async 
   expect([...signals.keys()]).toEqual(["", "First", "Final"]);
   expect(signals.get("First")?.aborted).toBe(true);
   expect(signals.get("Final")?.aborted).toBe(false);
+  fireEvent.change(search, { target: { value: "  Final  " } });
+  await act(() => vi.advanceTimersByTimeAsync(251));
+  expect(fixture.rpc.mock.calls).toHaveLength(3);
 });
 
 it("mounts avatars for 24 results at a time without refetching the directory", async () => {
