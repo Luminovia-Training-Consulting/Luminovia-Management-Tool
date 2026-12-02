@@ -7,10 +7,16 @@ import {
 } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { db } from "../../lib/supabase";
+import { isDatabasePermissionDenied } from "../../lib/database-errors";
 import { requireOnline, useOnline } from "../../lib/online";
 import { Button } from "../../components/ui/button";
 import { Dialog } from "../../components/ui/dialog";
-import { ErrorState, Loading, Notice } from "../../components/common";
+import {
+  ErrorState,
+  Loading,
+  NextPageError,
+  Notice,
+} from "../../components/common";
 import "./archived-personal-i18n";
 
 import {
@@ -51,6 +57,10 @@ export function ArchivedPersonalMaterials({ actor }: { actor: string }) {
         ? { at: last[29].archived_at, id: last[29].id }
         : undefined,
   });
+  // A failed cursor request can be retried without losing the confirmed page.
+  // An explicit permission denial still removes the earlier projection.
+  const nextPageFailed =
+    query.isFetchNextPageError && !isDatabasePermissionDenied(query.error);
   const restore = useMutation({
     mutationFn: async (id: string) => {
       requireOnline();
@@ -87,6 +97,7 @@ export function ArchivedPersonalMaterials({ actor }: { actor: string }) {
       </Button>
       <Dialog
         open={open}
+        closeDisabled={restore.isPending}
         onOpenChange={(next) => {
           if (!restore.isPending) {
             setOpen(next);
@@ -102,22 +113,23 @@ export function ArchivedPersonalMaterials({ actor }: { actor: string }) {
         {done && <p role="status">{t("done")}</p>}
         {!online ? (
           <Notice>{t("offline")}</Notice>
-        ) : query.isError ? (
+        ) : query.isError && !nextPageFailed ? (
           <ErrorState retry={() => void query.refetch()} />
         ) : query.isPending ||
           (query.isFetching && !query.isFetchingNextPage) ? (
           <Loading />
         ) : (
           <>
-            {query.data.pages.every((page) => page.length === 0) ? (
+            {query.data?.pages.every((page) => page.length === 0) ? (
               <p>{t("empty")}</p>
             ) : (
               <ul>
-                {query.data.pages.flat().map((item) => (
+                {query.data?.pages.flat().map((item) => (
                   <li key={item.id}>
                     <Button
                       type="button"
                       variant="ghost"
+                      disabled={restore.isPending}
                       onClick={() => {
                         restore.reset();
                         setSelected(item);
@@ -129,20 +141,30 @@ export function ArchivedPersonalMaterials({ actor }: { actor: string }) {
                 ))}
               </ul>
             )}
-            {query.hasNextPage && (
-              <Button
-                type="button"
-                variant="secondary"
-                disabled={query.isFetchingNextPage}
-                onClick={() => void query.fetchNextPage()}
-              >
-                {t("more")}
-              </Button>
+            {nextPageFailed ? (
+              <NextPageError
+                disabled={restore.isPending || query.isFetching}
+                retry={() => void query.fetchNextPage({ cancelRefetch: false })}
+              />
+            ) : (
+              query.hasNextPage && (
+                <Button
+                  type="button"
+                  variant="secondary"
+                  disabled={query.isFetching || restore.isPending}
+                  onClick={() =>
+                    void query.fetchNextPage({ cancelRefetch: false })
+                  }
+                >
+                  {t("more")}
+                </Button>
+              )
             )}
           </>
         )}
         <Dialog
           open={selected !== null}
+          closeDisabled={restore.isPending}
           onOpenChange={(next) => {
             if (!next && !restore.isPending) setSelected(null);
           }}

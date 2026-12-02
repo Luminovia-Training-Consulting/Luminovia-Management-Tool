@@ -295,7 +295,7 @@ confirmation; a request does not reserve a lecturer.
 Submitting a course request queues a receipt for the submitting company account. When a lecturer takes over the assignment, the company receives a second message with a link to the company portal, where it can review and confirm the assignment. The existing 72-hour automatic confirmation applies to undecided assignments. If the requester is unavailable or staff created the order, delivery uses the standard contact when its address belongs to a verified company account, or the earliest eligible company account. Both messages require active company membership and a verified sign-in address. They run through the configured transactional mail worker, respect quiet hours and are independent of optional email updates.
 
 Open **Unterrichtsbedarf und Unterlagen / Teaching brief and documents** on the request card to review or revise this brief. Before publication, changes use the original observed revision; a conflict retains your draft until you explicitly reload/review current state. Upload/share only your own supported materials or reports for this organisation. Contracts, CVs, qualification evidence and invoices are excluded. The share fixes a specific format-validated version and can be removed before publication; later
-private replacements are not automatically shared. The paged request history retains earlier briefs and publication/cancellation events. Published/cancelled requests are read-only. Cancellation of converted work follows the job lifecycle, not a request shortcut. See [Request briefs](GUIDE.md#section-client-request-briefs).
+private replacements are not automatically shared. The paged request history retains earlier briefs and publication/cancellation events. If the next page fails temporarily, previously confirmed versions remain visible while you retry that page. Published/cancelled requests are read-only. Cancellation of converted work follows the job lifecycle, not a request shortcut. See [Request briefs](GUIDE.md#section-client-request-briefs).
 
 No public default percentage or freely editable per-request percentage is supplied.
 
@@ -2078,7 +2078,7 @@ tickets and tickets closed within the preceding 30 days, with a reason; support
 staff can also reopen older tickets. Replying or adding an attachment requires an
 open workflow rather than silently reopening closed history. Version checks
 reject stale changes and actor-scoped request keys make identical uncertain
-retries safe. Replies, internal notes and events append to history.
+retries safe. Replies, internal notes and events append to history. The ticket form stays open until the save completes. If you navigate away before the response, the portal keeps your current page.
 
 Management can link records only when its separate resource permissions permit
 the link. Requesters can initially select currently readable courses, their own
@@ -2920,6 +2920,8 @@ Archiving, revoked room/job permissions or account suspension prevent the associ
 <a id="section-files-stable-dialogs-and-current-resource-access"></a>
 
 ## Stable dialogs and current resource access
+
+An interrupted request for the next page of archived personal materials leaves previously confirmed rows available. Retry continues from the same last item. A denied request clears the visible list until access has been checked again.
 
 A pending filter fetch replaces result rows but preserves an already open archive/version/edit dialog and personal organisation drafts. New results use their own rows; data from other filters or accounts is not adopted. A legitimate empty filter result does not end a started operation.
 

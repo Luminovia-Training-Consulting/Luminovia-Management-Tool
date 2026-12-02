@@ -8,7 +8,14 @@ import {
 } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { Button } from "../../components/ui/button";
-import { ErrorState, Field, Loading, Notice } from "../../components/common";
+import {
+  ErrorState,
+  Field,
+  Loading,
+  NextPageError,
+  Notice,
+} from "../../components/common";
+import { isDatabasePermissionDenied } from "../../lib/database-errors";
 import { dateTime } from "../../lib/dates";
 import { requireOnline, useOnline } from "../../lib/online";
 import {
@@ -140,14 +147,16 @@ function History({
     getNextPageParam: (page) =>
       page.length === 25 ? page.at(-1)!.id : undefined,
   });
+  const nextPageFailed =
+    history.isFetchNextPageError && !isDatabasePermissionDenied(history.error);
   if (history.isPending) return <Loading />;
-  if (history.isError)
+  if (history.isError && !nextPageFailed)
     return <ErrorState retry={() => void history.refetch()} />;
   return (
     <section>
       <h4>{t("history")}</h4>
       <ol className="platform-session-list">
-        {history.data.pages.flat().map((row) => (
+        {history.data?.pages.flat().map((row) => (
           <li key={row.id}>
             <div>
               <strong>{t(row.event)}</strong>
@@ -183,14 +192,21 @@ function History({
           </li>
         ))}
       </ol>
-      {history.hasNextPage && (
-        <Button
-          variant="secondary"
-          disabled={history.isFetchingNextPage}
-          onClick={() => void history.fetchNextPage()}
-        >
-          {t("more")}
-        </Button>
+      {nextPageFailed ? (
+        <NextPageError
+          disabled={history.isFetching}
+          retry={() => void history.fetchNextPage({ cancelRefetch: false })}
+        />
+      ) : (
+        history.hasNextPage && (
+          <Button
+            variant="secondary"
+            disabled={history.isFetching}
+            onClick={() => void history.fetchNextPage({ cancelRefetch: false })}
+          >
+            {t("more")}
+          </Button>
+        )
       )}
     </section>
   );

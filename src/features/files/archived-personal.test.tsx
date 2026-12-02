@@ -131,3 +131,59 @@ it("provides English recovery labels", async () => {
     await screen.findByText("No restorable materials found."),
   ).toBeVisible();
 });
+
+const firstPage = Array.from({ length: 30 }, (_, index) => ({
+  id: `aaaaaaaa-aaaa-4aaa-8aaa-${String(index).padStart(12, "0")}`,
+  original_name: `Fictional archived ${index}.txt`,
+  archived_at: "2035-01-01T00:00:00Z",
+}));
+
+// Exercise cursor failure separately from reloading the archive after loss of access.
+it.each([
+  ["network failure", "", true],
+  ["permission denial", "42501", false],
+] as const)(
+  "handles a second-page %s",
+  async (_label, code, preserveLoaded) => {
+    const user = userEvent.setup();
+    fake.rpc
+      .mockResolvedValueOnce({ data: firstPage, error: null })
+      .mockResolvedValueOnce({ data: null, error: { code } })
+      .mockResolvedValueOnce({
+        data: [
+          {
+            id: documentId,
+            original_name: "Additional material.txt",
+            archived_at: "2034-12-31T00:00:00Z",
+          },
+        ],
+        error: null,
+      });
+    view();
+    await user.click(
+      screen.getByRole("button", { name: "Archivierte eigene Materialien" }),
+    );
+    const first = await screen.findByRole("button", {
+      name: "Fictional archived 0.txt wiederherstellen",
+    });
+    await user.click(screen.getByRole("button", { name: "Weitere laden" }));
+    const retry = await screen.findByRole("button", {
+      name: preserveLoaded
+        ? "Weitere Ergebnisse erneut laden"
+        : "Erneut versuchen",
+    });
+    if (!preserveLoaded) {
+      expect(first).not.toBeInTheDocument();
+      return;
+    }
+    expect(first).toBeVisible();
+    await user.click(retry);
+    expect(
+      await screen.findByRole("button", {
+        name: "Additional material.txt wiederherstellen",
+      }),
+    ).toBeVisible();
+    expect(first).toBeVisible();
+    expect(fake.rpc.mock.calls[2]).toEqual(fake.rpc.mock.calls[1]);
+  },
+);
