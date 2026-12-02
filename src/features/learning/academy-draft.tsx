@@ -12,6 +12,7 @@ import { CourseCreatorDraftLibrary } from "../operations/course-creator-drafts";
 import {
   courseCreatorDraftId,
   courseCreatorDraftsQuery,
+  reloadCourseCreatorDraft,
   type CourseCreatorDraft,
 } from "../operations/course-creator-drafts-api";
 import { courseHubQuery } from "./api";
@@ -63,14 +64,12 @@ export function AcademyCourseDraft({ actor }: { actor: string }) {
     refetchOnMount: "always",
   });
   const enabled =
-    online &&
-    options.isSuccess &&
-    options.isFetchedAfterMount &&
-    Boolean(options.data);
+    options.isSuccess && options.isFetchedAfterMount && Boolean(options.data);
   const draft = useQuery({
     ...courseCreatorDraftsQuery(actor, draftId),
-    enabled: enabled && Boolean(draftId),
+    enabled: online && enabled && Boolean(draftId),
     retry: false,
+    refetchOnReconnect: false,
   });
   const saved = draft.data?.[0];
 
@@ -93,7 +92,10 @@ export function AcademyCourseDraft({ actor }: { actor: string }) {
     void navigate(`/courses/${id}/workspace`);
   }
 
-  if (!online || options.isError || options.data === null) return null;
+  // Once admitted to the editor, keep the form mounted across a network
+  // outage. A new visit still needs an authorized options response.
+  if (options.isError || options.data === null) return null;
+  if (!online && !enabled) return null;
   if (!enabled || !options.data) return <Loading />;
   return (
     <>
@@ -117,8 +119,12 @@ export function AcademyCourseDraft({ actor }: { actor: string }) {
       >
         {draftId &&
           (draft.isPending ? (
-            <Loading />
-          ) : draft.isError ? (
+            online ? (
+              <Loading />
+            ) : (
+              <Notice>{t("courseCreator:offline")}</Notice>
+            )
+          ) : draft.isError && !draft.data ? (
             <ErrorState retry={() => void draft.refetch()} />
           ) : saved?.state === "created" && saved.course_run_id ? (
             <Button onClick={() => void openCourse(saved.course_run_id!)}>
@@ -132,10 +138,9 @@ export function AcademyCourseDraft({ actor }: { actor: string }) {
                 draftId={draftId}
                 saved={saved}
                 options={options.data}
-                reload={() => {
-                  void draft.refetch().then((result) => {
-                    if (result.isSuccess) setEpoch((value) => value + 1);
-                  });
+                reload={async () => {
+                  await reloadCourseCreatorDraft(cache, actor, draftId);
+                  setEpoch((value) => value + 1);
                 }}
                 onBusy={setBusy}
                 onOpen={openCourse}
@@ -201,7 +206,7 @@ function AcademyCreatorFields({
   draftId: string;
   saved?: CourseCreatorDraft;
   options: DraftOptions;
-  reload: () => void;
+  reload: () => Promise<void>;
   onBusy: (busy: boolean) => void;
   onOpen: (id: string) => Promise<void>;
 }) {

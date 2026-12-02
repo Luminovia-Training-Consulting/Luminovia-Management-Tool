@@ -1,6 +1,6 @@
 /** Revisioned network contract and serial autosaving for the internal course creator. */
 import { useCallback, useRef, useState } from "react";
-import { useQueryClient } from "@tanstack/react-query";
+import { useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { z } from "zod";
 import { requireOnline } from "../../lib/online";
 import { db } from "../../lib/supabase";
@@ -41,6 +41,22 @@ export function courseCreatorDraftsQuery(actor: string, id?: string) {
     staleTime: 0,
     refetchOnWindowFocus: false,
   };
+}
+
+/** Refresh separately so a failed or empty response cannot clear open input. */
+export async function reloadCourseCreatorDraft(
+  cache: QueryClient,
+  actor: string,
+  id: string,
+) {
+  const query = courseCreatorDraftsQuery(actor, id);
+  const revisions = await cache.fetchQuery({
+    ...query,
+    queryKey: [...query.queryKey, "reload"],
+    gcTime: 0,
+  });
+  if (!revisions[0]) throw new Error("course_draft_unavailable");
+  cache.setQueryData(query.queryKey, revisions);
 }
 
 class UnconfirmedDraftWrite extends Error {}

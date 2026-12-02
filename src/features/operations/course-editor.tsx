@@ -421,7 +421,7 @@ export function RunForm({
   creator?: { id: string; saved?: CourseCreatorDraft };
   academy?: boolean;
   sourceSearch?: ReactNode;
-  reloadCreator?: () => void;
+  reloadCreator?: () => Promise<void>;
   companyOnly: boolean;
   focusTarget?: "schedule" | "organisation";
   canPrepareOffer: boolean;

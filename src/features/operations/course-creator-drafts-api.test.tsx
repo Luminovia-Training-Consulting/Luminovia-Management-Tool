@@ -3,11 +3,55 @@ import { type ReactNode } from "react";
 import { act, renderHook } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { expect, it, vi } from "vitest";
-import { useCourseCreatorDraftSaver } from "./course-creator-drafts-api";
+import {
+  courseCreatorDraftsQuery,
+  reloadCourseCreatorDraft,
+  useCourseCreatorDraftSaver,
+} from "./course-creator-drafts-api";
 import type { CourseCreatorSnapshot } from "./course-creator-drafts-schema";
 
 const rpc = vi.hoisted(() => vi.fn());
 vi.mock("../../lib/supabase", () => ({ db: () => ({ rpc }) }));
+
+it("replaces the open revision only when a reload returns a valid draft", async () => {
+  const client = new QueryClient();
+  const actor = "fictional-manager";
+  const id = "c3490000-0000-4000-8000-000000000001";
+  const key = courseCreatorDraftsQuery(actor, id).queryKey;
+  const prior = {
+    id,
+    revision: 1,
+    state: "editing",
+    title: "Prior fictional revision",
+    payload: null,
+    updated_at: "2030-01-01T00:00:00Z",
+    course_run_id: null,
+    next_action: null,
+  };
+  const latest = { ...prior, revision: 2 };
+  client.setQueryData(key, [prior]);
+  const reply = (data: unknown, error: unknown = null) => ({
+    abortSignal: async () => ({ data, error }),
+  });
+  rpc.mockReturnValueOnce(reply(null, new Error("Unavailable")));
+  rpc.mockReturnValueOnce(reply([]));
+  rpc.mockReturnValueOnce(reply([latest]));
+  try {
+    await expect(reloadCourseCreatorDraft(client, actor, id)).rejects.toThrow(
+      "Unavailable",
+    );
+    expect(client.getQueryData(key)).toEqual([prior]);
+    await expect(reloadCourseCreatorDraft(client, actor, id)).rejects.toThrow(
+      "course_draft_unavailable",
+    );
+    expect(client.getQueryData(key)).toEqual([prior]);
+    await reloadCourseCreatorDraft(client, actor, id);
+    expect(client.getQueryData(key)).toEqual([latest]);
+  } finally {
+    rpc.mockClear();
+    client.clear();
+  }
+});
 
 it("replays the exact unconfirmed save before writing newer edits", async () => {
   const id = "c3490000-0000-4000-8000-000000000001";

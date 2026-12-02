@@ -93,6 +93,7 @@ import "./course-creator-drafts-i18n";
 import {
   courseCreatorDraftId,
   courseCreatorDraftsQuery,
+  reloadCourseCreatorDraft,
   type CourseCreatorDraft,
 } from "./course-creator-drafts-api";
 import { CourseSeriesForm } from "./course-series";
@@ -244,6 +245,7 @@ export function CoursesPage() {
     ...courseCreatorDraftsQuery(actor, creatorId),
     enabled: Boolean(creatorId) && online,
     retry: false,
+    refetchOnReconnect: false,
   });
   const creatorRecord = creatorRead.data?.[0];
   const creatorFresh = params.get("startCreator") === "1";
@@ -1782,7 +1784,7 @@ export function CoursesPage() {
             <Notice kind="error">{creatorText("offline")}</Notice>
           ) : creatorRead.isPending && online ? (
             <Loading />
-          ) : creatorRead.isError ? (
+          ) : creatorRead.isError && !creatorRead.data ? (
             <ErrorState retry={() => void creatorRead.refetch()} />
           ) : creatorRecord?.state === "created" ? (
             <Button
@@ -1823,10 +1825,9 @@ export function CoursesPage() {
                   )
                 }
                 initialSchedule={calendarPlan}
-                reloadCreator={() => {
-                  void creatorRead.refetch().then((result) => {
-                    if (result.isSuccess) setCreatorEpoch((epoch) => epoch + 1);
-                  });
+                reloadCreator={async () => {
+                  await reloadCourseCreatorDraft(client, actor, creatorId);
+                  setCreatorEpoch((epoch) => epoch + 1);
                 }}
                 templates={
                   recoveredCompany && recoveredCompany.id !== templateCompanyId
