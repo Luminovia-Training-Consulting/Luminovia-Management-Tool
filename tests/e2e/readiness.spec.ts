@@ -39,7 +39,7 @@ test("management preparation and assigned lecturer acknowledgements update actua
     const template = randomUUID(),
         run = randomUUID(),
         job = randomUUID(),
-        title = `Fictional readiness ${testInfo.project.name}`;
+        title = `Fictional readiness ${testInfo.project.name} ${run.slice(0, 8)}`;
     const sessions = [1, 2].map((day) => ({
         id: randomUUID(),
         course_run_id: run,
