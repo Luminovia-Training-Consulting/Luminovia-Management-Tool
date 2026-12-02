@@ -68,7 +68,47 @@ test("course managers can review, archive and recover multiple courses", async (
   await page.getByRole("button", { name: "Anmelden", exact: true }).click();
   await expect(page).toHaveURL(/\/$/);
   await page.goto("/courses");
-  await page.getByRole("searchbox", { name: "Suchen", exact: true }).fill(marker);
+  await page
+    .getByRole("searchbox", { name: "Suchen", exact: true })
+    .fill(marker);
+  const title = page.getByRole("heading", {
+    name: courses[0].title,
+    exact: true,
+  });
+  const tile = page.locator("article").filter({ has: title });
+  const firstSelection = tile.getByRole("checkbox", {
+    name: `${courses[0].title} (${marker}) auswählen`,
+    exact: true,
+  });
+  const mark = tile.locator(".course-tile-check");
+  await expect(mark).toBeHidden();
+  const selectedText = await title.evaluate((element) => {
+    const selection = element.ownerDocument.getSelection()!;
+    selection.removeAllRanges();
+    const range = element.ownerDocument.createRange();
+    range.selectNodeContents(element);
+    selection.addRange(range);
+    const text = selection.toString();
+    element.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    return text;
+  });
+  expect(selectedText).toBe(courses[0].title);
+  await expect(firstSelection).not.toBeChecked();
+  await title.evaluate((element) =>
+    element.ownerDocument.getSelection()?.removeAllRanges(),
+  );
+  await title.click();
+  await expect(firstSelection).toBeChecked();
+  await expect(mark).toBeVisible();
+  await title.click();
+  await expect(firstSelection).not.toBeChecked();
+  await expect(mark).toBeHidden();
+  await tile.getByRole("button", { name: "Kurs ansehen", exact: true }).click();
+  const courseDetails = page.getByRole("dialog");
+  await expect(courseDetails).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(courseDetails).toBeHidden();
+  await expect(firstSelection).not.toBeChecked();
   const choose = async () => {
     for (const { title } of courses) {
       const checkbox = page.getByRole("checkbox", {

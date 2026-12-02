@@ -26,6 +26,7 @@ export function CourseBulkArchiveSelection({
     <label className={tile ? "course-tile-selection" : "checkbox-label"}>
       <input
         type="checkbox"
+        className={tile ? "sr-only" : undefined}
         checked={checked}
         disabled={!checked && controls.selected.size >= 50}
         aria-label={t("bulkSelectCourse", {

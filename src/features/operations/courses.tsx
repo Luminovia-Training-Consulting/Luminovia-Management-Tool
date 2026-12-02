@@ -20,6 +20,7 @@ import {
   useMemo,
   useRef,
   useState,
+  type MouseEvent,
   type ReactNode,
 } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
@@ -190,6 +191,34 @@ function CourseActionDisclosure({ children }: { children: ReactNode }) {
       </div>
     </details>
   );
+}
+
+/** Let the native checkbox own keyboard and selection state while card text remains selectable. */
+function toggleCourseTileSelection(event: MouseEvent<HTMLElement>) {
+  const { target, currentTarget } = event;
+  if (
+    event.defaultPrevented ||
+    event.altKey ||
+    event.ctrlKey ||
+    event.metaKey ||
+    event.shiftKey ||
+    !(target instanceof Element) ||
+    target.closest(
+      "a, button, input, label, select, textarea, summary, [contenteditable], [role=button]",
+    )
+  )
+    return;
+  const selection = currentTarget.ownerDocument.getSelection();
+  if (
+    selection &&
+    !selection.isCollapsed &&
+    selection.rangeCount > 0 &&
+    selection.getRangeAt(0).intersectsNode(currentTarget)
+  )
+    return;
+  currentTarget
+    .querySelector<HTMLInputElement>(".course-tile-selection > input")
+    ?.click();
 }
 
 /** Combine templates/runs with explicitly requested publication/copy actions. */
@@ -1428,7 +1457,11 @@ export function CoursesPage() {
                     : "noCustomer",
               );
             return (
-              <article className="panel operations-course" key={run.id}>
+              <article
+                className="panel operations-course"
+                key={run.id}
+                onClick={manage ? toggleCourseTileSelection : undefined}
+              >
                 {manage && (
                   <CourseBulkArchiveSelection
                     tile
