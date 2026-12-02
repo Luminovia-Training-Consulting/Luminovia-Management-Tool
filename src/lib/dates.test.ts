@@ -6,6 +6,7 @@ import { describe, expect, it, vi } from "vitest";
 import {
   compareScheduleInstants,
   dateTime,
+  dateTimeOrNull,
   dateTimeRange,
   formatUtcDate,
   money,
@@ -166,6 +167,17 @@ it("renders a placeholder for an unreadable date or unsupported display zone", (
       "Legacy/Zone",
     ),
   ).toBe("–");
+});
+
+it("keeps affected rows readable when a numeric instant, finance date or currency cannot be formatted", () => {
+  expect(dateTimeOrNull(8_640_000_000_000_001, "en", "UTC")).toBeNull();
+  expect(dateTimeOrNull(-8_640_000_000_000_001, "en", "UTC")).toBeNull();
+  expect(dateTimeOrNull(8_640_000_000_000_000, "en", "UTC")).not.toBeNull();
+  expect(formatUtcDate("2026-02-31", "de")).toBe("–");
+  expect(money(Number.NaN, "EUR", "en")).toBe("–");
+  expect(money(Infinity, "EUR", "en")).toBe("–");
+  expect(money(10, "unknown", "en")).toBe("–");
+  expect(money(0, "EUR", "en")).toBe("€0.00");
 });
 
 it("rethrows unexpected formatter failures", () => {

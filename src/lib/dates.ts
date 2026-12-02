@@ -170,6 +170,8 @@ function dateTimeFormatter(
   return formatter;
 }
 
+const maxDateTimeInstant = 8_640_000_000_000_000;
+
 /** Format a valid instant, or let semantic time elements omit unconfirmed data. */
 export function dateTimeOrNull(
   value: string | number,
@@ -178,7 +180,7 @@ export function dateTimeOrNull(
   dateStyle: "medium" | "short" = "medium",
 ) {
   const instant = typeof value === "number" ? value : Date.parse(value);
-  return Number.isFinite(instant)
+  return Math.abs(instant) <= maxDateTimeInstant
     ? (dateTimeFormatter(language, zone, dateStyle)?.format(instant) ?? null)
     : null;
 }
@@ -213,13 +215,19 @@ const maxMoneyFormatters = 32;
 
 /** Format the supplied amount in its original currency without exchange-rate conversion. */
 export function money(amount: number, currency: string, language: string) {
+  if (!Number.isFinite(amount)) return "–";
   const key = JSON.stringify([language, currency]);
   let formatter = moneyFormatters.get(key);
   if (!formatter) {
-    formatter = new Intl.NumberFormat(language, {
-      style: "currency",
-      currency,
-    });
+    try {
+      formatter = new Intl.NumberFormat(language, {
+        style: "currency",
+        currency,
+      });
+    } catch (error) {
+      if (!(error instanceof RangeError)) throw error;
+      return "–";
+    }
     if (moneyFormatters.size >= maxMoneyFormatters)
       moneyFormatters.delete(moneyFormatters.keys().next().value!);
     moneyFormatters.set(key, formatter);
@@ -234,7 +242,6 @@ export function validZone(zone: string) {
 
 /** Display a finance date or timestamp as a calendar date in UTC. */
 export function formatUtcDate(value: string, language: string) {
-  return DateTime.fromISO(value, { zone: "UTC" })
-    .setLocale(language)
-    .toLocaleString(DateTime.DATE_MED);
+  const date = DateTime.fromISO(value, { zone: "UTC", locale: language });
+  return date.isValid ? date.toLocaleString(DateTime.DATE_MED) : "–";
 }
