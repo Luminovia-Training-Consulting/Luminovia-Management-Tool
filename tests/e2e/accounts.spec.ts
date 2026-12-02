@@ -24,12 +24,13 @@ test("individual account roles, scoped invitations and linked status management 
     await expect(
         page.getByRole("heading", {name: "Konten & Zugänge", exact: true}),
     ).toBeVisible();
-    const invite = page.getByRole("heading", {name: "Konto einladen", exact: true});
+    const invite = page.getByText("Konto einladen", {exact: true});
     await expect(invite).toBeVisible();
-    expect(await invite.evaluate((heading) =>
-        Boolean(heading.closest("form")?.previousElementSibling?.querySelector(".account-directory-count"))
-        && Boolean(heading.closest("form")?.nextElementSibling?.querySelector(".account-list")),
-    )).toBe(true);
+    const inviteForm = page.getByRole("form", {name: "Konto einladen", exact: true});
+    await expect(inviteForm).toBeHidden();
+    const controls = page.locator(".panel").filter({has: page.locator("summary").filter({hasText: "Konto einladen"})});
+    await expect(controls.getByRole("searchbox", {name: "Konten suchen"})).toBeVisible();
+    await expect(controls.getByRole("button", {name: "Benutzerkonto erstellen"})).toBeVisible();
     const search = page.getByRole("searchbox", {
         name: "Konten suchen",
         exact: true,
@@ -143,14 +144,18 @@ test("individual account roles, scoped invitations and linked status management 
     await expect(page).toHaveURL(/\/admin\/accounts$/);
     await page.keyboard.press("Escape");
     await expect(details).toBeHidden();
+    await invite.press("Enter");
+    await expect(inviteForm).toBeVisible();
     await page
         .getByLabel("Kontorolle", {exact: true})
         .selectOption("senior_lecturer");
     const email = `account-ui-invite-${suffix}@example.invalid`;
-    await page.getByLabel("E-Mail", {exact: true}).fill(email);
-    await page
-        .getByLabel("Anzeigename", {exact: true})
-        .fill(`Invited Lecturer ${suffix}`);
+    await inviteForm.getByLabel("E-Mail", {exact: true}).fill(email);
+    await invite.click();
+    await expect(inviteForm).toBeHidden();
+    await invite.click();
+    await expect(inviteForm.getByLabel("E-Mail", {exact: true})).toHaveValue(email);
+    await inviteForm.getByLabel("Anzeigename", {exact: true}).fill(`Invited Lecturer ${suffix}`);
     await page
         .getByRole("button", {name: "Einladung senden", exact: true})
         .click();
@@ -314,9 +319,8 @@ test("creates a company from Companies and links direct and invited accounts", a
     await expect(dialog.getByRole("link", {name: "Benutzerkonto öffnen"})).toBeVisible();
     await dialog.getByRole("button", {name: "Schließen"}).click();
 
-    const invite = page.locator("form").filter({
-        has: page.getByRole("heading", {name: "Konto einladen", exact: true}),
-    });
+    await page.getByText("Konto einladen", {exact: true}).click();
+    const invite = page.getByRole("form", {name: "Konto einladen", exact: true});
     await invite.getByLabel("Anzeigename").fill(`Fictional invited contact ${suffix}`);
     await invite.getByLabel("E-Mail").fill(inviteEmail);
     await invite.getByLabel("Kontorolle").selectOption("client");
@@ -400,9 +404,8 @@ test("still sends a lecturer invitation when company access cannot be loaded", a
         });
     });
     await page.goto("/admin/accounts");
-    const invite = page.locator("form").filter({
-        has: page.getByRole("heading", {name: "Konto einladen", exact: true}),
-    });
+    await page.getByText("Konto einladen", {exact: true}).click();
+    const invite = page.getByRole("form", {name: "Konto einladen", exact: true});
     await invite.getByLabel("Anzeigename").fill(`Fictional lecturer ${suffix}`);
     await invite.getByLabel("E-Mail").fill(email);
     await invite.getByLabel("Kontorolle").selectOption("lecturer");

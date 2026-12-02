@@ -572,12 +572,16 @@ function AccountsDirectory({
         <p className="account-directory-count">
           {accountPage && t("count", { count: accountPage.total })}
         </p>
+        <details className="account-directory-invite">
+          <summary>{t("invite")}</summary>
+          <InviteForm
+            allRoles
+            embedded
+            canAssignRoles={canAssign}
+            canCreateOrganisations={canManageCompanies}
+          />
+        </details>
       </section>
-      <InviteForm
-        allRoles
-        canAssignRoles={canAssign}
-        canCreateOrganisations={canManageCompanies}
-      />
       <section
         className="panel"
         aria-busy={searchPending || accounts.isFetching}

@@ -648,6 +648,7 @@ test("admin uses password-only access and publishes a five-session job through t
 
     // Account invitations live on their own current-authority administration page.
     await page.goto("/admin/accounts");
+    await page.getByText("Konto einladen", {exact: true}).click();
     const email = `ui-invite-${randomUUID()}@example.invalid`;
     await page.getByLabel("E-Mail", {exact: true}).fill(email);
     await page

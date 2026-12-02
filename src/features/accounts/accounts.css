@@ -1,7 +1,7 @@
 .account-directory-toolbar {
   display: flex;
   flex-wrap: wrap;
-  align-items: flex-end;
+  align-items: center;
   gap: 0.75rem;
 }
 
@@ -21,8 +21,20 @@
   margin: 0.75rem 0 0;
 }
 
-.account-directory > .admin-form + .panel {
-  margin-block-start: 0;
+.account-directory-invite {
+  margin-block-start: 0.875rem;
+  border-block-start: 1px solid var(--line);
+}
+
+.account-directory-invite > summary {
+  min-block-size: 44px;
+  align-content: center;
+  cursor: pointer;
+  font-weight: 600;
+}
+
+.account-directory-invite > form > p:first-child {
+  margin-block-start: 0.25rem;
 }
 
 .account-directory .account-list-actions {

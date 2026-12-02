@@ -93,10 +93,12 @@ function resultFrom(value: unknown): Result {
  */
 export function InviteForm({
   allRoles = false,
+  embedded = false,
   canAssignRoles = false,
   canCreateOrganisations = false,
 }: {
   allRoles?: boolean;
+  embedded?: boolean;
   canAssignRoles?: boolean;
   canCreateOrganisations?: boolean;
 }) {
@@ -226,9 +228,11 @@ export function InviteForm({
     signature(invitation.variables) === current;
   const result = sameRequest ? invitation.data : undefined;
   const sent = result?.status === "sent" || result?.status === "already_sent";
+  const title = allRoles ? accountText("invite") : t("inviteTitle");
   return (
     <form
-      className="panel admin-form"
+      className={embedded ? "admin-form" : "panel admin-form"}
+      aria-label={embedded ? title : undefined}
       noValidate
       onSubmit={handleSubmit((values) => {
         if (!online || invitation.isPending || !canInvite(values) || sent)
@@ -236,7 +240,7 @@ export function InviteForm({
         invitation.mutate(values);
       })}
     >
-      <h2>{allRoles ? accountText("invite") : t("inviteTitle")}</h2>
+      {!embedded && <h2>{title}</h2>}
       <p>{allRoles ? accountText("inviteHint") : t("inviteHint")}</p>
       <div className="form-row">
         <Field
