@@ -100,6 +100,9 @@ export default function TrainingControl({
   } = report.data;
   const language = i18n.language;
   const number = new Intl.NumberFormat(language, { maximumFractionDigits: 1 });
+  const requiredMinutes = operations
+    ? operations.assigned_minutes + operations.unassigned_minutes
+    : 0;
   const issues =
     operations?.issues.filter(
       (issue) =>
@@ -178,6 +181,17 @@ export default function TrainingControl({
                 <div>
                   <dt>{t("unassignedHours")}</dt>
                   <dd>{number.format(operations.unassigned_minutes / 60)}</dd>
+                </div>
+                <div>
+                  <dt>{t("staffingCoverage")}</dt>
+                  <dd>
+                    {requiredMinutes > 0
+                      ? new Intl.NumberFormat(language, {
+                          style: "percent",
+                          maximumFractionDigits: 1,
+                        }).format(operations.assigned_minutes / requiredMinutes)
+                      : t("noRequiredHours")}
+                  </dd>
                 </div>
               </dl>
               <section aria-label={t("upcomingIssues")}>

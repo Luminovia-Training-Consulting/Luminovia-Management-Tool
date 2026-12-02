@@ -60,8 +60,8 @@ const labels = {
     "No availability was shared for this period.",
   ],
   coverageHelp: [
-    "Im gewählten Zeitraum zählen Unterrichtsstunden pro benötigter Lehrkraft. Mehrere Positionen für einen Termin zählen einzeln.",
-    "Teaching hours in the selected period are counted per required teaching position. Multiple positions for the same session count separately.",
+    "Im gewählten Zeitraum zählen Unterrichtsstunden pro benötigter Lehrkraft. Die Quote zeigt, welcher Anteil der benötigten Stunden besetzt ist. Mehrere Positionen für einen Termin zählen einzeln.",
+    "Teaching hours in the selected period are counted per required teaching position. Staffing coverage is the share of required hours that are assigned. Multiple positions for the same session count separately.",
   ],
   upcoming: ["Anstehende Kurse", "Upcoming courses"],
   active: ["Laufende Kurse", "Active courses"],
@@ -73,6 +73,8 @@ const labels = {
   ],
   assignedHours: ["Besetzte Unterrichtsstunden", "Assigned teaching hours"],
   unassignedHours: ["Offene Unterrichtsstunden", "Unassigned teaching hours"],
+  staffingCoverage: ["Besetzungsquote", "Staffing coverage"],
+  noRequiredHours: ["Kein Stundenbedarf", "No teaching hours required"],
   upcomingIssues: [
     "Kursstarts in den nächsten 3 Tagen",
     "Course starts in the next 3 days",

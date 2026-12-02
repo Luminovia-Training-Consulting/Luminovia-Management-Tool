@@ -419,6 +419,42 @@ it("rejects impossible and oversized periods before any new data request", () =>
   ).toBe(true);
 });
 
+it.each([
+  { assigned: 120, open: 40, label: "75%" },
+  { assigned: 0, open: 60, label: "0%" },
+  { assigned: 0, open: 0, label: "No teaching hours required" },
+])(
+  "shows staffing coverage for $assigned assigned and $open open minutes",
+  async ({ assigned, open, label }) => {
+    await i18n.changeLanguage("en");
+    fake.responses.training_control_center = {
+      time_zone: "UTC",
+      filters: { organisations: [], topics: [] },
+      operations: {
+        upcoming: 1,
+        active: 0,
+        assigned_minutes: assigned,
+        unassigned_minutes: open,
+        unstaffed: 0,
+        partly_staffed: 0,
+        attention: 0,
+        issues: [],
+      },
+      capacity: null,
+      receivables: null,
+    };
+    mount(
+      <TrainingControl
+        actor={teacher}
+        period={{ from: "2030-01-01", until: "2030-02-01" }}
+      />,
+    );
+
+    const coverage = await screen.findByText("Staffing coverage");
+    expect(coverage.nextElementSibling).toHaveTextContent(label);
+  },
+);
+
 it("marks escalations overdue at their deadline without polling the report", async () => {
   vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
   try {
