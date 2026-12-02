@@ -284,6 +284,7 @@ function AttendanceFields({
         <Field id={`arrival-${row.user_id}`} label={t("arrivalTime")}>
           <input
             id={`arrival-${row.user_id}`}
+            disabled={save.isPending}
             type="datetime-local"
             value={arrival}
             onChange={(event) => setArrival(event.target.value)}
@@ -292,6 +293,7 @@ function AttendanceFields({
         <Field id={`departure-${row.user_id}`} label={t("departureTime")}>
           <input
             id={`departure-${row.user_id}`}
+            disabled={save.isPending}
             type="datetime-local"
             value={departure}
             onChange={(event) => setDeparture(event.target.value)}
@@ -303,6 +305,7 @@ function AttendanceFields({
         >
           <textarea
             id={`attendance-note-${row.user_id}`}
+            disabled={save.isPending}
             maxLength={1000}
             value={note}
             onChange={(event) => setNote(event.target.value)}
@@ -315,6 +318,7 @@ function AttendanceFields({
           >
             <input
               id={`attendance-reason-${row.user_id}`}
+              disabled={save.isPending}
               maxLength={500}
               value={reason}
               onChange={(event) => setReason(event.target.value)}

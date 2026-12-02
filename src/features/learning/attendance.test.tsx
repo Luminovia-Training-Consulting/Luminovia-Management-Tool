@@ -693,3 +693,25 @@ it("loads the scoped class totals on demand and hides unauthorised continuation 
   });
   expect(row).not.toBeInTheDocument();
 });
+
+it("locks the submitted attendance fields until a slow response and keeps the notes on failure", async () => {
+  let reject!: (reason: Error) => void;
+  fake.save.mockImplementationOnce(
+    () =>
+      new Promise((_, fail) => {
+        reject = fail;
+      }),
+  );
+  view();
+  const note = await screen.findByLabelText("attendanceNote");
+  fireEvent.change(note, { target: { value: "Unsaved fictional note" } });
+  fireEvent.click(screen.getByRole("button", { name: "attendancepresent" }));
+  await waitFor(() => expect(note).toBeDisabled());
+  expect(screen.getByLabelText("arrivalTime")).toBeDisabled();
+  expect(screen.getByLabelText("departureTime")).toBeDisabled();
+
+  await act(async () => reject(new Error("Fictional connection failure")));
+  await screen.findByText("attendanceSaveFailed");
+  expect(note).toBeEnabled();
+  expect(note).toHaveValue("Unsaved fictional note");
+});
