@@ -1037,30 +1037,36 @@ it("opens the reviewed final amount with its earlier PDF due date and exact inte
 
 it("lets finance approve the agreement, gross final amount, and actual deadline", async () => {
   earnings = [earning(seriesClaim)];
+  let settleApproval!: (result: { data: string; error: null }) => void;
+  const approval = new Promise<{ data: string; error: null }>((resolve) => {
+    settleApproval = resolve;
+  });
   state.mutate.mockImplementation((name) =>
-    Promise.resolve({
-      data:
-        name === "invoice_series_options"
-          ? {
-              claim_id: seriesClaim,
-              currency: "EUR",
-              ceiling: 120,
-              credited: 50,
-              contracts: [
-                {
-                  id: seriesContract,
-                  kind: "master",
-                  version: 2,
-                  effective_from: "2030-01-01T00:00:00Z",
-                },
-              ],
-              can_interim: false,
-              can_final: true,
-              approvals: [],
-            }
-          : seriesEntryId,
-      error: null,
-    }),
+    name === "approve_invoice_series_entry"
+      ? approval
+      : Promise.resolve({
+          data:
+            name === "invoice_series_options"
+              ? {
+                  claim_id: seriesClaim,
+                  currency: "EUR",
+                  ceiling: 120,
+                  credited: 50,
+                  contracts: [
+                    {
+                      id: seriesContract,
+                      kind: "master",
+                      version: 2,
+                      effective_from: "2030-01-01T00:00:00Z",
+                    },
+                  ],
+                  can_interim: false,
+                  can_final: true,
+                  approvals: [],
+                }
+              : seriesEntryId,
+          error: null,
+        }),
   );
   view(["/admin/finance"], ["management"]);
   await userEvent.click(
@@ -1087,6 +1093,13 @@ it("lets finance approve the agreement, gross final amount, and actual deadline"
   await waitFor(() =>
     expect(calls("approve_invoice_series_entry")).toHaveLength(1),
   );
+  const close = dialog.getByRole("button", { name: "Schließen" });
+  expect(close).toBeDisabled();
+  await userEvent.keyboard("{Escape}");
+  expect(amount).toBeVisible();
+  expect(amount).toHaveValue("80,25");
+  expect(amount).toBeDisabled();
+
   expect(calls("approve_invoice_series_entry")[0][1]).toEqual({
     p_claim_id: seriesClaim,
     p_contract_id: seriesContract,
@@ -1096,6 +1109,9 @@ it("lets finance approve the agreement, gross final amount, and actual deadline"
     p_note: "Fiktive Belege geprüft und abgeglichen.",
     p_client_id: expect.any(String),
   });
+  await act(async () => settleApproval({ data: seriesEntryId, error: null }));
+  await waitFor(() => expect(close).toBeEnabled());
+  expect(amount).toHaveValue("");
 });
 
 it("labels a zero-balance close as fully credited and offers no payment action", async () => {
