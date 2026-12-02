@@ -70,6 +70,20 @@ const schema = z.object({
   time_zone: z.string().refine(validZone),
 });
 
+type ProfileFields = z.infer<typeof schema>;
+
+function editableProfile(
+  profile: Pick<Profile, keyof ProfileFields>,
+): ProfileFields {
+  return {
+    display_name: profile.display_name,
+    bio_de: profile.bio_de ?? "",
+    bio_en: profile.bio_en ?? "",
+    phone: profile.phone ?? "",
+    time_zone: profile.time_zone,
+  };
+}
+
 /** Validate own profile fields and IANA zone; confirm only a successful update. */
 function ProfileForm({ profile }: { profile: Profile }) {
   const { t } = useTranslation();
@@ -81,36 +95,29 @@ function ProfileForm({ profile }: { profile: Profile }) {
     handleSubmit,
     reset,
     formState: { errors, dirtyFields },
-  } = useForm<z.infer<typeof schema>>({
+  } = useForm<ProfileFields>({
     resolver: zodResolver(schema),
-    defaultValues: {
-      ...profile,
-      bio_de: profile.bio_de ?? "",
-      bio_en: profile.bio_en ?? "",
-      phone: profile.phone ?? "",
-    },
+    values: editableProfile(profile),
+    resetOptions: { keepDirtyValues: true },
   });
   const mutation = useMutation({
-    mutationFn: async ({
-      bio_de,
-      bio_en,
-      ...values
-    }: z.infer<typeof schema>) => {
+    mutationFn: async (patch: Partial<ProfileFields>) => {
       requireOnline();
       const { data, error } = await db()
         .from("profiles")
-        .update({
-          ...values,
-          ...(dirtyFields.bio_de && { bio_de }),
-          ...(dirtyFields.bio_en && { bio_en }),
-        })
+        .update(patch)
         .eq("id", profile.id)
-        .select("id")
+        .select("display_name,bio_de,bio_en,phone,time_zone")
         .single();
       if (error || !data) throw error ?? new Error("not_saved");
+      return data;
     },
-    onSuccess: async (_, submitted) => {
-      reset(submitted);
+    onSuccess: async (saved) => {
+      reset(editableProfile(saved));
+      client.setQueryData<Profile | null>(
+        profileQuery(profile.id).queryKey,
+        (current) => (current ? { ...current, ...saved } : current),
+      );
       await client.invalidateQueries({ queryKey: ["profile", profile.id] });
       await client.invalidateQueries({
         queryKey: ["contact-visibility", profile.id],
@@ -124,8 +131,13 @@ function ProfileForm({ profile }: { profile: Profile }) {
       noValidate
       onSubmit={handleSubmit((values) => {
         if (mutation.isPending || !online) return;
+        const patch: Partial<ProfileFields> = {};
+        for (const field of schema.keyof().options) {
+          if (dirtyFields[field]) patch[field] = values[field];
+        }
+        if (!Object.keys(patch).length) return;
         setDone(false);
-        mutation.mutate(values);
+        mutation.mutate(patch);
       })}
     >
       <h2>{t("profile")}</h2>

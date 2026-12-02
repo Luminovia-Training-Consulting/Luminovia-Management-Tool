@@ -150,6 +150,39 @@ afterEach(() => {
   clients.length = 0;
   vi.restoreAllMocks();
 });
+it.each(["malformed", "missing", "denied"])(
+  "offers a way back to the readiness overview for a %s course instead of retrying",
+  async (kind) => {
+    if (kind === "missing") data = [];
+    if (kind === "denied")
+      state.rpc.mockImplementation(() => response(null, { code: "42501" }));
+    mount(kind === "malformed" ? "/readiness/not-a-course" : undefined);
+
+    expect(
+      await screen.findByText(
+        "Die Vorbereitung für diesen Kurs ist nicht verfügbar.",
+      ),
+    ).toBeVisible();
+    expect(
+      screen.getByRole("link", { name: "Alle Vorbereitungen" }),
+    ).toHaveAttribute("href", "/readiness");
+    expect(
+      screen.queryByRole("button", { name: /erneut|aktualisieren/i }),
+    ).toBeNull();
+    expect(state.rpc).toHaveBeenCalledTimes(kind === "malformed" ? 0 : 1);
+  },
+);
+
+it("accepts a copied course UUID with uppercase hexadecimal characters", async () => {
+  mount(`/readiness/${run.toUpperCase()}`);
+  expect(
+    await screen.findByRole("heading", { name: data[0].title }),
+  ).toBeVisible();
+  expect(state.rpc).toHaveBeenCalledWith("course_readiness", {
+    p_course_run_id: run,
+  });
+});
+
 it("renders derived requirements as literal authored text and excludes inapplicable failures", async () => {
   const { container } = mount();
   expect(

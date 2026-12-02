@@ -219,7 +219,7 @@ Management can explicitly reopen remaining future positions with a reason and an
 
 On an eligible full or closed offer, join or leave your own waitlist and review your entries from `/jobs`. A reopening/availability notice expresses an opportunity to make the normal current online claim; joining never reserves a place or gives priority over another valid complete claim.
 
-For an assigned teaching day affected by illness, report the day directly in the assignment. Other lecturers find [urgent teaching cover](GUIDE.md#section-replacement-marketplace) in the regular assignment list.
+For an assigned teaching day affected by illness, report the day directly in the assignment. The dialog checks which sessions are still upcoming when you open it and again before confirming. **Meine zugewiesenen Termine / My assigned sessions** shows the remaining sessions after a partial release. Other lecturers find [urgent teaching cover](GUIDE.md#section-replacement-marketplace) in the regular assignment list.
 
 <a id="section-user-guide-calendar-and-availability"></a>
 
@@ -325,7 +325,7 @@ Use **Mehrere Termine bearbeiten / Edit multiple sessions** in the internal edit
 
 When editing an unlocked course schedule in the portal or a dedicated Academy, choose **Wiederholung / Repeat** below the last session. Preview the dates and choose **Wiederholungen ergänzen / Add repeats**. The extra dates remain editable rows in the same course run and are saved with that run. The final row is the starting point, and existing sessions retain their identities.
 
-In the Academy, the signed licence selects Standard or Premium. Standard includes course planning, invitations, materials, curricula and progress. An existing licence with the LMS module keeps the previously licensed Premium access. A package change leaves saved records in place. During grace, continue using views supported by your package and role until the licence expires.
+In the Academy, the signed licence selects Standard or Premium. Standard includes course planning, invitations, materials, curricula and progress. Under **Durchführung und Lernorte / Delivery and learning locations**, enrolled participants can find configured meeting and venue details for their course. An existing licence with the LMS module keeps the previously licensed Premium access. A package change leaves saved records in place. During grace, continue using views supported by your package and role until the licence expires.
 
 For separate drafts from the same template, open **Kursserie planen / Plan a course series**. Enter a first possible start date and use **Starttage wiederholen / Repeat start dates** to fill empty date slots and add more runs, up to 12. Each run keeps its own class, delivery mode and venue. Review the final teaching dates and room/class conflicts before saving the drafts.
 

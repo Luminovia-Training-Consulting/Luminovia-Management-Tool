@@ -587,6 +587,7 @@ const pairs: Record<string, [string, string]> = {
     "A successful claim immediately confirms the entire block. All sessions are checked for conflicts.",
   ],
   sessions: ["Termine", "Sessions"],
+  assignedSessions: ["Meine zugewiesenen Termine", "My assigned sessions"],
   customer: ["Unternehmen", "Company"],
   rate: ["Honorar", "Fee"],
   total: ["Gesamtvergütung", "Total compensation"],

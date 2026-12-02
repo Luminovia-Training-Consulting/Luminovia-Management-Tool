@@ -294,3 +294,25 @@ it("explains an unresolved legacy course-chat membership without confirming with
   ).toBeInTheDocument();
   expect(screen.getByRole("dialog")).toBeInTheDocument();
 });
+
+it("adopts the server's notice rule when an older direct-withdrawal action is opened", async () => {
+  const snapshot = baseline();
+  snapshot.claims[0].requires_approval = false;
+  setup(snapshot);
+  const user = userEvent.setup();
+  const withdraw = await screen.findByRole("button", {
+    name: "Von diesem Auftrag zurücktreten",
+  });
+  snapshot.claims[0].requires_approval = true;
+  await user.click(withdraw);
+  const dialog = within(screen.getByRole("dialog"));
+  expect(
+    await dialog.findByRole("button", { name: "Antrag absenden" }),
+  ).toBeDisabled();
+  expect(dialog.getByLabelText("Begründung")).toBeRequired();
+  expect(
+    state.rpc.mock.calls.filter(
+      ([name]) => name === "request_assignment_withdrawal",
+    ),
+  ).toHaveLength(0);
+});

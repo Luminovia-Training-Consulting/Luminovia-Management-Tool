@@ -1,5 +1,5 @@
 /** Course participation, attendance and assessment reporting for authorized portal actors. */
-import { financeRoots, type FinanceScope } from "../../app/finance-access";
+import type { FinanceScope } from "../../app/finance-access";
 import { useState, type FormEvent, type ReactNode } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { DateTime } from "luxon";
@@ -13,7 +13,6 @@ import {
   Notice,
   PageHeading,
 } from "../../components/common";
-import { portalInternalEdition } from "../../lib/installation-brand";
 import { useOnline } from "../../lib/online";
 import { useAuth } from "../auth/auth-context";
 import {
@@ -552,15 +551,6 @@ export function LearningAnalyticsPage({
   return (
     <div className="portal-analytics">
       <PageHeading title={t("title")} description={t("description")} />
-      {portalInternalEdition && (
-        <div className="form-actions">
-          <Button asChild variant="secondary">
-            <Link to={`${financeRoots[scope ?? "personal"]}/analytics`}>
-              {t("general")}
-            </Link>
-          </Button>
-        </div>
-      )}
       {!online ? (
         <Notice>{t("offline")}</Notice>
       ) : access.isPending ? (

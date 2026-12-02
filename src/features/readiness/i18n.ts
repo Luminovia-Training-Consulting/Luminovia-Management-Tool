@@ -20,6 +20,7 @@ const de = {
   intro:
     "Verbindliche Vorbereitung aus den aktuellen Kursdaten. Nur bestätigte Serverdaten zählen.",
   overview: "Alle Vorbereitungen",
+  unavailableCourse: "Die Vorbereitung für diesen Kurs ist nicht verfügbar.",
   detail: "Vorbereitung öffnen",
   refresh: "Aktualisieren",
   empty: "Zurzeit sind keine Vorbereitungen für dich freigegeben.",
@@ -164,6 +165,7 @@ const en = {
   intro:
     "Reliable preparation derived from current course records. Only confirmed server data counts.",
   overview: "All preparation",
+  unavailableCourse: "Preparation for this course is unavailable.",
   detail: "Open preparation",
   refresh: "Refresh",
   empty: "No course preparation is currently available to you.",

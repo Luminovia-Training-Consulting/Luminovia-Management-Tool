@@ -89,6 +89,7 @@ function ExpenseWorkspace({ actor, zone, manager }: Props) {
   const online = useOnline();
   const [period, setPeriod] = useState(() => periodFor(zone, "year"));
   const [formDates, setFormDates] = useState(period);
+  const [invalidPeriod, setInvalidPeriod] = useState(false);
   const [filters, setFilters] =
     useState<Omit<ExpenseReportFilters, keyof Period>>(noFilters);
   const [editor, setEditor] = useState<Expense | "new" | null>(null);
@@ -116,13 +117,24 @@ function ExpenseWorkspace({ actor, zone, manager }: Props) {
   const setFilter = (key: FilterName, value: string) => {
     setFilters((current) => ({ ...current, [key]: value || null }));
   };
-  const setCurrentPeriod = (updated: Period) => {
+  const editDates = (updated: Period) => {
+    setInvalidPeriod(false);
     setFormDates(updated);
+  };
+  const setCurrentPeriod = (updated: Period) => {
+    editDates(updated);
     setPeriod(updated);
   };
   const submitDates = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    setPeriod(formDates);
+    const from = DateTime.fromISO(formDates.p_from, { zone: "utc" });
+    const through = DateTime.fromISO(formDates.p_through, { zone: "utc" });
+    const span = through.diff(from, "days").days;
+    if (!(span >= 0 && span < 366)) {
+      setInvalidPeriod(true);
+      return;
+    }
+    setCurrentPeriod(formDates);
   };
   const dimensions: {
     name: FilterName;
@@ -256,7 +268,7 @@ function ExpenseWorkspace({ actor, zone, manager }: Props) {
               max={formDates.p_through}
               required
               onChange={(event) =>
-                setFormDates({
+                editDates({
                   ...formDates,
                   p_from: event.currentTarget.value,
                 })
@@ -271,7 +283,7 @@ function ExpenseWorkspace({ actor, zone, manager }: Props) {
               min={formDates.p_from}
               required
               onChange={(event) =>
-                setFormDates({
+                editDates({
                   ...formDates,
                   p_through: event.currentTarget.value,
                 })
@@ -282,6 +294,7 @@ function ExpenseWorkspace({ actor, zone, manager }: Props) {
             {t("applyFilters")}
           </Button>
         </div>
+        {invalidPeriod && <Notice kind="error">{t("invalidPeriod")}</Notice>}
       </form>
       <div className="form-row expense-dimensions">
         {dimensions.map(({ name, label, values }) => (

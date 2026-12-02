@@ -265,7 +265,12 @@ export function JobDetail() {
     ].includes(result)
       ? `claim_${result}`
       : "error";
-  const sessions = [...job.job_sessions].sort(
+  const assignedSessions =
+    ownClaim?.status === "confirmed"
+      ? ownClaim.assignment_sessions.filter(({ released_at }) => !released_at)
+      : undefined;
+  const sessionLabel = t(assignedSessions ? "assignedSessions" : "sessions");
+  const sessions = [...(assignedSessions ?? job.job_sessions)].sort(
     (a, b) => Date.parse(a.starts_at) - Date.parse(b.starts_at),
   );
   const period =
@@ -397,13 +402,13 @@ export function JobDetail() {
                 </p>
               </>
             )}
-            <h2>{t("sessions")}</h2>
+            <h2>{sessionLabel}</h2>
             <p className="muted">
               {t("timezone")}: {zone}
               {zone !== job.time_zone && ` · ${job.time_zone}`}
             </p>
             {sessions.length > 0 && (
-              <SessionScroll label={t("sessions")}>
+              <SessionScroll label={sessionLabel}>
                 <ol className="session-list">
                   {sessions.map((s) => (
                     <li key={s.id}>

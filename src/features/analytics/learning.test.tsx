@@ -390,3 +390,13 @@ it("prints only the fresh report snapshot and removes it after printing", async 
     print.mockRestore();
   }
 });
+
+it("leaves general analytics navigation to the permission-aware finance workspace", async () => {
+  open(access);
+  await screen.findByText(report.courses[0].title);
+  expect(
+    screen.queryByRole("link", {
+      name: /Assignments, teaching time and finance|Aufträge, Lehrzeit und Finanzen/,
+    }),
+  ).toBeNull();
+});

@@ -1,4 +1,4 @@
-import { useId, useState, type MouseEvent } from "react";
+import { useId, useState, type FormEvent, type MouseEvent } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { DateTime } from "luxon";
 import { useNavigate } from "react-router-dom";
@@ -20,6 +20,31 @@ const receipt = z.object({
   teaching_date: z.iso.date(),
 });
 
+function upcomingTeachingDays(
+  claim: Claim,
+  zone: string,
+  language: string,
+  now: number,
+) {
+  const days = new Map<string, { id: string; label: string }>();
+  for (const session of claim.assignment_sessions) {
+    if (session.released_at || !(Date.parse(session.starts_at) > now)) continue;
+    const local = DateTime.fromISO(session.starts_at, { zone });
+    const date = local.toISODate();
+    if (date && !days.has(date))
+      days.set(date, {
+        id: session.id,
+        label: local.setLocale(language).toLocaleString(DateTime.DATE_HUGE),
+      });
+  }
+  return days;
+}
+
+function currentTeachingDays(claim: Claim, zone: string, language: string) {
+  const now = Date.now();
+  return { now, days: upcomingTeachingDays(claim, zone, language, now) };
+}
+
 export function JobSickDay({ claim, zone }: { claim: Claim; zone: string }) {
   const { t, i18n } = useTranslation("sickDay");
   const navigate = useNavigate();
@@ -31,19 +56,7 @@ export function JobSickDay({ claim, zone }: { claim: Claim; zone: string }) {
   const [dialogOpen, setDialogOpen] = useState(false);
   const [now, setNow] = useState(Date.now);
   const [selected, setSelected] = useState("");
-  const days = new Map<string, { id: string; label: string }>();
-  for (const session of claim.assignment_sessions) {
-    if (session.released_at || Date.parse(session.starts_at) <= now) continue;
-    const local = DateTime.fromISO(session.starts_at, { zone });
-    const date = local.toISODate();
-    if (date && !days.has(date))
-      days.set(date, {
-        id: session.id,
-        label: local
-          .setLocale(i18n.language)
-          .toLocaleString(DateTime.DATE_HUGE),
-      });
-  }
+  const days = upcomingTeachingDays(claim, zone, i18n.language, now);
   const dates = [...days.keys()].sort();
   const session = days.get(selected);
   const report = useMutation({
@@ -70,10 +83,32 @@ export function JobSickDay({ claim, zone }: { claim: Claim; zone: string }) {
 
   function open(event: MouseEvent<HTMLButtonElement>) {
     setTrigger(event.currentTarget);
-    setNow(Date.now());
+    const { now: openedAt, days: available } = currentTeachingDays(
+      claim,
+      zone,
+      i18n.language,
+    );
+    setNow(openedAt);
     setDialogOpen(true);
-    setSelected(dates[0] ?? "");
+    setSelected([...available.keys()].sort()[0] ?? "");
     report.reset();
+  }
+
+  function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!session || !online || report.isPending) return;
+    const { now: submittedAt, days: available } = currentTeachingDays(
+      claim,
+      zone,
+      i18n.language,
+    );
+    if (available.get(selected)?.id !== session.id) {
+      report.reset();
+      setNow(submittedAt);
+      setSelected("");
+      return;
+    }
+    report.mutate(session.id);
   }
 
   if (!dates.length && !dialogOpen) return null;
@@ -97,27 +132,28 @@ export function JobSickDay({ claim, zone }: { claim: Claim; zone: string }) {
           if (!value && !report.isPending) setDialogOpen(false);
         }}
       >
-        <form
-          className="job-life-form"
-          onSubmit={(event) => {
-            event.preventDefault();
-            if (session) report.mutate(session.id);
-          }}
-        >
-          <Field id={dayId} label={t("day")}>
-            <select
-              id={dayId}
-              value={selected}
-              disabled={report.isPending}
-              onChange={(event) => setSelected(event.target.value)}
-            >
-              {dates.map((date) => (
-                <option key={date} value={date}>
-                  {days.get(date)?.label}
+        <form className="job-life-form" onSubmit={submit}>
+          {dates.length ? (
+            <Field id={dayId} label={t("day")}>
+              <select
+                id={dayId}
+                value={session ? selected : ""}
+                disabled={report.isPending}
+                onChange={(event) => setSelected(event.target.value)}
+              >
+                <option value="" disabled>
+                  {t("chooseDay")}
                 </option>
-              ))}
-            </select>
-          </Field>
+                {dates.map((date) => (
+                  <option key={date} value={date}>
+                    {days.get(date)?.label}
+                  </option>
+                ))}
+              </select>
+            </Field>
+          ) : (
+            <Notice>{t("noUpcomingDays")}</Notice>
+          )}
           {report.isError && (
             <Notice kind="error">
               {t(needsReview ? "financialReview" : "failed")}

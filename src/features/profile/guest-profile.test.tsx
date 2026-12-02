@@ -167,21 +167,24 @@ it("saves English as the account language and applies it only after confirmation
 });
 
 it.each([
-  ["Zeitzone", {}],
+  ["Zeitzone", { time_zone: "Australia/Adelaide" }],
   ["Über mich (Deutsch)", { bio_de: "Updated biography" }],
   ["Über mich (Englisch)", { bio_en: "Updated biography" }],
 ])(
-  "updates %s without overwriting either untouched biography",
-  async (field, biography) => {
+  "updates %s without overwriting fields changed by another tab",
+  async (field, patch) => {
     await i18n.changeLanguage("de");
     fake.rpc.mockResolvedValue({
       data: { username: "fictional-guest", version: 1 },
       error: null,
     });
-    const update = vi.fn(() => ({
+    const update = vi.fn((changes: object) => ({
       eq: () => ({
         select: () => ({
-          single: async () => ({ data: { id: "guest-own" }, error: null }),
+          single: async () => {
+            profile = { ...profile, ...changes };
+            return { data: { ...profile }, error: null };
+          },
         }),
       }),
     }));
@@ -193,7 +196,7 @@ it.each([
         }),
       }),
     }));
-    const profile = {
+    let profile = {
       id: "guest-own",
       luminovia_user_id: "LV-0001-0002-0003-0004-0005",
       display_name: "Fictional Guest",
@@ -232,15 +235,20 @@ it.each([
       await user.clear(biographyInput);
       await user.type(biographyInput, "Updated biography");
     }
-    await user.click(screen.getByRole("button", { name: "Profil speichern" }));
+    const newPhone = "+61 000 000 000";
+    await act(async () => {
+      profile = { ...profile, phone: newPhone };
+      client.setQueryData(["profile", "guest-own"], { ...profile });
+    });
     await waitFor(() =>
-      expect(update).toHaveBeenCalledWith({
-        display_name: "Fictional Guest",
-        phone: "",
-        time_zone:
-          field === "Zeitzone" ? "Australia/Adelaide" : "Europe/Berlin",
-        ...biography,
-      }),
+      expect(screen.getByRole("textbox", { name: "Telefon" })).toHaveValue(
+        newPhone,
+      ),
+    );
+    await user.click(screen.getByRole("button", { name: "Profil speichern" }));
+    await waitFor(() => expect(update).toHaveBeenCalledExactlyOnceWith(patch));
+    expect(screen.getByRole("textbox", { name: "Telefon" })).toHaveValue(
+      newPhone,
     );
   },
 );
