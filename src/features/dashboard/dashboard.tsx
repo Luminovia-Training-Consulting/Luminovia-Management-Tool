@@ -242,38 +242,46 @@ export function Dashboard() {
         teaching={teaching}
         jobCounts={jobSummary?.management ?? undefined}
       />
-      {staff && (
-        <div className="dashboard-offers">
-          <section aria-label={matching ? dashboard("matches") : t("openJobs")}>
+      <div className="dashboard-bottom">
+        {staff && (
+          <section
+            className={
+              suggested.length ? "dashboard-offers" : "panel dashboard-offers"
+            }
+            aria-label={matching ? dashboard("matches") : t("openJobs")}
+          >
             <div className="section-heading">
               <h2>{matching ? dashboard("matches") : t("openJobs")}</h2>
-              <TextLink to="/jobs">{t("all")}</TextLink>
+              <TextLink to="/jobs">{dashboard("browseJobs")}</TextLink>
             </div>
-            {matching && (
-              <p className="dashboard-matching-hint">
-                {dashboard("matchingHint")}
-              </p>
-            )}
             {jobs.isPending ? (
               <Loading />
             ) : jobs.isError ? (
               <ErrorState retry={() => void jobs.refetch()} />
             ) : suggested.length ? (
-              <div className="dashboard-jobs">
-                {suggested.slice(0, 2).map((job, index) => (
-                  <JobCard key={job.id} job={job} index={index} />
-                ))}
-              </div>
+              <>
+                {matching && (
+                  <p className="dashboard-matching-hint">
+                    {dashboard("matchingHint")}
+                  </p>
+                )}
+                <div className="dashboard-jobs">
+                  {suggested.slice(0, 2).map((job, index) => (
+                    <JobCard key={job.id} job={job} index={index} />
+                  ))}
+                </div>
+              </>
             ) : (
-              <div className="panel empty-state">
-                <BriefcaseBusiness aria-hidden="true" />
-                <p>{t("noJobs")}</p>
-              </div>
+              <p className="dashboard-offers-empty muted">
+                {dashboard(
+                  jobSummary?.open_count ? "noSuggestedJobs" : "noOpenJobs",
+                )}
+              </p>
             )}
           </section>
-        </div>
-      )}
-      <FinancialSummaryCards />
+        )}
+        <FinancialSummaryCards />
+      </div>
     </section>
   );
 }

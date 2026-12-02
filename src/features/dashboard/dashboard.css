@@ -190,8 +190,41 @@
   color: var(--widget-accent);
 }
 
+.dashboard-bottom:not(:empty) {
+  display: grid;
+  align-items: start;
+  gap: 16px;
+  min-width: 0;
+}
+
+.dashboard-bottom:empty {
+  display: none;
+}
+
 .dashboard-offers {
   min-width: 0;
+}
+
+.dashboard-offers.panel {
+  padding: 16px 20px;
+}
+
+.dashboard-offers.panel .section-heading {
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  min-height: 0;
+  margin-block-end: 8px;
+}
+
+.dashboard-offers-empty {
+  margin: 0;
+  font-size: 0.875rem;
+}
+
+@media (min-width: 1040px) {
+  .dashboard-bottom:has(> .dashboard-offers.panel + .dashboard-financial) {
+    grid-template-columns: minmax(0, 4fr) minmax(0, 6fr);
+  }
 }
 
 .dashboard-page .dashboard-widgets {

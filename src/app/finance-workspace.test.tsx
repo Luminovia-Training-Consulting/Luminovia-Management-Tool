@@ -33,8 +33,8 @@ vi.mock("../features/analytics/learning-api", () => ({
     }),
   }),
 }));
-vi.mock(import("react-i18next"), async (importOriginal) => ({
-  ...(await importOriginal()),
+vi.mock("react-i18next", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("react-i18next")>()),
   useTranslation: () => ({ t: (key: string) => key }),
 }));
 

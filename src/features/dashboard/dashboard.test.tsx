@@ -376,13 +376,25 @@ describe("role-aware dashboard previews", () => {
     const offers = screen.getByRole("region", { name: i18n.t("openJobs") });
     expect(within(offers).getByRole("status")).toBeVisible();
     expect(
-      within(offers).queryByText(i18n.t("noJobs")),
+      within(offers).queryByText(i18n.t("dashboard:noOpenJobs")),
     ).not.toBeInTheDocument();
     expect(
       screen.queryByText("Fictional delayed offer"),
     ).not.toBeInTheDocument();
     await act(async () => release());
     expect(await screen.findByText("Fictional delayed offer")).toBeVisible();
+  });
+  it("shows a short empty jobs message with a link to browse the catalogue", async () => {
+    setup();
+    const offers = within(
+      await screen.findByRole("region", { name: i18n.t("openJobs") }),
+    );
+    expect(
+      await offers.findByText(i18n.t("dashboard:noOpenJobs")),
+    ).toBeVisible();
+    expect(
+      offers.getByRole("link", { name: i18n.t("dashboard:browseJobs") }),
+    ).toHaveAttribute("href", "/jobs");
   });
   it("a denied job refresh hides the retained offers and retries just the jobs widget", async () => {
     (fake.rpcData.job_dashboard as { suggestions: unknown[] }).suggestions = [

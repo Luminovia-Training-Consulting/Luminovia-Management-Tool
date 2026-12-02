@@ -74,6 +74,9 @@ describe("dashboard finance cards", () => {
     expect(link.getAttribute("href")).toBe("/admin/finance");
     expect(link.textContent).toContain("69.01");
     expect(link.textContent).toContain("100.01");
+    expect(
+      screen.getByText("69% platform share of known contract value"),
+    ).toBeVisible();
     expect(fake.rpc.mock.calls).toEqual([["dashboard_financial_summary"]]);
 
     fake.actor = "lecturer";
@@ -93,10 +96,29 @@ describe("dashboard finance cards", () => {
       name: /Your accepted compensation/,
     });
     expect(ownLink.getAttribute("href")).toBe("/finance");
+    expect(
+      screen.queryByText(/platform share of known contract value/),
+    ).toBeNull();
     expect(fake.rpc.mock.calls).toEqual([
       ["dashboard_financial_summary"],
       ["dashboard_financial_summary"],
     ]);
+  });
+
+  it("compares only positive known totals within each currency", async () => {
+    reply([
+      { ...platform[0], currency: "EUR", amount: 0, accepted_gross: 0 },
+      { ...platform[0], currency: "CHF", amount: 15, accepted_gross: 60 },
+      { ...platform[0], currency: "USD", amount: 45, accepted_gross: 30 },
+    ]);
+    renderCards();
+    expect(await screen.findAllByRole("link")).toHaveLength(3);
+    expect(
+      screen.getAllByText(/platform share of known contract value/),
+    ).toHaveLength(1);
+    expect(
+      screen.getByText("25% platform share of known contract value"),
+    ).toBeVisible();
   });
 
   it("retries failed totals and links company cards to the company portal", async () => {

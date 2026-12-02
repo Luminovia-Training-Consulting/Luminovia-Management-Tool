@@ -240,6 +240,11 @@ const pairs: Record<string, [string, string]> = {
     "Vereinbarte Dozierendenhonorare",
     "Accepted lecturer compensation",
   ],
+  dashboardFinance: ["Finanzüberblick", "Finance snapshot"],
+  dashboardShare: [
+    "{{percent}} Plattformanteil am bekannten Auftragswert",
+    "{{percent}} platform share of known contract value",
+  ],
   acceptedPlatform: [
     "Bekannter vereinbarter Plattformanteil",
     "Known accepted platform share",

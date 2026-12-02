@@ -241,6 +241,15 @@ const pairs: Record<string, [string, string]> = {
   ],
   retry: ["Bereich neu laden", "Reload section"],
   loading: ["Wird geladen …", "Loading…"],
+  browseJobs: ["Aufträge ansehen", "Browse jobs"],
+  noOpenJobs: [
+    "Derzeit sind keine Aufträge offen.",
+    "There are no open jobs right now.",
+  ],
+  noSuggestedJobs: [
+    "Derzeit gibt es keine Auftragsvorschläge.",
+    "There are no job suggestions right now.",
+  ],
   matches: ["Passend zu deiner Expertise", "Matched to your expertise"],
   matchingHint: [
     "Vorschläge anhand deiner angegebenen Fachgebiete. Die verbindliche Prüfung erfolgt bei der Übernahme.",
