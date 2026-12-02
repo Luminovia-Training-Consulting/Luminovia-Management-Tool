@@ -1,6 +1,7 @@
 import { infiniteQueryOptions, queryOptions } from "@tanstack/react-query";
 import type { z } from "zod";
 import { db } from "../../lib/supabase";
+import { throwPagedReadError } from "../../lib/paged-read";
 import { requireOnline } from "../../lib/online";
 import {
   calendarInvitationRecipients,
@@ -24,7 +25,7 @@ export const ownInvitationsQuery = (
     initialPageParam: null as z.infer<typeof calendarInvitationCursor> | null,
     queryFn: async ({ signal, pageParam }) => {
       requireOnline();
-      const { data, error } = await db()
+      const { data, error, status } = await db()
         .rpc(
           "calendar_invitations",
           eventId
@@ -34,7 +35,7 @@ export const ownInvitationsQuery = (
               : {},
         )
         .abortSignal(signal);
-      if (error) throw error;
+      if (error) throwPagedReadError(error, status);
       return ownCalendarInvitations.parse(data);
     },
     getNextPageParam: (page) => page.next_cursor ?? undefined,

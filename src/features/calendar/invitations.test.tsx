@@ -1,8 +1,8 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen, within } from "@testing-library/react";
+import { cleanup, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
-import { beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import i18n from "../../lib/i18n";
 import {
   CalendarInvitationEditor,
@@ -32,8 +32,9 @@ const query = (data: unknown) => ({
   abortSignal: async () => ({ data, error: null }),
 });
 
+let client: QueryClient;
 function setup(subject: React.ReactNode) {
-  const client = new QueryClient();
+  client = new QueryClient();
   render(
     <QueryClientProvider client={client}>
       <MemoryRouter initialEntries={["/calendar#calendar-invitations"]}>
@@ -47,18 +48,24 @@ beforeEach(async () => {
   mock.rpc.mockReset();
   await i18n.changeLanguage("de");
 });
+afterEach(() => {
+  cleanup();
+  client?.clear();
+});
+
+const firstInvitation = {
+  event_id: event.id,
+  event_version: event.version,
+  title: event.title,
+  starts_at: event.starts_at,
+  ends_at: event.ends_at,
+  time_zone: event.time_zone,
+  revision: 2,
+  response: "pending",
+};
 
 it("confirms a response only after submitting the exact displayed invitation revision", async () => {
-  const invitation = {
-    event_id: event.id,
-    event_version: event.version,
-    title: event.title,
-    starts_at: event.starts_at,
-    ends_at: event.ends_at,
-    time_zone: event.time_zone,
-    revision: 2,
-    response: "pending",
-  };
+  const invitation = { ...firstInvitation };
   mock.rpc.mockImplementation((name: string) => {
     if (name === "calendar_invitations")
       return query({ items: [invitation], next_cursor: null });
@@ -82,6 +89,87 @@ it("confirms a response only after submitting the exact displayed invitation rev
     p_expected_revision: 2,
     p_response: "tentative",
   });
+});
+
+it("keeps loaded invitations and retries only the failed page on a temporary error", async () => {
+  const first = firstInvitation;
+  const second = {
+    ...first,
+    event_id: "89414ef2-d764-4472-b75e-e35903ba9248",
+    title: "Fictional follow-up",
+  };
+  const cursor = { at: first.starts_at, id: first.event_id };
+  let failed = false;
+  mock.rpc.mockImplementation(
+    (_name: string, args: { p_after_id?: string }) => {
+      if (!args.p_after_id)
+        return query({ items: [first], next_cursor: cursor });
+      if (failed) return query({ items: [second], next_cursor: null });
+      failed = true;
+      return {
+        abortSignal: async () => ({
+          data: null,
+          error: { message: "Gateway unavailable" },
+          status: 503,
+        }),
+      };
+    },
+  );
+
+  setup(<CalendarInvitationOverview actor="recipient" />);
+  const user = userEvent.setup();
+  await user.click(
+    await screen.findByRole("button", { name: "Weitere Einladungen laden" }),
+  );
+  const retry = await screen.findByRole("button", {
+    name: "Weitere Ergebnisse erneut laden",
+  });
+  expect(screen.getByRole("heading", { name: first.title })).toBeVisible();
+  expect(
+    screen.getByRole("button", { name: "Vorläufig zusagen" }),
+  ).toBeEnabled();
+  await user.click(retry);
+  expect(
+    await screen.findByRole("heading", { name: second.title }),
+  ).toBeVisible();
+  expect(mock.rpc.mock.calls).toEqual([
+    ["calendar_invitations", {}],
+    ["calendar_invitations", { p_after_at: cursor.at, p_after_id: cursor.id }],
+    ["calendar_invitations", { p_after_at: cursor.at, p_after_id: cursor.id }],
+  ]);
+});
+
+it("does not retain an invitation page after an access denial", async () => {
+  const first = firstInvitation;
+  mock.rpc.mockImplementation((_name: string, args: { p_after_id?: string }) =>
+    args.p_after_id
+      ? {
+          abortSignal: async () => ({
+            data: null,
+            error: { code: "42501" },
+            status: 403,
+          }),
+        }
+      : query({
+          items: [first],
+          next_cursor: { at: first.starts_at, id: first.event_id },
+        }),
+  );
+
+  setup(<CalendarInvitationOverview actor="recipient" />);
+  const user = userEvent.setup();
+  await user.click(
+    await screen.findByRole("button", { name: "Weitere Einladungen laden" }),
+  );
+  expect(
+    await screen.findByRole("button", { name: "Erneut versuchen" }),
+  ).toBeVisible();
+  expect(
+    screen.queryByRole("heading", { name: first.title }),
+  ).not.toBeInTheDocument();
+  expect(
+    screen.queryByRole("button", { name: "Weitere Ergebnisse erneut laden" }),
+  ).not.toBeInTheDocument();
 });
 
 it("uses the public account code to invite and the server revision to withdraw", async () => {
