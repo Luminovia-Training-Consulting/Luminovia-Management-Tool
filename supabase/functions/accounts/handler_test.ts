@@ -480,6 +480,52 @@ Deno.test(
     },
 );
 Deno.test(
+    "reviewed role changes use the checked account path and preserve placement parameters",
+    async () => {
+        const classId = "66666666-6666-4666-8666-666666666666";
+        const {handler, request} = fixture({
+            rpc: async (token, name, args) => {
+                assert.equal(token, "test-token");
+                assert.equal(name, "set_account_roles_checked");
+                assert.deepEqual(args, {
+                    p_user_id: id,
+                    p_roles: ["lecturer", "participant", "client"],
+                    p_expected_roles: ["lecturer"],
+                    p_organisation_id: key,
+                    p_participant_organisation_id: key,
+                    p_participant_class_id: classId,
+                });
+                return {data: null, error: {code: "PT409"}};
+            },
+        });
+        const response = await handler(request(`v1/users/${id}/roles`, "PUT", {
+            roles: ["lecturer", "participant", "client"],
+            expected_roles: ["lecturer"],
+            organisation_id: key,
+            participant_placement: {organisation_id: key, class_id: classId},
+        }));
+        assert.equal(response.status, 409);
+        assert.deepEqual(await response.json(), {error: "account_access_conflict"});
+    },
+);
+
+Deno.test(
+    "invalid reviewed role sets never reach the role writer",
+    async () => {
+        const {handler, request, calls} = fixture();
+        for (const expected_roles of [null, "lecturer", ["unavailable"], Array(9).fill("guest")]) {
+            calls.length = 0;
+            const response = await handler(request(`v1/users/${id}/roles`, "PUT", {
+                roles: ["lecturer"],
+                expected_roles,
+            }));
+            assert.equal(response.status, 400);
+            assert.deepEqual(calls, ["authenticate"]);
+        }
+    },
+);
+
+Deno.test(
     "database permission rejection remains a real forbidden response",
     async () => {
         const {handler, request} = fixture({

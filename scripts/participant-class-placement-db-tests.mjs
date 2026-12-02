@@ -96,5 +96,17 @@ await withTestDatabase("participant_class_placement", async ({ sql, actor }) => 
   await call(company, `public.remove_company_participant(${q(org)},${q(invited)},${invitedVersion},${q(randomUUID())})`);
   assert.equal((await membership(invited)).class_id, null);
   await assert.rejects(selectClass(company, invited, second, invitedVersion + 1), /42501/);
+
+  const reviewed = randomUUID();
+  await sql(`insert into auth.users(id,email,email_confirmed_at) values(${q(reviewed)},${q(email(reviewed))},now());
+    insert into public.user_roles(user_id,role) values(${q(reviewed)},'lecturer'),(${q(reviewed)},'participant');`);
+  const reviewedPlacement = (expected) => call(manager,
+    `public.set_account_roles_checked(${q(reviewed)},array['participant'],${expected},null,${q(org)},${q(first)})`);
+  await assert.rejects(reviewedPlacement("array['lecturer']"), /PT409/);
+  assert.equal(await sql(`select count(*) from private.company_participant_memberships
+    where user_id=${q(reviewed)} and organisation_id=${q(org)}`), "0");
+  assert.deepEqual((await reviewedPlacement("array['lecturer','participant']")).roles, ["participant"]);
+  assert.equal((await membership(reviewed)).class_id, first);
+  assert.equal((await membership(reviewed)).status, "pending");
 });
 console.log("PASS manager placement, company invitation, consent, stale writes, revocation and cross-company class denial.");

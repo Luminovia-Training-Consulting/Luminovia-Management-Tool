@@ -356,6 +356,42 @@ await withTestDatabase("accounts_test", async ({sql, actor}) => {
         await assert.rejects(rpc(manager, "manage_client_organisation", [admin, org, false]), /42501/);
     });
     await check(
+        "A reviewed role change rejects a newer role set before changing roles or granting company access",
+        async () => {
+            const target = randomUUID();
+            await sql(`insert into auth.users(id,email) values('${target}','${target}@example.invalid');
+              insert into public.user_roles(user_id,role) values('${target}','lecturer');`);
+            const reviewed = await rpc(manager, "account_users", [target, 25, 0]);
+            assert.deepEqual(reviewed.items[0].roles, ["lecturer"]);
+            await rpc(admin, "set_account_roles", [target, "{lecturer,participant}"]);
+            const grantCompany = (expected) => rpc(manager, "set_account_roles_checked", [
+                target, "{client,lecturer,participant}", expected, org,
+            ]);
+            await assert.rejects(grantCompany("{lecturer}"), /PT409/);
+            assert.deepEqual((await rpc(target, "account_me")).roles, ["lecturer", "participant"]);
+            assert.equal(await sql(`select count(*) from public.client_organisation_memberships
+              where user_id='${target}' and removed_at is null`), "0");
+            assert.equal(await sql(`select count(*) from public.audit_events
+              where resource_id='${target}' and action='account.roles_changed'`), "1");
+            assert.deepEqual((await grantCompany("{participant,lecturer}")).roles, [
+                "client", "lecturer", "participant",
+            ]);
+            assert.equal(await sql(`select count(*) from public.client_organisation_memberships
+              where user_id='${target}' and organisation_id='${org}' and removed_at is null`), "1");
+            await assert.rejects(rpc(lecturer, "set_account_roles_checked", [
+                target, "{lecturer}", "{guest}",
+            ]), /42501/);
+
+            const ownRoles = "{admin}";
+            await rpc(owner, "set_account_roles", [admin, "{admin,lecturer}"]);
+            await assert.rejects(rpc(admin, "set_account_roles_checked", [
+                admin, "{admin,management}", ownRoles,
+            ]), /PT409/);
+            assert.deepEqual((await rpc(admin, "account_me")).roles, ["admin", "lecturer"]);
+            await rpc(admin, "set_account_roles_checked", [admin, ownRoles, "{lecturer,admin}"]);
+        },
+    );
+    await check(
         "Concurrent mutual administrator removal cannot eliminate every administrator",
         async () => {
             const results = await Promise.allSettled([

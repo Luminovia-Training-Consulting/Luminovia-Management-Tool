@@ -470,7 +470,7 @@ export const accountOpenApi = {
             put: {
                 operationId: "setAccountRoles",
                 summary: "Audited role assignment; self/last-admin protection",
-                description: "Save the explicit roles for this account. Internal administrators can change their own administration, management, lecturer, participant and company roles, subject to the last-admin and active-teaching checks. Management can assign eligible roles to subordinate accounts. An optional subordinate participant placement is saved with the role change. New company links require the participant's acceptance and do not create a course enrolment.",
+                description: "Save the explicit roles for this account. Include the last-read expected_roles to reject a conflicting change. On HTTP 409, reload the account and review the proposed roles before retrying. Internal administrators can change their own administration, management, lecturer, participant and company roles, subject to the last-admin and active-teaching checks. Management can assign eligible roles to subordinate accounts. An optional subordinate participant placement is saved with the role change. New company links require the participant's acceptance and do not create a course enrolment.",
                 parameters: userId,
                 requestBody: jsonBody({
                     type: "object",
@@ -478,6 +478,11 @@ export const accountOpenApi = {
                     required: ["roles"],
                     properties: {
                         roles: {type: "array", minItems: 1, maxItems: 7, items: role},
+                        expected_roles: {
+                            ...list(storedRole),
+                            maxItems: 8,
+                            description: "Optional current role set observed before editing. Order does not affect the comparison.",
+                        },
                         organisation_id: {
                             type: "string",
                             format: "uuid",
@@ -490,7 +495,14 @@ export const accountOpenApi = {
                         ),
                     },
                 }),
-                responses: {"200": jsonResponse({anyOf: [savedRoles, nil]}), ...errors},
+                responses: {
+                    "200": jsonResponse({anyOf: [savedRoles, nil]}),
+                    "409": jsonResponse(
+                        record({error: {const: "account_access_conflict"}}),
+                        "Account roles changed since review. No change was saved.",
+                    ),
+                    ...errors,
+                },
             },
         },
         "/v1/users/{id}/status": {

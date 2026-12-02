@@ -456,6 +456,9 @@ export function createAccountHandler(deps: AccountDependencies) {
             const call = async (name: string, args?: Record<string, unknown>) => {
                 const result = await deps.rpc(token, name, args);
                 if (result.error) {
+                    if (name === "set_account_roles_checked" && result.error.code === "PT409") {
+                        return response(409, {error: "account_access_conflict"});
+                    }
                     const status =
                         result.error.code === "42501"
                             ? 403
@@ -772,7 +775,7 @@ export function createAccountHandler(deps: AccountDependencies) {
                 if (target[2] === "roles") {
                     if (
                         Object.keys(payload).some(
-                            (key) => !["roles", "organisation_id", "participant_placement"].includes(key),
+                            (key) => !["roles", "expected_roles", "organisation_id", "participant_placement"].includes(key),
                         ) ||
                         (payload.organisation_id !== undefined &&
                             !uuid(payload.organisation_id)) ||
@@ -784,14 +787,38 @@ export function createAccountHandler(deps: AccountDependencies) {
                         return response(400, {error: "invalid_request"});
                     }
                     const placement = payload.participant_placement;
-                    if (placement !== undefined) {
-                        if (
+                    if (
+                        placement !== undefined && (
                             !payload.roles.includes("participant") ||
                             !object(placement) ||
                             Object.keys(placement).some((key) => !["organisation_id", "class_id"].includes(key)) ||
                             !uuid(placement.organisation_id) ||
                             (placement.class_id != null && !uuid(placement.class_id))
+                        )
+                    ) return response(400, {error: "invalid_request"});
+
+                    const expectedRoles = payload.expected_roles;
+                    if (expectedRoles !== undefined) {
+                        if (!Array.isArray(expectedRoles) ||
+                            expectedRoles.length > 8 ||
+                            expectedRoles.some((role) => !roles.includes(role as AccountRole))
                         ) return response(400, {error: "invalid_request"});
+                        return await call("set_account_roles_checked", {
+                            p_user_id: target[1],
+                            p_roles: payload.roles,
+                            p_expected_roles: expectedRoles,
+                            ...(payload.organisation_id === undefined
+                                ? {}
+                                : {p_organisation_id: payload.organisation_id}),
+                            ...(placement === undefined
+                                ? {}
+                                : {
+                                    p_participant_organisation_id: placement.organisation_id,
+                                    p_participant_class_id: placement.class_id ?? null,
+                                }),
+                        });
+                    }
+                    if (placement !== undefined) {
                         return await call("set_roles_with_participant_company", {
                             p_user_id: target[1],
                             p_roles: payload.roles,
