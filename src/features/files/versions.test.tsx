@@ -260,6 +260,36 @@ it("pins previews and current-row downloads to the exact selected metadata versi
   );
 });
 
+it("retries a transient preview failure in the open dialog with the same file version", async () => {
+  const user = userEvent.setup();
+  state.downloadDocument
+    .mockRejectedValueOnce(new Error("download_unavailable"))
+    .mockResolvedValueOnce(new Blob(["fictional image"]));
+  class PreviewURL extends URL {
+    static createObjectURL = vi.fn(() => "blob:retried-preview");
+    static revokeObjectURL = vi.fn();
+  }
+  vi.stubGlobal("URL", PreviewURL);
+  setup(<SubjectDocuments ownerId="actor" />);
+  await user.click(
+    screen.getByRole("button", {
+      name: "Vorschau: Fictional image.png",
+    }),
+  );
+  const retry = await screen.findByRole("button", { name: "Erneut versuchen" });
+  expect(PreviewURL.createObjectURL).not.toHaveBeenCalled();
+  await user.click(retry);
+  expect(
+    await screen.findByRole("img", { name: "Fictional image.png" }),
+  ).toHaveAttribute("src", "blob:retried-preview");
+  expect(
+    state.downloadDocument.mock.calls.map(([id, version]) => [id, version]),
+  ).toEqual([
+    ["file", "reviewed-version"],
+    ["file", "reviewed-version"],
+  ]);
+});
+
 it("aborts a preview when closed and ignores a late response without creating a Blob URL", async () => {
   const user = userEvent.setup();
   let complete!: (blob: Blob) => void;

@@ -242,12 +242,21 @@ test("a clean private image preview loads authenticated bytes without caching a 
         .getByRole("listitem")
         .filter({has: page.getByText(name, {exact: true})});
     await expect(row.getByText("Format geprüft", {exact: true})).toBeVisible();
+    const attempts: Array<{id: string; version_id: string}> = [];
+    await page.route("**/functions/v1/files", async (route) => {
+        if (route.request().method() !== "POST") return route.continue();
+        const payload = route.request().postDataJSON();
+        if (payload?.action !== "download") return route.continue();
+        attempts.push({id: payload.id, version_id: payload.version_id});
+        if (attempts.length === 1) await route.abort("connectionreset");
+        else await route.continue();
+    });
     await row
         .getByRole("button", {name: `Vorschau: ${name}`, exact: true})
         .click();
-    const image = page
-        .getByRole("dialog")
-        .getByRole("img", {name, exact: true});
+    const preview = page.getByRole("dialog");
+    await preview.getByRole("button", {name: "Erneut versuchen", exact: true}).click();
+    const image = preview.getByRole("img", {name, exact: true});
     await expect(image).toBeVisible();
     await expect
         .poll(() =>
@@ -255,6 +264,8 @@ test("a clean private image preview loads authenticated bytes without caching a 
         )
         .toBeGreaterThan(0);
     await expect(image).toHaveAttribute("src", /^blob:/);
+    expect(attempts).toHaveLength(2);
+    expect(attempts[0]).toEqual(attempts[1]);
 });
 test("qualification evidence uses a real private format-validated upload from the profile", async ({
                                                                                               page,

@@ -309,6 +309,7 @@ function Preview({
   const objectUrl = useRef("");
   const [url, setUrl] = useState("");
   const [failure, setFailure] = useState("");
+  const [attempt, setAttempt] = useState(0);
   useEffect(
     () => () => {
       if (objectUrl.current) URL.revokeObjectURL(objectUrl.current);
@@ -331,9 +332,26 @@ function Preview({
         if (!controller.signal.aborted) setFailure(downloadError(error));
       });
     return () => controller.abort();
-  }, [file.id, file.current_version_id, authorised]);
+  }, [file.id, file.current_version_id, authorised, attempt]);
   if (!authorised) return null;
-  if (failure) return <Notice kind="error">{t(failure)}</Notice>;
+  if (failure)
+    return (
+      <Notice kind="error">
+        {t(failure)}{" "}
+        {(failure === "error" || failure === "download_unavailable") && (
+          <Button
+            type="button"
+            variant="secondary"
+            onClick={() => {
+              setFailure("");
+              setAttempt((count) => count + 1);
+            }}
+          >
+            {t("translation:retry")}
+          </Button>
+        )}
+      </Notice>
+    );
   if (!url) return <Loading />;
   return file.mime_type.startsWith("image/") ? (
     <img className="file-preview-image" src={url} alt={file.original_name} />
