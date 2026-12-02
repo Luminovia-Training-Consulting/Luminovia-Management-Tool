@@ -58,6 +58,7 @@ import { CourseSchedulePlanner } from "./course-schedule-planner";
 import {
   useCourseCreatorDraftSaver,
   type CourseCreatorDraft,
+  type CourseCreatorSnapshot,
 } from "./course-creator-drafts-api";
 import { runSchema } from "./course-editor-schema";
 import { courseTemplateFormSchema as templateSchema } from "./course-building-block-schema";
@@ -432,6 +433,7 @@ export function RunForm({
   onDone,
   onBusy,
   onDraftPendingChange,
+  onUnconfirmedSnapshot,
 }: {
   original?: CourseRun;
   templates: (Pick<Template, "id" | "title"> &
@@ -444,7 +446,11 @@ export function RunForm({
   organisations: PlanningOrganisation[];
   initialTemplateId?: string;
   initialSchedule?: ReturnType<typeof calendarCourseSchedule>;
-  creator?: { id: string; saved?: CourseCreatorDraft };
+  creator?: {
+    id: string;
+    saved?: CourseCreatorDraft;
+    recovered?: CourseCreatorSnapshot;
+  };
   academy?: boolean;
   sourceSearch?: ReactNode;
   reloadCreator?: () => Promise<void>;
@@ -460,6 +466,7 @@ export function RunForm({
   ) => void;
   onBusy: (busy: boolean) => void;
   onDraftPendingChange?: (pending: boolean) => void;
+  onUnconfirmedSnapshot?: (snapshot: CourseCreatorSnapshot | null) => void;
 }) {
   const { t, i18n } = useTranslation("operations");
   const creatorText = useTranslation("courseCreator").t;
@@ -494,9 +501,10 @@ export function RunForm({
   const client = useQueryClient();
   const topics = useQuery({ ...topicsQuery, enabled: !academy });
   const topicsReady = academy || topics.isSuccess;
+  const initialDraft = creator?.recovered ?? creator?.saved?.payload;
   const content = useForm<TemplateValues>({
     resolver: zodResolver(templateSchema),
-    defaultValues: creator?.saved?.payload?.content ?? {
+    defaultValues: initialDraft?.content ?? {
       title: "",
       description: "",
       syllabus: "",
@@ -539,7 +547,7 @@ export function RunForm({
       academy ? schema.extend({ organisation_id: z.uuid() }) : schema,
     ),
     shouldFocusError: Boolean(original),
-    defaultValues: creator?.saved?.payload?.run ?? {
+    defaultValues: initialDraft?.run ?? {
       template_id: original?.template_id ?? initialTemplateId ?? "",
       organisation_id:
         original?.organisation_id ??
@@ -1590,6 +1598,8 @@ export function RunForm({
             }}
             saver={draftSaver}
             onPendingChange={onDraftPendingChange}
+            onUnconfirmedSnapshot={onUnconfirmedSnapshot}
+            recovered={Boolean(creator.recovered)}
             busy={save.isPending}
             onReload={() => reloadCreator?.()}
           />

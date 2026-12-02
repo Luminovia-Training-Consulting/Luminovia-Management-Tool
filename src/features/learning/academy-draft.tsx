@@ -1,4 +1,4 @@
-import { lazy, Suspense, useState } from "react";
+import { lazy, Suspense, useContext, useEffect, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { useTranslation } from "react-i18next";
@@ -6,6 +6,7 @@ import { ErrorState, Field, Loading, Notice } from "../../components/common";
 import { Button } from "../../components/ui/button";
 import { Dialog } from "../../components/ui/dialog";
 import { useOnline } from "../../lib/online";
+import { isDatabasePermissionDenied } from "../../lib/database-errors";
 import { db } from "../../lib/supabase";
 import { CourseSeriesForm } from "../operations/course-series";
 import { CourseDraftCloseDialog } from "../operations/course-draft-close-dialog";
@@ -18,6 +19,7 @@ import {
 } from "../operations/course-creator-drafts-api";
 import { courseHubQuery } from "./api";
 import { academyDraftOptions } from "./academy-draft-schema";
+import { CourseCreatorRecoveryContext } from "./course-draft-context";
 
 const CourseEditor = lazy(() =>
   import("../operations/course-editor").then(({ RunForm }) => ({
@@ -53,6 +55,7 @@ export function AcademyCourseDraft({ actor }: { actor: string }) {
   const online = useOnline();
   const navigate = useNavigate();
   const cache = useQueryClient();
+  const recovery = useContext(CourseCreatorRecoveryContext);
   const [params, setParams] = useSearchParams();
   const parsed = courseCreatorDraftId.safeParse(params.get("creator"));
   const draftId = parsed.success ? parsed.data : undefined;
@@ -75,9 +78,18 @@ export function AcademyCourseDraft({ actor }: { actor: string }) {
     refetchOnReconnect: false,
   });
   const saved = draft.data?.[0];
+  const draftDenied = isDatabasePermissionDenied(draft.error);
+  const revoked =
+    options.data === null ||
+    isDatabasePermissionDenied(options.error) ||
+    draftDenied;
+  useEffect(() => {
+    if (revoked) recovery?.remember(null);
+  }, [recovery, revoked]);
 
   function changeDraft(id?: string, start = false) {
     setDraftToClose(undefined);
+    setPending(false);
     setParams(
       (previous) => {
         const next = new URLSearchParams(previous);
@@ -119,8 +131,10 @@ export function AcademyCourseDraft({ actor }: { actor: string }) {
         closeDisabled={busy}
         onOpenChange={(open) => {
           if (open || busy) return;
-          if (pending) setDraftToClose(draftId);
-          else changeDraft();
+          if (pending || recovery?.read()) {
+            setPending(true);
+            setDraftToClose(draftId);
+          } else changeDraft();
         }}
       >
         {draftId &&
@@ -130,7 +144,7 @@ export function AcademyCourseDraft({ actor }: { actor: string }) {
             ) : (
               <Notice>{t("courseCreator:offline")}</Notice>
             )
-          ) : draft.isError && !draft.data ? (
+          ) : draft.isError && (draftDenied || !draft.data) ? (
             <ErrorState retry={() => void draft.refetch()} />
           ) : saved?.state === "created" && saved.course_run_id ? (
             <Button onClick={() => void openCourse(saved.course_run_id!)}>
@@ -146,6 +160,7 @@ export function AcademyCourseDraft({ actor }: { actor: string }) {
                 options={options.data}
                 reload={async () => {
                   await reloadCourseCreatorDraft(cache, actor, draftId);
+                  recovery?.remember(null);
                   setEpoch((value) => value + 1);
                 }}
                 onBusy={setBusy}
@@ -225,7 +240,10 @@ function AcademyCreatorFields({
   onPendingChange: (pending: boolean) => void;
   onOpen: (id: string) => Promise<void>;
 }) {
-  const { t } = useTranslation("learning");
+  const { t } = useTranslation(["learning", "courseCreator"]);
+  const recovery = useContext(CourseCreatorRecoveryContext);
+  const [unsaved, setUnsaved] = useState(() => recovery?.read() ?? null);
+  const [restored, setRestored] = useState<typeof unsaved>(null);
   const [companySearch, setCompanySearch] = useState("");
   const [templateSearch, setTemplateSearch] = useState("");
   const [seen, setSeen] = useState(options);
@@ -233,8 +251,9 @@ function AcademyCreatorFields({
     ...draftOptionsQuery(actor, companySearch, templateSearch),
     enabled: Boolean(companySearch || templateSearch),
   });
-  const organisationId = saved?.payload?.run.organisation_id;
-  const templateId = saved?.payload?.run.template_id;
+  const source = restored ?? saved?.payload;
+  const organisationId = source?.run.organisation_id;
+  const templateId = source?.run.template_id;
   const missingCompany =
     organisationId &&
     !options.organisations.some(({ id }) => id === organisationId);
@@ -253,13 +272,38 @@ function AcademyCreatorFields({
   const retainSources = () => {
     if (lookup.data) setSeen(visible);
   };
+  if (unsaved)
+    return (
+      <div className="form-actions">
+        <p>{t("courseCreator:restoreUnsavedHelp")}</p>
+        <Button
+          type="button"
+          onClick={() => {
+            setRestored(unsaved);
+            setUnsaved(null);
+          }}
+        >
+          {t("courseCreator:restoreUnsaved")}
+        </Button>
+        <Button
+          type="button"
+          variant="secondary"
+          onClick={() => {
+            recovery?.remember(null);
+            setUnsaved(null);
+          }}
+        >
+          {t("courseCreator:discardUnsaved")}
+        </Button>
+      </div>
+    );
   if ((missingCompany || missingTemplate) && original.isPending)
     return <Loading />;
   if (original.isError)
     return <ErrorState retry={() => void original.refetch()} />;
   return (
     <CourseEditor
-      creator={{ id: draftId, saved }}
+      creator={{ id: draftId, saved, recovered: restored ?? undefined }}
       academy
       templates={visible.templates}
       organisations={visible.organisations}
@@ -300,6 +344,7 @@ function AcademyCreatorFields({
       }
       onBusy={onBusy}
       onDraftPendingChange={onPendingChange}
+      onUnconfirmedSnapshot={recovery?.remember}
       onDone={(_result, _offer, run) => {
         if (run) void onOpen(run);
       }}

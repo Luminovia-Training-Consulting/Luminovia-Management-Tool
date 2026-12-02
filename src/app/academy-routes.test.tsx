@@ -1478,6 +1478,56 @@ it("renders the direct course link read-only in German even if individual resour
   );
 });
 
+it.each([true, false])(
+  "offers interrupted creator edits only after Academy access revalidates (access: %s)",
+  async (access) => {
+    fake.canCreateDraft = true;
+    const online = vi.spyOn(navigator, "onLine", "get").mockReturnValue(true);
+    const { client } = open(`/learning?creator=${sessionId}&startCreator=1`);
+    const title = "Fictional course edit before reconnect";
+    fireEvent.change(await screen.findByLabelText("Title", { exact: true }), {
+      target: { value: title },
+    });
+    online.mockReturnValue(false);
+    fireEvent(window, new Event("offline"));
+    expect(screen.queryByDisplayValue(title)).not.toBeInTheDocument();
+    const exit = new Event("beforeunload", { cancelable: true });
+    window.dispatchEvent(exit);
+    expect(exit.defaultPrevented).toBe(true);
+
+    fake.profile = access;
+    online.mockReturnValue(true);
+    fireEvent(window, new Event("online"));
+    expect(screen.queryByDisplayValue(title)).not.toBeInTheDocument();
+    if (access) {
+      await userEvent.click(
+        await screen.findByRole("button", { name: "Restore unsaved edits" }),
+      );
+      expect(
+        await screen.findByLabelText("Title", { exact: true }),
+      ).toHaveValue(title);
+      await act(() => new Promise((resolve) => setTimeout(resolve, 750)));
+      expect(fake.creatorDraft).toBeNull();
+      await userEvent.click(
+        screen.getByRole("button", { name: "Save progress" }),
+      );
+      await waitFor(() => expect(fake.creatorDraft).toMatchObject({ title }));
+    } else {
+      expect(
+        await screen.findByText(/course area is unavailable/),
+      ).toBeVisible();
+      fake.profile = true;
+      await client.invalidateQueries({ queryKey: ["academy-course-access"] });
+      expect(
+        await screen.findByLabelText("Title", { exact: true }),
+      ).toHaveValue("");
+      expect(
+        screen.queryByRole("button", { name: "Restore unsaved edits" }),
+      ).toBeNull();
+    }
+  },
+);
+
 it("discards the visible workspace offline and requires fresh operator proof on reconnect", async () => {
   const online = vi.spyOn(navigator, "onLine", "get").mockReturnValue(true);
   open(`/courses/${id}/workspace`);

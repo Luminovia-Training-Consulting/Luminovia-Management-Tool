@@ -63,6 +63,18 @@ const labels = {
   closeAnyway: ["Trotzdem schließen", "Close anyway"],
   closeDraft: ["Assistent schließen", "Close creator"],
   saveDraft: ["Zwischenstand speichern", "Save progress"],
+  restoreUnsavedHelp: [
+    "In diesem Fenster sind noch Änderungen vom Verbindungsabbruch vorhanden. Stelle sie wieder her, prüfe sie und speichere anschließend den Zwischenstand.",
+    "This window still has unsaved edits from before the interruption. Restore and review them, then save your progress.",
+  ],
+  restoreUnsaved: [
+    "Ungespeicherte Änderungen wiederherstellen",
+    "Restore unsaved edits",
+  ],
+  discardUnsaved: [
+    "Ungespeicherte Änderungen verwerfen",
+    "Discard unsaved edits",
+  ],
   unchanged: [
     "Entwurf noch ohne Zwischenstand.",
     "Draft has no saved progress yet.",

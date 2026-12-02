@@ -9,6 +9,7 @@ import {
   useMatch,
   useOutletContext,
   useParams,
+  useSearchParams,
 } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { lazy, Suspense, useContext } from "react";
@@ -154,11 +155,16 @@ function AcademySession() {
 
 function AcademyCourseProfile() {
   const workspace = useMatch("/courses/:id/workspace");
+  const learning = useMatch("/learning");
+  const [params] = useSearchParams();
+  const creator = learning ? params.get("creator") : null;
   const { session } = useAuth();
   if (!session) return null;
   const actor = session.user.id;
   return (
-    <CourseDraftSession scope={actor + ":" + (workspace?.params.id ?? "")}>
+    <CourseDraftSession
+      scope={`${actor}:${workspace?.params.id ?? ""}:${creator ?? ""}`}
+    >
       <AcademyCourseProfileGate actor={actor} />
     </CourseDraftSession>
   );

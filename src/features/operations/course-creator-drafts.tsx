@@ -33,6 +33,8 @@ export function DraftSaveBar<Snapshot>({
   busy,
   onReload,
   onPendingChange,
+  onUnconfirmedSnapshot,
+  recovered = false,
 }: {
   snapshot: Snapshot;
   saver: {
@@ -42,14 +44,17 @@ export function DraftSaveBar<Snapshot>({
   busy: boolean;
   onReload: () => void | Promise<void>;
   onPendingChange?: (pending: boolean) => void;
+  onUnconfirmedSnapshot?: (snapshot: Snapshot | null) => void;
+  recovered?: boolean;
 }) {
   const { t } = useTranslation("courseCreator");
   const online = useOnline();
   const { status, write } = saver;
   const latest = useRef(snapshot);
   const [acknowledged, setAcknowledged] = useState(() =>
-    JSON.stringify(snapshot),
+    recovered ? null : JSON.stringify(snapshot),
   );
+  const [awaitingReview, setAwaitingReview] = useState(recovered);
   const [writing, setWriting] = useState(false);
   const [failedSnapshot, setFailedSnapshot] = useState<string | null>(null);
   const [reloading, setReloading] = useState(false);
@@ -100,6 +105,9 @@ export function DraftSaveBar<Snapshot>({
     onPendingChange?.(pending);
   }, [onPendingChange, pending]);
   useLayoutEffect(() => () => onPendingChange?.(false), [onPendingChange]);
+  useLayoutEffect(() => {
+    onUnconfirmedSnapshot?.(pending ? snapshot : null);
+  }, [onUnconfirmedSnapshot, pending, snapshot]);
   useEffect(() => {
     if (!pending) return;
     function warn(event: BeforeUnloadEvent) {
@@ -117,6 +125,7 @@ export function DraftSaveBar<Snapshot>({
     if (
       !online ||
       !pending ||
+      awaitingReview ||
       busy ||
       conflict ||
       writing ||
@@ -126,6 +135,7 @@ export function DraftSaveBar<Snapshot>({
     const timer = window.setTimeout(() => persist(latest.current), 650);
     return () => window.clearTimeout(timer);
   }, [
+    awaitingReview,
     busy,
     conflict,
     failedSnapshot,
@@ -158,7 +168,10 @@ export function DraftSaveBar<Snapshot>({
           type="button"
           variant="secondary"
           disabled={!online || busy || writing || status === "saving"}
-          onClick={() => persist(snapshot)}
+          onClick={() => {
+            setAwaitingReview(false);
+            persist(snapshot);
+          }}
         >
           {t("saveDraft")}
         </Button>
@@ -174,6 +187,8 @@ export function CourseCreatorDraftSaveBar(props: {
   busy: boolean;
   onReload: () => void | Promise<void>;
   onPendingChange?: (pending: boolean) => void;
+  onUnconfirmedSnapshot?: (snapshot: CourseCreatorSnapshot | null) => void;
+  recovered?: boolean;
 }) {
   return <DraftSaveBar {...props} />;
 }
