@@ -1,6 +1,6 @@
-import { financeRoots, type FinanceScope } from "../../app/finance-access";
+import { type FinanceScope } from "../../app/finance-access";
 import { useState } from "react";
-import { Link, useSearchParams } from "react-router-dom";
+import { useSearchParams } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { currencyCodes } from "../../lib/currencies";
 import { DateTime } from "luxon";
@@ -30,13 +30,7 @@ import {
   type AnalyticsCurrency,
 } from "./schema";
 import { PeriodForm, ReportingPeriodSelect } from "./report-ui";
-import {
-  hasLearningAnalytics,
-  learningAnalyticsAccessQuery,
-} from "./learning-api";
-import { useOnline } from "../../lib/online";
 import "./i18n";
-import "./learning-i18n";
 
 function AnalyticsView({
   actor,
@@ -253,39 +247,16 @@ export function AnalyticsPage({ scope }: { scope?: FinanceScope } = {}) {
   const { t } = useTranslation();
   const { session } = useAuth();
   const actor = session?.user.id ?? "";
-  const online = useOnline();
-  const learning = useQuery({
-    ...learningAnalyticsAccessQuery(actor),
-    enabled: Boolean(actor && portalInternalEdition && online),
-  });
   const access = useQuery({
     ...analyticsAccessQuery(actor),
     enabled: Boolean(actor && portalInternalEdition),
   });
-  const canSeeLearning =
-    learning.isSuccess &&
-    (scope === "company"
-      ? learning.data.organisations.some(({ company }) => company)
-      : scope
-        ? learning.data[scope]
-        : hasLearningAnalytics(learning.data));
   return (
     <div className="portal-analytics">
       <PageHeading
         title={t("analytics")}
         description={t("analytics:description")}
       />
-      {online && canSeeLearning && (
-        <div className="form-actions">
-          <Button asChild variant="secondary">
-            <Link
-              to={`${financeRoots[scope ?? "personal"]}/analytics/learning`}
-            >
-              {t("learningAnalytics:title")}
-            </Link>
-          </Button>
-        </div>
-      )}
       {actor && portalInternalEdition ? (
         access.isPending ? (
           <Loading />

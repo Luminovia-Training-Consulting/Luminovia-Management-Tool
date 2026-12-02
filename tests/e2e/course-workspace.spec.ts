@@ -1556,9 +1556,16 @@ test("company filters live Premium LMS analytics without exposing learners", asy
     await page.goto("/analytics");
     await page.getByLabel(/^Sprache$|^Language$/).selectOption(english ? "en" : "de");
     await page.getByLabel(/^Farbschema$|^Theme$/).selectOption(english ? "dark" : "light");
-    await expect(page.getByRole("link", { name: title, exact: true })).toBeVisible();
-    await page.getByRole("link", { name: title, exact: true }).click();
+    const finance = page.getByRole("main").getByRole("navigation", {
+        name: english ? "Company finances" : "Unternehmensfinanzen",
+        exact: true,
+    });
+    const learning = finance.getByRole("link", { name: title, exact: true });
+    await expect(learning).toBeVisible();
+    await expect(page.getByRole("link", { name: title, exact: true })).toHaveCount(1);
+    await learning.click();
     await expect(page.getByRole("heading", { name: title })).toBeVisible();
+    await expect(learning).toHaveAttribute("aria-current", "page");
     const breakdown = page.getByRole("region", {
         name: english ? "Metrics by course" : "Kennzahlen je Kurs",
     });

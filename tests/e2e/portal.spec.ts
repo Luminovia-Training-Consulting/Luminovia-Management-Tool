@@ -181,6 +181,16 @@ test("staff analytics filters and forecast charts work across viewport sizes", a
     await login(page, process.env.E2E_ADMIN_EMAIL!);
     await page.goto("/admin/finance/analytics");
     await expect(page.getByRole("heading", {name: "Analysen", exact: true})).toBeVisible();
+    const financeNav = page.getByRole("main").getByRole("navigation", {name: "Plattformfinanzen", exact: true});
+    const general = financeNav.getByRole("link", {name: "Analysen", exact: true});
+    const learning = financeNav.getByRole("link", {name: "LMS-Analysen", exact: true});
+    await expect(page.getByRole("link", {name: "LMS-Analysen", exact: true})).toHaveCount(1);
+    await expect(general).toHaveAttribute("aria-current", "page");
+    await learning.press("Enter");
+    await expect(page.getByRole("heading", {name: "LMS-Analysen", exact: true})).toBeVisible();
+    await expect(learning).toHaveAttribute("aria-current", "page");
+    await expect(general).not.toHaveAttribute("aria-current");
+    await general.click();
     await page.getByLabel("Zeitraum", {exact: true}).selectOption("previousQuarter");
     const timeline = page.locator("section").filter({has: page.getByRole("heading", {name: "Bestätigte Aufträge", exact: true})});
     await timeline.getByLabel("Zeige im Auftragsdiagramm").selectOption("past");

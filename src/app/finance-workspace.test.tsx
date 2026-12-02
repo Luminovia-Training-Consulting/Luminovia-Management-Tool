@@ -8,6 +8,7 @@ import { FinanceWorkspace, LegacyFinanceRoute } from "./finance-workspace";
 const state = vi.hoisted(() => ({
   roles: ["client"],
   permissions: [] as string[],
+  learningStaff: false,
 }));
 vi.mock("../features/auth/auth-context", () => ({
   useAuth: () => ({ session: { user: { id: "fictional" } } }),
@@ -22,11 +23,25 @@ vi.mock("../lib/queries", () => ({
     queryFn: async () => state.permissions,
   }),
 }));
-vi.mock("react-i18next", () => ({
+vi.mock("../features/analytics/learning-api", () => ({
+  learningAnalyticsAccessQuery: () => ({
+    queryKey: ["lms-access"],
+    queryFn: async () => ({
+      staff: state.learningStaff,
+      personal: false,
+      organisations: [],
+    }),
+  }),
+}));
+vi.mock(import("react-i18next"), async (importOriginal) => ({
+  ...(await importOriginal()),
   useTranslation: () => ({ t: (key: string) => key }),
 }));
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  state.learningStaff = false;
+});
 
 function AccountingFixture() {
   const company = useLocation().pathname.startsWith("/client/");
@@ -63,6 +78,7 @@ function open(path: string) {
             <Route index element={<h1>Platform overview</h1>} />
             <Route path="accounting" element={<AccountingFixture />} />
             <Route path="analytics" element={<h1>Platform analytics</h1>} />
+            <Route path="analytics/learning" element={<h1>LMS reports</h1>} />
           </Route>
           <Route
             path="/client/finance"
@@ -108,6 +124,35 @@ it("keeps management tabs together and forwards query and fragment from legacy a
     screen.getByRole("link", { name: /^accountingExports(?: |$)/ }),
   ).toHaveAttribute("aria-current", "page");
   expect(screen.getByRole("link", { name: /^analytics(?: |$)/ })).toBeVisible();
+  expect(
+    screen.queryByRole("link", { name: "learningAnalytics:title" }),
+  ).toBeNull();
+});
+
+it("shows LMS analytics in the same navigation with its own selected state", async () => {
+  state.roles = ["management"];
+  state.permissions = ["finance.manage"];
+  state.learningStaff = true;
+  const user = userEvent.setup();
+  open("/admin/finance/analytics");
+  const nav = within(
+    await screen.findByRole("navigation", { name: "platformFinance" }),
+  );
+  const analytics = nav.getByRole("link", { name: "analytics" });
+  const learning = await nav.findByRole("link", {
+    name: "learningAnalytics:title",
+  });
+  expect(analytics).toHaveAttribute("aria-current", "page");
+  await user.click(learning);
+  expect(
+    await screen.findByRole("heading", { name: "LMS reports" }),
+  ).toBeVisible();
+  expect(learning).toHaveAttribute("aria-current", "page");
+  expect(analytics).not.toHaveAttribute("aria-current");
+  await user.click(analytics);
+  expect(
+    await screen.findByRole("heading", { name: "Platform analytics" }),
+  ).toBeVisible();
 });
 
 it.each(["admin", "management"])(

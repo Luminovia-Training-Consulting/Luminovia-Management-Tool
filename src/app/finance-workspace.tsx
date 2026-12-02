@@ -10,6 +10,10 @@ import { useTranslation } from "react-i18next";
 import { ErrorState, Loading } from "../components/common";
 import { PageNotFound } from "../components/page-not-found";
 import { useAuth } from "../features/auth/auth-context";
+import { learningAnalyticsAccessQuery } from "../features/analytics/learning-api";
+import "../features/analytics/learning-i18n";
+import { portalInternalEdition } from "../lib/installation-brand";
+import { useOnline } from "../lib/online";
 import {
   financeRoots,
   financeWorkspaceAccess,
@@ -44,6 +48,18 @@ export function FinanceWorkspace({ scope }: { scope: FinanceScope }) {
   const actor = useAuth().session!.user.id;
   const roles = useQuery(userRolesQuery(actor));
   const permissions = useQuery(permissionsQuery(actor));
+  const online = useOnline();
+  const access = financeWorkspaceAccess(roles.data, permissions.data);
+  const current = access[scope];
+  const learning = useQuery({
+    ...learningAnalyticsAccessQuery(actor),
+    enabled:
+      portalInternalEdition &&
+      online &&
+      roles.isSuccess &&
+      permissions.isSuccess &&
+      current.learning,
+  });
   if (
     [roles.failureReason, permissions.failureReason].some(
       isDatabasePermissionDenied,
@@ -61,7 +77,6 @@ export function FinanceWorkspace({ scope }: { scope: FinanceScope }) {
       />
     );
 
-  const access = financeWorkspaceAccess(roles.data, permissions.data);
   const base = financeRoots[scope];
   const selected = pathname.toLowerCase().replace(/\/+$/, "");
   const suffix = selected.slice(base.length);
@@ -105,7 +120,6 @@ export function FinanceWorkspace({ scope }: { scope: FinanceScope }) {
         />
       );
   }
-  const current = access[scope];
   const visible = tabs.filter(({ key }) => current[key]);
   const isLearning = suffix === "/analytics/learning";
   if (scope !== "personal" && !visible.length && !current.learning)
@@ -132,6 +146,14 @@ export function FinanceWorkspace({ scope }: { scope: FinanceScope }) {
       />
     );
   }
+  const canSeeLearning =
+    current.learning &&
+    ((scope === "staff" && !current.analytics) ||
+      (online &&
+        learning.isSuccess &&
+        (scope === "company"
+          ? learning.data.organisations.some(({ company }) => company)
+          : learning.data[scope])));
   const platformPath = access.staff.overview
     ? financeRoots.staff
     : access.staff.analytics
@@ -158,7 +180,7 @@ export function FinanceWorkspace({ scope }: { scope: FinanceScope }) {
         )}
       >
         {visible.map(({ suffix: path, label }) => (
-          <NavLink key={path} to={base + path} end={path !== "/analytics"}>
+          <NavLink key={path} to={base + path} end>
             {t(
               scope === "personal" && path === "/accounting"
                 ? "myInvoiceExports"
@@ -166,8 +188,8 @@ export function FinanceWorkspace({ scope }: { scope: FinanceScope }) {
             )}
           </NavLink>
         ))}
-        {scope === "staff" && current.learning && !current.analytics && (
-          <NavLink to={base + "/analytics/learning"}>
+        {canSeeLearning && (
+          <NavLink to={base + "/analytics/learning"} end>
             {t("learningAnalytics:title")}
           </NavLink>
         )}
