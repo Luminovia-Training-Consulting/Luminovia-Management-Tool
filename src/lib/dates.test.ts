@@ -3,11 +3,13 @@
  * not establish database scheduling behavior.
  */
 import { describe, expect, it, vi } from "vitest";
+import { DateTime } from "luxon";
 import {
   compareScheduleInstants,
   dateTime,
   dateTimeOrNull,
   dateTimeRange,
+  firstLocalInstant,
   formatUtcDate,
   money,
   resolveScheduleWindow,
@@ -40,6 +42,29 @@ describe("calendar instants and DST safety", () => {
   });
   it("rejects ambiguous fall-back times rather than choosing an offset silently", () => {
     expect(zonedInstant("2027-10-31T02:30", "Europe/Berlin")).toBeNull();
+  });
+  it("chooses the earlier repeated local instant regardless of offset order", () => {
+    const zone = "Europe/Berlin";
+    const earlier = DateTime.fromISO("2027-10-31T02:30:00+02:00", { zone });
+    const later = DateTime.fromISO("2027-10-31T02:30:00+01:00", { zone });
+    const offsets = vi
+      .spyOn(later, "getPossibleOffsets")
+      .mockReturnValueOnce([later, earlier])
+      .mockReturnValueOnce([earlier, later]);
+    try {
+      expect(firstLocalInstant(later)).toBe(earlier);
+      expect(firstLocalInstant(later)).toBe(earlier);
+    } finally {
+      offsets.mockRestore();
+    }
+  });
+  it("preserves an already fixed offset or invalid calendar boundary", () => {
+    const fixed = DateTime.fromISO("2027-10-31T02:30:00+01:00", {
+      setZone: true,
+    });
+    const invalid = DateTime.invalid("unreadable boundary");
+    expect(firstLocalInstant(fixed)).toBe(fixed);
+    expect(firstLocalInstant(invalid)).toBe(invalid);
   });
   it("preserves an unchanged ambiguous deadline's exact instant while keeping edits strict", () => {
     const original = "2026-10-25T00:30:00Z";
@@ -169,6 +194,14 @@ it("renders a placeholder for an unreadable date or unsupported display zone", (
   ).toBe("–");
 });
 
+it("leaves reversed and incomplete date ranges as placeholders", () => {
+  const start = "2027-01-18T20:00:00Z";
+  const end = "2027-01-18T21:00:00Z";
+  expect(dateTimeRange(end, start, "en", "UTC")).toBe("–");
+  expect(dateTimeRange(start, "", "en", "UTC")).toBe("–");
+  expect(dateTimeRange("", end, "en", "UTC")).toBe("–");
+});
+
 it("keeps affected rows readable when a numeric instant, finance date or currency cannot be formatted", () => {
   expect(dateTimeOrNull(8_640_000_000_000_001, "en", "UTC")).toBeNull();
   expect(dateTimeOrNull(-8_640_000_000_000_001, "en", "UTC")).toBeNull();
@@ -233,6 +266,20 @@ it("bounds the formatter cache as the display locale changes", () => {
     expect(constructor).toHaveBeenCalledTimes(1);
     expect(format(oldest)).toBe(original);
     expect(constructor).toHaveBeenCalledTimes(1);
+  } finally {
+    constructor.mockRestore();
+  }
+});
+
+it("rethrows unexpected currency formatter failures", () => {
+  const failure = new Error("unexpected currency formatter failure");
+  const constructor = vi
+    .spyOn(Intl, "NumberFormat")
+    .mockImplementation(function () {
+      throw failure;
+    });
+  try {
+    expect(() => money(20, "NOK", "en-x-money-error")).toThrow(failure);
   } finally {
     constructor.mockRestore();
   }
