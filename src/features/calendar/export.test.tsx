@@ -1,5 +1,12 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import i18n from "../../lib/i18n";
@@ -29,10 +36,10 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-function view(actor: string) {
+function view(actor: string, zone = "Europe/Berlin") {
   return (
     <QueryClientProvider client={client}>
-      <CalendarExport actor={actor} zone="Europe/Berlin" />
+      <CalendarExport actor={actor} zone={zone} />
     </QueryClientProvider>
   );
 }
@@ -64,6 +71,37 @@ it("downloads a fresh authorized snapshot while its account remains mounted", as
     "text/calendar;charset=utf-8",
   );
   expect(click).toHaveBeenCalledOnce();
+});
+
+it("does not carry a midnight clock jump to the next month's export boundary", async () => {
+  const user = userEvent.setup();
+  fake.rpc.mockReturnValue({
+    abortSignal: () => Promise.resolve({ error: null, data: [] }),
+  });
+  vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(
+    () => undefined,
+  );
+  render(view("actor-a", "America/Asuncion"));
+  await user.click(
+    screen.getByText("Kalenderdatei exportieren", { exact: true }),
+  );
+  fireEvent.change(screen.getByLabelText("Exportmonat"), {
+    target: { value: "2023-10" },
+  });
+  await user.click(
+    screen.getByRole("button", { name: "ICS-Datei herunterladen" }),
+  );
+  expect(
+    await screen.findByText(
+      "Die Kalenderdatei wurde zum Download bereitgestellt.",
+    ),
+  ).toBeVisible();
+  // Asuncion skipped 00:00 at the start of October but not at the start of November.
+  expect(fake.rpc).toHaveBeenCalledExactlyOnceWith("export_my_calendar", {
+    p_from: "2023-10-01T04:00:00.000Z",
+    p_until: "2023-11-01T03:00:00.000Z",
+    p_include_private: false,
+  });
 });
 
 it.each(["unmount", "actor transition"] as const)(

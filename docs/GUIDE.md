@@ -225,7 +225,7 @@ For an assigned teaching day affected by illness, report the day directly in the
 
 ## Calendar and availability
 
-Open **Kalenderdatei exportieren / Export calendar file**, select a month and download an ICS snapshot of your current confirmed teaching sessions. Private appointments are excluded until you explicitly choose to include them. Importing the file shares its titles/times with your selected calendar provider. Later changes/cancellations do not update an imported snapshot. Export reads the current server, requires a connection and fails explicitly above500events.
+Open **Kalenderdatei exportieren / Export calendar file**, select a month and download an ICS snapshot of your current confirmed teaching sessions. The month boundaries use the displayed calendar time zone. Private appointments are excluded until you explicitly choose to include them. Importing the file shares its titles/times with your selected calendar provider. Later changes/cancellations do not update an imported snapshot. Export reads the current server, requires a connection and fails explicitly above500events.
 See [Calendar export](GUIDE.md#section-calendar-export).
 
 At `/calendar`, choose month, week, day or agenda, navigate dates, and check the profile display time zone. Your private view contains your own editable events and confirmed assignments. Open a private event to edit/remove it, or use **Termin hinzufügen / Add event** to record precise start/end instants. Private appointments stay private and block overlapping new claims. A global calendar view contains explicitly published course sessions and global events, never other people's private

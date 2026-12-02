@@ -8,10 +8,17 @@ import {
 import { useTranslation } from "react-i18next";
 import { Link, useLocation } from "react-router-dom";
 import { z } from "zod";
-import { ErrorState, Field, Loading, Notice } from "../../components/common";
+import {
+  ErrorState,
+  Field,
+  Loading,
+  NextPageError,
+  Notice,
+} from "../../components/common";
 import { Button } from "../../components/ui/button";
 import { Dialog } from "../../components/ui/dialog";
 import { dateTime } from "../../lib/dates";
+import { canRetryNextPage } from "../../lib/paged-read";
 import { useOnline } from "../../lib/online";
 import { notificationKeys } from "../notifications/api";
 import {
@@ -41,6 +48,7 @@ export function CalendarInvitationOverview({ actor }: { actor: string }) {
     ...ownInvitationsQuery(actor, eventId),
     enabled: online,
   });
+  const retryNextPage = canRetryNextPage(invitations);
   const reply = useMutation({
     mutationFn: (values: Parameters<typeof replyCalendarInvitation>) =>
       replyCalendarInvitation(...values),
@@ -69,7 +77,7 @@ export function CalendarInvitationOverview({ actor }: { actor: string }) {
       <summary>{t("invitations")}</summary>
       {!online ? (
         <Notice>{t("offline")}</Notice>
-      ) : invitations.isError ? (
+      ) : invitations.isError && !retryNextPage ? (
         <ErrorState retry={() => void invitations.refetch()} />
       ) : invitations.isPending ? (
         <Loading />
@@ -125,14 +133,25 @@ export function CalendarInvitationOverview({ actor }: { actor: string }) {
               </div>
             </article>
           ))}
-          {invitations.hasNextPage && (
-            <Button
-              variant="secondary"
-              disabled={invitations.isFetchingNextPage}
-              onClick={() => void invitations.fetchNextPage()}
-            >
-              {t("more")}
-            </Button>
+          {retryNextPage ? (
+            <NextPageError
+              retry={() =>
+                void invitations.fetchNextPage({ cancelRefetch: false })
+              }
+              disabled={invitations.isFetching}
+            />
+          ) : (
+            invitations.hasNextPage && (
+              <Button
+                variant="secondary"
+                disabled={invitations.isFetching}
+                onClick={() =>
+                  void invitations.fetchNextPage({ cancelRefetch: false })
+                }
+              >
+                {t("more")}
+              </Button>
+            )
           )}
         </div>
       )}
