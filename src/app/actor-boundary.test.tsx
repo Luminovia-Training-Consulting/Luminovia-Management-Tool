@@ -343,6 +343,22 @@ it.each([
   expect(await screen.findByRole("heading", { name: heading })).toBeVisible();
 });
 
+it("opens the company request workspace only while management has gross finance access", async () => {
+  state.roles = ["management"];
+  state.permissions = ["finance.gross.read"];
+  const client = setup("/client");
+  expect(
+    await screen.findByRole("heading", { name: "Fictional company workspace" }),
+  ).toBeVisible();
+  act(() => client.setQueryData(["permissions", "actor-a"], ["jobs.manage"]));
+  expect(
+    await screen.findByRole("heading", {
+      name: /Diese Seite wurde nicht gefunden|This page could not be found/,
+    }),
+  ).toBeVisible();
+  expect(screen.queryByText("Fictional company workspace")).toBeNull();
+});
+
 it.each(["/learning", "/learning?view=results"])(
   "does not open the participant view %s for course managers",
   async (path) => {

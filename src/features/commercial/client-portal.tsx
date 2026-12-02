@@ -18,7 +18,7 @@ import { CompanyContracts } from "../operations/company-contract-trigger";
  * organizations; publication and lecturer allocation remain separate server operations.
  */
 import { useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import "../learning/i18n";
 import { CoursePhaseFilter } from "../learning/course-phase-filter";
 import {
@@ -711,6 +711,22 @@ export function ClientPortalPage() {
   const { session } = useAuth();
   const actor = session!.user.id;
   const online = useOnline();
+  const [params, setParams] = useSearchParams();
+  const linkedRequest = z
+    .uuid()
+    .safeParse(params.get("request"))
+    .data?.toLowerCase();
+  const linkedCompany = z
+    .uuid()
+    .safeParse(params.get("company"))
+    .data?.toLowerCase();
+  const clearRequestLink = () => {
+    if (!linkedRequest && !linkedCompany) return;
+    const next = new URLSearchParams(params);
+    next.delete("request");
+    next.delete("company");
+    setParams(next, { replace: true });
+  };
   const access = useQuery(commissionAccessQuery(actor));
   const eligible = Boolean(
     access.isSuccess &&
@@ -718,19 +734,26 @@ export function ClientPortalPage() {
   );
   const orgs = useQuery({
     ...clientOrganisationsQuery(actor),
-    enabled: eligible,
+    enabled: eligible && !linkedRequest,
   });
-  const [organisation, setOrganisation] = useState("");
+  const [selectedOrganisation, setOrganisation] = useState("");
+  const organisation = linkedCompany ?? selectedOrganisation;
   const requests = useQuery({
     ...clientRequestsQuery(actor, organisation || null),
     enabled: eligible,
     refetchInterval: 30000,
   });
-  const spend = useQuery({ ...clientSpendQuery(actor), enabled: eligible });
+  const spend = useQuery({
+    ...clientSpendQuery(actor),
+    enabled: eligible && !linkedRequest,
+  });
   const monthly = useQuery({
     ...companyMonthlySpendingQuery(actor, organisation || null),
     enabled: Boolean(
-      eligible && access.data?.can_request && !access.data?.can_manage_gross,
+      eligible &&
+      !linkedRequest &&
+      access.data?.can_request &&
+      !access.data?.can_manage_gross,
     ),
   });
   const profile = useQuery(profileQuery(actor));
@@ -742,6 +765,39 @@ export function ClientPortalPage() {
   if (access.isPending) return <Loading />;
   if (access.isError) return <ErrorState retry={() => void access.refetch()} />;
   if (!eligible) return <PageNotFound />;
+  if (linkedRequest) {
+    const request = requests.data?.find((row) => row.id === linkedRequest);
+    return (
+      <>
+        <PageHeading
+          title={t("clientPortal")}
+          action={
+            <Button
+              type="button"
+              variant="secondary"
+              onClick={clearRequestLink}
+            >
+              {t("showAllRequests")}
+            </Button>
+          }
+        />
+        {requests.isError ? (
+          <ErrorState retry={() => void requests.refetch()} />
+        ) : requests.isPending ? (
+          <Loading />
+        ) : request ? (
+          <RequestCard
+            key={request.id}
+            actor={actor}
+            request={request}
+            manager={access.data.can_manage_gross}
+          />
+        ) : (
+          <Notice>{t("linkedRequestUnavailable")}</Notice>
+        )}
+      </>
+    );
+  }
   const filtered =
     requests.data?.filter(
       (row) =>
@@ -788,12 +844,14 @@ export function ClientPortalPage() {
         <Button asChild variant="secondary">
           <Link
             to={
-              access.data.can_request
-                ? "/client/finance/analytics"
-                : "/admin/finance/analytics"
+              access.data.can_manage_gross
+                ? "/admin/finance"
+                : "/client/finance/analytics"
             }
           >
-            {common("analytics")}
+            {common(
+              access.data.can_manage_gross ? "platformFinance" : "analytics",
+            )}
           </Link>
         </Button>
       </div>
@@ -913,7 +971,10 @@ export function ClientPortalPage() {
               <select
                 id="client-organisation"
                 value={organisation}
-                onChange={(event) => setOrganisation(event.target.value)}
+                onChange={(event) => {
+                  setOrganisation(event.target.value);
+                  clearRequestLink();
+                }}
               >
                 <option value="">{t("allOrganisations")}</option>
                 {orgs.data.map((org) => (

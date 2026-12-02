@@ -199,6 +199,9 @@ it("keeps a compact request queue and searches across its entire permitted resul
     queue.getByRole("group", { name: "Unternehmensanfragen" }),
   ).toHaveAttribute("tabindex", "0");
   expect(queue.getAllByRole("listitem")).toHaveLength(8);
+  expect(
+    screen.queryByRole("link", { name: "Administrativen Verlauf öffnen" }),
+  ).toBeNull();
   expect(queue.getByRole("status")).toHaveTextContent("8 von 25 Anfragen");
   const initialSearch = queue.getByRole("searchbox", {
     name: "Anfragen nach Titel oder Unternehmen suchen",
@@ -220,9 +223,27 @@ it("keeps a compact request queue and searches across its entire permitted resul
     queue.getByRole("button", { name: "Weitere Anfragen anzeigen" }),
   );
   expect(queue.getAllByRole("listitem")).toHaveLength(25);
+  expect(queue.queryByRole("link", { name: "Anfragen verwalten" })).toBeNull();
+  act(() =>
+    client.setQueryData(
+      ["permissions", teacher],
+      [
+        "jobs.manage",
+        "finance.manage",
+        "finance.gross.read",
+        "audit.activity.read",
+      ],
+    ),
+  );
   expect(
-    queue.getAllByRole("link", { name: "Anfragen verwalten" })[0],
-  ).toHaveAttribute("href", "/client");
+    (await queue.findAllByRole("link", { name: "Anfragen verwalten" }))[0],
+  ).toHaveAttribute(
+    "href",
+    `/client?company=${teacher}&request=${control.requests[0].id}`,
+  );
+  expect(
+    screen.getByRole("link", { name: "Administrativen Verlauf öffnen" }),
+  ).toHaveAttribute("href", "/admin/audit");
 });
 
 // The forecast table deliberately overflows on narrow screens. Its wrapper

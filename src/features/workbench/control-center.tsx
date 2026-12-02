@@ -53,9 +53,11 @@ const REQUEST_BATCH_SIZE = 8;
 function CompanyRequestQueue({
   requests,
   timeZone,
+  canManageRequests,
 }: {
   requests: ControlCenter["requests"];
   timeZone: string;
+  canManageRequests: boolean;
 }) {
   const { t, i18n } = useTranslation("financeOps");
   const [search, setSearch] = useState("");
@@ -125,9 +127,15 @@ function CompanyRequestQueue({
                       </time>
                     </span>
                   </div>
-                  <Link to={item.job_id ? `/jobs/${item.job_id}` : "/client"}>
-                    {item.job_id ? t("openJob") : t("manageRequests")}
-                  </Link>
+                  {item.job_id ? (
+                    <Link to={`/jobs/${item.job_id}`}>{t("openJob")}</Link>
+                  ) : canManageRequests ? (
+                    <Link
+                      to={`/client?company=${item.organisation_id}&request=${item.id}`}
+                    >
+                      {t("manageRequests")}
+                    </Link>
+                  ) : null}
                 </li>
               ))}
             </ul>
@@ -228,7 +236,9 @@ export function ControlCenterPage() {
               >
                 {t("refresh")}
               </Button>
-              <Link to="/admin/audit">{t("openHistory")}</Link>
+              {permissions.data?.some((permission) =>
+                ["audit.read", "audit.activity.read"].includes(permission),
+              ) && <Link to="/admin/audit">{t("openHistory")}</Link>}
             </div>
             <div className="control-grid">
               <Section title={t("unstaffed")} count={info.unstaffed.length}>
@@ -290,6 +300,9 @@ export function ControlCenterPage() {
                   period.until,
                 ])}
                 requests={info.requests}
+                canManageRequests={
+                  permissions.data?.includes("finance.gross.read") ?? false
+                }
                 timeZone={info.time_zone}
               />
               <Section

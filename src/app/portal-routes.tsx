@@ -334,7 +334,11 @@ function PortalAudience({
   const roles = useQuery(userRolesQuery(actor));
   const permissions = useQuery({
     ...permissionsQuery(actor),
-    enabled: area === "enquiries" || programmeView || materialView,
+    enabled:
+      area === "enquiries" ||
+      programmeView ||
+      materialView ||
+      (area === "company" && (roles.data?.includes("management") ?? false)),
   });
   if (isDatabasePermissionDenied(roles.error)) return <PageNotFound />;
   if (roles.isError) return <ErrorState retry={() => void roles.refetch()} />;
@@ -343,12 +347,19 @@ function PortalAudience({
   const administrator = roles.data.some(
     (role) => role === "admin" || role === "owner",
   );
-  if (area === "company")
-    return roles.data.includes("client") || administrator ? (
+  if (area === "company") {
+    if (roles.data.includes("client") || administrator) return <Outlet />;
+    if (!roles.data.includes("management")) return <PageNotFound />;
+    if (permissions.isPending) return <Loading />;
+    if (isDatabasePermissionDenied(permissions.error)) return <PageNotFound />;
+    if (permissions.isError)
+      return <ErrorState retry={() => void permissions.refetch()} />;
+    return permissions.data.includes("finance.gross.read") ? (
       <Outlet />
     ) : (
       <PageNotFound />
     );
+  }
   if (area === "learning") {
     if (roles.data.includes("participant")) return <Outlet />;
     if (materialView && canOpenPortalMaterials(roles.data, undefined))

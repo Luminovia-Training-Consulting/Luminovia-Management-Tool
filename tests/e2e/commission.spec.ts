@@ -237,7 +237,19 @@ test("client full-fee request becomes a net-only lecturer assignment with immuta
         });
         expect(privateRows.error).toBeNull();
         expect(privateRows.data).toEqual([]);
-        await ownerPage.goto("/client");
+        await ownerPage.goto("/control-center");
+        const queue = ownerPage.getByRole("region", {name: "Unternehmensanfragen"});
+        const queueRow = queue.getByRole("listitem").filter({hasText: title});
+        await expect(queue).toBeVisible();
+        const queueSearch = queue.getByLabel("Anfragen nach Titel oder Unternehmen suchen");
+        if (await queueSearch.isVisible()) await queueSearch.fill(title);
+        await queueRow.getByRole("link", {name: "Anfragen verwalten"}).click();
+        await expect(ownerPage).toHaveURL(
+            new RegExp(`/client\\?company=${org.data!.id}&request=[a-f0-9-]+$`),
+        );
+        await expect(
+            ownerPage.getByRole("button", {name: "Alle Anfragen anzeigen"}),
+        ).toBeVisible();
         const ownerRequest = ownerPage.locator("article").filter({
             has: ownerPage.getByRole("heading", {name: title, exact: true}),
         });

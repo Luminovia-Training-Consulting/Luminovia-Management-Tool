@@ -120,6 +120,11 @@ const pairs: Record<string, [string, string]> = {
   ],
   requestSave: ["Anfrage verbindlich speichern", "Save request"],
   requests: ["Kursanfragen & Aufträge", "Course requests & assignments"],
+  showAllRequests: ["Alle Anfragen anzeigen", "Show all requests"],
+  linkedRequestUnavailable: [
+    "Die verlinkte Anfrage ist nicht verfügbar.",
+    "The linked request is unavailable.",
+  ],
   noRequests: ["Noch keine Kursanfragen vorhanden.", "No course requests yet."],
   noMembership: [
     "Deinem Konto ist noch keine aktive Organisation zugeordnet.",
