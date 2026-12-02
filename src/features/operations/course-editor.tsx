@@ -153,6 +153,7 @@ function CourseContentFields({
   selectedTopicIds,
   onTopicsChange,
   compact = false,
+  showDetailsInitially = false,
 }: {
   register: UseFormRegister<TemplateValues>;
   errors: FieldErrors<TemplateValues>;
@@ -160,6 +161,7 @@ function CourseContentFields({
   selectedTopicIds: string[];
   onTopicsChange: (ids: string[]) => void;
   compact?: boolean;
+  showDetailsInitially?: boolean;
 }) {
   const { t, i18n } = useTranslation("operations");
   const [search, setSearch] = useState("");
@@ -223,6 +225,7 @@ function CourseContentFields({
       {compact ? (
         <details
           ref={detailPanel}
+          open={showDetailsInitially}
           className="operations-topic-picker course-content-details"
         >
           <summary>{t("optionalCourseContent")}</summary>
@@ -1299,6 +1302,7 @@ export function RunForm({
             ) : (
               <CourseContentFields
                 compact
+                showDetailsInitially={creator?.saved?.from_enquiry}
                 register={content.register}
                 errors={content.formState.errors}
                 topics={topics.data ?? []}

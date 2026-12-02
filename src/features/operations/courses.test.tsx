@@ -923,6 +923,56 @@ it.each([
   },
 );
 
+it("reveals imported enquiry text for review when opening its course draft", async () => {
+  const sourceText = "Fictional requirements from the original enquiry";
+  const draft = {
+    id: runId,
+    state: "editing",
+    from_enquiry: true,
+    revision: 1,
+    title: "Fictional course from enquiry",
+    updated_at: "2030-01-01T00:00:00Z",
+    next_action: null,
+    course_run_id: null,
+    payload: {
+      run: {
+        template_id: "",
+        organisation_id: companyId,
+        time_zone: "Europe/Berlin",
+        delivery_type: "online",
+        venue: "",
+        archived: false,
+        sessions: [{ starts_at: "", ends_at: "" }],
+      },
+      content: {
+        title: "Fictional course from enquiry",
+        description: sourceText,
+        syllabus: "",
+        prerequisites: "",
+        topic_ids: [],
+        archived: false,
+      },
+    },
+  };
+  const sharedRpc = state.rpc.getMockImplementation()!;
+  state.rpc.mockImplementation((name: string, args: Record<string, unknown>) =>
+    name === "course_creator_drafts"
+      ? { abortSignal: async () => ({ data: [draft], error: null }) }
+      : sharedRpc(name, args),
+  );
+  renderCourses({
+    organisations: [organisation],
+    path: `/courses?creator=${runId}`,
+  });
+  const dialog = await screen.findByRole("dialog", {
+    name: "Kurs- und Auftragsassistent starten",
+  });
+  const description = await within(dialog).findByRole("textbox", {
+    name: "Beschreibung",
+  });
+  expect(description).toHaveValue(sourceText);
+});
+
 it("rejects a creator template source which is no longer active", async () => {
   const sharedRpc = state.rpc.getMockImplementation()!;
   state.rpc.mockImplementation((name: string, args: Record<string, unknown>) =>
