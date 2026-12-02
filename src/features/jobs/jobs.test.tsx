@@ -861,3 +861,41 @@ it("reads at most one own claim and only active assignment intervals in the offe
   expect(window.gt).toHaveBeenCalledWith("ends_at", "2027-01-01T08:00:00.000Z");
   expect(window.range).toHaveBeenCalledWith(0, 249);
 });
+
+it("shows current assigned times without displaying released offer dates as personal sessions", async () => {
+  await i18n.changeLanguage("de");
+  const client = setup();
+  const retained: Claim = {
+    id: "retained-claim",
+    job_id: job.id,
+    lecturer_id: "lecturer-a",
+    status: "confirmed",
+    amount: 400,
+    currency: "EUR",
+    rate_unit: "per_day",
+    total_amount: 400,
+    terms: "Version one",
+    terms_version: 1,
+    created_at: job.created_at,
+    assignment_sessions: job.job_sessions.map((session, index) => ({
+      ...session,
+      claim_id: "retained-claim",
+      released_at: index === 0 ? "2026-12-01T00:00:00Z" : null,
+    })),
+  };
+  await act(async () =>
+    client.setQueryData(
+      ownJobClaimQuery("lecturer-a", job.id).queryKey,
+      retained,
+    ),
+  );
+  expect(
+    await screen.findByRole("heading", { name: "Meine zugewiesenen Termine" }),
+  ).toBeVisible();
+  expect(document.querySelector(".session-list")).toHaveTextContent(
+    "10.01.2027",
+  );
+  expect(document.querySelector(".session-list")).not.toHaveTextContent(
+    "01.01.2027",
+  );
+});

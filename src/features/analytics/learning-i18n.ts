@@ -6,10 +6,6 @@ const labels = {
     "Teilnahme, Anwesenheit und Abschlüsse nach Kurs und Zeitraum",
     "Participation, attendance and completion by course and period",
   ],
-  general: [
-    "Aufträge, Lehrzeit und Finanzen",
-    "Assignments, teaching time and finance",
-  ],
   unavailable: [
     "Für deine Rolle sind derzeit keine LMS-Analysen verfügbar.",
     "LMS analytics are currently unavailable for your role.",

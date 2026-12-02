@@ -79,6 +79,10 @@ const labels = {
   month: ["Dieser Monat", "This month"],
   quarter: ["Dieses Quartal", "This quarter"],
   year: ["Dieses Jahr", "This year"],
+  invalidPeriod: [
+    "Wähle einen Zeitraum von höchstens 366 Kalendertagen.",
+    "Choose a date range of up to 366 calendar days.",
+  ],
   applyFilters: ["Zeitraum anwenden", "Apply date range"],
   export: ["Auslagen als CSV exportieren", "Export expenses as CSV"],
   lecturer: ["Dozent:in", "Lecturer"],

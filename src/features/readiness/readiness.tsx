@@ -23,6 +23,7 @@ import {
 } from "lucide-react";
 import { useAuth } from "../auth/auth-context";
 import { DocumentAttachment } from "../files/document-attachment";
+import { isDatabasePermissionDenied } from "../../lib/database-errors";
 import { useOnline } from "../../lib/online";
 import { dateTime, zonedInstant } from "../../lib/dates";
 import { Button } from "../../components/ui/button";
@@ -1171,7 +1172,8 @@ function Overview({
 export function CourseReadinessPage() {
   const { t } = useTranslation("readiness");
   const { session } = useAuth();
-  const { id } = useParams<{ id: string }>();
+  const { id: routeId } = useParams<{ id: string }>();
+  const id = routeId?.toLowerCase();
   const { search, state } = useLocation();
   const actor = session!.user.id;
   const savedSearch: unknown = state?.readinessSearch?.value;
@@ -1186,10 +1188,36 @@ export function CourseReadinessPage() {
     enabled: valid,
   });
   const course = id ? courses.data?.find((item) => item.id === id) : undefined;
-  if (!valid || courses.isError)
+  const overviewLink = (
+    <Link
+      className="text-link readiness-back"
+      to={{ pathname: "/readiness", search }}
+      state={
+        privateSearch
+          ? { readinessSearch: { actor, value: privateSearch } }
+          : undefined
+      }
+    >
+      <ArrowLeft size={16} aria-hidden="true" />
+      {t("overview")}
+    </Link>
+  );
+  if (
+    !valid ||
+    (id &&
+      (isDatabasePermissionDenied(courses.error) ||
+        (courses.isSuccess && !course)))
+  )
+    return (
+      <>
+        <PageHeading title={t("title")} />
+        <Notice kind="error">{t("unavailableCourse")}</Notice>
+        {overviewLink}
+      </>
+    );
+  if (courses.isError)
     return <ErrorState retry={() => void courses.refetch()} />;
   if (courses.isPending) return <Loading />;
-  if (id && !course) return <ErrorState retry={() => void courses.refetch()} />;
   return (
     <>
       <PageHeading
@@ -1207,20 +1235,7 @@ export function CourseReadinessPage() {
         }
       />
       {!online && <Notice kind="error">{t("offline")}</Notice>}
-      {id && (
-        <Link
-          className="text-link readiness-back"
-          to={{ pathname: "/readiness", search }}
-          state={
-            privateSearch
-              ? { readinessSearch: { actor, value: privateSearch } }
-              : undefined
-          }
-        >
-          <ArrowLeft size={16} aria-hidden="true" />
-          {t("overview")}
-        </Link>
-      )}
+      {id && overviewLink}
       {id ? (
         <CourseDetail
           key={`${actor}:${course!.id}`}

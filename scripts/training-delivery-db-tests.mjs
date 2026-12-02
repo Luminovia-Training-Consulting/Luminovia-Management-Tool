@@ -8,6 +8,9 @@ const ids = Object.fromEntries(
   [
     "admin",
     "lecturer",
+    "learner",
+    "unassigned",
+    "association",
     "org",
     "other",
     "template",
@@ -29,9 +32,11 @@ const publicVenue = {
 };
 await withTestDatabase("training_delivery", async ({ sql, actor }) => {
   await sql(`
-    insert into auth.users(id,email) values
-      (${id("admin")},'delivery-admin@example.invalid'),(${id("lecturer")},'delivery-lecturer@example.invalid');
-    insert into public.user_roles(user_id,role) values (${id("admin")},'admin'),(${id("lecturer")},'lecturer');
+    insert into auth.users(id,email,email_confirmed_at) values
+      (${id("admin")},'delivery-admin@example.invalid', now()),(${id("lecturer")},'delivery-lecturer@example.invalid', now()),
+      (${id("learner")},'delivery-learner@example.invalid', now()),(${id("unassigned")},'delivery-unassigned@example.invalid', now());
+    insert into public.user_roles(user_id,role) values (${id("admin")},'admin'),(${id("lecturer")},'lecturer'),
+      (${id("learner")},'participant'),(${id("unassigned")},'participant');
     insert into public.organisations(id,name) values (${id("org")},'Example Training'),(${id("other")},'Other training');
     insert into public.course_templates(id,title) values (${id("template")},'Fictional course');
     insert into public.course_runs(id,template_id,organisation_id) values (${id("run")},${id("template")},${id("org")});
@@ -142,7 +147,42 @@ await withTestDatabase("training_delivery", async ({ sql, actor }) => {
   );
   assert.equal(detail.sessions[0].effective.meeting_url, room.meeting_url);
   assert.equal(detail.sessions[1].effective.meeting_url, null);
+  // Standard learners can read logistics for their own course with Premium disabled.
+  await sql(`
+    insert into private.company_participant_link_requests(
+      id,organisation_id,requested_by,request_id,luminovia_user_id,target_user_id,status,expires_at)
+    values(${id("association")},${id("org")},${id("admin")},${quoteSql(randomUUID())},
+      (select luminovia_user_id from public.profiles where id=${id("learner")}),
+      ${id("learner")},'accepted',now()+interval '14 days');
+    insert into private.company_participant_memberships(
+      organisation_id,user_id,status,link_request_id,invited_by,joined_at,version)
+    values(${id("org")},${id("learner")},'active',${id("association")},${id("admin")},now(),1);
+    insert into public.course_enrolments(course_run_id,user_id,status,enrolled_by)
+    values(${id("run")},${id("learner")},'enrolled',${id("admin")});
+  `);
+  assert.equal(
+    await sql(`select private.company_premium_enabled(${id("org")})::text`),
+    "false",
+  );
+  const standard = JSON.parse(
+    await call(`public.training_delivery_view(${id("run")})`, "learner"),
+  );
+  assert.equal(standard.can_edit, false);
+  assert.equal(standard.defaults, null);
+  assert.equal(standard.sessions[0].effective.meeting_url, room.meeting_url);
+  assert.equal(standard.sessions[0].effective.venue.city, publicVenue.city);
+  await assert.rejects(
+    call(`public.training_delivery_view(${id("run")})`, "unassigned"),
+    /42501/,
+  );
+  await sql(
+    `update public.course_enrolments set status='removed' where course_run_id=${id("run")} and user_id=${id("learner")}`,
+  );
+  await assert.rejects(
+    call(`public.training_delivery_view(${id("run")})`, "learner"),
+    /42501/,
+  );
   console.log(
-    "PASS foreign venues, scoped metadata, explicit inheritance, revision conflicts, retained venue snapshots and effective delivery publication checks",
+    "PASS foreign venues, scoped metadata, explicit inheritance, revision conflicts, retained venue snapshots, publication checks and Standard learner access",
   );
 });

@@ -18,7 +18,7 @@ import {
 import "./withdrawal-i18n";
 
 type Action =
-  | { kind: "request"; id: string; requiresApproval: boolean }
+  | { kind: "request"; id: string }
   | { kind: "approve"; id: string }
   | { kind: "reject"; id: string };
 
@@ -56,19 +56,37 @@ export function JobWithdrawalPanel({
       setAction(null);
       await refreshJobState(client);
     },
+    onError: (_error, values) =>
+      values.action.kind === "request"
+        ? query.refetch().then(() => undefined)
+        : undefined,
   });
   const open = (chosen: Action) => {
     setAction(chosen);
     setReason("");
     retry.clear();
     change.reset();
+    if (chosen.kind === "request") void query.refetch();
   };
   // Synthetic/non-resource IDs do not issue a protected query.
   if (!query.isEnabled) return null;
   if (query.isPending) return <Loading />;
   if (query.isError) return <ErrorState retry={() => void query.refetch()} />;
   if (!query.data.claims.length && !query.data.items.length) return null;
-  const required = action?.kind !== "request" || action.requiresApproval;
+  const selectedClaim =
+    action?.kind === "request"
+      ? query.data.claims.find(({ claim_id }) => claim_id === action.id)
+      : undefined;
+  const requiresApproval = selectedClaim?.requires_approval ?? false;
+  const required = action?.kind !== "request" || requiresApproval;
+  const canSubmit =
+    online &&
+    !change.isPending &&
+    (action?.kind !== "request" ||
+      (!query.isFetching && selectedClaim?.can_withdraw)) &&
+    (required
+      ? reason.trim().length >= 5
+      : reason.trim().length === 0 || reason.trim().length >= 5);
   const ownStarts = new Map(
     query.data.claims.map((claim) => [claim.claim_id, claim.starts_at]),
   );
@@ -95,7 +113,6 @@ export function JobWithdrawalPanel({
                 open({
                   kind: "request",
                   id: claim.claim_id,
-                  requiresApproval: claim.requires_approval,
                 })
               }
             >
@@ -166,7 +183,7 @@ export function JobWithdrawalPanel({
             ? "approve"
             : action?.kind === "reject"
               ? "reject"
-              : action?.requiresApproval
+              : requiresApproval
                 ? "request"
                 : "withdraw",
         )}
@@ -175,7 +192,7 @@ export function JobWithdrawalPanel({
             ? "approveHelp"
             : action?.kind === "reject"
               ? "rejectHelp"
-              : action?.requiresApproval
+              : requiresApproval
                 ? "requestHelp"
                 : "directHelp",
         )}
@@ -184,7 +201,8 @@ export function JobWithdrawalPanel({
           className="job-life-form"
           onSubmit={(event) => {
             event.preventDefault();
-            if (action) change.mutate({ action, reason: reason.trim() });
+            if (action && canSubmit)
+              change.mutate({ action, reason: reason.trim() });
           }}
         >
           {action?.kind === "request" && <p>{t("boundary")}</p>}
@@ -208,22 +226,13 @@ export function JobWithdrawalPanel({
               onChange={(event) => setReason(event.target.value)}
             />
           </Field>
-          <Button
-            disabled={
-              !online ||
-              change.isPending ||
-              (required && reason.trim().length < 5) ||
-              (!required &&
-                reason.trim().length > 0 &&
-                reason.trim().length < 5)
-            }
-          >
+          <Button disabled={!canSubmit}>
             {t(
               action?.kind === "approve"
                 ? "approve"
                 : action?.kind === "reject"
                   ? "reject"
-                  : action?.requiresApproval
+                  : requiresApproval
                     ? "submit"
                     : "confirm",
             )}

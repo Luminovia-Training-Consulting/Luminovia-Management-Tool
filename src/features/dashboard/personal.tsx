@@ -1,6 +1,11 @@
 /** Own dashboard layout and daily teaching context: private checklist stays distinct from scoped shared course facts. */
 import { type ReactNode } from "react";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  useIsMutating,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router-dom";
 import { CalendarCheck } from "lucide-react";
@@ -69,7 +74,10 @@ function Preparation({
   const { t } = useTranslation("dashboard");
   const client = useQueryClient();
   const online = useOnline();
+  const mutationKey = ["teaching-preparation", actor, session.claim_id];
+  const preparing = useIsMutating({ mutationKey, exact: true });
   const save = useMutation({
+    mutationKey,
     mutationFn: ({
       item,
       done,
@@ -83,13 +91,13 @@ function Preparation({
         done,
         session.preparation.version,
       ),
-    onSuccess: () =>
+    onSettled: () =>
       client.invalidateQueries({ queryKey: teachingDayKey(actor) }),
   });
   return (
     <fieldset
       className="teaching-readiness"
-      disabled={!online || save.isPending}
+      disabled={!online || preparing > 0}
     >
       <legend>{t("personalPreparation")}</legend>
       <p className="muted dashboard-widget-hint">

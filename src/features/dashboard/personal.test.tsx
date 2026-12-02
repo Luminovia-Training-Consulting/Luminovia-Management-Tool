@@ -363,3 +363,36 @@ describe("personal dashboard", () => {
       expect(teachingLink(bad)).toBeNull();
   });
 });
+
+it("refreshes the preparation version after a conflict so the lecturer can retry", async () => {
+  const user = userEvent.setup();
+  mount(<TeachingDayWidget actor="actor-a" />);
+  const checkbox = await screen.findByRole("checkbox", {
+    name: "Unterlagen geprüft und vorbereitet",
+  });
+  const updated = day();
+  updated.sessions[0].preparation.version = 1;
+  updated.sessions[0].preparation.contact_ready = true;
+  fake.responses.teaching_day = updated;
+  fake.errors.save_teaching_preparation = { code: "40001" };
+  await user.click(checkbox);
+  await waitFor(() =>
+    expect(
+      screen.getByRole("checkbox", {
+        name: "Ansprechperson und Kontaktweg geklärt",
+      }),
+    ).toBeChecked(),
+  );
+  await waitFor(() => expect(checkbox).toBeEnabled());
+  delete fake.errors.save_teaching_preparation;
+  fake.responses.save_teaching_preparation = updated.sessions[0].preparation;
+  await user.click(checkbox);
+  await waitFor(() =>
+    expect(fake.rpc).toHaveBeenCalledWith("save_teaching_preparation", {
+      p_claim_id: claim,
+      p_item: "materials_ready",
+      p_done: true,
+      p_expected_version: 1,
+    }),
+  );
+});
