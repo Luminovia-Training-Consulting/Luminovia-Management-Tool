@@ -3734,6 +3734,13 @@ An interrupted writer leaves an explicit lease and pending operation. Do not cle
 
 Reusable bilingual confirmation dialog binds current actor, target and preview. Show impact/blockers and require explicit irreversible confirmation. No optimistic removal; cancel old queries before post-acknowledgement refresh. Admin console supports typed targets; account/file/job and company-own-job contexts use the same deletion action. Existing archive/moderation actions must not be described as permanent deletion.
 
+For an internal course run, the preview includes its sessions, creation records,
+delivery settings, preparation records and linked offers. Linked offers contribute
+the same operational records as a direct offer deletion, including publication
+plans, invitations and offer creation records. One `DELETE` confirmation applies
+the reviewed scope. Reusable templates, unrelated courses and independent evidence
+such as protected accounting and used grading records remain outside the cascade.
+
 <a id="section-permanent-deletion-accepted-smart-operation-dependencies"></a>
 
 ## Accepted smart-operation dependencies
