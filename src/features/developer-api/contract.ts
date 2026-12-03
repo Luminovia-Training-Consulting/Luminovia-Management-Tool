@@ -3055,6 +3055,11 @@ const nativePaths = {
         properties: {
           ...courseRunRequest.properties,
           teaching_language: { type: "string", enum: ["", "de", "en"] },
+          exam_required: {
+            ...boolean,
+            description:
+              "Optional when creating a run. Omit to use the template default.",
+          },
           expected_job_version: { ...version, minimum: 1 },
           job_request_id: uuid,
         },
@@ -3232,6 +3237,14 @@ const nativePaths = {
       p_schedule_key: { type: "string", pattern: "^[0-9a-f]{32}$" },
     },
     { type: "string", format: "date" },
+  ),
+  "/rest/v1/rpc/mark_course_exam_prepared": rpc(
+    "markCourseExamPrepared",
+    "Course readiness",
+    "Confirm preparation of a required course exam",
+    "Requires a confirmed teaching allocation on the course. Submit the current requirement version. If the requirement changed, reload the course after HTTP 409.",
+    { p_run_id: uuid, p_version: { type: "integer", minimum: 0 } },
+    { type: "integer", minimum: 0 },
   ),
   "/rest/v1/rpc/save_readiness_settings": rpc(
     "saveReadinessSettings",
