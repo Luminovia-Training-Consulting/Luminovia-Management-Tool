@@ -8,14 +8,12 @@ const en = {
   fromCourse: "Teaching offer from this course",
   grossPricing: "Customer price and lecturer compensation",
   lecturerPricing: "Lecturer compensation",
-  jumpToGrossPricing: "Go to price and compensation",
-  jumpToLecturerPricing: "Go to lecturer compensation",
   grossPricingHint:
     "Enter the full customer price. The preview shows the lecturer compensation calculated from this price.",
   lecturerPricingHint:
     "Enter the fee payable to the lecturer. The full customer price is hidden in this view.",
   sourceHelp:
-    "The course supplies the company and sessions. Choose the audience and edit the listing details below. Once published, the offer appears in the marketplace for eligible lecturers.",
+    "The course supplies the company and sessions. Choose the audience, enter the pricing for paid assignments and edit the listing details below. Once published, the offer appears in the marketplace for eligible lecturers.",
   listingHeading: "Marketplace listing",
   listingTitle: "Listing title",
   listingDescription: "Listing description",
@@ -64,14 +62,12 @@ const de: typeof en = {
   fromCourse: "Auftrag aus diesem Kurs",
   grossPricing: "Kundenpreis und Dozierendenhonorar",
   lecturerPricing: "Dozierendenhonorar",
-  jumpToGrossPricing: "Zu Preis und Honorar",
-  jumpToLecturerPricing: "Zum Dozierendenhonorar",
   grossPricingHint:
     "Trage den vollen Kundenpreis ein. Die Vorschau zeigt das daraus berechnete Dozierendenhonorar.",
   lecturerPricingHint:
     "Trage das Honorar für die Lehrkraft ein. Der volle Kundenpreis ist in dieser Ansicht ausgeblendet.",
   sourceHelp:
-    "Unternehmen und Termine stammen aus dem gewählten Kurs. Wähle hier die Zielgruppe und bearbeite den Anzeigentext. Nach der Veröffentlichung sehen berechtigte Dozierende den Auftrag in der Stellenbörse.",
+    "Unternehmen und Termine stammen aus dem gewählten Kurs. Wähle die Zielgruppe, gib bei bezahlten Aufträgen den Preis ein und bearbeite den Anzeigentext. Nach der Veröffentlichung sehen berechtigte Dozierende den Auftrag in der Stellenbörse.",
   listingHeading: "Stellenanzeige",
   listingTitle: "Titel der Stellenanzeige",
   listingDescription: "Beschreibung der Stellenanzeige",

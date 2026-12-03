@@ -9,7 +9,7 @@ import { PublishOfferDraft } from "../jobs/publish-draft";
 import { OfferBoard } from "../jobs/board";
 import { JobDateRange } from "../jobs/session-range";
 import { resolveJobSessions } from "../jobs/session-schedule";
-import { lazy, Suspense, useRef, useState } from "react";
+import { lazy, Suspense, useState } from "react";
 import { useFieldArray, useForm, useWatch } from "react-hook-form";
 import { z } from "zod";
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -119,7 +119,6 @@ function JobForm({
   const [internalOnly, setInternalOnly] = useState(
     draft?.restored?.internal_only ?? Boolean(courseRun?.company_only_course),
   );
-  const pricingSection = useRef<HTMLFieldSetElement>(null);
   const gross =
     !internalOnly && (fullFinance || (scopedPricing && commission !== ""));
   const percent = gross ? parseCourseCommission(commission) : null;
@@ -641,84 +640,12 @@ function JobForm({
               .filter(Boolean)
               .join(" · ")}
           </p>
-          {!internalOnly && !done && (
-            <div className="form-actions">
-              <Button
-                type="button"
-                variant="secondary"
-                onClick={() => pricingSection.current?.focus()}
-              >
-                {courseText(
-                  gross ? "jumpToGrossPricing" : "jumpToLecturerPricing",
-                )}
-              </Button>
-            </div>
-          )}
-          <section className="course-offer-schedule">
-            <h3>{courseText("schedule")}</h3>
-            <SessionScroll label={courseText("schedule")}>
-              <ol className="session-list">
-                {courseRun.sessions.map((row) => (
-                  <li key={row.source_course_session_id}>
-                    <div>
-                      <strong>
-                        {dateTime(
-                          row.starts_at,
-                          i18n.language,
-                          courseRun.time_zone,
-                        )}
-                      </strong>
-                      <span>
-                        {dateTime(
-                          row.ends_at,
-                          i18n.language,
-                          courseRun.time_zone,
-                        )}
-                      </span>
-                    </div>
-                  </li>
-                ))}
-              </ol>
-            </SessionScroll>
-            <div className="form-actions">
-              <Button asChild variant="secondary">
-                <Link to={`/courses?run=${courseRun.course_run_id}`}>
-                  {courseText("plan")}
-                </Link>
-              </Button>
-            </div>
-          </section>
-          <BuildingBlockReference templateId={courseRun.template_id} />
         </>
       )}
       <fieldset
         className="contents"
         disabled={create.isPending || Boolean(courseRun && done)}
       >
-        {courseRun && (
-          <fieldset>
-            <legend>{courseText("listingHeading")}</legend>
-            <Field
-              id="job-title"
-              label={courseText("listingTitle")}
-              error={Boolean(errors.title)}
-            >
-              <input id="job-title" maxLength={200} {...register("title")} />
-            </Field>
-            <Field
-              id="job-description"
-              label={courseText("listingDescription")}
-              error={Boolean(errors.description)}
-            >
-              <textarea
-                id="job-description"
-                rows={5}
-                maxLength={12000}
-                {...register("description")}
-              />
-            </Field>
-          </fieldset>
-        )}
         {!courseRun && (
           <>
             <Field id="job-organisation" label={priceText("existingCustomer")}>
@@ -898,7 +825,7 @@ function JobForm({
         )}
         {pricingFields &&
           (courseRun ? (
-            <fieldset ref={pricingSection} tabIndex={-1}>
+            <fieldset>
               <legend>
                 {courseText(gross ? "grossPricing" : "lecturerPricing")}
               </legend>
@@ -910,6 +837,69 @@ function JobForm({
           ) : (
             pricingFields
           ))}
+        {courseRun && (
+          <>
+            <section className="course-offer-schedule">
+              <h3>{courseText("schedule")}</h3>
+              <SessionScroll label={courseText("schedule")}>
+                <ol className="session-list">
+                  {courseRun.sessions.map((row) => (
+                    <li key={row.source_course_session_id}>
+                      <div>
+                        <strong>
+                          {dateTime(
+                            row.starts_at,
+                            i18n.language,
+                            courseRun.time_zone,
+                          )}
+                        </strong>
+                        <span>
+                          {dateTime(
+                            row.ends_at,
+                            i18n.language,
+                            courseRun.time_zone,
+                          )}
+                        </span>
+                      </div>
+                    </li>
+                  ))}
+                </ol>
+              </SessionScroll>
+              <div className="form-actions">
+                <Button asChild variant="secondary">
+                  <Link to={`/courses?run=${courseRun.course_run_id}`}>
+                    {courseText("plan")}
+                  </Link>
+                </Button>
+              </div>
+            </section>
+            <BuildingBlockReference templateId={courseRun.template_id} />
+          </>
+        )}
+        {courseRun && (
+          <fieldset>
+            <legend>{courseText("listingHeading")}</legend>
+            <Field
+              id="job-title"
+              label={courseText("listingTitle")}
+              error={Boolean(errors.title)}
+            >
+              <input id="job-title" maxLength={200} {...register("title")} />
+            </Field>
+            <Field
+              id="job-description"
+              label={courseText("listingDescription")}
+              error={Boolean(errors.description)}
+            >
+              <textarea
+                id="job-description"
+                rows={5}
+                maxLength={12000}
+                {...register("description")}
+              />
+            </Field>
+          </fieldset>
+        )}
         <Field
           id="job-terms"
           label={courseRun ? courseText("optionalTerms") : t("terms")}

@@ -243,12 +243,15 @@ it("creates two per-position allocations sharing the trusted schedule and a sing
   const pricing = screen.getByRole("group", {
     name: "Kundenpreis und Dozierendenhonorar",
   });
-  const pricingShortcut = screen.getByRole("button", {
-    name: "Zu Preis und Honorar",
-  });
-  pricingShortcut.focus();
-  await user.keyboard("{Enter}");
-  expect(pricing).toHaveFocus();
+  expect(pricing).toBeVisible();
+  expect(
+    screen.queryByRole("button", { name: "Zu Preis und Honorar" }),
+  ).not.toBeInTheDocument();
+  expect(
+    pricing.compareDocumentPosition(
+      screen.getByRole("heading", { name: "Geplante Kurstermine" }),
+    ) & Node.DOCUMENT_POSITION_FOLLOWING,
+  ).toBeTruthy();
   expect(
     within(pricing).getByText(/berechnete Dozierendenhonorar/),
   ).toBeVisible();
@@ -374,10 +377,10 @@ it("keeps fixed-total net offers consistent for management without submitting gr
   setup();
   await screen.findByRole("heading", { name: "Auftrag aus diesem Kurs" });
   const pricing = screen.getByRole("group", { name: "Dozierendenhonorar" });
-  await user.click(
-    screen.getByRole("button", { name: "Zum Dozierendenhonorar" }),
-  );
-  expect(pricing).toHaveFocus();
+  expect(pricing).toBeVisible();
+  expect(
+    screen.queryByRole("button", { name: "Zum Dozierendenhonorar" }),
+  ).not.toBeInTheDocument();
   expect(within(pricing).getByLabelText("Gesamtvergütung")).toBeVisible();
   expect(
     within(pricing).queryByLabelText("Voller Auftragspreis gesamt"),
