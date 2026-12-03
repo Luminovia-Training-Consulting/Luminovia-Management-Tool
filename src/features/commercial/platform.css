@@ -134,11 +134,32 @@
 }
 
 .platform-sessions,
-.platform-topics {
+.platform-topics,
+.platform-request-budget {
   border: 1px solid var(--line);
   border-radius: 0.8rem;
   padding: 1rem;
   margin: 1rem 0;
+}
+
+.platform-request-budget {
+  display: grid;
+  gap: 0.75rem;
+  min-inline-size: 0;
+}
+
+.platform-request-budget p {
+  margin: 0;
+}
+
+.platform-request-budget-total {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.25rem 1rem;
+  border-top: 1px solid var(--line);
+  padding-top: 0.75rem;
 }
 
 .platform-topics {

@@ -130,6 +130,26 @@ const pairs: Record<string, [string, string]> = {
     "Deinem Konto ist noch keine aktive Organisation zugeordnet.",
     "Your account has no active organisation membership yet.",
   ],
+  requestBudget: ["Budget", "Budget"],
+  requestBudgetUnit: ["Abrechnung", "Pricing basis"],
+  requestBudgetFixed: [
+    "Pauschal für den Gesamtauftrag",
+    "Fixed price for the entire assignment",
+  ],
+  requestBudgetAmount: ["Höchstbetrag", "Maximum amount"],
+  requestBudgetTotal: ["Maximales Gesamtbudget", "Maximum total budget"],
+  requestBudgetDaysHint: [
+    "Jeder geplante Unterrichtstag zählt einmal.",
+    "Each scheduled teaching day counts once.",
+  ],
+  requestBudgetUnitsHint: [
+    "Maßgeblich ist die Anzahl der Unterrichtseinheiten in den Kursdetails.",
+    "The total uses the number of teaching units in the course details.",
+  ],
+  requestBudgetInvalid: [
+    "Prüfe den Betrag und die Abrechnung. Das Gesamtbudget darf höchstens 1.000.000 betragen.",
+    "Check the amount and pricing basis. The total budget cannot exceed 1,000,000.",
+  ],
   grossRate: ["Voller Auftragspreis je Einheit", "Full contract fee per unit"],
   grossTotal: ["Voller Auftragspreis gesamt", "Full total contract fee"],
   platformPercent: ["Plattformanteil (%)", "Platform share (%)"],

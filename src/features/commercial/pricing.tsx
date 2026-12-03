@@ -523,6 +523,10 @@ export function PublishClientRequest({
       onDone();
     },
   });
+  if (access.isPending) return <Loading />;
+  if (access.isError) return <ErrorState retry={() => void access.refetch()} />;
+  if (!access.data.can_manage_gross) return null;
+
   return (
     <form
       onSubmit={(event) => {
@@ -530,7 +534,7 @@ export function PublishClientRequest({
         publish.mutate();
       }}
     >
-      {!internal && access.data?.can_manage_gross && (
+      {!internal && (
         <CourseCommissionField
           id="publish-course-commission"
           value={commission}
@@ -564,7 +568,6 @@ export function PublishClientRequest({
             !online ||
             publish.isPending ||
             !terms.trim() ||
-            !access.data?.can_manage_gross ||
             Number.isNaN(percent)
           }
         >

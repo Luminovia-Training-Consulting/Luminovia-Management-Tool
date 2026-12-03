@@ -69,6 +69,10 @@ import {
   commissionAccessQuery,
   commissionKeys,
 } from "./commission-api";
+import {
+  clientRequestBudgetTotal,
+  clientRequestBudgetUnits,
+} from "./client-request-budget";
 import { CompanySpendingChart } from "./company-spending-chart";
 import { PublishClientRequest } from "./pricing";
 import { RequestBriefFields, RequestBriefPanel } from "./request-brief";
@@ -82,7 +86,7 @@ import "../operations/i18n";
 import "./platform.css";
 
 /** Validate form input locally; the server independently enforces permissions, references and business-state constraints. */
-const priceAmount = z.number().positive().max(1000000);
+const priceAmount = z.number().min(0.01).max(1_000_000).multipleOf(0.01);
 
 const schema = z
   .object({
@@ -94,14 +98,8 @@ const schema = z
     time_zone: z.string().refine(validZone),
     own_lecturers_only: z.boolean(),
     gross_amount: z.union([z.number(), z.nan()]),
-    gross_total_amount: z.union([z.number(), z.nan()]),
     currency: z.enum(currencyCodes),
-    rate_unit: z.enum([
-      "per_day",
-      "per_teaching_unit",
-      "per_hour",
-      "fixed_total",
-    ]),
+    rate_unit: z.enum(clientRequestBudgetUnits),
     topic_ids: z.array(z.string().uuid()),
     sessions: z
       .array(
@@ -111,15 +109,15 @@ const schema = z
       .max(60),
   })
   .superRefine((values, ctx) => {
-    if (values.own_lecturers_only) return;
-    for (const field of ["gross_amount", "gross_total_amount"] as const) {
-      if (!priceAmount.safeParse(values[field]).success)
-        ctx.addIssue({
-          code: "custom",
-          path: [field],
-          message: "Invalid price",
-        });
-    }
+    if (
+      !values.own_lecturers_only &&
+      !priceAmount.safeParse(values.gross_amount).success
+    )
+      ctx.addIssue({
+        code: "custom",
+        path: ["gross_amount"],
+        message: "Invalid price",
+      });
   });
 
 /** Create an organization-bound course request from local schedule/price drafts. */
@@ -161,7 +159,6 @@ function RequestForm({
       time_zone: zone,
       own_lecturers_only: false,
       gross_amount: 800,
-      gross_total_amount: 800,
       currency: "EUR",
       rate_unit: "fixed_total",
       topic_ids: [],
@@ -176,6 +173,21 @@ function RequestForm({
     control: form.control,
     name: "own_lecturers_only",
   });
+  const [amount, currency, rateUnit, sessionDrafts, timeZone] = useWatch({
+    control: form.control,
+    name: ["gross_amount", "currency", "rate_unit", "sessions", "time_zone"],
+  });
+  const budgetTotal = internalOnly
+    ? null
+    : clientRequestBudgetTotal(
+        amount,
+        rateUnit,
+        rateUnit === "fixed_total"
+          ? null
+          : resolveJobSessions(sessionDrafts, timeZone),
+        timeZone,
+        brief.teaching_units,
+      );
   const roster = useQuery(companyLecturersQuery(actor, organisationId));
   const showInternalAudience = Boolean(
     !roster.isError && roster.data?.members.length,
@@ -198,11 +210,22 @@ function RequestForm({
         organisation,
         own_lecturers_only,
         gross_amount,
-        gross_total_amount,
         currency,
         rate_unit,
         ...rest
       } = values;
+      const cleanedBrief = cleanRequestBrief(brief);
+      if (!validRequestBrief(cleanedBrief, sessions))
+        throw new Error("invalid_brief");
+      const gross_total_amount = clientRequestBudgetTotal(
+        gross_amount,
+        rate_unit,
+        sessions,
+        values.time_zone,
+        cleanedBrief.teaching_units,
+      );
+      if (!own_lecturers_only && gross_total_amount === null)
+        throw new Error("invalid_budget");
       const payload = {
         ...rest,
         sessions,
@@ -210,9 +233,6 @@ function RequestForm({
           ? { own_lecturers_only }
           : { gross_amount, gross_total_amount, currency, rate_unit }),
       };
-      const cleanedBrief = cleanRequestBrief(brief);
-      if (!validRequestBrief(cleanedBrief, sessions))
-        throw new Error("invalid_brief");
       const signature = JSON.stringify([organisation, payload, cleanedBrief]);
       const retryId = retry.forInput(signature);
       const { data, error } = await db().rpc(
@@ -399,89 +419,6 @@ function RequestForm({
           {t("addSession")}
         </Button>
       </fieldset>
-      {!internalOnly && (
-        <div className="form-row">
-          <Field
-            id="request-rate"
-            label={t("grossRate")}
-            error={Boolean(form.formState.errors.gross_amount)}
-          >
-            <input
-              id="request-rate"
-              type="number"
-              min="0"
-              step="0.01"
-              {...form.register("gross_amount", {
-                valueAsNumber: true,
-                onChange: (event) => {
-                  if (form.getValues("rate_unit") === "fixed_total")
-                    form.setValue(
-                      "gross_total_amount",
-                      Number(event.target.value),
-                    );
-                },
-              })}
-              disabled={save.isPending}
-            />
-          </Field>
-          <Field
-            id="request-total"
-            label={t("grossTotal")}
-            error={Boolean(form.formState.errors.gross_total_amount)}
-          >
-            <input
-              id="request-total"
-              type="number"
-              min="0.01"
-              step="0.01"
-              {...form.register("gross_total_amount", {
-                valueAsNumber: true,
-                onChange: (event) => {
-                  if (form.getValues("rate_unit") === "fixed_total")
-                    form.setValue("gross_amount", Number(event.target.value));
-                },
-              })}
-              disabled={save.isPending}
-            />
-          </Field>
-          <Field id="request-currency" label={common("currency")}>
-            <select
-              id="request-currency"
-              {...form.register("currency")}
-              disabled={save.isPending}
-            >
-              {currencyCodes.map((code) => (
-                <option key={code} value={code}>
-                  {code}
-                </option>
-              ))}
-            </select>
-          </Field>
-          <Field id="request-unit" label={common("unit")}>
-            <select
-              id="request-unit"
-              {...form.register("rate_unit", {
-                onChange: (event) => {
-                  if (event.target.value === "fixed_total")
-                    form.setValue(
-                      "gross_amount",
-                      form.getValues("gross_total_amount"),
-                    );
-                },
-              })}
-              disabled={save.isPending}
-            >
-              {["per_day", "per_teaching_unit", "per_hour", "fixed_total"].map(
-                (unit) => (
-                  <option key={unit} value={unit}>
-                    {common(unit)}
-                  </option>
-                ),
-              )}
-            </select>
-          </Field>
-        </div>
-      )}
       {topics.isError ? (
         <ErrorState retry={() => void topics.refetch()} />
       ) : (
@@ -505,6 +442,73 @@ function RequestForm({
         onChange={setBrief}
         disabled={save.isPending}
       />
+      {!internalOnly && (
+        <fieldset className="platform-request-budget">
+          <legend>{t("requestBudget")}</legend>
+          <div className="form-row">
+            <Field id="request-unit" label={t("requestBudgetUnit")}>
+              <select
+                id="request-unit"
+                {...form.register("rate_unit")}
+                disabled={save.isPending}
+              >
+                {clientRequestBudgetUnits.map((unit) => (
+                  <option key={unit} value={unit}>
+                    {unit === "fixed_total"
+                      ? t("requestBudgetFixed")
+                      : common(unit)}
+                  </option>
+                ))}
+              </select>
+            </Field>
+            <Field
+              id="request-rate"
+              label={t("requestBudgetAmount")}
+              error={Boolean(form.formState.errors.gross_amount)}
+            >
+              <input
+                id="request-rate"
+                type="number"
+                min="0.01"
+                max="1000000"
+                step="0.01"
+                {...form.register("gross_amount", { valueAsNumber: true })}
+                disabled={save.isPending}
+              />
+            </Field>
+            <Field id="request-currency" label={common("currency")}>
+              <select
+                id="request-currency"
+                {...form.register("currency")}
+                disabled={save.isPending}
+              >
+                {currencyCodes.map((code) => (
+                  <option key={code} value={code}>
+                    {code}
+                  </option>
+                ))}
+              </select>
+            </Field>
+          </div>
+          {rateUnit !== "fixed_total" && (
+            <p className="muted commercial-small">
+              {t(
+                rateUnit === "per_day"
+                  ? "requestBudgetDaysHint"
+                  : "requestBudgetUnitsHint",
+              )}
+            </p>
+          )}
+          <output className="platform-request-budget-total">
+            {t("requestBudgetTotal")}{" "}
+            <strong>
+              {budgetTotal === null
+                ? "—"
+                : money(budgetTotal, currency, i18n.language)}
+            </strong>
+          </output>
+        </fieldset>
+      )}
       <p className="muted commercial-small">{t("requestHint")}</p>
       <div className="form-actions">
         <Button
@@ -520,9 +524,15 @@ function RequestForm({
       )}
       {save.isError && (
         <Notice kind="error">
-          {save.error instanceof Error && save.error.message === "invalid_brief"
+          {save.error.message === "invalid_brief"
             ? briefText("invalid")
-            : t(invalidSessions ? "invalidSessions" : "requestFailed")}
+            : t(
+                invalidSessions
+                  ? "invalidSessions"
+                  : save.error.message === "invalid_budget"
+                    ? "requestBudgetInvalid"
+                    : "requestFailed",
+              )}
         </Notice>
       )}
     </form>
@@ -582,7 +592,7 @@ function RequestCard({
       <dl className="commercial-facts">
         {request.gross_total_amount !== null && (
           <>
-            <dt>{t("grossTotal")}</dt>
+            <dt>{t("requestBudgetTotal")}</dt>
             <dd>
               <strong>
                 {money(
@@ -592,15 +602,19 @@ function RequestCard({
                 )}
               </strong>
             </dd>
-            <dt>{common("unit")}</dt>
-            <dd>
-              {money(
-                Number(request.gross_amount),
-                request.currency,
-                i18n.language,
-              )}{" "}
-              · {common(request.rate_unit)}
-            </dd>
+            {request.rate_unit !== "fixed_total" && (
+              <>
+                <dt>{t("requestBudgetUnit")}</dt>
+                <dd>
+                  {money(
+                    Number(request.gross_amount),
+                    request.currency,
+                    i18n.language,
+                  )}{" "}
+                  · {common(request.rate_unit)}
+                </dd>
+              </>
+            )}
           </>
         )}
         <dt>{common("delivery")}</dt>
