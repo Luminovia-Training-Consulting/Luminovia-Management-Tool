@@ -97,15 +97,23 @@ export function PublishOfferDraft({
             </dl>
             <Notice kind={publication.ready ? "success" : "error"}>
               {t(
-                !publication.ready
-                  ? "reviewBlocked"
-                  : publication.eligible
-                    ? "reviewEligible"
-                    : "reviewNoEligible",
+                publication.content_ready === false
+                  ? "companyOfferContentRequired"
+                  : !publication.ready
+                    ? "reviewBlocked"
+                    : publication.eligible
+                      ? "reviewEligible"
+                      : "reviewNoEligible",
               )}
             </Notice>
             {publish.isError && (
-              <Notice kind="error">{t("reviewRefreshRequired")}</Notice>
+              <Notice kind="error">
+                {t(
+                  publish.error.message === "company_offer_content_required"
+                    ? "companyOfferContentRequired"
+                    : "reviewRefreshRequired",
+                )}
+              </Notice>
             )}
             <div className="form-actions">
               <Button

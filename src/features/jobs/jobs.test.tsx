@@ -95,13 +95,14 @@ function setup(
     Job & { dispatch_only: boolean; confirmed_count: number }
   > = {},
   roles = ["lecturer"],
+  permissions: string[] = [],
 ) {
   const offer = { ...job, ...overrides };
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false, staleTime: Infinity } },
   });
   client.setQueryData(["jobs", "detail", "lecturer-a", "job-a"], offer);
-  client.setQueryData(["permissions", "lecturer-a"], []);
+  client.setQueryData(["permissions", "lecturer-a"], permissions);
   client.setQueryData(["job-lifecycle", "lecturer-a", "job-a"], {
     version: 1,
     can_manage: false,
@@ -366,6 +367,40 @@ describe("safe marketplace interactions", () => {
       ).not.toBeInTheDocument();
     },
   );
+
+  it("lets an administrator claim with their own free calendar and no teaching role", async () => {
+    const user = userEvent.setup();
+    const client = setup("/jobs/job-a", false, {}, ["admin"], ["jobs.manage"]);
+    const assignmentsKey = calendarAssignmentsQuery(
+      "lecturer-a",
+      jobSessionWindow(job.job_sessions)!.window,
+    ).queryKey;
+    await act(async () =>
+      client.setQueryData(assignmentsKey, [
+        {
+          id: "assigned-session",
+          starts_at: job.job_sessions[0].starts_at,
+          ends_at: job.job_sessions[0].ends_at,
+          job_claims: { job_id: "other-job" },
+        },
+      ]),
+    );
+    expect(
+      await screen.findByText(
+        "Mindestens ein Termin überschneidet sich mit deinem Kalender.",
+      ),
+    ).toBeVisible();
+    const accept = screen.getByRole("button", { name: "Auftrag übernehmen" });
+    await user.click(
+      screen.getByRole("checkbox", { name: "Konditionen akzeptieren" }),
+    );
+    expect(accept).toBeDisabled();
+    await act(async () => client.setQueryData(assignmentsKey, []));
+    await waitFor(() => expect(accept).toBeEnabled());
+    expect(
+      screen.queryByRole("link", { name: "Rechnung einreichen" }),
+    ).not.toBeInTheDocument();
+  });
 
   it("lets company lecturers accept an internal assignment without displaying a rate", async () => {
     const user = userEvent.setup();

@@ -137,7 +137,13 @@ export function JobDetail() {
   const permissions = useQuery(permissionsQuery(session!.user.id));
   const roles = useQuery(userRolesQuery(session!.user.id));
   const teaching = roles.isSuccess && hasTeachingRole(roles.data);
-  if (!teaching && accepted !== null) setAccepted(null);
+  const administrator = roles.isSuccess && roles.data.includes("admin");
+  const canClaim =
+    teaching ||
+    (administrator &&
+      permissions.isSuccess &&
+      permissions.data.includes("jobs.manage"));
+  if (!canClaim && accepted !== null) setAccepted(null);
   const jobs = useQuery(jobDetailQuery(session!.user.id, id ?? ""));
   const topics = useQuery(topicsQuery);
   const profile = useQuery(profileQuery(session!.user.id));
@@ -158,7 +164,7 @@ export function JobDetail() {
     ),
     enabled:
       jobs.isSuccess &&
-      teaching &&
+      canClaim &&
       !ownClaim &&
       !job?.dispatch_only &&
       job?.status === "published" &&
@@ -196,7 +202,7 @@ export function JobDetail() {
       requireOnline();
       if (
         !job ||
-        !teaching ||
+        !canClaim ||
         accepted !== consent ||
         assignmentConflict ||
         !claimDetail.isSuccess ||
@@ -473,7 +479,9 @@ export function JobDetail() {
                 ) : (
                   <p>{t("noRequirements")}</p>
                 )}
-                {teaching && <p>{t("courseTakeoverRequirements")}</p>}
+                {teaching && !administrator && (
+                  <p>{t("courseTakeoverRequirements")}</p>
+                )}
               </>
             )}
           </section>
@@ -553,7 +561,7 @@ export function JobDetail() {
                 <CheckCircle2 size={20} />
                 {t("confirmed")}
               </Notice>
-            ) : teaching ? (
+            ) : canClaim ? (
               <>
                 <p>{t("claimHelp")}</p>
                 {assignmentConflict && (
