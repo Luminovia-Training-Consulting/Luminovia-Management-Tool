@@ -6,8 +6,8 @@ const entries = {
     "Expertise in the people directory",
   ],
   help: [
-    "Du entscheidest, ob deine Fachgebiete im Personenverzeichnis und internen Profil angezeigt und dort nach Fachgebiet gefunden werden. Deine eigenen Daten und die berechtigte Qualifikationsprüfung bleiben sichtbar; Auftragsberechtigung und andere Kursangaben ändern sich nicht.",
-    "Choose whether your expertise appears in the people directory and internal profile and can be found there by topic. Your own data and authorized qualification review remain visible; job eligibility and other course information do not change.",
+    "Du entscheidest, ob berechtigte Unternehmen deine Fachgebiete sehen und nach ihnen suchen können. Andere Dozierende sehen deine Fachgebiete nicht. Du selbst und Personen mit Berechtigung zur Qualifikationsprüfung behalten ihren Zugriff.",
+    "Choose whether authorised companies can see and search for your expertise. Other lecturers cannot see your expertise. You and authorised qualification reviewers keep access.",
   ],
   visible: [
     "Meine Fachgebiete im Personenverzeichnis und Profil anzeigen",

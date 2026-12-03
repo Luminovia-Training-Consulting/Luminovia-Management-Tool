@@ -8,7 +8,7 @@ import i18n, { accountIdentifierLabels } from "../../lib/i18n";
 const de = {
   companyFeedbackDirectory: "Dozierende und Bewertungen",
   companyFeedbackHelp:
-    "Bestätigte Qualifikationen, Unterrichtserfahrung und einzelne anonymisierte Bewertungen ansehen.",
+    "Bestätigte Qualifikationen und Unterrichtserfahrung ansehen. Einzelne anonymisierte Bewertungen stammen aus Kursen deiner Unternehmen.",
   companyFeedbackBooked: "Profile bereits gebuchter Dozierender",
   companyFeedbackView: "Bewertungen und Qualifikationen ansehen",
   companyFeedbackQualifications: "Bestätigte Qualifikationen",
@@ -110,7 +110,7 @@ const de = {
 const en: typeof de = {
   companyFeedbackDirectory: "Lecturers and reviews",
   companyFeedbackHelp:
-    "See verified qualifications, teaching experience and individual anonymized reviews.",
+    "See verified qualifications and teaching experience. Individual anonymized reviews come from your companies’ courses.",
   companyFeedbackBooked: "Profiles of previously booked lecturers",
   companyFeedbackView: "View reviews and qualifications",
   companyFeedbackQualifications: "Verified qualifications",

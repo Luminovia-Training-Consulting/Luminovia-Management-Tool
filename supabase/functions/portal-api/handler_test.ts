@@ -1,5 +1,11 @@
-import { assertEquals } from "jsr:@std/assert@1.0.15";
+/** Exercise the HTTP boundary with fictional caller sessions and controlled native responses. */
+import {
+  assertEquals,
+  assertMatch,
+  assertNotMatch,
+} from "jsr:@std/assert@1.0.15";
 import { createPortalHttpHandler } from "./handler.ts";
+import { withRequestLogging } from "../_shared/request-logging.ts";
 
 const actor = "9c0c48a1-8bde-41d4-835a-f66a4cfbe378";
 const origin = "http://127.0.0.1:5173";
@@ -350,7 +356,12 @@ Deno.test("invalid sessions stop dispatch; live callers receive native denials a
     ] as const
   ) {
     const { handle, calls } = fixture(() =>
-      Response.json({ code }, {
+      Response.json({
+        code,
+        message: "Private provider error",
+        hint: "Fictional internal table hint",
+        details: "Fictional company record",
+      }, {
         status,
         headers: { "Set-Cookie": "unwanted=1" },
       })
@@ -411,4 +422,85 @@ Deno.test("multi-action RPCs accept only the branch assigned to the HTTP method"
   );
   assertEquals(calls[1].url, backend + "/rest/v1/rpc/manage_wiki_attachment");
   assertEquals(await calls[1].json(), args);
+});
+
+Deno.test("correlation and route diagnostics exclude request-provided identifiers and provider details", async () => {
+  const records: string[] = [];
+  const { info, warn, error } = console;
+  console.info = console.warn = console.error = (line) =>
+    records.push(String(line));
+  try {
+    const { handle } = fixture(() =>
+      Response.json({ code: "42501", details: "private company payload" }, {
+        status: 403,
+      })
+    );
+    const logged = withRequestLogging("portal-api", handle);
+    const response = await logged(
+      new Request(
+        example +
+          "/example_read?input=%7B%22query%22%3A%22private-request%22%7D",
+        {
+          headers: {
+            origin,
+            authorization: bearer,
+            "X-Request-Id": "caller-supplied-id",
+          },
+        },
+      ),
+    );
+    const requestId = response.headers.get("X-Request-Id") ?? "";
+    assertMatch(requestId, /^[0-9a-f-]{36}$/);
+    assertMatch(
+      response.headers.get("Access-Control-Expose-Headers") ?? "",
+      /X-Request-Id/,
+    );
+    assertEquals(await response.json(), { code: "42501" });
+
+    const missing = await logged(
+      new Request(example + "/private_operation", {
+        headers: { authorization: bearer },
+      }),
+    );
+    assertEquals(missing.status, 404);
+
+    const entries = records.map((line) => JSON.parse(line));
+    const [started, denied, completed] = entries;
+    assertEquals(started.request_id, requestId);
+    assertEquals(denied.request_id, requestId);
+    assertEquals(denied.event, "rpc_rejected");
+    assertEquals(denied.operation, "example_read");
+    assertEquals(denied.status, 403);
+    assertEquals(completed.request_id, requestId);
+    assertEquals(
+      entries.find((entry) => entry.event === "not_found")?.operation,
+      undefined,
+    );
+    assertNotMatch(
+      records.join("\n"),
+      /private_operation|private-request|private company payload|caller-supplied-id|caller-token/,
+    );
+  } finally {
+    console.info = info;
+    console.warn = warn;
+    console.error = error;
+  }
+});
+
+Deno.test("unrecognised or oversized native errors use the same reduced rejection envelope", async () => {
+  for (
+    const body of [{ code: "not a stable code" }, {
+      code: "42501",
+      details: "x".repeat(17000),
+    }]
+  ) {
+    const { handle } = fixture(() => Response.json(body, { status: 403 }));
+    const response = await handle(
+      new Request(example + "/example_read", {
+        headers: { authorization: bearer },
+      }),
+    );
+    assertEquals(response.status, 403);
+    assertEquals(await response.json(), { error: "request_rejected" });
+  }
 });

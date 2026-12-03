@@ -144,7 +144,7 @@ export const companyLecturerFeedbackPaths = {
     summary:
       "Browse lecturers and read company-visible individual reviews and qualifications",
     description:
-      "An active signed-in company contact with a current organisation membership can browse lecturer names and open their current verified qualifications, confirmed teaching minutes and individual anonymized scores. No booking is required. Omit p_user_id to search names. Supply p_user_id for the lecturer's results and pass the corresponding next cursor to paginate. Source organisations, course identifiers, comments, reviewer identities and qualification files are omitted.",
+      "An active signed-in company contact with a current organisation membership can browse lecturer names and open their current verified qualifications and confirmed teaching minutes without a booking. Individual anonymized scores are returned only for courses belonging to the caller's current organisations. Omit p_user_id to search names. Supply p_user_id for the lecturer's results and pass the corresponding next cursor to paginate. Source organisations, course identifiers, comments, reviewer identities and qualification files are omitted.",
     request: z.strictObject({
       p_user_id: z.uuid().nullable().optional(),
       p_search: z.string().max(100).optional(),

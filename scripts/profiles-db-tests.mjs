@@ -211,7 +211,7 @@ try {
         },
     );
     await check(
-        "Course history uses real accepted session instants for current/upcoming/past and contains no rates",
+        "Course history uses real accepted instants and is scoped to self or current authority",
         async () => {
             for (const [state, start, end] of [
                 ["current", "now()-interval '1 hour'", "now()+interval '1 hour'"],
@@ -223,12 +223,12 @@ try {
                 );
                 await seedAssignment(lecturer, id, start, end);
                 assert.ok(
-                    (await rpc(peer, "profile_courses", [lecturer])).some(
+                    (await rpc(lecturer, "profile_courses", [lecturer])).some(
                         (x) => x.course_run_id === id && x.state === state,
                     ),
                 );
             }
-            const courses = await rpc(peer, "profile_courses", [lecturer]);
+            const courses = await rpc(lecturer, "profile_courses", [lecturer]);
             assert.ok(
                 courses.some((x) => x.course_run_id === run && x.state === "past"),
             );
@@ -236,6 +236,11 @@ try {
                 courses.every(
                     (x) => !("amount" in x) && !("customer_name" in x) && !("terms" in x),
                 ),
+            );
+            assert.deepEqual(await rpc(peer, "profile_courses", [lecturer]), []);
+            assert.deepEqual(
+                (await rpc(admin, "profile_courses", [lecturer])).map((x) => x.course_run_id),
+                courses.map((x) => x.course_run_id),
             );
         },
     );
@@ -263,6 +268,31 @@ try {
             const courses = await rpc(client, "profile_courses", [lecturer]);
             assert.equal(courses.length, 3);
             assert.ok(courses.every((x) => x.title === "Fictional completed course"));
+
+            // The same lecturer has a separate Premium engagement. A company
+            // account with a teaching role can still only see its own history.
+            const otherOrg = randomUUID(), otherRun = randomUUID();
+            await sql(
+                `insert into public.organisations(id,name) values('${otherOrg}','Other fictional academy');
+                 insert into public.course_runs(id,template_id,organisation_id) values('${otherRun}','${template}','${otherOrg}');
+                 insert into public.user_roles(user_id,role) values('${client}','lecturer');`,
+            );
+            await rpc(admin, "set_company_premium", [otherOrg, true, 0, randomUUID()]);
+            await seedAssignment(
+                lecturer,
+                otherRun,
+                "now()+interval '4 day'",
+                "now()+interval '5 day'",
+            );
+            assert.ok(
+                (await rpc(lecturer, "profile_courses", [lecturer])).some(
+                    (x) => x.course_run_id === otherRun,
+                ),
+            );
+            assert.deepEqual(
+                (await rpc(client, "profile_courses", [lecturer])).map((x) => x.course_run_id),
+                courses.map((x) => x.course_run_id),
+            );
             await sql(
                 `update public.client_organisation_memberships set removed_at=now() where user_id='${client}'`,
             );

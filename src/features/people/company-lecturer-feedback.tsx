@@ -163,7 +163,7 @@ export function CompanyLecturerDirectory({ actor }: { actor: string }) {
   );
 }
 
-/** Show the anonymized individual scores and current verified qualifications. */
+/** Show current verified qualifications and individual scores from the caller's companies. */
 export function CompanyLecturerFeedback({
   actor,
   lecturer,

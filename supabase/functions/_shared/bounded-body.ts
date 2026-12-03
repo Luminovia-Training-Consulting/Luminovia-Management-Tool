@@ -7,7 +7,7 @@ export class RequestBodyTooLarge extends Error {
   }
 }
 
-function checkDeclaredLength(request: Request, limit: number) {
+function checkDeclaredLength(request: Pick<Request, "headers">, limit: number) {
   if (Number(request.headers.get("content-length") ?? 0) > limit) {
     throw new RequestBodyTooLarge();
   }
@@ -15,7 +15,7 @@ function checkDeclaredLength(request: Request, limit: number) {
 
 /** Read at most the supplied byte limit, checking both the header and actual stream. */
 export async function boundedBytes(
-  request: Request,
+  request: Pick<Request, "headers" | "body">,
   limit: number,
 ): Promise<Uint8Array<ArrayBuffer>> {
   checkDeclaredLength(request, limit);

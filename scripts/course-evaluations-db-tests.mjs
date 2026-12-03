@@ -230,9 +230,14 @@ for (const edition of ["internal", "customer-managed", "customer-self-hosted"]) 
               insert into public.lecturer_topics(user_id,topic_id,verified,valid_until) values
                 (${q(teacher)},${q(topic)},true,null),(${q(teacher)},${q(expired)},true,now()-interval '1 day'),
                 (${q(teacher)},${q(declared)},false,null);`);
+            // Legacy course reviews follow the same current company boundary as
+            // newer evaluations. Preserve both sources for authorised callers.
+            const legacyReview = randomUUID();
+            await sql(`insert into public.course_reviews(id,course_run_id,lecturer_id,reviewer_id,rating,comment)
+              values(${q(legacyReview)},${q(run)},${q(teacher)},${q(legacyLearner)},2,'Fictional legacy review')`);
             const discover = await rpc(foreignCompany, "company_lecturer_feedback", null, "Fictional instructor A", null);
             assert.deepEqual(discover, {lecturers:[{id:teacher,display_name:"Fictional instructor A"}],next:null});
-            const firstCompanyPage = await rpc(foreignCompany, "company_lecturer_feedback", teacher, "", null);
+            const firstCompanyPage = await rpc(company, "company_lecturer_feedback", teacher, "", null);
             assert.deepEqual(firstCompanyPage.qualifications, [{id:topic,label_de:"Aktuell",label_en:"Current"}]);
             assert.equal(firstCompanyPage.lecturer.teaching_minutes, 0);
             await rpc(teacher, "save_profile_topic_preferences", false, 0);
@@ -240,10 +245,19 @@ for (const edition of ["internal", "customer-managed", "customer-self-hosted"]) 
             await rpc(teacher, "save_profile_topic_preferences", true, 1);
             assert.equal(firstCompanyPage.reviews.length, 25);
             assert.deepEqual(Object.keys(firstCompanyPage.reviews[0]).sort(), ["id","rater_role","score"]);
-            const nextCompanyPage = await rpc(foreignCompany,"company_lecturer_feedback",teacher,"",firstCompanyPage.next);
-            assert.equal(nextCompanyPage.reviews.length,3);
+            const nextCompanyPage = await rpc(company,"company_lecturer_feedback",teacher,"",firstCompanyPage.next);
+            assert.equal(nextCompanyPage.reviews.length,4);
             assert.equal(nextCompanyPage.next,null);
-            assert.equal(new Set([...firstCompanyPage.reviews,...nextCompanyPage.reviews].map(({id}) => id)).size,28);
+            const ownReviews = [...firstCompanyPage.reviews, ...nextCompanyPage.reviews];
+            assert.equal(new Set(ownReviews.map(({id}) => id)).size, 29);
+            assert.deepEqual(ownReviews.find(({id}) => id === legacyReview),
+                {id:legacyReview,rater_role:"learner",score:2});
+            for (const cursor of [null, firstCompanyPage.next]) {
+                const foreignProfile = await rpc(foreignCompany, "company_lecturer_feedback", teacher, "", cursor);
+                assert.equal(foreignProfile.lecturer.id, teacher);
+                assert.deepEqual(foreignProfile.reviews, []);
+                assert.equal(foreignProfile.next, null);
+            }
             assert.equal(JSON.stringify(firstCompanyPage).includes("Private individual feedback"), false);
             assert.equal(JSON.stringify(firstCompanyPage).includes(learner), false);
             await assert.rejects(rpc(teacher, "company_lecturer_feedback", teacher), denied);
@@ -260,6 +274,21 @@ for (const edition of ["internal", "customer-managed", "customer-self-hosted"]) 
             await assert.rejects(list(admin), denied);
             await assert.rejects(save(teacher,"lecturer","course",run,5,1), denied);
             await rpc(admin, "set_company_premium", organisation, true, 2, randomUUID());
+            // A second company membership must not preserve the former tenant's rows.
+            await sql(`insert into public.client_organisation_memberships(user_id,organisation_id)
+              values(${q(company)},${q(foreignOrganisation)});
+              update public.client_organisation_memberships set removed_at=now()
+                where user_id=${q(company)} and organisation_id=${q(organisation)}`);
+            try {
+                const formerProfile = await rpc(company, "company_lecturer_feedback", teacher, "", firstCompanyPage.next);
+                assert.deepEqual(formerProfile.reviews, []);
+                assert.equal(formerProfile.next, null);
+            } finally {
+                await sql(`update public.client_organisation_memberships set removed_at=null
+                  where user_id=${q(company)} and organisation_id=${q(organisation)};
+                  delete from public.client_organisation_memberships
+                  where user_id=${q(company)} and organisation_id=${q(foreignOrganisation)}`);
+            }
         } else {
             await assert.rejects(rpc(foreignCompany, "company_lecturer_feedback", teacher), denied);
             const grace = {...terms, issued_at: date(-3), starts_at: date(-2), expires_at: date(-1)};

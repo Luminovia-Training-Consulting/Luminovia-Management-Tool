@@ -271,9 +271,23 @@ await withApiFixture(async (fixture) => {
         }),
         "Submit real bounded review",
     );
+    assert.deepEqual(
+        await checked(
+            peer.client.rpc("profile_courses", {p_user_id: teacher.id}),
+            "A directory colleague cannot read another lecturer's course history",
+        ),
+        [],
+    );
+    assert.deepEqual(
+        await checked(
+            peer.client.rpc("lecturer_reviews", {p_user_id: teacher.id}),
+            "A directory colleague cannot read another lecturer's course reviews",
+        ),
+        [],
+    );
     const ratings = await checked(
-        peer.client.rpc("lecturer_reviews", {p_user_id: teacher.id}),
-        "Read anonymous real feedback",
+        teacher.client.rpc("lecturer_reviews", {p_user_id: teacher.id}),
+        "Read anonymous feedback on own teaching",
     );
     assert.equal(ratings.length, 1);
     assert.equal(ratings[0].comment, text);
@@ -327,7 +341,7 @@ await withApiFixture(async (fixture) => {
     );
     assert.deepEqual(
         await checked(
-            peer.client.rpc("lecturer_reviews", {p_user_id: teacher.id}),
+            teacher.client.rpc("lecturer_reviews", {p_user_id: teacher.id}),
             "Hidden review privacy",
         ),
         [],

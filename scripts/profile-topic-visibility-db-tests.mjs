@@ -31,8 +31,11 @@ await withTestDatabase("profile_topic_visibility", async ({sql, actor}) => {
             `select public.save_profile_topic_preferences(${value},${version})`,
         );
     assert.equal((await preference(owner)).visible, true);
-    assert.equal((await profile(peer)).topics[0].id, topic);
-    assert.ok((await directory(peer, topic)).some((item) => item.id === owner));
+    // Neither the peer profile nor a topic-directory filter can disclose the
+    // qualification, even when the owner's company sharing preference is on.
+    assert.deepEqual((await profile(peer)).topics, []);
+    assert.equal((await directory(peer, topic)).some((item) => item.id === owner), false);
+    assert.ok((await directory(admin, topic)).some((item) => item.id === owner));
     assert.equal((await save(owner, false, 0)).version, 1);
     assert.deepEqual((await profile(peer)).topics, []);
     assert.equal(
@@ -90,7 +93,8 @@ await withTestDatabase("profile_topic_visibility", async ({sql, actor}) => {
     );
     const saved = await preference(owner);
     assert.equal(saved.version, 2);
-    assert.equal((await profile(peer)).topics.length, saved.visible ? 1 : 0);
+    assert.deepEqual((await profile(peer)).topics, []);
+    assert.equal((await profile(owner)).topics[0].id, topic);
     assert.equal(
         (await call(owner, "select public.contact_visibility_preferences()"))
             .version,

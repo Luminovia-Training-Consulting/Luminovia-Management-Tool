@@ -87,7 +87,8 @@ await withTestDatabase("profile_contract", async ({sql, actor}) => {
     const target = {p_user_id: teacher};
     const profile = (who) => call(who, "person_profile", target);
     const directory = (input) => call(peer, "people_directory", input);
-    assert.equal((await profile(peer)).topics[0].verified, true);
+    assert.deepEqual((await profile(peer)).topics, []);
+    assert.equal((await profile(manager)).topics[0].verified, true);
     assert.equal((await profile(peer)).can_moderate, false);
     assert.equal((await call(manager, "own_profile_details")).teaching_minutes, null);
     const work = [
@@ -127,9 +128,9 @@ await withTestDatabase("profile_contract", async ({sql, actor}) => {
     assert.equal((await profile(peer)).teaching_minutes, 325);
     assert.equal((await call(peer, "own_profile_details")).teaching_minutes, 120);
     await assert.rejects(actor(peer, `select private.lecturer_delivery_minutes(${q(teacher)})`), /42501/);
-    const listing = (await directory({p_topic_id: topic})).find(
-        ({id}) => id === teacher,
-    );
+    assert.deepEqual(await directory({p_topic_id: topic}), []);
+    const listing = (await directory()).find(({id}) => id === teacher);
+    assert.ok(listing);
     assert.equal(listing.review_count, 0);
     assert.equal(listing.rating_average, 0);
     assert.deepEqual(await directory({p_search: "missing-741c2"}), []);

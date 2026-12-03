@@ -1,4 +1,6 @@
+/** Forward reviewed Portal HTTP aliases under the live caller session and provide safe, correlated diagnostics. */
 import { boundedBytes, RequestBodyTooLarge } from "../_shared/bounded-body.ts";
+import type { RequestDiagnostic } from "../_shared/request-logging.ts";
 
 import {
   portalHttpActions,
@@ -17,6 +19,8 @@ interface PortalHttpDependencies {
 
 const inputLimit = 1024 * 1024;
 const queryLimit = 16 * 1024;
+const upstreamErrorLimit = 16 * 1024;
+const nativeCodePattern = /^(?:[A-Z0-9]{5}|PGRST[0-9]{3})$/;
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const pathPattern = /^\/(?:functions\/v1\/)?portal-api\/v1\/([a-z][a-z0-9_]*)$/;
 
@@ -56,25 +60,55 @@ async function argumentsFor(
   return { args: input as Record<string, unknown>, body };
 }
 
+/** Preserve stable native codes for callers and discard provider detail, hint and message fields. */
+async function upstreamErrorCode(
+  result: Response,
+): Promise<string | undefined> {
+  try {
+    // Check incoming bytes before JSON parsing. Cancellation never exposes provider content.
+    const bytes = await boundedBytes(result, upstreamErrorLimit);
+    const body: unknown = JSON.parse(new TextDecoder().decode(bytes));
+    if (
+      body && typeof body === "object" && "code" in body &&
+      typeof body.code === "string" && nativeCodePattern.test(body.code)
+    ) return body.code;
+  } catch {
+    void result.body?.cancel().catch(() => undefined);
+  }
+}
+
 /** Serve the documented aliases using only the current caller's native RPC authority. */
 export function createPortalHttpHandler(deps: PortalHttpDependencies) {
   const transport = deps.transport ?? fetch;
   const backend = deps.backend.replace(/\/+$/, "");
-  return async (request: Request): Promise<Response> => {
+  return async (
+    request: Request,
+    diagnostic?: RequestDiagnostic,
+    requestId: string = crypto.randomUUID(),
+  ): Promise<Response> => {
     const origin = request.headers.get("origin");
     const headers = new Headers({
       "Cache-Control": "no-store, private",
       "Referrer-Policy": "no-referrer",
       "X-Content-Type-Options": "nosniff",
+      "X-Request-Id": requestId,
       "Vary": "Origin",
     });
-    const error = (status: number, code: string) =>
-      Response.json({ error: code }, { status, headers });
+    // Operation names enter diagnostics only after matching the server's registry.
+    let registeredOperation: string | undefined;
+    const error = (status: number, code: string) => {
+      diagnostic?.(status >= 500 ? "error" : "warn", code, {
+        operation: registeredOperation,
+        status,
+      });
+      return Response.json({ error: code }, { status, headers });
+    };
     if (origin !== null) {
       if (!deps.origins.includes(origin)) {
         return error(403, "origin_not_allowed");
       }
       headers.set("Access-Control-Allow-Origin", origin);
+      headers.set("Access-Control-Expose-Headers", "Allow, X-Request-Id");
       headers.set(
         "Access-Control-Allow-Headers",
         "authorization,apikey,content-type,x-client-info",
@@ -93,12 +127,12 @@ export function createPortalHttpHandler(deps: PortalHttpDependencies) {
       ? [deps.operations[operation]]
       : [];
     if (!allowed.length) return error(404, "not_found");
+    registeredOperation = operation;
     const method = request.method as PortalHttpMethod;
     const allow = [...allowed, "OPTIONS"].join(", ");
     headers.set("Allow", allow);
     if (origin !== null) {
       headers.set("Access-Control-Allow-Methods", allow);
-      headers.set("Access-Control-Expose-Headers", "Allow");
     }
     if (request.method === "OPTIONS") {
       return new Response(null, { status: 204, headers });
@@ -178,7 +212,7 @@ export function createPortalHttpHandler(deps: PortalHttpDependencies) {
       const user: unknown = await identity.json();
       if (
         !user || typeof user !== "object" || !("id" in user) ||
-        typeof user.id !== "string" || !user.id
+        typeof user.id !== "string" || !uuid.test(user.id)
       ) {
         return error(401, "authentication_required");
       }
@@ -194,6 +228,7 @@ export function createPortalHttpHandler(deps: PortalHttpDependencies) {
         signal: AbortSignal.timeout(45_000),
       });
       if (result.status === 204) {
+        diagnostic?.("info", "rpc_completed", { operation, status: 204 });
         return new Response(null, { status: 204, headers });
       }
       if (
@@ -203,20 +238,26 @@ export function createPortalHttpHandler(deps: PortalHttpDependencies) {
         await result.body?.cancel();
         return error(502, "upstream_unavailable");
       }
-      let status = result.status;
-      if (status === 500) {
-        const nativeError: unknown = await result.clone().json().catch(() =>
-          null
-        );
-        if (
-          nativeError && typeof nativeError === "object" &&
-          "code" in nativeError && nativeError.code === "40001"
-        ) {
-          status = 409;
-        }
+      if (!result.ok) {
+        const code = await upstreamErrorCode(result);
+        const status = result.status === 500 && code === "40001"
+          ? 409
+          : result.status;
+        diagnostic?.(status >= 500 ? "error" : "warn", "rpc_rejected", {
+          operation,
+          status,
+        });
+        return Response.json(code ? { code } : { error: "request_rejected" }, {
+          status,
+          headers,
+        });
       }
+      diagnostic?.("info", "rpc_completed", {
+        operation,
+        status: result.status,
+      });
       headers.set("Content-Type", "application/json");
-      return new Response(result.body, { status, headers });
+      return new Response(result.body, { status: result.status, headers });
     } catch {
       return error(503, "service_unavailable");
     }
