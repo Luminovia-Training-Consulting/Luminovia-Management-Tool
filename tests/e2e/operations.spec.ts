@@ -439,7 +439,7 @@ test("course workspace reviews and publishes a nonbillable company-only offer", 
     }
 });
 
-test("opens price and compensation directly from a template and saves the linked offer draft", async ({page}) => {
+test("shows pricing inline after creating a course and saves the linked offer draft", async ({page}) => {
     const operator = await actor("Fictional course offer operator", "admin");
     const service = api(process.env.SUPABASE_SERVICE_ROLE_KEY!);
     const templateId = randomUUID(), organisationId = randomUUID();
@@ -477,9 +477,9 @@ test("opens price and compensation directly from a template and saves the linked
     await expect(page).toHaveURL(/\/courses\?offer=[0-9a-f-]+$/);
     const runId = new URL(page.url()).searchParams.get("offer")!;
     const offer = page.getByRole("dialog");
-    await offer.getByRole("button", {name: "Zu Preis und Honorar"}).click();
     const pricing = offer.getByRole("group", {name: "Kundenpreis und Dozierendenhonorar"});
-    await expect(pricing).toBeFocused();
+    await expect(pricing).toBeVisible();
+    await expect(offer.getByRole("button", {name: "Zu Preis und Honorar"})).toHaveCount(0);
     await a11y(page);
     await pricing.getByLabel("Einheit", {exact: true}).selectOption("fixed_total");
     const total = pricing.getByLabel("Voller Auftragspreis gesamt");
