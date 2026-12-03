@@ -18,9 +18,11 @@ export function PublishOfferDraft({
   onPublished,
   disabled = false,
   reviewOnMount = false,
+  triggerLabel,
 }: {
   jobId: string;
   reviewOnMount?: boolean;
+  triggerLabel?: string;
   onPublished?: () => void;
   disabled?: boolean;
 }) {
@@ -69,7 +71,7 @@ export function PublishOfferDraft({
         disabled={disabled || !online || publish.isSuccess}
         onClick={() => setOpen(true)}
       >
-        {t("reviewOffer")}
+        {triggerLabel ?? t("reviewOffer")}
       </Button>
       <Dialog
         open={open}
