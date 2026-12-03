@@ -170,22 +170,31 @@ export function AdministrationSection({ area }: { area?: AdministrationArea }) {
       />
       <nav aria-label={title}>
         <ul className="administration-destinations">
-          {items.map((item) => (
-            <li key={item.to}>
-              <Link to={item.to} className="navigation-tile">
-                <span>
-                  <strong className="administration-destination-label">
-                    {item.to === "/control-center" && (
-                      <LayoutDashboard size={20} aria-hidden="true" />
-                    )}
-                    {t(item.label)}
-                  </strong>{" "}
-                  <small>{t(item.description)}</small>
-                </span>
-                <ArrowRight size={18} aria-hidden="true" />
-              </Link>
-            </li>
-          ))}
+          {items.map((item) => {
+            const tone = "tone" in item ? item.tone : undefined;
+            return (
+              <li key={item.to}>
+                <Link
+                  to={item.to}
+                  className={
+                    tone ? "navigation-tile tone-card" : "navigation-tile"
+                  }
+                  data-tone={tone}
+                >
+                  <span>
+                    <strong className="administration-destination-label">
+                      {item.to === "/control-center" && (
+                        <LayoutDashboard size={20} aria-hidden="true" />
+                      )}
+                      {t(item.label)}
+                    </strong>{" "}
+                    <small>{t(item.description)}</small>
+                  </span>
+                  <ArrowRight size={18} aria-hidden="true" />
+                </Link>
+              </li>
+            );
+          })}
         </ul>
       </nav>
     </>
