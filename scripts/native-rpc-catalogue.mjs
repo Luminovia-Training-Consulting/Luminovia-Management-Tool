@@ -143,6 +143,7 @@ export async function buildNativeRpcCatalogue(sql, references = scanFrontendRpcR
     for (const [feature, names] of [
         ["jobs", legacyHandoverOperations],
         ["accounts", ["set_account_roles", "set_account_roles_with_organisation"]],
+        ["readiness", ["confirm_course_sessions"]],
     ]) {
         for (const name of names) {
             if (allByName.has(name) && !browserCalls.has(name))

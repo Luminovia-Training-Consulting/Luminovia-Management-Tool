@@ -84,7 +84,13 @@ await withTestDatabase("lecturer_role_boundary", async ({ sql, actor }) => {
         if (role === "participant") {
             await assert.rejects(claim(who), /42501/);
         } else {
-            assert.equal((await claim(who)).status, "not_eligible", role);
+            // Internal administrators may accept their own offer without
+            // acquiring the separate permission to submit a lecturer invoice.
+            assert.equal(
+                (await claim(who)).status,
+                role === "admin" ? "confirmed" : "not_eligible",
+                role,
+            );
             assert.equal(
                 (await eligibility(who)).can_submit_invoice,
                 false,
@@ -95,9 +101,10 @@ await withTestDatabase("lecturer_role_boundary", async ({ sql, actor }) => {
     }
     assert.equal(
         await sql(
-            `select count(*) from public.job_claims where job_id = ${q(offer)}`,
+            `select coalesce(string_agg(lecturer_id::text, ','), '')
+             from public.job_claims where job_id = ${q(offer)} and status = 'confirmed'`,
         ),
-        "0",
+        accounts.admin,
     );
     assert.equal(
         await sql(
@@ -168,7 +175,7 @@ await withTestDatabase("lecturer_role_boundary", async ({ sql, actor }) => {
         /22023/,
     );
     console.log(
-        "PASS actual lecturer and senior lecturer grants permit own claims and invoice PDFs; company and management roles add no teaching rights",
+        "PASS lecturer grants permit claims and invoice PDFs; administrators can claim without invoicing; company and management roles still cannot claim",
     );
 
     const courses = async () =>
