@@ -3,13 +3,43 @@ import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { actor, adminLogin } from "./helpers/accounts-support";
 
-async function cardBackgrounds(cards: Locator, minimum: number) {
+/** Check that section identity comes from the top border and the fills stay neutral. */
+async function navigationStripes(cards: Locator, minimum: number) {
     await expect(cards.nth(minimum - 1)).toBeVisible();
-    const fills = await cards.evaluateAll((elements) =>
-        elements.map((element) => getComputedStyle(element).backgroundColor),
-    );
-    expect(new Set(fills).size).toBeGreaterThanOrEqual(minimum);
-    return fills;
+    const styles = await cards.evaluateAll((elements) => {
+        const probe = document.createElement("span");
+        probe.hidden = true;
+        document.body.append(probe);
+        try {
+            const neutralFills = [
+                "var(--surface)",
+                "color-mix(in srgb, var(--ink) 5%, var(--surface))",
+                "color-mix(in srgb, var(--ink) 8%, var(--surface))",
+            ].map((background) => {
+                probe.style.background = background;
+                return getComputedStyle(probe).backgroundColor;
+            });
+            return elements.map((element) => {
+                const style = getComputedStyle(element);
+                return {
+                    neutral: neutralFills.includes(style.backgroundColor),
+                    stripe: style.borderTopColor,
+                    width: style.borderTopWidth,
+                    sideWidth: style.borderInlineStartWidth,
+                };
+            });
+        } finally {
+            probe.remove();
+        }
+    });
+    for (const style of styles) {
+        expect(style.neutral).toBe(true);
+        expect(style.width).toBe("2px");
+        expect(style.sideWidth).toBe("1px");
+    }
+    const stripes = styles.map(({ stripe }) => stripe);
+    expect(new Set(stripes).size).toBeGreaterThanOrEqual(minimum);
+    return stripes;
 }
 
 async function expectAccessible(page: Page, surface: string, theme: string) {
@@ -39,7 +69,7 @@ test("section colours stay distinct and readable across the workspace in both th
         await themeControl.selectOption(theme);
         await expect(page.locator("html")).toHaveAttribute("data-theme", theme);
         const shortcuts = page.getByRole("navigation", { name: "Quick links", exact: true });
-        const shortcutFills = await cardBackgrounds(shortcuts.getByRole("link"), 4);
+        const shortcutStripes = await navigationStripes(shortcuts.getByRole("link"), 4);
         await expectAccessible(page, "Dashboard", theme);
         await page.screenshot({ path: `.local/screenshots/${testInfo.project.name}-theme-dashboard-${theme}.png` });
 
@@ -52,16 +82,21 @@ test("section colours stay distinct and readable across the workspace in both th
         await expectAccessible(page, "Administration", theme);
         await page.screenshot({ path: `.local/screenshots/${testInfo.project.name}-theme-administration-${theme}.png` });
         await admin.getByRole("link", { name: /^Course operations/ }).click();
-        const adminFills = await cardBackgrounds(admin.getByRole("link"), 5);
+        const adminStripes = await navigationStripes(admin.getByRole("link"), 5);
         await expect(admin.getByRole("link", { name: /^Course operations/ })).toHaveAttribute("aria-current", "page");
         await admin.getByRole("link", { name: /^Overview(?: |$)/ }).click();
         await expect(page).toHaveURL(/\/admin$/);
 
+        await page.goto("/courses");
+        const courses = page.getByRole("navigation", { name: "Course sections", exact: true });
+        const courseStripes = await navigationStripes(courses.locator("a, button"), 4);
+        await expect(courses.getByRole("button", { name: /^Courses/ })).toHaveAttribute("aria-current", "page");
+
         await page.goto("/assistance");
         const helpSections = page.getByRole("navigation", { name: "Help sections", exact: true });
-        const helpSectionFills = await cardBackgrounds(helpSections.getByRole("button"), 2);
+        const helpSectionStripes = await navigationStripes(helpSections.getByRole("button"), 2);
         const help = page.getByRole("navigation", { name: "API documentation", exact: true });
-        const helpFills = await cardBackgrounds(help.locator("a, button"), 4);
+        const helpStripes = await navigationStripes(help.locator("a, button"), 4);
         await help.getByRole("button", { name: /^Solve problems/ }).click();
         await expect(page.getByRole("heading", { name: "Solve problems step by step" })).toBeFocused();
         await expectAccessible(page, "Help and troubleshooting", theme);
@@ -73,7 +108,7 @@ test("section colours stay distinct and readable across the workspace in both th
         await expect(page.getByRole("heading", { name: "Support desk", exact: true })).toBeVisible();
         await expect(page.getByRole("button", { name: "Create support ticket", exact: true })).toBeVisible();
         await expectAccessible(page, "Support", theme);
-        snapshots.push([...shortcutFills, ...adminFills, ...helpSectionFills, ...helpFills]);
+        snapshots.push([...shortcutStripes, ...adminStripes, ...courseStripes, ...helpSectionStripes, ...helpStripes]);
     }
 
     expect(snapshots[0]).not.toEqual(snapshots[1]);
