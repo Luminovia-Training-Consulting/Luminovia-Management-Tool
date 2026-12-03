@@ -32,7 +32,19 @@ const en = {
   schedule: "Scheduled course sessions",
   optionalTerms: "Terms (optional)",
   addAnother: "Create another offer for this course",
+  offerSetup: "Offer setup",
+  company: "Company assignment",
+  companyAssignment:
+    "Select a company to use its existing account links, or name a new company to assign when you save.",
   companyOnly: "List for company lecturers only",
+  companyAudienceHelp:
+    "Only lecturers on this company’s roster can claim an internal offer.",
+  companyAudiencePreconfigured:
+    "This course is already configured for the company’s own lecturers.",
+  claimDeadlineHelp:
+    "Time zone: {{zone}}. The default is seven days before the first session, or today for short-notice offers. You can change it or clear it.",
+  claimDeadlineInvalid:
+    "Enter an unambiguous future time before the first session.",
   companyRosterNeeded:
     "Add an active lecturer to the company roster to use internal staffing.",
   publishedCompanyOffer: "Internal teaching offer published.",
@@ -86,7 +98,19 @@ const de: typeof en = {
   schedule: "Geplante Kurstermine",
   optionalTerms: "Konditionen (optional)",
   addAnother: "Weiteren Auftrag für diesen Kurs erstellen",
+  offerSetup: "Auftrag konfigurieren",
+  company: "Unternehmenszuordnung",
+  companyAssignment:
+    "Wähle ein Unternehmen mit seiner bestehenden Kontozuordnung oder gib den Namen eines neuen Unternehmens ein, das beim Speichern zugeordnet wird.",
   companyOnly: "Nur für eigene Dozierende ausschreiben",
+  companyAudienceHelp:
+    "Einen internen Auftrag können nur Dozierende aus dem Lehrteam dieses Unternehmens übernehmen.",
+  companyAudiencePreconfigured:
+    "Dieser Kurs ist bereits für die eigenen Dozierenden des Unternehmens konfiguriert.",
+  claimDeadlineHelp:
+    "Zeitzone: {{zone}}. Vorgeschlagen werden sieben Tage vor dem ersten Termin oder bei kurzfristigen Aufträgen der heutige Tag. Die Frist lässt sich ändern oder leeren.",
+  claimDeadlineInvalid:
+    "Gib eine eindeutige Frist ein, die in der Zukunft und vor dem ersten Termin liegt.",
   companyRosterNeeded:
     "Ordne dem Unternehmen mindestens eine aktive Lehrkraft zu, um intern auszuschreiben.",
   publishedCompanyOffer: "Interne Ausschreibung veröffentlicht.",

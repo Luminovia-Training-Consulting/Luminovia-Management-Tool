@@ -9,7 +9,7 @@ import { PublishOfferDraft } from "../jobs/publish-draft";
 import { OfferBoard } from "../jobs/board";
 import { JobDateRange } from "../jobs/session-range";
 import { resolveJobSessions } from "../jobs/session-schedule";
-import { lazy, Suspense, useState } from "react";
+import { lazy, Suspense, useEffect, useState } from "react";
 import { useFieldArray, useForm, useWatch } from "react-hook-form";
 import { z } from "zod";
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -46,15 +46,17 @@ import {
 } from "./offer-creator-draft-schema";
 import type { OfferDraftEditor } from "./offer-creator-drafts";
 import { DraftSaveBar } from "../operations/course-creator-drafts";
+import { defaultClaimDeadline } from "./offer-claim-deadline";
+import "./offer-draft-library.css";
 import "./course-i18n";
 import "../jobs/lifecycle-i18n";
 import "../jobs/briefing-i18n";
 import "../taxonomy/i18n";
 import { selectableTopics } from "../taxonomy/selection";
 import { useAuth } from "../auth/auth-context";
-import { permissionsQuery, topicsQuery } from "../../lib/queries";
+import { permissionsQuery, profileQuery, topicsQuery } from "../../lib/queries";
 import { db } from "../../lib/supabase";
-import { dateTime, money, zonedInstant } from "../../lib/dates";
+import { dateTime, money, validZone, zonedInstant } from "../../lib/dates";
 import { requireOnline, useOnline } from "../../lib/online";
 import { Button } from "../../components/ui/button";
 import {
@@ -116,17 +118,47 @@ function JobForm({
     courseRun && reviewedSource !== courseRun.source_revision,
   );
 
-  const [internalOnly, setInternalOnly] = useState(
-    draft?.restored?.internal_only ?? Boolean(courseRun?.company_only_course),
+  const [internalPreference, setInternalPreference] = useState(
+    draft?.restored?.internal_only ?? false,
   );
+  const internalOnly = Boolean(
+    courseRun && (courseRun.company_only_course || internalPreference),
+  );
+  const hasCompanyRoster = Boolean(
+    courseRun?.organisation_id && courseRun.has_company_lecturers,
+  );
+  // An internal-only draft must not silently become billable if its roster disappears.
+  const internalOfferBlocked = internalOnly && !hasCompanyRoster;
   const gross =
     !internalOnly && (fullFinance || (scopedPricing && commission !== ""));
   const percent = gross ? parseCourseCommission(commission) : null;
   const commissionArg = percent === null ? {} : { p_platform_percent: percent };
-  const organisations = useQuery({
-    ...orgQuery(actor),
-    enabled: !courseRun,
+  const organisations = useQuery({ ...orgQuery(actor), enabled: !courseRun });
+  const courseCompanyId = courseRun?.organisation_id;
+  const courseCompanyZone = useQuery({
+    queryKey: ["offer-company-zone", actor, courseCompanyId],
+    enabled: Boolean(courseCompanyId),
+    queryFn: async ({ signal }) => {
+      const { data, error } = await db()
+        .from("organisations")
+        .select("time_zone")
+        .eq("id", courseCompanyId!)
+        .is("archived_at", null)
+        .abortSignal(signal)
+        .maybeSingle();
+      if (error) throw error;
+      return data?.time_zone as string | undefined;
+    },
   });
+  const profile = useQuery(profileQuery(actor));
+  const restoredValues = draft?.restored?.values;
+  // Persist the wall-time zone with manual and restored deadlines. Older drafts
+  // used the teaching zone, so restoring one preserves its meaning.
+  const [deadlineOverrideZone, setDeadlineOverrideZone] = useState(
+    restoredValues
+      ? (restoredValues.claim_deadline_time_zone ?? restoredValues.time_zone)
+      : null,
+  );
   const retry = useRequestKey();
   const online = useOnline();
   const topics = useQuery(topicsQuery);
@@ -142,6 +174,7 @@ function JobForm({
     control,
     reset,
     setValue,
+    setError,
     getValues,
     formState: { errors, isDirty },
   } = useForm<Values>({
@@ -214,6 +247,40 @@ function JobForm({
   const selectedTopicIds = useWatch({ control, name: "topic_ids" });
   const valuesTimeZone = useWatch({ control, name: "time_zone" });
   const selectedOrganisation = useWatch({ control, name: "organisation" });
+  const sessionInputs = useWatch({
+    control,
+    name: "sessions",
+    disabled: !!courseRun,
+  });
+  const companyZone = courseRun
+    ? courseCompanyZone.data
+    : organisations.data?.find(
+        (item) => item.id === selectedOrganisation && !item.archived_at,
+      )?.time_zone;
+  const deadlineZone =
+    deadlineOverrideZone ??
+    [companyZone, profile.data?.time_zone, valuesTimeZone].find(
+      (zone) => zone && validZone(zone),
+    ) ??
+    valuesTimeZone;
+  const suggestedDeadline =
+    deadlineOverrideZone === null
+      ? defaultClaimDeadline(
+          courseRun?.sessions ??
+            sessionInputs.map(({ starts_at }) => ({
+              starts_at: zonedInstant(starts_at, valuesTimeZone),
+            })),
+          deadlineZone,
+        )
+      : null;
+  useEffect(() => {
+    if (
+      suggestedDeadline !== null &&
+      getValues("claim_deadline") !== suggestedDeadline
+    ) {
+      setValue("claim_deadline", suggestedDeadline);
+    }
+  }, [getValues, setValue, suggestedDeadline]);
   const { fields, append, remove, replace } = useFieldArray({
     control,
     name: "sessions",
@@ -225,6 +292,9 @@ function JobForm({
     return {
       values: {
         ...values,
+        claim_deadline_time_zone: validZone(deadlineZone)
+          ? deadlineZone
+          : undefined,
         amount: Number.isFinite(values.amount) ? values.amount : null,
         total_amount: Number.isFinite(values.total_amount)
           ? values.total_amount
@@ -251,6 +321,7 @@ function JobForm({
       requireOnline();
       if (
         staleDraft ||
+        internalOfferBlocked ||
         Number.isNaN(percent) ||
         (appliedPreset &&
           !internalOnly &&
@@ -281,18 +352,18 @@ function JobForm({
         ...rest
       } = values;
       const deadline = claim_deadline
-        ? zonedInstant(claim_deadline, values.time_zone)
+        ? zonedInstant(claim_deadline, deadlineZone)
         : null;
       if (
         claim_deadline &&
         (!deadline ||
           Date.parse(deadline) <= Date.now() ||
           sessions.some(
-            (session) => Date.parse(deadline) > Date.parse(session.starts_at),
+            (session) => Date.parse(deadline) >= Date.parse(session.starts_at),
           ))
       ) {
-        setInvalidTime(true);
-        throw new Error("invalid_time");
+        setError("claim_deadline", { type: "validate" });
+        throw new Error("invalid_deadline");
       }
       const base = {
         ...rest,
@@ -504,7 +575,7 @@ function JobForm({
           disabled={create.isPending}
         />
       )}
-      <div className="form-row">
+      <div className="form-row offer-pricing-fields">
         <Field
           id="job-amount"
           label={gross ? priceText("grossRate") : t("amount")}
@@ -606,7 +677,7 @@ function JobForm({
   );
   return (
     <form
-      className="panel admin-form"
+      className="panel admin-form offer-editor"
       noValidate
       onSubmit={handleSubmit((values) => {
         setReviewOnSave(false);
@@ -648,7 +719,11 @@ function JobForm({
       >
         {!courseRun && (
           <>
-            <Field id="job-organisation" label={priceText("existingCustomer")}>
+            <Field
+              id="job-organisation"
+              label={courseText("company")}
+              hint={courseText("companyAssignment")}
+            >
               <select
                 id="job-organisation"
                 {...register("organisation", {
@@ -787,42 +862,51 @@ function JobForm({
             </fieldset>
           </>
         )}
-        <Field
-          id="job-capacity"
-          label={lifeText("positions")}
-          hint={lifeText("perPositionHint")}
-          error={Boolean(errors.capacity)}
-        >
-          <input
+        <fieldset className="offer-setup">
+          <legend>{courseText("offerSetup")}</legend>
+          <Field
             id="job-capacity"
-            type="number"
-            min="1"
-            max="20"
-            step="1"
-            {...register("capacity", { valueAsNumber: true })}
-          />
-        </Field>
-        {courseRun && (
-          <>
-            <label className="checkbox-label">
-              <input
-                type="checkbox"
-                checked={internalOnly}
-                disabled={
-                  !courseRun.has_company_lecturers ||
-                  courseRun.company_only_course ||
-                  create.isPending
-                }
-                onChange={(event) => setInternalOnly(event.target.checked)}
-              />
-              {courseText("companyOnly")}
-            </label>
-            {!courseRun.has_company_lecturers && (
-              <p className="muted">{courseText("companyRosterNeeded")}</p>
-            )}
-            {internalOnly && <p>{priceText("internalStaffing")}</p>}
-          </>
-        )}
+            label={lifeText("positions")}
+            hint={lifeText("perPositionHint")}
+            error={Boolean(errors.capacity)}
+          >
+            <input
+              id="job-capacity"
+              type="number"
+              min="1"
+              max="20"
+              step="1"
+              {...register("capacity", { valueAsNumber: true })}
+            />
+          </Field>
+          {hasCompanyRoster && (
+            <div className="offer-audience">
+              <label className="checkbox-label">
+                <input
+                  type="checkbox"
+                  checked={internalOnly}
+                  disabled={courseRun?.company_only_course || create.isPending}
+                  aria-describedby="offer-audience-hint"
+                  onChange={(event) =>
+                    setInternalPreference(event.target.checked)
+                  }
+                />
+                {courseText("companyOnly")}
+              </label>
+              <p id="offer-audience-hint" className="muted">
+                {courseText(
+                  courseRun?.company_only_course
+                    ? "companyAudiencePreconfigured"
+                    : "companyAudienceHelp",
+                )}
+              </p>
+              {internalOnly && <p>{priceText("internalStaffing")}</p>}
+            </div>
+          )}
+          {internalOfferBlocked && (
+            <Notice kind="error">{courseText("companyRosterNeeded")}</Notice>
+          )}
+        </fieldset>
         {pricingFields &&
           (courseRun ? (
             <fieldset>
@@ -935,14 +1019,16 @@ function JobForm({
         )}
         <Field
           id="job-claim-deadline"
-          label={`${lifeText("deadline")} · ${valuesTimeZone}`}
-          hint={lifeText("deadlineZone")}
+          label={lifeText("deadline")}
+          hint={courseText("claimDeadlineHelp", { zone: deadlineZone })}
           error={Boolean(errors.claim_deadline)}
         >
           <input
             id="job-claim-deadline"
             type="datetime-local"
-            {...register("claim_deadline")}
+            {...register("claim_deadline", {
+              onChange: () => setDeadlineOverrideZone(deadlineZone),
+            })}
           />
         </Field>
         <p>{t("courseTakeoverRequirements")}</p>
@@ -955,6 +1041,7 @@ function JobForm({
               disabled={
                 !online ||
                 staleDraft ||
+                internalOfferBlocked ||
                 Number.isNaN(percent) ||
                 create.isPending ||
                 done
@@ -972,6 +1059,7 @@ function JobForm({
               disabled={
                 !online ||
                 staleDraft ||
+                internalOfferBlocked ||
                 Number.isNaN(percent) ||
                 create.isPending ||
                 done
@@ -1033,7 +1121,9 @@ function JobForm({
               ? courseText("customerRequired")
               : create.error.message === "course_offer_roster_required"
                 ? courseText("companyRosterNeeded")
-                : t(invalidTime ? "invalidTime" : "error")}
+                : create.error.message === "invalid_deadline"
+                  ? courseText("claimDeadlineInvalid")
+                  : t(invalidTime ? "invalidTime" : "error")}
         </Notice>
       )}
       {done && (

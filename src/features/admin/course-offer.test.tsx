@@ -6,6 +6,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import {
   act,
   cleanup,
+  fireEvent,
   render,
   screen,
   waitFor,
@@ -24,6 +25,14 @@ const mock = vi.hoisted(() => ({
   source: {} as CourseRunJobDefaults,
   gross: true,
   scopedPricing: false,
+  companyZone: null as string | null,
+  accountZone: null as string | null,
+  companies: [] as {
+    id: string;
+    name: string;
+    time_zone: string;
+    archived_at: string | null;
+  }[],
   preview: {
     version: 3,
     audience: "marketplace",
@@ -46,8 +55,39 @@ vi.mock("../../lib/supabase", () => ({
         : mock.rpc(name, args);
       return Object.assign(response, { abortSignal: () => response });
     },
-    from: () => ({
-      select: () => ({ order: async () => ({ data: [], error: null }) }),
+    from: (table: string) => ({
+      select: () => ({
+        order: () =>
+          table === "organisations"
+            ? {
+                order: () => ({
+                  range: () => ({
+                    abortSignal: async () => ({
+                      data: mock.companies,
+                      error: null,
+                    }),
+                  }),
+                }),
+              }
+            : Promise.resolve({ data: [], error: null }),
+        eq: () => ({
+          maybeSingle: async () => ({
+            data: mock.accountZone ? { time_zone: mock.accountZone } : null,
+            error: null,
+          }),
+          is: () => ({
+            abortSignal: () => ({
+              maybeSingle: async () => ({
+                data:
+                  table === "organisations" && mock.companyZone
+                    ? { time_zone: mock.companyZone }
+                    : null,
+                error: null,
+              }),
+            }),
+          }),
+        }),
+      }),
     }),
   }),
 }));
@@ -81,6 +121,9 @@ beforeEach(async () => {
   mock.source = structuredClone(source);
   mock.gross = true;
   mock.scopedPricing = false;
+  mock.companyZone = null;
+  mock.accountZone = null;
+  mock.companies = [];
   mock.preview = {
     version: 3,
     audience: "marketplace",
@@ -118,6 +161,8 @@ beforeEach(async () => {
           return { data: args?.p_job_id, error: null };
         if (name === "course_run_job_defaults")
           return { data: mock.source, error: null };
+        if (name === "create_capacity_job")
+          return { data: "f4f59e7e-30c4-4599-80c3-f53341f45eb4", error: null };
         if (name === "create_course_run_job")
           return (args?.p_payload as Record<string, unknown>)
             .source_revision === mock.source.source_revision
@@ -193,12 +238,22 @@ beforeEach(async () => {
           }
         : {}),
     };
-    const response = await mock.rpc(
-      payload.preset_id
-        ? "create_training_offer_from_preset"
-        : "create_course_run_job",
-      command,
-    );
+    const response = args.p_course_run_id
+      ? await mock.rpc(
+          payload.preset_id
+            ? "create_training_offer_from_preset"
+            : "create_course_run_job",
+          command,
+        )
+      : await mock.rpc("create_capacity_job", {
+          p_payload: payload.offer,
+          p_capacity: payload.capacity,
+          p_request_id: id,
+          p_organisation_id: payload.organisation_id,
+          ...(payload.commission === null
+            ? {}
+            : { p_platform_percent: payload.commission }),
+        });
     if (response.error) return response;
     const data = {
       ...drafts.get(id),
@@ -223,12 +278,10 @@ afterEach(() => {
 });
 
 /** Render the subject with local provider/router fixtures and an isolated QueryClient. */
-function setup() {
+function setup(url = `/admin?courseRun=${source.course_run_id}`) {
   return render(
     <QueryClientProvider client={cache}>
-      <MemoryRouter
-        initialEntries={[`/admin?courseRun=${source.course_run_id}`]}
-      >
+      <MemoryRouter initialEntries={[url]}>
         <AdminPage />
       </MemoryRouter>
     </QueryClientProvider>,
@@ -489,6 +542,147 @@ it("reviews a saved offer before publication and uses a fresh save key for a sec
   expect(calls).toHaveLength(2);
   expect(calls[0][1].p_payload).toMatchObject({ terms: "", status: "draft" });
   expect(calls[1][1].p_client_id).not.toBe(calls[0][1].p_client_id);
+});
+
+it("links a standalone offer to the selected company and uses its zone for the deadline", async () => {
+  const organisation = {
+    id: source.organisation_id!,
+    name: source.customer_name,
+    time_zone: "Australia/Brisbane",
+    archived_at: null,
+  };
+  mock.companies = [organisation];
+  mock.accountZone = "Europe/Berlin";
+  const user = userEvent.setup();
+  setup("/admin?create=job");
+  const selector = await screen.findByLabelText("Unternehmenszuordnung");
+  await user.selectOptions(selector, organisation.id);
+  expect(screen.getByLabelText("Unternehmen", { exact: true })).toHaveValue(
+    organisation.name,
+  );
+  expect(screen.getByLabelText("Übernahmefrist")).toHaveAccessibleDescription(
+    /Australia\/Brisbane/,
+  );
+  expect(
+    screen.queryByRole("checkbox", {
+      name: "Nur für eigene Dozierende ausschreiben",
+    }),
+  ).not.toBeInTheDocument();
+  await user.type(
+    screen.getByLabelText("Titel", { exact: true }),
+    "Fictional independent offer",
+  );
+  await user.type(
+    screen.getByLabelText("Konditionen", { exact: true }),
+    "Fictional terms",
+  );
+  await user.click(screen.getByRole("button", { name: "Auftrag speichern" }));
+  await waitFor(() =>
+    expect(mock.rpc).toHaveBeenCalledWith(
+      "create_capacity_job",
+      expect.objectContaining({
+        p_organisation_id: organisation.id,
+        p_payload: expect.objectContaining({
+          customer_name: organisation.name,
+        }),
+      }),
+    ),
+  );
+});
+
+it("hides internal staffing for a company without a roster", async () => {
+  setup();
+  const config = await screen.findByRole("group", {
+    name: "Auftrag konfigurieren",
+  });
+  expect(within(config).queryByRole("checkbox")).not.toBeInTheDocument();
+  expect(
+    screen.queryByText(/Ordne dem Unternehmen mindestens/),
+  ).not.toBeInTheDocument();
+});
+
+it("blocks a course configured for internal staffing when its roster is empty", async () => {
+  mock.source.company_only_course = true;
+  setup();
+  expect(
+    await screen.findByText(/Ordne dem Unternehmen mindestens/),
+  ).toBeVisible();
+  expect(
+    screen.queryByRole("checkbox", {
+      name: "Nur für eigene Dozierende ausschreiben",
+    }),
+  ).not.toBeInTheDocument();
+  expect(
+    screen.getByRole("button", { name: "Als Entwurf speichern" }),
+  ).toBeDisabled();
+  expect(
+    screen.getByRole("button", { name: "Speichern und Ausschreibung prüfen" }),
+  ).toBeDisabled();
+});
+
+it("uses the linked company zone for the default and sends that deadline as an instant", async () => {
+  mock.companyZone = "Australia/Brisbane";
+  mock.accountZone = "Europe/London";
+  const user = userEvent.setup();
+  setup();
+  const deadline = await screen.findByLabelText("Übernahmefrist");
+  await waitFor(() => expect(deadline).toHaveValue("2038-05-31T23:59"));
+  expect(deadline).toHaveAccessibleDescription(/Australia\/Brisbane/);
+  await user.click(
+    screen.getByRole("button", { name: "Als Entwurf speichern" }),
+  );
+  await waitFor(() =>
+    expect(mock.rpc).toHaveBeenCalledWith(
+      "create_course_run_job",
+      expect.objectContaining({
+        p_payload: expect.objectContaining({
+          claim_deadline: "2038-05-31T13:59:00.000Z",
+        }),
+      }),
+    ),
+  );
+});
+
+it("uses the account zone when company metadata is unavailable and keeps a manual deadline", async () => {
+  mock.accountZone = "America/Los_Angeles";
+  const user = userEvent.setup();
+  const first = setup();
+  const deadline = await screen.findByLabelText("Übernahmefrist");
+  await waitFor(() =>
+    expect(deadline).toHaveAccessibleDescription(/America\/Los_Angeles/),
+  );
+  expect(deadline).toHaveValue("2038-05-31T23:59");
+  fireEvent.change(deadline, { target: { value: "2038-06-03T18:00" } });
+  await user.click(
+    screen.getByRole("button", { name: "Zwischenstand speichern" }),
+  );
+  expect(
+    await screen.findByText("Entwurf auf dem Server gespeichert."),
+  ).toBeVisible();
+  expect(mock.draftRpc.mock.calls).toContainEqual([
+    "training_offer_creator_draft_action",
+    expect.objectContaining({
+      p_action: "save",
+      p_payload: expect.objectContaining({
+        values: expect.objectContaining({
+          claim_deadline: "2038-06-03T18:00",
+          claim_deadline_time_zone: "America/Los_Angeles",
+        }),
+      }),
+    }),
+  ]);
+  first.unmount();
+  mock.companyZone = "Australia/Brisbane";
+  setup();
+  await user.click(
+    await screen.findByRole("button", {
+      name: "Gespeicherte Angebotsentwürfe",
+    }),
+  );
+  await user.click(screen.getByRole("button", { name: "Weiterbearbeiten" }));
+  const restored = await screen.findByLabelText("Übernahmefrist");
+  expect(restored).toHaveValue("2038-06-03T18:00");
+  expect(restored).toHaveAccessibleDescription(/America\/Los_Angeles/);
 });
 
 it("saves a roster-only draft without prices and requires reviewing its eligibility", async () => {

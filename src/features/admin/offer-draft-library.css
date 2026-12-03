@@ -57,3 +57,36 @@
     justify-self: start;
   }
 }
+
+/* Give the draft library and the offer's configuration their own breathing room. */
+.offer-draft-toolbar {
+  margin-block-end: 1rem;
+}
+
+.offer-editor .offer-setup {
+  display: grid;
+  min-inline-size: 0;
+  gap: 0.75rem;
+}
+
+.offer-setup > .field,
+.offer-audience :is(.checkbox-label, p) {
+  margin: 0;
+}
+
+.offer-audience {
+  display: grid;
+  gap: 0.35rem;
+  border-block-start: 1px solid var(--line);
+  padding-block-start: 0.75rem;
+}
+
+.offer-audience .checkbox-label {
+  min-block-size: 44px;
+  align-items: center;
+}
+
+.offer-editor .offer-pricing-fields {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr));
+  align-items: start;
+}

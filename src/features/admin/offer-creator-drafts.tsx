@@ -291,7 +291,7 @@ export default function OfferCreatorDrafts({
   const restored = target.resume ? detail.data?.[0] : undefined;
   return (
     <>
-      <div className="form-actions">
+      <div className="form-actions offer-draft-toolbar">
         <Button
           type="button"
           variant="secondary"
