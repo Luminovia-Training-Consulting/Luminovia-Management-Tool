@@ -1,4 +1,5 @@
 import { Check } from "lucide-react";
+import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Notice } from "../../components/common";
 import { Button } from "../../components/ui/button";
@@ -50,8 +51,10 @@ export function CourseBulkArchiveSelection({
 
 export function CourseBulkArchiveActions({
   controls,
+  selectionAction,
 }: {
   controls: ArchiveControls;
+  selectionAction?: ReactNode;
 }) {
   const { t, i18n } = useTranslation("operations");
   const online = useOnline();
@@ -78,6 +81,7 @@ export function CourseBulkArchiveActions({
             {t(archive ? "bulkArchiveReview" : "bulkRestoreReview")}
           </Button>
         ))}
+        {selectionAction}
         <Button variant="ghost" type="button" onClick={controls.clear}>
           {t("bulkClearSelection")}
         </Button>

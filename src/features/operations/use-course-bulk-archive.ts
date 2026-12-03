@@ -67,6 +67,13 @@ export function useCourseBulkArchive(
       });
     },
     clear: () => setSelected(new Map()),
+    remove: (ids: readonly string[]) => {
+      setSelected((current) => {
+        const next = new Map(current);
+        for (const id of ids) next.delete(id);
+        return next;
+      });
+    },
     review: (archive: boolean) => {
       save.reset();
       setPreview({ archive, items: selection });

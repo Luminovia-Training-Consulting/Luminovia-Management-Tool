@@ -2,6 +2,7 @@ import {
   CourseBulkArchiveActions,
   CourseBulkArchiveSelection,
 } from "./course-bulk-archive";
+import { BulkCourseDeleteAction } from "../deletions/bulk-course-deletion";
 import { useCourseBulkArchive } from "./use-course-bulk-archive";
 import { LoadMore } from "../../components/load-more";
 import { CourseTimeline } from "../../components/course-timeline";
@@ -1454,7 +1455,15 @@ export function CoursesPage() {
         </Notice>
       )}
       {manage && tab === "runs" && (
-        <CourseBulkArchiveActions controls={bulkArchive} />
+        <CourseBulkArchiveActions
+          controls={bulkArchive}
+          selectionAction={
+            <BulkCourseDeleteAction
+              selection={bulkArchive.selection}
+              onCompleted={bulkArchive.remove}
+            />
+          }
+        />
       )}
       {total === 0 ? (
         <div className="empty-state">
