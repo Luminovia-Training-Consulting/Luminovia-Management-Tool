@@ -1286,9 +1286,11 @@ it("opens the organisation field from the marketplace section and continues afte
     organisations: [organisation],
     runs: [run],
   });
-  const card = within(await screen.findByRole("article"));
+  const row = within(
+    await screen.findByRole("row", { name: new RegExp(template.title) }),
+  );
   await userEvent.click(
-    card.getByRole("button", {
+    row.getByRole("button", {
       name: "Unternehmen für Ausschreibung zuordnen",
     }),
   );
@@ -1427,15 +1429,15 @@ it("keeps the course offer dialog and entered fee visible until the server confi
   );
 });
 
-it("starts a linked assignment directly from the course card", async () => {
+it("starts a linked assignment directly from the course row", async () => {
   renderCourses({
     permissions: ["courses.manage", "jobs.manage"],
     organisations: [organisation],
     runs: [{ ...run, organisation_id: companyId }],
   });
-  const card = screen.getByRole("article");
-  expect(card.querySelector(".course-card-more")).not.toHaveAttribute("open");
-  const create = within(card).getByRole("link", { name: "Auftrag erstellen" });
+  const row = screen.getByRole("row", { name: new RegExp(template.title) });
+  expect(row.querySelector(".course-card-more")).not.toHaveAttribute("open");
+  const create = within(row).getByRole("link", { name: "Auftrag erstellen" });
   expect(create).toBeVisible();
   expect(create).toHaveAttribute("href", `/courses?offer=${runId}`);
   await userEvent.click(create);
@@ -1444,25 +1446,38 @@ it("starts a linked assignment directly from the course card", async () => {
   ).toBeVisible();
 });
 
-it("links a saved offer draft from the course card without marking it as listed", async () => {
+it("offers scheduling instead of creating an assignment when the course has no dates", () => {
+  renderCourses({
+    permissions: ["courses.manage", "jobs.manage"],
+    organisations: [organisation],
+    runs: [{ ...run, organisation_id: companyId, course_sessions: [] }],
+  });
+  const row = within(
+    screen.getByRole("row", { name: new RegExp(template.title) }),
+  );
+  expect(row.getByText("Keine Termine geplant")).toBeVisible();
+  expect(row.getByRole("button", { name: "Termine planen" })).toBeVisible();
+  expect(row.queryByRole("link", { name: "Auftrag erstellen" })).toBeNull();
+});
+
+it("opens a saved offer draft for editing and publication review", async () => {
   renderCourses({
     permissions: ["courses.manage", "jobs.manage"],
     runs: [{ ...run, jobs: [{ ...job, status: "draft" }] }],
   });
-  expect(
-    await screen.findByText("Auftrag als Entwurf gespeichert"),
-  ).toBeVisible();
-  expect(screen.getByRole("link", { name: "Auftrag ansehen" })).toHaveAttribute(
+  expect(await screen.findByText("Entwurf", { exact: true })).toBeVisible();
+  expect(screen.getByRole("link", { name: "Entwurf ansehen" })).toHaveAttribute(
     "href",
     `/jobs/${job.id}`,
   );
+  expect(screen.queryByRole("link", { name: "Auftrag ansehen" })).toBeNull();
   expect(
     screen.queryByRole("link", {
       name: "Auftrag erstellen",
     }),
   ).not.toBeInTheDocument();
   expect(
-    screen.getByRole("button", { name: "Ausschreibung prüfen" }),
+    screen.getByRole("button", { name: "Veröffentlichung prüfen" }),
   ).toBeVisible();
   expect(
     screen.queryByRole("link", { name: /Ausschreibung öffnen/ }),
@@ -1482,12 +1497,7 @@ it("distinguishes a published course from a missing marketplace offer", async ()
 
 it.each([
   ["draft", "Ausschreibung prüfen", "published", "Entwurf"],
-  [
-    "published",
-    "Veröffentlichung zurücknehmen",
-    "draft",
-    "In der Stellenbörse",
-  ],
+  ["published", "Veröffentlichung zurücknehmen", "draft", "Offen"],
 ] as const)(
   "changes a saved %s offer directly from a clean course editor",
   async (status, label, action, badge) => {
@@ -1496,7 +1506,10 @@ it.each([
       runs: [{ ...run, jobs: [{ ...job, status }] }],
       lifecycle: { ...protectedLifecycle, confirmed_count: 0 },
     });
-    expect(await screen.findByText(badge, { exact: true })).toBeVisible();
+    const row = await screen.findByRole("row", {
+      name: new RegExp(template.title),
+    });
+    expect(within(row).getByText(badge, { exact: true })).toBeVisible();
     await openRunEditor();
     const editor = screen.getByRole("dialog", { name: "Bearbeiten" });
     const dialog = within(editor);
@@ -3272,38 +3285,35 @@ it("shows confirmed lecturers and filters course runs by current staffing", asyn
     ],
   });
 
-  const staffedCourse = screen
-    .getByRole("heading", { name: template.title })
-    .closest("article")!;
+  const staffedCourse = screen.getByRole("row", {
+    name: new RegExp(template.title),
+  });
   expect(
-    within(staffedCourse).getByText("Auftrag besetzt · Fictional lecturer"),
+    within(staffedCourse).getByText("Besetzt", { exact: true }),
   ).toBeVisible();
   expect(
-    within(staffedCourse).queryByText("Dozent:in: Fictional lecturer"),
-  ).not.toBeInTheDocument();
-  expect(
-    within(staffedCourse).queryByText("Besetzt", { exact: true }),
-  ).not.toBeInTheDocument();
-  const actions = within(staffedCourse.querySelector(".course-card-actions")!);
+    within(staffedCourse).getByText("Fictional lecturer", { exact: true }),
+  ).toBeVisible();
+  const actions = within(staffedCourse);
   expect(actions.getByRole("button", { name: "Kurs ansehen" })).toBeVisible();
   expect(
     actions.getByRole("link", { name: "Auftrag ansehen" }),
   ).toHaveAttribute("href", `/jobs/${jobId}`);
-  const additionalOffer = actions.getByRole("link", {
-    name: "Weiteren Auftrag erstellen",
-  });
-  expect(additionalOffer).toBeVisible();
-  expect(additionalOffer).toHaveAttribute("href", `/courses?offer=${runId}`);
+  const disclosure = staffedCourse.querySelector("details");
+  expect(disclosure).not.toHaveAttribute("open");
   await userEvent.click(
     actions.getByText("Weitere Aktionen", { selector: "summary" }),
   );
+  expect(disclosure).toHaveAttribute("open");
+  expect(
+    within(disclosure!).getByRole("link", {
+      name: "Weiteren Auftrag erstellen",
+    }),
+  ).toHaveAttribute("href", `/courses?offer=${runId}`);
   expect(
     actions.getByRole("button", { name: "Sicher kopieren" }),
   ).toBeVisible();
-  expect(
-    actions.queryByRole("button", { name: "Bearbeiten" }),
-  ).not.toBeInTheDocument();
-  expect(staffedCourse.querySelector(".course-marketplace-state")).toBeNull();
+  expect(actions.queryByRole("button", { name: "Bearbeiten" })).toBeNull();
   expect(screen.queryByText(/Former lecturer/)).not.toBeInTheDocument();
   expect(
     screen.getByRole("heading", { name: openTemplate.title }),
@@ -3321,7 +3331,7 @@ it("shows confirmed lecturers and filters course runs by current staffing", asyn
   ).toBeVisible();
 
   await userEvent.selectOptions(
-    screen.getByRole("combobox", { name: "Planungsstatus" }),
+    screen.getByRole("combobox", { name: "Auftragsstatus" }),
     "assigned",
   );
   expect(
@@ -3392,66 +3402,142 @@ it("opens company-scoped planning and keeps drafts with no published offer visib
   );
 });
 
-it("shows all company and internal course statuses with distinct company and creator badges", async () => {
-  const internalTemplate = {
+it("groups by linked offer and never shows a published assignment for a bare run", async () => {
+  const titles = [
+    "Unstaffed run",
+    "Draft offer run",
+    "Open offer run",
+    "Filled offer run",
+    "Closed offer run",
+    "Archived run",
+  ];
+  const fixtures = titles.map((title, index) => ({
     ...template,
-    id: "internal-template",
-    title: "Internal release",
-  };
-  const archivedTemplate = {
-    ...template,
-    id: "archived-template",
-    title: "Archived course",
-  };
+    id: `table-template-${index}`,
+    title,
+  }));
+  const offers: CourseRun["jobs"][] = [
+    [],
+    [{ ...job, status: "draft" }],
+    [{ ...job, id: "open-offer" }],
+    [{ ...job, id: "filled-offer", status: "filled" }],
+    [{ ...job, id: "closed-offer", claim_deadline: "2001-01-01T00:00:00Z" }],
+    [],
+  ];
   renderCourses({
     permissions: ["courses.manage", "jobs.manage"],
     organisations: [organisation],
-    templates: [template, internalTemplate, archivedTemplate],
+    templates: fixtures,
+    runs: fixtures.map(({ id }, index) => ({
+      ...run,
+      id: `table-run-${index}`,
+      template_id: id,
+      organisation_id: companyId,
+      // The course can be published independently of a teaching offer.
+      published: index === 0,
+      creation_origin:
+        index === 1 ? "company" : index === 0 ? "staff" : "unknown",
+      archived_at: index === 5 ? "2026-11-22T09:00:00Z" : null,
+      jobs: offers[index],
+    })),
+  });
+
+  const group = (name: string) => within(screen.getByRole("table", { name }));
+  const row = (index: number) =>
+    within(screen.getByRole("row", { name: new RegExp(titles[index]) }));
+  expect(
+    group("Auftrag fehlt").getByRole("heading", { name: titles[0] }),
+  ).toBeVisible();
+  expect(
+    group("Entwürfe").getByRole("heading", { name: titles[1] }),
+  ).toBeVisible();
+  for (const index of [2, 3, 4]) {
+    expect(
+      group("Veröffentlichte Aufträge").getByRole("heading", {
+        name: titles[index],
+      }),
+    ).toBeVisible();
+  }
+  expect(
+    screen.queryByRole("table", { name: "Archivierte Durchführungen" }),
+  ).toBeNull();
+  expect(row(0).getByText("Kein Auftrag", { exact: true })).toBeVisible();
+  expect(row(0).getByText(organisation.name, { exact: true })).toBeVisible();
+  expect(row(0).getByText("Von Admin oder Management erstellt")).toBeVisible();
+  expect(row(1).getByText("Vom Unternehmen erstellt")).toBeVisible();
+  expect(row(0).queryByText("Veröffentlicht", { exact: true })).toBeNull();
+  expect(row(0).queryByRole("link", { name: "Auftrag ansehen" })).toBeNull();
+  expect(row(0).getByRole("link", { name: "Auftrag erstellen" })).toBeVisible();
+  expect(
+    row(1).getByRole("button", { name: "Veröffentlichung prüfen" }),
+  ).toBeVisible();
+
+  const user = userEvent.setup();
+  const filter = screen.getByRole("combobox", { name: "Auftragsstatus" });
+  await user.selectOptions(filter, "filledOffer");
+  expect(row(3).getByText("Besetzt", { exact: true })).toBeVisible();
+  expect(screen.queryByRole("heading", { name: titles[2] })).toBeNull();
+  await user.selectOptions(filter, "openOffer");
+  expect(row(2).getByText("Offen", { exact: true })).toBeVisible();
+  expect(screen.queryByRole("heading", { name: titles[3] })).toBeNull();
+  await user.selectOptions(filter, "unpublished");
+  expect(row(0).getByRole("heading", { name: titles[0] })).toBeVisible();
+  expect(row(1).getByRole("heading", { name: titles[1] })).toBeVisible();
+  expect(
+    screen.queryByRole("table", { name: "Veröffentlichte Aufträge" }),
+  ).toBeNull();
+  await user.selectOptions(filter, "archivedRun");
+  expect(row(5).getByText("Archiviert", { exact: true })).toBeVisible();
+  expect(row(5).getByText("Herkunft unbekannt")).toBeVisible();
+  expect(
+    group("Archivierte Durchführungen").getByRole("heading", {
+      name: titles[5],
+    }),
+  ).toBeVisible();
+  expect(screen.queryByRole("table", { name: "Auftrag fehlt" })).toBeNull();
+});
+
+it("paginates long offer groups without hiding the other groups", async () => {
+  const publishedTemplates = Array.from({ length: 25 }, (_, index) => ({
+    ...template,
+    id: `paged-template-${index}`,
+    title: `Open offer ${index + 1}`,
+  }));
+  renderCourses({
+    permissions: ["courses.manage", "jobs.manage"],
+    templates: [...publishedTemplates, template],
     runs: [
-      { ...run, organisation_id: companyId, creation_origin: "company" },
-      {
+      ...publishedTemplates.map(({ id }, index) => ({
         ...run,
-        id: "internal-run",
-        template_id: internalTemplate.id,
-        organisation_id: companyId,
+        id: `paged-run-${index}`,
+        template_id: id,
         published: true,
-        creation_origin: "staff",
-      },
-      {
-        ...run,
-        id: "archived-run",
-        template_id: archivedTemplate.id,
-        archived_at: "2026-11-22T09:00:00Z",
-      },
+        jobs: [{ ...job, id: `paged-offer-${index}` }],
+      })),
+      { ...run, published: true },
     ],
   });
 
-  const courses = screen
-    .getAllByRole("article")
-    .map((article) => within(article));
-  expect(courses[1].getByText("Entwurf", { exact: true })).toBeVisible();
-  expect(courses[1].getByText("Vom Unternehmen erstellt")).toBeVisible();
-  expect(courses[0].getByText("Veröffentlicht", { exact: true })).toBeVisible();
+  const published = within(
+    screen.getByRole("table", { name: "Veröffentlichte Aufträge" }),
+  );
+  const initialCount = published.getAllByRole("heading").length;
+  expect(initialCount).toBeGreaterThan(0);
+  expect(initialCount).toBeLessThan(publishedTemplates.length);
+  const unpublished = within(
+    screen.getByRole("table", { name: "Auftrag fehlt" }),
+  );
   expect(
-    courses[0].getByText(organisation.name, { exact: true }),
+    unpublished.getByRole("heading", { name: template.title }),
   ).toBeVisible();
+  await userEvent.click(
+    screen.getByRole("button", { name: "Weitere Kurse laden" }),
+  );
+  expect(published.getAllByRole("heading").length).toBeGreaterThan(
+    initialCount,
+  );
   expect(
-    courses[0].getByText("Von Admin oder Management erstellt"),
-  ).toBeVisible();
-  expect(courses[2].getByText("Archiviert", { exact: true })).toBeVisible();
-  expect(courses[2].getByText("Herkunft unbekannt")).toBeVisible();
-
-  await userEvent.click(screen.getByText("Filter", { selector: "summary" }));
-  const filter = screen.getByRole("combobox", { name: "Planungsstatus" });
-  await userEvent.selectOptions(filter, "archived");
-  expect(screen.getAllByRole("article")).toHaveLength(1);
-  expect(
-    screen.getByRole("heading", { name: archivedTemplate.title }),
-  ).toBeVisible();
-  await userEvent.selectOptions(filter, "published");
-  expect(screen.getAllByRole("article")).toHaveLength(1);
-  expect(
-    screen.getByRole("heading", { name: internalTemplate.title }),
+    unpublished.getByRole("heading", { name: template.title }),
   ).toBeVisible();
 });
 
@@ -3467,6 +3553,7 @@ it("previews a keyboard-selected course batch before submitting the reviewed sta
     template_id: otherTemplate.id,
     organisation_id: companyId,
     published: true,
+    jobs: [job],
     course_sessions: [],
   };
   const bulkCalls = () =>
@@ -3477,6 +3564,7 @@ it("previews a keyboard-selected course batch before submitting the reviewed sta
       : { data: [], error: null },
   );
   renderCourses({
+    permissions: ["courses.manage", "jobs.manage"],
     organisations: [organisation],
     templates: [template, otherTemplate],
     runs: [run, other],

@@ -92,6 +92,12 @@ import {
 } from "./data";
 import { BuildingBlockReference, CourseRunOfferLink } from "./building-blocks";
 import { courseOfferSaveKey } from "./building-blocks-api";
+import { CourseOfferTable } from "./course-offer-table";
+import {
+  classifyCourseOffer,
+  isCourseOfferOpen,
+  type CourseOfferGroup,
+} from "./course-offer-status";
 import { CourseDraftCloseDialog } from "./course-draft-close-dialog";
 import {
   courseCreatorDraftId,
@@ -134,14 +140,8 @@ const TemplateForm = lazy(() =>
 );
 
 function courseOfferState(run: CourseRun, now: number) {
-  const liveOffers =
-    run.jobs?.filter(
-      ({ status, claim_deadline, first_session }) =>
-        status === "published" &&
-        (!claim_deadline || Date.parse(claim_deadline) > now) &&
-        (!first_session || Date.parse(first_session[0]?.starts_at ?? "") > now),
-    ) ?? [];
   const jobs = run.jobs ?? [];
+  const liveOffers = jobs.filter((job) => isCourseOfferOpen(job, now));
   const closedReason = jobs.some(({ status }) => status === "filled")
     ? "marketplaceAssigned"
     : jobs.some(
@@ -162,7 +162,7 @@ function courseOfferState(run: CourseRun, now: number) {
           : jobs.length
             ? "marketplaceClosed"
             : "marketplaceMissing";
-  return { liveOffers, closedReason };
+  return { liveOffers, closedReason } as const;
 }
 
 /** Classify the course separately from the availability of individual offers. */
@@ -179,6 +179,23 @@ function courseRunStatus(run: CourseRun) {
   )
     return "published";
   return "planning";
+}
+
+const unpublishedGroups: readonly CourseOfferGroup[] = [
+  "noOffer",
+  "draftOffer",
+];
+const publishedGroups: readonly CourseOfferGroup[] = [
+  "openOffer",
+  "filledOffer",
+  "closedOffer",
+];
+/** Broad and exact offer filters share the same states used by the tables. */
+function matchesOfferFilter(group: CourseOfferGroup, filter: string) {
+  if (filter === "all" || filter === "assigned") return group !== "archivedRun";
+  if (filter === "unpublished") return unpublishedGroups.includes(group);
+  if (filter === "published") return publishedGroups.includes(group);
+  return group === filter;
 }
 
 function CourseActionDisclosure({ children }: { children: ReactNode }) {
@@ -320,7 +337,10 @@ export function CoursesPage() {
       { replace },
     );
   const selectedRunStatus =
-    manage && (runStatus !== "assigned" || canPrepareOffer) ? runStatus : "all";
+    canPrepareOffer ||
+    (manage && ["planning", "published", "archived"].includes(runStatus))
+      ? runStatus
+      : "all";
   const onlyAssignedRuns = canPrepareOffer && selectedRunStatus === "assigned";
   const tab =
     (manage || companyViewer) && params.get("tab") === "templates"
@@ -673,7 +693,12 @@ export function CoursesPage() {
           nextBoundary = Math.min(nextBoundary, deadline);
         if (start > courseNow) nextBoundary = Math.min(nextBoundary, start);
       }
-      indexedRuns.push({ run, status: courseRunStatus(run), ...schedule });
+      indexedRuns.push({
+        run,
+        status: courseRunStatus(run),
+        offerGroup: classifyCourseOffer(run, courseNow),
+        ...schedule,
+      });
     }
     return { indexedRuns, nextBoundary };
   }, [runs.data, courseNow]);
@@ -721,7 +746,7 @@ export function CoursesPage() {
     let draftCount = 0;
     const groups: (typeof indexedRuns)[] = [[], [], [], []];
     for (const entry of indexedRuns) {
-      const { run, status } = entry;
+      const { run, status, offerGroup } = entry;
       const assignments = assignmentsByRun.get(run.id) ?? [];
       if (
         (!manage && run.archived_at) ||
@@ -738,9 +763,9 @@ export function CoursesPage() {
       if (needle && !runSearchText?.get(run.id)?.includes(needle)) continue;
       if (status === "planning") draftCount++;
       if (
-        selectedRunStatus !== "all" &&
-        !onlyAssignedRuns &&
-        status !== selectedRunStatus
+        canPrepareOffer
+          ? !matchesOfferFilter(offerGroup, selectedRunStatus)
+          : selectedRunStatus !== "all" && status !== selectedRunStatus
       )
         continue;
       const rank =
@@ -1008,8 +1033,226 @@ export function CoursesPage() {
       </Button>
     );
   };
+  const manageRunActions = (run: CourseRun, template: Template | undefined) => (
+    <>
+      <Button
+        variant="ghost"
+        disabled={!online}
+        onClick={() => {
+          duplicate.reset();
+          setCopy({
+            type: "run",
+            id: run.id,
+            title: template?.title ?? "",
+            run,
+          });
+        }}
+      >
+        <Copy size={15} />
+        {t("duplicate")}
+      </Button>
+      <Button
+        variant="ghost"
+        disabled={!online || archiveRun.isPending}
+        onClick={() =>
+          archiveRun.mutate({
+            run,
+            archived: !run.archived_at,
+          })
+        }
+      >
+        {t(run.archived_at ? "restore" : "archiveAction")}
+      </Button>
+      <PermanentDeleteAction
+        shortLabel
+        kind="course_run"
+        id={run.id}
+        label={template?.title ?? t("courses")}
+        linkedJobs={run.jobs}
+        onReviewSessions={() => reviewSchedule(run)}
+      />
+    </>
+  );
+  /** Keep creation, draft review and real assignment links distinct in each row. */
+  const offerRow = ({
+    run,
+    first,
+    phase: scheduledPhase,
+    offerGroup,
+  }: (typeof indexedRuns)[number]) => {
+    const item = bulkItem(run);
+    const jobs = run.jobs ?? [];
+    const drafts = jobs.filter(({ status }) => status === "draft");
+    const assignments = jobs.filter(({ status }) => status !== "draft");
+    const open = jobs.filter((job) => isCourseOfferOpen(job, courseNow));
+    const leadAssignment =
+      open[0] ??
+      assignments.find(({ status }) => status === "filled") ??
+      assignments[0];
+    const draft = drafts[0];
+    const draftPrimary = offerGroup === "draftOffer";
+    const listed = !unpublishedGroups.includes(offerGroup);
+    const upcoming = scheduledPhase === "upcoming";
+    const lecturers = [
+      ...new Set(
+        assignmentsByRun
+          .get(run.id)
+          ?.flatMap(({ lecturers }) => lecturers.map(({ name }) => name)),
+      ),
+    ];
+    const review = (jobId: string) => (
+      <PublishOfferDraft
+        jobId={jobId}
+        triggerLabel={t("courseReviewPublication")}
+      />
+    );
+    const draftLink = (
+      offer: NonNullable<CourseRun["jobs"]>[number],
+      single: boolean,
+    ) => (
+      <Button asChild variant="secondary">
+        <Link to={`/jobs/${offer.id}`}>
+          {t(single ? "courseViewDraft" : "openMarketplaceDraft", {
+            title: offer.title,
+          })}
+        </Link>
+      </Button>
+    );
+    const closedReason =
+      offerGroup === "closedOffer"
+        ? courseOfferState(run, courseNow).closedReason
+        : null;
+    const statusDetail =
+      offerGroup === "openOffer"
+        ? open.every((job) => job.company_internal || run.own_lecturers_only)
+          ? ("listedCompany" as const)
+          : ("listedMarketplace" as const)
+        : closedReason === "marketplaceExpired" ||
+            closedReason === "marketplaceStarted"
+          ? closedReason
+          : null;
+    return {
+      run,
+      first,
+      group: offerGroup,
+      name: item.title,
+      company: item.organisation_name,
+      statusDetail,
+      lecturers,
+      selection: (
+        <CourseBulkArchiveSelection
+          checkboxOnly
+          item={item}
+          controls={bulkArchive}
+        />
+      ),
+      actions: (
+        <>
+          <div className="operations-actions">
+            <Button
+              variant="secondary"
+              onClick={() => setCourseView({ run: run.id })}
+            >
+              {t("viewCourseRun")}
+            </Button>
+            {listed && leadAssignment && (
+              <Button asChild variant="secondary">
+                <Link to={`/jobs/${leadAssignment.id}`}>
+                  {t("viewCourseAssignment")}
+                </Link>
+              </Button>
+            )}
+            {draftPrimary && draft && (
+              <>
+                {draftLink(draft, true)}
+                {review(draft.id)}
+              </>
+            )}
+            {offerGroup === "noOffer" &&
+              (upcoming ? (
+                marketplaceAction(run, true)
+              ) : (
+                <Button
+                  variant="secondary"
+                  disabled={!online}
+                  onClick={() => editRun(run, "schedule")}
+                >
+                  {t("coursePlanDates")}
+                </Button>
+              ))}
+          </div>
+          <CourseActionDisclosure>
+            {drafts
+              .filter(({ id }) => !draftPrimary || id !== draft?.id)
+              .map((offer) => (
+                <div className="operations-actions" key={offer.id}>
+                  {draftLink(offer, drafts.length === 1)}
+                  {!run.archived_at && review(offer.id)}
+                </div>
+              ))}
+            {assignments
+              .filter(({ id }) => !listed || id !== leadAssignment?.id)
+              .map(({ id, title }) => (
+                <Button key={id} asChild variant="secondary">
+                  <Link to={`/jobs/${id}`}>
+                    {t("viewCourseJob", { title })}
+                  </Link>
+                </Button>
+              ))}
+            {listed && upcoming && !draft && marketplaceAction(run, true)}
+            {manageRunActions(run, findTemplate(run))}
+          </CourseActionDisclosure>
+        </>
+      ),
+    };
+  };
+  // Give every nonempty group a share of the initial rows. A long published
+  // list must not hide the unpublished runs that need action, or vice versa.
+  const offerTables =
+    canPrepareOffer && tab === "runs"
+      ? [
+          {
+            label: "courseNeedsAssignment",
+            section: "courseOffersUnpublished",
+            groups: ["noOffer"],
+          },
+          {
+            label: "courseOfferDrafts",
+            section: "courseOffersUnpublished",
+            groups: ["draftOffer"],
+          },
+          {
+            label: "coursePublishedAssignments",
+            section: "courseOffersPublished",
+            groups: publishedGroups,
+          },
+          {
+            label: "courseArchivedRuns",
+            section: "courseArchivedRuns",
+            groups: ["archivedRun"],
+          },
+        ]
+          .map(({ label, section, groups }) => ({
+            label,
+            section,
+            entries: filteredRuns.filter(({ offerGroup }) =>
+              groups.includes(offerGroup),
+            ),
+          }))
+          .filter(({ entries }) => entries.length)
+      : [];
   const total = tab === "runs" ? filteredRuns.length : filteredTemplates.length;
-  const shownCount = Math.min(visibleList.count, total);
+  const offerTableLimit =
+    total <= batchSize
+      ? total
+      : Math.ceil(visibleList.count / Math.max(1, offerTables.length));
+  const shownCount = offerTables.length
+    ? offerTables.reduce(
+        (count, { entries }) =>
+          count + Math.min(offerTableLimit, entries.length),
+        0,
+      )
+    : Math.min(visibleList.count, total);
   const canPlanSeries =
     canCreateTemplate &&
     visibleTemplates.some((template) => !template.archived_at);
@@ -1340,6 +1583,58 @@ export function CoursesPage() {
             />
           </Field>
         </div>
+        {tab === "runs" && canPrepareOffer && (
+          <div className="course-offer-filters">
+            <Field
+              id="course-offer-filter"
+              label={t("courseOfferStatusFilter")}
+            >
+              <select
+                id="course-offer-filter"
+                value={selectedRunStatus}
+                onChange={(event) => setRunStatus(event.target.value)}
+              >
+                <option value="all">{t("allCourseRunStatuses")}</option>
+                <optgroup label={t("courseOffersUnpublished")}>
+                  <option value="unpublished">
+                    {t("courseOffersUnpublished")}
+                  </option>
+                  <option value="noOffer">{t("courseNeedsAssignment")}</option>
+                  <option value="draftOffer">{t("courseOfferDrafts")}</option>
+                </optgroup>
+                <optgroup label={t("courseOffersPublished")}>
+                  <option value="published">
+                    {t("courseOffersPublished")}
+                  </option>
+                  <option value="openOffer">{t("courseOpenOffer")}</option>
+                  <option value="filledOffer">{t("courseRunAssigned")}</option>
+                  <option value="closedOffer">{t("courseClosedOffer")}</option>
+                </optgroup>
+                <option value="assigned">{t("onlyAssignedRuns")}</option>
+                <option value="archivedRun">{t("courseArchivedRuns")}</option>
+              </select>
+            </Field>
+            <Field
+              id="course-lecturer-filter"
+              label={t("courseLecturerFilter")}
+            >
+              <select
+                id="course-lecturer-filter"
+                value={lecturer}
+                onChange={(event) => {
+                  setLecturer(event.target.value);
+                }}
+              >
+                <option value="">{t("allCourseLecturers")}</option>
+                {lecturerOptions.map(([id, name]) => (
+                  <option key={id} value={id}>
+                    {name}
+                  </option>
+                ))}
+              </select>
+            </Field>
+          </div>
+        )}
         {tab === "runs" && (
           <details className="course-filters">
             <summary className="button button-secondary">
@@ -1379,51 +1674,25 @@ export function CoursesPage() {
                       ))}
                     </select>
                   </Field>
-                  {canPrepareOffer && (
+                  {!canPrepareOffer && (
                     <Field
-                      id="course-lecturer-filter"
-                      label={t("courseLecturerFilter")}
+                      id="course-staffing-filter"
+                      label={t("courseRunStatusFilter")}
                     >
                       <select
-                        id="course-lecturer-filter"
-                        value={lecturer}
-                        onChange={(event) => {
-                          setLecturer(event.target.value);
-                        }}
+                        id="course-staffing-filter"
+                        value={selectedRunStatus}
+                        onChange={(event) => setRunStatus(event.target.value)}
                       >
-                        <option value="">{t("allCourseLecturers")}</option>
-                        {lecturerOptions.map(([id, name]) => (
-                          <option key={id} value={id}>
-                            {name}
-                          </option>
-                        ))}
+                        <option value="all">{t("allCourseRunStatuses")}</option>
+                        <option value="planning">
+                          {t("courseDraftCount", { count: draftCount })}
+                        </option>
+                        <option value="published">{t("published")}</option>
+                        <option value="archived">{t("archive")}</option>
                       </select>
                     </Field>
                   )}
-                  <Field
-                    id="course-staffing-filter"
-                    label={t("courseRunStatusFilter")}
-                  >
-                    <select
-                      id="course-staffing-filter"
-                      value={runStatus}
-                      onChange={(event) => {
-                        setRunStatus(event.target.value);
-                      }}
-                    >
-                      <option value="all">{t("allCourseRunStatuses")}</option>
-                      <option value="planning">
-                        {t("courseDraftCount", { count: draftCount })}
-                      </option>
-                      <option value="published">{t("published")}</option>
-                      <option value="archived">{t("archive")}</option>
-                      {canPrepareOffer && (
-                        <option value="assigned">
-                          {t("onlyAssignedRuns")}
-                        </option>
-                      )}
-                    </select>
-                  </Field>
                 </>
               )}
             </div>
@@ -1489,6 +1758,32 @@ export function CoursesPage() {
               {t("courseResetList")}
             </Button>
           )}
+        </div>
+      ) : canPrepareOffer && tab === "runs" ? (
+        <div className="course-offer-tables">
+          {[
+            "courseOffersUnpublished",
+            "courseOffersPublished",
+            "courseArchivedRuns",
+          ].map((section) => {
+            const tables = offerTables.filter(
+              (table) => table.section === section,
+            );
+            if (!tables.length) return null;
+            return (
+              <section className="course-offer-section" key={section}>
+                <h2>{t(section)}</h2>
+                {tables.map(({ label, entries }) => (
+                  <CourseOfferTable
+                    key={label}
+                    heading={t(label)}
+                    showHeading={section === "courseOffersUnpublished"}
+                    rows={entries.slice(0, offerTableLimit).map(offerRow)}
+                  />
+                ))}
+              </section>
+            );
+          })}
         </div>
       ) : tab === "runs" ? (
         <div className="operations-courses-grid">
@@ -1661,42 +1956,7 @@ export function CoursesPage() {
                             </Link>
                           </Button>
                         ))}
-                      <Button
-                        variant="ghost"
-                        disabled={!online}
-                        onClick={() => {
-                          duplicate.reset();
-                          setCopy({
-                            type: "run",
-                            id: run.id,
-                            title: template?.title ?? "",
-                            run,
-                          });
-                        }}
-                      >
-                        <Copy size={15} />
-                        {t("duplicate")}
-                      </Button>
-                      <Button
-                        variant="ghost"
-                        disabled={!online || archiveRun.isPending}
-                        onClick={() =>
-                          archiveRun.mutate({
-                            run,
-                            archived: !run.archived_at,
-                          })
-                        }
-                      >
-                        {t(run.archived_at ? "restore" : "archiveAction")}
-                      </Button>
-                      <PermanentDeleteAction
-                        shortLabel
-                        kind="course_run"
-                        id={run.id}
-                        label={template?.title ?? t("courses")}
-                        linkedJobs={run.jobs}
-                        onReviewSessions={() => reviewSchedule(run)}
-                      />
+                      {manageRunActions(run, template)}
                     </CourseActionDisclosure>
                   )}
                 </div>
@@ -1789,7 +2049,7 @@ export function CoursesPage() {
           ))}
         </div>
       )}
-      {total > batchSize && (
+      {(shownCount < total || total > batchSize) && (
         <div className="page-actions course-list-footer">
           <p role="status">
             {t("courseListCount", { count: shownCount, total })}
@@ -1798,7 +2058,10 @@ export function CoursesPage() {
             <LoadMore
               pageKey={`${listKey}:${shownCount}`}
               onLoad={() =>
-                setVisibleList({ key: listKey, count: shownCount + batchSize })
+                setVisibleList({
+                  key: listKey,
+                  count: visibleList.count + batchSize,
+                })
               }
             >
               {t(tab === "runs" ? "loadMoreRuns" : "loadMoreTemplates")}

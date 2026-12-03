@@ -16,10 +16,12 @@ export function CourseBulkArchiveSelection({
   item,
   controls,
   tile = false,
+  checkboxOnly = false,
 }: {
   item: CourseBulkArchiveItem;
   controls: ArchiveControls;
   tile?: boolean;
+  checkboxOnly?: boolean;
 }) {
   const { t } = useTranslation("operations");
   const checked = controls.selected.has(item.id);
@@ -43,7 +45,7 @@ export function CourseBulkArchiveSelection({
           <Check size={13} />
         </span>
       ) : (
-        t("bulkSelect")
+        !checkboxOnly && t("bulkSelect")
       )}
     </label>
   );

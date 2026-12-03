@@ -718,8 +718,17 @@
   align-items: end;
 }
 
+.course-offer-filters {
+  display: grid;
+  inline-size: min(100%, 34rem);
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr));
+  gap: 12px;
+  align-items: end;
+}
+
 .course-search-row .field,
-.course-toolbar-filters .field {
+.course-toolbar-filters .field,
+.course-offer-filters .field {
   min-width: 0;
   margin: 0;
 }
@@ -805,6 +814,153 @@
 
 .course-list-footer > p {
   margin: 0;
+}
+
+/* Keep the offer groups readable without adding a full card to every course. */
+.course-offer-tables,
+.course-offer-section,
+.course-offer-group {
+  display: grid;
+  min-inline-size: 0;
+}
+
+.course-offer-tables {
+  gap: clamp(1.5rem, 3vw, 2.25rem);
+}
+
+.course-offer-section {
+  gap: 1rem;
+}
+
+.course-offer-group {
+  gap: 0.55rem;
+}
+
+.course-offer-section > h2,
+.course-offer-group > h3 {
+  margin: 0;
+}
+
+.course-offer-section > h2 {
+  font-size: 1.25rem;
+}
+
+.course-offer-group > h3 {
+  font-size: 0.95rem;
+}
+
+/* Retain real table columns on mobile and provide a visible keyboard scroll target. */
+.course-offer-table-scroll {
+  max-inline-size: 100%;
+  overflow-x: auto;
+  border: 1px solid var(--line);
+  border-radius: 0.75rem;
+  background: var(--surface);
+}
+
+.course-offer-table-scroll:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+.course-offer-table {
+  inline-size: 100%;
+  min-inline-size: 46rem;
+  border-collapse: collapse;
+}
+
+.course-offer-table :is(th, td) {
+  padding: 0.75rem clamp(0.65rem, 1.25vw, 1.125rem);
+  text-align: start;
+  vertical-align: middle;
+  overflow-wrap: anywhere;
+}
+
+.course-offer-table thead th {
+  background: var(--surface-muted);
+  font-size: 0.75rem;
+}
+
+.course-offer-table tbody :is(th, td) {
+  border-block-start: 1px solid var(--line);
+}
+
+.course-offer-table tbody tr:has(input:checked) {
+  background: var(--surface-raised);
+}
+
+.course-offer-table tbody tr:has(input:checked) > :first-child {
+  box-shadow: inset 2px 0 var(--brand);
+}
+
+.course-offer-course {
+  min-inline-size: 12rem;
+}
+
+.course-offer-identity {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.65rem;
+}
+
+.course-offer-identity .checkbox-label {
+  flex: none;
+}
+
+.course-offer-course :is(h3, h4, p),
+.course-offer-schedule p,
+.course-offer-state p,
+.course-offer-lecturers p {
+  margin: 0;
+}
+
+.course-offer-course :is(h3, h4, strong),
+.course-offer-course > .button {
+  color: var(--ink);
+  font-size: 0.95rem;
+}
+
+.course-offer-course > .button {
+  text-align: start;
+  white-space: normal;
+}
+
+.course-offer-table small {
+  display: block;
+  margin-block-start: 0.2rem;
+  color: var(--muted);
+  font-size: 0.75rem;
+}
+
+.course-offer-table .checkbox-label {
+  margin-block: 0;
+}
+
+.course-offer-schedule {
+  min-inline-size: 9rem;
+}
+
+.course-offer-schedule time {
+  font-variant-numeric: tabular-nums;
+}
+
+.course-offer-actions {
+  min-inline-size: 12rem;
+}
+
+.course-offer-actions .operations-actions {
+  align-items: flex-start;
+}
+
+.course-offer-actions .button {
+  max-inline-size: 100%;
+  text-align: start;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.course-offer-actions .course-card-more[open] {
+  flex-basis: 100%;
 }
 
 :is(
