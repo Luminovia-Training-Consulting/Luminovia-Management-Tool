@@ -76,6 +76,7 @@ test("section colours stay distinct and readable across the workspace in both th
         await page.goto("/admin");
         const admin = page.getByRole("navigation", { name: "Administration", exact: true });
         await expect(admin.getByRole("link")).toHaveCount(4);
+        const adminOverviewStripes = await navigationStripes(admin.getByRole("link"), 4);
         for (const href of ["/admin/operations", "/admin/directory", "/admin/finance", "/admin/platform"]) {
             await expect(page.locator(`main a[href="${href}"]`)).toHaveCount(1);
         }
@@ -83,6 +84,9 @@ test("section colours stay distinct and readable across the workspace in both th
         await page.screenshot({ path: `.local/screenshots/${testInfo.project.name}-theme-administration-${theme}.png` });
         await admin.getByRole("link", { name: /^Course operations/ }).click();
         const adminStripes = await navigationStripes(admin.getByRole("link"), 5);
+        const destinations = page.getByRole("navigation", { name: "Course operations", exact: true });
+        await expect(destinations.getByRole("link").first()).toBeVisible();
+        await expect(destinations.locator("a[data-tone]")).toHaveCount(0);
         await expect(admin.getByRole("link", { name: /^Course operations/ })).toHaveAttribute("aria-current", "page");
         await admin.getByRole("link", { name: /^Overview(?: |$)/ }).click();
         await expect(page).toHaveURL(/\/admin$/);
@@ -108,7 +112,7 @@ test("section colours stay distinct and readable across the workspace in both th
         await expect(page.getByRole("heading", { name: "Support desk", exact: true })).toBeVisible();
         await expect(page.getByRole("button", { name: "Create support ticket", exact: true })).toBeVisible();
         await expectAccessible(page, "Support", theme);
-        snapshots.push([...shortcutStripes, ...adminStripes, ...courseStripes, ...helpSectionStripes, ...helpStripes]);
+        snapshots.push([...shortcutStripes, ...adminOverviewStripes, ...adminStripes, ...courseStripes, ...helpSectionStripes, ...helpStripes]);
     }
 
     expect(snapshots[0]).not.toEqual(snapshots[1]);
