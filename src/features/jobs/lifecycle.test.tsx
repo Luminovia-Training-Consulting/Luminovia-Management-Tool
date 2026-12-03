@@ -230,6 +230,57 @@ it("honours an explicitly protected budget without falling back to a cached pers
     screen.queryByText(/Maximale Dozierendenvergütung/),
   ).not.toBeInTheDocument();
 });
+it("keeps assignment actions visible and publication and requirements independently expandable", async () => {
+  await i18n.changeLanguage("en");
+  setup({
+    ...assigned,
+    can_duplicate: true,
+    replaceable_claim_ids: ["claim"],
+  });
+  const panel = await screen.findByRole("region", {
+    name: "Assignment and offer history",
+  });
+  const view = within(panel);
+  for (const name of [
+    "Replace lecturer",
+    "Cancel assignment",
+    "Duplicate as draft",
+  ]) {
+    const action = await view.findByRole("button", { name });
+    expect(action).toBeVisible();
+    expect(action.closest("details")).toBeNull();
+  }
+
+  for (const name of [
+    "Plan publication and invitations",
+    "Mandatory assignment requirements",
+  ]) {
+    const summary = await view.findByText(name, { selector: "summary" });
+    const disclosure = summary.closest("details");
+    expect(summary).toBeVisible();
+    expect(disclosure).not.toHaveAttribute("open");
+    expect(disclosure?.parentElement?.closest("details")).toBeNull();
+  }
+});
+it.each([
+  { status: "published", capacity: 2, canAssign: true },
+  { status: "published", capacity: 1, canAssign: false },
+  { status: "draft", capacity: 2, canAssign: false },
+] as const)(
+  "shows direct lecturer allocation only when a position is open on the published offer ($status, $capacity)",
+  async ({ status, capacity, canAssign }) => {
+    await i18n.changeLanguage("en");
+    setup({ ...assigned, capacity }, undefined, { ...job, status });
+    const panel = await screen.findByRole("region", {
+      name: "Assignment and offer history",
+    });
+    const assign = within(panel).queryByRole("button", {
+      name: "Assign lecturer",
+    });
+    if (canAssign) expect(assign).toBeEnabled();
+    else expect(assign).not.toBeInTheDocument();
+  },
+);
 it("requires an explicit reason and server confirmation before releasing another lecturer’s assignment", async () => {
   const meta = structuredClone(assigned);
   const client = setup(meta, (name) => {
@@ -251,9 +302,6 @@ it("requires an explicit reason and server confirmation before releasing another
     },
   );
   const user = userEvent.setup();
-  await user.click(
-    await screen.findByText("Zuweisungsaktionen", { exact: true }),
-  );
   await user.click(
     await screen.findByRole("button", { name: "Zuweisung stornieren" }),
   );
@@ -293,9 +341,6 @@ it("a failed cancellation retains current assignment and retries the same idempo
     error: ++calls === 1 ? { message: "Private internal detail" } : null,
   }));
   const user = userEvent.setup();
-  await user.click(
-    await screen.findByText("Zuweisungsaktionen", { exact: true }),
-  );
   await user.click(
     await screen.findByRole("button", { name: "Zuweisung stornieren" }),
   );
@@ -465,9 +510,6 @@ it("preserves an unchanged ambiguous deadline when explicitly reopening a cancel
   });
   const user = userEvent.setup();
   await user.click(
-    await screen.findByText("Auftragsaktionen", { exact: true }),
-  );
-  await user.click(
     await screen.findByRole("button", { name: "Auftrag wieder öffnen" }),
   );
   expect(screen.getByLabelText(/Übernahmefrist/)).toHaveValue(
@@ -500,9 +542,6 @@ it("an unpublished duplicate retries safely and navigates only after the success
       : { data: "new-copy" },
   );
   const user = userEvent.setup();
-  await user.click(
-    await screen.findByText("Auftragsaktionen", { exact: true }),
-  );
   await user.click(
     await screen.findByRole("button", { name: "Als Entwurf kopieren" }),
   );

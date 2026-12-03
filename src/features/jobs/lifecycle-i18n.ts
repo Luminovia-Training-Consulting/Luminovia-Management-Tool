@@ -55,9 +55,9 @@ const en = {
   vacancyStatusHint:
     "The vacancy status controls the remaining positions. Existing confirmed assignments remain confirmed.",
   heading: "Assignment and offer history",
-  staffingMenu: "Staffing and publication",
-  offerMenu: "Offer actions",
-  claimMenu: "Assignment actions",
+  staffingHeading: "Staffing and publication",
+  offerActionsHeading: "Offer actions",
+  publishBeforeAssigning: "Publish the offer to assign a lecturer.",
   assignmentSessions_one: "Show {{count}} session",
   assignmentSessions_other: "Show {{count}} sessions",
   help: "Cancellation releases future availability and course-chat access. Accepted terms, fees and history remain stored. Invoiced or started work needs a separate financial review.",
@@ -180,9 +180,10 @@ const de: typeof en = {
   vacancyStatusHint:
     "Der Veröffentlichungsstatus betrifft die verbleibenden Plätze. Bestehende Zuweisungen bleiben bestätigt.",
   heading: "Zuweisung und Auftragsverlauf",
-  staffingMenu: "Besetzung und Veröffentlichung",
-  offerMenu: "Auftragsaktionen",
-  claimMenu: "Zuweisungsaktionen",
+  staffingHeading: "Besetzung und Veröffentlichung",
+  offerActionsHeading: "Auftragsaktionen",
+  publishBeforeAssigning:
+    "Veröffentliche das Angebot, um eine Lehrkraft zuzuweisen.",
   assignmentSessions_one: "{{count}} Termin anzeigen",
   assignmentSessions_other: "{{count}} Termine anzeigen",
   help: "Eine Stornierung gibt zukünftige Termine und den Kurschat frei. Angenommene Bedingungen, Honorare und Verlauf bleiben gespeichert. Bereits begonnene oder abgerechnete Arbeit benötigt eine gesonderte fachliche Prüfung.",
