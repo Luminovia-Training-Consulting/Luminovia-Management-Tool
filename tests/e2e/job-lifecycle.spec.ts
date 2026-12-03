@@ -358,6 +358,9 @@ test("long schedules scroll in the marketplace, course details and offer preview
                 box.scrollHeight - box.clientHeight - box.scrollTop,
             )).toBeLessThanOrEqual(1);
             await expect(schedule.getByRole("listitem").last()).toBeInViewport();
+            await page.keyboard.press("Home");
+            await expect.poll(() => schedule.evaluate(box => box.scrollTop)).toBe(0);
+            await expect(schedule.getByRole("listitem").first()).toBeInViewport();
             expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(true);
         };
         await checkSchedule("Termine");

@@ -728,16 +728,15 @@ try {
         "Owner creates actual AUD commissioned offer",
     );
     jobs.push(ownJob);
-    const claimOffer = (actor) =>
+    const claimOffer = (actor, jobId, termsVersion) =>
         actor.client.rpc("claim_job", {
-            p_job_id: ownJob,
+            p_job_id: jobId,
             p_idempotency_key: randomUUID(),
-            p_terms_version: 1,
+            p_terms_version: termsVersion,
         });
     const roleBoundaryPdf = accountingTestPdf("Fictional role boundary invoice");
     for (const [role, actor] of [
         ["owner", owner],
-        ["admin", admin],
         ["management", management],
         ["client", client],
     ]) {
@@ -746,12 +745,57 @@ try {
             `${role}-only invoice permission`,
         );
         assert.equal(access.can_submit_invoice, false, role);
-        const claim = await checked(claimOffer(actor), `${role}-only claim eligibility`);
+        const claim = await checked(
+            claimOffer(actor, ownJob, 1),
+            `${role}-only claim eligibility`,
+        );
         assert.equal(claim.status, "not_eligible", role);
         await upload(actor, roleBoundaryPdf, "invoice", null, null, 403);
     }
-    assert.equal((await claimOffer(participant)).error?.code, "42501");
+    assert.equal((await claimOffer(participant, ownJob, 1)).error?.code, "42501");
     await upload(participant, roleBoundaryPdf, "invoice", null, null, 403);
+    const adminJob = await checked(
+        admin.client.rpc("create_commission_job", {
+            p_organisation_id: org,
+            p_payload: {
+                ...payload(3, 200),
+                terms: "Administrator own accepted net",
+                requires_contract: false,
+            },
+            p_client_id: randomUUID(),
+        }),
+        "Create a separate commissioned offer for administrator self-claim",
+    );
+    jobs.push(adminJob);
+    const adminOffer = (
+        await checked(admin.client.rpc("job_offers"), "Administrator marketplace quote")
+    ).find((row) => row.id === adminJob);
+    assert.ok(adminOffer, "Administrator can see the eligible offer");
+    assert.equal(
+        (
+            await checked(
+                claimOffer(admin, adminJob, adminOffer.terms_version + 1),
+                "Administrator still needs consent to the current offer terms",
+            )
+        ).status,
+        "terms_changed",
+    );
+    const adminClaim = await checked(
+        claimOffer(admin, adminJob, adminOffer.terms_version),
+        "Administrator can accept the exact current offer",
+    );
+    assert.equal(adminClaim.status, "confirmed");
+    assert.ok(adminClaim.claim_id);
+    assert.equal(
+        (
+            await checked(
+                admin.client.rpc("commercial_access"),
+                "Administrator's confirmed assignment invoice permission",
+            )
+        ).can_submit_invoice,
+        false,
+    );
+    await upload(admin, roleBoundaryPdf, "invoice", null, null, 403);
     await checked(
         service.from("user_roles").insert({user_id: owner.id, role: "lecturer"}),
         "Grant the owner an explicit lecturer role",
@@ -766,11 +810,7 @@ try {
     assert.equal(
         (
             await checked(
-                owner.client.rpc("claim_job", {
-                    p_job_id: ownJob,
-                    p_idempotency_key: randomUUID(),
-                    p_terms_version: ownOffer.terms_version,
-                }),
+                claimOffer(owner, ownJob, ownOffer.terms_version),
                 "Owner with a lecturer role claims their own offer",
             )
         ).status,
@@ -846,7 +886,7 @@ try {
         [],
     );
     console.log(
-        "PASS: actual Auth/password-only authentication/REST/file format validation commission: client request cancellation/idempotent audit and published-offer safeguards, cross-org isolation and revocation, private fictional role-policy rounding, hidden gross, atomic claims/revenue, exact accepted-history repricing refusal with unchanged deal/revenue, immutable net invoice+labels, separate EUR/AUD, explicit lecturer role for claims and uploads, immediate role revocation and private-calendar boundary.",
+        "PASS: actual Auth/password-only authentication/REST/file format validation commission: client request cancellation/idempotent audit and published-offer safeguards, cross-org isolation and revocation, private fictional role-policy rounding, hidden gross, atomic claims/revenue, exact accepted-history repricing refusal with unchanged deal/revenue, immutable net invoice+labels, separate EUR/AUD, exact administrator self-claim with lecturer-only invoice uploads, immediate role revocation and private-calendar boundary.",
     );
 } finally {
     for (const client of clients) await client.removeAllChannels();

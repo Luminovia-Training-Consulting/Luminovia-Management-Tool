@@ -239,9 +239,22 @@ test("management preparation and assigned lecturer acknowledgements update actua
         await lecturer
             .getByRole("button", {name: "Erledigung zurücknehmen", exact: true})
             .click();
+        const reopenedTask = lecturer.getByRole("listitem").filter({
+            has: lecturer.getByRole("heading", {
+                name: "Fictional final preparation task",
+                exact: true,
+            }),
+        });
         await expect(
-            lecturer.getByRole("progressbar"),
-        ).not.toHaveAttribute("aria-valuenow", "100");
+            reopenedTask.getByRole("button", {
+                name: "Als erledigt bestätigen",
+                exact: true,
+            }),
+        ).toBeVisible();
+        await expect(lecturer.getByRole("progressbar")).toHaveAttribute(
+            "aria-valuenow",
+            "100",
+        );
         const outsider = await outsiderContext.newPage();
         await login(outsider, peer.email);
         await outsider.goto(`/readiness/${run}`);

@@ -14,6 +14,24 @@ export function SessionScroll({
       role="region"
       aria-label={label}
       tabIndex={0}
+      onKeyDown={(event) => {
+        if (
+          event.target !== event.currentTarget ||
+          event.altKey ||
+          event.ctrlKey ||
+          event.metaKey ||
+          event.shiftKey ||
+          (event.key !== "Home" && event.key !== "End")
+        ) {
+          return;
+        }
+        const region = event.currentTarget;
+        if (region.scrollHeight <= region.clientHeight) return;
+        // Keep the scroll at the selected end of this region even when the
+        // surrounding form is also scrollable.
+        event.preventDefault();
+        region.scrollTop = event.key === "Home" ? 0 : region.scrollHeight;
+      }}
     >
       {children}
     </div>

@@ -372,7 +372,7 @@ test("completed course evaluations and lecturer restrictions follow current role
     }
 });
 
-test("signed-in company opens an unbooked lecturer's anonymized reviews", async ({page}) => {
+test("a company can open an unbooked lecturer's profile without seeing other companies' reviews", async ({page}) => {
     const booked = await fixture();
     await linkWorkspaceLearner(booked);
     await checked(booked.adminClient.rpc("manage_course_enrolment", {
@@ -397,7 +397,9 @@ test("signed-in company opens an unbooked lecturer's anonymized reviews", async 
     await page.getByRole("button", {name: "Person suchen", exact: true}).click();
     await page.locator(`a[href="/people/${booked.teacher.id}?lecturers=feedback"]`).click();
     await expect(page.getByRole("heading", {name: "Bestätigte Qualifikationen"})).toBeVisible();
-    await expect(page.getByText(/5 von 5.*Kursteilnehmende/)).toBeVisible();
+    await expect(page.getByRole("heading", {name: lecturerName, exact: true})).toBeVisible();
+    await expect(page.getByText("Noch keine freigegebenen Bewertungen.", {exact: true})).toBeVisible();
+    await expect(page.getByText(/5 von 5.*Kursteilnehmende/)).toHaveCount(0);
     await expect(page.getByText("Fictional sensitive note retained in the booked course")).toHaveCount(0);
     await expect(page.getByText(booked.title)).toHaveCount(0);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(true);

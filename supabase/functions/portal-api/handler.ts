@@ -94,18 +94,16 @@ export function createPortalHttpHandler(deps: PortalHttpDependencies) {
       "X-Request-Id": requestId,
       "Vary": "Origin",
     });
-    // Operation names enter diagnostics only after matching the server's registry.
-    let registeredOperation: string | undefined;
-    const error = (status: number, code: string) => {
+    const respondError = (status: number, code: string, operation?: string) => {
       diagnostic?.(status >= 500 ? "error" : "warn", code, {
-        operation: registeredOperation,
+        operation,
         status,
       });
       return Response.json({ error: code }, { status, headers });
     };
     if (origin !== null) {
       if (!deps.origins.includes(origin)) {
-        return error(403, "origin_not_allowed");
+        return respondError(403, "origin_not_allowed");
       }
       headers.set("Access-Control-Allow-Origin", origin);
       headers.set("Access-Control-Expose-Headers", "Allow, X-Request-Id");
@@ -117,7 +115,7 @@ export function createPortalHttpHandler(deps: PortalHttpDependencies) {
 
     const url = new URL(request.url);
     const operation = pathPattern.exec(url.pathname)?.[1];
-    if (!operation) return error(404, "not_found");
+    if (!operation) return respondError(404, "not_found");
     const actions = Object.hasOwn(portalHttpActions, operation)
       ? portalHttpActions[operation]
       : undefined;
@@ -126,8 +124,10 @@ export function createPortalHttpHandler(deps: PortalHttpDependencies) {
       : Object.hasOwn(deps.operations, operation)
       ? [deps.operations[operation]]
       : [];
-    if (!allowed.length) return error(404, "not_found");
-    registeredOperation = operation;
+    if (!allowed.length) return respondError(404, "not_found");
+    // Operation names enter diagnostics only after matching the server's registry.
+    const error = (status: number, code: string) =>
+      respondError(status, code, operation);
     const method = request.method as PortalHttpMethod;
     const allow = [...allowed, "OPTIONS"].join(", ");
     headers.set("Allow", allow);
