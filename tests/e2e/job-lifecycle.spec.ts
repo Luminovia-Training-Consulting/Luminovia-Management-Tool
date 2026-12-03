@@ -253,7 +253,6 @@ test("reasoned cancellation, automatic reopening, same-page reclaim and safe cop
             ),
         ).toBe(true);
         await page.goto(`/jobs/${job}`);
-        await management.getByText("Auftragsaktionen", {exact: true}).click();
         await management
             .getByRole("button", {name: "Als Entwurf kopieren", exact: true})
             .click();

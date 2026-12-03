@@ -84,12 +84,12 @@ test("staff assigns one future teaching session at a reviewed fee", async ({
   );
   await adminLogin(page, manager);
   await page.goto(`/jobs/${job}`);
-  const assignmentActions = page.getByText("Zuweisungsaktionen", { exact: true });
-  await expect(page.getByRole("button", { name: "Einzelne Termine vertreten" })).toBeHidden();
-  await assignmentActions.press("Enter");
-  await page
-    .getByRole("button", { name: "Einzelne Termine vertreten" })
-    .click();
+  const replaceSessions = page.getByRole("button", {
+    name: "Einzelne Termine vertreten",
+    exact: true,
+  });
+  await expect(replaceSessions).toBeVisible();
+  await replaceSessions.press("Enter");
   const dialog = page.getByRole("dialog", {
     name: "Teilvertretung bestätigen",
   });
