@@ -23,3 +23,7 @@ Current development allocations are 10 GiB total and 1 GiB per owner. The 100-Mi
 Actual post-patch CMS acceptance passed all eight HTTP suites, fifty online claims with one complete winner, saved-password/private-file persistence and real WSS delivery/revocation. Off-site database plus object recovery passed both the original-image baseline and reviewed 17.12 candidate. This is development acceptance with fictional accounts and private Mailpit, not external SMTP or future-capacity acceptance.
 
 The caller must prevent development writes and explicitly pass `--quiescent`; the backup command does not pause writers itself. The final `manifest.json` is written only after all database and Storage streams, pre/post inventory comparison and database provenance checks succeed. Any failed stream leaves its private `.partial` directory with `INCOMPLETE.json` and no accepted manifest. Synthetic stream tests cover each artifact stage and verify expected hashes; they do not replace an actual backup and restore drill.
+
+## Publishing a release manually
+
+Save the release as a draft. Attach `cms-release.json` and `cms-release.tar.gz`, then check that the tag targets the exact current `main` commit and both files appear in the draft. GitHub locks the tag and assets on publication. A release published with missing assets requires a new `main` commit and a new tag, since GitHub prevents reuse of the original tag name.
