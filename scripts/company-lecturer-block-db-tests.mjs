@@ -544,6 +544,7 @@ for (const edition of [
       const requestId = randomUUID();
       const audienceRequest = {
         title: "Fictional private teaching offer",
+        description: "Teach a fictional introductory training session.",
         delivery_type: "online",
         time_zone: "Europe/Berlin",
         own_lecturers_only: true,

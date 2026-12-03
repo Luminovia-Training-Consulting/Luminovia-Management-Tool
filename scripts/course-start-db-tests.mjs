@@ -23,9 +23,7 @@ await withTestDatabase("course_start", async ({sql, actor}) => {
     const pending = (await plan(owner, null)).items[0];
     assert.equal(pending.status, "pending");
     assert.equal(pending.version, 0);
-    assert.ok(pending.missing.includes("lecturer"));
-    assert.ok(pending.missing.includes("delivery"));
-    assert.ok(pending.missing.includes("materials"));
+    assert.deepEqual(pending.missing, ["delivery"]);
     await assert.rejects(plan(outsider), /42501/);
     await assert.rejects(save(outsider, owner, backup, 0), /42501/);
     await assert.rejects(save(owner, outsider, backup, 0), /22023/);

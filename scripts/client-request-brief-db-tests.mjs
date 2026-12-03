@@ -335,6 +335,42 @@ await withTestDatabase("client_request_brief", async ({sql, actor}) => {
         },
     );
     await check(
+        "Company requests need a description or materials at submission and publication",
+        async () => {
+            const emptyBrief = {...brief, instructions: "\t ", required_documents: []};
+            const authoredBrief = {...emptyBrief, instructions: "Prepare a fictional lab"};
+            const contentPayload = {...payload, description: "\n ", title: "Unfinished fictional course"};
+            const createTeachingRequest = (body) => rpc(client, "create_client_request_with_brief", [
+                q(org),
+                q(JSON.stringify(contentPayload)),
+                q(randomUUID()),
+                q(JSON.stringify(body)),
+            ]);
+            await assert.rejects(
+                createTeachingRequest(emptyBrief),
+                /22023.*company_offer_content_required/s,
+            );
+            const draft = await createTeachingRequest(authoredBrief);
+            const publication = [q(draft), "50", q("Fictional accepted terms"), "false"];
+            const revise = async (body) => {
+                const current = await rpc(client, "client_request_brief", [q(draft)]);
+                assert.equal(current.editable, true);
+                return rpc(client, "save_client_request_brief", [
+                    q(draft),
+                    q(JSON.stringify(body)),
+                    String(current.version),
+                ]);
+            };
+            await revise(emptyBrief);
+            await assert.rejects(
+                rpc(admin, "publish_client_request", publication),
+                /22023.*company_offer_content_required/s,
+            );
+            await revise(authoredBrief);
+            assert.match(await rpc(admin, "publish_client_request", publication), /^[0-9a-f-]{36}$/);
+        },
+    );
+    await check(
         "Repeat booking copies requirements/time only; new shorter sessions are rejected",
         async () => {
             await sql(

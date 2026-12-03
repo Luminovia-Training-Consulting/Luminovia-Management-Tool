@@ -242,10 +242,8 @@ await withApiFixture(
             }),
         );
         let state = await snapshot(teacher);
-        assert.equal(
-            state.checks.find((item) => item.code === "materials").complete,
-            false,
-        );
+        assert.equal(state.checks.find((item) => item.code === "materials"), undefined);
+        assert.deepEqual(state.documents, []);
         assert.equal(
             state.checks.find((item) => item.code === "instructions").complete,
             false,
@@ -280,10 +278,7 @@ await withApiFixture(
         assert.equal(uploaded.status, 200, JSON.stringify(body));
         assert.equal(document.status, "clean");
         state = await snapshot(teacher);
-        assert.equal(
-            state.checks.find((item) => item.code === "materials").complete,
-            true,
-        );
+
         assert.ok(state.documents.some((d) => d.id === document.id));
         const task = await checked(
             admin.client.rpc("save_readiness_task", {
@@ -393,12 +388,12 @@ await withApiFixture(
             "42501",
         );
         assert.equal(
-            (await snapshot(admin)).checks.find((item) => item.code === "lecturer")
-                .complete,
+            (await snapshot(admin)).checks.find((item) => item.code === "instructions")
+                .applicable,
             false,
         );
         console.log(
-            "PASS Actual Auth/password-only authentication/REST/Edge/file format validation/Storage course readiness: assignment-only privacy, clean material availability, explicit applicability, schedule confirmation, versioned instructions and tasks, 100% only after committed requirements, stale denial and immediate suspension.",
+            "PASS Actual Auth/password-only authentication/REST/Edge/file format validation/Storage course readiness: assignment-only privacy, scoped clean documents, assigned-day confirmations, versioned instructions and tasks, 100% only after committed requirements, stale denial and immediate suspension.",
         );
     },
 );

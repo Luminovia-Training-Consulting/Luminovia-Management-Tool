@@ -44,7 +44,7 @@ await withTestDatabase("course_preparation", async ({ sql, actor }) => {
       select ${q(job)},id,starts_at,ends_at from public.course_sessions where course_run_id=${q(run)};
   `);
   const call = (who, expression) =>
-    actor(who, `select to_jsonb(public.${expression})`).then(JSON.parse);
+    actor(who, `select to_jsonb(public.${expression})::text`).then(JSON.parse);
   const readiness = (who) =>
     call(who, `course_readiness(${q(run)})`).then(([course]) => course);
   const check = (course, code) =>
@@ -54,9 +54,18 @@ await withTestDatabase("course_preparation", async ({ sql, actor }) => {
   assert.equal((await claim(admin)).status, "confirmed");
 
   const state = await readiness(staff);
-  assert.equal(check(state, "agreement").applicable, false);
-  assert.equal(check(state, "qualification").applicable, false);
-  assert.equal(check(state, "lecturer").applicable, false);
+  assert.deepEqual(
+    state.checks.map(({ code }) => code),
+    ["delivery", "instructions", "exam"],
+  );
+  assert.equal(check(state, "delivery").responsible, "company");
+  assert.equal(check(state, "exam").applicable, false);
+  assert.equal(state.exam_preparation, null);
+  const planning = await call(staff, `course_start_planning(${q(run)})`);
+  assert.equal(
+    planning.items[0].responsible,
+    state.prepared_days[0].display_name,
+  );
   assert.equal(check(state, "instructions").complete, false);
   assert.deepEqual(
     state.prepared_days.map(({ day }) => day),
@@ -105,7 +114,29 @@ await withTestDatabase("course_preparation", async ({ sql, actor }) => {
     );
   await assert.rejects(saveMaterials(client), /42501/);
   await saveMaterials(staff);
-  assert.equal(check(await readiness(staff), "materials").applicable, false);
+  assert.equal(check(await readiness(staff), "materials"), undefined);
+  await sql(`insert into private.course_exam_settings(run_id,required,version)
+    values (${q(run)},true,1)`);
+  const confirmExam = (who, version) =>
+    call(who, `mark_course_exam_prepared(${q(run)},${version})`);
+  assert.equal(check(await readiness(staff), "exam").complete, false);
+  await assert.rejects(confirmExam(teacher, 1), /42501/);
+  await assert.rejects(confirmExam(staff, 1), /42501/);
+  await assert.rejects(confirmExam(admin, 0), /PT409/);
+  assert.equal(await confirmExam(admin, 1), 1);
+  assert.equal(await confirmExam(admin, 1), 1);
+  assert.equal(check(await readiness(staff), "exam").complete, true);
+  await sql(
+    `update private.course_exam_settings set required=false,version=2 where run_id=${q(run)}`,
+  );
+  assert.equal((await readiness(staff)).exam_preparation, null);
+  await assert.rejects(confirmExam(admin, 1), /PT409/);
+  await sql(
+    `update private.course_exam_settings set required=true,version=3 where run_id=${q(run)}`,
+  );
+  assert.equal(check(await readiness(staff), "exam").complete, false);
+  assert.equal(await confirmExam(admin, 3), 3);
+  assert.equal(check(await readiness(staff), "exam").complete, true);
 
   const saveCompanyPlatform = (who, version) =>
     call(who, `set_course_company_platform(${q(run)},${version})`);

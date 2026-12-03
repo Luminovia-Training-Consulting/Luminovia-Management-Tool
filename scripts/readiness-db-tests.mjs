@@ -240,15 +240,8 @@ await withTestDatabase("course_readiness", async ({sql, actor}) => {
             const state = await snap(run);
             assert.equal(state.status, "blocked");
             assert.ok(state.percentage < 100);
-            for (const code of [
-                "lecturer",
-                "agreement",
-                "materials",
-                "delivery",
-                "contact",
-                "sessions",
-            ])
-                assert.equal(testCheck(state, code).complete, false, code);
+            assert.deepEqual(state.checks.filter((item) => item.applicable).map((item) => item.code), ["delivery"]);
+            assert.equal(testCheck(state, "delivery").complete, false);
             assert.equal(state.settings.version, 0);
             await assert.rejects(snap(run, peer, "aal1"), /42501/);
             assert.deepEqual(await read(peer), []);
@@ -273,8 +266,8 @@ await withTestDatabase("course_readiness", async ({sql, actor}) => {
             assert.equal(taught.can_manage, false);
             assert.equal(taught.can_acknowledge, true);
             assert.deepEqual(taught.responsible_people, []);
-            assert.equal(testCheck(taught, "agreement").href, null);
-            assert.equal(testCheck(state, "agreement").href, "/contracts");
+            assert.equal(testCheck(taught, "agreement"), undefined);
+            assert.equal(testCheck(state, "agreement"), undefined);
             assert.deepEqual(
                 state.responsible_people.map(({id, acknowledged}) => [id, acknowledged]),
                 [[teacher, false], [admin, undefined]],
@@ -341,7 +334,7 @@ await withTestDatabase("course_readiness", async ({sql, actor}) => {
         },
     );
     await check(
-        "Declared expertise determines readiness while optional attestation flags do not alter accepted history",
+        "Qualification changes do not add a course-start step to an accepted assignment",
         async () => {
             const {run} = await create();
             await actor(
@@ -349,33 +342,33 @@ await withTestDatabase("course_readiness", async ({sql, actor}) => {
                 `select public.verify_lecturer_topic('${teacher}','${topic}',false,null)`,
                 "aal1",
             );
-            assert.equal(testCheck(await snap(run), "qualification").complete, true);
+            assert.equal((await snap(run)).status, "ready");
             await actor(
                 admin,
                 `select public.verify_lecturer_topic('${teacher}','${topic}',true,'2038-01-01')`,
                 "aal1",
             );
-            assert.equal(testCheck(await snap(run), "qualification").complete, true);
+            assert.equal((await snap(run)).status, "ready");
             await actor(
                 admin,
                 `select public.verify_lecturer_topic('${teacher}','${topic}',true,null)`,
                 "aal1",
             );
-            assert.equal(testCheck(await snap(run), "qualification").complete, true);
+            assert.equal((await snap(run)).status, "ready");
             await actor(
                 teacher,
                 `delete from public.lecturer_topics where user_id='${teacher}' and topic_id='${topic}'`,
             );
-            assert.equal(testCheck(await snap(run), "qualification").complete, false);
+            assert.equal((await snap(run)).status, "ready");
             await actor(
                 teacher,
                 `insert into public.lecturer_topics(user_id,topic_id) values('${teacher}','${topic}')`,
             );
-            assert.equal(testCheck(await snap(run), "qualification").complete, true);
+            assert.equal((await snap(run)).status, "ready");
         },
     );
     await check(
-        "Newest revoked agreement blocks readiness and no private contract identifiers leak",
+        "Accepted course readiness excludes agreement validity and private contracts",
         async () => {
             const {run} = await create();
             const contract = await sql(
@@ -387,7 +380,7 @@ await withTestDatabase("course_readiness", async ({sql, actor}) => {
                 "aal1",
             );
             const state = await snap(run, teacher, "aal1");
-            assert.equal(testCheck(state, "agreement").complete, false);
+            assert.equal(testCheck(state, "agreement"), undefined);
             assert.ok(!JSON.stringify(state).includes(contract));
             assert.ok(!JSON.stringify(state).includes("document_sha256"));
             await actor(
@@ -395,30 +388,30 @@ await withTestDatabase("course_readiness", async ({sql, actor}) => {
                 `select public.set_contract_status('${contract}','active')`,
                 "aal1",
             );
-            assert.equal(testCheck(await snap(run), "agreement").complete, true);
+            assert.equal((await snap(run)).status, "ready");
         },
     );
     await check(
-        "Materials require a clean current file accessible to the assigned lecturer",
+        "The document list requires a clean current file accessible to the assigned lecturer",
         async () => {
             const {run, job, document} = await create();
             await sql(
                 `update public.documents set status='quarantined' where id='${document.id}'`,
             );
-            assert.equal(testCheck(await snap(run), "materials").complete, false);
+            assert.equal((await snap(run, teacher)).documents.length > 0, false);
             const unrelated = await file(admin, {
                 kind: "cv",
                 name: "Fictional confidential CV.pdf",
             });
-            assert.equal(testCheck(await snap(run), "materials").complete, false);
+            assert.equal((await snap(run, teacher)).documents.length > 0, false);
             await sql(
                 `update public.documents set status='clean' where id='${document.id}';update public.document_versions set status='scan_error' where id='${document.version}'`,
             );
-            assert.equal(testCheck(await snap(run), "materials").complete, false);
+            assert.equal((await snap(run, teacher)).documents.length > 0, false);
             await sql(
                 `update public.document_versions set status='clean' where id='${document.version}'`,
             );
-            assert.equal(testCheck(await snap(run), "materials").complete, true);
+            assert.equal((await snap(run, teacher)).documents.length > 0, true);
             const state = await snap(run, teacher, "aal1");
             assert.ok(!JSON.stringify(state).includes("confidential CV"));
             assert.ok(state.documents.some((d) => d.id === document.id));
@@ -448,28 +441,29 @@ await withTestDatabase("course_readiness", async ({sql, actor}) => {
             await sql(
                 `update public.documents set deleted_at=now() where id='${document.id}'`,
             );
-            assert.equal(testCheck(await snap(run), "materials").complete, true);
+            assert.equal((await snap(run, teacher)).documents.length > 0, true);
             await sql(
                 `update public.chat_members set removed_at=now() where room_id='${room}' and user_id='${teacher}'`,
             );
-            assert.equal(testCheck(await snap(run), "materials").complete, false);
+            assert.equal((await snap(run, teacher)).documents.length > 0, false);
         },
     );
     await check(
-        "A released or mismatched session never passes complete-block assignment readiness",
+        "Preparation follows only still-allocated current intervals",
         async () => {
             const {run, claim} = await create();
+            const original = (await snap(run)).prepared_days;
             const interval = await sql(
                 `select id from public.assignment_sessions where claim_id='${claim}' order by starts_at limit 1`,
             );
             await sql(
                 `update public.assignment_sessions set released_at=now() where id='${interval}'`,
             );
-            assert.equal(testCheck(await snap(run), "lecturer").complete, false);
+            assert.equal((await snap(run)).prepared_days.length, original.length - 1);
             await sql(
                 `update public.assignment_sessions set released_at=null,ends_at=ends_at+interval '1 minute' where id='${interval}'`,
             );
-            assert.equal(testCheck(await snap(run), "lecturer").complete, false);
+            assert.equal((await snap(run)).prepared_days[0].prepared, false);
         },
     );
     await check(
@@ -481,11 +475,11 @@ await withTestDatabase("course_readiness", async ({sql, actor}) => {
             await sql(
                 `update public.course_sessions set ends_at=ends_at+interval '1 minute' where course_run_id='${run}'`,
             );
-            assert.equal(testCheck(await snap(run), "sessions").complete, false);
+            assert.equal((await snap(run)).settings.sessions_confirmed, false);
             await assert.rejects(confirm(run, before.settings.version - 1), /PT409/);
             await confirm(run);
-            assert.equal(testCheck(await snap(run), "sessions").complete, true);
-            assert.equal(testCheck(await snap(run), "lecturer").complete, false);
+            assert.equal((await snap(run)).settings.sessions_confirmed, true);
+            assert.equal((await snap(run)).status, before.status);
         },
     );
     await check(
@@ -594,7 +588,7 @@ await withTestDatabase("course_readiness", async ({sql, actor}) => {
                 );
             }
             let state = await snap(run);
-            assert.equal(testCheck(state, "tasks").complete, false);
+            assert.equal(state.tasks[0].completed_at, null);
             const complete = (who, version, decision = true, key = randomUUID()) =>
                 receipt("complete_readiness_task", actor(
                     who,
@@ -602,10 +596,10 @@ await withTestDatabase("course_readiness", async ({sql, actor}) => {
                 ));
             await assert.rejects(complete(peer, 1), /42501/);
             await complete(teacher, 1);
-            assert.equal(testCheck(await snap(run), "tasks").complete, true);
+            assert.ok((await snap(run)).tasks[0].completed_at);
             await assert.rejects(complete(teacher, 1), /PT409/);
             await complete(teacher, 2, false);
-            assert.equal(testCheck(await snap(run), "tasks").complete, false);
+            assert.equal((await snap(run)).tasks[0].completed_at, null);
             assert.equal(
                 await sql(
                     `select count(*) from private.course_readiness_events where course_run_id='${run}' and action='task_completed'`,
@@ -619,7 +613,7 @@ await withTestDatabase("course_readiness", async ({sql, actor}) => {
                 `select public.save_readiness_task('${run}','${task}',${quoteSql(JSON.stringify({...values, archived: true}))},${row.version},'${randomUUID()}')`,
                 "aal1",
             );
-            assert.equal(testCheck(await snap(run), "tasks").applicable, false);
+            assert.deepEqual((await snap(run)).tasks, []);
             assert.equal(
                 await sql(
                     `select count(*) from private.course_readiness_tasks where id='${task}'`,
@@ -633,7 +627,7 @@ await withTestDatabase("course_readiness", async ({sql, actor}) => {
         async () => {
             const {run, organisation} = await create();
             const state = await snap(run, teacher, "aal1");
-            assert.equal(testCheck(state, "contact").complete, true);
+            assert.equal(testCheck(state, "contact"), undefined);
             assert.ok(
                 !JSON.stringify(state).includes("private-contact@example.invalid"),
             );
@@ -647,15 +641,15 @@ await withTestDatabase("course_readiness", async ({sql, actor}) => {
             await sql(
                 `update public.organisation_contacts set archived_at=now() where organisation_id='${organisation}'`,
             );
-            assert.equal(testCheck(await snap(run), "contact").complete, false);
+            assert.equal((await snap(run)).status, "ready");
             await sql(
                 `update public.organisations set archived_at=now() where id='${organisation}'`,
             );
-            assert.equal(testCheck(await snap(run), "customer").complete, false);
+            assert.equal((await snap(run)).status, "ready");
         },
     );
     await check(
-        "Only explicitly inapplicable requirements leave the denominator; job contracts cannot be waived",
+        "Only delivery and assigned preparation count for a course with no exam",
         async () => {
             const {run} = await create({
                 requiresContract: false,
@@ -663,44 +657,16 @@ await withTestDatabase("course_readiness", async ({sql, actor}) => {
                 material: false,
                 contact: false,
             });
-            await save(
-                run,
-                settings({
-                    materials_required: false,
-                    customer_required: false,
-                    contact_required: false,
-                    agreement_required: false,
-                }),
-            );
-            let state = await snap(run);
+            await save(run, settings({materials_required: true, agreement_required: true}));
+            const state = await snap(run);
             assert.equal(state.percentage, 100);
             assert.deepEqual(state.checks.filter((c) => c.applicable).map((c) => c.code),
-                ["delivery", "sessions", "instructions"]);
-            const strict = await create();
-            await save(strict.run, settings({agreement_required: false}));
-            state = await snap(strict.run);
-            assert.equal(testCheck(state, "agreement").applicable, true);
-            const contract = await sql(
-                `select id from public.contracts where user_id='${teacher}' order by version desc limit 1`,
-            );
-            await actor(
-                admin,
-                `select public.set_contract_status('${contract}','expired')`,
-                "aal1",
-            );
-            assert.equal(
-                testCheck(await snap(strict.run), "agreement").complete,
-                false,
-            );
-            await actor(
-                admin,
-                `select public.set_contract_status('${contract}','active')`,
-                "aal1",
-            );
+                ["delivery", "instructions"]);
+            assert.equal(testCheck(state, "exam").applicable, false);
         },
     );
     await check(
-        "Suspension immediately revokes preparation access and blocks management readiness",
+        "Suspension immediately revokes preparation access and removes the inactive lecturer’s days",
         async () => {
             const {run} = await create();
             await actor(
@@ -709,7 +675,7 @@ await withTestDatabase("course_readiness", async ({sql, actor}) => {
                 "aal1",
             );
             await assert.rejects(snap(run, teacher, "aal1"), /42501/);
-            assert.equal(testCheck(await snap(run), "lecturer").complete, false);
+            assert.equal(testCheck(await snap(run), "instructions").applicable, false);
             await actor(
                 admin,
                 `select public.set_user_active('${teacher}',true)`,
@@ -726,7 +692,7 @@ await withTestDatabase("course_readiness", async ({sql, actor}) => {
                 `select public.cancel_job_assignment('${claim}','Fictional cancellation for replacement','${randomUUID()}')`,
             );
             await assert.rejects(snap(run, teacher, "aal1"), /42501/);
-            assert.equal(testCheck(await snap(run), "lecturer").complete, false);
+            assert.equal(testCheck(await snap(run), "instructions").applicable, false);
             assert.equal(
                 await actor(
                     teacher,
@@ -760,6 +726,7 @@ await withTestDatabase("course_readiness", async ({sql, actor}) => {
                 "course_instruction_receipts",
                 "course_readiness_requests",
                 "course_readiness_events",
+                "course_exam_preparation",
             ]) {
                 await assert.rejects(
                     actor(teacher, `select * from private.${table}`),

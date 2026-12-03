@@ -333,6 +333,7 @@ await withTestDatabase("job_company", async ({ actor, sql }) => {
 
   const companyRequest = {
     title: payload.title,
+    description: "Teach a fictional technical workshop.",
     delivery_type: payload.delivery_type,
     time_zone: payload.time_zone,
     currency: payload.currency,

@@ -719,7 +719,7 @@ try {
         },
     );
     await check(
-        "Admin and owner can claim eligible offers and invoice their net after an explicit lecturer grant",
+        "Admin can self-claim while both admin and owner require a lecturer grant to invoice",
         async () => {
             for (const [index, who] of [admin, owner].entries()) {
                 const id = await commissionJob(4 + index, 400);
@@ -727,15 +727,18 @@ try {
                     parseCommercialAccess(await value(who, "commercial_access")).can_submit_invoice,
                     false,
                 );
-                assert.equal((await claim(who, id)).status, "not_eligible");
+                let result = await claim(who, id);
+                assert.equal(result.status, who === admin ? "confirmed" : "not_eligible");
                 await sql(`insert into public.user_roles(user_id,role) values (${quote(who)},'lecturer')`);
                 assert.equal(
                     parseCommercialAccess(await value(who, "commercial_access")).can_submit_invoice,
                     true,
                 );
-                await takeoverLecturerFixtures(sql, [who]);
-                const result = await claim(who, id);
-                assert.equal(result.status, "confirmed");
+                if (who === owner) {
+                    await takeoverLecturerFixtures(sql, [who]);
+                    result = await claim(who, id);
+                    assert.equal(result.status, "confirmed");
+                }
                 assert.ok(
                     (await rows(who, "finance_earnings")).some(
                         (x) => x.job_id === id && Number(x.total_amount) === 124,

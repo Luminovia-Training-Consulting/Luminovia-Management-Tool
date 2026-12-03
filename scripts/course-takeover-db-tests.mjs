@@ -20,7 +20,9 @@ await withTestDatabase("course_takeover", async ({ sql, actor }) => {
     cv,
     cvVersion,
     contract,
-  ] = Array.from({ length: 14 }, randomUUID);
+    adminJob,
+    overlapJob,
+  ] = Array.from({ length: 16 }, randomUUID);
   const ids = [lecturer, companyLecturer, manager];
   await sql(`
     insert into auth.users(id,email,email_confirmed_at) values
@@ -60,9 +62,9 @@ await withTestDatabase("course_takeover", async ({ sql, actor }) => {
       update public.documents set current_version_id = ${q(version)} where id = ${q(document)};
     `);
   };
-  const claim = async (who, job, request = randomUUID()) =>
+  const claim = async (who, job, request = randomUUID(), version = 1) =>
     JSON.parse(
-      await actor(who, `select public.claim_job(${q(job)},${q(request)},1)`),
+      await actor(who, `select public.claim_job(${q(job)},${q(request)},${version})`),
     );
   const assign = async (who, job) =>
     JSON.parse(
@@ -142,7 +144,62 @@ await withTestDatabase("course_takeover", async ({ sql, actor }) => {
     await sql("select count(*) from public.assignment_sessions"),
     "2",
   );
+  await sql(`
+    insert into public.jobs(id,title,customer_name,delivery_type,status,amount,currency,rate_unit,total_amount,terms,requires_contract)
+    values
+      (${q(adminJob)},'Administrator example','Fictional','online','published',160,'EUR','fixed_total',160,'Terms',true),
+      (${q(overlapJob)},'Overlapping example','Fictional','online','published',160,'EUR','fixed_total',160,'Terms',true);
+    insert into public.job_requirements(job_id,topic_id) values (${q(adminJob)},${q(subject)});
+    insert into public.job_sessions(job_id,starts_at,ends_at) values
+      (${q(adminJob)},'2040-02-10 09:00Z','2040-02-10 10:00Z'),
+      (${q(adminJob)},'2040-02-11 09:00Z','2040-02-11 10:00Z'),
+      (${q(overlapJob)},'2040-02-10 09:30Z','2040-02-10 10:30Z');
+    insert into private.job_commission_offers(job_id,organisation_id,gross_amount,gross_total_amount,
+      platform_percent,platform_total_amount,lecturer_net_amount,lecturer_net_total_amount,currency,
+      pricing_mode,regular_percent,senior_percent,policy_version)
+      values (${q(adminJob)},${q(company)},160,160,75,120,40,40,'EUR','role_split',25,60,1);
+    insert into public.personal_events(user_id,title,starts_at,ends_at)
+      values (${q(manager)},'Fictional private event','2040-02-11 09:30Z','2040-02-11 10:30Z');
+  `);
+
+  // The administrator's consent uses the same personal quote and revision as
+  // the public detail. A conflict on even the last day prevents all writes.
+  const adminQuote = JSON.parse(
+    await actor(manager, `select public.job_detail(${q(adminJob)})`),
+  );
+  assert.equal(adminQuote.total_amount, 40);
+  assert.equal((await claim(manager, adminJob)).status, "terms_changed");
+  const adminAccept = (key) =>
+    claim(manager, adminJob, key, adminQuote.terms_version);
+  assert.equal((await adminAccept()).status, "conflict");
+  assert.equal(
+    await sql(`select count(*) from public.job_claims where job_id=${q(adminJob)}`),
+    "0",
+  );
+  await sql(`delete from public.personal_events where user_id=${q(manager)}`);
+  const adminKey = randomUUID();
+  const adminReceipt = await adminAccept(adminKey);
+  assert.equal(adminReceipt.status, "confirmed");
+  assert.deepEqual(await adminAccept(adminKey), adminReceipt);
+  assert.equal(
+    await sql(`select (contract_id is null and total_amount=40) from public.job_claims where id=${q(adminReceipt.claim_id)}`),
+    "t",
+  );
+  assert.equal(
+    await actor(manager, `select count(*) from public.assignment_sessions where claim_id=${q(adminReceipt.claim_id)}`),
+    "2",
+  );
+  const assignedJobs = `array[${q(direct)}::uuid,${q(adminJob)}::uuid]`;
+  for (const projection of ["assignment_job_titles", "assignment_calendar_metadata"]) {
+    const ownAssignments = JSON.parse(
+      await actor(manager, `select public.${projection}(${assignedJobs})`),
+    );
+    assert.deepEqual(ownAssignments.map(({ id }) => id), [adminJob]);
+  }
+  assert.equal((await claim(manager, overlapJob)).status, "conflict");
+  assert.equal((await claim(manager, companyJob)).status, "not_eligible");
+
   console.log(
-    "PASS exact course expertise, CV scan, direct and scoped company contracts, staff assignment and idempotent claim",
+    "PASS lecturer and company prerequisites, administrator self-claims, quote, calendar conflicts and idempotency",
   );
 });
