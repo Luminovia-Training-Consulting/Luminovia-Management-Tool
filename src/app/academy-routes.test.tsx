@@ -852,6 +852,7 @@ it("recovers a shared Academy draft and retries course creation without creating
   fireEvent.change(initial.getByLabelText("End 1"), {
     target: { value: "2039-01-02T10:00" },
   });
+  await user.click(initial.getByText("Repeat last session", { exact: true }));
   await user.selectOptions(initial.getByLabelText("Repeat"), "weekly");
   fireEvent.change(initial.getByLabelText("Number of appointments"), {
     target: { value: "2" },
