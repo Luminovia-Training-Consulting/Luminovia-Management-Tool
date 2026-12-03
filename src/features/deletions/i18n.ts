@@ -271,6 +271,13 @@ const pairs: Record<string, [string, string]> = {
   organisation: ["Unternehmen", "Organisations"],
   organisation_contact: ["Unternehmenskontakte", "Organisation contacts"],
   courseContactSettings: ["Kurskontakt", "Course contact"],
+  courseCreatorDrafts: ["Kurserstellungsdaten", "Course creation records"],
+  courseDeliverySettings: ["Kursdurchführung", "Course delivery settings"],
+  sessionDeliverySettings: ["Termindetails", "Session delivery settings"],
+  coursePreparationConfirmations: [
+    "Vorbereitungsbestätigungen",
+    "Preparation confirmations",
+  ],
   courseWeightedPolicies: [
     "Richtlinien für gewichtete Kursnoten",
     "Weighted grading policies",
