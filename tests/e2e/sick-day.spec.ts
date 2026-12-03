@@ -1,7 +1,14 @@
 import { expect, test } from "@playwright/test";
 import { randomUUID } from "node:crypto";
 import { DateTime } from "luxon";
-import { actor, api, bookableLecturer, checked, login, signOut } from "./helpers/accounts-support";
+import {
+  actor,
+  api,
+  bookableLecturer,
+  checked,
+  login,
+  signOut,
+} from "./helpers/accounts-support";
 
 test.skip(process.env.PORTAL_TEST_MODE !== "1", "Use the isolated portal.");
 
@@ -116,8 +123,14 @@ test("a sick day returns only that day's sessions to the top of normal job disco
 
   await login(page, lecturer.email);
   await page.goto(`/jobs/${original}`);
+  // The confirmed lecturer opens their own assignment before reporting a day.
+  await page.getByText("Mein Auftrag", { exact: true }).click();
   await page
-    .getByRole("button", { name: "Für einen Unterrichtstag krankmelden" })
+    .getByRole("region", { name: "Mein Auftrag", exact: true })
+    .getByRole("button", {
+      name: "Für einen Unterrichtstag krankmelden",
+      exact: true,
+    })
     .click();
   const dialog = page.getByRole("dialog", {
     name: "Für einen Unterrichtstag krankmelden",
