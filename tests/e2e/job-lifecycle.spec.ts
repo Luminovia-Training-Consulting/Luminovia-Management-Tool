@@ -347,9 +347,15 @@ test("long schedules scroll in the marketplace, course details and offer preview
             const schedule = page.getByRole("region", {name, exact: true});
             await expect(schedule.getByRole("listitem")).toHaveCount(expected);
             expect(await schedule.evaluate(box => box.scrollHeight > box.clientHeight)).toBe(true);
+            // The offer preview sits below the inline pricing fields. Bring the
+            // whole region into view before exercising its own keyboard scroll.
+            await schedule.scrollIntoViewIfNeeded();
             await schedule.focus();
-            await schedule.press("End");
-            await expect.poll(() => schedule.evaluate(box => box.scrollTop)).toBeGreaterThan(0);
+            await expect(schedule).toBeFocused();
+            await page.keyboard.press("End");
+            await expect.poll(() => schedule.evaluate(box =>
+                box.scrollHeight - box.clientHeight - box.scrollTop,
+            )).toBeLessThanOrEqual(1);
             await expect(schedule.getByRole("listitem").last()).toBeInViewport();
             expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(true);
         };
