@@ -322,6 +322,26 @@ const pairs: Record<string, [string, string]> = {
     "Prüfe die Termine und ihre Zeitzone. Ende und Beginn müssen eindeutig und in der richtigen Reihenfolge liegen.",
     "Check the sessions and their time zone. Start and end must be unambiguous and correctly ordered.",
   ],
+  requestContentHint: [
+    "Beschreibe die Lehrinhalte oder hänge ein Lehrmaterial an.",
+    "Describe what will be taught or attach teaching material.",
+  ],
+  requestTeachingMaterial: [
+    "Lehrmaterial (optional)",
+    "Teaching material (optional)",
+  ],
+  requestSubmissionContentRequired: [
+    "Beschreibe die Lehrinhalte oder hänge ein Lehrmaterial an, um die Anfrage zu senden.",
+    "Describe what will be taught or attach teaching material before submitting the request.",
+  ],
+  requestMaterialUploadFailed: [
+    "Die Datei konnte nicht als Lehrmaterial bestätigt werden. Prüfe sie oder wähle eine andere Datei.",
+    "The file could not be confirmed as teaching material. Check it or select a different file.",
+  ],
+  requestContentRequired: [
+    "Ergänze eine Beschreibung der Lehrinhalte oder freigegebene Lehrmaterialien in der Anfrage, bevor du den Auftrag veröffentlichst.",
+    "Add a description of what will be taught or share teaching materials in the request before publishing the offer.",
+  ],
   requestFailed: [
     "Die Anfrage wurde nicht bestätigt. Deine Eingaben bleiben erhalten.",
     "The request was not confirmed. Your entries are retained.",

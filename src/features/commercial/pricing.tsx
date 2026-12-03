@@ -574,7 +574,15 @@ export function PublishClientRequest({
           {t("publishRequest")}
         </Button>
       </div>
-      {publish.isError && <Notice kind="error">{t("priceFailed")}</Notice>}
+      {publish.isError && (
+        <Notice kind="error">
+          {t(
+            publish.error.message === "company_offer_content_required"
+              ? "requestContentRequired"
+              : "priceFailed",
+          )}
+        </Notice>
+      )}
     </form>
   );
 }

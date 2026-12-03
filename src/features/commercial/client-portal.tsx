@@ -75,6 +75,7 @@ import {
 } from "./client-request-budget";
 import { CompanySpendingChart } from "./company-spending-chart";
 import { PublishClientRequest } from "./pricing";
+import { acceptedFiles, uploadDocument } from "../files/api";
 import { RequestBriefFields, RequestBriefPanel } from "./request-brief";
 import {
   cleanRequestBrief,
@@ -139,6 +140,7 @@ function RequestForm({
   const topics = useQuery(topicsQuery);
   const [invalidSessions, setInvalidSessions] = useState(false);
   const [brief, setBrief] = useState(initialRequestBrief);
+  const [material, setMaterial] = useState<{ file: File; clientId: string }>();
   const { t: briefText } = useTranslation("requestBrief");
   const retry = useRequestKey();
   const [initial] = useState(() => {
@@ -214,7 +216,14 @@ function RequestForm({
         rate_unit,
         ...rest
       } = values;
-      const cleanedBrief = cleanRequestBrief(brief);
+      let cleanedBrief = cleanRequestBrief(brief);
+      if (
+        !rest.description.trim() &&
+        !cleanedBrief.instructions.trim() &&
+        !cleanedBrief.required_documents.length &&
+        !material
+      )
+        throw new Error("company_offer_content_required");
       if (!validRequestBrief(cleanedBrief, sessions))
         throw new Error("invalid_brief");
       const gross_total_amount = clientRequestBudgetTotal(
@@ -226,6 +235,27 @@ function RequestForm({
       );
       if (!own_lecturers_only && gross_total_amount === null)
         throw new Error("invalid_budget");
+      // The scanner and idempotent file reservation belong to the existing
+      // gateway. Only send its confirmed exact clean version with the request.
+      if (material) {
+        const document = await uploadDocument(material.file, {
+          scope: "personal",
+          kind: "material",
+          clientId: material.clientId,
+          expectedActor: actor,
+        }).catch(() => {
+          throw new Error("request_material_upload_failed");
+        });
+        if (document.status !== "clean" || !document.current_version_id)
+          throw new Error("request_material_upload_failed");
+        cleanedBrief = {
+          ...cleanedBrief,
+          documents: [
+            ...cleanedBrief.documents,
+            { version_id: document.current_version_id, category: "material" },
+          ],
+        };
+      }
       const payload = {
         ...rest,
         sessions,
@@ -313,6 +343,7 @@ function RequestForm({
       <Field
         id="request-description"
         label={common("description")}
+        hint={t("requestContentHint")}
         error={Boolean(form.formState.errors.description)}
       >
         <textarea
@@ -442,6 +473,23 @@ function RequestForm({
         onChange={setBrief}
         disabled={save.isPending}
       />
+      <Field
+        id="request-teaching-material"
+        label={t("requestTeachingMaterial")}
+      >
+        <input
+          id="request-teaching-material"
+          type="file"
+          accept={acceptedFiles}
+          disabled={save.isPending}
+          onChange={(event) => {
+            const file = event.currentTarget.files?.[0];
+            setMaterial(
+              file ? { file, clientId: crypto.randomUUID() } : undefined,
+            );
+          }}
+        />
+      </Field>
       {!internalOnly && (
         <fieldset className="platform-request-budget">
           <legend>{t("requestBudget")}</legend>
@@ -531,7 +579,11 @@ function RequestForm({
                   ? "invalidSessions"
                   : save.error.message === "invalid_budget"
                     ? "requestBudgetInvalid"
-                    : "requestFailed",
+                    : save.error.message === "company_offer_content_required"
+                      ? "requestSubmissionContentRequired"
+                      : save.error.message === "request_material_upload_failed"
+                        ? "requestMaterialUploadFailed"
+                        : "requestFailed",
               )}
         </Notice>
       )}
