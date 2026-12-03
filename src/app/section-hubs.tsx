@@ -78,6 +78,7 @@ const sections = {
       Courses,
       "Durchführungen und Vorlagen verwalten.",
       "Manage course runs and templates.",
+      "blue",
     ],
     [
       "readiness",
@@ -86,6 +87,7 @@ const sections = {
       Readiness,
       "Prüfe, was vor dem Kursstart noch offen ist.",
       "Check what is still needed before a course starts.",
+      "amber",
     ],
     [
       "delivery",
@@ -94,6 +96,7 @@ const sections = {
       Delivery,
       "Unterrichtstermine und Nachweise einsehen.",
       "View teaching sessions and delivery records.",
+      "mint",
     ],
     [
       "reviews",
@@ -102,6 +105,7 @@ const sections = {
       Reviews,
       "Feedback zu abgeschlossenen Kursen abgeben.",
       "Give feedback on completed courses.",
+      "violet",
     ],
   ],
   assistance: [
@@ -112,6 +116,7 @@ const sections = {
       Help,
       "Anleitungen und Antworten finden.",
       "Find guides and answers.",
+      "mint",
     ],
     [
       "support",
@@ -120,6 +125,7 @@ const sections = {
       Support,
       "Tickets erstellen und Antworten verfolgen.",
       "Create tickets and follow replies.",
+      "coral",
     ],
   ],
 } as const;
@@ -195,7 +201,9 @@ export function SectionHub({
               : "Help sections"
         }
       >
-        {items.map(([id, german, english, , descriptionDe, descriptionEn]) => {
+        {items.map((item) => {
+          const [id, german, english, , descriptionDe, descriptionEn, tone] =
+            item;
           const learnerCatalogue = participantCourses && id === "catalogue";
           const props = {
             title: learnerCatalogue ? t("myCourses") : de ? german : english,
@@ -204,6 +212,8 @@ export function SectionHub({
               : de
                 ? descriptionDe
                 : descriptionEn,
+            className: "tone-card",
+            "data-tone": tone,
             "aria-current":
               (current ?? selected[0]) === id ? ("page" as const) : undefined,
           };
@@ -211,10 +221,6 @@ export function SectionHub({
             <SectionLink
               key={id}
               {...props}
-              className="tone-card"
-              data-tone={
-                id === "help" ? "mint" : id === "support" ? "coral" : "blue"
-              }
               to={
                 learnerCatalogue
                   ? "/learning"
@@ -227,10 +233,6 @@ export function SectionHub({
             <SectionButton
               key={id}
               {...props}
-              className="tone-card"
-              data-tone={
-                id === "help" ? "mint" : id === "support" ? "coral" : "blue"
-              }
               onClick={() => setParams({ section: id })}
             />
           );
