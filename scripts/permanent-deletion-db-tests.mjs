@@ -151,6 +151,89 @@ await withTestDatabase("permanent_deletion", async ({sql, actor}) => {
         assert.equal(await sql(`select count(*) from public.course_sessions where id=${q(siblingSession)}`), "1");
         assert.equal(await sql(`select count(*) from public.course_templates where id=${q(template)}`), "1");
     });
+    await check("DELETE cascades through course creation, delivery and linked offer records", async () => {
+        const [company, template, draft, siblingDraft] = Array.from({length: 4}, randomUUID);
+        await sql(`insert into public.organisations(id,name) values(${q(company)},'Fictional course creation company');
+            insert into public.course_templates(id,title,owner_organisation_id)
+            values(${q(template)},'Fictional shared course creation template',${q(company)});`);
+        const createCourse = async (id, day) => {
+            const draftData = {
+                run: {
+                    template_id: template,
+                    organisation_id: company,
+                    time_zone: "Europe/Berlin",
+                    delivery_type: "online",
+                    venue: "",
+                    sessions: [{
+                        starts_at: `2044-02-${day}T09:00:00+01:00`,
+                        ends_at: `2044-02-${day}T12:00:00+01:00`,
+                    }],
+                },
+                content: {},
+            };
+            const action = (name, revision, data) =>
+                call(manager, "course_creator_draft_action",
+                    `${q(name)},${q(id)},${revision},${q(JSON.stringify(data))}::jsonb`);
+            const saved = await action("save", 0, draftData);
+            const created = await action("create_course", saved.revision, {...draftData, next_action: "offer"});
+            assert.equal(created.state, "created");
+            return created.course_run_id;
+        };
+        const run = await createCourse(draft, "09");
+        const siblingRun = await createCourse(siblingDraft, "10");
+        const roots = [
+            {run, draft, job: randomUUID(), offerDraft: randomUUID()},
+            {run: siblingRun, draft: siblingDraft, job: randomUUID(), offerDraft: randomUUID()},
+        ];
+        for (const item of roots) {
+            const course = q(item.run), job = q(item.job), offerDraft = q(item.offerDraft);
+            await sql(`insert into private.training_course_delivery(course_run_id,defaults) values(${course},'{}');
+                insert into private.training_session_delivery(course_session_id,config)
+                    select id,'{}'::jsonb from public.course_sessions where course_run_id=${course};
+                insert into public.jobs(id,course_run_id,title,customer_name,delivery_type,status,amount,total_amount,currency,rate_unit,terms)
+                    values(${job},${course},'Fictional linked draft','Fictional company','online','draft',50,50,'EUR','fixed_total','Fictional terms');
+                insert into public.job_sessions(job_id,course_session_id,starts_at,ends_at)
+                    select ${job},id,starts_at,ends_at from public.course_sessions where course_run_id=${course};
+                insert into private.training_offer_creator_drafts(id,owner_id,course_run_id,job_id,state,payload)
+                    values(${offerDraft},${q(manager)},${course},${job},'created','{}');
+                insert into private.job_publication_plans(job_id,job_version,state,audience,opens_at,selection_ends_at,worker_request_id)
+                    values(${job},1,'scheduled','selected','2044-01-04 09:00+00','2044-01-04 10:00+00',${q(randomUUID())});
+                insert into private.job_publication_invitees(job_id,lecturer_id) values(${job},${q(owner)});`);
+        }
+        const dependencies = ({run, draft, job, offerDraft}) => ({
+            "public.course_runs": `id=${q(run)}`,
+            "private.course_creator_drafts": `id=${q(draft)}`,
+            "public.course_sessions": `course_run_id=${q(run)}`,
+            "private.training_course_delivery": `course_run_id=${q(run)}`,
+            "public.jobs": `id=${q(job)}`,
+            "public.job_sessions": `job_id=${q(job)}`,
+            "private.training_offer_creator_drafts": `id=${q(offerDraft)}`,
+            "private.job_publication_plans": `job_id=${q(job)}`,
+            "private.job_publication_invitees": `job_id=${q(job)}`,
+        });
+        const targetSession = await sql(`select id from public.course_sessions where course_run_id=${q(run)}`);
+        const siblingSession = await sql(`select id from public.course_sessions where course_run_id=${q(siblingRun)}`);
+        const preview = await plan("course_run", run, manager);
+        assert.equal(preview.can_confirm, true, JSON.stringify(preview.blockers));
+        for (const relation of [...Object.keys(dependencies(roots[0])), "private.training_session_delivery"])
+            assert.equal(preview.counts[relation], 1, relation);
+        const operation = await confirm(preview, manager);
+        await expectCode(sql(`update private.course_creator_drafts set revision=revision+1 where id=${q(draft)}`), "55000");
+        const execution = await permit(operation, manager);
+        await worker("apply", key(operation, execution));
+        assert.equal((await worker("complete", `${key(operation, execution)},true,true`)).status, "completed");
+        for (const [index, expected, session] of [[0, "0", targetSession], [1, "1", siblingSession]]) {
+            const rows = {
+                ...dependencies(roots[index]),
+                "private.training_session_delivery": `course_session_id=${q(session)}`,
+            };
+            for (const [relation, condition] of Object.entries(rows))
+                assert.equal(await sql(`select count(*) from ${relation} where ${condition}`), expected, relation);
+        }
+        assert.equal(await sql(`select count(*) from public.course_templates where id=${q(template)}`), "1");
+        assert.equal(await sql(`select count(*) from public.organisations where id=${q(company)}`), "1");
+        assert.equal(await sql(`select count(*) from public.profiles where id=${q(owner)}`), "1");
+    });
     await check("Approved course deletion includes unused weighted grading policies and preserves used evidence", async () => {
         const [template, unused, sibling, reviewed, released, excused] = Array.from({length: 6}, randomUUID);
         const policy = (run, version = 1) => `insert into private.course_weighted_policies
