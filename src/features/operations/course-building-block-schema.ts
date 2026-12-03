@@ -16,6 +16,7 @@ export const courseTemplateFormSchema = z.object({
   syllabus: z.string().max(30000),
   prerequisites: z.string().max(8000),
   topic_ids: z.array(z.string()),
+  exam_required: z.boolean().optional(),
   archived: z.boolean(),
 });
 
@@ -31,6 +32,7 @@ export const courseTemplatePayloadSchema = z.strictObject({
     .describe(
       "Up to 50 distinct topic identifiers. Duplicate identifiers are collapsed.",
     ),
+  exam_required: z.boolean().optional(),
   archived: z.boolean().nullable().optional().meta({ default: false }),
 });
 
@@ -134,6 +136,7 @@ export const courseOfferPublicationPreviewSchema = z.strictObject({
   billable: z.boolean(),
   eligible: z.boolean(),
   ready: z.boolean(),
+  content_ready: z.boolean().optional(),
 });
 const commissionOfferPayload = z.strictObject({
   ...offerFields,

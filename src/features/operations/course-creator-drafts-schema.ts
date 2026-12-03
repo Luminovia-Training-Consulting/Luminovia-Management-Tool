@@ -12,6 +12,7 @@ export const courseCreatorSnapshotSchema = z.object({
     delivery_type: z.enum(["online", "onsite"]),
     venue: text,
     teaching_language: z.enum(["", "de", "en"]).optional(),
+    exam_required: z.boolean().optional(),
     operational_preset: operationalPresetSelection.nullish(),
     archived: z.boolean(),
     sessions: z

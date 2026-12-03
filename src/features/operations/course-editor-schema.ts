@@ -9,6 +9,7 @@ export const runSchema = z.object({
   delivery_type: z.enum(["online", "onsite"]),
   venue: z.string().max(500),
   teaching_language: z.enum(["", "de", "en"]).optional(),
+  exam_required: z.boolean().optional(),
   archived: z.boolean(),
   sessions: z
     .array(

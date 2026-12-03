@@ -70,6 +70,7 @@ export interface Template {
   description: string;
   syllabus: string;
   prerequisites: string;
+  exam_required?: boolean;
   archived_at: string | null;
   building_block_id: string | null;
   building_block_source_id: string | null;
@@ -263,7 +264,7 @@ export const runsQuery = (
                 : ""
             })${
               withCatalogueMetadata
-                ? ",course_templates(id,owner_organisation_id,title,description,syllabus,prerequisites,archived_at,building_block_id,building_block_source_id,course_template_topics(topic_id)),organisations(name)"
+                ? ",course_templates(id,owner_organisation_id,title,description,syllabus,prerequisites,exam_required,archived_at,building_block_id,building_block_source_id,course_template_topics(topic_id)),organisations(name)"
                 : ""
             }`,
           )

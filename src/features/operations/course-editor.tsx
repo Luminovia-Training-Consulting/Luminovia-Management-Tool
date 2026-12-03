@@ -346,6 +346,7 @@ export function TemplateForm({
     },
   });
   const selectedTopicIds = useWatch({ control, name: "topic_ids" }) ?? [];
+  const examRequired = useWatch({ control, name: "exam_required" });
   const save = useMutation({
     mutationFn: (values: z.infer<typeof templateSchema>) =>
       saveCourseTemplate(
@@ -391,6 +392,18 @@ export function TemplateForm({
           setValue("topic_ids", ids, { shouldDirty: true })
         }
       />
+      <label className="checkbox-label">
+        <input
+          type="checkbox"
+          checked={examRequired ?? original?.exam_required ?? false}
+          onChange={(event) =>
+            setValue("exam_required", event.currentTarget.checked, {
+              shouldDirty: true,
+            })
+          }
+        />
+        {t("examRequired")}
+      </label>
       <label className="checkbox-label">
         <input type="checkbox" {...register("archived")} />
         {t("archive")}
@@ -443,7 +456,10 @@ export function RunForm({
     Partial<
       Pick<
         Template,
-        "owner_organisation_id" | "archived_at" | "building_block_id"
+        | "owner_organisation_id"
+        | "archived_at"
+        | "building_block_id"
+        | "exam_required"
       >
     >)[];
   organisations: PlanningOrganisation[];
@@ -633,6 +649,7 @@ export function RunForm({
   const selectedOrganisationId = useWatch({ control, name: "organisation_id" });
   const adoptedPreset = useWatch({ control, name: "operational_preset" });
   const legacyDelivery = useWatch({ control, name: "delivery_type" });
+  const examRequirementOverride = useWatch({ control, name: "exam_required" });
   const matchingPreset =
     adoptedPreset?.organisation_id === selectedOrganisationId
       ? adoptedPreset
@@ -802,6 +819,7 @@ export function RunForm({
           time_zone,
           delivery_type,
           teaching_language,
+          exam_required,
           venue,
         } = values;
         const fields = intent.content;
@@ -818,6 +836,7 @@ export function RunForm({
               time_zone,
               delivery_type,
               teaching_language,
+              ...(exam_required === undefined ? {} : { exam_required }),
               venue,
               sessions,
               ...(adoption
@@ -870,9 +889,10 @@ export function RunForm({
         }
         templateId = createdTemplate.current!.id;
       }
-      const { teaching_language, ...runValues } = values;
+      const { teaching_language, exam_required, ...runValues } = values;
       const payload = {
         ...runValues,
+        ...(!original && exam_required !== undefined ? { exam_required } : {}),
         ...(teaching_language !== undefined &&
         teaching_language !== (original?.teaching_language ?? "")
           ? { teaching_language }
@@ -1312,6 +1332,24 @@ export function RunForm({
                 }
               />
             ))}
+          {!original && !academy && (
+            <label className="checkbox-label">
+              <input
+                type="checkbox"
+                checked={
+                  examRequirementOverride ??
+                  selectedTemplate?.exam_required ??
+                  false
+                }
+                onChange={(event) =>
+                  setValue("exam_required", event.currentTarget.checked, {
+                    shouldDirty: true,
+                  })
+                }
+              />
+              {t("examRequired")}
+            </label>
+          )}
           {canReadBlockPlanning &&
             selectedTemplate?.building_block_id &&
             blockPlanning.isError && (
@@ -1629,7 +1667,10 @@ export function RunForm({
               onClick={content.handleSubmit((values) =>
                 save.mutate({
                   kind: "template",
-                  content: values,
+                  content: {
+                    ...values,
+                    exam_required: examRequirementOverride,
+                  },
                   owner: selectedOrganisationId,
                 }),
               )}

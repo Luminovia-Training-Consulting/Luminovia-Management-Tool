@@ -724,6 +724,7 @@ const pairs: Record<string, [string, string]> = {
   ],
   empty: ["Noch keine Einträge.", "No entries yet."],
   template: ["Kursvorlage", "Course template"],
+  examRequired: ["Klausur erforderlich", "Exam required"],
   teachingLanguage: ["Unterrichtssprache", "Teaching language"],
   teachingLanguageUnset: ["Nicht festgelegt", "Unspecified"],
   teachingLanguageGerman: ["Deutsch", "German"],

@@ -1040,7 +1040,9 @@ it("resumes an unpublished company draft started from an authorised company temp
     permissions: [],
     roles: ["client"],
     organisations: [organisation],
-    templates: [{ ...template, owner_organisation_id: companyId }],
+    templates: [
+      { ...template, owner_organisation_id: companyId, exam_required: true },
+    ],
   });
   await userEvent.click(
     await screen.findByRole("button", { name: "Vorlagen" }),
@@ -1058,6 +1060,11 @@ it("resumes an unpublished company draft started from an authorised company temp
     templateId,
   );
   expect(within(dialog).getByLabelText("Organisation")).toHaveValue(companyId);
+  const exam = within(dialog).getByRole("checkbox", {
+    name: "Klausur erforderlich",
+  });
+  expect(exam).toBeChecked();
+  await userEvent.click(exam);
   expect(
     within(dialog).queryByRole("button", { name: "Im Kurskatalog anzeigen" }),
   ).toBeNull();
@@ -1085,6 +1092,9 @@ it("resumes an unpublished company draft started from an authorised company temp
   expect(await within(dialog).findByLabelText("Beginn 1")).toHaveValue(
     "2030-04-01T09:00",
   );
+  expect(
+    within(dialog).getByLabelText("Klausur erforderlich"),
+  ).not.toBeChecked();
   await courseStep(within(dialog), "Prüfen und speichern");
   await userEvent.click(
     within(dialog).getByRole("button", { name: "Entwurf speichern" }),
@@ -1105,6 +1115,7 @@ it("resumes an unpublished company draft started from an authorised company temp
       run: expect.objectContaining({
         template_id: templateId,
         organisation_id: companyId,
+        exam_required: false,
         sessions: [
           {
             starts_at: "2030-04-01T07:00:00.000Z",
@@ -1126,7 +1137,9 @@ it("opens the company library directly and saves new and existing company templa
     permissions: [],
     roles: ["client"],
     organisations: [organisation],
-    templates: [{ ...template, owner_organisation_id: companyId }],
+    templates: [
+      { ...template, owner_organisation_id: companyId, exam_required: true },
+    ],
     path: "/courses?tab=templates",
   });
   await userEvent.click(
@@ -1141,6 +1154,9 @@ it("opens the company library directly and saves new and existing company templa
     "Linux practice day",
   );
   await userEvent.click(
+    within(dialog).getByRole("checkbox", { name: "Klausur erforderlich" }),
+  );
+  await userEvent.click(
     within(dialog).getByRole("button", { name: "Speichern" }),
   );
   await waitFor(() => expect(dialog).not.toBeInTheDocument());
@@ -1149,6 +1165,7 @@ it("opens the company library directly and saves new and existing company templa
     p_payload: expect.objectContaining({
       owner_organisation_id: companyId,
       title: "Linux practice day",
+      exam_required: true,
     }),
   });
 
@@ -1157,6 +1174,11 @@ it("opens the company library directly and saves new and existing company templa
   expect(
     await within(dialog).findByLabelText("Unternehmen der Vorlage"),
   ).toBeDisabled();
+  const examRequirement = within(dialog).getByRole("checkbox", {
+    name: "Klausur erforderlich",
+  });
+  expect(examRequirement).toBeChecked();
+  await userEvent.click(examRequirement);
   const title = within(dialog).getByLabelText("Titel", { exact: true });
   await userEvent.clear(title);
   await userEvent.type(title, "Revised Linux practice day");
@@ -1169,6 +1191,7 @@ it("opens the company library directly and saves new and existing company templa
     p_payload: expect.objectContaining({
       owner_organisation_id: companyId,
       title: "Revised Linux practice day",
+      exam_required: false,
     }),
   });
 });
