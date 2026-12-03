@@ -218,6 +218,40 @@ const pairs: Record<string, [string, string]> = {
     "Durchführungen mit dieser Vorlage",
     "Runs using this template",
   ],
+  bulkCourseReview: ["Auswahl löschen", "Delete selected"],
+  bulkCourseTitle: ["Ausgewählte Kurse löschen", "Delete selected courses"],
+  bulkCourseReviewFailed: [
+    "Die Löschvorschau für diesen Kurs konnte nicht geladen werden.",
+    "The deletion preview for this course could not be loaded.",
+  ],
+  bulkCourseBlocked: [
+    "Die Auswahl enthält Kurse, deren Löschung noch gesperrt ist. Passe die Auswahl an oder prüfe sie erneut.",
+    "Some selected courses cannot be deleted yet. Adjust the selection or review it again.",
+  ],
+  bulkCourseAcknowledge: [
+    "Ich bestätige die endgültige Löschung der ausgewählten Kurse und der angezeigten zugehörigen Einträge.",
+    "I confirm the permanent deletion of the selected courses and the related records shown.",
+  ],
+  bulkCourseCompleted_one: [
+    "{{count}} Kurs endgültig gelöscht.",
+    "{{count}} course permanently deleted.",
+  ],
+  bulkCourseCompleted_other: [
+    "{{count}} Kurse endgültig gelöscht.",
+    "{{count}} courses permanently deleted.",
+  ],
+  bulkCourseStopped: [
+    "Die Sammellöschung wurde bei „{{name}}“ unterbrochen. Prüfe die übrige Auswahl erneut.",
+    "Bulk deletion stopped at “{{name}}”. Review the remaining selection again.",
+  ],
+  bulkCourseRunning: [
+    "Ausgewählte Kurse werden gelöscht …",
+    "Deleting selected courses …",
+  ],
+  bulkCourseResume: [
+    "Eine ausstehende Löschung kannst du unter „Unvollständige Löschvorgänge“ fortsetzen.",
+    "You can resume a pending deletion under Incomplete deletion operations.",
+  ],
   typeDelete: ["Zur Bestätigung DELETE eingeben", "Type DELETE to confirm"],
   acknowledge: [
     "Ich habe den angezeigten Umfang geprüft und möchte diese Daten endgültig löschen.",

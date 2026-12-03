@@ -28,6 +28,7 @@ import {
   deletionAttemptsQuery,
   deletionDenied,
   type DeletionOperation,
+  type DeletionPreview,
   deletionPreviewQuery,
   deletionReceiptsQuery,
   deletionResourcesQuery,
@@ -333,6 +334,28 @@ function resourceLabel(
     lecturer_availability: "availability",
   };
   return t(aliases[raw] ?? raw, { defaultValue: t("resources") });
+}
+
+/** Show the server's per-course impact and blockers inside a batch review. */
+export function DeletionImpactList({ plan }: { plan: DeletionPreview }) {
+  const { t } = useTranslation("deletions");
+  return (
+    <ul>
+      {Object.entries(plan.counts)
+        .filter(([, count]) => count > 0)
+        .map(([kind, count]) => (
+          <li key={kind}>
+            {t("count", { name: resourceLabel(kind, t), count })}
+          </li>
+        ))}
+      {plan.blockers.map(({ kind, count }, index) => (
+        <li className="deletion-bulk-blocker" key={index}>
+          {t("blockers")} ·{" "}
+          {t("count", { name: resourceLabel(kind, t), count })}
+        </li>
+      ))}
+    </ul>
+  );
 }
 
 /** Localise generated metadata labels while leaving authored names unchanged. */

@@ -1,0 +1,218 @@
+/** Exercise the real batch confirmation flow with fictional deletion receipts. */
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import {
+  cleanup,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import i18n from "../../lib/i18n";
+import { deletionAccessQuery, deletionReceiptsQuery } from "./api";
+import { BulkCourseDeleteAction } from "./bulk-course-deletion";
+
+const { accountRequest } = vi.hoisted(() => ({ accountRequest: vi.fn() }));
+vi.mock("../accounts/api", () => ({ accountRequest }));
+vi.mock("../auth/auth-context", () => ({
+  useAuth: () => ({ session: { user: { id: "manager" } } }),
+}));
+
+const courses = [
+  {
+    id: "run-a",
+    title: "Fictional first course",
+    organisation_name: "Example Academy",
+  },
+  {
+    id: "run-b",
+    title: "Fictional second course",
+    organisation_name: "Example Academy",
+  },
+  {
+    id: "run-c",
+    title: "Fictional third course",
+    organisation_name: "Example Academy",
+  },
+];
+
+const clients: QueryClient[] = [];
+
+beforeEach(async () => {
+  await i18n.changeLanguage("en");
+  accountRequest.mockReset();
+});
+
+afterEach(async () => {
+  cleanup();
+  clients.splice(0).forEach((client) => client.clear());
+  await i18n.changeLanguage("de");
+});
+
+function setup({
+  allowed = true,
+  blockedId,
+  pendingId,
+  selection = courses.slice(0, 2),
+}: {
+  allowed?: boolean;
+  blockedId?: string;
+  pendingId?: string;
+  selection?: typeof courses;
+} = {}) {
+  accountRequest.mockImplementation(
+    async (
+      path: string,
+      _method?: string,
+      payload?: { id?: string; plan_id?: string },
+    ) => {
+      if (path === "deletions/access")
+        return { can_admin: false, kinds: allowed ? ["course_run"] : [] };
+      if (path === "deletions/operations") return { items: [] };
+      if (path === "deletions/preview") {
+        const target = selection.find((course) => course.id === payload?.id)!;
+        const blocked = target.id === blockedId;
+        return {
+          plan_id: `plan-${target.id}`,
+          kind: "course_run",
+          id: target.id,
+          label: target.title,
+          counts: { "public.course_runs": 1, "public.course_sessions": 2 },
+          blockers: blocked
+            ? [{ kind: "public.payment_records", code: "protected", count: 1 }]
+            : [],
+          can_confirm: !blocked,
+          expires_at: "2099-01-01T00:00:00Z",
+        };
+      }
+      if (path === "deletions/confirm") {
+        const id = payload?.plan_id?.replace("plan-", "");
+        return {
+          operation_id: `operation-${id}`,
+          kind: "course_run",
+          id,
+          status: id === pendingId ? "pending" : "completed",
+        };
+      }
+      throw new Error(`Unexpected request: ${path}`);
+    },
+  );
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+  });
+  clients.push(client);
+  const onCompleted = vi.fn();
+  render(
+    <QueryClientProvider client={client}>
+      <BulkCourseDeleteAction selection={selection} onCompleted={onCompleted} />
+    </QueryClientProvider>,
+  );
+  return { client, onCompleted, user: userEvent.setup() };
+}
+
+async function review(user: ReturnType<typeof userEvent.setup>) {
+  await user.click(
+    await screen.findByRole("button", { name: "Delete selected" }),
+  );
+  return within(
+    await screen.findByRole("dialog", { name: "Delete selected courses" }),
+  );
+}
+
+function confirmations() {
+  return accountRequest.mock.calls.filter(
+    ([path]) => path === "deletions/confirm",
+  );
+}
+
+async function confirm(
+  user: ReturnType<typeof userEvent.setup>,
+  dialog: ReturnType<typeof within>,
+) {
+  const submit = await dialog.findByRole("button", {
+    name: "Delete selected courses",
+  });
+  expect(submit).toBeDisabled();
+  await user.type(
+    dialog.getByRole("textbox", { name: "Type DELETE to confirm" }),
+    "DELETE",
+  );
+  expect(submit).toBeDisabled();
+  await user.click(dialog.getByRole("checkbox"));
+  await user.click(submit);
+}
+
+it("reviews both selected courses and uses one confirmation for their existing deletion plans", async () => {
+  const { onCompleted, user } = setup();
+  const dialog = await review(user);
+  await dialog.findByText(courses[0].title, { exact: false });
+  await dialog.findByText(courses[1].title, { exact: false });
+  expect(confirmations()).toHaveLength(0);
+
+  await confirm(user, dialog);
+  await waitFor(() => expect(confirmations()).toHaveLength(2));
+  expect(confirmations()).toEqual(
+    courses.slice(0, 2).map(({ id }) => [
+      "deletions/confirm",
+      "POST",
+      {
+        plan_id: `plan-${id}`,
+        request_id: expect.any(String),
+        confirmation: "DELETE",
+      },
+    ]),
+  );
+  expect(confirmations()[0][2].request_id).not.toBe(
+    confirmations()[1][2].request_id,
+  );
+  await user.click(await dialog.findByText("Close", { selector: "button" }));
+  expect(onCompleted).toHaveBeenCalledWith(
+    courses.slice(0, 2).map(({ id }) => id),
+  );
+});
+
+it("blocks the whole selection before making any deletion request when a course is protected", async () => {
+  const { user } = setup({ blockedId: courses[1].id });
+  const dialog = await review(user);
+  await dialog.findByText(/Payments: 1/);
+  const submit = dialog.queryByRole("button", {
+    name: "Delete selected courses",
+  });
+  expect(submit).toBeNull();
+  expect(confirmations()).toHaveLength(0);
+});
+
+it("keeps pending receipts and completes only the courses confirmed before a stop", async () => {
+  const { client, onCompleted, user } = setup({
+    pendingId: courses[1].id,
+    selection: courses,
+  });
+  const dialog = await review(user);
+  await confirm(user, dialog);
+  await waitFor(() =>
+    expect(
+      client.getQueryData(deletionReceiptsQuery("manager").queryKey),
+    ).toEqual([
+      expect.objectContaining({ id: courses[0].id, status: "completed" }),
+      expect.objectContaining({ id: courses[1].id, status: "pending" }),
+    ]),
+  );
+  await user.click(await dialog.findByText("Close", { selector: "button" }));
+  expect(onCompleted).toHaveBeenCalledWith([courses[0].id]);
+  expect(confirmations()).toHaveLength(2);
+});
+
+it("offers no delete action without the course-run capability", async () => {
+  const { client } = setup({ allowed: false });
+  await waitFor(() =>
+    expect(
+      client.getQueryData(deletionAccessQuery("manager").queryKey),
+    ).toEqual({
+      can_admin: false,
+      kinds: [],
+    }),
+  );
+  expect(screen.queryByRole("button", { name: "Delete selected" })).toBeNull();
+  expect(confirmations()).toHaveLength(0);
+});

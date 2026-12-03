@@ -107,20 +107,27 @@ export const deletionResourcesQuery = (
       ),
     retry: false,
   });
+/** Preview the exact target without authorizing a deletion. */
+export async function fetchDeletionPreview(
+  kind: string,
+  id: string,
+  signal: AbortSignal,
+) {
+  requireOnline();
+  signal.throwIfAborted();
+  const result = deletionPreviewSchema.parse(
+    await accountRequest("deletions/preview", "POST", { kind, id }),
+  );
+  signal.throwIfAborted();
+  if (result.kind !== kind || result.id !== id)
+    throw new Error("preview_target_mismatch");
+  return result;
+}
+
 export const deletionPreviewQuery = (actor: string, kind: string, id: string) =>
   queryOptions({
     queryKey: ["deletions", "preview", actor, kind, id],
-    queryFn: async ({ signal }) => {
-      requireOnline();
-      signal.throwIfAborted();
-      const result = deletionPreviewSchema.parse(
-        await accountRequest("deletions/preview", "POST", { kind, id }),
-      );
-      signal.throwIfAborted();
-      if (result.kind !== kind || result.id !== id)
-        throw new Error("preview_target_mismatch");
-      return result;
-    },
+    queryFn: ({ signal }) => fetchDeletionPreview(kind, id, signal),
     staleTime: 0,
     retry: false,
     refetchOnWindowFocus: false,
