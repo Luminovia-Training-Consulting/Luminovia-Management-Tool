@@ -1,3 +1,11 @@
+/** Management overview for course readiness, operational exceptions and authorised financial scenarios. */
+import {
+  ArrowDownRight,
+  ClipboardList,
+  FileWarning,
+  History,
+  UsersRound,
+} from "lucide-react";
 import { DateTime } from "luxon";
 import { lazy, Suspense, type ReactNode, useState } from "react";
 import { Link } from "react-router-dom";
@@ -26,30 +34,44 @@ import { sessionCacheBoundary } from "../auth/session-cache-boundary";
 import { CourseStartPanel } from "../readiness/course-start";
 import "./finance-i18n";
 import "./finance.css";
+import "./control-center.css";
 
 const TrainingControl = lazy(() => import("./training-control"));
 
+/** Keep each bounded list available as an individually named, linkable region. */
 function Section({
+  id,
   title,
   count,
   children,
 }: {
+  id: string;
   title: string;
   count: number;
   children: ReactNode;
 }) {
   const { t } = useTranslation("financeOps");
   return (
-    <section className="panel" aria-label={title}>
-      <h2>{title}</h2>
-      <p className="muted">{t("visible", { count })}</p>
-      {count ? children : <p>{t("noItems")}</p>}
+    <section
+      id={id}
+      className="panel control-section"
+      aria-label={title}
+      tabIndex={-1}
+    >
+      <div className="control-section-heading">
+        <h2>{title}</h2>
+        <span className="control-count" aria-label={t("visible", { count })}>
+          {count}
+        </span>
+      </div>
+      {count ? children : <p className="control-empty">{t("noItems")}</p>}
     </section>
   );
 }
 
 const REQUEST_BATCH_SIZE = 8;
 
+/** Reset the searchable queue when the actor or applied period changes. */
 function CompanyRequestQueue({
   requests,
   timeZone,
@@ -83,8 +105,18 @@ function CompanyRequestQueue({
   });
 
   return (
-    <section className="panel" aria-label={t("requests")}>
-      <h2>{t("requests")}</h2>
+    <section
+      id="control-requests"
+      className="panel control-requests control-section"
+      aria-label={t("requests")}
+      tabIndex={-1}
+    >
+      <div className="control-section-heading">
+        <h2>{t("requests")}</h2>
+        <span className="control-count" aria-hidden="true">
+          {requests.length}
+        </span>
+      </div>
       {(requests.length > REQUEST_BATCH_SIZE || search) && (
         <Field id="control-request-search" label={t("searchRequests")}>
           <input
@@ -104,7 +136,7 @@ function CompanyRequestQueue({
         })}
       </p>
       {!matches.length ? (
-        <p>
+        <p className="control-empty">
           {term && requests.length ? t("noMatchingRequests") : t("noItems")}
         </p>
       ) : (
@@ -163,6 +195,58 @@ function CompanyRequestQueue({
   );
 }
 
+/** Source counts are the visible records in the already-authorised period response. */
+function OperationalLinks({ info }: { info: ControlCenter }) {
+  const { t } = useTranslation("financeOps");
+  const entries = [
+    {
+      id: "unstaffed",
+      label: t("unstaffed"),
+      count: info.unstaffed.length,
+      Icon: UsersRound,
+    },
+    {
+      id: "missing-documents",
+      label: t("missing_documents"),
+      count: info.missing_documents.length,
+      Icon: FileWarning,
+    },
+    {
+      id: "cancellations",
+      label: t("cancellations"),
+      count: info.cancellations.length,
+      Icon: History,
+    },
+    {
+      id: "requests",
+      label: t("requests"),
+      count: info.requests.length,
+      Icon: ClipboardList,
+    },
+  ];
+  return (
+    <nav className="control-overview" aria-label={t("operationalOverview")}>
+      {entries.map(({ id, label, count, Icon }) => (
+        <a
+          key={id}
+          href={`#control-${id}`}
+          className={`control-metric control-metric--${id}`}
+        >
+          <Icon size={18} aria-hidden="true" />
+          <strong>{count}</strong>
+          <span>{label}</span>
+          <ArrowDownRight
+            className="control-metric-arrow"
+            size={16}
+            aria-hidden="true"
+          />
+        </a>
+      ))}
+    </nav>
+  );
+}
+
+/** Keep the shared period, operational queries and finance scenario bound to the current actor. */
 export function ControlCenterPage() {
   const { session } = useAuth();
   const actor = session!.user.id;
@@ -198,25 +282,30 @@ export function ControlCenterPage() {
     );
   const info = query.data;
   return (
-    <>
+    <div className="control-center">
       <PageHeading title={t("controlCenter")} description={t("controlHelp")} />
-      <FinancePeriodFilter period={period} onChange={setPeriod} />
-      {(permissions.data?.includes("courses.manage") ||
-        permissions.data?.includes("finance.gross.read")) && (
-        <details
-          className="panel training-control"
-          onToggle={(event) => setShowTraining(event.currentTarget.open)}
-        >
-          <summary>{t("trainingOverview")}</summary>
-          {showTraining && (
-            <Suspense fallback={<Loading />}>
-              <TrainingControl key={boundary} actor={actor} period={period} />
-            </Suspense>
-          )}
-        </details>
-      )}
+      <div className="control-toolbar">
+        <FinancePeriodFilter period={period} onChange={setPeriod} />
+        {info && !query.isError && (
+          <div className="control-toolbar-actions">
+            <Button
+              variant="secondary"
+              disabled={query.isFetching}
+              onClick={() => void query.refetch()}
+            >
+              {t("refresh")}
+            </Button>
+            {permissions.data?.some((permission) =>
+              ["audit.read", "audit.activity.read"].includes(permission),
+            ) && <Link to="/admin/audit">{t("openHistory")}</Link>}
+          </div>
+        )}
+      </div>
+      {info && !query.isError && <OperationalLinks info={info} />}
       {permissions.data?.includes("courses.manage") && (
-        <CourseStartPanel actor={actor} />
+        <div className="control-readiness">
+          <CourseStartPanel actor={actor} />
+        </div>
       )}
       {query.isPending ? (
         <Loading />
@@ -225,73 +314,72 @@ export function ControlCenterPage() {
       ) : (
         info && (
           <>
-            <p>
-              {info.time_zone} · {t("bounded")}
-            </p>
-            <div className="finance-actions">
-              <Button
-                variant="secondary"
-                disabled={query.isFetching}
-                onClick={() => void query.refetch()}
-              >
-                {t("refresh")}
-              </Button>
-              {permissions.data?.some((permission) =>
-                ["audit.read", "audit.activity.read"].includes(permission),
-              ) && <Link to="/admin/audit">{t("openHistory")}</Link>}
+            <div className="control-group-heading">
+              <h2>{t("operationalOverview")}</h2>
+              <p>
+                {info.time_zone} · {t("bounded")}
+              </p>
             </div>
-            <div className="control-grid">
-              <Section title={t("unstaffed")} count={info.unstaffed.length}>
-                <ul>
-                  {info.unstaffed.map((item) => (
-                    <li key={item.id}>
-                      <Link to={`/jobs/${item.id}`}>{item.title}</Link>
-                      <p>
-                        {item.customer_name} ·{" "}
-                        {t("positions", { count: item.open_positions })}
-                      </p>
-                      <small>
-                        {dateTime(
-                          item.starts_at,
-                          i18n.language,
-                          info.time_zone,
-                        )}
-                      </small>
-                    </li>
-                  ))}
-                </ul>
-              </Section>
-              <Section
-                title={t("missing_documents")}
-                count={info.missing_documents.length}
-              >
-                <ul>
-                  {info.missing_documents.map((item) => (
-                    <li key={item.id}>
-                      <Link to={`/jobs/${item.id}`}>{item.title}</Link>
-                    </li>
-                  ))}
-                </ul>
-              </Section>
-              <Section
-                title={t("cancellations")}
-                count={info.cancellations.length}
-              >
-                <ul>
-                  {info.cancellations.map((item, index) => (
-                    <li key={`${item.id}:${index}`}>
-                      <Link to={`/jobs/${item.job_id}`}>{item.title}</Link>
-                      <p>
-                        {dateTime(
-                          item.created_at,
-                          i18n.language,
-                          info.time_zone,
-                        )}
-                      </p>
-                    </li>
-                  ))}
-                </ul>
-              </Section>
+            <div className="control-operations">
+              <div className="control-exceptions">
+                <Section
+                  id="control-unstaffed"
+                  title={t("unstaffed")}
+                  count={info.unstaffed.length}
+                >
+                  <ul>
+                    {info.unstaffed.map((item) => (
+                      <li key={item.id}>
+                        <Link to={`/jobs/${item.id}`}>{item.title}</Link>
+                        <p>
+                          {item.customer_name} ·{" "}
+                          {t("positions", { count: item.open_positions })}
+                        </p>
+                        <small>
+                          {dateTime(
+                            item.starts_at,
+                            i18n.language,
+                            info.time_zone,
+                          )}
+                        </small>
+                      </li>
+                    ))}
+                  </ul>
+                </Section>
+                <Section
+                  id="control-missing-documents"
+                  title={t("missing_documents")}
+                  count={info.missing_documents.length}
+                >
+                  <ul>
+                    {info.missing_documents.map((item) => (
+                      <li key={item.id}>
+                        <Link to={`/jobs/${item.id}`}>{item.title}</Link>
+                      </li>
+                    ))}
+                  </ul>
+                </Section>
+                <Section
+                  id="control-cancellations"
+                  title={t("cancellations")}
+                  count={info.cancellations.length}
+                >
+                  <ul>
+                    {info.cancellations.map((item, index) => (
+                      <li key={`${item.id}:${index}`}>
+                        <Link to={`/jobs/${item.job_id}`}>{item.title}</Link>
+                        <p>
+                          {dateTime(
+                            item.created_at,
+                            i18n.language,
+                            info.time_zone,
+                          )}
+                        </p>
+                      </li>
+                    ))}
+                  </ul>
+                </Section>
+              </div>
               <CompanyRequestQueue
                 key={JSON.stringify([
                   actor,
@@ -305,7 +393,13 @@ export function ControlCenterPage() {
                 }
                 timeZone={info.time_zone}
               />
+            </div>
+            <div className="control-group-heading">
+              <h2>{t("monitoring")}</h2>
+            </div>
+            <div className="control-monitoring">
               <Section
+                id="control-contracts"
                 title={t("contracts_expiring")}
                 count={info.contracts_expiring.length}
               >
@@ -332,6 +426,7 @@ export function ControlCenterPage() {
                 </ul>
               </Section>
               <Section
+                id="control-qualifications"
                 title={t("qualifications_expiring")}
                 count={info.qualifications_expiring.length}
               >
@@ -354,7 +449,11 @@ export function ControlCenterPage() {
                   ))}
                 </ul>
               </Section>
-              <Section title={t("preparation")} count={info.preparation.length}>
+              <Section
+                id="control-preparation"
+                title={t("preparation")}
+                count={info.preparation.length}
+              >
                 <ul>
                   {info.preparation.map((item) => (
                     <li key={item.run_id}>
@@ -379,7 +478,11 @@ export function ControlCenterPage() {
                   ))}
                 </ul>
               </Section>
-              <Section title={t("quality")} count={info.quality.length}>
+              <Section
+                id="control-quality"
+                title={t("quality")}
+                count={info.quality.length}
+              >
                 <ul>
                   {info.quality.map((item) => (
                     <li key={item.run_id}>
@@ -404,8 +507,22 @@ export function ControlCenterPage() {
           </>
         )
       )}
+      {(permissions.data?.includes("courses.manage") ||
+        permissions.data?.includes("finance.gross.read")) && (
+        <details
+          className="panel training-control"
+          onToggle={(event) => setShowTraining(event.currentTarget.open)}
+        >
+          <summary>{t("trainingOverview")}</summary>
+          {showTraining && (
+            <Suspense fallback={<Loading />}>
+              <TrainingControl key={boundary} actor={actor} period={period} />
+            </Suspense>
+          )}
+        </details>
+      )}
       {canFinance && (
-        <section className="panel" aria-label={t("forecast")}>
+        <section className="panel control-forecast" aria-label={t("forecast")}>
           <h2>{t("forecast")}</h2>
           <p>{t("forecastHelp")}</p>
           <form
@@ -570,6 +687,6 @@ export function ControlCenterPage() {
           )}
         </section>
       )}
-    </>
+    </div>
   );
 }

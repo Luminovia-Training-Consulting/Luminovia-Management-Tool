@@ -47,10 +47,10 @@ function CourseStartFacts({ course }: { course: Course }) {
   const { t, i18n } = useTranslation("readiness");
   return (
     <>
-      <p>
+      <p className="course-start-status" data-status={course.status}>
         <strong>{t(labels[course.status])}</strong>
       </p>
-      <dl className="commercial-facts">
+      <dl className="commercial-facts course-start-facts">
         <dt>{t("startOwner")}</dt>
         <dd>{course.responsible ?? t("startUnassigned")}</dd>
         <dt>{t("startBackup")}</dt>
@@ -65,7 +65,7 @@ function CourseStartFacts({ course }: { course: Course }) {
         )}
       </dl>
       {course.missing.length > 0 && (
-        <p>
+        <p className="course-start-missing">
           {t("startMissing", {
             items: course.missing
               .map((code) => t(`requirements.${code}`))
@@ -247,7 +247,7 @@ export function CourseStartPanel({
           )}
         </>
       ) : query.data.items.length ? (
-        <ul className="stack">
+        <ul className="stack course-start-list">
           {query.data.items.map((course) => (
             <li key={course.id}>
               <Link to={`/readiness/${course.id}`}>{course.title}</Link>
