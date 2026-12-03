@@ -1252,11 +1252,12 @@ A lost-response retry retains its original key.
 ## Cancellation and replacement
 
 In **Zuweisung und Auftragsverlauf / Assignment and offer history**, managers can
-see the company, staffing and current assignments at a glance. Open **Besetzung
-und Veröffentlichung / Staffing and publication** for invitations and requirements,
-or **Auftragsaktionen / Offer actions** to duplicate or change the status of an offer.
-Expand a lecturer's dates to see the full schedule, or open **Zuweisungsaktionen /
-Assignment actions** for replacement and cancellation options.
+see the company, staffing and current assignments at a glance. Expand a lecturer's
+dates to see their schedule. Available replacement, cancellation and change proposal
+actions sit directly on the lecturer's card. **Besetzung und Veröffentlichung /
+Staffing and publication** lists invitations and requirements as separate sections
+you can open individually. **Auftragsaktionen / Offer actions** lists duplication,
+status changes and permanent deletion when available.
 
 A lecturer uses **Withdraw from this assignment** in the job detail. At least
 seven days (168 elapsed hours) before the first session, the server confirms a
