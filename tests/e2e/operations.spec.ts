@@ -235,7 +235,7 @@ test("admin persists private customer/contact, course template/run and safe unpu
     await expect(dialog).toBeHidden();
     await page.getByLabel("Suchen", {exact: true}).fill(title);
     let card = page
-        .locator(".operations-course")
+        .locator(".course-offer-table tr[data-course-run]")
         .filter({has: page.getByRole("heading", {name: title, exact: true})});
     await expect(card).toHaveCount(1);
     const viewAction = card.getByRole("button", {name: "Kurs ansehen", exact: true});
@@ -310,10 +310,10 @@ test("admin persists private customer/contact, course template/run and safe unpu
     await page.reload();
     await page.getByLabel("Suchen", {exact: true}).fill(title);
     card = page
-        .locator(".operations-course")
+        .locator(".course-offer-table tr[data-course-run]")
         .filter({has: page.getByRole("heading", {name: title, exact: true})});
     await expect(card).toHaveCount(2);
-    await expect(card.filter({hasText: "Entwurf"})).toHaveCount(2);
+    await expect(card.filter({hasText: "Kein Auftrag"})).toHaveCount(2);
     await a11y(page);
 });
 test("course editor publishes and withdraws the linked marketplace offer", async ({page}) => {
@@ -342,7 +342,7 @@ test("course editor publishes and withdraws the linked marketplace offer", async
     const openEditor = async (status: string) => {
         await page.goto("/courses");
         await page.getByLabel("Suchen", {exact: true}).fill(title);
-        const card = page.locator(".operations-course").filter({
+        const card = page.locator(".course-offer-table tr[data-course-run]").filter({
             has: page.getByRole("heading", {name: title, exact: true}),
         });
         await expect(card.getByText(status, {exact: true})).toBeVisible();
@@ -356,7 +356,7 @@ test("course editor publishes and withdraws the linked marketplace offer", async
         .getByRole("button", {name: "In der Stellenbörse veröffentlichen"}).click();
     await expect.poll(async () => (await service.from("jobs").select("status").eq("id", job).single()).data?.status).toBe("published");
     await expect(editor).toBeHidden();
-    editor = await openEditor("In der Stellenbörse");
+    editor = await openEditor("Offen");
     await editor.getByRole("button", {name: "Veröffentlichung zurücknehmen"}).click();
     await expect.poll(async () => (await service.from("jobs").select("status").eq("id", job).single()).data?.status).toBe("draft");
     await expect(editor).toBeHidden();
@@ -396,7 +396,7 @@ test("course workspace reviews and publishes a nonbillable company-only offer", 
     await login(page, admin.email);
     await page.goto("/courses");
     await page.getByRole("searchbox", {name: "Suchen", exact: true}).fill(title);
-    const card = page.getByRole("article").filter({has: page.getByRole("heading", {name: title, exact: true})});
+    const card = page.getByRole("row").filter({has: page.getByRole("heading", {name: title, exact: true})});
     await card.getByRole("link", {name: "Auftrag erstellen", exact: true}).click();
     const form = page.getByRole("dialog", {name: "Auftrag erstellen"});
     await form.getByRole("checkbox", {name: "Nur für eigene Dozierende ausschreiben"}).check();

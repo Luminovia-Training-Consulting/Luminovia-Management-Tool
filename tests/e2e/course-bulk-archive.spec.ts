@@ -75,13 +75,11 @@ test("course managers can review, archive and recover multiple courses", async (
     name: courses[0].title,
     exact: true,
   });
-  const tile = page.locator("article").filter({ has: title });
-  const firstSelection = tile.getByRole("checkbox", {
+  const row = page.getByRole("row").filter({ has: title });
+  const firstSelection = row.getByRole("checkbox", {
     name: `${courses[0].title} (${marker}) auswählen`,
     exact: true,
   });
-  const mark = tile.locator(".course-tile-check");
-  await expect(mark).toBeHidden();
   const selectedText = await title.evaluate((element) => {
     const selection = element.ownerDocument.getSelection()!;
     selection.removeAllRanges();
@@ -98,12 +96,11 @@ test("course managers can review, archive and recover multiple courses", async (
     element.ownerDocument.getSelection()?.removeAllRanges(),
   );
   await title.click();
-  await expect(firstSelection).toBeChecked();
-  await expect(mark).toBeVisible();
-  await title.click();
   await expect(firstSelection).not.toBeChecked();
-  await expect(mark).toBeHidden();
-  await tile.getByRole("button", { name: "Kurs ansehen", exact: true }).click();
+  await firstSelection.check();
+  await expect(firstSelection).toBeChecked();
+  await firstSelection.uncheck();
+  await row.getByRole("button", { name: "Kurs ansehen", exact: true }).click();
   const courseDetails = page.getByRole("dialog");
   await expect(courseDetails).toBeVisible();
   await page.keyboard.press("Escape");
@@ -144,6 +141,9 @@ test("course managers can review, archive and recover multiple courses", async (
     .poll(async () => (await states()).every(({ archived_at }) => archived_at))
     .toBe(true);
 
+  await page
+    .getByRole("combobox", { name: "Auftragsstatus", exact: true })
+    .selectOption("archivedRun");
   await choose();
   await page
     .getByRole("button", { name: "Wiederherstellung prüfen", exact: true })

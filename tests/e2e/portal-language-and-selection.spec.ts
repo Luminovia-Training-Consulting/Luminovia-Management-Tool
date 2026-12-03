@@ -1,4 +1,4 @@
-/** Verify first-visit language and native pointer/keyboard selection on a course card. */
+/** Verify first-visit language and pointer/keyboard selection of a course in the staff table. */
 import {expect, test} from "@playwright/test";
 import {randomUUID} from "node:crypto";
 import {actor, api, checked, login} from "./helpers/accounts-support";
@@ -17,7 +17,7 @@ test.describe("first visit", () => {
     });
 });
 
-test("clicks the course card to show its check without changing the details action", async ({page}) => {
+test("selects a course row with its checkbox and opens the course separately", async ({page}) => {
     const admin = await actor("Fictional course selection administrator", "admin");
     const service = api(process.env.SUPABASE_SERVICE_ROLE_KEY!);
     const template = randomUUID(), run = randomUUID();
@@ -27,19 +27,15 @@ test("clicks the course card to show its check without changing the details acti
     await login(page, admin.email);
     await page.goto("/courses");
     await page.getByRole("searchbox", {name: "Suchen", exact: true}).fill(title);
-    const tile = page.getByRole("article").filter({has: page.getByRole("heading", {name: title, exact: true})});
-    const check = tile.getByRole("checkbox");
-    const marker = tile.locator(".course-tile-check");
-    await expect(marker).toBeHidden();
-    await tile.scrollIntoViewIfNeeded();
-    const bounds = await tile.boundingBox();
-    if (!bounds) throw new Error("Expected the course tile to be visible");
-    await page.mouse.click(bounds.x + bounds.width / 2, bounds.y + 20);
+    const row = page.getByRole("row").filter({has: page.getByRole("heading", {name: title, exact: true})});
+    await expect(row.getByText("Kein Auftrag", {exact: true})).toBeVisible();
+    await expect(row.getByRole("link", {name: "Auftrag ansehen", exact: true})).toHaveCount(0);
+    const check = row.getByRole("checkbox");
+    await expect(check).not.toBeChecked();
+    await check.check();
     await expect(check).toBeChecked();
-    await expect(marker).toBeVisible();
     await check.press("Space");
     await expect(check).not.toBeChecked();
-    await expect(marker).toBeHidden();
-    await tile.locator(".course-card-actions button").first().click();
+    await row.getByRole("button", {name: "Kurs ansehen", exact: true}).click();
     await expect(page.getByRole("dialog")).toBeVisible();
 });

@@ -125,7 +125,7 @@ test("course draft import corrects a rejected row and does not duplicate the fir
   await expect(search).toBeFocused();
   await search.fill(template.title);
   const cards = page
-    .getByRole("article")
+    .getByRole("row")
     .filter({ has: page.getByRole("heading", { name: template.title }) });
   await expect(cards).toHaveCount(2);
   for (const date of [first, second]) {

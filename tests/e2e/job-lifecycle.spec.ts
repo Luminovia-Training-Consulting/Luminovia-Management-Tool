@@ -137,12 +137,13 @@ test("reasoned cancellation, automatic reopening, same-page reclaim and safe cop
             ),
         ).toBeVisible();
         await page.goto("/courses");
-        const courseCard = page.getByRole("article").filter({
+        const courseCard = page.getByRole("row").filter({
             has: page.getByRole("heading", {name: "Fictional lifecycle curriculum", exact: true}),
         });
         await page.getByText("Filter", {exact: true}).click();
         await page.getByRole("combobox", {name: "Dozent:in", exact: true}).selectOption(teacher.id);
-        await expect(courseCard.getByText("Auftrag besetzt · Fictional lifecycle lecturer", {exact: true})).toBeVisible();
+        await expect(courseCard.getByText("Besetzt", {exact: true})).toBeVisible();
+        await expect(courseCard.getByText("Fictional lifecycle lecturer", {exact: true})).toBeVisible();
         await courseCard.getByRole("link", {name: "Auftrag ansehen", exact: true}).click();
         await expect(page).toHaveURL(new RegExp(`/jobs/${job}$`));
         await page.getByRole("button", {name: "Auftrag bearbeiten", exact: true}).click();
