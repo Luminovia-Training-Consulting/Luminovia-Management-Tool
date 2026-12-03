@@ -951,27 +951,29 @@ export function ForumPage({
   return (
     <>
       <PageHeading
-        title={t(directory ? "forum" : "forum")}
+        title={t("forum")}
         description={t(directory ? "unifiedForumIntro" : "forumIntro")}
         action={
           <div className="knowledge-page-actions">
-            {alternateAction}
+            <div className="knowledge-create-actions">
+              <Button onClick={() => select(null, true)} disabled={!online}>
+                <Plus size={17} aria-hidden="true" />
+                {t("newThread")}
+              </Button>
+              {alternateAction}
+            </div>
             {access.data.can_moderate_forum && (
-              <>
-                <Button variant="secondary" onClick={() => setReports(true)}>
-                  <Flag size={15} />
+              <div className="knowledge-manage-actions">
+                <Button variant="ghost" onClick={() => setReports(true)}>
+                  <Flag size={15} aria-hidden="true" />
                   {t("reports")}
                 </Button>
-                <Button variant="secondary" onClick={() => setManaging(true)}>
-                  <Settings2 size={15} />
+                <Button variant="ghost" onClick={() => setManaging(true)}>
+                  <Settings2 size={15} aria-hidden="true" />
                   {t("manageCategories")}
                 </Button>
-              </>
+              </div>
             )}
-            <Button onClick={() => select(null, true)} disabled={!online}>
-              <Plus size={17} />
-              {t("newThread")}
-            </Button>
           </div>
         }
       />

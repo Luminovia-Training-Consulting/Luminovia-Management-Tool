@@ -449,17 +449,21 @@ export function KnowledgeArticles({
         description={t(directory ? "unifiedForumIntro" : "wikiIntro")}
         action={
           <div className="knowledge-page-actions">
-            {alternateAction}
-            {access.data.can_publish_wiki && (
-              <Button variant="secondary" onClick={() => setManaging(true)}>
-                <Settings2 size={16} />
-                {t("manageCategories")}
+            <div className="knowledge-create-actions">
+              <Button onClick={() => select(null, true)} disabled={!online}>
+                <Plus size={17} aria-hidden="true" />
+                {t("newArticle")}
               </Button>
+              {alternateAction}
+            </div>
+            {access.data.can_publish_wiki && (
+              <div className="knowledge-manage-actions">
+                <Button variant="ghost" onClick={() => setManaging(true)}>
+                  <Settings2 size={15} aria-hidden="true" />
+                  {t("manageCategories")}
+                </Button>
+              </div>
             )}
-            <Button onClick={() => select(null, true)} disabled={!online}>
-              <Plus size={17} />
-              {t("newArticle")}
-            </Button>
           </div>
         }
       />

@@ -2,14 +2,53 @@
  * Wiki/forum lists and consistent structured editing/read views, using shared brand colours and
  * surface variables.
  */
+/* Keep writing controls together and give moderation its own quieter row. */
 .knowledge-page-actions {
-  display: flex;
-  gap: 8px;
-  flex-wrap: wrap;
+  display: grid;
+  gap: 6px;
+  justify-items: start;
 }
 
-.knowledge-page-actions .button {
-  font-size: 12px;
+.knowledge-create-actions,
+.knowledge-manage-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 8px;
+  max-inline-size: 100%;
+}
+
+.knowledge-manage-actions {
+  padding-block-start: 5px;
+  border-block-start: 1px solid var(--line);
+}
+
+.page-heading .knowledge-page-actions .button {
+  min-block-size: 44px;
+  padding: 7px 12px;
+  font-size: 13px;
+  color: var(--ink);
+  border-color: var(--line);
+  background: var(--surface);
+}
+
+.page-heading .knowledge-page-actions .button-primary {
+  background: color-mix(in srgb, var(--ink) 13%, var(--surface));
+  border-color: var(--input-border);
+}
+
+.page-heading .knowledge-page-actions .button-ghost {
+  color: var(--muted);
+  background: transparent;
+  border-color: transparent;
+}
+
+.page-heading .knowledge-page-actions .button:hover:not(:disabled) {
+  color: var(--ink);
+  background: color-mix(in srgb, var(--ink) 7%, var(--surface));
+}
+
+.page-heading .knowledge-page-actions .button-primary:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--ink) 18%, var(--surface));
 }
 
 /* Share a flexible desktop workspace between the directory and actual article/thread. */
@@ -791,11 +830,6 @@
     gap: 10px;
   }
 
-  .knowledge-page-actions .button {
-    font-size: 10px;
-    padding: 10px 12px;
-  }
-
   .knowledge-article-actions {
     gap: 6px;
   }
@@ -941,11 +975,6 @@
 
   .knowledge-page-actions {
     width: 100%;
-  }
-
-  .knowledge-page-actions .button {
-    font-size: 11px;
-    min-height: 42px;
   }
 
   .knowledge-prose pre {
