@@ -120,51 +120,31 @@ test("management preparation and assigned lecturer acknowledgements update actua
         ).toBeVisible();
         await expect(page.locator(".readiness-status")).toHaveText("Blockiert");
         const start = page.getByRole("region", {name: "Kursstart-Freigabe"});
+        await start.getByText("Zuständigkeit bearbeiten", {exact: true}).click();
         await start.getByLabel("Verantwortlich für den Kursstart").selectOption(manager.id);
         await start.getByLabel("Vertretung bei überfälliger Vorbereitung").selectOption(backup.id);
         await start.getByRole("button", {name: "Zuständigkeit speichern"}).click();
         await expect(start.getByRole("button", {name: "Zuständigkeit speichern"})).toBeDisabled();
         await page.reload();
+        await start.getByText("Zuständigkeit bearbeiten", {exact: true}).click();
         await expect(start.getByLabel("Vertretung bei überfälliger Vorbereitung")).toHaveValue(backup.id);
 
         const configure = page.getByRole("button", {
             name: "Konfiguration bearbeiten",
             exact: true,
         });
-        const readinessActions = page.locator(".readiness-checklist-actions");
-        const confirmPlan = readinessActions.getByRole("button", {
-            name: "Aktuellen Unterrichtsplan bestätigen",
-            exact: true,
-        });
-        await expect(confirmPlan).toBeVisible();
-        const [confirmBounds, configureBounds] = await Promise.all([
-            confirmPlan.boundingBox(),
-            configure.boundingBox(),
+        const checklist = page.getByRole("region", {name: "Vorbereitungscheckliste"});
+        await expect(checklist).toContainText("Meeting-Link oder Unterrichtsort hinterlegt");
+        await expect(checklist).not.toContainText("Unterrichtstermine besetzen");
+        await expect(checklist).not.toContainText("Aktuellen Unterrichtsplan bestätigen");
+        const [startBounds, checklistBounds] = await Promise.all([
+            start.boundingBox(),
+            checklist.boundingBox(),
         ]);
-        expect(Math.max(
-            configureBounds!.x - confirmBounds!.x - confirmBounds!.width,
-            configureBounds!.y - confirmBounds!.y - confirmBounds!.height,
-        )).toBeGreaterThanOrEqual(10);
+        expect(checklistBounds!.y - startBounds!.y - startBounds!.height).toBeGreaterThanOrEqual(12);
         await configure.focus();
         await page.keyboard.press("Enter");
         const dialog = page.getByRole("dialog");
-        await dialog
-            .getByRole("switch", {
-                name: "Für diesen Kurs gibt es keine bereitgestellten Materialien",
-                exact: true,
-            })
-            .check();
-        for (const label of [
-            "Unternehmen ist erforderlich",
-            "Unternehmenskontakt ist erforderlich",
-            "Dokumentierte Vereinbarung ist erforderlich",
-        ])
-            await dialog.getByLabel(label, {exact: true}).uncheck();
-        await dialog
-            .getByLabel("Bestätigung der Kurshinweise ist erforderlich", {
-                exact: true,
-            })
-            .check();
         await dialog
             .getByLabel("Online-Meeting (HTTPS)", {exact: true})
             .fill("https://meeting.example.invalid/fictional-readiness");
@@ -175,18 +155,6 @@ test("management preparation and assigned lecturer acknowledgements update actua
             .getByRole("button", {name: "Online speichern", exact: true})
             .click();
         await expect(dialog).not.toBeVisible();
-        await page
-            .getByRole("button", {
-                name: "Aktuellen Unterrichtsplan bestätigen",
-                exact: true,
-            })
-            .click();
-        await expect(
-            page.getByRole("button", {
-                name: "Aktuellen Unterrichtsplan bestätigen",
-                exact: true,
-            }),
-        ).toHaveCount(0);
         await expect(page.locator(".readiness-status")).toHaveText(
             "Handlungsbedarf",
         );
@@ -226,11 +194,11 @@ test("management preparation and assigned lecturer acknowledgements update actua
             }),
         ).toHaveCount(0);
         const materialPreparation = lecturer.getByRole("button", {
-            name: "Materialvorbereitung bestätigen",
-            exact: true,
+            name: /Material ist bereit –/,
         });
         await expect(materialPreparation).toHaveCount(2);
         await materialPreparation.first().click();
+        await expect(materialPreparation).toHaveCount(1);
         await materialPreparation.first().click();
         await lecturer
             .getByRole("button", {name: "Als erledigt bestätigen", exact: true})

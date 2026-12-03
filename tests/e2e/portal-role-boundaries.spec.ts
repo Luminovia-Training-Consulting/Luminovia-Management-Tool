@@ -43,6 +43,7 @@ for (const role of actors) {
         : `Fictional ${role.name}`;
     const profile = await actor(displayName, role.primary);
     const teaching = "teaches" in role;
+    const canClaim = teaching || role.primary === "admin";
     const company = role.primary === "client" || "additional" in role;
     const language = isMobile ? "de" : "en";
 
@@ -270,10 +271,10 @@ for (const role of actors) {
         await expect(sidebarLink("/jobs")).toHaveCount(0);
       } else {
         await expect(page.getByRole("heading", { name: title })).toBeVisible();
-        await expect(consent).toHaveCount(teaching ? 1 : 0);
+        await expect(consent).toHaveCount(canClaim ? 1 : 0);
       }
-      await expect(claim).toHaveCount(teaching ? 1 : 0);
-      if (teaching) {
+      await expect(claim).toHaveCount(canClaim ? 1 : 0);
+      if (canClaim) {
         await expect(claim).toBeDisabled();
         await consent.check();
         await expect(claim).toBeEnabled();
