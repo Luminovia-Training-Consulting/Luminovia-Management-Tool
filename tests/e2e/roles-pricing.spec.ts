@@ -1,3 +1,4 @@
+/** Exercise delegated account roles and private compensation through real browser and API sessions. */
 import {expect, test} from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
 import {randomUUID} from "node:crypto";
@@ -75,6 +76,9 @@ test("management assigns only subordinate roles while only administration sees a
                 exact: true,
             }),
         ).toHaveCount(0);
+        await expect(
+            roles.getByRole("heading", {name: "Dozentenhonorar", exact: true}),
+        ).toHaveCount(0);
         await roles
             .getByRole("checkbox", {name: "Senior-Dozent:in", exact: true})
             .check();
@@ -104,14 +108,24 @@ test("management assigns only subordinate roles while only administration sees a
             "lecturer",
             "senior_lecturer",
         ]);
-        await page.getByLabel("Kontorolle", {exact: true}).selectOption("client");
+        const inviteToggle = page.getByText("Konto einladen", {exact: true});
+        await inviteToggle.click();
+        const invite = page.getByRole("form", {name: "Konto einladen", exact: true});
+        await expect(invite).toBeVisible();
+        // Management may read active companies for a client invitation, once that role is selected.
+        expect(orgRequests).toEqual([]);
+        await invite.getByLabel("Kontorolle", {exact: true}).selectOption("client");
         await expect(
-            page.getByLabel("Unternehmen", {exact: true}),
-        ).toHaveCount(0);
+            invite.getByLabel("Zugeordnetes Unternehmen", {exact: true}),
+        ).toBeEnabled();
+        await expect.poll(() => [
+            ...new Set(orgRequests.map((url) => new URL(url).pathname)),
+        ]).toEqual(["/rest/v1/organisations"]);
         await expect(
             page.getByRole("button", {name: "Organisation zuordnen", exact: true}),
         ).toHaveCount(0);
-        expect(orgRequests).toEqual([]);
+        await inviteToggle.click();
+        await expect(invite).toBeHidden();
         const managerApi = api(process.env.SUPABASE_ANON_KEY!);
         await checked(
             managerApi.auth.signInWithPassword({
