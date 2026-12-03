@@ -796,6 +796,39 @@ it("publishes the saved draft using its ID and version without creating another 
   );
 });
 
+it("keeps a company course offer in draft when the publication preview lacks teaching content", async () => {
+  const user = userEvent.setup();
+  const respond = mock.rpc.getMockImplementation()!;
+  mock.rpc.mockImplementation((name, args) =>
+    name === "course_offer_publication_preview"
+      ? Promise.resolve({
+          data: { ...mock.preview, ready: false, content_ready: false },
+          error: null,
+        })
+      : respond(name, args),
+  );
+
+  setup();
+  await user.click(
+    await screen.findByRole("button", { name: "Als Entwurf speichern" }),
+  );
+  await user.click(
+    await screen.findByRole("button", { name: "Ausschreibung prüfen" }),
+  );
+
+  expect(
+    await screen.findByText(
+      /Ergänze vor der Veröffentlichung eine Kursbeschreibung/,
+    ),
+  ).toBeVisible();
+  expect(
+    screen.getByRole("button", { name: "In der Stellenbörse veröffentlichen" }),
+  ).toBeDisabled();
+  expect(
+    mock.rpc.mock.calls.some(([name]) => name === "manage_job_offer"),
+  ).toBe(false);
+});
+
 it("copies customer pricing only on explicit application and submits the exact preset revision", async () => {
   const user = userEvent.setup();
   const presetId = "070f8ac2-a4d3-4da8-ad77-864ac187780e";

@@ -1121,9 +1121,11 @@ function JobForm({
               ? courseText("customerRequired")
               : create.error.message === "course_offer_roster_required"
                 ? courseText("companyRosterNeeded")
-                : create.error.message === "invalid_deadline"
-                  ? courseText("claimDeadlineInvalid")
-                  : t(invalidTime ? "invalidTime" : "error")}
+                : create.error.message === "company_offer_content_required"
+                  ? courseText("companyOfferContentRequired")
+                  : create.error.message === "invalid_deadline"
+                    ? courseText("claimDeadlineInvalid")
+                    : t(invalidTime ? "invalidTime" : "error")}
         </Notice>
       )}
       {done && (

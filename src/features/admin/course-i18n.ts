@@ -66,6 +66,8 @@ const en = {
     "This draft cannot be published. Check the roster, course dates and claim deadline.",
   reviewRefreshRequired:
     "Publication could not be confirmed. Retry the same submission or reload the preview.",
+  companyOfferContentRequired:
+    "Add a course description, a teaching building block or shared teaching materials before publishing.",
   publishCompanyOffer: "Publish internal teaching offer",
   customerRequired:
     "Assign an active company to the course before creating its teaching offer.",
@@ -132,6 +134,8 @@ const de: typeof en = {
     "Dieser Entwurf kann noch nicht veröffentlicht werden. Prüfe Lehrteam, Kurstermine und Annahmefrist.",
   reviewRefreshRequired:
     "Die Veröffentlichung wurde nicht bestätigt. Wiederhole denselben Versuch oder lade die Vorschau neu.",
+  companyOfferContentRequired:
+    "Ergänze vor der Veröffentlichung eine Kursbeschreibung, einen Kursbaustein oder freigegebene Lehrmaterialien.",
   publishCompanyOffer: "Interne Ausschreibung veröffentlichen",
   customerRequired:
     "Ordne dem Kurs vor der Auftragserstellung ein aktives Unternehmen zu.",
