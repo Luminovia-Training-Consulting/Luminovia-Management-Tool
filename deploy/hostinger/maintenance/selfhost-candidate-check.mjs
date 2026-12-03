@@ -30,6 +30,11 @@ const expectedServices = [
 ].sort();
 const immutable = /^[A-Za-z0-9./_-]+(?::[A-Za-z0-9._-]+)?@sha256:[a-f0-9]{64}$/;
 
+// The archived scanner predates the candidate and its bundled databases expire.
+// This official amd64 image bundles signed daily definitions 28196 (2026-11-29).
+const legacyClamAvAmd64Image =
+    "clamav/clamav@sha256:cc5dfc094ba3afcec914ce00a860e9263d24ac6625131fc69c943cdd2bae5f56";
+
 export function changedRuntimeServices(previous, candidate) {
     const names = new Set([...Object.keys(previous), ...Object.keys(candidate)]);
     return [...names]
@@ -856,6 +861,11 @@ export async function checkCandidate({
                 networks: {backend: {external: true, name: scope.network}},
                 volumes: {},
             };
+            // Refresh the scanner fixture only in the isolated archived topology.
+            // Leave the source archive, candidate services and scan policy intact.
+            if (allowLegacyClamAV && configuration.services.clamav && process.arch === "x64") {
+                configuration.services.clamav.image = legacyClamAvAmd64Image;
+            }
             // Exercise GoTrue through the real relay for candidates with the
             // shared loopback setup. Baseline versions retain direct capture.
             const relay = configuration.services["mail-relay"];
@@ -1328,8 +1338,8 @@ export async function checkCandidate({
     } catch (error) {
         failure = error;
         // Preserve bounded, redacted service errors before owned cleanup destroys
-        // the only evidence for Auth or PostgreSQL failures.
-        for (const service of ["auth", "db"]) {
+        // the only evidence for failures in the isolated old or new runtime.
+        for (const service of ["auth", "db", "functions", "clamav"]) {
             try {
                 const id = await compose(["ps", "--all", "-q", service]);
                 if (!id) continue;
