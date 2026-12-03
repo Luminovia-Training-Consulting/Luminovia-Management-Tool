@@ -62,6 +62,7 @@ const labels = {
   ],
   closeAnyway: ["Trotzdem schließen", "Close anyway"],
   closeDraft: ["Assistent schließen", "Close creator"],
+  repeatLastSession: ["Letzten Termin wiederholen", "Repeat last session"],
   saveDraft: ["Zwischenstand speichern", "Save progress"],
   restoreUnsavedHelp: [
     "In diesem Fenster sind noch Änderungen vom Verbindungsabbruch vorhanden. Stelle sie wieder her, prüfe sie und speichere anschließend den Zwischenstand.",

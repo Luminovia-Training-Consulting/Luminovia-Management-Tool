@@ -1746,6 +1746,9 @@ it("appends an editable series to the last course session and preserves the loca
   interval(dialog, "2030-03-17T09:00", "2030-03-17T10:00");
   await user.click(form.getByRole("button", { name: "Termin ergänzen" }));
   interval(dialog, "2030-03-24T09:00", "2030-03-24T10:00", 2);
+  const repeats = form.getByText("Letzten Termin wiederholen", { exact: true });
+  expect(repeats.closest("details")).not.toHaveAttribute("open");
+  await user.click(repeats);
   await user.selectOptions(form.getByLabelText("Wiederholung"), "weekly");
   fireEvent.change(form.getByLabelText("Anzahl der Termine"), {
     target: { value: "2" },

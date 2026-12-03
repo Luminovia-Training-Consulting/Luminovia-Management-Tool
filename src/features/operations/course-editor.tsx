@@ -1394,7 +1394,7 @@ export function RunForm({
           </Field>
         )}
         <fieldset
-          className="operations-topic-field"
+          className="course-session-fields"
           ref={schedule}
           tabIndex={-1}
           aria-describedby={timeError ? "run-schedule-error" : undefined}
@@ -1407,55 +1407,6 @@ export function RunForm({
           )}
           {canEditSchedule ? (
             <>
-              <CourseSchedulePlanner
-                zone={zone}
-                suggestedDays={selectedBlock?.duration_days}
-                suggestedStart={matchingPreset?.starts_at ?? undefined}
-                suggestedEnd={matchingPreset?.ends_at ?? undefined}
-                editedSessionCount={editedSessionCount}
-                disabled={!online || save.isPending}
-                onApply={replace}
-              />
-              {editedSessionCount > 1 && (
-                <CourseSessionBulkEdit
-                  entries={fields.flatMap(({ id }, index) =>
-                    editedSessions[index]
-                      ? [{ id, row: editedSessions[index] }]
-                      : [],
-                  )}
-                  zone={zone}
-                  disabled={!online || save.isPending}
-                  canApply={(rows) =>
-                    Boolean(
-                      resolveCourseSessions(
-                        rows.filter(
-                          ({ starts_at, ends_at }) => starts_at || ends_at,
-                        ),
-                        zone,
-                        sessionOrigins,
-                      ),
-                    )
-                  }
-                  onApply={(changes) => {
-                    const byId = new Map(
-                      changes.map((entry) => [entry.id, entry.row]),
-                    );
-                    fields.forEach(({ id }, index) => {
-                      const adjusted = byId.get(id);
-                      if (!adjusted) return;
-                      setValue(
-                        `sessions.${index}.starts_at`,
-                        adjusted.starts_at,
-                        { shouldDirty: true, shouldValidate: true },
-                      );
-                      setValue(`sessions.${index}.ends_at`, adjusted.ends_at, {
-                        shouldDirty: true,
-                        shouldValidate: true,
-                      });
-                    });
-                  }}
-                />
-              )}
               <SessionScroll label={t("sessions")}>
                 {fields.map((field, index) => (
                   <div className="session-form-row" key={field.id}>
@@ -1495,7 +1446,7 @@ export function RunForm({
                         );
                       }}
                     >
-                      <Trash2 size={18} />
+                      <Trash2 size={18} aria-hidden="true" />
                     </Button>
                   </div>
                 ))}
@@ -1506,6 +1457,7 @@ export function RunForm({
               <Button
                 type="button"
                 variant="secondary"
+                className="course-session-add"
                 disabled={fields.length >= 60}
                 onClick={() =>
                   append(
@@ -1518,19 +1470,77 @@ export function RunForm({
               >
                 {t("addSession")}
               </Button>
-              {lastSession && (
-                <CourseSessionRecurrence
-                  anchor={lastSession}
+              <div className="course-session-tools">
+                <CourseSchedulePlanner
                   zone={zone}
-                  sessionCount={fields.length}
+                  suggestedDays={selectedBlock?.duration_days}
+                  suggestedStart={matchingPreset?.starts_at ?? undefined}
+                  suggestedEnd={matchingPreset?.ends_at ?? undefined}
+                  editedSessionCount={editedSessionCount}
                   disabled={!online || save.isPending}
-                  onAppend={(entries) =>
-                    append(entries, {
-                      focusName: `sessions.${fields.length}.starts_at`,
-                    })
-                  }
+                  onApply={replace}
                 />
-              )}
+                {editedSessionCount > 1 && (
+                  <CourseSessionBulkEdit
+                    entries={fields.flatMap(({ id }, index) =>
+                      editedSessions[index]
+                        ? [{ id, row: editedSessions[index] }]
+                        : [],
+                    )}
+                    zone={zone}
+                    disabled={!online || save.isPending}
+                    canApply={(rows) =>
+                      Boolean(
+                        resolveCourseSessions(
+                          rows.filter(
+                            ({ starts_at, ends_at }) => starts_at || ends_at,
+                          ),
+                          zone,
+                          sessionOrigins,
+                        ),
+                      )
+                    }
+                    onApply={(changes) => {
+                      const byId = new Map(
+                        changes.map((entry) => [entry.id, entry.row]),
+                      );
+                      fields.forEach(({ id }, index) => {
+                        const adjusted = byId.get(id);
+                        if (!adjusted) return;
+                        setValue(
+                          `sessions.${index}.starts_at`,
+                          adjusted.starts_at,
+                          { shouldDirty: true, shouldValidate: true },
+                        );
+                        setValue(
+                          `sessions.${index}.ends_at`,
+                          adjusted.ends_at,
+                          {
+                            shouldDirty: true,
+                            shouldValidate: true,
+                          },
+                        );
+                      });
+                    }}
+                  />
+                )}
+                {lastSession && fields.length < 60 && (
+                  <details className="course-session-repeats">
+                    <summary>{creatorText("repeatLastSession")}</summary>
+                    <CourseSessionRecurrence
+                      anchor={lastSession}
+                      zone={zone}
+                      sessionCount={fields.length}
+                      disabled={!online || save.isPending}
+                      onAppend={(entries) =>
+                        append(entries, {
+                          focusName: `sessions.${fields.length}.starts_at`,
+                        })
+                      }
+                    />
+                  </details>
+                )}
+              </div>
             </>
           ) : (
             <>
