@@ -198,15 +198,32 @@ test("client full-fee request becomes a net-only lecturer assignment with immuta
             .getByLabel("Beschreibung", {exact: true})
             .fill("Fictional private client request for software teaching.");
         await dialog
-            .getByLabel("Voller Auftragspreis je Einheit", {exact: true})
-            .fill("1000");
-        await dialog
-            .getByLabel("Voller Auftragspreis gesamt", {exact: true})
-            .fill("1000");
-        await dialog
             .getByLabel("Beginn 1", {exact: true})
             .fill("2037-05-04T09:00");
         await dialog.getByLabel("Ende 1", {exact: true}).fill("2037-05-04T15:00");
+        const budget = dialog.getByRole("group", {name: "Budget", exact: true});
+        const total = budget.getByRole("status");
+        const pricingBasis = budget.getByLabel("Abrechnung", {exact: true});
+        const maximumAmount = budget.getByLabel("Höchstbetrag", {exact: true});
+        await expect(budget.getByRole("spinbutton")).toHaveCount(1);
+        await expect(pricingBasis.getByRole("option")).toHaveCount(3);
+        await expect(dialog.getByText("Plattformanteil (%)", {exact: true})).toHaveCount(0);
+        await expect(dialog.getByText(/Standardanteil/)).toHaveCount(0);
+        await pricingBasis.selectOption("per_teaching_unit");
+        await maximumAmount.fill("125");
+        const teachingUnits = dialog.getByLabel("Benötigte Unterrichtseinheiten", {exact: true});
+        await teachingUnits.fill("4");
+        await expect(total).toContainText("500,00");
+        await teachingUnits.fill("8");
+        await expect(total).toContainText("1.000,00");
+        await budget.getByLabel("Währung", {exact: true}).selectOption("CHF");
+        await expect(total).toContainText("CHF");
+        await budget.getByLabel("Währung", {exact: true}).selectOption("EUR");
+        await pricingBasis.selectOption("fixed_total");
+        await expect(total).toContainText("125,00");
+        await pricingBasis.selectOption("per_day");
+        await maximumAmount.fill("1000");
+        await expect(total).toContainText("1.000,00");
         await dialog
             .getByRole("button", {
                 name: "Anfrage verbindlich speichern",
@@ -292,6 +309,9 @@ test("client full-fee request becomes a net-only lecturer assignment with immuta
         const linked = published.data.find(
             (row: { title: string }) => row.title === title,
         );
+        expect(linked.rate_unit).toBe("per_day");
+        expect(Number(linked.gross_amount)).toBe(1000);
+        expect(Number(linked.gross_total_amount)).toBe(1000);
         expect(linked.job_id).toBeTruthy();
         expect(JSON.stringify(linked)).not.toMatch(
             /lecturer_net|platform_percent|platform_total/,
