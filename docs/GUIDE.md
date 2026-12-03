@@ -347,6 +347,14 @@ Open a run from the saved series and choose **Serienmuster bearbeiten / Edit ser
 
 On the internal course list, select two to 50 current or archived courses by clicking their cards. The checkmark appears on selected cards. You can select card text and use the action buttons without changing the course selection. Keyboard users can focus the selection and press Space. In the Academy, open **Kursarchiv verwalten / Manage course archive** in the Learning hub and choose current or archived courses. Open **Archivierung prüfen / Review archive** or **Wiederherstellung prüfen / Review restore** and review the selected courses before confirming. The server rejects the whole change if a course is stale or locked. Publication, scheduled appointments and enrolments retain their recorded values. Academy course managers can read the archive in grace and make changes while the licence is active.
 
+On the internal course list, **Auswahl löschen / Delete selected** opens one
+permanent-deletion review for the selected course runs. Each course lists the
+records covered by its deletion plan and any blockers. Confirm the whole selection
+once by entering `DELETE`. The portal executes the reviewed deletions in order.
+If a deletion stops or needs cleanup, completed courses stay deleted and the
+remaining selection is available for review. Resume an interrupted operation
+under **Unvollständige Löschvorgänge / Incomplete deletion operations**.
+
 In the course detail or workspace, **Kurszeitleiste / Course timeline** lists teaching dates. Current staff also see committed planning and publication events on that course. A confirmed series change appears on each changed run. The timeline shows recorded archive and restoration events after restoration. Managers with assignment authority can see when a linked instructor assignment was confirmed or released.
 
 For a customer with recurring training arrangements, maintain named operational presets in its company record. The course creator and series planner let you explicitly adopt the current preset revision. Review its time zone, suggested teaching times, contact, structured venue and instructions before saving. A series can retain its own delivery choices per run. Meeting credentials are entered in the course.
@@ -2282,7 +2290,7 @@ assumption from zero to one, not a company commission rule or a booking commitme
 `control_center(p_from date, p_until date)` requires current `jobs.manage` plus MFA. It returns bounded, date-filtered lists of unstaffed offers, missing clean teaching materials, recent cancellations/handovers, currently readable overdue tasks and customer-request metadata. Contract and qualification expiry data require their separate explicit capabilities. Course preparation and aggregate quality require course management; averages stay hidden below three feedback responses. Private tasks and
 revoked/private message-derived tasks remain protected by the task's current owning authorisation helper.
 
-Apply a period at the top of the Control Center, then use the four counts as shortcuts to the matching operational lists. The counts describe the visible records returned for that period. The separate course start clearance shows upcoming preparation, responsibility and deadlines. Review exception lists alongside searchable company requests, with contract and qualification deadlines, course progress and quality below. Each operational list displays at most 200 records. Narrow the period when necessary. Financial scenarios use a keyboard-scrollable table and an explicit probability control. Gross columns require separate permission.
+The UI includes actionable links to jobs, tasks/history, contracts, qualification profiles, course workspaces and the administrative audit. Each operational list displays at most 200 records and asks users to narrow the period when necessary. Financial scenarios use an accessible table and explicit probability control; privileged gross columns are omitted when not authorised.
 
 The review notification kind is `timesheet_reviewed`, under reminder preferences. `private.timesheet_notification_target(uuid)` resolves only an owned or explicitly financial-authorised row and creates a date-scoped internal `/timesheets` link in the recipient's current IANA zone. External delivery stays generic.
 
