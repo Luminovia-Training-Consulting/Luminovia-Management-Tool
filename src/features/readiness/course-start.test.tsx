@@ -68,6 +68,7 @@ it("keeps an unsaved change across a background refresh and requires review befo
     </MemoryRouter>,
   );
 
+  await user.click(await screen.findByText("Zuständigkeit bearbeiten"));
   const owner = await screen.findByRole("combobox", {
     name: "Verantwortlich für den Kursstart",
   });

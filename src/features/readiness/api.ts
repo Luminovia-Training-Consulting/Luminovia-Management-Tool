@@ -140,9 +140,23 @@ export async function markCourseDayPrepared(
   return day;
 }
 
+/** Confirm the assigned lecturer prepared the exam for the reviewed requirement version. */
+export async function markCourseExamPrepared(run: string, version: number) {
+  requireOnline();
+  const { error } = await db().rpc("mark_course_exam_prepared", {
+    p_run_id: run,
+    p_version: version,
+  });
+  if (error) throw error;
+  return run;
+}
+
 /** Re-fetch derived readiness and associated course state after confirmed operations. */
 export async function refreshReadiness(client: QueryClient) {
-  await client.invalidateQueries({ queryKey: ["readiness"] });
+  await Promise.all([
+    client.invalidateQueries({ queryKey: ["readiness"] }),
+    client.invalidateQueries({ queryKey: ["course-start"] }),
+  ]);
 }
 
 /** Only an HTTPS URL without embedded credentials is rendered as an external link. */

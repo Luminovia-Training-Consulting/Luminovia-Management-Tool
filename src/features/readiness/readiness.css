@@ -115,6 +115,7 @@
   display: grid;
   grid-template-columns: minmax(0, 1.7fr) minmax(0, 1fr);
   gap: 1rem;
+  margin-block-start: 1.25rem;
   align-items: start;
 }
 
@@ -135,11 +136,11 @@
   margin: 0;
 }
 
-.readiness-checklist li {
-  display: flex;
-  gap: 0.7rem;
+.readiness-checklist > ul > li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 0.65rem 0.85rem;
   align-items: center;
-  justify-content: space-between;
   padding: 1rem 0;
   border-bottom: 1px solid var(--line);
 }
@@ -275,15 +276,6 @@
   font-size: 0.85rem;
 }
 
-.readiness-options {
-  display: grid;
-  gap: 0.65rem;
-  border: 1px solid var(--line);
-  border-radius: 0.8rem;
-  margin-bottom: 1rem;
-  padding: 1rem;
-}
-
 .readiness-documents {
   padding-left: 1.2rem;
   overflow-wrap: anywhere;
@@ -320,9 +312,9 @@
 }
 
 @media (max-width: 480px) {
-  .readiness-checklist li {
-    align-items: flex-start;
-    flex-direction: column;
+  .readiness-checklist > ul > li {
+    grid-template-columns: minmax(0, 1fr);
+    align-items: start;
   }
 
   .readiness-check-result {
@@ -353,20 +345,31 @@
   outline-offset: 3px;
 }
 
-.readiness-checklist-actions {
-  align-items: start;
-  margin-block-end: 0;
+.course-start-responsibility {
+  margin-block-start: 0.75rem;
 }
 
-.readiness-checklist-actions > .readiness-action {
-  min-inline-size: 0;
-  max-inline-size: 100%;
+.course-start-responsibility[open] > summary {
+  margin-block-end: 0.85rem;
 }
 
-.readiness-checklist-actions .button {
-  max-inline-size: 100%;
-  white-space: normal;
-  overflow-wrap: anywhere;
+.readiness-preparation {
+  grid-column: 1 / -1;
+  display: grid;
+  gap: 0.5rem;
+  margin-block: 0;
+  padding-inline-start: 1.95rem;
+  list-style: none;
+}
+
+.readiness-preparation > li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.45rem 0.85rem;
+  border-top: 1px solid var(--line);
+  padding-block: 0.5rem;
 }
 
 .readiness-detail-summary {

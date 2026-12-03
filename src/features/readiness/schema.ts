@@ -89,6 +89,14 @@ const readinessSchema = z.object({
       }),
     )
     .optional(),
+  exam_preparation: z
+    .object({
+      version: z.number().int().nonnegative(),
+      lecturers: z.array(
+        z.object({ id: uuid, display_name: z.string(), prepared: z.boolean() }),
+      ),
+    })
+    .nullish(),
   settings: readinessSettingsSchema,
   checks: z.array(
     z.object({
@@ -102,12 +110,13 @@ const readinessSchema = z.object({
         "contact",
         "sessions",
         "instructions",
+        "exam",
         "tasks",
       ]),
       applicable: z.boolean(),
       complete: z.boolean(),
       blocking: z.boolean(),
-      responsible: z.enum(["management", "lecturer", "assignee"]),
+      responsible: z.enum(["management", "company", "lecturer", "assignee"]),
       href: localPath.nullable(),
     }),
   ),
@@ -132,3 +141,8 @@ export type ReadinessSettings = z.infer<typeof readinessSettingsSchema>;
 export const readinessListSchema = z.array(readinessSchema).max(250);
 export type SettingsInput = z.infer<typeof readinessSettingsInputSchema>;
 export type TaskInput = z.infer<typeof readinessTaskInputSchema>;
+
+/** Keep older server responses readable during rollout while displaying only current course-start requirements. */
+export function isCourseStartCheck(code: string) {
+  return code === "delivery" || code === "instructions" || code === "exam";
+}

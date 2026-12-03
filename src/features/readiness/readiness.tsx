@@ -8,7 +8,7 @@ import {
   useSearchParams,
 } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useForm, useWatch } from "react-hook-form";
+import { useForm } from "react-hook-form";
 import { z } from "zod";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useTranslation } from "react-i18next";
@@ -40,7 +40,7 @@ import {
   markCourseDayPrepared,
   completeReadinessTask,
   acknowledgeCourseInstructions,
-  confirmCourseSessions,
+  markCourseExamPrepared,
   type CourseReadiness,
   meetingHref,
   readinessQuery,
@@ -50,6 +50,7 @@ import {
   saveReadinessTask,
 } from "./api";
 import {
+  isCourseStartCheck,
   readinessSettingsInputSchema,
   readinessTaskInputSchema,
 } from "./schema";
@@ -57,12 +58,6 @@ import "./i18n";
 import { CourseStartPanel } from "./course-start";
 import "./readiness.css";
 
-const flags = [
-  "customer_required",
-  "contact_required",
-  "agreement_required",
-  "instructions_required",
-] as const;
 const settingsFormSchema = z.object({
   ...readinessSettingsInputSchema.shape,
   meeting_url: z
@@ -146,10 +141,12 @@ function ProgressRing({ course }: { course: CourseReadiness }) {
 function Action({
   children,
   write,
+  label,
   disabled = false,
 }: {
   children: string;
   write: (request: string) => Promise<string>;
+  label?: string;
   disabled?: boolean;
 }) {
   const { t } = useTranslation("readiness");
@@ -164,6 +161,7 @@ function Action({
     <div className="readiness-action">
       <Button
         variant="secondary"
+        aria-label={label}
         disabled={disabled || !online || mutation.isPending}
         onClick={() => mutation.mutate()}
       >
@@ -190,8 +188,6 @@ function SettingsForm({
   const [timeError, setTimeError] = useState(false);
   const {
     register,
-    control,
-    setValue,
     handleSubmit,
     formState: { errors },
   } = useForm<z.infer<typeof settingsFormSchema>>({
@@ -204,7 +200,6 @@ function SettingsForm({
       ),
     },
   });
-  const materialsRequired = useWatch({ control, name: "materials_required" });
   const save = useMutation({
     mutationFn: async (values: z.infer<typeof settingsFormSchema>) => {
       setTimeError(false);
@@ -233,27 +228,6 @@ function SettingsForm({
   });
   return (
     <form noValidate onSubmit={handleSubmit((values) => save.mutate(values))}>
-      <p className="muted">{t("policyHint")}</p>
-      <fieldset className="readiness-options">
-        <legend>{t("settings")}</legend>
-        <label className="checkbox-label">
-          <input
-            type="checkbox"
-            role="switch"
-            checked={!materialsRequired}
-            onChange={(event) =>
-              setValue("materials_required", !event.target.checked)
-            }
-          />
-          {t("noCourseMaterials")}
-        </label>
-        {flags.map((flag) => (
-          <label key={flag} className="checkbox-label">
-            <input type="checkbox" {...register(flag)} />
-            {t(flag)}
-          </label>
-        ))}
-      </fieldset>
       <Field
         id="readiness-meeting"
         label={t("meeting")}
@@ -542,6 +516,79 @@ function ReadinessRingControl({
   );
 }
 
+/** Keep material confirmations beside the corresponding teaching dates in the checklist. */
+function MaterialPreparation({
+  course,
+  actor,
+}: {
+  course: CourseReadiness;
+  actor: string;
+}) {
+  const { t, i18n } = useTranslation("readiness");
+  if (!course.prepared_days?.length) return null;
+  return (
+    <ul className="readiness-preparation">
+      {course.prepared_days.map((day) => {
+        const date = DateTime.fromISO(day.day, { zone: course.time_zone })
+          .setLocale(i18n.language)
+          .toLocaleString(DateTime.DATE_FULL);
+        return (
+          <li key={day.lecturer_id + day.day + day.schedule_key}>
+            <span>
+              {date}
+              {course.can_manage && ` · ${day.display_name}`}
+            </span>
+            {day.prepared || day.lecturer_id !== actor ? (
+              <span>{t(day.prepared ? "prepared" : "missing")}</span>
+            ) : (
+              <Action
+                label={t("confirmPreparedDate", { date })}
+                write={() =>
+                  markCourseDayPrepared(course.id, day.day, day.schedule_key)
+                }
+              >
+                {t("confirmPrepared")}
+              </Action>
+            )}
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
+/** Only actively assigned lecturers can confirm their own exam preparation. */
+function ExamPreparation({
+  course,
+  actor,
+}: {
+  course: CourseReadiness;
+  actor: string;
+}) {
+  const { t } = useTranslation("readiness");
+  const exam = course.exam_preparation;
+  if (!exam?.lecturers.length) return null;
+  return (
+    <ul className="readiness-preparation">
+      {exam.lecturers.map((lecturer) => (
+        <li key={lecturer.id}>
+          <span>{lecturer.display_name}</span>
+          {lecturer.prepared || lecturer.id !== actor ? (
+            <span>{t(lecturer.prepared ? "prepared" : "missing")}</span>
+          ) : (
+            <Action
+              key={exam.version}
+              write={() => markCourseExamPrepared(course.id, exam.version)}
+            >
+              {t("confirmExamPrepared")}
+            </Action>
+          )}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 /** Join visible requirements, exact material gateways, task actions and versioned instructions without exposing contract records. */
 function CourseDetail({
   course,
@@ -559,7 +606,7 @@ function CourseDetail({
   const nextFilter =
     checklistFilter === "openChecks" ? "completedChecks" : "openChecks";
   const visibleChecks = course.checks.filter((check) => {
-    if (check.code === "lecturer" && check.complete) return false;
+    if (!check.applicable || !isCourseStartCheck(check.code)) return false;
     if (checklistFilter === "allChecks") return true;
     return (
       check.applicable &&
@@ -645,23 +692,17 @@ function CourseDetail({
               {visibleChecks.map((check) => (
                 <li
                   key={check.code}
-                  className={
-                    check.applicable && !check.complete
-                      ? "readiness-check-missing"
-                      : ""
-                  }
+                  className={!check.complete ? "readiness-check-missing" : ""}
                 >
                   <div className="readiness-check-label">
                     <span
-                      className={`readiness-check-icon ${check.applicable && check.complete ? "readiness-check-ok" : ""}`}
+                      className={`readiness-check-icon ${check.complete ? "readiness-check-ok" : ""}`}
                       aria-hidden="true"
                     >
-                      {check.applicable && check.complete ? (
+                      {check.complete ? (
                         <Check size={18} />
-                      ) : check.applicable ? (
-                        <CircleAlert size={18} />
                       ) : (
-                        "—"
+                        <CircleAlert size={18} />
                       )}
                     </span>
                     <div>
@@ -672,37 +713,19 @@ function CourseDetail({
                     </div>
                   </div>
                   <div className="readiness-check-result">
-                    <span>
-                      {t(
-                        !check.applicable
-                          ? "notApplicable"
-                          : check.complete
-                            ? "complete"
-                            : "missing",
-                      )}
-                    </span>
-                    {check.code === "materials" && course.can_manage ? (
-                      <Button
-                        type="button"
-                        variant="secondary"
-                        disabled={!online}
-                        onClick={() => setSettingsEdit(course)}
-                      >
-                        {t("materialSettings")}
-                      </Button>
-                    ) : (
-                      check.applicable &&
-                      !check.complete &&
-                      check.href && (
-                        <Link
-                          to={check.href}
-                          aria-label={`${t("openRequirement")}: ${t(`requirements.${check.code}`)}`}
-                        >
-                          <ArrowRight size={18} aria-hidden="true" />
-                        </Link>
-                      )
+                    <span>{t(check.complete ? "complete" : "missing")}</span>
+                    {!check.complete && check.href && (
+                      <Link to={check.href} aria-label={t("openDelivery")}>
+                        <ArrowRight size={18} aria-hidden="true" />
+                      </Link>
                     )}
                   </div>
+                  {check.code === "instructions" && (
+                    <MaterialPreparation course={course} actor={actor} />
+                  )}
+                  {check.code === "exam" && (
+                    <ExamPreparation course={course} actor={actor} />
+                  )}
                 </li>
               ))}
             </ul>
@@ -710,32 +733,6 @@ function CourseDetail({
             <p id={checklistId} role="status" className="muted">
               {t(`${checklistFilter}Empty`)}
             </p>
-          )}
-          <p className="muted">{t("sessionsHint")}</p>
-          {course.can_manage && (
-            <div className="page-actions readiness-checklist-actions">
-              {!course.settings.sessions_confirmed && (
-                <Action
-                  key={`confirm-${course.settings.version}`}
-                  write={(request) =>
-                    confirmCourseSessions(
-                      course.id,
-                      course.settings.version,
-                      request,
-                    )
-                  }
-                >
-                  {t("confirmSessions")}
-                </Action>
-              )}
-              <Button
-                variant="secondary"
-                disabled={!online}
-                onClick={() => setSettingsEdit(course)}
-              >
-                {t("editSettings")}
-              </Button>
-            </div>
           )}
         </section>
         <aside className="readiness-context">
@@ -774,7 +771,20 @@ function CourseDetail({
                 <ArrowRight size={16} aria-hidden="true" />
               </a>
             )}
-            <TextLink to={`/courses?run=${course.id}`}>{t("detail")}</TextLink>
+            <div className="readiness-controls">
+              <TextLink to={`/courses?run=${course.id}`}>
+                {t("openCourse")}
+              </TextLink>
+              {course.can_manage && (
+                <Button
+                  variant="secondary"
+                  disabled={!online}
+                  onClick={() => setSettingsEdit(course)}
+                >
+                  {t("editSettings")}
+                </Button>
+              )}
+            </div>
           </section>
           <section className="panel">
             <h2>{t("documents")}</h2>
@@ -839,43 +849,6 @@ function CourseDetail({
             </Action>
           ))}
       </section>
-      {Boolean(course.prepared_days?.length) && (
-        <section
-          className="panel readiness-instructions"
-          aria-label={t("preparedDays")}
-        >
-          <h2>{t("preparedDays")}</h2>
-          <ul className="readiness-people">
-            {course.prepared_days?.map((day) => (
-              <li key={day.lecturer_id + day.day + day.schedule_key}>
-                <span>
-                  {DateTime.fromISO(day.day, { zone: course.time_zone })
-                    .setLocale(i18n.language)
-                    .toLocaleString(DateTime.DATE_FULL)}
-                  {course.can_manage && ` · ${day.display_name}`}
-                </span>
-                {day.prepared ? (
-                  <span>{t("prepared")}</span>
-                ) : day.lecturer_id === actor ? (
-                  <Action
-                    write={() =>
-                      markCourseDayPrepared(
-                        course.id,
-                        day.day,
-                        day.schedule_key,
-                      )
-                    }
-                  >
-                    {t("confirmPrepared")}
-                  </Action>
-                ) : (
-                  <span>{t("missing")}</span>
-                )}
-              </li>
-            ))}
-          </ul>
-        </section>
-      )}
       <section className="panel readiness-tasks" aria-label={t("tasks")}>
         <div className="section-heading">
           <h2>{t("tasks")}</h2>
@@ -1148,7 +1121,12 @@ function Overview({
                 </Link>
                 <ul className="readiness-missing-preview">
                   {course.checks
-                    .filter((check) => check.applicable && !check.complete)
+                    .filter(
+                      (check) =>
+                        check.applicable &&
+                        !check.complete &&
+                        isCourseStartCheck(check.code),
+                    )
                     .slice(0, 3)
                     .map((check) => (
                       <li key={check.code}>

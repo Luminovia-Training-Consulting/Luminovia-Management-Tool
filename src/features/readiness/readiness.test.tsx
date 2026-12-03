@@ -193,7 +193,8 @@ it("renders derived requirements as literal authored text and excludes inapplica
     "aria-valuenow",
     "75",
   );
-  expect(screen.getByText("Nicht erforderlich", { exact: true })).toBeVisible();
+  expect(screen.queryByText("Nicht erforderlich", { exact: true })).toBeNull();
+  expect(screen.queryByText(/Saubere Lehrmaterialien/)).toBeNull();
   expect(
     screen.getByText(data[0].settings.instructions, { exact: true }),
   ).toBeVisible();
@@ -207,11 +208,11 @@ it("renders derived requirements as literal authored text and excludes inapplica
 });
 it("opens the readiness ring and switches between open and completed checks by keyboard", async () => {
   data[0].checks.push({
-    code: "sessions",
+    code: "delivery",
     applicable: true,
     complete: true,
     blocking: false,
-    responsible: "management",
+    responsible: "company",
     href: null,
   });
   mount("/readiness");
@@ -235,10 +236,10 @@ it("opens the readiness ring and switches between open and completed checks by k
     "aria-pressed",
     "true",
   );
-  expect(checklist.getAllByRole("listitem")).toHaveLength(1);
-  expect(checklist.getByRole("listitem")).toHaveTextContent(
-    "Unterrichtsmaterial für jeden zugeteilten Tag vorbereitet",
-  );
+  expect(checklist.getByText("Unterrichtsmaterial vorbereitet")).toBeVisible();
+  expect(
+    checklist.queryByText("Meeting-Link oder Unterrichtsort hinterlegt"),
+  ).toBeNull();
   expect(checklist.queryByText("Nicht erforderlich")).not.toBeInTheDocument();
 
   const completed = screen.getByRole("button", {
@@ -252,14 +253,13 @@ it("opens the readiness ring and switches between open and completed checks by k
   );
   expect(checklist.getByRole("listitem")).toHaveTextContent("Erfüllt");
   expect(
-    checklist.queryByText(
-      "Unterrichtsmaterial für jeden zugeteilten Tag vorbereitet",
-    ),
+    checklist.queryByText("Unterrichtsmaterial vorbereitet"),
   ).not.toBeInTheDocument();
 
   await user.click(checklist.getByRole("button", { name: "Alle" }));
   expect(checklist.getAllByRole("listitem")).toHaveLength(3);
-  expect(checklist.getByText("Nicht erforderlich")).toBeVisible();
+  expect(checklist.queryByText("Nicht erforderlich")).toBeNull();
+  expect(checklist.getByText("Verantwortlich: Unternehmen")).toBeVisible();
   expect(screen.getByRole("progressbar")).toHaveAttribute(
     "aria-valuenow",
     "75",
@@ -347,7 +347,7 @@ it("confirms only the displayed teaching date and renders the saved result", asy
   mount();
   const user = userEvent.setup();
   const action = await screen.findByRole("button", {
-    name: "Materialvorbereitung bestätigen",
+    name: /Material ist bereit –/,
   });
   state.rpc.mockImplementation((name) => {
     if (name === "mark_course_day_prepared") {
@@ -364,6 +364,50 @@ it("confirms only the displayed teaching date and renders the saved result", asy
     p_schedule_key: "a".repeat(32),
   });
 });
+it("shows the required exam and saves the assigned lecturer's reviewed version", async () => {
+  data[0].checks.push({
+    code: "exam",
+    applicable: true,
+    complete: false,
+    blocking: false,
+    responsible: "lecturer",
+    href: null,
+  });
+  data[0].exam_preparation = {
+    version: 3,
+    lecturers: [
+      { id: teacher, display_name: "Fictional teacher", prepared: false },
+      { id: run, display_name: "Fictional colleague", prepared: false },
+    ],
+  };
+  mount();
+  const checklist = within(
+    await screen.findByRole("region", { name: "Vorbereitungscheckliste" }),
+  );
+  expect(
+    checklist.getAllByRole("button", { name: "Klausur ist fertig" }),
+  ).toHaveLength(1);
+  state.rpc.mockImplementation((name) => {
+    if (name === "mark_course_exam_prepared") {
+      data[0].exam_preparation!.lecturers[0].prepared = true;
+      return response(3);
+    }
+    return response(structuredClone(data));
+  });
+  await userEvent.click(
+    checklist.getByRole("button", { name: "Klausur ist fertig" }),
+  );
+  expect(state.rpc).toHaveBeenCalledWith("mark_course_exam_prepared", {
+    p_run_id: run,
+    p_version: 3,
+  });
+  await waitFor(() =>
+    expect(
+      checklist.queryByRole("button", { name: "Klausur ist fertig" }),
+    ).toBeNull(),
+  );
+});
+
 it("does not render readiness returned for a different course", async () => {
   const anotherRun = "e8000000-0000-4000-8000-000000000020";
   mount(`/readiness/${anotherRun}`);
@@ -535,7 +579,7 @@ it("does not expose management controls to an assigned lecturer and disables onl
   ).not.toBeInTheDocument();
   expect(
     screen.getByRole("button", {
-      name: "Materialvorbereitung bestätigen",
+      name: /Material ist bereit –/,
     }),
   ).toBeDisabled();
   expect(screen.getByRole("button", { name: "Aktualisieren" })).toBeDisabled();

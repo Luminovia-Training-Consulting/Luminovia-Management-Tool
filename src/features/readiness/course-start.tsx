@@ -14,6 +14,7 @@ import { dateTime } from "../../lib/dates";
 import { requireOnline, useOnline } from "../../lib/online";
 import { db } from "../../lib/supabase";
 import { courseStartInput, courseStartResponse } from "./course-start-schema";
+import { isCourseStartCheck } from "./schema";
 import "./i18n";
 
 const labels = {
@@ -45,6 +46,7 @@ function courseStartQuery(actor: string, run?: string) {
 
 function CourseStartFacts({ course }: { course: Course }) {
   const { t, i18n } = useTranslation("readiness");
+  const missing = course.missing.filter(isCourseStartCheck);
   return (
     <>
       <p className="course-start-status" data-status={course.status}>
@@ -52,9 +54,13 @@ function CourseStartFacts({ course }: { course: Course }) {
       </p>
       <dl className="commercial-facts course-start-facts">
         <dt>{t("startOwner")}</dt>
-        <dd>{course.responsible ?? t("startUnassigned")}</dd>
-        <dt>{t("startBackup")}</dt>
-        <dd>{course.backup ?? t("management")}</dd>
+        <dd>{course.responsible ?? t("management")}</dd>
+        {course.backup && (
+          <>
+            <dt>{t("startBackup")}</dt>
+            <dd>{course.backup}</dd>
+          </>
+        )}
         {course.deadline && (
           <>
             <dt>{t("startDeadline")}</dt>
@@ -64,12 +70,10 @@ function CourseStartFacts({ course }: { course: Course }) {
           </>
         )}
       </dl>
-      {course.missing.length > 0 && (
+      {missing.length > 0 && (
         <p className="course-start-missing">
           {t("startMissing", {
-            items: course.missing
-              .map((code) => t(`requirements.${code}`))
-              .join(", "),
+            items: missing.map((code) => t(`requirements.${code}`)).join(", "),
           })}
         </p>
       )}
@@ -238,12 +242,15 @@ export function CourseStartPanel({
         <>
           <CourseStartFacts course={first} />
           {query.data.can_manage && (
-            <ResponsibilityForm
-              key={`${actor}:${first.id}`}
-              actorKey={actor}
-              course={first}
-              staff={query.data.staff}
-            />
+            <details className="course-start-responsibility">
+              <summary>{t("startEditResponsibility")}</summary>
+              <ResponsibilityForm
+                key={`${actor}:${first.id}`}
+                actorKey={actor}
+                course={first}
+                staff={query.data.staff}
+              />
+            </details>
           )}
         </>
       ) : query.data.items.length ? (
