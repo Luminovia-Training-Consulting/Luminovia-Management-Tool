@@ -334,17 +334,9 @@ jobs:
           else
             baseline="$(git rev-parse --verify 'HEAD^')"
           fi
-          # A previous revision may already contain the scanner-free
-          # application while its schema is intentionally deferred until this
-          # exact native upgrade gate. Pair that old schema with the last
-          # scanner-enabled runtime so the retained-file probe exercises the
-          # real migration instead of mismatching app code and database state.
-          if ! git cat-file -e "${baseline}:supabase/functions/files/clamav.ts" 2>/dev/null; then
-            scanner_removal="$(git log --all --diff-filter=D --format=%H -n 1 -- supabase/functions/files/clamav.ts)"
-            if [[ -n "$scanner_removal" ]] && git merge-base --is-ancestor "$scanner_removal" "$baseline"; then
-              baseline="$(git rev-parse --verify "${scanner_removal}^")"
-            fi
-          fi
+          # Keep the archive's runtime and migration history paired. The
+          # native probe supports an explicitly selected scanner-era archive,
+          # but current scanner-free revisions test against their actual predecessor.
           test "$baseline" != "$(git rev-parse HEAD)"
           git merge-base --is-ancestor "$baseline" HEAD
           mkdir -m 700 "$RUNNER_TEMP/selfhost-baseline"
