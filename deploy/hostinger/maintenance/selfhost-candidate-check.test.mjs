@@ -37,8 +37,6 @@ test("only exact unaccepted migrations are deferred from the previous deployment
         "20261129050000_owner_lecturer_prerequisites.sql";
     const unacceptedCourseContentRepin =
         "20261130061000_repin_course_content_on_reactivation.sql";
-    const unacceptedFileValidation =
-        "20261201120000_file_format_validation_only.sql";
     const previousBaseline = [old];
     const repairedBaseline = [old, broken, repair, unknown];
     assert.equal(baselineFixtureMigrations(previousBaseline), previousBaseline);
@@ -51,7 +49,6 @@ test("only exact unaccepted migrations are deferred from the previous deployment
     assert.deepEqual(baselineFixtureMigrations([old, unacceptedExpenseDates]), [old]);
     assert.deepEqual(baselineFixtureMigrations([old, unacceptedMeetingLinkResponse]), [old]);
     assert.deepEqual(baselineFixtureMigrations([old, unacceptedCourseContentRepin]), [old]);
-    assert.deepEqual(baselineFixtureMigrations([old, unacceptedFileValidation]), [old]);
     assert.deepEqual(baselineFixtureMigrations([old, broken, unaccepted]), [old]);
     assert.deepEqual(
         acceptedBaselineMigrations([
@@ -60,7 +57,7 @@ test("only exact unaccepted migrations are deferred from the previous deployment
             unacceptedNotificationDelivery, unacceptedNotificationMatrix,
             unacceptedTakeoverRequirements, unacceptedCoursePreparation,
             unacceptedMeetingLinkResponse, unacceptedOwnerLecturerPrerequisites,
-            unacceptedCourseContentRepin, unacceptedFileValidation,
+            unacceptedCourseContentRepin,
         ]),
         [old],
     );
@@ -68,6 +65,17 @@ test("only exact unaccepted migrations are deferred from the previous deployment
         () => baselineFixtureMigrations([old, broken, unknown]),
         /requires the exact final baseline migration/,
     );
+});
+
+test("the scanner-free baseline keeps exact file-validation and preceding migrations", () => {
+    const releasedBaseline = [
+        "20261128123500_bound_job_discovery_authorization.sql",
+        "20261130061000_repin_course_content_on_reactivation.sql",
+        "20261201120000_file_format_validation_only.sql",
+        "20261203143200_preserve_nonbillable_company_request_amounts.sql",
+    ];
+    assert.equal(acceptedBaselineMigrations(releasedBaseline), releasedBaseline);
+    assert.equal(baselineFixtureMigrations(releasedBaseline), releasedBaseline);
 });
 
 test("crash diagnostics retain a safe primary signal ahead of a recovery-error flood", () => {

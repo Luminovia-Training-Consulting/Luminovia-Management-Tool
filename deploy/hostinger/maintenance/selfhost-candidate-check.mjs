@@ -544,7 +544,8 @@ export function financialProbeReceipt(output, phase) {
 
 const originalCourseOriginMigration = "20261124062130_course_run_creation_origin.sql";
 const repairedCourseOriginMigration = "20261124072614_protect_course_run_origin_for_service_writes.sql";
-const unacceptedMainMigrations = new Set([
+const fileValidationMigration = "20261201120000_file_format_validation_only.sql";
+const deferredLegacyMigrations = new Set([
     "20261128123500_bound_job_discovery_authorization.sql",
     "20261128123600_include_discovery_status_projection.sql",
     "20261128123700_repair_discovery_scope_status.sql",
@@ -558,16 +559,17 @@ const unacceptedMainMigrations = new Set([
     "20261129044000_course_meeting_response_platform_flag.sql",
     "20261129050000_owner_lecturer_prerequisites.sql",
     "20261130061000_repin_course_content_on_reactivation.sql",
-    "20261201120000_file_format_validation_only.sql",
 ]);
 
-/** Build the last accepted baseline, excluding only migrations that never passed candidate acceptance. */
+/** Resolve the baseline schema without mixing file-validation code and migrations from different revisions. */
 export function acceptedBaselineMigrations(migrations) {
-    // These main migrations have not passed a complete acceptance run. Model
-    // the prior deployed schema without them, then require candidate replay to
-    // apply the complete forward migration sequence in order.
-    return migrations.some((name) => unacceptedMainMigrations.has(name))
-        ? migrations.filter((name) => !unacceptedMainMigrations.has(name))
+    // The scanner-free release has all preceding migrations applied. Filtering
+    // them out would pair its file gateway with an older, scanner-era schema.
+    if (migrations.includes(fileValidationMigration)) return migrations;
+    // Explicitly archived scanner-era releases still model their historical
+    // deployed schema and exercise the forward migration from there.
+    return migrations.some((name) => deferredLegacyMigrations.has(name))
+        ? migrations.filter((name) => !deferredLegacyMigrations.has(name))
         : migrations;
 }
 
