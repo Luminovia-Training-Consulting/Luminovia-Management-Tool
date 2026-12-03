@@ -54,22 +54,6 @@ export function saveReadinessSettings(
   );
 }
 
-/** Bind managerial confirmation to the current server schedule fingerprint, not a browser list of sessions. */
-export function confirmCourseSessions(
-  run: string,
-  version: number,
-  request: string,
-) {
-  requireOnline();
-  return result(
-    db().rpc("confirm_course_sessions", {
-      p_course_run_id: run,
-      p_expected_version: version,
-      p_request_id: request,
-    }),
-  );
-}
-
 /** Create or version an assigned task with an actor-bound retry key; the server validates responsibility. */
 export function saveReadinessTask(
   run: string,

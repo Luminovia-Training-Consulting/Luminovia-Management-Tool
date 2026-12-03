@@ -3,7 +3,6 @@ import { beforeEach, expect, it, vi } from "vitest";
 import {
   completeReadinessTask,
   acknowledgeCourseInstructions,
-  confirmCourseSessions,
   markCourseDayPrepared,
   meetingHref,
   saveReadinessSettings,
@@ -37,7 +36,6 @@ it("all readiness mutations require online confirmation before reaching the API"
   };
   for (const write of [
     () => saveReadinessSettings(id, settings, 1, id),
-    () => confirmCourseSessions(id, 1, id),
     () =>
       saveReadinessTask(
         id,
@@ -64,9 +62,9 @@ it("all readiness mutations require online confirmation before reaching the API"
 it("does not return success for rejected or malformed server responses", async () => {
   const error = { code: "42501", message: "denied" };
   state.rpc.mockResolvedValue({ data: null, error });
-  await expect(confirmCourseSessions(id, 1, id)).rejects.toBe(error);
+  await expect(completeReadinessTask(id, true, 1, id)).rejects.toBe(error);
   state.rpc.mockResolvedValue({ data: "not-a-confirmed-id", error: null });
-  await expect(confirmCourseSessions(id, 1, id)).rejects.toThrow();
+  await expect(completeReadinessTask(id, true, 1, id)).rejects.toThrow();
 });
 it("meeting links preserve HTTPS and refuse embedded credentials, active schemes and malformed strings", () => {
   expect(meetingHref("https://meeting.example.invalid/path?a=1")).toBe(

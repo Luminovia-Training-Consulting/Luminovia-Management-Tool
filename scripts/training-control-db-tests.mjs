@@ -86,9 +86,14 @@ await withTestDatabase("training_control", async ({ actor, sql }) => {
   );
   assert.ok(staffing && !staffing.acknowledged);
   assert.equal(
+    initial.operations.issues.filter((item) => item.code === "delivery").length,
+    1,
+  );
+  // Lecturer preparation becomes applicable when the course has an assignment.
+  assert.equal(
     initial.operations.issues.filter((item) => item.code === "preparation")
       .length,
-    1,
+    0,
   );
   assert.equal(
     initial.operations.issues.some((item) => "meeting_url" in item),

@@ -235,12 +235,6 @@ await withTestDatabase("training_reuse", async ({ sql, actor }) => {
   console.log(
     "PASS Review, shifted local times, stale source rejection, idempotence, tenant-scoped delivery and stripped credentials",
   );
-  assert.ok(
-    (
-      await sql(`select private.deletion_selector(private.deletion_scope('course_run','${target}'),
-    'private.training_course_copy_requests')`)
-    ).includes(target),
-  );
   console.log(
     "PASS Exact own scanned material share reused and unrelated personal material stays on source",
   );
@@ -286,6 +280,21 @@ await withTestDatabase("training_reuse", async ({ sql, actor }) => {
   console.log(
     "PASS Blank course copy excludes sessions and unrelated customer contacts",
   );
+
+  // Match the selected receipts after the second copy so an overly broad
+  // predicate cannot pass, regardless of how the deletion scope is serialized.
+  const receiptSelector = await sql(
+    `select private.deletion_selector(private.deletion_scope('course_run','${target}'),
+    'private.training_course_copy_requests')`,
+  );
+  const receipts = JSON.parse(
+    await sql(
+      `select coalesce(jsonb_agg(jsonb_build_array(x.actor_id,x.request_id,x.target_run_id)), '[]'::jsonb)
+      from private.training_course_copy_requests x where ${receiptSelector}`,
+    ),
+  );
+  assert.deepEqual(receipts, [[admin, request, target]]);
+  console.log("PASS Course deletion selects only the exact copy receipt");
 
   assert.equal(
     await sql(

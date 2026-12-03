@@ -298,8 +298,14 @@ try {
             );
             assert.equal(await actor(client, "select private.actor_active()"), "t");
             assert.deepEqual(
-                await directory("after organisation membership removal"),
-                [],
+                (await directory("after organisation membership removal")).map(
+                    ({id}) => id,
+                ),
+                [client],
+            );
+            await assert.rejects(
+                rpc(client, "profile_courses", [lecturer]),
+                /Profile access denied/,
             );
         },
     );
