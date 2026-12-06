@@ -17,9 +17,20 @@ const accepts = (name: string, body: object) =>
     .safeParse(body).success;
 
 describe("institution enquiry and support OpenAPI", () => {
-  it("keeps role gates on all nine reviewed routes and the private Website intake off the portal surface", () => {
-    const expected = Object.keys(enquiriesSupportPaths);
-    expect(expected).toHaveLength(9);
+  it("keeps role gates on the reviewed routes and the private Website intake off the portal surface", () => {
+    const expected = [
+      "enquiry_context",
+      "enquiry_inbox",
+      "enquiry_detail",
+      "manage_enquiry",
+      "support_context",
+      "support_tickets",
+      "support_inbox",
+      "support_ticket",
+      "create_support_ticket",
+      "update_support_ticket",
+    ].map((name) => `/rest/v1/rpc/${name}`);
+    expect(Object.keys(enquiriesSupportPaths).sort()).toEqual(expected.sort());
     for (const download of [true, false]) {
       const { paths } = portalOpenApi(backend, download);
       for (const path of expected) {
@@ -51,6 +62,25 @@ describe("institution enquiry and support OpenAPI", () => {
       expect(accepts(name, { p_limit: 101 })).toBe(false);
     },
   );
+
+  it("documents both support inbox scopes and requires a complete cursor", () => {
+    expect(accepts("support_inbox", {})).toBe(false);
+    expect(accepts("support_inbox", { p_scope: "own" })).toBe(true);
+    expect(
+      accepts("support_inbox", { p_scope: "staff", p_status: "active" }),
+    ).toBe(true);
+    expect(accepts("support_inbox", { p_scope: "company" })).toBe(false);
+    const cursor = {
+      p_before_at: "2041-01-01T00:00:00+00:00",
+      p_before_id: uuid,
+    };
+    expect(accepts("support_inbox", { p_scope: "staff", ...cursor })).toBe(
+      true,
+    );
+    expect(
+      accepts("support_inbox", { p_scope: "staff", p_before_id: uuid }),
+    ).toBe(false);
+  });
 
   it("validates enquiry action-specific payloads without accepting intake operations", () => {
     const base = { ...request, p_enquiry_id: uuid };

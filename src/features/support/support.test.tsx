@@ -141,7 +141,7 @@ beforeEach(async () => {
         ? activeContext
         : name === "support_ticket"
           ? activeTicket
-          : name === "support_tickets"
+          : name === "support_inbox"
             ? { items: [], has_more: false, next_cursor: null }
             : id,
     ),
@@ -416,6 +416,14 @@ describe("connected private support desk", () => {
     expect(
       await screen.findByText("Keine Tickets passen zu deiner Suche."),
     ).toBeVisible();
+    expect(state.rpc).toHaveBeenLastCalledWith("support_inbox", {
+      p_scope: "own",
+      p_search: "Fictional outage",
+      p_status: "",
+      p_before_at: null,
+      p_before_id: null,
+      p_limit: 40,
+    });
     await user.click(
       screen.getByRole("button", { name: "Filter zurücksetzen" }),
     );
@@ -433,7 +441,7 @@ describe("connected private support desk", () => {
       "22222222-2222-4222-8222-222222222224",
     ];
     state.rpc.mockImplementation((name, params) => {
-      if (name !== "support_tickets") return response(activeContext);
+      if (name !== "support_inbox") return response(activeContext);
       const page = ids.indexOf(params.p_before_id) + 1;
       return response({
         items: [

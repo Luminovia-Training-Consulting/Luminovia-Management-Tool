@@ -437,11 +437,20 @@ it.each(["admin", "management"])(
       ),
     );
     expect(
-      screen.getByRole("link", { name: /^Leitstand(?: |$)/ }),
-    ).toHaveAttribute("href", "/control-center");
-    expect(
       screen.getByRole("link", { name: /^Themen & Tools(?: |$)/ }),
     ).toHaveAttribute("href", "/topics");
+    expect(
+      screen.queryByRole("link", { name: /^Leitstand(?: |$)/ }),
+    ).toBeNull();
+    await user.click(
+      within(screen.getByRole("navigation", { name: "Verwaltung" })).getByRole(
+        "link",
+        { name: /^Plattformbetrieb(?: |$)/ },
+      ),
+    );
+    expect(
+      screen.getByRole("link", { name: /^Leitstand(?: |$)/ }),
+    ).toHaveAttribute("href", "/control-center");
   },
 );
 
