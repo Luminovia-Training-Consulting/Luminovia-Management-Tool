@@ -219,18 +219,23 @@ await withTestDatabase("course_takeover", async ({ sql, actor }) => {
 
   // Staff can allocate an unpublished course order without exposing it.
   // Waiving a single allocation does not grant an account exemption.
-  const [unqualified, privateDraft, conflictedDraft] = Array.from(
-    { length: 3 },
-    randomUUID,
-  );
+  const [
+    unqualified,
+    privateDraft,
+    conflictedDraft,
+    privateRun,
+    conflictedRun,
+  ] = Array.from({ length: 5 }, randomUUID);
   await sql(`
     insert into auth.users(id,email,email_confirmed_at)
       values (${q(unqualified)}, ${q(unqualified + "@example.invalid")}, now());
     insert into public.user_roles(user_id,role) values (${q(unqualified)},'lecturer');
+    insert into public.course_runs(id,template_id)
+    values (${q(privateRun)},${q(template)}),(${q(conflictedRun)},${q(template)});
     insert into public.jobs(id,course_run_id,title,customer_name,delivery_type,status,amount,currency,rate_unit,total_amount,terms,requires_contract)
     values
-      (${q(privateDraft)},${q(run)},'Fictional private order','Fictional','online','draft',100,'EUR','fixed_total',100,'Terms',true),
-      (${q(conflictedDraft)},${q(run)},'Fictional conflicting order','Fictional','online','draft',100,'EUR','fixed_total',100,'Terms',true);
+      (${q(privateDraft)},${q(privateRun)},'Fictional private order','Fictional','online','draft',100,'EUR','fixed_total',100,'Terms',true),
+      (${q(conflictedDraft)},${q(conflictedRun)},'Fictional conflicting order','Fictional','online','draft',100,'EUR','fixed_total',100,'Terms',true);
     insert into public.job_sessions(job_id,starts_at,ends_at) values
       (${q(privateDraft)},'2040-03-10 09:00Z','2040-03-10 10:00Z'),
       (${q(conflictedDraft)},'2040-03-10 09:30Z','2040-03-10 10:30Z');
