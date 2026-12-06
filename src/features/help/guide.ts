@@ -1,7 +1,7 @@
 export type GuideArea =
   "access" | "courses" | "administration" | "integrations" | "portal";
 
-/** Bilingual authored content plus optional visibility hints for a known portal destination. */
+/** Bilingual authored content for a known portal destination. */
 export type GuideModule = {
   id: string;
   path: string;
@@ -12,8 +12,6 @@ export type GuideModule = {
   problem: { de: string; en: string };
   resolution: { de: string[]; en: string[] };
   keywords: string[];
-  roles?: string[];
-  permission?: string;
 };
 
 /** Select German language variants; all other language tags use the authored English fallback. */

@@ -11,8 +11,22 @@ import { PublishOfferDraft } from "../jobs/publish-draft";
 import { OfferBoard } from "../jobs/board";
 import { JobDateRange } from "../jobs/session-range";
 import { resolveJobSessions } from "../jobs/session-schedule";
-import { lazy, Suspense, useEffect, useState } from "react";
-import { useFieldArray, useForm, useWatch } from "react-hook-form";
+import {
+  lazy,
+  Suspense,
+  type ReactNode,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
+import {
+  type FieldErrors,
+  useFieldArray,
+  useForm,
+  useWatch,
+} from "react-hook-form";
 import { z } from "zod";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -48,7 +62,10 @@ import {
 } from "./offer-creator-draft-schema";
 import type { OfferDraftEditor } from "./offer-creator-drafts";
 import { DraftSaveBar } from "../operations/course-creator-drafts";
-import { defaultClaimDeadline } from "./offer-claim-deadline";
+import {
+  defaultClaimDeadline,
+  validClaimDeadline,
+} from "./offer-claim-deadline";
 import "./offer-draft-library.css";
 import "./course-i18n";
 import "../jobs/lifecycle-i18n";
@@ -87,7 +104,11 @@ const OfferCreatorDrafts = lazy(() => import("./offer-creator-drafts"));
 type CourseOfferSource = CourseRunJobDefaults & {
   planningBudget?: CourseTemplatePlanningBudget;
   returnToCourse?: boolean;
+  startAtCompensation?: boolean;
+  onDraftPendingChange?: (pending: boolean) => void;
 };
+const offerSteps = ["detailsStep", "compensationStep", "reviewStep"] as const;
+type OfferStep = (typeof offerSteps)[number];
 
 /** Create the complete offer and bind a course-derived request to its reviewed source revision. */
 function JobForm({
@@ -100,6 +121,30 @@ function JobForm({
   // Keep the reviewed source stable while editing money. A background refetch
   // must not silently replace the schedule or bypass the server revision check.
   const [courseRun] = useState(initialSource);
+  const guided = Boolean(courseRun?.returnToCourse);
+  const [step, setStep] = useState<OfferStep>(
+    courseRun?.startAtCompensation ? "compensationStep" : "detailsStep",
+  );
+  const stepIndex = offerSteps.indexOf(step);
+  const stepId = useId();
+  const stepHeadings = useRef<Partial<Record<OfferStep, HTMLHeadingElement>>>(
+    {},
+  );
+  const focusStep = useRef(false);
+  function goToStep(target: OfferStep) {
+    if (target === step) {
+      stepHeadings.current[target]?.focus();
+      return;
+    }
+    focusStep.current = true;
+    setStep(target);
+  }
+  useLayoutEffect(() => {
+    if (focusStep.current) {
+      focusStep.current = false;
+      stepHeadings.current[step]?.focus();
+    }
+  }, [step]);
   const { t, i18n } = useTranslation();
   const courseText = useTranslation("courseOffer").t;
   const draftText = useTranslation("courseCreator").t;
@@ -178,6 +223,7 @@ function JobForm({
   const {
     register,
     handleSubmit,
+    trigger,
     control,
     reset,
     setValue,
@@ -185,6 +231,7 @@ function JobForm({
     getValues,
     formState: { errors, isDirty },
   } = useForm<Values>({
+    shouldFocusError: !guided,
     resolver: zodResolver(
       courseRun
         ? schema.extend({
@@ -363,14 +410,7 @@ function JobForm({
       const deadline = claim_deadline
         ? zonedInstant(claim_deadline, deadlineZone)
         : null;
-      if (
-        claim_deadline &&
-        (!deadline ||
-          Date.parse(deadline) <= Date.now() ||
-          sessions.some(
-            (session) => Date.parse(deadline) >= Date.parse(session.starts_at),
-          ))
-      ) {
+      if (claim_deadline && !validClaimDeadline(deadline, sessions)) {
         setError("claim_deadline", { type: "validate" });
         throw new Error("invalid_deadline");
       }
@@ -524,6 +564,55 @@ function JobForm({
         }}
       />
     );
+
+  function stepPanel(panel: OfferStep, children: ReactNode) {
+    if (!guided) return children;
+    // Keep every input registered when moving between steps.
+    return (
+      <section
+        className="offer-creation-step"
+        id={`${stepId}-${panel}`}
+        aria-labelledby={`${stepId}-${panel}-title`}
+        hidden={step !== panel}
+      >
+        <h3
+          id={`${stepId}-${panel}-title`}
+          ref={(heading) => {
+            if (heading) stepHeadings.current[panel] = heading;
+          }}
+          tabIndex={-1}
+        >
+          {courseText(panel)}
+        </h3>
+        {children}
+      </section>
+    );
+  }
+  function showInvalidStep(fields: FieldErrors<Values>) {
+    if (!guided) return;
+    goToStep(
+      fields.title || fields.description || fields.terms
+        ? "detailsStep"
+        : fields.amount || fields.total_amount || fields.capacity
+          ? "compensationStep"
+          : "reviewStep",
+    );
+  }
+  async function advance() {
+    const valid =
+      step === "detailsStep"
+        ? await trigger(["title", "description", "terms"], {
+            shouldFocus: true,
+          })
+        : !internalOfferBlocked &&
+          !Number.isNaN(percent) &&
+          (await trigger(["capacity", "amount", "total_amount"], {
+            shouldFocus: true,
+          }));
+    const next = offerSteps[stepIndex + 1];
+    if (valid && next) goToStep(next);
+  }
+
   const pricingFields = !internalOnly && (
     <>
       {fullFinance && courseRun?.organisation_id && (
@@ -583,6 +672,17 @@ function JobForm({
           netWhenBlank={!fullFinance}
           disabled={create.isPending}
         />
+      )}
+      {guided && courseRun?.planningBudget && (
+        <p className="muted">
+          {courseText("templateBudget", {
+            amount: money(
+              courseRun.planningBudget.amount,
+              courseRun.planningBudget.currency,
+              i18n.language,
+            ),
+          })}
+        </p>
       )}
       <div className="form-row offer-pricing-fields">
         <Field
@@ -686,12 +786,23 @@ function JobForm({
   );
   return (
     <form
-      className="panel admin-form offer-editor"
+      className={
+        guided
+          ? "panel admin-form offer-editor offer-editor-guided"
+          : "panel admin-form offer-editor"
+      }
       noValidate
-      onSubmit={handleSubmit((values) => {
-        setReviewOnSave(false);
-        create.mutate(courseRun ? { ...values, publish: false } : values);
-      })}
+      onSubmit={(event) => {
+        if (guided && step !== "reviewStep") {
+          event.preventDefault();
+          if (!create.isPending && !done) void advance();
+          return;
+        }
+        void handleSubmit((values) => {
+          setReviewOnSave(false);
+          create.mutate(courseRun ? { ...values, publish: false } : values);
+        }, showInvalidStep)(event);
+      }}
     >
       <h2>{courseRun ? courseText("fromCourse") : t("createJob")}</h2>
       {staleDraft && (
@@ -708,19 +819,44 @@ function JobForm({
       )}
       {courseRun && (
         <>
-          <p>{courseText("sourceHelp")}</p>
-          <h3>{courseRun.title}</h3>
-          <p>
-            {[
-              courseRun.customer_name,
-              t(courseRun.delivery_type),
-              courseRun.location,
-              courseRun.time_zone,
-            ]
-              .filter(Boolean)
-              .join(" · ")}
-          </p>
+          {!guided && <p>{courseText("sourceHelp")}</p>}
+          <div className={guided ? "offer-creation-source" : undefined}>
+            <h3>{courseRun.title}</h3>
+            <p>
+              {[
+                courseRun.customer_name,
+                t(courseRun.delivery_type),
+                courseRun.location,
+                courseRun.time_zone,
+              ]
+                .filter(Boolean)
+                .join(" · ")}
+            </p>
+          </div>
         </>
+      )}
+      {guided && (
+        <nav
+          className="offer-creation-nav"
+          aria-label={courseText("creationSteps")}
+        >
+          <ol>
+            {offerSteps.map((item, index) => (
+              <li key={item}>
+                <Button
+                  type="button"
+                  variant={step === item ? "secondary" : "ghost"}
+                  aria-current={step === item ? "step" : undefined}
+                  aria-controls={`${stepId}-${item}`}
+                  disabled={create.isPending || done}
+                  onClick={() => goToStep(item)}
+                >
+                  <span aria-hidden="true">{index + 1}</span> {courseText(item)}
+                </Button>
+              </li>
+            ))}
+          </ol>
+        </nav>
       )}
       <fieldset
         className="contents"
@@ -871,179 +1007,265 @@ function JobForm({
             </fieldset>
           </>
         )}
-        <fieldset className="offer-setup">
-          <legend>{courseText("offerSetup")}</legend>
-          <Field
-            id="job-capacity"
-            label={lifeText("positions")}
-            hint={lifeText("perPositionHint")}
-            error={Boolean(errors.capacity)}
-          >
-            <input
-              id="job-capacity"
-              type="number"
-              min="1"
-              max="20"
-              step="1"
-              {...register("capacity", { valueAsNumber: true })}
-            />
-          </Field>
-          {hasCompanyRoster && (
-            <div className="offer-audience">
-              <label className="checkbox-label">
-                <input
-                  type="checkbox"
-                  checked={internalOnly}
-                  disabled={courseRun?.company_only_course || create.isPending}
-                  aria-describedby="offer-audience-hint"
-                  onChange={(event) =>
-                    setInternalPreference(event.target.checked)
-                  }
-                />
-                {courseText("companyOnly")}
-              </label>
-              <p id="offer-audience-hint" className="muted">
-                {courseText(
-                  courseRun?.company_only_course
-                    ? "companyAudiencePreconfigured"
-                    : "companyAudienceHelp",
-                )}
-              </p>
-              {internalOnly && <p>{priceText("internalStaffing")}</p>}
-            </div>
-          )}
-          {internalOfferBlocked && (
-            <Notice kind="error">{courseText("companyRosterNeeded")}</Notice>
-          )}
-        </fieldset>
-        {pricingFields &&
-          (courseRun ? (
-            <fieldset>
-              <legend>
-                {courseText(gross ? "grossPricing" : "lecturerPricing")}
-              </legend>
-              <p className="muted">
-                {courseText(gross ? "grossPricingHint" : "lecturerPricingHint")}
-              </p>
-              {pricingFields}
-            </fieldset>
-          ) : (
-            pricingFields
-          ))}
-        {courseRun && (
+        {stepPanel(
+          "compensationStep",
           <>
-            <section className="course-offer-schedule">
-              <h3>{courseText("schedule")}</h3>
-              <SessionScroll label={courseText("schedule")}>
-                <ol className="session-list">
-                  {courseRun.sessions.map((row) => (
-                    <li key={row.source_course_session_id}>
-                      <div>
-                        <strong>
-                          {dateTime(
-                            row.starts_at,
-                            i18n.language,
-                            courseRun.time_zone,
-                          )}
-                        </strong>
-                        <span>
-                          {dateTime(
-                            row.ends_at,
-                            i18n.language,
-                            courseRun.time_zone,
-                          )}
-                        </span>
-                      </div>
-                    </li>
-                  ))}
-                </ol>
-              </SessionScroll>
-              <div className="form-actions">
-                <Button asChild variant="secondary">
-                  <Link to={`/courses?run=${courseRun.course_run_id}`}>
-                    {courseText("plan")}
-                  </Link>
-                </Button>
-              </div>
-            </section>
-            <BuildingBlockReference templateId={courseRun.template_id} />
-          </>
-        )}
-        {courseRun && (
-          <fieldset>
-            <legend>{courseText("listingHeading")}</legend>
-            <Field
-              id="job-title"
-              label={courseText("listingTitle")}
-              error={Boolean(errors.title)}
-            >
-              <input id="job-title" maxLength={200} {...register("title")} />
-            </Field>
-            <Field
-              id="job-description"
-              label={courseText("listingDescription")}
-              error={Boolean(errors.description)}
-            >
-              <textarea
-                id="job-description"
-                rows={5}
-                maxLength={12000}
-                {...register("description")}
-              />
-            </Field>
-          </fieldset>
-        )}
-        <Field
-          id="job-terms"
-          label={courseRun ? courseText("optionalTerms") : t("terms")}
-          error={Boolean(errors.terms)}
-          hint={courseRun ? undefined : t("totalHint")}
-        >
-          <textarea id="job-terms" rows={4} {...register("terms")} />
-        </Field>
-        {!courseRun && (
-          <details className="offer-topic-picker">
-            <summary>
-              {t("requirements")} ({selectedTopicIds.length})
-            </summary>
-            <div className="offer-topic-options">
-              {selectableTopics(topics.data ?? [], selectedTopicIds).map(
-                (topic) => (
-                  <label key={topic.id} className="checkbox-label">
+            <fieldset className="offer-setup">
+              <legend>{courseText("offerSetup")}</legend>
+              <Field
+                id="job-capacity"
+                label={lifeText("positions")}
+                hint={lifeText("perPositionHint")}
+                error={Boolean(errors.capacity)}
+              >
+                <input
+                  id="job-capacity"
+                  type="number"
+                  min="1"
+                  max="20"
+                  step="1"
+                  {...register("capacity", { valueAsNumber: true })}
+                />
+              </Field>
+              {hasCompanyRoster && (
+                <div className="offer-audience">
+                  <label className="checkbox-label">
                     <input
                       type="checkbox"
-                      value={topic.id}
-                      {...register("topic_ids")}
+                      checked={internalOnly}
+                      disabled={
+                        courseRun?.company_only_course || create.isPending
+                      }
+                      aria-describedby="offer-audience-hint"
+                      onChange={(event) =>
+                        setInternalPreference(event.target.checked)
+                      }
                     />
-                    {i18n.language.startsWith("de")
-                      ? topic.label_de
-                      : topic.label_en}
-                    {topic.archived_at &&
-                      ` (${i18n.getFixedT(i18n.language, "taxonomy")("archived")})`}
+                    {courseText("companyOnly")}
                   </label>
-                ),
+                  <p id="offer-audience-hint" className="muted">
+                    {courseText(
+                      courseRun?.company_only_course
+                        ? "companyAudiencePreconfigured"
+                        : "companyAudienceHelp",
+                    )}
+                  </p>
+                  {internalOnly && <p>{priceText("internalStaffing")}</p>}
+                </div>
               )}
-            </div>
-          </details>
+              {internalOfferBlocked && (
+                <Notice kind="error">
+                  {courseText("companyRosterNeeded")}
+                </Notice>
+              )}
+            </fieldset>
+            {pricingFields &&
+              (courseRun ? (
+                <fieldset>
+                  <legend>
+                    {courseText(gross ? "grossPricing" : "lecturerPricing")}
+                  </legend>
+                  <p className="muted">
+                    {courseText(
+                      gross ? "grossPricingHint" : "lecturerPricingHint",
+                    )}
+                  </p>
+                  {pricingFields}
+                </fieldset>
+              ) : (
+                pricingFields
+              ))}
+          </>,
         )}
-        <Field
-          id="job-claim-deadline"
-          label={lifeText("deadline")}
-          hint={courseText("claimDeadlineHelp", { zone: deadlineZone })}
-          error={Boolean(errors.claim_deadline)}
-        >
-          <input
-            id="job-claim-deadline"
-            type="datetime-local"
-            {...register("claim_deadline", {
-              onChange: () => setDeadlineOverrideZone(deadlineZone),
-            })}
-          />
-        </Field>
-        <p>{t("courseTakeoverRequirements")}</p>
+        {stepPanel(
+          "detailsStep",
+          <>
+            {courseRun && (
+              <>
+                {guided && (
+                  <p className="muted">{courseText("guidedSourceHelp")}</p>
+                )}
+                <section className="course-offer-schedule">
+                  <h3>{courseText("schedule")}</h3>
+                  <SessionScroll label={courseText("schedule")}>
+                    <ol className="session-list">
+                      {courseRun.sessions.map((row) => (
+                        <li key={row.source_course_session_id}>
+                          <div>
+                            <strong>
+                              {dateTime(
+                                row.starts_at,
+                                i18n.language,
+                                courseRun.time_zone,
+                              )}
+                            </strong>
+                            <span>
+                              {dateTime(
+                                row.ends_at,
+                                i18n.language,
+                                courseRun.time_zone,
+                              )}
+                            </span>
+                          </div>
+                        </li>
+                      ))}
+                    </ol>
+                  </SessionScroll>
+                  <div className="form-actions">
+                    <Button asChild variant="secondary">
+                      <Link to={`/courses?run=${courseRun.course_run_id}`}>
+                        {courseText("plan")}
+                      </Link>
+                    </Button>
+                  </div>
+                </section>
+                <BuildingBlockReference templateId={courseRun.template_id} />
+              </>
+            )}
+            {courseRun && (
+              <fieldset>
+                <legend>{courseText("listingHeading")}</legend>
+                <Field
+                  id="job-title"
+                  label={courseText("listingTitle")}
+                  error={Boolean(errors.title)}
+                >
+                  <input
+                    id="job-title"
+                    maxLength={200}
+                    {...register("title")}
+                  />
+                </Field>
+                <Field
+                  id="job-description"
+                  label={courseText("listingDescription")}
+                  error={Boolean(errors.description)}
+                >
+                  <textarea
+                    id="job-description"
+                    rows={5}
+                    maxLength={12000}
+                    {...register("description")}
+                  />
+                </Field>
+              </fieldset>
+            )}
+            <Field
+              id="job-terms"
+              label={courseRun ? courseText("optionalTerms") : t("terms")}
+              error={Boolean(errors.terms)}
+              hint={courseRun ? undefined : t("totalHint")}
+            >
+              <textarea id="job-terms" rows={4} {...register("terms")} />
+            </Field>
+            {!courseRun && (
+              <details className="offer-topic-picker">
+                <summary>
+                  {t("requirements")} ({selectedTopicIds.length})
+                </summary>
+                <div className="offer-topic-options">
+                  {selectableTopics(topics.data ?? [], selectedTopicIds).map(
+                    (topic) => (
+                      <label key={topic.id} className="checkbox-label">
+                        <input
+                          type="checkbox"
+                          value={topic.id}
+                          {...register("topic_ids")}
+                        />
+                        {i18n.language.startsWith("de")
+                          ? topic.label_de
+                          : topic.label_en}
+                        {topic.archived_at &&
+                          ` (${i18n.getFixedT(i18n.language, "taxonomy")("archived")})`}
+                      </label>
+                    ),
+                  )}
+                </div>
+              </details>
+            )}
+          </>,
+        )}
+        {stepPanel(
+          "reviewStep",
+          <>
+            {guided && step === "reviewStep" && (
+              <dl className="offer-creation-review">
+                <div>
+                  <dt>{courseText("listingTitle")}</dt>
+                  <dd>{getValues("title") || "—"}</dd>
+                </div>
+                <div>
+                  <dt>{courseText("schedule")}</dt>
+                  <dd>
+                    {courseText("scheduledCount", {
+                      count: courseRun?.sessions.length ?? 0,
+                    })}
+                  </dd>
+                </div>
+                <div>
+                  <dt>{courseText("reviewAudience")}</dt>
+                  <dd>
+                    {courseText(
+                      internalOnly ? "reviewCompany" : "reviewMarketplace",
+                    )}
+                  </dd>
+                </div>
+                <div>
+                  <dt>{courseText("reviewBilling")}</dt>
+                  <dd>
+                    {internalOnly
+                      ? courseText("reviewNoBilling")
+                      : Number.isFinite(watchedTotal)
+                        ? `${gross ? priceText("grossTotal") : courseText("lecturerPricing")} · ${money(watchedTotal, watchedCurrency, i18n.language)}`
+                        : "—"}
+                  </dd>
+                </div>
+              </dl>
+            )}
+            <Field
+              id="job-claim-deadline"
+              label={lifeText("deadline")}
+              hint={courseText("claimDeadlineHelp", { zone: deadlineZone })}
+              error={Boolean(errors.claim_deadline)}
+            >
+              <input
+                id="job-claim-deadline"
+                type="datetime-local"
+                {...register("claim_deadline", {
+                  onChange: () => setDeadlineOverrideZone(deadlineZone),
+                })}
+              />
+            </Field>
+            {!guided && <p>{t("courseTakeoverRequirements")}</p>}
+          </>,
+        )}
       </fieldset>
+      {guided && !done && (
+        <div className="form-actions offer-creation-navigation">
+          {stepIndex > 0 && (
+            <Button
+              type="button"
+              variant="secondary"
+              disabled={create.isPending}
+              onClick={() => goToStep(offerSteps[stepIndex - 1]!)}
+            >
+              {draftText("previousStep")}
+            </Button>
+          )}
+          {step !== "reviewStep" && (
+            <Button
+              type="button"
+              disabled={create.isPending}
+              onClick={() => void advance()}
+            >
+              {draftText("nextStep")}
+            </Button>
+          )}
+        </div>
+      )}
       {courseRun ? (
-        !done && (
+        !done &&
+        (!guided || step === "reviewStep") && (
           <div className="form-actions">
             <Button
               type="button"
@@ -1055,12 +1277,14 @@ function JobForm({
                 create.isPending ||
                 done
               }
-              onClick={handleSubmit((values) => {
-                setReviewOnSave(true);
-                create.mutate({ ...values, publish: false });
-              })}
+              onClick={(event) => {
+                void handleSubmit((values) => {
+                  setReviewOnSave(true);
+                  create.mutate({ ...values, publish: false });
+                }, showInvalidStep)(event);
+              }}
             >
-              {courseText("saveAndReview")}
+              {courseText(guided ? "reviewPublication" : "saveAndReview")}
             </Button>
             <Button
               type="submit"
@@ -1102,6 +1326,7 @@ function JobForm({
           saver={draft}
           busy={create.isPending}
           onReload={draft.reload}
+          onPendingChange={courseRun?.onDraftPendingChange}
         />
       )}
       {Object.keys(errors).length > 0 && (
@@ -1222,9 +1447,13 @@ function JobForm({
 export function CourseOfferForm({
   runId,
   returnToCourse = false,
+  startAtCompensation = false,
+  onDraftPendingChange,
 }: {
   runId: string;
   returnToCourse?: boolean;
+  startAtCompensation?: boolean;
+  onDraftPendingChange?: (pending: boolean) => void;
 }) {
   const { t } = useTranslation();
   const courseText = useTranslation("courseOffer").t;
@@ -1273,6 +1502,8 @@ export function CourseOfferForm({
         ...course.data,
         planningBudget: budget.data ?? undefined,
         returnToCourse,
+        startAtCompensation,
+        onDraftPendingChange,
       }}
     />
   );

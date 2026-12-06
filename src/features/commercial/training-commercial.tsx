@@ -744,7 +744,6 @@ export function TrainingCompensationPanel({
     enabled: open,
     retry: false,
   });
-  if (offer.data === null) return null;
   return (
     <details
       className="training-commercial-group"
@@ -754,7 +753,6 @@ export function TrainingCompensationPanel({
       <summary>{t("title")}</summary>
       {open && (
         <>
-          <p className="muted">{t("description")}</p>
           {offer.isPending && <Loading />}
           {offer.isError && (
             <Notice kind="error">
@@ -769,8 +767,12 @@ export function TrainingCompensationPanel({
             </Notice>
           )}
           {saved && <Notice kind="success">{t("saved")}</Notice>}
+          {offer.isSuccess && offer.data === null && (
+            <p className="muted">{t("unavailable")}</p>
+          )}
           {offer.data && (
             <>
+              <p className="muted">{t("description")}</p>
               {offer.data.accepted.map(({ claim_id, snapshot }) => (
                 <Breakdown key={claim_id} projection={snapshot} accepted />
               ))}

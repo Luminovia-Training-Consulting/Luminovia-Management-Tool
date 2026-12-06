@@ -1,3 +1,4 @@
+import { selectPortalPreference } from "./helpers/preferences";
 import {expect, test} from "@playwright/test";
 import {readFile} from "node:fs/promises";
 import {DateTime} from "luxon";
@@ -57,7 +58,7 @@ test("calendar ICS is a fresh authorized download, private events require opt-in
                 .eq("id", id),
         );
         await privateEvents.check();
-        await page.getByLabel("Sprache", {exact: true}).selectOption("en");
+        await selectPortalPreference(page, "language", "en");
         downloadEvent = page.waitForEvent("download");
         await page
             .getByRole("button", {name: "Download ICS file", exact: true})

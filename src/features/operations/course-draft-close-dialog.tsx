@@ -7,11 +7,13 @@ import "./course-creator-drafts-i18n";
 export function CourseDraftCloseDialog({
   open,
   pending,
+  offer = false,
   onResume,
   onClose,
 }: {
   open: boolean;
   pending: boolean;
+  offer?: boolean;
   onResume: () => void;
   onClose: () => void;
 }) {
@@ -22,7 +24,7 @@ export function CourseDraftCloseDialog({
       onOpenChange={(next) => {
         if (!next) onResume();
       }}
-      title={t("closeDraftTitle")}
+      title={t(offer ? "closeOfferDraftTitle" : "closeDraftTitle")}
       description={t(pending ? "closeUnsavedDraft" : "closeSavedDraft")}
     >
       <div className="form-actions">
@@ -34,7 +36,9 @@ export function CourseDraftCloseDialog({
           variant={pending ? "danger" : "default"}
           onClick={onClose}
         >
-          {t(pending ? "closeAnyway" : "closeDraft")}
+          {t(
+            pending ? "closeAnyway" : offer ? "closeOfferDraft" : "closeDraft",
+          )}
         </Button>
       </div>
     </Dialog>

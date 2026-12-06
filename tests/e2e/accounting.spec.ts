@@ -1,5 +1,6 @@
 /** Canonical disposable browser journey: register scanned fictional customer
  * evidence, record an actual-payment fixture and download authorized exports. */
+import { selectPortalPreference } from "./helpers/preferences";
 import { test, expect, type Download, type Locator } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
 import { randomUUID } from "node:crypto";
@@ -592,8 +593,8 @@ test("customer invoice PDF, credit evidence, payment totals and exports stay pri
     ).toBe(200);
     expect(await response.body()).toEqual(bytes);
     expect(await contents(await pdfPromise)).toEqual(bytes);
-    await clientPage.getByLabel("Sprache", { exact: true }).selectOption("en");
-    await clientPage.getByLabel("Theme", { exact: true }).selectOption("dark");
+    await selectPortalPreference(clientPage, "language", "en");
+    await selectPortalPreference(clientPage, "theme", "dark");
     await expect(
       clientPage.getByRole("heading", {
         level: 1,

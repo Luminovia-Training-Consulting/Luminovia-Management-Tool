@@ -2,6 +2,7 @@
  * Browser workflows for literal comments, own revisions and reasoned password-only authentication moderation.
  * Rendered workflows are checked in isolation; this does not replace manual device/platform acceptance.
  */
+import { selectPortalPreference } from "./helpers/preferences";
 import {expect, test} from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
 import {randomUUID} from "node:crypto";
@@ -146,14 +147,14 @@ test("job comments persist, stay literal, support own edits and reasoned passwor
         await expect(
             other.getByText(`${body}\nRevised practical note`, {exact: true}),
         ).toHaveCount(0);
-        await page.getByLabel("Sprache", {exact: true}).selectOption("en");
+        await selectPortalPreference(page, "language", "en");
         await expect(
             page.getByRole("heading", {
                 name: "Comments & teaching notes",
                 exact: true,
             }),
         ).toBeVisible();
-        await page.getByLabel("Theme", {exact: true}).selectOption("dark");
+        await selectPortalPreference(page, "theme", "dark");
         await page.evaluate(() => document.fonts.ready);
         expect(
             await page.evaluate(

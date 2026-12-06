@@ -1,4 +1,5 @@
 /** Actual desktop/mobile discovery and navigation with isolated fictional owners. */
+import { selectPortalPreference } from "./helpers/preferences";
 import {expect, test} from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
 import {randomUUID} from "node:crypto";
@@ -76,7 +77,7 @@ test("universal search finds own wiki drafts, keeps foreign drafts private and o
             page.getByText(`${needle} peer private`, {exact: true}),
         ).toHaveCount(0);
         await field.fill("Unsaved authored search");
-        await page.getByLabel("Sprache", {exact: true}).selectOption("en");
+        await selectPortalPreference(page, "language", "en");
         await expect(
             page.getByRole("searchbox", {name: "Search term", exact: true}),
         ).toHaveValue("Unsaved authored search");
@@ -111,13 +112,20 @@ test("universal search finds own wiki drafts, keeps foreign drafts private and o
         if (testInfo.project.use.hasTouch) {
             await page.setViewportSize({width: 320, height: 600});
             const actions = page.locator(".topbar-actions");
-            const language = await actions.getByLabel("Language", {exact: true}).boundingBox();
-            const theme = await actions.getByLabel("Theme", {exact: true}).boundingBox();
+            const account = actions.locator(".account-menu");
+            const languageField = account.getByRole("combobox", {name: "Language", exact: true});
+            const themeField = account.getByRole("combobox", {name: "Theme", exact: true});
+            await expect(languageField).toBeHidden();
+            await expect(themeField).toBeHidden();
+            await account.locator(":scope > summary").click();
+            const language = await languageField.boundingBox();
+            const theme = await themeField.boundingBox();
             expect(language!.width).toBeGreaterThanOrEqual(44);
             expect(language!.height).toBeGreaterThanOrEqual(44);
             expect(theme!.height).toBeGreaterThanOrEqual(44);
-            expect(theme!.x - (language!.x + language!.width)).toBeGreaterThanOrEqual(6);
+            expect(theme!.y - (language!.y + language!.height)).toBeGreaterThanOrEqual(6);
             expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
+            await page.keyboard.press("Escape");
         }
         await result.click();
         await expect(page).toHaveURL(new RegExp(`/chats/forum\\?view=articles&page=${pages[0]}`));

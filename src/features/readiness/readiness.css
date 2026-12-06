@@ -379,39 +379,6 @@
   margin: 0;
 }
 
-.readiness-ring {
-  inline-size: 7rem;
-  aspect-ratio: 1;
-  display: grid;
-  place-items: center;
-  position: relative;
-  flex: none;
-}
-
-.readiness-ring > svg {
-  position: absolute;
-  inset: 0;
-  inline-size: 100%;
-  block-size: 100%;
-  transform: rotate(-90deg);
-  fill: none;
-  stroke: var(--line);
-  stroke-width: 3px;
-}
-
-.readiness-ring circle + circle {
-  stroke: var(--brand);
-  stroke-linecap: round;
-}
-
-.readiness-ring[aria-valuenow="0"] circle + circle {
-  visibility: hidden;
-}
-
-.readiness-ring strong {
-  font-size: 1.25rem;
-}
-
 .readiness-ring-control {
   position: relative;
   display: grid;
@@ -463,4 +430,18 @@
   display: flex;
   flex-wrap: wrap;
   gap: 0.5rem;
+}
+
+.readiness-preparation-date {
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+}
+
+.readiness-day-ring {
+  inline-size: 3.25rem;
+}
+
+.readiness-day-ring strong {
+  font-size: 0.75rem;
 }

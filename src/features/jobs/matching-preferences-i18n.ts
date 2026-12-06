@@ -23,9 +23,14 @@ const labels = {
     "Unterrichtszeiten beziehen sich auf deine Profilzeitzone.",
     "Teaching hours use the time zone in your profile.",
   ],
-  requirements: [
-    "Verbindliche Zuweisungsvoraussetzungen",
-    "Mandatory assignment requirements",
+  requirements: ["Fachliche Anforderungen", "Teaching requirements"],
+  requirementsHint: [
+    "Hier legst du fest, welche Qualifikationen und Unterrichtssprachen für diesen Auftrag erforderlich sind.",
+    "Set the qualifications and teaching languages required for this assignment.",
+  ],
+  noRequirements: [
+    "Für diesen Auftrag sind keine zusätzlichen Qualifikationen oder Unterrichtssprachen festgelegt.",
+    "This assignment has no additional qualification or teaching language requirements.",
   ],
   requireEvidence: [
     "Geprüften Zertifikatsnachweis verlangen",

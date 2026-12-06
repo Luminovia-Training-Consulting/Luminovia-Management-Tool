@@ -31,9 +31,9 @@ test("mobile header panels fit a wrapped toolbar and return keyboard focus", asy
     await page.keyboard.press("Enter");
     await expect(page.locator("main#main")).toBeFocused();
     const header = page.locator(".topbar");
-    const language = header.getByLabel(/^(Sprache|Language)$/);
-    const theme = header.getByLabel(/^(Farbschema|Theme)$/);
     const account = header.locator(".account-menu");
+    const language = account.getByRole("combobox", { name: /^(Sprache|Language)$/ });
+    const theme = account.getByRole("combobox", { name: /^(Farbschema|Theme)$/ });
     const more = header.locator(".mobile-more");
     const bell = header.locator(".notification-menu");
 
@@ -41,6 +41,10 @@ test("mobile header panels fit a wrapped toolbar and return keyboard focus", asy
       ["de", "light"],
       ["en", "dark"],
     ]) {
+      await expect(language).toBeHidden();
+      await expect(theme).toBeHidden();
+      const accountTrigger = account.locator("summary");
+      await accountTrigger.click();
       await language.selectOption(locale);
       await theme.selectOption(appearance);
       await expect(page.locator("html")).toHaveAttribute("lang", locale);
@@ -49,8 +53,6 @@ test("mobile header panels fit a wrapped toolbar and return keyboard focus", asy
         appearance,
       );
 
-      const accountTrigger = account.locator("summary");
-      await accountTrigger.click();
       await expectInsideViewport(account.locator(".account-menu-panel"));
       const signout = { name: /^(Abmelden|Sign out)$/ };
       await expect(account.getByRole("button", signout)).toHaveCount(0);

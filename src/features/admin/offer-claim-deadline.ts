@@ -1,6 +1,18 @@
 import { DateTime } from "luxon";
 import { validZone, zonedInstant } from "../../lib/dates";
 
+/** A manually set deadline must fall before all sessions and still be in the future. */
+export function validClaimDeadline(
+  deadline: string | null,
+  sessions: readonly { starts_at: string }[],
+): boolean {
+  const timestamp = deadline ? Date.parse(deadline) : Number.NaN;
+  return (
+    timestamp > Date.now() &&
+    sessions.every(({ starts_at }) => timestamp < Date.parse(starts_at))
+  );
+}
+
 /**
  * Default to the final editable minute of the deadline date, in the offer's
  * local calendar. Use today for short-notice sessions and always close before

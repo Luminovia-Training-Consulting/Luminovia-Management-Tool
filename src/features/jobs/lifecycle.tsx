@@ -29,6 +29,7 @@ import {
   zonedInstantForEdit,
 } from "../../lib/dates";
 import { useOnline } from "../../lib/online";
+import { portalInternalEdition } from "../../lib/installation-brand";
 import type { Job } from "../../lib/types";
 import { Button } from "../../components/ui/button";
 import { Dialog } from "../../components/ui/dialog";
@@ -246,6 +247,11 @@ export function JobLifecyclePanel({
         canChangeStatus ||
         info.can_duplicate ||
         (!editButtonTarget && canEdit)));
+  const publicationOptions = info.can_manage && portalInternalEdition && (
+    <Suspense fallback={null}>
+      <JobPublicationWindow actor={session!.user.id} job={job.id} />
+    </Suspense>
+  );
   const openConfirmation = (kind: Confirmation["kind"], claim?: string) => {
     setReason("");
     // Retain the exact instant behind an ambiguous fall-back wall time until the user edits it.
@@ -682,7 +688,6 @@ export function JobLifecyclePanel({
           {info.can_manage && online && (
             <div className="job-life-settings">
               <Suspense fallback={<Loading />}>
-                <JobPublicationWindow actor={session!.user.id} job={job.id} />
                 <AssignmentMatchingRequirements
                   actor={session!.user.id}
                   job={job.id}
@@ -692,7 +697,7 @@ export function JobLifecyclePanel({
           )}
         </section>
       )}
-      {hasOfferActions && (
+      {hasOfferActions ? (
         <section className="job-life-group">
           <h3>{t("offerActionsHeading")}</h3>
           <div className="job-life-actions">
@@ -759,7 +764,10 @@ export function JobLifecyclePanel({
               <PermanentDeleteAction kind="job" id={job.id} label={job.title} />
             )}
           </div>
+          {publicationOptions}
         </section>
+      ) : (
+        publicationOptions
       )}
       <Dialog
         open={Boolean(confirmation)}

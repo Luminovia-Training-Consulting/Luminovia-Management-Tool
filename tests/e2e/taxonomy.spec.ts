@@ -2,6 +2,7 @@
  * Browser workflows for shared topic hierarchies and lecturer access limited to discovery.
  * Rendered workflows are checked in isolation; this does not replace manual device/platform acceptance.
  */
+import { selectPortalPreference } from "./helpers/preferences";
 import {expect, type Page, test} from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
 import {randomUUID} from "node:crypto";
@@ -101,7 +102,7 @@ test("management edits a real shared hierarchy while lecturers only discover per
         await page
             .getByLabel("Beschreibung (Deutsch)", {exact: true})
             .fill(draft);
-        await page.getByLabel("Sprache", {exact: true}).selectOption("en");
+        await selectPortalPreference(page, "language", "en");
         await expect(
             page.getByLabel("Description (German)", {exact: true}),
         ).toHaveValue(draft);
@@ -110,7 +111,7 @@ test("management edits a real shared hierarchy while lecturers only discover per
             .fill("Fictional tool for the shared course catalogue.");
         await page.getByRole("button", {name: "Save", exact: true}).click();
         await expect(page.getByRole("dialog")).not.toBeVisible();
-        await page.getByLabel("Theme", {exact: true}).selectOption("dark");
+        await selectPortalPreference(page, "theme", "dark");
         await expect(
             page.getByLabel("Search catalogue", {exact: true}),
         ).toHaveValue(alias);

@@ -1,17 +1,12 @@
 /**
- * Public bilingual instructions shared by help, fictional practice and the live tour. Catalog
- * IDs/routes identify authored sections; optional role/permission hints grant no data access.
+ * Public bilingual instructions for help and fictional practice. Catalog
+ * IDs and routes identify the authored sections.
  */
 import type { GuideModule } from "./guide";
 import lmsHelpGuides from "./lms-catalog";
-export type { GuideModule } from "./guide";
-export { guideText } from "./guide";
 
-const staff = ["owner", "admin", "management", "senior_lecturer", "lecturer"];
 // Public, authored instructions only. No account records, secrets or access grants.
-// Roles/permissions help the live tour choose relevant stops; the database remains authoritative.
-// Compound commercial/qualification navigation is handled in tour-state.ts.
-export const guideModules: GuideModule[] = [
+const guideModules: GuideModule[] = [
   {
     id: "home",
     path: "/",
@@ -138,7 +133,6 @@ export const guideModules: GuideModule[] = [
   {
     id: "jobs",
     path: "/jobs",
-    roles: staff,
     title: { de: "Aufträge übernehmen", en: "Claim jobs" },
     summary: {
       de: "Finde passende Lehraufträge und prüfe den vollständigen Terminblock vor der Übernahme.",
@@ -233,7 +227,6 @@ export const guideModules: GuideModule[] = [
   {
     id: "availability",
     path: "/availability",
-    roles: staff,
     title: { de: "Verfügbarkeit", en: "Availability" },
     summary: {
       de: "Pflege eigene Zeitfenster und entscheide bewusst, was für die Einsatzplanung geteilt wird.",
@@ -491,7 +484,6 @@ export const guideModules: GuideModule[] = [
   {
     id: "client",
     path: "/client",
-    roles: ["owner", "admin", "client"],
     title: { de: "Unternehmensportal", en: "Company portal" },
     summary: {
       de: "Prüfe die für dein Unternehmenskonto freigegebenen Kurs- und Auftragsinformationen.",
@@ -528,7 +520,6 @@ export const guideModules: GuideModule[] = [
   {
     id: "my-reviews",
     path: "/my-reviews",
-    roles: ["owner", "admin", "participant"],
     title: { de: "Kursbewertungen", en: "Course reviews" },
     summary: {
       de: "Bewerte Kurse, für die dein Teilnehmendenkonto eine Bewertung abgeben darf.",
@@ -572,7 +563,6 @@ export const guideModules: GuideModule[] = [
   {
     id: "contracts",
     path: "/profile#profile-own-contract",
-    roles: ["lecturer", "senior_lecturer"],
     title: { de: "Verträge", en: "Contracts" },
     summary: {
       de: "Prüfe die für dich freigegebenen Vertragsversionen, Laufzeiten und Bestätigungen.",
@@ -698,7 +688,6 @@ export const guideModules: GuideModule[] = [
   {
     id: "clients",
     path: "/clients",
-    permission: "organisations.manage",
     title: { de: "Unternehmen", en: "Companies" },
     summary: {
       de: "Verwalte Organisationen und geschäftliche Kontakte mit entsprechender Berechtigung.",
@@ -735,7 +724,6 @@ export const guideModules: GuideModule[] = [
   {
     id: "wiki",
     path: "/chats/forum?view=articles",
-    roles: staff,
     title: { de: "Fachartikel im Forum", en: "Articles in the forum" },
     summary: {
       de: "Finde freigegebenes Wissen und erstelle mit passendem Zugang versionierte Artikel.",
@@ -781,7 +769,6 @@ export const guideModules: GuideModule[] = [
   {
     id: "forum",
     path: "/chats/forum",
-    roles: staff,
     title: { de: "Forum", en: "Forum" },
     summary: {
       de: "Besprich fachliche Fragen in freigegebenen Themen und Antworten.",
@@ -917,17 +904,17 @@ export const guideModules: GuideModule[] = [
     path: "/settings",
     title: { de: "Einstellungen", en: "Settings" },
     summary: {
-      de: "Steuere optionale persönliche Benachrichtigungen; Sprache und Darstellung stehen in der Kopfzeile.",
-      en: "Control optional personal notifications; language and appearance are in the header.",
+      de: "Stelle Sprache, Farbschema und optionale Hinweise in den persönlichen Einstellungen ein.",
+      en: "Set your language, theme and optional notifications in personal settings.",
     },
     steps: {
       de: [
-        "Wähle in der Kopfzeile Deutsch oder Englisch und Hell, Dunkel oder System.",
+        "Öffne dein Profilmenü und wähle Deutsch oder Englisch sowie Hell, Dunkel oder System.",
         "Prüfe in Einstellungen, welche optionalen Hinweise du erhalten möchtest.",
         "Speichere die Benachrichtigungswünsche online und kontrolliere die Bestätigung.",
       ],
       en: [
-        "Choose German or English and Light, Dark or System in the header.",
+        "Open your account menu and choose German or English and Light, Dark or System.",
         "Review which optional notifications you want in Settings.",
         "Save notification preferences online and check confirmation.",
       ],
@@ -960,7 +947,6 @@ export const guideModules: GuideModule[] = [
   {
     id: "admin",
     path: "/courses?section=catalogue",
-    permission: "jobs.manage",
     title: { de: "Auftragsverwaltung", en: "Job administration" },
     summary: {
       de: "Plane Termine, Besetzung und Konditionen unter Kurse und Aufträge. Du entscheidest, wann du einen Auftrag veröffentlichst.",
@@ -1011,7 +997,6 @@ export const guideModules: GuideModule[] = [
     id: "accounts",
     area: "administration",
     path: "/admin/accounts",
-    permission: "users.manage",
     title: { de: "Konten & Einladungen", en: "Accounts & invitations" },
     summary: {
       de: "Verwalte Konten und Einladungen im Umfang deiner serverseitigen Berechtigungen.",
@@ -1104,7 +1089,7 @@ export const guideModules: GuideModule[] = [
   {
     id: "audit",
     path: "/admin/audit",
-    title: { de: "Verwaltungsprotokoll", en: "Administration log" },
+    title: { de: "Verwaltungslog", en: "Activity log" },
     summary: {
       de: "Prüfe freigegebene Verwaltungsereignisse mit aktuellem Auditrecht.",
       en: "Review authorised administrative events with current audit permission.",
@@ -1128,11 +1113,11 @@ export const guideModules: GuideModule[] = [
     resolution: {
       de: [
         "Prüfe Zeitraum, Filter und aktuelles Auditrecht.",
-        "Nicht jede Aktivität ist Teil dieses Verwaltungsprotokolls. Sammle für eine Rückfrage nur Zeitpunkt, Bereich und sichtbare Fehlermeldung, keine Geheimnisse.",
+        "Nicht jede Aktivität ist Teil dieses Verwaltungslogs. Sammle für eine Rückfrage nur Zeitpunkt, Bereich und sichtbare Fehlermeldung, keine Geheimnisse.",
       ],
       en: [
         "Check date range, filters and current audit permission.",
-        "Not every activity belongs in this administration log. For support, collect only time, section and visible error text, never secrets.",
+        "Not every activity belongs in this activity log. For support, collect only time, section and visible error text, never secrets.",
       ],
     },
     keywords: [
@@ -1189,8 +1174,8 @@ const recovery = [
       en: "App update or appearance",
     },
     body: {
-      de: "Sichere noch nicht gespeicherte Eingaben, bevor du die angebotene App-Aktualisierung ausführst oder neu lädst. Prüfe Sprache und Darstellung in der Kopfzeile. Die PWA-Installation hängt von Browser und Gerät ab; private Inhalte sind kein Offline-Archiv.",
-      en: "Preserve unsaved input before applying an offered app update or reloading. Check language and appearance in the header. PWA installation depends on your browser and device; private content is not an offline archive.",
+      de: "Sichere noch nicht gespeicherte Eingaben, bevor du die angebotene App-Aktualisierung ausführst oder neu lädst. Prüfe Sprache und Farbschema im Profilmenü. Die PWA-Installation hängt von Browser und Gerät ab; private Inhalte sind kein Offline-Archiv.",
+      en: "Preserve unsaved input before applying an offered app update or reloading. Check language and theme in your account menu. PWA installation depends on your browser and device; private content is not an offline archive.",
     },
     topic: "settings",
   },

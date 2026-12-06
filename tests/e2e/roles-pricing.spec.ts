@@ -1,4 +1,5 @@
 /** Exercise delegated account roles and private compensation through real browser and API sessions. */
+import { selectPortalPreference } from "./helpers/preferences";
 import {expect, test} from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
 import {randomUUID} from "node:crypto";
@@ -154,9 +155,7 @@ test("management assigns only subordinate roles while only administration sees a
             page.getByRole("region", {name: "Vergütungsregeln", exact: true}),
         ).toHaveCount(0);
         await page.goto("/admin/accounts");
-        await page
-            .getByRole("combobox", {name: "Sprache", exact: true})
-            .selectOption("en");
+        await selectPortalPreference(page, "language", "en");
         await expect(
             page.getByRole("heading", {name: "Accounts & access", exact: true}),
         ).toBeVisible();
@@ -168,9 +167,7 @@ test("management assigns only subordinate roles while only administration sees a
             body: await page.screenshot({fullPage: true}),
             contentType: "image/png",
         });
-        await page
-            .getByRole("combobox", {name: "Language", exact: true})
-            .selectOption("de");
+        await selectPortalPreference(page, "language", "de");
         await signOut(page);
         await expect(page).toHaveURL(/\/login$/);
         await adminLogin(page, admin);

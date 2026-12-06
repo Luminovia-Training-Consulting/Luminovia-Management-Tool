@@ -1,12 +1,14 @@
 /** Bilingual labels for structured pricing, configuration and accepted evidence. */
 import i18n from "../../lib/i18n";
 const de = {
-  title: "Vergütungsbausteine",
+  title: "Zuschläge und Zusatzhonorare",
   description:
-    "Prüfe zusätzliche Beträge auf Basis des bestehenden Honorars. Der Server berechnet die verbindlichen Beträge je Zusage.",
+    "Hier findest du zum Beispiel Vor-Ort-Pauschalen, Fahrtkosten und bezahlte Vorbereitungszeit. Bei der Zusage werden die vereinbarten Beträge gespeichert.",
   notConfigured:
-    "Für diese Kursdurchführung sind keine zusätzlichen Vergütungsbausteine hinterlegt.",
-  edit: "Vergütung bearbeiten",
+    "Für diesen Auftrag sind keine zusätzlichen Beträge hinterlegt.",
+  unavailable:
+    "Für diesen Auftrag lassen sich hier keine zusätzlichen Beträge einstellen. Die Preise und Honorare stehen oben.",
+  edit: "Zuschläge und Zusatzhonorare bearbeiten",
   unit: "Minuten je Unterrichtseinheit",
   breaks: "Unbezahlte Pausen",
   overrideRates: "Individuelle Vor-Ort-Sätze",
@@ -102,12 +104,13 @@ const de = {
   "treatment.fixed_platform": "Fester Plattformbetrag",
 };
 const en = {
-  title: "Compensation components",
+  title: "Allowances and additional fees",
   description:
-    "Review additional fees alongside base teaching compensation. The server calculates binding amounts for each acceptance.",
-  notConfigured:
-    "This teaching offer has no additional compensation components.",
-  edit: "Edit compensation",
+    "This is where you find on-site allowances, travel expenses and paid preparation time. The agreed amounts are recorded at acceptance.",
+  notConfigured: "This assignment has no additional amounts configured.",
+  unavailable:
+    "Additional amounts cannot be configured here for this assignment. See the prices and fees above.",
+  edit: "Edit allowances and additional fees",
   unit: "Minutes per teaching unit",
   breaks: "Unpaid breaks",
   overrideRates: "Individual on-site rates",

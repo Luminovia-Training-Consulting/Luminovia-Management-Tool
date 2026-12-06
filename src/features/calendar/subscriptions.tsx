@@ -126,15 +126,22 @@ function SubscriptionEditor({
 export function CalendarSubscriptions({
   actor,
   zone,
+  embedded = false,
+  active = true,
 }: {
   actor: string;
   zone: string;
+  embedded?: boolean;
+  active?: boolean;
 }) {
   const { t, i18n } = useTranslation("calendarSubscriptions");
   const client = useQueryClient(),
     online = useOnline();
   const [expanded, setExpanded] = useState(false);
-  const query = useQuery({ ...subscriptionsQuery(actor), enabled: expanded });
+  const query = useQuery({
+    ...subscriptionsQuery(actor),
+    enabled: embedded ? active : expanded,
+  });
   const [editor, setEditor] = useState<CalendarSubscription | null | undefined>(
     undefined,
   );
@@ -160,12 +167,8 @@ export function CalendarSubscriptions({
       return client.invalidateQueries({ queryKey: subscriptionKey(actor) });
     },
   });
-  return (
-    <details
-      className="panel"
-      onToggle={(event) => setExpanded(event.currentTarget.open)}
-    >
-      <summary>{t("title")}</summary>
+  const content = (
+    <>
       <p>{t("help")}</p>
       <p>{t("secret")}</p>
       <Button disabled={!online} onClick={() => setEditor(null)}>
@@ -288,6 +291,16 @@ export function CalendarSubscriptions({
           />
         )}
       </Dialog>
+    </>
+  );
+  if (embedded) return content;
+  return (
+    <details
+      className="panel"
+      onToggle={(event) => setExpanded(event.currentTarget.open)}
+    >
+      <summary>{t("title")}</summary>
+      {content}
     </details>
   );
 }

@@ -1,4 +1,5 @@
 /** Staff release a real quiz grade to an enrolled learner on the disposable QA stack. */
+import { selectPortalPreference } from "./helpers/preferences";
 import { randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { expect, test } from "@playwright/test";
@@ -140,7 +141,7 @@ test("staff save the default quiz grading scale and release a grade to the enrol
 
   await login(page, manager.email);
   await page.goto(workspace);
-  await page.getByLabel("Farbschema", { exact: true }).selectOption("light");
+  await selectPortalPreference(page, "theme", "light");
   const staffGradebook = page.getByRole("region", title);
   await expect(staffGradebook.getByRole("heading", title)).toBeVisible();
   await expect(staffGradebook.getByRole("combobox")).toHaveValue("percentage");
@@ -198,8 +199,8 @@ test("staff save the default quiz grading scale and release a grade to the enrol
     await expect(learnerStatus).toHaveText(/\b50\s*%/);
 
     // Verify a reasoned correction with the other supported language and theme.
-    await page.getByLabel("Sprache", { exact: true }).selectOption("en");
-    await page.getByLabel("Theme", { exact: true }).selectOption("dark");
+    await selectPortalPreference(page, "language", "en");
+    await selectPortalPreference(page, "theme", "dark");
     await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
     const englishGradebook = page.getByRole("region", {
       name: "Quiz gradebook",
@@ -362,8 +363,8 @@ test("staff review and publish one weighted course grade to the enrolled learner
   await expect(preview.getByRole("status")).toHaveText(/25\s*% · Bestanden/);
   await expect(preview.getByText("Fehlende Pflichtleistung mit 0 gewertet")).toBeVisible();
 
-  await page.getByLabel("Sprache", { exact: true }).selectOption("en");
-  await page.getByLabel("Theme", { exact: true }).selectOption("dark");
+  await selectPortalPreference(page, "language", "en");
+  await selectPortalPreference(page, "theme", "dark");
   const staff = page.getByRole("region", { name: "Weighted course grades" });
   const latest = staff.getByRole("region", { name: "Course grade preview" });
   await expect(latest.getByRole("status")).toHaveText("25% · Passed");

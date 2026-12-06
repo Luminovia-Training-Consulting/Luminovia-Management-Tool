@@ -152,10 +152,23 @@ export function Dashboard() {
             ))}
         </div>
       )}
-      <DashboardShortcuts staff={staff} clientAccount={clientAccount} />
-      {teaching && jobSummary && (
-        <NextAssignments actor={session!.user.id} next={next} zone={zone} />
-      )}
+      <div className="dashboard-overview">
+        <FinancialSummaryCards
+          paidThisMonth={
+            teaching && profile.isSuccess ? (
+              <PaidThisMonth actor={session!.user.id} zone={zone} />
+            ) : undefined
+          }
+        />
+        {teaching && jobSummary && (
+          <NextAssignments actor={session!.user.id} next={next} zone={zone} />
+        )}
+      </div>
+      <DashboardShortcuts
+        staff={staff}
+        teaching={teaching}
+        clientAccount={clientAccount}
+      />
       {(!staff || clientAccount) && (
         <section className="panel dashboard-account-destination">
           <h2>{t(clientAccount ? "clientPortal" : "myCourses")}</h2>
@@ -176,52 +189,43 @@ export function Dashboard() {
         teaching={teaching}
         jobCounts={jobSummary?.management ?? undefined}
       />
-      <div className="dashboard-bottom">
-        {staff && (
-          <section
-            className={
-              suggested.length ? "dashboard-offers" : "panel dashboard-offers"
-            }
-            aria-label={matching ? dashboard("matches") : t("openJobs")}
-          >
-            <div className="section-heading">
-              <h2>{matching ? dashboard("matches") : t("openJobs")}</h2>
-              <TextLink to="/jobs">{dashboard("browseJobs")}</TextLink>
-            </div>
-            {jobs.isPending ? (
-              <Loading />
-            ) : jobs.isError ? (
-              <ErrorState retry={() => void jobs.refetch()} />
-            ) : suggested.length ? (
-              <>
-                {matching && (
-                  <p className="dashboard-matching-hint">
-                    {dashboard("matchingHint")}
-                  </p>
-                )}
-                <div className="dashboard-jobs">
-                  {suggested.slice(0, 2).map((job, index) => (
-                    <JobCard key={job.id} job={job} index={index} />
-                  ))}
-                </div>
-              </>
-            ) : (
-              <p className="dashboard-offers-empty muted">
-                {dashboard(
-                  jobSummary?.open_count ? "noSuggestedJobs" : "noOpenJobs",
-                )}
-              </p>
-            )}
-          </section>
-        )}
-        <FinancialSummaryCards
-          paidThisMonth={
-            teaching && profile.isSuccess ? (
-              <PaidThisMonth actor={session!.user.id} zone={zone} />
-            ) : undefined
+      {staff && (
+        <section
+          className={
+            suggested.length ? "dashboard-offers" : "panel dashboard-offers"
           }
-        />
-      </div>
+          aria-label={matching ? dashboard("matches") : t("openJobs")}
+        >
+          <div className="section-heading">
+            <h2>{matching ? dashboard("matches") : t("openJobs")}</h2>
+            <TextLink to="/jobs">{dashboard("browseJobs")}</TextLink>
+          </div>
+          {jobs.isPending ? (
+            <Loading />
+          ) : jobs.isError ? (
+            <ErrorState retry={() => void jobs.refetch()} />
+          ) : suggested.length ? (
+            <>
+              {matching && (
+                <p className="dashboard-matching-hint">
+                  {dashboard("matchingHint")}
+                </p>
+              )}
+              <div className="dashboard-jobs">
+                {suggested.slice(0, 2).map((job, index) => (
+                  <JobCard key={job.id} job={job} index={index} />
+                ))}
+              </div>
+            </>
+          ) : (
+            <p className="dashboard-offers-empty muted">
+              {dashboard(
+                jobSummary?.open_count ? "noSuggestedJobs" : "noOpenJobs",
+              )}
+            </p>
+          )}
+        </section>
+      )}
     </section>
   );
 }

@@ -2,6 +2,7 @@
  * Browser workflows for account roles, scoped invitations and confirmed status changes.
  * Rendered workflows are checked in isolation; this does not replace manual device/platform acceptance.
  */
+import { selectPortalPreference } from "./helpers/preferences";
 import {expect, test} from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
 import {randomUUID} from "node:crypto";
@@ -196,11 +197,11 @@ test("individual account roles, scoped invitations and linked status management 
     } finally {
         await lecturerContext.close();
     }
-    await page.getByLabel("Sprache", {exact: true}).selectOption("en");
+    await selectPortalPreference(page, "language", "en");
     await expect(
         page.getByRole("heading", {name: "Accounts & access", exact: true}),
     ).toBeVisible();
-    await page.getByLabel("Language", {exact: true}).selectOption("de");
+    await selectPortalPreference(page, "language", "de");
     await page.evaluate(() => document.fonts.ready);
     const scan = await new AxeBuilder({page})
         .withTags(["wcag2a", "wcag2aa", "wcag21aa", "wcag22aa"])

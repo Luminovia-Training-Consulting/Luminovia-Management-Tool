@@ -867,8 +867,11 @@ it("recovers a shared Academy draft and retries course creation without creating
   await user.click(initial.getByRole("button", { name: "Add repeats" }));
   expect(initial.getByLabelText("Start 2")).toHaveValue("2039-01-09T09:00");
   expect(initial.getByLabelText("Start 2")).toHaveFocus();
-  await user.click(initial.getByRole("button", { name: "Save progress" }));
-  expect(await initial.findByText("Draft saved on the server.")).toBeVisible();
+  expect(
+    await initial.findByText("Draft saved on the server.", undefined, {
+      timeout: 3000,
+    }),
+  ).toBeVisible();
   expect(fake.draftAttempts).toBe(0);
   await user.keyboard("{Escape}");
   await user.click(await screen.findByRole("button", { name: "Resume" }));
@@ -890,13 +893,21 @@ it("recovers a shared Academy draft and retries course creation without creating
   );
   expect(resumed.queryByRole("button", { name: /offer/i })).toBeNull();
 
-  await user.click(resumed.getByRole("button", { name: /^Save draft$/ }));
+  const save = resumed.getByRole("button", { name: /^Save draft$/ });
+  await user.click(save);
   expect(
     await resumed.findByText(/The change could not be saved/),
   ).toBeVisible();
-  await user.click(resumed.getByRole("button", { name: /^Save draft$/ }));
+  expect(fake.draftAttempts).toBe(1);
+  await waitFor(() => expect(save).toBeEnabled());
+  await user.click(save);
+  await waitFor(() => expect(fake.draftAttempts).toBe(2));
   expect(
-    await screen.findByRole("heading", { name: "Fictional course room" }),
+    await screen.findByRole(
+      "heading",
+      { name: "Fictional course room" },
+      { timeout: 4000 },
+    ),
   ).toBeVisible();
 
   const writes = fake.rpc.mock.calls
@@ -1520,12 +1531,9 @@ it.each([true, false])(
       expect(
         await screen.findByLabelText("Title", { exact: true }),
       ).toHaveValue(title);
-      await act(() => new Promise((resolve) => setTimeout(resolve, 750)));
-      expect(fake.creatorDraft).toBeNull();
-      await userEvent.click(
-        screen.getByRole("button", { name: "Save progress" }),
-      );
-      await waitFor(() => expect(fake.creatorDraft).toMatchObject({ title }));
+      await waitFor(() => expect(fake.creatorDraft).toMatchObject({ title }), {
+        timeout: 3000,
+      });
     } else {
       expect(
         await screen.findByText(/course area is unavailable/),

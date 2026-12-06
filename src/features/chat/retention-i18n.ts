@@ -1,6 +1,11 @@
 import i18n from "../../lib/i18n";
 
 const pairs = {
+  settingsTitle: ["Chatverlauf", "Chat history"],
+  globalScope: [
+    "Diese Vorgabe gilt portalweit für alle Chats, die keine eigene Löschfrist haben.",
+    "This default applies across the portal to chats without their own retention setting.",
+  ],
   globalTitle: ["Globale Löschfristen", "Global retention"],
   roomTitle: ["Löschfrist für diesen Chat", "Retention for this chat"],
   policy: ["Nachrichten automatisch löschen", "Automatically delete messages"],
@@ -13,9 +18,17 @@ const pairs = {
     "Aktuelle Einstellung: {{period}}.",
     "Currently applied: {{period}}.",
   ],
-  description: [
-    "Die Frist gilt für den bisherigen und den neuen Nachrichtenverlauf. Eine Einstellung im Chat hat Vorrang vor der globalen Einstellung.",
-    "Retention applies to existing and new message history. A chat override takes precedence over the global setting.",
+  roomDescription: [
+    "Die gewählte Frist gilt für bisherige und neue Nachrichten in diesem Chat. Du kannst eine eigene Frist setzen oder die globale Einstellung übernehmen.",
+    "The selected period applies to existing and new messages in this chat. Set a custom period or use the global setting.",
+  ],
+  globalDescription: [
+    "Die globale Frist gilt für bisherige und neue Nachrichten in Chats, die die Vorgabe übernehmen.",
+    "The global period applies to existing and new messages in chats that use the default.",
+  ],
+  readOnly: [
+    "Nur berechtigte Personen können die Löschfrist ändern.",
+    "Only authorised people can change the retention setting.",
   ],
   confirm: [
     "Ich bestätige, dass bereits ältere Nachrichten dadurch endgültig gelöscht werden können.",

@@ -1,3 +1,4 @@
+import { selectPortalPreference } from "./helpers/preferences";
 import { randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { expect, test } from "@playwright/test";
@@ -421,7 +422,7 @@ test("a complete learning programme unlocks its next course and produces whole-p
     await expect(
       classProgress.getByText("3 von 3 Kursabschlüssen erreicht."),
     ).toBeVisible();
-    await page.getByLabel("Sprache", { exact: true }).selectOption("en");
+    await selectPortalPreference(page, "language", "en");
     await page
       .getByText("Released programme grades", { exact: true })
       .press("Enter");

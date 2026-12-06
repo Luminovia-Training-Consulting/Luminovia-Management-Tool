@@ -63,7 +63,7 @@ See the [feature catalogue](docs/FEATURES.md) for the full inventory across edit
 | Accounts, qualifications, private compensation, contracts and finance              | [Accounts API](API_REFERENCE.md#account-http-facade), [qualifications](docs/GUIDE.md#section-qualifications), [pricing](docs/GUIDE.md#section-delegated-roles-pricing), [finance](docs/GUIDE.md#section-user-guide-earnings-invoices-and-recorded-payments)  |
 | Dashboard, inbox, preferences, announcements and operational tools                 | [Dashboard](docs/GUIDE.md#section-personal-dashboard), [notifications](docs/GUIDE.md#section-notifications), [support](docs/GUIDE.md#section-support-desk), [private enquiries](docs/GUIDE.md#section-website-enquiries), [workbench](docs/GUIDE.md#section-workbench) |
 
-Public `/help` provides searchable bilingual guidance. Signed-in users have a separate welcome guide and permission-aware tour. Start with the [user guide](docs/GUIDE.md#section-user-guide) or complete [project guides](README.md#documentation).
+Public `/help` provides searchable bilingual guidance. Start with the [user guide](docs/GUIDE.md#section-user-guide) or complete [project guides](README.md#documentation).
 
 PostgreSQL permissions and current resource membership are authoritative. Claims require online confirmation of all sessions, and accepted terms and compensation remain immutable. Private DMs, calendars and contracts have no blanket administrator read bypass. Files pass format/content validation and quarantine before authorized exact-version access. The browser receives only the public Supabase configuration, never service credentials.
 

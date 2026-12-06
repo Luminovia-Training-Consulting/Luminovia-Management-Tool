@@ -1,3 +1,4 @@
+import { selectPortalPreference } from "./helpers/preferences";
 import { expect, test } from "@playwright/test";
 import { randomUUID } from "node:crypto";
 import {
@@ -79,8 +80,8 @@ test("a calendar invitation reaches its recipient, supports a reply and disappea
       panel.getByRole("heading", { name: title, exact: true }),
     ).toBeVisible();
     await expect(panel.getByText(/Australia\/Brisbane/)).toBeVisible();
-    await viewer.getByLabel("Sprache", { exact: true }).selectOption("en");
-    await viewer.getByLabel("Theme", { exact: true }).selectOption("dark");
+    await selectPortalPreference(viewer, "language", "en");
+    await selectPortalPreference(viewer, "theme", "dark");
     const englishPanel = viewer.locator("#calendar-invitations");
     await englishPanel
       .getByRole("button", { name: "Accept", exact: true })

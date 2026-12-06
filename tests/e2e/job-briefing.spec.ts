@@ -1,5 +1,6 @@
 /** Real desktop/mobile optional-reference editing and configurable customer disclosure.
  * Only fictional records in the canonical disposable stack are created. */
+import { selectPortalPreference } from "./helpers/preferences";
 import {expect, test} from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
 import {randomUUID} from "node:crypto";
@@ -225,8 +226,8 @@ test("early assignments keep customer data hidden until the configured disclosur
         await expect(referenceLink).toHaveCount(0);
         await expect(contactLink).toHaveCount(0);
         await expect(customer).toHaveCount(0);
-        await lecturer.getByLabel("Sprache", {exact: true}).selectOption("en");
-        await lecturer.getByLabel("Theme", {exact: true}).selectOption("dark");
+        await selectPortalPreference(lecturer, "language", "en");
+        await selectPortalPreference(lecturer, "theme", "dark");
         await expect(
             lecturer.getByText("Company details are currently hidden", {exact: true}),
         ).toBeVisible();

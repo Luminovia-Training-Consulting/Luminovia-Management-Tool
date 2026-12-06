@@ -2,6 +2,7 @@
  * Browser workflows for password-only authentication-restricted audit filters and revoked access.
  * Rendered workflows are checked in isolation; this does not replace manual device/platform acceptance.
  */
+import { selectPortalPreference } from "./helpers/preferences";
 import {expect, type Page, test} from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
 import {randomUUID} from "node:crypto";
@@ -48,7 +49,7 @@ async function expectAuditNotFound(page: Page, label: string, secret: string) {
     await expect(help).toHaveAttribute("href", "/help?topic=troubleshooting");
     await expect(page.getByRole("article", {includeHidden: true})).toHaveCount(0);
     await expect(main).not.toContainText(
-        /Verwaltungsprotokoll|Administration log|Das Protokoll erfordert/i,
+        /Verwaltungslog|Activity log|Das Protokoll erfordert/i,
     );
     await expect(main).not.toContainText(label);
     await expect(page.locator("body")).not.toContainText(secret);
@@ -104,7 +105,7 @@ test("administrators and management can inspect redacted activity with role-appr
         await page.goto("/admin/audit");
         await expect(
             page.getByRole("heading", {
-                name: "Verwaltungsprotokoll",
+                name: "Verwaltungslog",
                 exact: true,
             }),
         ).toBeVisible();
@@ -136,13 +137,13 @@ test("administrators and management can inspect redacted activity with role-appr
         await expect(
             page.getByRole("button", {name: "Ältere Seite", exact: true}),
         ).toBeDisabled();
-        await page.getByLabel("Sprache", {exact: true}).selectOption("en");
+        await selectPortalPreference(page, "language", "en");
         await expect(
             page.getByLabel("Search audit trail", {exact: true}),
         ).toHaveValue(suffix);
         await expect(
             page.getByRole("heading", {
-                name: "Administration log",
+                name: "Activity log",
                 exact: true,
             }),
         ).toBeVisible();
@@ -154,7 +155,7 @@ test("administrators and management can inspect redacted activity with role-appr
         await page.keyboard.press("Escape");
         await expect(confirmation).toHaveCount(0);
         await expect(page.getByRole("article")).toHaveCount(40);
-        await page.getByLabel("Theme", {exact: true}).selectOption("dark");
+        await selectPortalPreference(page, "theme", "dark");
         await accessible(page);
         await page.screenshot({
             path: `.local/screenshots/${testInfo.project.name}-admin-audit.png`,
@@ -164,7 +165,7 @@ test("administrators and management can inspect redacted activity with role-appr
         const managerPage = await managerContext.newPage();
         await login(managerPage, manager.email);
         await managerPage.goto("/admin/audit");
-        await expect(managerPage.getByRole("heading", {name: "Verwaltungsprotokoll", exact: true})).toBeVisible();
+        await expect(managerPage.getByRole("heading", {name: "Verwaltungslog", exact: true})).toBeVisible();
         await managerPage.getByText("Filter", {exact: true}).click();
         await managerPage.getByLabel("Im Protokoll suchen", {exact: true}).fill(suffix);
         await managerPage.getByLabel("Aktion", {exact: true}).selectOption("taxonomy.created");

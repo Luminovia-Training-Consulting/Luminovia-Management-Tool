@@ -206,12 +206,24 @@ function matchesOfferFilter(group: CourseOfferGroup, filter: string) {
   return group === filter;
 }
 
-function CourseActionDisclosure({ children }: { children: ReactNode }) {
+function CourseActionDisclosure({
+  children,
+  compact = false,
+}: {
+  children: ReactNode;
+  compact?: boolean;
+}) {
   const { t } = useTranslation("operations");
   return (
     <details className="course-card-more">
-      <summary className="button button-ghost">
-        {t("courseMoreActions")} <ChevronDown size={16} aria-hidden="true" />
+      <summary
+        className={
+          compact ? "button button-ghost button-icon" : "button button-ghost"
+        }
+        title={compact ? t("courseMoreActions") : undefined}
+      >
+        {t("courseMoreActions")}
+        <ChevronDown size={16} aria-hidden="true" />
       </summary>
       <div className="operations-actions course-secondary-actions">
         {children}
@@ -304,6 +316,8 @@ export function CoursesPage() {
   const [runSaving, setRunSaving] = useState(false);
   const [creatorPending, setCreatorPending] = useState(false);
   const [creatorToClose, setCreatorToClose] = useState<string>();
+  const [offerPending, setOfferPending] = useState(false);
+  const [offerToClose, setOfferToClose] = useState<string>();
   const [focusTarget, setFocusTarget] = useState<
     "schedule" | "organisation" | "delivery"
   >();
@@ -589,6 +603,16 @@ export function CoursesPage() {
       : runs.data?.find((run) => run.id === editId && !run.archived_at);
 
   const offerRunId = canPrepareOffer ? params.get("offer") : null;
+  function closeOffer() {
+    if (!offerRunId) return;
+    setOfferToClose(undefined);
+    setCourseView(
+      seriesTemplate !== undefined && seriesResults.length
+        ? {}
+        : { run: offerRunId },
+      true,
+    );
+  }
   const unavailableRunLink =
     !offerRunId &&
     !creatorId &&
@@ -1097,30 +1121,29 @@ export function CoursesPage() {
         />
       ),
       actions: (
-        <>
-          <div className="operations-actions">
-            {singleDraft && (
-              <PublishOfferDraft
-                jobId={singleDraft.id}
-                offerTitle={singleDraft.title}
-                triggerLabel={t("courseReviewPublication")}
-                onPublished={() =>
-                  setPublishedOffer({ title: singleDraft.title })
-                }
-              />
-            )}
-            {offerGroup === "noOffer" && first && marketplaceAction(run, true)}
-            <Button
-              variant="secondary"
-              onClick={() => setCourseView({ run: run.id })}
-            >
-              {t("viewCourseRun")}
-            </Button>
-          </div>
-          <CourseActionDisclosure>
+        <div className="course-offer-row-actions">
+          {singleDraft && (
+            <PublishOfferDraft
+              jobId={singleDraft.id}
+              offerTitle={singleDraft.title}
+              triggerLabel={t("courseReviewPublication")}
+              onPublished={() =>
+                setPublishedOffer({ title: singleDraft.title })
+              }
+            />
+          )}
+          {offerGroup === "noOffer" && first && marketplaceAction(run, true)}
+          <Button
+            type="button"
+            variant="secondary"
+            onClick={() => setCourseView({ run: run.id })}
+          >
+            {t("viewCourseRun")}
+          </Button>
+          <CourseActionDisclosure compact>
             {manageRunActions(run, findTemplate(run))}
           </CourseActionDisclosure>
-        </>
+        </div>
       ),
     };
   };
@@ -2112,7 +2135,13 @@ export function CoursesPage() {
                     });
                   }
                   if (run) setSavedRun(run);
-                  setCourseView(offer ? { offer } : run ? { run } : {});
+                  setCourseView(
+                    offer
+                      ? { offer, offerStep: "compensation" }
+                      : run
+                        ? { run }
+                        : {},
+                  );
                   if (!offer) setMessage(t("courseDraftCreated"));
                 }}
               />
@@ -2313,23 +2342,31 @@ export function CoursesPage() {
         open={Boolean(offerRunId)}
         closeDisabled={offerSaving}
         onOpenChange={(open) => {
-          if (!open)
-            setCourseView(
-              seriesTemplate !== undefined && seriesResults.length
-                ? {}
-                : { run: offerRunId ?? "" },
-              true,
-            );
+          if (open || offerSaving) return;
+          if (offerPending && offerRunId) setOfferToClose(offerRunId);
+          else closeOffer();
         }}
         title={t("createRunOffer")}
         description={t("offerEditorDescription")}
       >
         {offerRunId && (
           <Suspense fallback={<Loading />}>
-            <CourseOfferForm runId={offerRunId} returnToCourse />
+            <CourseOfferForm
+              runId={offerRunId}
+              returnToCourse
+              startAtCompensation={params.get("offerStep") === "compensation"}
+              onDraftPendingChange={setOfferPending}
+            />
           </Suspense>
         )}
       </Dialog>
+      <CourseDraftCloseDialog
+        open={Boolean(offerRunId) && offerToClose === offerRunId}
+        pending={offerPending}
+        offer
+        onResume={() => setOfferToClose(undefined)}
+        onClose={closeOffer}
+      />
       <Dialog
         open={Boolean(detail) && !offerRunId}
         onOpenChange={(open) => {
@@ -2505,8 +2542,13 @@ export function CoursesPage() {
                   <CoursePreparationPanel run={detail.id} actor={actor} />
                 </Suspense>
               )}
-            <details>
+            <details open className="course-description-panel">
               <summary>{t("courseOrderCourseDetails")}</summary>
+              {findTemplate(detail)?.description && (
+                <p className="preserve-text">
+                  {findTemplate(detail)?.description}
+                </p>
+              )}
               <h3>{t("syllabus")}</h3>
               <p className="preserve-text">
                 {findTemplate(detail)?.syllabus || "—"}

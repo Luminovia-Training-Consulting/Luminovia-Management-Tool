@@ -43,29 +43,28 @@ test("calendar jumps to a civil date, keeps the view and restores keyboard focus
     const displayZone = page.getByRole("combobox", {
       name: "Kalenderanzeige in",
     });
-    await expect(displayZone).toBeVisible();
-    await expect(tools.locator("details")).toHaveCount(0);
+    await expect(page.locator(".calendar-toolbar")).toBeVisible();
+    await expect(displayZone).toBeHidden();
+    await expect(tools.locator(".calendar-tool-switcher")).toHaveCount(0);
     if (page.viewportSize()!.width <= 640) {
       expect((await toolsToggle.boundingBox())!.height).toBeGreaterThanOrEqual(
         44,
       );
     }
-    await toolsToggle.press("Enter");
+    await toolsToggle.focus();
+    await page.keyboard.press("Enter");
     await expect(
-      tools.locator(".calendar-tools-content > details"),
-    ).toHaveCount(6);
+      tools.locator(".calendar-tool-switcher").getByRole("button"),
+    ).toHaveCount(5);
+    await expect(tools.locator("details")).toHaveCount(0);
     await expect(
-      tools.getByText("Kalenderfarben", { exact: true }),
+      tools.getByRole("heading", { name: "Kalenderfarben", exact: true }),
     ).toBeVisible();
-    await expect(
-      tools.getByRole("combobox", { name: "Kalenderanzeige in" }),
-    ).toHaveCount(0);
-    await toolsToggle.press("Enter");
     await expect(displayZone).toBeVisible();
+    await toolsToggle.focus();
+    await page.keyboard.press("Enter");
+    await expect(displayZone).toBeHidden();
     await expect(tools).not.toHaveAttribute("open");
-    await expect(
-      tools.locator(".calendar-tools-content > details"),
-    ).toHaveCount(6);
 
     const dayView = page
       .getByRole("group", { name: "Kalenderansicht" })
@@ -86,6 +85,7 @@ test("calendar jumps to a civil date, keeps the view and restores keyboard focus
     await expect(dayView).toHaveAttribute("aria-pressed", "true");
     const column = page.locator('.fc-timegrid-col[data-date="2030-10-27"]');
     await expect(column).toBeVisible();
+    await toolsToggle.click();
     await displayZone.selectOption("Australia/Brisbane");
     await expect(displayZone).toHaveValue("Australia/Brisbane");
     await expect(column).toBeVisible();

@@ -1,3 +1,4 @@
+import { selectPortalPreference } from "./helpers/preferences";
 import {expect, test} from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
 import {randomUUID} from "node:crypto";
@@ -169,8 +170,8 @@ test("bounded server discovery, saved-view persistence and private actor boundar
                 .getByLabel("Ansicht auswählen", {exact: true})
                 .getByRole("option", {name: renamed, exact: true}),
         ).toHaveCount(0);
-        await page.getByLabel("Sprache", {exact: true}).selectOption("en");
-        await page.getByLabel("Theme", {exact: true}).selectOption("dark");
+        await selectPortalPreference(page, "language", "en");
+        await selectPortalPreference(page, "theme", "dark");
         await expect(
             page.getByRole("searchbox", {name: "Search text", exact: true}),
         ).toHaveValue(prefix);

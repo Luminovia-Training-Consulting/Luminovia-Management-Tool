@@ -343,10 +343,11 @@ afterEach(() => {
   state.loadEvents.mockReset();
   vi.clearAllMocks();
 });
-it("keeps calendar tools collapsed until explicitly opened and preserves the disclosure across locale changes", async () => {
+it("puts calendar navigation first and preserves a flat set of tools across locale changes", async () => {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
+  const user = userEvent.setup();
   render(
     <QueryClientProvider client={client}>
       <MemoryRouter>
@@ -354,40 +355,59 @@ it("keeps calendar tools collapsed until explicitly opened and preserves the dis
       </MemoryRouter>
     </QueryClientProvider>,
   );
-  await waitFor(() =>
-    expect(document.querySelector(".calendar-panel")).toBeInTheDocument(),
-  );
   const summary = await screen.findByText("Kalenderfunktionen");
-  expect(summary.tagName).toBe("SUMMARY");
-  const tools = summary.closest("details");
-  expect(tools).not.toHaveAttribute("open");
-  expect(screen.getByLabelText("Kalenderanzeige in")).toBeVisible();
-  expect(screen.queryByText("Kalenderfarben")).not.toBeInTheDocument();
+  const tools = summary.closest("details")!;
+  const toolbar = document.querySelector(".calendar-toolbar")!;
+  expect(toolbar).toBeVisible();
   expect(
-    tools?.querySelectorAll(".calendar-tools-content > details"),
-  ).toHaveLength(0);
+    toolbar.compareDocumentPosition(tools) & Node.DOCUMENT_POSITION_FOLLOWING,
+  ).toBeTruthy();
+  expect(tools).not.toHaveAttribute("open");
+  expect(screen.queryByLabelText("Kalenderanzeige in")).not.toBeInTheDocument();
+
+  summary.focus();
+  expect(summary).toHaveFocus();
+  await user.click(summary);
+  const group = await within(tools).findByRole("group", {
+    name: "Kalenderfunktionen",
+  });
+  expect(tools).toHaveAttribute("open", "");
+  expect(tools.querySelectorAll("details")).toHaveLength(0);
+  expect(within(group).getAllByRole("button")).toHaveLength(5);
+  expect(
+    within(group).getByRole("button", { name: "Anzeige" }),
+  ).toHaveAttribute("aria-pressed", "true");
+  expect(screen.getByLabelText("Kalenderanzeige in")).toBeVisible();
+  expect(
+    within(tools).getByRole("heading", { name: "Kalenderfarben" }),
+  ).toBeVisible();
   expect(
     state.rpc.mock.calls.some(([name]) => name === "my_calendar_subscriptions"),
   ).toBe(false);
 
-  summary.focus();
-  expect(document.activeElement).toBe(summary);
-  fireEvent.click(summary);
-  expect(tools).toHaveAttribute("open", "");
-  await waitFor(() =>
-    expect(
-      tools?.querySelectorAll(".calendar-tools-content > details > summary"),
-    ).toHaveLength(6),
-  );
-  expect(within(tools!).getByText("Kalenderfarben")).toBeVisible();
+  const exportTool = within(group).getByRole("button", {
+    name: "Kalenderdatei exportieren",
+  });
+  exportTool.focus();
+  await user.keyboard(" ");
+  expect(exportTool).toHaveFocus();
+  expect(exportTool).toHaveAttribute("aria-pressed", "true");
+  expect(
+    screen.getByRole("button", { name: "ICS-Datei herunterladen" }),
+  ).toBeVisible();
+  expect(screen.getByLabelText("Kalenderanzeige in")).not.toBeVisible();
+
   await act(async () => {
     await i18n.changeLanguage("en");
   });
-  expect(screen.getByText("Calendar tools")).toBeInTheDocument();
+  expect(
+    within(tools).getByRole("button", { name: "Export calendar file" }),
+  ).toHaveAttribute("aria-pressed", "true");
+  expect(tools).toHaveAttribute("open", "");
+  await user.click(within(tools).getByRole("button", { name: "Display" }));
   expect(
     screen.getByRole("combobox", { name: "Show calendar in" }),
   ).toBeVisible();
-  expect(tools).toHaveAttribute("open", "");
   client.clear();
 });
 it("keeps a populated grid stable when the search input changes without changing its filter", async () => {
@@ -1107,6 +1127,7 @@ it("switches calendar zones without writing and preserves the original DST-fold 
     </QueryClientProvider>,
   );
   const user = userEvent.setup();
+  await user.click(await screen.findByText("Kalenderfunktionen"));
   const select = await screen.findByLabelText("Kalenderanzeige in");
   expect(select).toBeVisible();
   await screen.findByTestId("calendar-engine");
@@ -1158,6 +1179,7 @@ it("switches calendar zones without writing and preserves the original DST-fold 
       </MemoryRouter>
     </QueryClientProvider>,
   );
+  await user.click(await screen.findByText("Calendar tools"));
   expect(await screen.findByLabelText("Show calendar in")).toHaveValue(
     "Australia/Brisbane",
   );

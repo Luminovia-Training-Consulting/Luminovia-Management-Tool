@@ -1,5 +1,7 @@
+import { selectPortalPreference } from "./helpers/preferences";
 import {expect, type Page, test} from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
+import { DateTime } from "luxon";
 import {randomUUID} from "node:crypto";
 import {actor, adminLogin, api, bookableLecturer, checked, login,} from "./helpers/accounts-support";
 
@@ -40,12 +42,18 @@ test("management preparation and assigned lecturer acknowledgements update actua
         run = randomUUID(),
         job = randomUUID(),
         title = `Fictional readiness ${testInfo.project.name} ${run.slice(0, 8)}`;
-    const sessions = [1, 2].map((day) => ({
-        id: randomUUID(),
-        course_run_id: run,
-        starts_at: `2057-01-0${day}T08:00:00Z`,
-        ends_at: `2057-01-0${day}T09:00:00Z`,
-    }));
+    // Put both appointments within the scheduled customer-visibility window
+    // so the assigned lecturer can open the course and its inline checklist.
+    const nextWeekBase = DateTime.utc().startOf("day").plus({days: 3, hours: 8});
+    const sessions = [0, 1].map((day) => {
+        const starts = nextWeekBase.plus({days: day});
+        return {
+            id: randomUUID(),
+            course_run_id: run,
+            starts_at: starts.toISO(),
+            ends_at: starts.plus({hours: 1}).toISO(),
+        };
+    });
     await checked(
         service.from("course_templates").insert({id: template, title}),
     );
@@ -207,11 +215,18 @@ test("management preparation and assigned lecturer acknowledgements update actua
             name: /Material ist bereit –/,
         });
         await expect(materialPreparation).toHaveCount(2);
+        const materialRings = inlinePreparation.getByRole("progressbar", {
+            name: /^Unterrichtsmaterial für /,
+        });
+        await expect(materialRings).toHaveCount(2);
+        await expect(materialRings.first()).toHaveAttribute("aria-valuenow", "0");
         // Keep the completion checked only after the backend confirms the receipt.
         await materialPreparation.first().click();
         await expect(materialPreparation.first()).toBeChecked();
         await materialPreparation.last().click();
         await expect(materialPreparation.last()).toBeChecked();
+        await expect(materialRings.first()).toHaveAttribute("aria-valuenow", "100");
+        await expect(materialRings.last()).toHaveAttribute("aria-valuenow", "100");
         const access = inlinePreparation.getByRole("checkbox", {name: "Zugang geprüft"});
         await access.click();
         await expect(access).toBeChecked();
@@ -220,16 +235,16 @@ test("management preparation and assigned lecturer acknowledgements update actua
             .getByRole("button", {name: "Als erledigt bestätigen", exact: true})
             .click();
         await expect(
-            lecturer.getByRole("progressbar"),
+            lecturer.getByRole("progressbar", { name: /^(Vorbereitungscheckliste|Preparation checklist)$/ }),
         ).toHaveAttribute("aria-valuenow", "100");
         await expect(lecturer.locator(".readiness-status")).toHaveText("Bereit");
         await page
             .getByRole("button", {name: "Aktualisieren", exact: true})
             .click();
-        await expect(page.getByRole("progressbar")).toHaveAttribute("aria-valuenow", "100");
+        await expect(page.getByRole("progressbar", { name: /^(Vorbereitungscheckliste|Preparation checklist)$/ })).toHaveAttribute("aria-valuenow", "100");
         await accessible(page);
-        await page.getByLabel("Sprache", {exact: true}).selectOption("en");
-        await page.getByLabel("Theme", {exact: true}).selectOption("dark");
+        await selectPortalPreference(page, "language", "en");
+        await selectPortalPreference(page, "theme", "dark");
         await expect(
             page.getByRole("heading", {name: "Preparation checklist", exact: true}),
         ).toBeVisible();
@@ -267,7 +282,7 @@ test("management preparation and assigned lecturer acknowledgements update actua
                 exact: true,
             }),
         ).toBeVisible();
-        await expect(lecturer.getByRole("progressbar")).toHaveAttribute(
+        await expect(lecturer.getByRole("progressbar", { name: /^(Vorbereitungscheckliste|Preparation checklist)$/ })).toHaveAttribute(
             "aria-valuenow",
             "100",
         );

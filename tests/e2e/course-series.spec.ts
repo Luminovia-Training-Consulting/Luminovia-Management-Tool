@@ -1,3 +1,4 @@
+import { selectPortalPreference } from "./helpers/preferences";
 import { expect, test } from "@playwright/test";
 import { createClient } from "@supabase/supabase-js";
 import { randomUUID } from "node:crypto";
@@ -282,7 +283,7 @@ test("course series reviews room collisions, creates exact drafts and resumes a 
   );
 
   await page.goto("/courses");
-  await page.getByLabel("Sprache", { exact: true }).selectOption("en");
+  await selectPortalPreference(page, "language", "en");
   await page.goto(`/courses?run=${editedRun.id}`);
   await expect(
     detail

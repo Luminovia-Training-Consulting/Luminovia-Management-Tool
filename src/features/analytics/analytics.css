@@ -56,6 +56,20 @@
   align-items: end;
 }
 
+.analytics-chart-title {
+  display: flex;
+  flex: 1 1 100%;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem 1rem;
+  min-inline-size: 0;
+}
+
+.portal-analytics .analytics-chart-title h2 {
+  margin: 0;
+}
+
 .portal-analytics > .page-heading {
   margin-block-end: 0;
 }

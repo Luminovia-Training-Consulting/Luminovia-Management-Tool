@@ -106,13 +106,27 @@ function mock(
     name: string,
     args: Record<string, unknown>,
   ) => { data?: unknown; error?: unknown } = () => ({ data: "job" }),
+  subject: Job = job,
 ) {
   state.rpc.mockImplementation(
     (name: string, args: Record<string, unknown>) => {
       const response =
         name === "job_lifecycle"
           ? { data: structuredClone(meta), error: null }
-          : write(name, args);
+          : name === "job_publication_plan"
+            ? {
+                data: {
+                  version: meta.version,
+                  time_zone: subject.time_zone,
+                  can_schedule: subject.status === "draft",
+                  state: null,
+                  audience: null,
+                  opens_at: null,
+                  selection_ends_at: null,
+                  invitees: [],
+                },
+              }
+            : write(name, args);
       const promise = Promise.resolve({ error: null, ...response });
       return Object.assign(promise, { abortSignal: () => promise });
     },
@@ -132,7 +146,7 @@ function setup(
   subject = job,
   editButtonTarget?: HTMLElement,
 ) {
-  mock(meta, write);
+  mock(meta, write, subject);
   const client = new QueryClient({
     defaultOptions: {
       queries: { retry: false, staleTime: Infinity },
@@ -230,7 +244,7 @@ it("honours an explicitly protected budget without falling back to a cached pers
     screen.queryByText(/Maximale Dozierendenvergütung/),
   ).not.toBeInTheDocument();
 });
-it("keeps assignment actions visible and publication and requirements independently expandable", async () => {
+it("keeps assignment actions visible and removes unused publication options from staffing", async () => {
   await i18n.changeLanguage("en");
   setup({
     ...assigned,
@@ -251,26 +265,52 @@ it("keeps assignment actions visible and publication and requirements independen
     expect(action.closest("details")).toBeNull();
   }
 
-  for (const name of [
-    "Plan publication and invitations",
-    "Mandatory assignment requirements",
-  ]) {
-    const summary = await view.findByText(name, { selector: "summary" });
-    const disclosure = summary.closest("details");
-    expect(summary).toBeVisible();
-    expect(disclosure).not.toHaveAttribute("open");
-    expect(disclosure?.parentElement?.closest("details")).toBeNull();
-  }
+  const summary = await view.findByText("Teaching requirements", {
+    selector: "summary",
+  });
+  const disclosure = summary.closest("details");
+  expect(summary).toBeVisible();
+  expect(disclosure).not.toHaveAttribute("open");
+  expect(disclosure?.parentElement?.closest("details")).toBeNull();
+  await waitFor(() =>
+    expect(state.rpc).toHaveBeenCalledWith("job_publication_plan", {
+      p_job_id: job.id,
+    }),
+  );
+  expect(view.queryByText("Publication options")).not.toBeInTheDocument();
+});
+it("keeps optional publication planning beside the draft's offer actions", async () => {
+  await i18n.changeLanguage("en");
+  setup(empty, undefined, { ...job, status: "draft" });
+  const options = await screen.findByText("Publication options", {
+    selector: "summary",
+  });
+  expect(options).toBeVisible();
+  expect(
+    within(options.closest("section")!).getByRole("heading", {
+      name: "Offer actions",
+    }),
+  ).toBeVisible();
 });
 it.each([
-  { status: "published", capacity: 2, canAssign: true },
-  { status: "published", capacity: 1, canAssign: false },
-  { status: "draft", capacity: 2, canAssign: false },
+  { status: "published", capacity: 2, draftAssignment: false, canAssign: true },
+  {
+    status: "published",
+    capacity: 1,
+    draftAssignment: false,
+    canAssign: false,
+  },
+  { status: "draft", capacity: 2, draftAssignment: false, canAssign: false },
+  { status: "draft", capacity: 2, draftAssignment: true, canAssign: true },
 ] as const)(
-  "shows direct lecturer allocation only when a position is open on the published offer ($status, $capacity)",
-  async ({ status, capacity, canAssign }) => {
+  "shows direct lecturer allocation when the offer and available positions allow it ($status, $capacity, draft assignment $draftAssignment)",
+  async ({ status, capacity, draftAssignment, canAssign }) => {
     await i18n.changeLanguage("en");
-    setup({ ...assigned, capacity }, undefined, { ...job, status });
+    setup(
+      { ...assigned, capacity, can_assign_unpublished: draftAssignment },
+      undefined,
+      { ...job, status },
+    );
     const panel = await screen.findByRole("region", {
       name: "Assignment and offer history",
     });

@@ -72,7 +72,7 @@ export function JobPublicationWindow({
   const key = ["job-publication-plan", actor, job];
   const read = useQuery({
     queryKey: key,
-    enabled: open && online,
+    enabled: online,
     retry: false,
     refetchOnWindowFocus: false,
     queryFn: async ({ signal }) => {
@@ -110,6 +110,16 @@ export function JobPublicationWindow({
     },
   });
   const plan = read.data;
+  const permissionDenied = z
+    .object({ code: z.literal("42501") })
+    .safeParse(read.error).success;
+  // Show publication options only once a draft or an existing plan has been identified.
+  if (
+    permissionDenied ||
+    (!plan && read.isPending) ||
+    (plan && !plan.can_schedule && !plan.state)
+  )
+    return null;
   const stale = z
     .object({ code: z.literal("40001") })
     .safeParse(change.error).success;
@@ -125,7 +135,7 @@ export function JobPublicationWindow({
       id="planned-publication"
       onToggle={(event) => setOpen(event.currentTarget.open)}
     >
-      <summary>{t("heading")}</summary>
+      <summary>{t(plan?.state ? "planHeading" : "heading")}</summary>
       {open &&
         (!online && !plan ? (
           <Notice>{t("failed")}</Notice>

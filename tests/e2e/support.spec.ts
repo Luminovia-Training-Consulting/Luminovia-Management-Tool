@@ -2,6 +2,7 @@
  * then inspect persisted conversation/history content rather than the draft field.
  * Separate Auth sessions retain internal-note and foreign-account denial checks.
  */
+import { selectPortalPreference } from "./helpers/preferences";
 import {expect, type Page, test} from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
 import {withApiFixture} from "../../scripts/testing/api.mjs";
@@ -192,8 +193,8 @@ test("own support lifecycle, restricted management note, reasoned reopening and 
                     .locator(".support-history")
                     .getByText("A fictional regression remains.", {exact: true}),
             ).toBeVisible();
-            await page.getByLabel("Sprache", {exact: true}).selectOption("en");
-            await page.getByLabel("Theme", {exact: true}).selectOption("dark");
+            await selectPortalPreference(page, "language", "en");
+            await selectPortalPreference(page, "theme", "dark");
             await accessible(page);
             await page.screenshot({
                 path: testInfo.outputPath("support-dark-en.png"),

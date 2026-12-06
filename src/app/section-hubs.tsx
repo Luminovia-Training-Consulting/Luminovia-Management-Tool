@@ -206,31 +206,34 @@ export function SectionHub({
     return (
       <>
         <nav
-          className="page-actions"
+          className="section-navigation"
           aria-label={de ? "Hilfe & Support" : "Help & support"}
         >
-          {items.map(([id, german, english]) => (
-            <Button
-              key={id}
-              variant={(current ?? selected[0]) === id ? "secondary" : "ghost"}
-              asChild
-            >
-              <Link
-                to={
-                  id === "support"
-                    ? "/support"
-                    : id === "api"
-                      ? "/api"
-                      : "/assistance"
-                }
-                aria-current={
-                  (current ?? selected[0]) === id ? "page" : undefined
-                }
-              >
-                {de ? german : english}
-              </Link>
-            </Button>
-          ))}
+          {items.map(
+            ([id, german, english, , descriptionDe, descriptionEn, tone]) => {
+              const title = de ? german : english;
+              return (
+                <SectionLink
+                  key={id}
+                  className="tone-card"
+                  data-tone={tone}
+                  title={title}
+                  description={de ? descriptionDe : descriptionEn}
+                  aria-label={title}
+                  to={
+                    id === "support"
+                      ? "/support"
+                      : id === "api"
+                        ? "/api"
+                        : "/assistance"
+                  }
+                  aria-current={
+                    (current ?? selected[0]) === id ? "page" : undefined
+                  }
+                />
+              );
+            },
+          )}
         </nav>
         <Suspense fallback={<Loading />}>
           {children ??
@@ -324,8 +327,8 @@ export function CommunicationWorkspace() {
             title="Forum"
             description={
               de
-                ? "Diskutiere im Team und lies Fachartikel."
-                : "Join team discussions and read articles."
+                ? "Stelle Fragen und tausche Erfahrungen mit dem Team aus."
+                : "Ask questions and share experience with the team."
             }
             aria-current={forum ? "page" : undefined}
           />
@@ -350,26 +353,25 @@ export function CommunicationForum() {
   const create = new URLSearchParams(params);
   create.delete("thread");
   create.delete("page");
+  create.delete("view");
+  create.delete("type");
+  create.delete("category");
+  create.delete("language");
   create.set("compose", "1");
-  if (articles) create.delete("view");
-  else create.set("view", "articles");
-  const directory = canReadArticles ? (
-    <ForumDirectory actor={actor} />
-  ) : undefined;
-  const alternateAction = canReadArticles ? (
-    <Button asChild variant="secondary">
-      <Link to={{ search: create.toString() }}>
-        {t(articles ? "newThread" : "newArticle")}
-      </Link>
-    </Button>
-  ) : undefined;
 
   return (
     <Suspense fallback={<Loading />}>
       {articles ? (
-        <Articles directory={directory} alternateAction={alternateAction} />
+        <Articles
+          directory={<ForumDirectory actor={actor} />}
+          alternateAction={
+            <Button asChild variant="secondary">
+              <Link to={{ search: create.toString() }}>{t("newThread")}</Link>
+            </Button>
+          }
+        />
       ) : (
-        <Forum directory={directory} alternateAction={alternateAction} />
+        <Forum directory={<ForumDirectory actor={actor} discussionsOnly />} />
       )}
     </Suspense>
   );

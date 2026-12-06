@@ -1,4 +1,5 @@
 /** Own daily teaching preview and private preferences using only the canonical disposable Auth/SQL fixture. */
+import { selectPortalPreference } from "./helpers/preferences";
 import {expect, test} from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
 import {randomUUID} from "node:crypto";
@@ -193,7 +194,10 @@ test("personal cards and teaching preparation persist in the real account across
     await expect(customize).toBeFocused();
     await page.goto("/");
     const teachingDisclosure = page.locator(".dashboard-teaching-details");
-    await teachingDisclosure.locator("summary").click();
+    await expect(teachingDisclosure).toHaveJSProperty("open", true);
+    await teachingDisclosure.locator("summary").press("Enter");
+    await expect(teachingDisclosure).toHaveJSProperty("open", false);
+    await teachingDisclosure.locator("summary").press("Enter");
     await expect(teachingDisclosure).toHaveJSProperty("open", true);
     let teaching = page.getByRole("region", {
         name: "Mein Unterrichtstag",
@@ -261,7 +265,7 @@ test("personal cards and teaching preparation persist in the real account across
         }
     });
     await page.goto("/");
-    await teachingDisclosure.locator("summary").click();
+    await expect(teachingDisclosure).toHaveJSProperty("open", true);
     teaching = page.getByRole("region", {
         name: "Mein Unterrichtstag",
         exact: true,
@@ -288,11 +292,11 @@ test("personal cards and teaching preparation persist in the real account across
         }),
     ).toBeDisabled();
     await context.setOffline(false);
-    await page.getByLabel("Sprache", {exact: true}).selectOption("en");
+    await selectPortalPreference(page, "language", "en");
     // Inspect the dark layout with the supported reduced-motion preference.
     // Waiting for every animation can hang on a paused mobile animation.
     await page.emulateMedia({reducedMotion: "reduce"});
-    await page.getByLabel("Theme", {exact: true}).selectOption("dark");
+    await selectPortalPreference(page, "theme", "dark");
     await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
     const english = page.getByRole("region", {
         name: "My teaching day",

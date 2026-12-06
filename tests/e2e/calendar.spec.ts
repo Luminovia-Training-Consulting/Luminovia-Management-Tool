@@ -72,11 +72,13 @@ test("calendar rejects invalid DST intervals, persists create/edit/delete and pr
     await page.reload();
     await expect(zoneSelect).toHaveValue(profileZone);
     await page.goto("/calendar");
-    await page.getByText("Kalenderfunktionen", {exact: true}).press("Enter");
+    const tools = page.locator(".calendar-tools > summary");
+    await tools.click();
     const displayZone = page.getByLabel("Kalenderanzeige in", {exact: true});
     await expect(displayZone.locator("option:checked")).toHaveText(
         `Profilzeitzone (${profileZone})`,
     );
+    await tools.click();
     await page
         .getByRole("button", {name: "Privaten Termin hinzufügen", exact: true})
         .click();
@@ -183,6 +185,7 @@ test("calendar rejects invalid DST intervals, persists create/edit/delete and pr
     const shownEnd = profileStart.plus({ hours: 1 }).toFormat("H:mm");
     const profileTime = new RegExp(`^${shownStart}(?:\\s*[-–]\\s*${shownEnd})?$`);
     await expect(eventTime).toHaveText(profileTime);
+    await tools.click();
     await displayZone.selectOption("UTC");
     await expect(eventTime).toHaveText(/^0{1,2}(?::00| Uhr)(?:\s*[-–]\s*0?1:00)?$/);
     expect(writes, "Changing the display zone must not edit the event").toBe(1);
@@ -448,7 +451,7 @@ test("global calendar reveals published events and opens the precise published c
     await expect(page).toHaveURL(new RegExp(`/courses\\?run=${run}`));
     const dialog = page.getByRole("dialog", {name: courseTitle, exact: true});
     await expect(dialog).toBeVisible();
-    await dialog.locator("summary").filter({hasText: /^Kursbeschreibung$/}).click();
+    await expect(dialog.locator(".course-description-panel")).toHaveJSProperty("open", true);
     await expect(
         dialog.getByText("Fictional published course detail", {exact: true}),
     ).toBeVisible();
@@ -637,8 +640,10 @@ test("selects an appointment directly on the calendar using mouse or touch and w
     const client = await signedIn(owner);
     await login(page, owner.email);
     await page.goto("/calendar");
-    await page.getByText("Kalenderfunktionen", {exact: true}).press("Enter");
+    const tools = page.locator(".calendar-tools > summary");
+    await tools.click();
     await page.getByLabel("Kalenderanzeige in", {exact: true}).selectOption("Australia/Brisbane");
+    await tools.click();
 
     const panel = page.locator(".calendar-panel");
     await panel.getByRole("button", {name: "Monat", exact: true}).click();

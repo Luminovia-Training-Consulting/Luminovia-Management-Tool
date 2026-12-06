@@ -6,7 +6,7 @@ import i18n from "../../lib/i18n";
 // Static UI resources use the namespace's shared interpolation and pluralization contract.
 // Authored content is separate from these i18next interface strings.
 const de = {
-  title: "Verwaltungsprotokoll",
+  title: "Verwaltungslog",
   description:
     "Änderungen, Einladungen und Mailereignisse im Portal nachvollziehen.",
   privacy:
@@ -42,7 +42,7 @@ const de = {
   clear: "Protokoll leeren",
   clearTitle: "Gesamtes Protokoll leeren?",
   clearDescription:
-    "Alle Einträge im Verwaltungsprotokoll werden dauerhaft gelöscht, unabhängig von den gewählten Filtern.",
+    "Alle Einträge im Verwaltungslog werden dauerhaft gelöscht, unabhängig von den gewählten Filtern.",
   clearConfirm: "Alle Einträge löschen",
   clearing: "Einträge werden gelöscht …",
   clearError: "Das Leeren des Protokolls konnte nicht bestätigt werden.",
@@ -223,11 +223,11 @@ const de = {
   },
 };
 const en = {
-  title: "Administration log",
+  title: "Activity log",
   description: "Track changes, invitations and mail events across the portal.",
   privacy:
     "The portal automatically deletes log entries after 30 days. File and chat contents stay private. Payment amounts require the corresponding finance permission.",
-  denied: "You need current permission to read the administration log.",
+  denied: "You need current permission to read the activity log.",
   from: "From",
   to: "Through",
   zone: "Time zone",
@@ -259,7 +259,7 @@ const en = {
   clear: "Clear log",
   clearTitle: "Clear the entire log?",
   clearDescription:
-    "This permanently deletes all entries in the administration log, regardless of the selected filters.",
+    "This permanently deletes all entries in the activity log, regardless of the selected filters.",
   clearConfirm: "Delete all entries",
   clearing: "Deleting entries …",
   clearError: "Clearing the log could not be confirmed.",

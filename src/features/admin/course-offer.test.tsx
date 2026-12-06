@@ -15,7 +15,7 @@ import {
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MemoryRouter } from "react-router-dom";
-import { AdminPage } from "./admin";
+import { AdminPage, CourseOfferForm } from "./admin";
 import i18n from "../../lib/i18n";
 import type { CourseRunJobDefaults } from "../operations/building-blocks-api";
 
@@ -288,11 +288,63 @@ function setup(url = `/admin?courseRun=${source.course_run_id}`) {
   return render(
     <QueryClientProvider client={cache}>
       <MemoryRouter initialEntries={[url]}>
-        <AdminPage />
+        {url.startsWith("/courses?offer=") ? (
+          <CourseOfferForm runId={source.course_run_id} returnToCourse />
+        ) : (
+          <AdminPage />
+        )}
       </MemoryRouter>
     </QueryClientProvider>,
   );
 }
+
+it("keeps an edited template budget through the assignment steps and saves only a private offer draft", async () => {
+  mock.planningBudget = { amount: 1250.45, currency: "EUR" };
+  const user = userEvent.setup();
+  setup(`/courses?offer=${source.course_run_id}`);
+  const steps = within(
+    await screen.findByRole("navigation", { name: "Auftrag erstellen" }),
+  );
+  expect(steps.getByRole("button", { name: "Auftragsdaten" })).toHaveAttribute(
+    "aria-current",
+    "step",
+  );
+  const title = screen.getByLabelText("Titel der Stellenanzeige");
+  await user.clear(title);
+  await user.type(title, "Fictional guided assignment");
+  await user.click(screen.getByRole("button", { name: "Weiter" }));
+  const pricing = screen.getByRole("group", {
+    name: "Kundenpreis und Dozierendenhonorar",
+  });
+  const total = within(pricing).getByLabelText("Voller Auftragspreis gesamt");
+  expect(total).toHaveValue(1250.45);
+  fireEvent.change(total, { target: { value: "1120" } });
+  await user.click(screen.getByRole("button", { name: "Zurück" }));
+  expect(title).toHaveValue("Fictional guided assignment");
+  await user.click(screen.getByRole("button", { name: "Weiter" }));
+  expect(total).toHaveValue(1120);
+  expect(
+    screen.queryByRole("button", { name: "Zwischenstand speichern" }),
+  ).not.toBeInTheDocument();
+  await user.click(screen.getByRole("button", { name: "Weiter" }));
+  expect(screen.getByText("Fictional guided assignment")).toBeVisible();
+  await user.click(
+    screen.getByRole("button", { name: "Als Entwurf speichern" }),
+  );
+  await waitFor(() =>
+    expect(mock.rpc).toHaveBeenCalledWith(
+      "create_course_run_job",
+      expect.objectContaining({
+        p_payload: expect.objectContaining({
+          title: "Fictional guided assignment",
+          gross_amount: 1120,
+          gross_total_amount: 1120,
+          status: "draft",
+        }),
+      }),
+    ),
+  );
+});
 
 it("creates two per-position allocations sharing the trusted schedule and a single request identity", async () => {
   mock.planningBudget = { amount: 1250.45, currency: "AUD" };
@@ -680,9 +732,6 @@ it("uses the account zone when company metadata is unavailable and keeps a manua
   );
   expect(deadline).toHaveValue("2038-05-31T23:59");
   fireEvent.change(deadline, { target: { value: "2038-06-03T18:00" } });
-  await user.click(
-    screen.getByRole("button", { name: "Zwischenstand speichern" }),
-  );
   expect(
     await screen.findByText("Entwurf auf dem Server gespeichert."),
   ).toBeVisible();
@@ -929,9 +978,6 @@ it("saves an incomplete offer and restores it from the owned draft library after
   const input = await screen.findByLabelText("Titel der Stellenanzeige");
   await user.clear(input);
   await user.type(input, "Fictional resumed offer");
-  await user.click(
-    screen.getByRole("button", { name: "Zwischenstand speichern" }),
-  );
   await screen.findByText("Entwurf auf dem Server gespeichert.");
   first.unmount();
 
@@ -966,14 +1012,13 @@ it("recovers a dropped save receipt before saving newer offer edits", async () =
   const user = userEvent.setup();
   setup();
   const input = await screen.findByLabelText("Titel der Stellenanzeige");
-  const save = screen.getByRole("button", { name: "Zwischenstand speichern" });
   fireEvent.change(input, { target: { value: "First fictional title" } });
-  await user.click(save);
   await screen.findByText(/Der Vorgang konnte nicht bestätigt werden/);
 
   mock.draftRpc.mockImplementation(transport);
+  const retry = screen.getByRole("button", { name: "Speichern wiederholen" });
   fireEvent.change(input, { target: { value: "Updated fictional title" } });
-  await user.click(save);
+  await user.click(retry);
   await screen.findByText("Entwurf auf dem Server gespeichert.");
   const saves = mock.draftRpc.mock.calls
     .filter(([, args]) => args.p_action === "save")
@@ -989,9 +1034,12 @@ it("keeps a conflicted offer open when its saved revision cannot be reloaded", a
   const user = userEvent.setup();
   setup();
   const input = await screen.findByLabelText("Titel der Stellenanzeige");
-  const save = screen.getByRole("button", { name: "Zwischenstand speichern" });
-  await user.click(save);
-  await screen.findByText("Entwurf auf dem Server gespeichert.");
+  fireEvent.change(input, { target: { value: "First fictional title" } });
+  await screen.findByText(
+    "Entwurf auf dem Server gespeichert.",
+    {},
+    { timeout: 5000 },
+  );
   const [, original] = mock.draftRpc.mock.calls.find(
     ([, args]) => args.p_action === "save",
   )!;
@@ -1006,10 +1054,11 @@ it("keeps a conflicted offer open when its saved revision cannot be reloaded", a
   });
   await user.clear(input);
   await user.type(input, "Unsaved local title");
-  await user.click(save);
-  const reload = await screen.findByRole("button", {
-    name: "Gespeicherten Stand laden",
-  });
+  const reload = await screen.findByRole(
+    "button",
+    { name: "Gespeicherten Stand laden" },
+    { timeout: 5000 },
+  );
   mock.draftRpc.mockImplementation(async (name, args) =>
     name === "training_offer_creator_drafts" && args.p_draft_id
       ? { data: null, error: { message: "Unavailable" } }

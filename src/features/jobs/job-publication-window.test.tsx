@@ -29,20 +29,24 @@ it("reviews an eligible recipient and the exact Brisbane priority times before s
     selection_ends_at: null,
     invitees: [],
   };
+  let publishedPlan: unknown = initial;
   state.rpc.mockImplementation(
     (name: string, input?: { p_payload: object }) => {
       if (name === "job_publication_plan")
-        return { abortSignal: async () => ({ data: initial, error: null }) };
+        return {
+          abortSignal: async () => ({ data: publishedPlan, error: null }),
+        };
       if (name === "job_publication_candidates")
         return { abortSignal: async () => ({ data: [person], error: null }) };
+      publishedPlan = {
+        ...initial,
+        ...input?.p_payload,
+        version: 8,
+        state: "scheduled",
+        invitees: [{ ...person, status: "scheduled" }],
+      };
       return Promise.resolve({
-        data: {
-          ...initial,
-          ...input?.p_payload,
-          version: 8,
-          state: "scheduled",
-          invitees: [{ ...person, status: "scheduled" }],
-        },
+        data: publishedPlan,
         error: null,
       });
     },
@@ -56,7 +60,7 @@ it("reviews an eligible recipient and the exact Brisbane priority times before s
       <JobPublicationWindow actor="manager" job="job" />
     </QueryClientProvider>,
   );
-  await user.click(screen.getByText("Veröffentlichung und Einladungen planen"));
+  await user.click(await screen.findByText("Freigabeoptionen"));
   await user.selectOptions(
     await screen.findByLabelText("Sichtbarkeit"),
     "priority",
@@ -96,5 +100,62 @@ it("reviews an eligible recipient and the exact Brisbane priority times before s
       lecturer_ids: [person.id],
     },
   });
+  client.clear();
+});
+
+it("keeps existing active invitations manageable on a published assignment", async () => {
+  const person = {
+    id: "c1000000-0000-4000-8000-000000000022",
+    name: "Fictional lecturer",
+  };
+  const initial = {
+    version: 7,
+    time_zone: "Europe/Berlin",
+    can_schedule: false,
+    state: "active",
+    audience: "priority",
+    opens_at: "2040-01-01T10:30:00+01:00",
+    selection_ends_at: "2040-01-05T10:30:00+01:00",
+    invitees: [{ ...person, status: "available" }],
+  };
+  let publishedPlan = initial;
+  state.rpc.mockImplementation((name: string) => {
+    if (name === "job_publication_plan")
+      return {
+        abortSignal: async () => ({ data: publishedPlan, error: null }),
+      };
+    publishedPlan = {
+      ...initial,
+      version: 8,
+      invitees: [{ ...person, status: "cancelled" }],
+    };
+    return Promise.resolve({ data: publishedPlan, error: null });
+  });
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+  const user = userEvent.setup();
+  render(
+    <QueryClientProvider client={client}>
+      <JobPublicationWindow actor="manager" job="job" />
+    </QueryClientProvider>,
+  );
+  await user.click(
+    await screen.findByText("Geplante Freigabe und Einladungen"),
+  );
+  await user.click(
+    screen.getByRole("button", { name: "Einladung zurückziehen" }),
+  );
+  expect(
+    await screen.findByText("Fictional lecturer · Zurückgezogen"),
+  ).toBeVisible();
+  expect(state.rpc).toHaveBeenCalledWith("job_publication_action", {
+    p_job_id: "job",
+    p_action: "cancel_invitation",
+    p_expected_version: 7,
+    p_request_id: expect.any(String),
+    p_payload: { lecturer_id: person.id },
+  });
+  expect(screen.queryByLabelText("Sichtbarkeit")).not.toBeInTheDocument();
   client.clear();
 });

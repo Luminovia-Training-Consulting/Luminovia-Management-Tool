@@ -1,4 +1,5 @@
 /** Verify the actual light and dark palettes on the main surfaces in both browser layouts. */
+import { selectPortalPreference } from "./helpers/preferences";
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { actor, adminLogin } from "./helpers/accounts-support";
@@ -60,17 +61,16 @@ test("section colours stay distinct and readable across the workspace in both th
     await page.emulateMedia({ reducedMotion: "reduce" });
     const administrator = await actor("Fictional theme administrator", "admin");
     await adminLogin(page, administrator);
-    await page.getByLabel("Sprache", { exact: true }).selectOption("en");
-    const themeControl = page.getByLabel("Theme", { exact: true });
+    await selectPortalPreference(page, "language", "en");
     const snapshots: string[][] = [];
 
     for (const theme of ["light", "dark"]) {
         await page.goto("/");
-        await themeControl.selectOption(theme);
+        await selectPortalPreference(page, "theme", theme);
         await expect(page.locator("html")).toHaveAttribute("data-theme", theme);
         const shortcuts = page.getByRole("navigation", { name: "Quick links", exact: true });
-        await expect(shortcuts.getByRole("link")).toHaveCount(3);
-        const shortcutStripes = await navigationStripes(shortcuts.getByRole("link"), 3);
+        await expect(shortcuts.getByRole("link")).toHaveCount(4);
+        const shortcutStripes = await navigationStripes(shortcuts.getByRole("link"), 4);
         await expectAccessible(page, "Dashboard", theme);
         await page.screenshot({ path: `.local/screenshots/${testInfo.project.name}-theme-dashboard-${theme}.png` });
 

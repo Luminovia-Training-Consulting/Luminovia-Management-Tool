@@ -1,6 +1,5 @@
 import { useState, type FormEvent } from "react";
-import { Link, useSearchParams } from "react-router-dom";
-import { ArrowRight } from "lucide-react";
+import { useSearchParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { DateTime } from "luxon";
@@ -33,6 +32,7 @@ import {
   type DeliverySession,
 } from "./delivery-schema";
 import { useRequest } from "./use-request";
+import { DeliveryProgressList } from "./delivery-progress";
 import { notificationKeys } from "../notifications/api";
 import "./delivery-i18n";
 import "./changes.css";
@@ -100,7 +100,7 @@ function DeliveryListPage({
   cursors: Cursor[];
   onCursorsChange: (next: Cursor[]) => void;
 }) {
-  const { t, i18n } = useTranslation("teachingDelivery");
+  const { t } = useTranslation("teachingDelivery");
   const online = useOnline();
   const query = useQuery(deliveryListQuery(actor, scope, cursors.at(-1)));
   const exportPage = useMutation({
@@ -156,35 +156,7 @@ function DeliveryListPage({
 
   return (
     <>
-      {!last && <p>{t("empty")}</p>}
-      <ul className="delivery-items">
-        {items.map((item) => {
-          const summaryId = `delivery-session-${item.session_id}`;
-          return (
-            <li key={item.session_id}>
-              <Link
-                className="delivery-session-card"
-                to={`/delivery?session=${item.session_id}`}
-                aria-label={item.title}
-                aria-describedby={summaryId}
-                draggable={false}
-              >
-                <span className="text-link">
-                  {item.title} <ArrowRight size={16} aria-hidden="true" />
-                </span>
-                <span className="muted" id={summaryId}>
-                  {dateTime(
-                    item.scheduled_start,
-                    i18n.language,
-                    item.time_zone,
-                  )}{" "}
-                  · {item.lecturer_name} · {t(item.status)}
-                </span>
-              </Link>
-            </li>
-          );
-        })}
-      </ul>
+      {last ? <DeliveryProgressList sessions={items} /> : <p>{t("empty")}</p>}
       <div className="changes-controls">
         {cursors.length > 0 && (
           <Button

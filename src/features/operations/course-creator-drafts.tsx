@@ -54,7 +54,6 @@ export function DraftSaveBar<Snapshot>({
   const [acknowledged, setAcknowledged] = useState(() =>
     recovered ? null : JSON.stringify(snapshot),
   );
-  const [awaitingReview, setAwaitingReview] = useState(recovered);
   const [writing, setWriting] = useState(false);
   const [failedSnapshot, setFailedSnapshot] = useState<string | null>(null);
   const [reloading, setReloading] = useState(false);
@@ -125,7 +124,6 @@ export function DraftSaveBar<Snapshot>({
     if (
       !online ||
       !pending ||
-      awaitingReview ||
       busy ||
       conflict ||
       writing ||
@@ -135,7 +133,6 @@ export function DraftSaveBar<Snapshot>({
     const timer = window.setTimeout(() => persist(latest.current), 650);
     return () => window.clearTimeout(timer);
   }, [
-    awaitingReview,
     busy,
     conflict,
     failedSnapshot,
@@ -147,7 +144,7 @@ export function DraftSaveBar<Snapshot>({
   ]);
 
   return (
-    <div className="form-actions">
+    <div className="form-actions course-draft-save-status">
       <span className="muted" role="status">
         {t(reloading ? "reloadingDraft" : visibleStatus)}
       </span>
@@ -163,19 +160,16 @@ export function DraftSaveBar<Snapshot>({
         >
           {t("reloadDraft")}
         </Button>
-      ) : (
+      ) : failedSnapshot !== null ? (
         <Button
           type="button"
           variant="secondary"
           disabled={!online || busy || writing || status === "saving"}
-          onClick={() => {
-            setAwaitingReview(false);
-            persist(snapshot);
-          }}
+          onClick={() => persist(snapshot)}
         >
-          {t("saveDraft")}
+          {t("retryAutosave")}
         </Button>
-      )}
+      ) : null}
     </div>
   );
 }

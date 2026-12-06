@@ -11,6 +11,11 @@ const de = {
   management: "Verwaltung",
   customer: "Bestätigte Unternehmenstermine",
   empty: "Für diese Ansicht liegen keine Termine vor.",
+  courseProgress: "Bestätigte Unterrichtszeit für {{course}}",
+  dayProgress: "Bestätigte Unterrichtszeit am {{date}}",
+  progressMinutes: "{{confirmed}} von {{planned}} Min. bestätigt",
+  progressDescription:
+    "Die Ringe beziehen sich auf die angezeigten Termine. Bestätigter Unterricht zählt bis zur geplanten Dauer des jeweiligen Termins.",
   previous: "Vorherige Seite",
   next: "Weitere Termine",
   csvExport: "Diese Seite als CSV herunterladen",
@@ -76,6 +81,11 @@ const en: Record<keyof typeof de, string> = {
   management: "Management",
   customer: "Confirmed company sessions",
   empty: "This view has no sessions.",
+  courseProgress: "Confirmed teaching time for {{course}}",
+  dayProgress: "Confirmed teaching time on {{date}}",
+  progressMinutes: "{{confirmed}} of {{planned}} min confirmed",
+  progressDescription:
+    "Progress covers the sessions shown on this page. Confirmed teaching counts up to the scheduled duration of each session.",
   previous: "Previous page",
   next: "More sessions",
   csvExport: "Download this page as CSV",

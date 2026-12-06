@@ -45,6 +45,7 @@ const values = {
   courseCalendar: ["Kurskalender", "Course calendar"],
   showCourseCalendar: ["Kurskalender öffnen", "Open course calendar"],
   showPrivateCalendar: ["Privaten Kalender öffnen", "Open private calendar"],
+  displayTool: ["Anzeige", "Display"],
   filters: ["Kalenderfilter", "Calendar filters"],
   activeFilters: ["{{count}} aktiv", "{{count}} active"],
   customer: ["Unternehmen", "Company"],

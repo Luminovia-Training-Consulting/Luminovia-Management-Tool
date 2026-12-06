@@ -204,6 +204,54 @@ it("recovers from a session that became unavailable after the lecturer opened th
   ).toHaveLength(1);
 });
 
+it("groups progress by course and local teaching day using confirmed minutes", async () => {
+  const submitted = { ...item, scheduled_minutes: 60, actual_minutes: 60 };
+  const courseId = "ed000000-0000-4000-8000-000000000033";
+  const confirmed = {
+    ...submitted,
+    session_id: "ed000000-0000-4000-8000-000000000031",
+    status: "confirmed",
+    actual_minutes: 90,
+    course_run_id: courseId,
+  };
+  const later = {
+    ...submitted,
+    session_id: "ed000000-0000-4000-8000-000000000032",
+    scheduled_start: "2026-01-05T22:01:12+00:00",
+    scheduled_end: "2026-01-05T23:01:12+00:00",
+    course_run_id: courseId,
+  };
+  const other = { ...submitted, title: "Another fictional course" };
+  const respond = state.rpc.getMockImplementation()!;
+  state.rpc.mockImplementation((name: string) =>
+    name === "delivery_sessions"
+      ? response({ items: [confirmed, later, other], has_more: true })
+      : respond(name),
+  );
+  mount("/delivery");
+
+  expect(
+    await screen.findByRole("progressbar", {
+      name: `Confirmed teaching time for ${item.title}`,
+    }),
+  ).toHaveAttribute("aria-valuenow", "50");
+  expect(
+    screen.getByRole("progressbar", {
+      name: "Confirmed teaching time on January 6, 2026",
+    }),
+  ).toHaveAttribute("aria-valuenow", "0");
+  expect(
+    screen.getAllByRole("progressbar", {
+      name: "Confirmed teaching time on January 5, 2026",
+    })[0],
+  ).toHaveAttribute("aria-valuenow", "100");
+  expect(
+    screen.getByRole("progressbar", {
+      name: "Confirmed teaching time for Another fictional course",
+    }),
+  ).toHaveAttribute("aria-valuenow", "0");
+});
+
 it("retains the selected audience and page when returning from a delivery record", async () => {
   const firstPageItem = {
     ...item,

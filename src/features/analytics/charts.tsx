@@ -1,4 +1,7 @@
 import { useEffect, useRef, useState, type CSSProperties } from "react";
+import { useTranslation } from "react-i18next";
+import { Button } from "../../components/ui/button";
+import { Dialog } from "../../components/ui/dialog";
 
 export type ChartSeries = {
   name: string;
@@ -26,60 +29,96 @@ export function ChartKey({
   );
 }
 
-/** Keep the native disclosure accessible without building hidden rows for every chart. */
+/** Show exact chart data only on demand, either in the report or in a focused dialog. */
 export function ChartTable({
   title,
+  dialogTitle,
   month,
   labels,
   series,
   format,
 }: {
   title: string;
+  dialogTitle?: string;
   month: string;
   labels: string[];
   series: ChartSeries[];
   format: (value: number) => string;
 }) {
+  const { t } = useTranslation("analytics");
   const [expanded, setExpanded] = useState(false);
+  const [dialogTrigger, setDialogTrigger] = useState<HTMLButtonElement>();
+  const data = expanded && (
+    <div
+      className={
+        dialogTitle ? "analytics-data analytics-scroll" : "analytics-scroll"
+      }
+      role="region"
+      aria-label={title}
+      tabIndex={0}
+    >
+      <table>
+        <thead>
+          <tr>
+            <th scope="col">{month}</th>
+            {series.map(({ name }) => (
+              <th key={name} scope="col">
+                {name}
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {labels.map((label, index) => (
+            <tr key={label}>
+              <th scope="row">{label}</th>
+              {series.map(({ name, values }) => (
+                <td key={name}>
+                  {values[index] == null ? "—" : format(values[index])}
+                </td>
+              ))}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+
+  if (dialogTitle)
+    return (
+      <>
+        <Button
+          type="button"
+          variant="secondary"
+          size="sm"
+          aria-haspopup="dialog"
+          aria-label={t("openTableFor", { report: dialogTitle })}
+          onClick={(event) => {
+            setDialogTrigger(event.currentTarget);
+            setExpanded(true);
+          }}
+        >
+          {t("openTable")}
+        </Button>
+        <Dialog
+          open={expanded}
+          onOpenChange={setExpanded}
+          title={dialogTitle}
+          description={title}
+          returnFocusTo={dialogTrigger}
+        >
+          {data}
+        </Dialog>
+      </>
+    );
+
   return (
     <details
       className="analytics-data"
       onToggle={(event) => setExpanded(event.currentTarget.open)}
     >
       <summary>{title}</summary>
-      {expanded && (
-        <div
-          className="analytics-scroll"
-          role="region"
-          aria-label={title}
-          tabIndex={0}
-        >
-          <table>
-            <thead>
-              <tr>
-                <th scope="col">{month}</th>
-                {series.map(({ name }) => (
-                  <th key={name} scope="col">
-                    {name}
-                  </th>
-                ))}
-              </tr>
-            </thead>
-            <tbody>
-              {labels.map((label, index) => (
-                <tr key={label}>
-                  <th scope="row">{label}</th>
-                  {series.map(({ name, values }) => (
-                    <td key={name}>
-                      {values[index] == null ? "—" : format(values[index])}
-                    </td>
-                  ))}
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      )}
+      {data}
     </details>
   );
 }

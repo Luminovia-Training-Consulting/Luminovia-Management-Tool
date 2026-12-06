@@ -54,11 +54,6 @@ const Dashboard = lazy(() =>
     default: module.Dashboard,
   })),
 );
-const WelcomeGuidePage = lazy(() =>
-  import("../features/onboarding/welcome").then((module) => ({
-    default: module.WelcomeGuidePage,
-  })),
-);
 const ChangeRequestsPage = lazy(() =>
   import("../features/changes/changes").then((module) => ({
     default: module.ChangeRequestsPage,
@@ -430,9 +425,9 @@ export default function PortalRoutes() {
             </SwaggerRoute>
           }
         />
+        <Route path="welcome" element={<Navigate to="/" replace />} />
         <Route element={<Shell />}>
           <Route index element={<Dashboard />} />
-          <Route path="welcome" element={<WelcomeGuidePage />} />
           <Route path="jobs" element={<JobDiscovery />} />
           <Route path="jobs/:id" element={<JobDetailRoute />} />
           <Route path="calendar" element={<CalendarPage />} />

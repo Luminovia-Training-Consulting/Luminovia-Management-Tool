@@ -60,6 +60,14 @@ const areaLabels: Record<GuideArea, { de: string; en: string }> = {
   integrations: { de: "API & Webhooks", en: "API & webhooks" },
   portal: { de: "Portalnutzung", en: "Using the portal" },
 };
+const areaTones = {
+  courses: "blue",
+  access: "mint",
+  administration: "violet",
+  integrations: "amber",
+  portal: "peach",
+} satisfies Record<GuideArea, string>;
+
 const areas = (Object.keys(areaLabels) as GuideArea[]).filter((area) =>
   visibleHelpModules.some((module) => (module.area ?? "portal") === area),
 );
@@ -224,6 +232,7 @@ export function HelpCenter({
         {selected && !needle && (
           <article
             className="help-article"
+            data-tone={areaTones[selected.area ?? "portal"]}
             aria-labelledby="help-article-title"
           >
             <span className="eyebrow">{text(labels.selected)}</span>
@@ -348,7 +357,8 @@ export function HelpCenter({
             <div className="help-grid">
               {results.map((module) => (
                 <Link
-                  className="help-card navigation-tile"
+                  className="help-card navigation-tile tone-card"
+                  data-tone={areaTones[module.area ?? "portal"]}
                   key={module.id}
                   to={topicLink(module.id)}
                   onClick={() => setQuery("")}

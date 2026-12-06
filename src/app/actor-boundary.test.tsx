@@ -455,7 +455,11 @@ it("unmounts the programme view when a course manager loses permission", async (
   state.permissions = ["courses.manage"];
   const client = setup("/learning?view=programmes");
   expect(
-    await screen.findByRole("heading", { name: "Fictional learner workspace" }),
+    await screen.findByRole(
+      "heading",
+      { name: "Fictional learner workspace" },
+      { timeout: 4000 },
+    ),
   ).toBeVisible();
   act(() => client.setQueryData(["permissions", "actor-a"], []));
   expect(

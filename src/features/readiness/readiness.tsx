@@ -28,6 +28,7 @@ import { useOnline } from "../../lib/online";
 import { dateTime, zonedInstantForEdit } from "../../lib/dates";
 import { Button } from "../../components/ui/button";
 import { Dialog } from "../../components/ui/dialog";
+import { ProgressRing } from "../../components/progress-ring";
 import { ResultFilter } from "../../components/result-filter";
 import {
   ErrorState,
@@ -108,34 +109,21 @@ function Status({ value }: { value: CourseReadiness["status"] }) {
 }
 
 /** Display the same server-calculated progress in the overview and detail. */
-function ProgressRing({ course }: { course: CourseReadiness }) {
+function CourseProgressRing({ course }: { course: CourseReadiness }) {
   const { t } = useTranslation("readiness");
   return (
-    <div
+    <ProgressRing
       className="readiness-ring"
-      role="progressbar"
-      aria-label={t("checklist")}
-      aria-valuenow={course.percentage}
-      aria-valuetext={`${t("percent", { value: course.percentage })}. ${t(
+      label={t("checklist")}
+      value={course.percentage}
+      valueText={`${t("percent", { value: course.percentage })}. ${t(
         "progress",
         {
           complete: course.completed_count,
           total: course.applicable_count,
         },
       )}`}
-    >
-      <svg viewBox="0 0 44 44" aria-hidden="true">
-        <circle cx="22" cy="22" r="18" />
-        <circle
-          cx="22"
-          cy="22"
-          r="18"
-          pathLength="100"
-          strokeDasharray={`${course.percentage} 100`}
-        />
-      </svg>
-      <strong>{t("percentValue", { value: course.percentage })}</strong>
-    </div>
+    />
   );
 }
 
@@ -502,7 +490,7 @@ function ReadinessRingControl({
   return (
     <div className="readiness-ring-control">
       <div ref={ring}>
-        <ProgressRing course={course} />
+        <CourseProgressRing course={course} />
       </div>
       <button
         type="button"
@@ -551,10 +539,18 @@ function MaterialPreparation({
           .toLocaleString(DateTime.DATE_FULL);
         return (
           <li key={day.lecturer_id + day.day + day.schedule_key}>
-            <span>
-              {date}
-              {course.can_manage && ` · ${day.display_name}`}
-            </span>
+            <div className="readiness-preparation-date">
+              <ProgressRing
+                className="readiness-day-ring"
+                label={t("materialProgress", { date })}
+                value={day.prepared ? 100 : 0}
+                valueText={t(day.prepared ? "prepared" : "missing")}
+              />
+              <span>
+                {date}
+                {course.can_manage && ` · ${day.display_name}`}
+              </span>
+            </div>
             {day.lecturer_id === actor ? (
               <div className="readiness-controls">
                 <Action
@@ -1224,7 +1220,7 @@ function Overview({
                   state={detailState}
                   aria-label={t("openProgress", { title: course.title })}
                 >
-                  <ProgressRing course={course} />
+                  <CourseProgressRing course={course} />
                   <span>
                     {t("progress", {
                       complete: course.completed_count,

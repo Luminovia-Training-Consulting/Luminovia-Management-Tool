@@ -4,17 +4,21 @@
  */
 .notification-count {
   position: absolute;
-  inset: 0.1rem 0.1rem auto auto;
+  inset: -0.25rem -0.25rem auto auto;
   display: inline-grid;
-  min-width: 1.25rem;
-  min-height: 1.25rem;
+  min-width: 1.35rem;
+  min-height: 1.35rem;
   place-items: center;
-  padding: 0.1rem 0.3rem;
-  border-radius: 1rem;
-  background: var(--brand);
-  color: white;
-  font-size: 0.72rem;
-  font-weight: 700;
+  padding: 0.1rem 0.28rem;
+  border: 2px solid var(--surface);
+  border-radius: 999px;
+  background: var(--accent-blue);
+  color: var(--surface);
+  font-size: 0.75rem;
+  font-weight: 750;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+  pointer-events: none;
 }
 
 .notification-popover-heading {
@@ -98,6 +102,13 @@
 
 .notification-row small {
   color: var(--muted);
+  font-size: 0.875rem;
+}
+
+.notification-row strong,
+.notification-row p {
+  font-size: 1rem;
+  line-height: 1.45;
 }
 
 /* Use border/background as well as textual state to distinguish unread items. */
@@ -243,10 +254,6 @@
   }
 }
 
-:root[data-theme="dark"] .notification-count {
-  color: var(--on-brand);
-}
-
 .settings-section {
   margin-block: 1rem;
 }
@@ -275,7 +282,7 @@
   color: var(--muted);
   border: 1px solid transparent;
   background: transparent;
-  font-size: 12px;
+  font-size: 0.875rem;
 }
 
 .notification-category-selector > .button[aria-pressed="true"] {
@@ -289,7 +296,7 @@
 }
 
 .notification-filter-scope {
-  font-size: 11px;
+  font-size: 0.8125rem;
   color: var(--muted);
   line-height: 1.5;
   margin: 0 0 10px;
@@ -305,9 +312,11 @@
 .notification-popover .notification-category-selector > .button {
   min-width: 0;
   padding: 7px 4px;
-  font-size: 10px;
+  font-size: 0.8125rem;
+  white-space: normal;
   flex-direction: column;
   gap: 4px;
+  overflow-wrap: anywhere;
 }
 
 .notification-category-panel {
@@ -338,7 +347,9 @@
     padding: 7px 4px;
     flex-direction: column;
     gap: 4px;
-    font-size: 11px;
+    font-size: 0.875rem;
+    white-space: normal;
+    overflow-wrap: anywhere;
   }
 }
 

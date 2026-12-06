@@ -2,7 +2,7 @@
  * Regressions for navigation, search and confirmed or failed sign-out. SDK/DOM fixtures isolate
  * the shell; real Auth and permission acceptance remain separate.
  */
-import { lazy, type ReactNode, StrictMode, Suspense } from "react";
+import { type ReactNode, StrictMode, Suspense } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   act,
@@ -154,6 +154,7 @@ it.each(["lecturer", "guest", "participant"])(
     );
     try {
       const { user } = setup("/profile");
+      await user.click(document.querySelector(".account-menu > summary")!);
       await user.selectOptions(
         screen.getByRole("combobox", { name: "Sprache" }),
         "en",
@@ -186,6 +187,7 @@ it("restores the account language even if the browser theme changed while loadin
     }),
   );
   const { user } = setup("/profile");
+  await user.click(document.querySelector(".account-menu > summary")!);
   await user.selectOptions(
     screen.getByRole("combobox", { name: "Farbschema" }),
     "light",
@@ -277,37 +279,6 @@ function setup(
   };
 }
 
-it("focuses the resume control after a lazy settings route loads on Escape", async () => {
-  access.roles = ["lecturer"];
-  sessionStorage.setItem(
-    "luminovia.tour.v1.actor",
-    JSON.stringify({ status: "active", step: "calendar" }),
-  );
-  type SettingsModule = { default: () => ReactNode };
-  let resolveSettings!: (module: SettingsModule) => void;
-  const settings = new Promise<SettingsModule>((resolve) => {
-    resolveSettings = resolve;
-  });
-  const loadSettings = vi.fn(() => settings);
-  const LazySettings = lazy(loadSettings);
-  const { user } = setup("/calendar", false, <LazySettings />);
-  const tour = () =>
-    within(screen.getByRole("region", { name: /Portal-Rundgang|Portal tour/ }));
-  expect(tour().getByRole("heading", { level: 2 })).toHaveFocus();
-  await user.keyboard("{Escape}");
-  await waitFor(() => expect(loadSettings).toHaveBeenCalledOnce());
-  expect(
-    screen.queryByText("Fictional settings content"),
-  ).not.toBeInTheDocument();
-  await act(async () =>
-    resolveSettings({ default: () => <p>Fictional settings content</p> }),
-  );
-  expect(screen.getByText("Fictional settings content")).toBeVisible();
-  expect(
-    screen.getByRole("button", { name: /Rundgang fortsetzen|Resume tour/ }),
-  ).toHaveFocus();
-});
-
 describe("server-confirmed logout", () => {
   it.each(["returned", "rejected"])(
     "keeps the workspace/cache on a %s sign-out failure and permits retry",
@@ -392,13 +363,11 @@ describe("server-confirmed logout", () => {
 });
 
 describe("role access recovery", () => {
-  it("does not mount private routes or tour before role authority can be established", async () => {
+  it("does not mount private routes before role authority can be established", async () => {
     access.failed = true;
     const { user, client } = setup("/settings");
     expect(screen.getByRole("alert")).toBeVisible();
-    expect(
-      screen.queryByRole("region", { name: "Portal-Rundgang" }),
-    ).not.toBeInTheDocument();
+    expect(screen.queryByText("Private workspace")).not.toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Erneut versuchen" }));
     expect(refetchRoles).toHaveBeenCalledTimes(1);
     expect(client.getQueryData(["private", "actor"])).toBe(
@@ -418,7 +387,6 @@ it("guest-only navigation exposes own profile/settings/help and no operational c
   expect(
     within(sidebar).getByRole("link", { name: "Mein Profil" }),
   ).toBeInTheDocument();
-  expect(document.querySelector(".portal-tour")).toBeNull();
 });
 it.each(["admin", "management"])(
   "moves operational and lecturer links out of the %s sidebar",
@@ -654,6 +622,8 @@ describe("native mobile More navigation", () => {
     expect(
       within(menu).queryByRole("link", { name: "Mein Profil" }),
     ).toBeNull();
+    expect(screen.getByLabelText("Sprache")).not.toBeVisible();
+    expect(screen.getByLabelText("Farbschema")).not.toBeVisible();
     const account =
       document.querySelector<HTMLDetailsElement>(".account-menu")!;
     await user.click(account.querySelector("summary")!);
@@ -823,7 +793,7 @@ describe("Royal workspace sidebar preference", () => {
       screen.getByRole("button", { name: "Navigation ausklappen" }),
     ).toHaveAttribute("aria-expanded", "false");
     expect(localStorage.getItem("luminovia.sidebar-collapsed")).toBe("true");
-    expect(screen.getByRole("combobox", { name: "Sprache" })).toBeVisible();
+    expect(screen.getByLabelText("Sprache")).not.toBeVisible();
     expect(
       within(sidebar).getByRole("button", { name: "Abmelden" }),
     ).toBeVisible();

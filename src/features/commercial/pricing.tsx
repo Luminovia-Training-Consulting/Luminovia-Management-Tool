@@ -87,37 +87,43 @@ export function RoleFeePreview({
       </section>
     );
   }
+  const defaults =
+    regularPercent === seniorPercent
+      ? [
+          {
+            label: de
+              ? "Dozent:in und Senior-Dozent:in"
+              : "Lecturer and senior lecturer",
+            percent: regularPercent,
+          },
+        ]
+      : [
+          { label: de ? "Dozent:in" : "Lecturer", percent: regularPercent },
+          {
+            label: de ? "Senior-Dozent:in" : "Senior lecturer",
+            percent: seniorPercent,
+          },
+        ];
   return (
-    <section>
-      <h3>
-        {de ? "Dozent:in – Standardanteil" : "Lecturer — default share"} (
-        {regularPercent.toLocaleString(i18n.language, {
-          maximumFractionDigits: 2,
-        })}
-        %)
-      </h3>
-      <FeeSplitPreview
-        gross={gross}
-        grossLabel={grossLabel}
-        percent={regularPercent}
-        currency={currency}
-      />
-      <h3>
-        {de
-          ? "Senior-Dozent:in – Standardanteil"
-          : "Senior lecturer — default share"}{" "}
-        (
-        {seniorPercent.toLocaleString(i18n.language, {
-          maximumFractionDigits: 2,
-        })}
-        %)
-      </h3>
-      <FeeSplitPreview
-        gross={gross}
-        grossLabel={grossLabel}
-        percent={seniorPercent}
-        currency={currency}
-      />
+    <section className="platform-role-preview">
+      <h3>{de ? "Vergütungsaufteilung" : "Compensation split"}</h3>
+      {defaults.map(({ label, percent }) => (
+        <div key={label} className="platform-role-allocation">
+          <h4>
+            {label} {de ? "– Standardanteil" : "— default share"} (
+            {percent.toLocaleString(i18n.language, {
+              maximumFractionDigits: 2,
+            })}{" "}
+            %)
+          </h4>
+          <FeeSplitPreview
+            gross={gross}
+            grossLabel={grossLabel}
+            percent={percent}
+            currency={currency}
+          />
+        </div>
+      ))}
       <p className="muted">
         {de
           ? "Die Standardanteile werden beim Veröffentlichen im Angebot gespeichert. Individuelle Prozentsätze oder Tagessätze werden im Dozentenprofil gepflegt; angenommene Honorare bleiben unverändert."

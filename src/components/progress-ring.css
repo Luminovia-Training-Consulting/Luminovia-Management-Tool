@@ -1,0 +1,32 @@
+.progress-ring {
+  inline-size: 7rem;
+  aspect-ratio: 1;
+  display: grid;
+  place-items: center;
+  position: relative;
+  flex: none;
+}
+
+.progress-ring > svg {
+  position: absolute;
+  inset: 0;
+  inline-size: 100%;
+  block-size: 100%;
+  transform: rotate(-90deg);
+  fill: none;
+  stroke: var(--line);
+  stroke-width: 3px;
+}
+
+.progress-ring circle + circle {
+  stroke: var(--ring-accent, var(--brand));
+  stroke-linecap: round;
+}
+
+.progress-ring[aria-valuenow="0"] circle + circle {
+  visibility: hidden;
+}
+
+.progress-ring strong {
+  font-size: 1.25rem;
+}

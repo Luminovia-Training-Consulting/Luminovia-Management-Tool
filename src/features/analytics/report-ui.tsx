@@ -80,15 +80,13 @@ export function PeriodForm({
 }
 
 export function ReportingPeriodSelect({
-  preset,
-  custom,
+  value,
   staff = false,
   onChange,
 }: {
-  preset: AnalyticsPreset;
-  custom: boolean;
+  value: AnalyticsPreset | "custom";
   staff?: boolean;
-  onChange: (value: AnalyticsPreset) => void;
+  onChange: (value: AnalyticsPreset | "custom") => void;
 }) {
   const { t } = useTranslation("analytics");
   const presets = staff
@@ -97,19 +95,22 @@ export function ReportingPeriodSelect({
   return (
     <Field id="analytics-period" label={t("period")}>
       <select
-        value={custom ? "custom" : preset}
+        value={value}
         onChange={(event) => {
-          const value = event.target.value;
-          const next = presets.find((item) => item === value);
+          const selection = event.target.value;
+          const next =
+            selection === "custom"
+              ? selection
+              : presets.find((item) => item === selection);
           if (next) onChange(next);
         }}
       >
-        {custom && <option value="custom">{t("custom")}</option>}
         {presets.map((item) => (
           <option key={item} value={item}>
             {t(item)}
           </option>
         ))}
+        <option value="custom">{t("custom")}</option>
       </select>
     </Field>
   );

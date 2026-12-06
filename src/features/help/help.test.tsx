@@ -8,7 +8,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createMemoryRouter, RouterProvider } from "react-router-dom";
 import i18n from "../../lib/i18n";
 import { HelpCenter } from "./help";
-import { guideModules, guideText } from "./catalog";
+import helpCatalogue from "./catalog";
+import { guideText } from "./guide";
 
 beforeEach(async () => {
   await i18n.changeLanguage("de");
@@ -147,6 +148,7 @@ describe("public bilingual help", () => {
     const course = screen.getByRole("link", {
       name: /^Meine Kurse und Lernmaterialien/,
     });
+    expect(course).toHaveAttribute("data-tone", "blue");
     course.focus();
     await userEvent.keyboard("{Enter}");
     expect(router.state.location.pathname).toBe("/assistance");
@@ -192,11 +194,9 @@ describe("public bilingual help", () => {
     ).toBeVisible();
     expect(screen.getByText(/Postfach des Kontos/)).toBeVisible();
   });
-  it("keeps complete authored guides and unique routes for every current section", () => {
+  it("keeps complete authored guides with unique topics and portal destinations", () => {
+    const { modules: guideModules } = helpCatalogue;
     expect(new Set(guideModules.map((module) => module.id)).size).toBe(
-      guideModules.length,
-    );
-    expect(new Set(guideModules.map((module) => module.path)).size).toBe(
       guideModules.length,
     );
     for (const module of guideModules) {

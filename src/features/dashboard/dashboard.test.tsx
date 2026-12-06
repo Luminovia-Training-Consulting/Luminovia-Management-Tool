@@ -130,6 +130,11 @@ beforeEach(async () => {
   };
   fake.rpcData = {
     dashboard_preferences: defaultDashboardPreferences,
+    teaching_day: {
+      day: "2026-11-24",
+      time_zone: "Europe/Berlin",
+      sessions: [],
+    },
     job_dashboard: {
       open_count: 0,
       assignment_count: 0,
@@ -637,6 +642,53 @@ describe("role-aware dashboard previews", () => {
       p_until: month.plus({ months: 1 }).toISODate(),
     });
   });
+  it.each([
+    { amount: 123.45, display: "123,45 CHF" },
+    { amount: 0, display: "0,00 CHF" },
+    { amount: null, display: "Nicht verfügbar" },
+  ])(
+    "shows the accepted whole-assignment fee as $display",
+    async ({ amount, display }) => {
+      const jobId = crypto.randomUUID();
+      const assignment = {
+        id: crypto.randomUUID(),
+        starts_at: ahead(1),
+        ends_at: ahead(1.1),
+        job: { id: jobId, title: "Confirmed assignment with a fee" },
+      };
+      (
+        fake.rpcData.job_dashboard as { next_assignments: unknown[] }
+      ).next_assignments = [assignment];
+      fake.tables.job_claims = { total_amount: amount, currency: "CHF" };
+      setup();
+      const next = within(
+        await screen.findByRole("region", { name: "Meine nächsten Einsätze" }),
+      );
+      expect(await next.findByText(display)).toBeVisible();
+      expect(next.getByText("Auftragshonorar")).toBeVisible();
+      expect(
+        fake.calls
+          .filter(
+            ({ method, table }) => method === "eq" && table === "job_claims",
+          )
+          .map(({ args }) => args),
+      ).toEqual([
+        ["lecturer_id", fake.actor],
+        ["job_id", jobId],
+        ["status", "confirmed"],
+      ]);
+    },
+  );
+  it("displays four quick links with a direct personal finance shortcut for a lecturer", async () => {
+    setup();
+    const quickLinks = within(
+      await screen.findByRole("navigation", { name: "Direkt weiter" }),
+    );
+    expect(quickLinks.getAllByRole("link")).toHaveLength(4);
+    expect(
+      quickLinks.getByRole("link", { name: "Meine Finanzen" }),
+    ).toHaveAttribute("href", "/finance");
+  });
   it.each(["client", "participant"])(
     "does not request lecturer jobs, claims, expertise or contracts for a pure %s",
     async (role) => {
@@ -644,6 +696,16 @@ describe("role-aware dashboard previews", () => {
       fake.tables.documents = [];
       setup();
       expect(await screen.findByRole("heading", { level: 1 })).toBeVisible();
+      const quickLinks = within(
+        screen.getByRole("navigation", { name: "Direkt weiter" }),
+      );
+      expect(quickLinks.getAllByRole("link")).toHaveLength(4);
+      expect(
+        quickLinks.getByRole("link", { name: "Kalender öffnen" }),
+      ).toHaveAttribute("href", "/calendar");
+      expect(
+        quickLinks.queryByRole("link", { name: "Meine Finanzen" }),
+      ).not.toBeInTheDocument();
       expect(rpcCalls("analytics_report")).toHaveLength(0);
       expect(
         fake.calls.some(
@@ -739,22 +801,12 @@ describe("role-aware dashboard previews", () => {
       expect(rpcCalls("chat_rooms_with_manual_unread")).toHaveLength(0);
     },
   );
-  it("loads the teaching day once it is opened, preserving it across closing and reopening", async () => {
-    fake.rpcData.teaching_day = {
-      day: "2026-11-24",
-      time_zone: "Europe/Berlin",
-      sessions: [],
-    };
+  it("opens the teaching day by default and preserves it across closing and reopening", async () => {
     setup();
-    expect(
-      await screen.findByText("Mein Unterrichtstag", { selector: "summary" }),
-    ).toBeVisible();
-    expect(rpcCalls("teaching_day")).toHaveLength(0);
-
-    const summary = screen.getByText("Mein Unterrichtstag", {
+    const summary = await screen.findByText("Mein Unterrichtstag", {
       selector: "summary",
     });
-    fireEvent.click(summary);
+    expect(summary.parentElement).toHaveAttribute("open");
     const teachingDay = await screen.findByRole("region", {
       name: "Mein Unterrichtstag",
     });

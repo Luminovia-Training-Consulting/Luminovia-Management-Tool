@@ -1,4 +1,4 @@
-/** Search and browse the authorized article and discussion lists from one directory. */
+/** Browse discussions and show article results in the explicit article workspace. */
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useLocation, useNavigate, useSearchParams } from "react-router-dom";
@@ -16,7 +16,13 @@ import { KnowledgeListSearch } from "./list-filters";
 import "./i18n";
 import "./knowledge.css";
 
-export function ForumDirectory({ actor }: { actor: string }) {
+export function ForumDirectory({
+  actor,
+  discussionsOnly = false,
+}: {
+  actor: string;
+  discussionsOnly?: boolean;
+}) {
   const { t, i18n } = useTranslation("knowledge");
   const [params, setParams] = useSearchParams();
   const { hash } = useLocation();
@@ -25,12 +31,12 @@ export function ForumDirectory({ actor }: { actor: string }) {
   const [draft, setDraft] = useState({ search, input: search });
   // An unsubmitted draft belongs to the URL it was entered on.
   if (draft.search !== search) setDraft({ search, input: search });
-  const kind = params.get("type");
+  const kind = discussionsOnly ? null : params.get("type");
   const locale = params.get("language");
   const category = params.get("category") ?? "";
   const archived = params.get("archived") === "1";
   const allowDiscussions = kind !== "article";
-  const allowArticles = kind !== "discussion";
+  const allowArticles = !discussionsOnly && kind !== "discussion";
   const access = useQuery(knowledgeAccessQuery(actor));
   const enabled = access.isSuccess && access.data.can_author;
   const forumCategories = useQuery({
@@ -139,6 +145,9 @@ export function ForumDirectory({ actor }: { actor: string }) {
     if (next.toString() !== params.toString()) setParams(next);
   };
   const german = i18n.language.startsWith("de");
+  const canViewArchived =
+    access.data?.can_moderate_forum ||
+    (!discussionsOnly && access.data?.can_publish_wiki);
   const activeFilters = [
     ...(kind === "discussion" || kind === "article"
       ? [
@@ -159,15 +168,14 @@ export function ForumDirectory({ actor }: { actor: string }) {
     ...(showArticles && (locale === "de" || locale === "en")
       ? [{ key: "language", label: locale === "de" ? "Deutsch" : "English" }]
       : []),
-    ...(archived &&
-    (access.data?.can_publish_wiki || access.data?.can_moderate_forum)
+    ...(archived && canViewArchived
       ? [{ key: "archived", label: t("archived") }]
       : []),
   ];
   return (
     <aside className="knowledge-directory panel">
       <KnowledgeListSearch
-        kind="combined"
+        kind={discussionsOnly ? "forum" : "combined"}
         draft={draft.input}
         onDraftChange={(input) => setDraft({ search, input })}
         onSearch={(value) => updateFilter("q", value)}
@@ -177,16 +185,18 @@ export function ForumDirectory({ actor }: { actor: string }) {
           {t("knowledgeFilters")}
           {activeFilters.length > 0 && ` (${activeFilters.length})`}
         </summary>
-        <Field id="knowledge-entry-type" label={t("entryType")}>
-          <select
-            value={kind === "article" || kind === "discussion" ? kind : ""}
-            onChange={(event) => updateFilter("type", event.target.value)}
-          >
-            <option value="">{t("all")}</option>
-            <option value="discussion">{t("threadType")}</option>
-            <option value="article">{t("articleType")}</option>
-          </select>
-        </Field>
+        {!discussionsOnly && (
+          <Field id="knowledge-entry-type" label={t("entryType")}>
+            <select
+              value={kind === "article" || kind === "discussion" ? kind : ""}
+              onChange={(event) => updateFilter("type", event.target.value)}
+            >
+              <option value="">{t("all")}</option>
+              <option value="discussion">{t("threadType")}</option>
+              <option value="article">{t("articleType")}</option>
+            </select>
+          </Field>
+        )}
         <Field id="knowledge-category" label={t("category")}>
           <select
             value={category}
@@ -202,8 +212,9 @@ export function ForumDirectory({ actor }: { actor: string }) {
             )}
             {categories.map((item) => (
               <option key={item.id} value={item.id}>
-                {german ? item.label_de : item.label_en} ·{" "}
-                {t(item.kind === "wiki" ? "articleType" : "threadType")}
+                {german ? item.label_de : item.label_en}
+                {!discussionsOnly &&
+                  ` · ${t(item.kind === "wiki" ? "articleType" : "threadType")}`}
               </option>
             ))}
           </select>
@@ -220,7 +231,7 @@ export function ForumDirectory({ actor }: { actor: string }) {
             </select>
           </Field>
         )}
-        {(access.data?.can_publish_wiki || access.data?.can_moderate_forum) && (
+        {canViewArchived && (
           <label className="checkbox-label">
             <input
               type="checkbox"
@@ -303,7 +314,8 @@ export function ForumDirectory({ actor }: { actor: string }) {
                   <span>
                     <strong>{title}</strong>
                     <small>
-                      {t(isArticle ? "articleType" : "threadType")} ·{" "}
+                      {!discussionsOnly &&
+                        `${t(isArticle ? "articleType" : "threadType")} · `}
                       {german ? category_label_de : category_label_en}
                       {entry.kind === "discussion" && (
                         <>

@@ -1,28 +1,30 @@
 /** Optional teaching-day and management widgets, followed by common workflow shortcuts. */
-import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
 import { useTranslation } from "react-i18next";
-import { ListChecks } from "lucide-react";
+import {
+  ArrowRight,
+  CalendarCheck,
+  ChevronDown,
+  ListChecks,
+} from "lucide-react";
 import { TextLink } from "../../components/common";
 import { permissionsQuery } from "../../lib/queries";
 import { PersonalizedWidgets, TeachingDayWidget } from "./personal";
 import "./i18n";
 import "./widgets.css";
 
-/** Load the detailed course context when the lecturer first opens the disclosure. */
+/** Show today's details on entry and keep the preview mounted when collapsed. */
 function TeachingDayDetails({ actor }: { actor: string }) {
   const { t } = useTranslation("dashboard");
-  const [opened, setOpened] = useState(false);
   return (
-    <details
-      className="dashboard-teaching-details"
-      onToggle={(event) => {
-        if (event.currentTarget.open) setOpened(true);
-      }}
-    >
-      <summary>{t("teachingDay")}</summary>
-      {opened && <TeachingDayWidget actor={actor} />}
+    <details className="dashboard-teaching-details panel" open>
+      <summary>
+        <CalendarCheck size={22} aria-hidden="true" />
+        {t("teachingDay")}
+        <ChevronDown size={20} aria-hidden="true" />
+      </summary>
+      <TeachingDayWidget actor={actor} withinDisclosure />
     </details>
   );
 }
@@ -74,45 +76,44 @@ export function DashboardWidgets({
 
 export function DashboardShortcuts({
   staff,
+  teaching,
   clientAccount,
 }: {
   staff: boolean;
+  teaching: boolean;
   clientAccount: boolean;
 }) {
   const { t } = useTranslation("dashboard");
+  const first = staff
+    ? { to: "/jobs", label: "jobs" }
+    : clientAccount
+      ? { to: "/client", label: "client" }
+      : { to: "/courses", label: "courses" };
+  const workflow =
+    staff && clientAccount
+      ? { to: "/client", label: "client" }
+      : teaching
+        ? { to: "/finance", label: "finances" }
+        : { to: "/calendar", label: "openCalendar" };
   return (
     <nav className="panel dashboard-shortcuts" aria-label={t("shortcuts")}>
       <strong>{t("shortcuts")}</strong>
-      <Link
-        className="navigation-tile tone-card"
-        data-tone="mint"
-        to={staff ? "/jobs" : clientAccount ? "/client" : "/courses"}
-      >
-        {t(staff ? "jobs" : clientAccount ? "client" : "courses")}
-      </Link>
-      {staff && clientAccount && (
+      {[
+        { ...first, tone: "mint" },
+        { ...workflow, tone: "peach" },
+        { to: "/profile", label: "profile", tone: "blue" },
+        { to: "/settings", label: "settings", tone: "coral" },
+      ].map(({ to, label, tone }) => (
         <Link
+          key={to}
           className="navigation-tile tone-card"
-          data-tone="peach"
-          to="/client"
+          data-tone={tone}
+          to={to}
         >
-          {t("client")}
+          <span>{t(label)}</span>
+          <ArrowRight size={17} aria-hidden="true" />
         </Link>
-      )}
-      <Link
-        className="navigation-tile tone-card"
-        data-tone="blue"
-        to="/profile"
-      >
-        {t("profile")}
-      </Link>
-      <Link
-        className="navigation-tile tone-card"
-        data-tone="coral"
-        to="/settings"
-      >
-        {t("settings")}
-      </Link>
+      ))}
     </nav>
   );
 }

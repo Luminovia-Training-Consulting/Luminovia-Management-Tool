@@ -40,13 +40,16 @@ function HistoryControls() {
   );
 }
 
-function open(url: string) {
+function open(url: string, discussionsOnly = false) {
   client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(
     <QueryClientProvider client={client}>
       <MemoryRouter initialEntries={[url]}>
         <HistoryControls />
-        <ForumDirectory actor="forum-reader" />
+        <ForumDirectory
+          actor="forum-reader"
+          discussionsOnly={discussionsOnly}
+        />
       </MemoryRouter>
     </QueryClientProvider>,
   );
@@ -95,6 +98,26 @@ afterEach(() => {
   cleanup();
   client.clear();
   rpc.mockReset();
+});
+
+it("keeps the normal forum search and its history scoped to discussions", async () => {
+  const user = userEvent.setup();
+  open(`/chats/forum?q=first&category=${forumCategory.id}&type=article`, true);
+  expect(await screen.findByText("Thread first")).toBeVisible();
+  await user.click(screen.getByText(/^Filters/, { selector: "summary" }));
+  expect(screen.getByRole("combobox", { name: "Category" })).toBeVisible();
+  expect(screen.queryByRole("combobox", { name: "Post type" })).toBeNull();
+  const search = screen.getByRole("searchbox", { name: "Search the forum" });
+  await user.clear(search);
+  await user.type(search, "second{Enter}");
+  expect(await screen.findByText("Thread second")).toBeVisible();
+  await user.click(screen.getByRole("button", { name: "Browser back" }));
+  expect(await screen.findByText("Thread first")).toBeVisible();
+  expect(search).toHaveValue("first");
+  expect(rpc).not.toHaveBeenCalledWith("knowledge_categories", {
+    p_kind: "wiki",
+  });
+  expect(rpc).not.toHaveBeenCalledWith("wiki_pages_list", expect.anything());
 });
 
 it("keeps bookmarked category results hidden until the correct category source resolves", async () => {

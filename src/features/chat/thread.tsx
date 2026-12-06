@@ -462,9 +462,6 @@ export function ChatThread({
           </span>
         </div>
         <div className="chat-thread-controls">
-          <Suspense fallback={null}>
-            <ChatRetention actor={actor} roomId={room.id} />
-          </Suspense>
           {!["dm", "general"].includes(room.kind) && (
             <Button
               variant="ghost"
@@ -567,6 +564,11 @@ export function ChatThread({
               </Button>
             )}
           </form>
+          <div className="chat-room-retention">
+            <Suspense fallback={null}>
+              <ChatRetention actor={actor} roomId={room.id} />
+            </Suspense>
+          </div>
         </div>
       </details>
       {topicPins.toggle.isError && (

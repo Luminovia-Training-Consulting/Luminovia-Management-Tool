@@ -2,7 +2,7 @@
  * Bell menu, complete inbox and personal notification preferences. Preview/history share
  * appropriate caches while confirmed read state and version conflicts remain visible.
  */
-import { useCallback, useMemo, useState } from "react";
+import { lazy, Suspense, useCallback, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import {
   useInfiniteQuery,
@@ -59,6 +59,12 @@ import { QuietHoursSettings } from "./attention-settings";
 import "./attention-i18n";
 import { CategorySelector, NotificationRow } from "./notification-common";
 import { useReadState } from "./use-notification-read-state";
+
+const GlobalChatRetentionSettings = lazy(() =>
+  import("../chat/retention").then(({ GlobalChatRetentionSettings }) => ({
+    default: GlobalChatRetentionSettings,
+  })),
+);
 
 /** Load inbox history on demand through cursors and keep filter/read state separate. */
 export function NotificationsPage({
@@ -353,7 +359,7 @@ export function SettingsPage() {
         <PageHeading title={t("settings")} />
         <section className="panel settings-section">
           <h2>{de ? "Darstellung & Sprache" : "Appearance & language"}</h2>
-          <Preferences onSave={saveUiPreferences} />
+          <Preferences onSave={saveUiPreferences} labeled />
         </section>
         <section className="panel settings-section">
           <h2>{de ? "Mein Konto" : "My account"}</h2>
@@ -369,7 +375,7 @@ export function SettingsPage() {
       <PageHeading title={t("settings")} description={t("settingsHelp")} />
       <section className="panel settings-section section-stack">
         <h2>{de ? "Darstellung & Sprache" : "Appearance & language"}</h2>
-        <Preferences onSave={saveUiPreferences} />
+        <Preferences onSave={saveUiPreferences} labeled />
         <DashboardCustomization key={actor} actor={actor} />
       </section>
       <section className="panel settings-section">
@@ -384,7 +390,12 @@ export function SettingsPage() {
         </Link>
       </section>
       {roles.data?.some((role) => role === "admin" || role === "owner") && (
-        <AuthenticatorSettings actor={actor} />
+        <>
+          <AuthenticatorSettings actor={actor} />
+          <Suspense fallback={null}>
+            <GlobalChatRetentionSettings actor={actor} />
+          </Suspense>
+        </>
       )}
       <details className="panel settings-section" open>
         <summary>{de ? "Benachrichtigungen" : "Notifications"}</summary>

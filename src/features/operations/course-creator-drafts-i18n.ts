@@ -17,8 +17,8 @@ const labels = {
     "Use the current course revision",
   ],
   courseDraftDescription: [
-    "Speichere einen Zwischenstand oder lege den Kurs als Entwurf an. Die Veröffentlichung erfolgt im Kurs.",
-    "Save your progress or create the course as a draft. Publish it from the course workspace.",
+    "Deine Änderungen werden automatisch gespeichert. Lege den Kurs als Entwurf an, sobald die Planung steht.",
+    "Your changes are saved automatically. Create the course as a draft when the plan is ready.",
   ],
   courseLibrary: ["Gespeicherte Kursentwürfe", "Saved course drafts"],
   startCourse: ["Neuen Kursentwurf starten", "Start a new course draft"],
@@ -53,20 +53,25 @@ const labels = {
   ],
   closeDraftTitle: ["Kursassistent schließen?", "Close the course creator?"],
   closeUnsavedDraft: [
-    "Die letzten Änderungen sind noch nicht gespeichert. Du kannst weiterbearbeiten und den Zwischenstand speichern.",
-    "Your latest changes are still unsaved. You can keep editing and save your progress.",
+    "Die letzten Änderungen sind noch nicht gespeichert. Bleib im Assistenten, bis die automatische Speicherung abgeschlossen ist.",
+    "Your latest changes are still unsaved. Stay in the editor until autosave is complete.",
   ],
   closeSavedDraft: [
     "Dein Zwischenstand ist gespeichert.",
     "Your progress has been saved.",
   ],
+  closeOfferDraftTitle: [
+    "Auftragsentwurf schließen?",
+    "Close assignment draft?",
+  ],
+  closeOfferDraft: ["Auftragsentwurf schließen", "Close assignment draft"],
   closeAnyway: ["Trotzdem schließen", "Close anyway"],
   closeDraft: ["Assistent schließen", "Close creator"],
   repeatLastSession: ["Letzten Termin wiederholen", "Repeat last session"],
-  saveDraft: ["Zwischenstand speichern", "Save progress"],
+  retryAutosave: ["Speichern wiederholen", "Retry saving"],
   restoreUnsavedHelp: [
-    "In diesem Fenster sind noch Änderungen vom Verbindungsabbruch vorhanden. Stelle sie wieder her, prüfe sie und speichere anschließend den Zwischenstand.",
-    "This window still has unsaved edits from before the interruption. Restore and review them, then save your progress.",
+    "In diesem Fenster sind noch Änderungen vom Verbindungsabbruch vorhanden. Wiederhergestellte Änderungen werden automatisch gespeichert.",
+    "This window still has unsaved edits from before the interruption. Restored edits are saved automatically.",
   ],
   restoreUnsaved: [
     "Ungespeicherte Änderungen wiederherstellen",
@@ -77,8 +82,8 @@ const labels = {
     "Discard unsaved edits",
   ],
   unchanged: [
-    "Entwurf noch ohne Zwischenstand.",
-    "Draft has no saved progress yet.",
+    "Änderungen werden automatisch gespeichert.",
+    "Changes are saved automatically.",
   ],
   unsaved: ["Änderungen noch offen.", "Changes are unsaved."],
   saving: ["Entwurf wird gespeichert …", "Saving draft…"],
@@ -114,8 +119,8 @@ const labels = {
     "Optional. You can add the venue or access link later.",
   ],
   datesRequiredToFinish: [
-    "Für die Durchführung brauchst du mindestens einen Termin. Den Zwischenstand kannst du bereits speichern.",
-    "Add at least one session to create the course run. You can save your progress now.",
+    "Für die Durchführung brauchst du mindestens einen Termin. Deine Eingaben werden automatisch gespeichert.",
+    "Add at least one session to create the course run. Your entries are saved automatically.",
   ],
   steps: ["Schritte der Kursplanung", "Course planning steps"],
   reviewStep: ["Prüfen und speichern", "Review and save"],

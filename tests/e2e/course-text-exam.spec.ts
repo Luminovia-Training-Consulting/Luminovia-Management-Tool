@@ -1,4 +1,5 @@
 /** Native exam authoring, submission and private grade release in the owned QA stack. */
+import { selectPortalPreference } from "./helpers/preferences";
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { expect, test } from "@playwright/test";
@@ -164,8 +165,8 @@ test("a learner recovers private text, submits once and sees only the released g
         ),
       )
       .toBe(true);
-    await candidate.getByLabel("Sprache", { exact: true }).selectOption("en");
-    await candidate.getByLabel("Theme", { exact: true }).selectOption("dark");
+    await selectPortalPreference(candidate, "language", "en");
+    await selectPortalPreference(candidate, "theme", "dark");
     await expect(candidate.locator("html")).toHaveAttribute(
       "data-theme",
       "dark",
@@ -186,8 +187,8 @@ test("a learner recovers private text, submits once and sees only the released g
     await learnerExam.screenshot({
       path: info.outputPath("learner-exam-320-dark.png"),
     });
-    await candidate.getByLabel("Theme", { exact: true }).selectOption("light");
-    await candidate.getByLabel("Language", { exact: true }).selectOption("de");
+    await selectPortalPreference(candidate, "theme", "light");
+    await selectPortalPreference(candidate, "language", "de");
     await candidate.setViewportSize(viewport);
     await answerField.fill(answer);
     await expect(

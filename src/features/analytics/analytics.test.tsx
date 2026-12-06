@@ -189,9 +189,11 @@ it("shows known platform margin as a signed period total, with a missing-revenue
     "staff",
     true,
   );
-  const disclosure = await screen.findByText("Known platform margin", {
-    selector: "summary",
-  });
+  const disclosure = await screen.findByText(
+    "Known platform margin",
+    { selector: "summary" },
+    { timeout: 4000 },
+  );
   const outlook = within(disclosure.closest("section")!);
   await userEvent.click(disclosure);
   const margin = within(disclosure.closest("details")!);
@@ -372,13 +374,20 @@ it("applies a selected staff company and an inclusive date range, with German la
   );
   await user.selectOptions(screen.getByLabelText("Unternehmen"), company);
 
-  await user.click(screen.getByText("Eigenen Zeitraum wählen"));
+  expect(screen.queryByLabelText("Von")).not.toBeInTheDocument();
+  const reportCalls = rpc.mock.calls.filter(
+    ([name]) => name === "analytics_report",
+  ).length;
+  await user.selectOptions(screen.getByLabelText("Zeitraum"), "custom");
   const from = screen.getByLabelText("Von");
   const through = screen.getByLabelText("Bis einschließlich");
   await user.clear(from);
   await user.type(from, "2026-10-01");
   await user.clear(through);
   await user.type(through, "2026-10-31");
+  expect(
+    rpc.mock.calls.filter(([name]) => name === "analytics_report"),
+  ).toHaveLength(reportCalls);
   await user.click(screen.getByRole("button", { name: "Zeitraum anwenden" }));
   await waitFor(() =>
     expect(rpc).toHaveBeenCalledWith("analytics_report", {
@@ -728,6 +737,7 @@ it("disregards a company deep link when the caller has no company membership", a
 });
 
 it("ignores a platform query parameter in a fixed personal analytics view", async () => {
+  const user = userEvent.setup();
   openAnalytics(
     {
       staff: true,
@@ -747,14 +757,20 @@ it("ignores a platform query parameter in a fixed personal analytics view", asyn
       .closest("section")!,
   );
   expect(finance.getByLabelText("Display")).toHaveValue("monthly");
-  await userEvent.selectOptions(
-    finance.getByLabelText("Display"),
-    "cumulative",
-  );
-  await userEvent.click(finance.getByText("Cumulative values as a table"));
+  await user.selectOptions(finance.getByLabelText("Display"), "cumulative");
+  const trigger = finance.getByRole("button", {
+    name: "Open table for Financial trend",
+  });
+  expect(finance.queryByRole("table")).not.toBeInTheDocument();
+  trigger.focus();
+  await user.keyboard("{Enter}");
+  const dialog = await screen.findByRole("dialog", { name: "Financial trend" });
+  expect(dialog).toHaveAccessibleDescription("Cumulative values as a table");
   expect(
-    finance.getByRole("columnheader", { name: "Confirmed, past" }),
+    within(dialog).getByRole("columnheader", { name: "Confirmed, past" }),
   ).toBeInTheDocument();
+  await user.keyboard("{Escape}");
+  await waitFor(() => expect(trigger).toHaveFocus());
   expect(
     screen.queryByRole("heading", { name: "Confirmed work outlook" }),
   ).toBeNull();

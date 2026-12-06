@@ -2,6 +2,7 @@
  * Browser checks for language/theme controls when browser storage is blocked.
  * These presentation/error-path checks do not establish backend or manual platform acceptance.
  */
+import { selectPortalPreference } from "./helpers/preferences";
 import {expect, test} from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
 
@@ -30,8 +31,8 @@ test("blocked preference storage still permits boot, language and theme controls
     await page
         .getByLabel("Email", {exact: true})
         .fill("draft@example.invalid");
-    await page.getByLabel("Theme", {exact: true}).selectOption("dark");
-    await page.getByLabel("Language", {exact: true}).selectOption("de");
+    await selectPortalPreference(page, "theme", "dark");
+    await selectPortalPreference(page, "language", "de");
     await expect(
         page.getByRole("button", {name: "Anmelden", exact: true}),
     ).toBeVisible();

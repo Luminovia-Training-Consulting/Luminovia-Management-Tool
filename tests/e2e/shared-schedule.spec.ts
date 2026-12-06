@@ -1,4 +1,5 @@
 /** The manager and two independent lecturers share one versioned course schedule. */
+import { selectPortalPreference } from "./helpers/preferences";
 import {
   expect,
   test,
@@ -176,8 +177,8 @@ async function sharedSchedule(
     await login(at, email);
     await at.goto("/changes");
     if (testInfo.project.use.isMobile) {
-      await at.getByLabel("Sprache", { exact: true }).selectOption("en");
-      await at.getByLabel("Theme", { exact: true }).selectOption("dark");
+      await selectPortalPreference(at, "language", "en");
+      await selectPortalPreference(at, "theme", "dark");
     }
   };
   const propose = async (at: Page) => {

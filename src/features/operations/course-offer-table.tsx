@@ -47,23 +47,28 @@ export function CourseOfferTable({
   return (
     <div className="course-offer-group">
       {showHeading && <h3>{heading}</h3>}
-      <div
-        className="course-offer-table-scroll"
-        role="region"
-        aria-label={heading}
-        tabIndex={0}
-      >
-        <table className="course-offer-table" aria-label={heading}>
-          <thead>
-            <tr>
-              <th scope="col">{t("courseTableCourse")}</th>
-              <th scope="col">{t("courseTableSchedule")}</th>
-              <th scope="col">{t("courseOfferStatusFilter")}</th>
-              <th scope="col">{t("courseLecturerFilter")}</th>
-              <th scope="col">{t("courseTableActions")}</th>
+      <div className="course-offer-table-frame">
+        <table className="course-offer-table" role="table" aria-label={heading}>
+          <thead role="rowgroup">
+            <tr role="row">
+              <th role="columnheader" scope="col">
+                {t("courseTableCourse")}
+              </th>
+              <th role="columnheader" scope="col">
+                {t("courseTableSchedule")}
+              </th>
+              <th role="columnheader" scope="col">
+                {t("courseOfferStatusFilter")}
+              </th>
+              <th role="columnheader" scope="col">
+                {t("courseLecturerFilter")}
+              </th>
+              <th role="columnheader" scope="col">
+                {t("courseTableActions")}
+              </th>
             </tr>
           </thead>
-          <tbody>
+          <tbody role="rowgroup">
             {rows.map(
               ({
                 run,
@@ -83,10 +88,15 @@ export function CourseOfferTable({
                 return (
                   <tr
                     key={run.id}
+                    role="row"
                     data-course-run={run.id}
                     className="operations-course-row"
                   >
-                    <th scope="row" className="course-offer-course">
+                    <th
+                      role="rowheader"
+                      scope="row"
+                      className="course-offer-course"
+                    >
                       <div className="course-offer-identity">
                         {selection}
                         <div>
@@ -100,7 +110,13 @@ export function CourseOfferTable({
                         </div>
                       </div>
                     </th>
-                    <td className="course-offer-schedule">
+                    <td role="cell" className="course-offer-schedule">
+                      <span
+                        className="course-offer-cell-label"
+                        aria-hidden="true"
+                      >
+                        {t("courseTableSchedule")}
+                      </span>
                       {first && dateLabel ? (
                         <>
                           <time dateTime={first.iso}>{dateLabel}</time>
@@ -115,14 +131,31 @@ export function CourseOfferTable({
                         t("courseDatesMissing")
                       )}
                     </td>
-                    <td className="course-offer-state">
+                    <td role="cell" className="course-offer-state">
+                      <span
+                        className="course-offer-cell-label"
+                        aria-hidden="true"
+                      >
+                        {t("courseOfferStatusFilter")}
+                      </span>
                       <strong>{t(offerGroupLabels[group])}</strong>
                       {statusDetail && <small>{t(statusDetail)}</small>}
                     </td>
-                    <td className="course-offer-lecturers">
-                      {lecturers.join(", ") || "—"}
+                    <td role="cell" className="course-offer-lecturers">
+                      <span
+                        className="course-offer-cell-label"
+                        aria-hidden="true"
+                      >
+                        {t("courseLecturerFilter")}
+                      </span>
+                      {lecturers.map((lecturer) => (
+                        <div key={lecturer}>{lecturer}</div>
+                      ))}
+                      {!lecturers.length && "—"}
                     </td>
-                    <td className="course-offer-actions">{actions}</td>
+                    <td role="cell" className="course-offer-actions">
+                      {actions}
+                    </td>
                   </tr>
                 );
               },

@@ -1,4 +1,5 @@
 /** Real lecturer/Management withdrawal, inbox and review journeys on the owned QA stack. */
+import { selectPortalPreference } from "./helpers/preferences";
 import {expect, test} from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
 import {randomUUID} from "node:crypto";
@@ -284,8 +285,8 @@ test("short-notice withdrawal remains assigned until Management reviews it, with
             .click();
         await expect(application).not.toBeVisible();
         await reviewPage.reload();
-        await reviewPage.getByLabel("Sprache", {exact: true}).selectOption("en");
-        await reviewPage.getByLabel("Theme", {exact: true}).selectOption("dark");
+        await selectPortalPreference(reviewPage, "language", "en");
+        await selectPortalPreference(reviewPage, "theme", "dark");
         review = reviewPage.getByRole("region", {
             name: "Withdraw from assignment",
             exact: true,

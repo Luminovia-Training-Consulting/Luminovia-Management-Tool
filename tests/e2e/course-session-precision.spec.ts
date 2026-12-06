@@ -5,6 +5,7 @@
  * same authorised server API, never rounded through JavaScript Date/Luxon.
  * The canonical runner owns the disposable stack and both browser projects.
  */
+import { selectPortalPreference } from "./helpers/preferences";
 import AxeBuilder from "@axe-core/playwright";
 import {expect, test} from "@playwright/test";
 import {randomUUID} from "node:crypto";
@@ -93,13 +94,13 @@ test("retained course editing preserves exact timestamps and reviewed schedule c
         expect(before).toEqual(sessions);
 
         await login(page, administrator.email);
-        await page
-            .getByLabel(/^(Language|Sprache)$/, {exact: true})
-            .selectOption("de");
+        await selectPortalPreference(page, "language", "de");
         await expect(page.locator("html")).toHaveAttribute("lang", "de");
         await page.goto("/calendar");
-        await page.getByText("Kalenderfunktionen", {exact: true}).press("Enter");
+        const tools = page.locator(".calendar-tools > summary");
+        await tools.click();
         await page.getByLabel("Kalenderanzeige in").selectOption("Australia/Brisbane");
+        await tools.click();
         await page.getByText("Kurs aus dem Kalender planen", {exact: true}).press("Enter");
         await page.getByLabel("Unterrichtstag", {exact: true}).fill("2030-11-03");
         await page.getByRole("button", {name: "Kursentwurf öffnen", exact: true}).click();
@@ -181,8 +182,8 @@ test("retained course editing preserves exact timestamps and reviewed schedule c
         // Reload, switch the real interface to English and reopen the saved form.
         // The authored venue and minute display must still describe the same data.
         await page.reload();
-        await page.getByLabel("Sprache", {exact: true}).selectOption("en");
-        await page.getByLabel("Theme", {exact: true}).selectOption("dark");
+        await selectPortalPreference(page, "language", "en");
+        await selectPortalPreference(page, "theme", "dark");
         await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
         await page.getByLabel("Search", {exact: true}).fill(title);
         await expect(card).toHaveCount(1);

@@ -200,6 +200,11 @@ test("reviewer reopens exact evidence and lecturer submits a retained correction
 
     await teaching.goto("/delivery");
     await expect(teaching.getByRole("link", { name: title })).toBeVisible();
+    const rings = teaching.getByRole("region", { name: title }).getByRole("progressbar");
+    await expect(rings).toHaveCount(2);
+    for (const ring of await rings.all()) {
+      await expect(ring).toHaveAttribute("aria-valuenow", "74");
+    }
     const csvEvent = teaching.waitForEvent("download");
     await teaching
       .getByRole("button", {
@@ -222,7 +227,7 @@ test("reviewer reopens exact evidence and lecturer submits a retained correction
     expect(viewport.scroll).toBeLessThanOrEqual(viewport.width + 1);
 
     await teaching.goto("/delivery");
-    const sessionTile = teaching.locator(".delivery-items > li").filter({hasText: title});
+    const sessionTile = teaching.getByRole("link", { name: title });
     await expect(sessionTile).toBeVisible();
     await sessionTile.scrollIntoViewIfNeeded();
     const tile = await sessionTile.boundingBox();

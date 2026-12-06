@@ -1,4 +1,5 @@
 /** Real file discovery, format validation, exact bytes and private organisation in the canonical disposable stack. */
+import { selectPortalPreference } from "./helpers/preferences";
 import {expect, test} from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
 import {randomUUID} from "node:crypto";
@@ -105,7 +106,7 @@ test("file discovery pages, validates formats, privately organises and downloads
             .fill(folder);
         const mobile = testInfo.project.use.isMobile;
         const switchLanguage = async () => {
-            await page.getByLabel("Sprache", {exact: true}).selectOption("en");
+            await selectPortalPreference(page, "language", "en");
             await expect(page.locator("html")).toHaveAttribute("lang", "en");
         };
         if (!mobile) {
@@ -144,7 +145,7 @@ test("file discovery pages, validates formats, privately organises and downloads
         const download = await pendingDownload;
         expect(await download.failure()).toBeNull();
         expect(await readFile((await download.path())!)).toEqual(contents);
-        await page.getByLabel("Theme", {exact: true}).selectOption("dark");
+        await selectPortalPreference(page, "theme", "dark");
         await page.evaluate(() => document.fonts.ready);
         const a11y = await new AxeBuilder({page})
             .withTags(["wcag2a", "wcag2aa", "wcag21aa", "wcag22aa"])

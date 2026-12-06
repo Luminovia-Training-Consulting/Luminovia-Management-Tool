@@ -1,4 +1,5 @@
 /** Real password-only authentication management UI for a fictional server-received enquiry; no public Website or email mutation. */
+import { selectPortalPreference } from "./helpers/preferences";
 import {expect, type Page, test} from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
 import {randomUUID} from "node:crypto";
@@ -187,9 +188,6 @@ test("private incoming enquiry triage, explicit customer creation and course pla
                 await form
                     .getByLabel("Ende 1", {exact: true})
                     .fill(end.toISOString().slice(0, 16));
-                await form
-                    .getByRole("button", {name: "Zwischenstand speichern", exact: true})
-                    .click();
                 await expect(form.getByText("Entwurf auf dem Server gespeichert.", {exact:true})).toBeVisible();
                 await page.reload();
                 await expect(form.getByLabel("Beschreibung", {exact:true}))
@@ -232,8 +230,8 @@ test("private incoming enquiry triage, explicit customer creation and course pla
                 await expect(course).toBeVisible();
                 await expect(course.getByRole("button", {name: "Bearbeiten", exact: true})).toBeEnabled();
                 await page.goto(`/enquiries/${id}`);
-                await page.getByLabel("Sprache", {exact: true}).selectOption("en");
-                await page.getByLabel("Theme", {exact: true}).selectOption("dark");
+                await selectPortalPreference(page, "language", "en");
+                await selectPortalPreference(page, "theme", "dark");
                 await accessible(page);
                 await page.screenshot({
                     path: testInfo.outputPath("enquiry-dark-en.png"),

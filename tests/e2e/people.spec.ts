@@ -2,6 +2,7 @@
  * Browser workflows for shared staff profiles, course history and reviews by authorised client companies.
  * Rendered workflows are checked in isolation; this does not replace manual device/platform acceptance.
  */
+import { selectPortalPreference } from "./helpers/preferences";
 import {expect, type Page, test} from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
 import {randomUUID} from "node:crypto";
@@ -256,7 +257,7 @@ test("authored staff profiles connect real course history, company reviews and a
     await expect(page.getByLabel("Über mich (Deutsch)", {exact: true})).toHaveValue(
         biography,
     );
-    await page.getByLabel("Sprache", {exact: true}).selectOption("en");
+    await selectPortalPreference(page, "language", "en");
     await expect(page.getByLabel("About me (German)", {exact: true})).toHaveValue(
         biography,
     );
@@ -267,7 +268,7 @@ test("authored staff profiles connect real course history, company reviews and a
     await page.goto("/people");
     await page.getByLabel("Search people", {exact: true}).fill(teacher.name);
     await expect(page.getByText(englishBiography, {exact: true})).toBeVisible();
-    await page.getByLabel("Language", {exact: true}).selectOption("de");
+    await selectPortalPreference(page, "language", "de");
     await page.getByLabel("Person suchen", {exact: true}).fill(teacher.name);
     await expect(page.getByText(biography, {exact: true})).toBeVisible();
     await expect(page.getByLabel("Label filtern", {exact: true})).toHaveCount(
@@ -278,9 +279,9 @@ test("authored staff profiles connect real course history, company reviews and a
         page.getByRole("heading", {name: teacher.name, exact: true}),
     ).toBeVisible();
     await expect(page.getByText(biography, {exact: true})).toBeVisible();
-    await page.getByLabel("Sprache", {exact: true}).selectOption("en");
+    await selectPortalPreference(page, "language", "en");
     await expect(page.getByText(englishBiography, {exact: true})).toBeVisible();
-    await page.getByLabel("Language", {exact: true}).selectOption("de");
+    await selectPortalPreference(page, "language", "de");
     await expect(
         page.getByRole("heading", {name: "Vergangene Kurse", exact: true}),
     ).toBeVisible();

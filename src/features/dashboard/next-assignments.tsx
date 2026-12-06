@@ -5,14 +5,32 @@ import { CalendarDays } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router-dom";
 import { ErrorState, TextLink } from "../../components/common";
-import { dateTime } from "../../lib/dates";
+import { dateTime, money } from "../../lib/dates";
 import { useDeadlineClock } from "../../lib/deadline-clock";
+import { ownJobClaimQuery } from "../../lib/queries";
 import type { jobDashboardSchema } from "../jobs/discovery-schema";
 import { readinessQuery } from "../readiness/api";
 import "../readiness/i18n";
 import type { z } from "zod";
 
 type Assignments = z.infer<typeof jobDashboardSchema>["next_assignments"];
+
+/** Display the agreed fee for the entire accepted assignment in its original currency. */
+function AssignmentFee({ actor, job }: { actor: string; job: string }) {
+  const { t, i18n } = useTranslation("dashboard");
+  const claim = useQuery(ownJobClaimQuery(actor, job));
+  if (claim.isPending) return null;
+  const fee =
+    claim.isSuccess && claim.data
+      ? money(claim.data.total_amount, claim.data.currency, i18n.language)
+      : "–";
+  return (
+    <dl className="dashboard-assignment-fee">
+      <dt>{t("assignmentFee")}</dt>
+      <dd>{fee === "–" ? t("assignmentFeeUnavailable") : fee}</dd>
+    </dl>
+  );
+}
 
 /** Join only an already-confirmed assignment to the actor's current course projection. */
 function NextPreparation({ actor, job }: { actor: string; job: string }) {
@@ -89,8 +107,11 @@ export function NextAssignments({
           <ol className="dashboard-preview-list">
             {assignments.map(({ id, job, starts_at }) => (
               <li key={id}>
-                <Link to={`/jobs/${job.id}`}>{job.title}</Link>
-                <small>{dateTime(starts_at, i18n.language, zone)}</small>
+                <div>
+                  <Link to={`/jobs/${job.id}`}>{job.title}</Link>
+                  <small>{dateTime(starts_at, i18n.language, zone)}</small>
+                </div>
+                <AssignmentFee actor={actor} job={job.id} />
               </li>
             ))}
           </ol>

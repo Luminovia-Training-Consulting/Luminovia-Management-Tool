@@ -1,3 +1,4 @@
+/** Prepare and save a local ICS export for the current actor and selected civil month. */
 import { useEffect, useRef, useState } from "react";
 import { useMutation } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
@@ -14,9 +15,11 @@ import "./export-i18n";
 export function CalendarExport({
   actor,
   zone,
+  embedded = false,
 }: {
   actor: string;
   zone: string;
+  embedded?: boolean;
 }) {
   const { t } = useTranslation("calendarExport");
   const online = useOnline();
@@ -76,54 +79,58 @@ export function CalendarExport({
       );
     },
   });
+  const form = (
+    <form
+      onSubmit={(event) => {
+        event.preventDefault();
+        exportFile.mutate();
+      }}
+    >
+      <p>{t("help")}</p>
+      <Field id="calendar-export-month" label={t("month")}>
+        <input
+          id="calendar-export-month"
+          type="month"
+          value={month}
+          disabled={exportFile.isPending}
+          onChange={(event) => {
+            setMonth(event.target.value);
+            exportFile.reset();
+          }}
+        />
+      </Field>
+      <label className="notification-preference">
+        <input
+          type="checkbox"
+          checked={includePrivate}
+          disabled={exportFile.isPending}
+          onChange={(event) => {
+            setIncludePrivate(event.target.checked);
+            exportFile.reset();
+          }}
+        />
+        <span>{t("private")}</span>
+      </label>
+      <p>{t("privacy")}</p>
+      {exportFile.isError &&
+        !(
+          exportFile.error instanceof DOMException &&
+          exportFile.error.name === "AbortError"
+        ) && <Notice kind="error">{t("error")}</Notice>}
+      {exportFile.isSuccess && <Notice>{t("downloaded")}</Notice>}
+      <Button
+        type="submit"
+        disabled={!online || exportFile.isPending || !month}
+      >
+        {t("download")}
+      </Button>
+    </form>
+  );
+  if (embedded) return form;
   return (
     <details className="panel">
       <summary>{t("title")}</summary>
-      <form
-        onSubmit={(event) => {
-          event.preventDefault();
-          exportFile.mutate();
-        }}
-      >
-        <p>{t("help")}</p>
-        <Field id="calendar-export-month" label={t("month")}>
-          <input
-            id="calendar-export-month"
-            type="month"
-            value={month}
-            disabled={exportFile.isPending}
-            onChange={(event) => {
-              setMonth(event.target.value);
-              exportFile.reset();
-            }}
-          />
-        </Field>
-        <label className="notification-preference">
-          <input
-            type="checkbox"
-            checked={includePrivate}
-            disabled={exportFile.isPending}
-            onChange={(event) => {
-              setIncludePrivate(event.target.checked);
-              exportFile.reset();
-            }}
-          />
-          <span>{t("private")}</span>
-        </label>
-        <p>{t("privacy")}</p>
-        {exportFile.isError &&
-          !(
-            exportFile.error instanceof DOMException &&
-            exportFile.error.name === "AbortError"
-          ) && <Notice kind="error">{t("error")}</Notice>}
-        {exportFile.isSuccess && <Notice>{t("downloaded")}</Notice>}
-        <Button
-          type="submit"
-          disabled={!online || exportFile.isPending || !month}
-        >
-          {t("download")}
-        </Button>
-      </form>
+      {form}
     </details>
   );
 }

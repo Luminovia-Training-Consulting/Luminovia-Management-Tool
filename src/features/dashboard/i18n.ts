@@ -21,6 +21,8 @@ const pairs: Record<string, [string, string]> = {
   ],
   openOwnFinance: ["Meine Finanzen öffnen", "Open my finances"],
   nextAssignments: ["Meine nächsten Einsätze", "My next assignments"],
+  assignmentFee: ["Auftragshonorar", "Agreed assignment fee"],
+  assignmentFeeUnavailable: ["Nicht verfügbar", "Unavailable"],
   noConfirmedAssignments: [
     "Du hast noch keine bestätigten Einsätze.",
     "You have no confirmed assignments yet.",
@@ -242,7 +244,8 @@ const pairs: Record<string, [string, string]> = {
   shortcuts: ["Direkt weiter", "Quick links"],
   profile: ["Mein Profil", "My profile"],
   courses: ["Kursübersicht", "Course catalogue"],
-  settings: ["Meine Einstellungen", "My settings"],
+  settings: ["Einstellungen", "Settings"],
+  finances: ["Meine Finanzen", "My finances"],
   jobs: ["Aufträge entdecken", "Explore jobs"],
   client: ["Meine Kursaufträge", "My commissioned courses"],
   widgetError: [

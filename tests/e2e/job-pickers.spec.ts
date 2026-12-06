@@ -1,3 +1,4 @@
+import { selectPortalPreference } from "./helpers/preferences";
 import {expect, test} from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
 import {randomUUID} from "node:crypto";
@@ -163,8 +164,8 @@ test("purpose-scoped choices page real metadata and connect scanned job uploads 
         expect(stored.status).toBe("clean");
         expect(stored.scope).toBe("job_after");
         expect(stored.job_id).toBe(jobs[0]);
-        await page.getByLabel("Sprache", {exact: true}).selectOption("en");
-        await page.getByLabel("Theme", {exact: true}).selectOption("dark");
+        await selectPortalPreference(page, "language", "en");
+        await selectPortalPreference(page, "theme", "dark");
         await page.goto("/chats");
         const beforeTopic = requests.length;
         await page

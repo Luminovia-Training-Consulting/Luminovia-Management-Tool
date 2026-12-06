@@ -70,7 +70,6 @@ import { ErrorState, Loading, Notice } from "../components/common";
 import "../features/learning/i18n";
 import "../features/workbench/finance-i18n";
 import { Preferences } from "../components/preferences";
-import { PortalTour } from "../features/help/tour";
 import { OfflineSchedule } from "../features/calendar/offline";
 import { clearOfflineSchedule } from "../features/calendar/offline-store";
 import { useOnline } from "../lib/online";
@@ -86,7 +85,7 @@ import {
 } from "../lib/preferences";
 
 /**
- * Render private navigation and the actor-scoped tour; confirm sign-out before clearing private
+ * Render private navigation and confirm sign-out before clearing private
  * queries. The layout adapts Royal's KW UI `workspace-shell` pattern
  * (`kw-landingpage` 794d46f45b48ca2642e8e589d7be4cb8a5fa6c1d,
  * `app/components/workspace/WorkspaceShell.vue`): collapsed icon rail,
@@ -396,7 +395,6 @@ export function Shell() {
             {profile.data?.active && online && !guestOnly && (
               <NotificationsMenu id={actor} zone={profile.data.time_zone} />
             )}
-            <Preferences onSave={saveAppearance} />
             <details className="account-menu" {...accountDisclosure}>
               <summary title={t("profile")}>
                 {limitedAccount ? (
@@ -429,6 +427,7 @@ export function Shell() {
                 {!participantOnly && (
                   <NavLink to="/settings">{t("personalSettings")}</NavLink>
                 )}
+                <Preferences onSave={saveAppearance} labeled />
               </div>
             </details>
             <details className="mobile-more" {...mobileDisclosure}>
@@ -498,19 +497,6 @@ export function Shell() {
           ) : (
             <>
               <AnnouncementBanners actor={session!.user.id} />
-              <PortalTour
-                key={session!.user.id}
-                actor={session!.user.id}
-                roles={roles.data ?? []}
-                permissions={permissions.data ?? []}
-                ready={permissions.isSuccess && roles.isSuccess}
-                failed={permissions.isError || roles.isError}
-                retrying={permissions.isFetching || roles.isFetching}
-                onRetry={() => {
-                  void permissions.refetch();
-                  void roles.refetch();
-                }}
-              ></PortalTour>
               <PermanentDeletionProvider>
                 <Suspense fallback={<Loading />}>
                   <Outlet

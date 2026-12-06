@@ -1,4 +1,5 @@
 /** Exercise the actual Control Center task handoff in both browser layouts. */
+import { selectPortalPreference } from "./helpers/preferences";
 import { expect, test } from "@playwright/test";
 import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
@@ -43,8 +44,8 @@ test("delegates a staffing issue and opens the shared task after a reload", asyn
       }),
     );
     await login(page, owner.email);
-    await page.getByLabel(/^(Sprache|Language)$/).selectOption("de");
-    await page.getByLabel(/^(Farbschema|Theme)$/).selectOption("dark");
+    await selectPortalPreference(page, "language", "de");
+    await selectPortalPreference(page, "theme", "dark");
     await page.goto("/control-center");
     await page.getByText("Zeitraum ändern", { exact: true }).click();
     const period = page.locator(".finance-period");

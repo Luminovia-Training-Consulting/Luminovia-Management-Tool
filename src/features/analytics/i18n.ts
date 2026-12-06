@@ -37,7 +37,6 @@ const labels = {
   ],
   resetFilters: ["Filter zurücksetzen", "Reset filters"],
   reportFilters: ["Auswertung filtern", "Filter report"],
-  customDates: ["Eigenen Zeitraum wählen", "Choose custom dates"],
   companySearch: ["Unternehmen suchen", "Search companies"],
   noCompanyMatches: ["Keine passenden Unternehmen", "No matching companies"],
   timelineFilter: ["Zeige im Auftragsdiagramm", "Show in the assignment chart"],
@@ -158,6 +157,8 @@ const labels = {
   ],
   month: ["Monat", "Month"],
   data: ["Monatswerte als Tabelle", "Monthly values as a table"],
+  openTable: ["Tabelle", "Table"],
+  openTableFor: ["Tabelle öffnen – {{report}}", "Open table for {{report}}"],
   financialTrend: ["Finanzverlauf", "Financial trend"],
   financeMetric: ["Kennzahl", "Metric"],
   comparison: [

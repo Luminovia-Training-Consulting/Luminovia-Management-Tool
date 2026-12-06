@@ -10,6 +10,7 @@ import {
   render,
   screen,
   waitFor,
+  within,
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -82,12 +83,22 @@ it("retains exactly one composer and its unsent draft across room-list refreshes
     "Ungesendeter Entwurf",
   );
   // Optional tools must not consume the initial transcript or remount an unsent draft.
-  const tools = document.querySelector(".chat-thread-tools")!;
+  const tools = document.querySelector<HTMLElement>(".chat-thread-tools")!;
   expect(tools).not.toHaveAttribute("open");
+  expect(
+    within(view.container.querySelector("header")!).queryByRole("button", {
+      name: "Löschfrist für diesen Chat",
+    }),
+  ).not.toBeInTheDocument();
   await user.click(
     screen.getByText("Suche, angeheftete Nachrichten & Hinweise"),
   );
   expect(tools).toHaveAttribute("open");
+  expect(
+    await within(tools).findByRole("button", {
+      name: "Löschfrist für diesen Chat",
+    }),
+  ).toBeVisible();
   expect(screen.getByLabelText("Deine Nachricht")).toHaveValue(
     "Ungesendeter Entwurf",
   );

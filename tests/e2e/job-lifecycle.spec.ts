@@ -2,6 +2,7 @@
  * Browser workflows for cancellation, eligible automatic reopening and same-page reclaim.
  * Rendered workflows are checked in isolation; this does not replace manual device/platform acceptance.
  */
+import { selectPortalPreference } from "./helpers/preferences";
 import {expect, test} from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
 import {randomUUID} from "node:crypto";
@@ -289,8 +290,8 @@ test("reasoned cancellation, automatic reopening, same-page reclaim and safe cop
                 service.from("job_claims").select("id").eq("job_id", copyId),
             ),
         ).toEqual([]);
-        await page.getByLabel("Sprache", {exact: true}).selectOption("en");
-        await page.getByLabel("Theme", {exact: true}).selectOption("dark");
+        await selectPortalPreference(page, "language", "en");
+        await selectPortalPreference(page, "theme", "dark");
         await expect(
             page.getByRole("heading", {
                 name: "Assignment and offer history",
@@ -343,7 +344,7 @@ test("long schedules scroll in the marketplace, course details and offer preview
             job_id: job, course_session_id: id, starts_at, ends_at,
         }))));
         await login(page, process.env.E2E_ADMIN_EMAIL!);
-        await page.getByLabel(/^(Sprache|Language)$/).selectOption("de");
+        await selectPortalPreference(page, "language", "de");
         await page.goto(`/jobs/${job}`);
         await expect(page.getByRole("heading", {name: "Durchführungszeitraum"})).toBeVisible();
         const checkSchedule = async (name: string, expected = sessions.length) => {

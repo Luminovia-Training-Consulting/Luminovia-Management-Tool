@@ -1,4 +1,5 @@
 /** Real unified-search journey across Auth/RPC/format-validated files: six authorised fixture sources and their result links, with foreign private records excluded. Uses only canonical fictional actors. */
+import { selectPortalPreference } from "./helpers/preferences";
 import {expect, test} from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
 import {randomUUID} from "node:crypto";
@@ -286,7 +287,7 @@ test("real portal search combines authorized sources, excludes foreign private r
 
     const draft = `${marker} unsubmitted text`;
     await search.fill(draft);
-    await page.getByLabel("Sprache", {exact: true}).selectOption("en");
+    await selectPortalPreference(page, "language", "en");
     await expect(
         page.getByRole("heading", {name: "Universal search", exact: true}),
     ).toBeVisible();
@@ -363,18 +364,16 @@ test("real portal search combines authorized sources, excludes foreign private r
     });
     await page.goto("/chats/forum");
     const directory = page.locator(".knowledge-directory");
-    const forumSearch = directory.getByRole("searchbox", {name: "Search posts"});
+    const forumSearch = directory.getByRole("searchbox", {name: "Search the forum"});
     await forumSearch.fill(marker);
     await forumSearch.press("Enter");
     const articleEntry = directory.getByRole("button", {name: new RegExp(wikiTitle)});
     const threadEntry = directory.getByRole("button", {name: new RegExp(forumTitle)});
-    await expect(articleEntry).toBeVisible();
     await expect(threadEntry).toBeVisible();
+    await expect(articleEntry).toHaveCount(0);
     await expect(directory.getByText(hiddenWikiTitle, {exact: true})).toHaveCount(0);
-    await articleEntry.click();
-    await expect(page.getByRole("heading", {name: wikiTitle, exact: true})).toBeVisible();
-    await page.goBack();
-    await expect(forumSearch).toHaveValue(marker);
     await threadEntry.click();
     await expect(page.getByRole("heading", {name: forumTitle, exact: true})).toBeVisible();
+    await page.goBack();
+    await expect(forumSearch).toHaveValue(marker);
 });

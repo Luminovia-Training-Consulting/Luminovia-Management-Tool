@@ -240,6 +240,11 @@ export function AssignmentMatchingRequirements({
           <Loading />
         ) : query.isError ? (
           <ErrorState retry={() => void query.refetch()} />
+        ) : !query.data.can_edit &&
+          query.data.qualification_topics.length === 0 &&
+          query.data.teaching_languages.length === 0 &&
+          !query.data.document_evidence_required ? (
+          <p className="muted">{t("noRequirements")}</p>
         ) : (
           <RequirementsForm
             key={query.data.version}
@@ -319,6 +324,7 @@ function RequirementsForm({
   }
   return (
     <form className="course-planner-fields" onSubmit={submit}>
+      {initial.can_edit && <p className="muted">{t("requirementsHint")}</p>}
       <fieldset disabled={disabled}>
         <legend>{t("qualifications")}</legend>
         <p className="muted">{t("qualificationHint")}</p>

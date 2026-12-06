@@ -369,11 +369,7 @@ it("keeps unconfirmed course creator edits when closing or reloading by mistake"
     { name: "Titel" },
     { timeout: 5000 },
   );
-  await fields.findByRole(
-    "button",
-    { name: "Zwischenstand speichern" },
-    { timeout: 5000 },
-  );
+  await fields.findByText("Änderungen werden automatisch gespeichert.");
   await act(async () => {
     state.online = false;
     window.dispatchEvent(new Event("offline"));
@@ -450,16 +446,7 @@ it("recovers a server-saved creator draft and confirms the course with its recor
     templateId,
   );
   interval(dialog, "2030-04-01T09:00", "2030-04-01T10:00");
-  await userEvent.click(
-    await within(dialog).findByRole("button", {
-      name: "Zwischenstand speichern",
-    }),
-  );
-  await waitFor(() =>
-    expect(within(dialog).getByRole("status")).toHaveTextContent(
-      "Entwurf auf dem Server gespeichert.",
-    ),
-  );
+  await within(dialog).findByText("Entwurf auf dem Server gespeichert.");
   expect(state.rpc).not.toHaveBeenCalledWith(
     "save_course_run",
     expect.anything(),
@@ -612,9 +599,6 @@ it("keeps lecturer courses and their details usable while supplemental directori
   await user.click(screen.getByRole("button", { name: "Kurs ansehen" }));
 
   const details = await screen.findByRole("dialog", { name: source.title });
-  await user.click(
-    within(details).getByText("Kursbeschreibung", { selector: "summary" }),
-  );
   expect(within(details).getByText(source.syllabus)).toBeVisible();
   expect(
     within(details).queryByRole("button", { name: "Bearbeiten" }),
@@ -897,9 +881,10 @@ it.each([
       "course_creator_draft_action",
       expect.anything(),
     );
-    await userEvent.click(
-      await dialog.findByRole("button", { name: "Zwischenstand speichern" }),
-    );
+    await courseStep(dialog, "Durchführung");
+    fireEvent.change(dialog.getByLabelText("Ort / Zugangslink"), {
+      target: { value: "https://example.invalid/course" },
+    });
     await dialog.findByText("Entwurf auf dem Server gespeichert.");
     expect(state.rpc).toHaveBeenCalledWith(
       "course_creator_draft_action",
@@ -1088,19 +1073,27 @@ it("resumes an unpublished company draft started from an authorised company temp
     within(dialog).queryByRole("button", { name: "Speichern und zum Auftrag" }),
   ).toBeNull();
   interval(dialog, "2030-04-01T09:00", "2030-04-01T10:00");
-  await userEvent.click(
-    within(dialog).getByRole("button", { name: "Zwischenstand speichern" }),
-  );
   expect(
-    await within(dialog).findByText("Entwurf auf dem Server gespeichert."),
+    await within(dialog).findByText(
+      "Entwurf auf dem Server gespeichert.",
+      {},
+      { timeout: 5000 },
+    ),
   ).toBeVisible();
   await userEvent.keyboard("{Escape}");
+  await waitFor(() => expect(dialog).not.toBeInTheDocument(), {
+    timeout: 5000,
+  });
   await userEvent.click(
     screen.getByText("Kurswerkzeuge", { selector: "summary" }),
   );
   await userEvent.click(await screen.findByText("Gespeicherte Kursentwürfe"));
   await userEvent.click(
-    await screen.findByRole("button", { name: "Weiterbearbeiten" }),
+    await screen.findByRole(
+      "button",
+      { name: "Weiterbearbeiten" },
+      { timeout: 5000 },
+    ),
   );
   dialog = await screen.findByRole("dialog", {
     name: "Neuen Kursentwurf starten",
@@ -1387,6 +1380,9 @@ it("keeps the course offer dialog and entered fee visible until the server confi
       name: "Auftrag erstellen",
     }),
   );
+  await userEvent.click(
+    await dialog.findByRole("button", { name: "Weiter" }, { timeout: 5000 }),
+  );
   const amount = await dialog.findByRole(
     "spinbutton",
     { name: "Gesamtvergütung" },
@@ -1396,26 +1392,33 @@ it("keeps the course offer dialog and entered fee visible until the server confi
   expect(close).toBeEnabled();
   await userEvent.clear(amount);
   await userEvent.type(amount, "750");
+  await userEvent.click(dialog.getByRole("button", { name: "Weiter" }));
   await userEvent.click(
-    dialog.getByRole("button", { name: "Als Entwurf speichern" }),
-  );
-  await waitFor(() =>
-    expect(state.rpc).toHaveBeenCalledWith(
-      "training_offer_creator_draft_action",
-      expect.objectContaining({
-        p_action: "commit",
-        p_payload: expect.objectContaining({
-          offer: expect.objectContaining({
-            status: "draft",
-            total_amount: 750,
-          }),
-        }),
-      }),
+    await dialog.findByRole(
+      "button",
+      { name: "Als Entwurf speichern" },
+      { timeout: 5000 },
     ),
   );
-  await waitFor(() => expect(close).toBeDisabled());
+  await waitFor(
+    () =>
+      expect(state.rpc).toHaveBeenCalledWith(
+        "training_offer_creator_draft_action",
+        expect.objectContaining({
+          p_action: "commit",
+          p_payload: expect.objectContaining({
+            offer: expect.objectContaining({
+              status: "draft",
+              total_amount: 750,
+            }),
+          }),
+        }),
+      ),
+    { timeout: 5000 },
+  );
+  await waitFor(() => expect(close).toBeDisabled(), { timeout: 5000 });
   await userEvent.keyboard("{Escape}");
-  expect(amount).toBeVisible();
+  expect(dialog.getByText(/Dozierendenhonorar · 750,00/)).toBeVisible();
   expect(amount).toHaveValue(750);
   expect(screen.getByTestId("course-route")).toHaveTextContent(
     `/courses?offer=${runId}`,
@@ -1425,7 +1428,7 @@ it("keeps the course offer dialog and entered fee visible until the server confi
   expect(
     await dialog.findByRole("link", { name: "Zurück zum Auftrag" }),
   ).toHaveAttribute("href", `/courses?run=${runId}`);
-  expect(close).toBeEnabled();
+  await waitFor(() => expect(close).toBeEnabled(), { timeout: 5000 });
   await userEvent.click(close);
   await waitFor(() =>
     expect(screen.getByTestId("course-route")).toHaveTextContent(

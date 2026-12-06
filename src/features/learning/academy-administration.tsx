@@ -537,7 +537,7 @@ export function AcademyAdministrationPage() {
       <AcademyLicencePanel actor={actor} />
       <p>
         <Link to="/administration/audit">
-          {word("Verwaltungsprotokoll", "Administration log")}
+          {word("Verwaltungslog", "Activity log")}
         </Link>
       </p>
       {can_create_management && (

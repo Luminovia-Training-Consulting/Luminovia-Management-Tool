@@ -2,7 +2,7 @@
  * Room directory, direct-message creation and active conversation selection. Selection owns
  * thread lifetime; contacts and membership come from authorized server projections.
  */
-import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useLocation, useSearchParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
@@ -55,11 +55,6 @@ import "./i18n";
 import "./pins-i18n";
 import "./room-archive-i18n";
 import "./chat.css";
-
-const ChatRetention = lazy(async () => {
-  const { ChatRetention } = await import("./retention");
-  return { default: ChatRetention };
-});
 
 const filterCategories = ["company", "staff", "course", "lecturer"] as const;
 type DirectoryPreference = {
@@ -431,14 +426,6 @@ function ChatDirectory({ actor }: { actor: string }) {
       <header className="chat-page-heading">
         <h1>{t("title")}</h1>
         <div className="chat-page-actions">
-          {permissions.data?.includes("users.manage") &&
-            roles.data?.some(
-              (role) => role === "owner" || role === "admin",
-            ) && (
-              <Suspense fallback={null}>
-                <ChatRetention actor={actor} />
-              </Suspense>
-            )}
           <Button
             variant="secondary"
             onClick={() => setContactsOpen(true)}

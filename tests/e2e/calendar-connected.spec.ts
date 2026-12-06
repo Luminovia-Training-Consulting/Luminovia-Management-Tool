@@ -1,8 +1,9 @@
 import {expect, test} from "@playwright/test";
 import {randomUUID} from "node:crypto";
 import {actor, api, checked, login, signOut} from "./helpers/accounts-support";
+import { selectPortalPreference } from "./helpers/preferences";
 
-/** Exercise responsive native disclosures and real subscription/offline actions with disposable fictional records. */
+/** Exercise responsive calendar tools and real subscription/offline actions with disposable fictional records. */
 test("calendar secret links and explicit minimal offline schedule survive reload and clear on logout", async ({
                                                                                                                   page,
                                                                                                               }) => {
@@ -107,7 +108,6 @@ test("calendar secret links and explicit minimal offline schedule survive reload
         const tools = page.locator(".calendar-tools"),
             toolSummary = tools.locator(":scope > summary");
         await toolSummary.click();
-        await page.getByText("Kalenderfarben", {exact: true}).click();
         await page
             .getByLabel("Eigene private Termine", {exact: true})
             .selectOption("#E6E0F0");
@@ -148,14 +148,12 @@ test("calendar secret links and explicit minimal offline schedule survive reload
         }
         await page.reload();
         await toolSummary.click();
-        await page.getByText("Kalenderfarben", {exact: true}).click();
         await expect(
             page.getByLabel("Eigene private Termine", {exact: true}),
         ).toHaveValue("#E6E0F0");
         await expect(
             page.getByLabel("Von Unternehmen erstellte Kurse und Aufträge", {exact: true}),
         ).toHaveValue("#F5DDE7");
-        await page.getByText("Kalenderfarben", {exact: true}).click();
         await toolSummary.click();
         await toolSummary.focus();
         await page.keyboard.press("Tab");
@@ -169,57 +167,56 @@ test("calendar secret links and explicit minimal offline schedule survive reload
                 summary.matches(":focus-visible"),
             ),
         ).toBe(true);
-        const panelSummaries = tools.locator(".calendar-tools-content > details > summary");
-        await expect(panelSummaries).toHaveCount(6);
-        for (const summary of await panelSummaries.all()) {
-            await summary.press("Enter");
-            await expect(summary).toBeFocused();
-        }
-        await expect(tools.locator(".calendar-tools-content > details[open]")).toHaveCount(6);
+        const switcher = tools.locator(".calendar-tool-switcher");
+        await expect(switcher.getByRole("button")).toHaveCount(5);
+        await expect(tools.locator("details")).toHaveCount(0);
+        const subscribe = switcher.getByRole("button", {name: "Kalender abonnieren", exact: true});
+        await subscribe.focus();
+        await page.keyboard.press("Space");
+        await expect(subscribe).toBeFocused();
+        await expect(subscribe).toHaveAttribute("aria-pressed", "true");
+        await expect(tools.locator(".calendar-tool-pane:visible")).toHaveCount(1);
+
         for (const language of ["en", "de"]) {
-            await page.getByLabel(/^(Sprache|Language)$/).selectOption(language);
-            const subscriptionButton = page.getByRole("button", {
-                name: language === "de" ? "Kalenderadresse erstellen" : "Create calendar address",
-                exact: true,
-            });
+            await selectPortalPreference(page, "language", language);
             const courseButton = tools.getByRole("button", {
                 name: language === "de" ? "Kurskalender öffnen" : "Open course calendar",
                 exact: true,
             });
-            const exportButton = page.getByRole("button", {
-                name: language === "de" ? "ICS-Datei herunterladen" : "Download ICS file",
-                exact: true,
-            });
-            const offlineButton = page.getByRole("button", {
-                name: language === "de" ? "Unterrichtsplan für offline speichern" : "Save teaching schedule offline",
-                exact: true,
-            });
+            const toolTexts = language === "de" ? [
+                ["Kalender abonnieren", "Kalenderadresse erstellen"],
+                ["Kalenderdatei exportieren", "ICS-Datei herunterladen"],
+                ["Unterrichtsplan offline bereithalten", "Unterrichtsplan für offline speichern"],
+            ] : [
+                ["Subscribe to your calendar", "Create calendar address"],
+                ["Export calendar file", "Download ICS file"],
+                ["Keep your teaching schedule offline", "Save teaching schedule offline"],
+            ];
             for (const theme of ["dark", "light"]) {
-                await page.getByLabel(/^(Farbschema|Theme)$/).selectOption(theme);
+                await selectPortalPreference(page, "theme", theme);
                 await expect(page.locator("html")).toHaveAttribute("data-theme", theme);
                 for (const width of [390, 768, 1280, 1920]) {
                     await page.setViewportSize({width, height: 900});
-                    const boxes = await page.locator(
-                        ".calendar-tools, .calendar-tools-content > details, .calendar-panel",
-                    ).evaluateAll((elements) => elements.map((element) => {
-                        const {x, right, y, bottom} = element.getBoundingClientRect();
-                        return {x, right, y, bottom};
-                    }));
-                    expect(boxes).toHaveLength(8);
-                    const [group, ...panels] = boxes;
-                    const calendar = panels.pop();
-                    expect(group!.bottom).toBeLessThanOrEqual(calendar!.y + 1);
-                    expect(group!.right).toBeLessThanOrEqual(width + 1);
-                    for (const [index, panel] of panels.entries()) {
-                        expect(panel.x).toBeGreaterThanOrEqual(0);
-                        expect(panel.right).toBeLessThanOrEqual(width + 1);
-                        if (index > 0)
-                            expect(panels[index - 1]!.bottom).toBeLessThanOrEqual(panel.y + 1);
+                    for (const [tool, action] of toolTexts) {
+                        const category = switcher.getByRole("button", {name: tool, exact: true});
+                        await category.click();
+                        await expect(category).toHaveAttribute("aria-pressed", "true");
+                        await expect(tools.locator(".calendar-tool-pane:visible")).toHaveCount(1);
+                        const bounds = await page.locator(
+                            ".calendar-toolbar, .calendar-tools, .calendar-tool-pane:visible",
+                        ).evaluateAll((elements) => elements.map((element) => {
+                            const {x, right, y, bottom} = element.getBoundingClientRect();
+                            return {x, right, y, bottom};
+                        }));
+                        expect(bounds).toHaveLength(3);
+                        expect(bounds[0]!.bottom).toBeLessThanOrEqual(bounds[1]!.y + 1);
+                        for (const box of bounds) {
+                            expect(box.x).toBeGreaterThanOrEqual(0);
+                            expect(box.right).toBeLessThanOrEqual(width + 1);
+                        }
+                        await tools.getByRole("button", {name: action, exact: true}).click({trial: true});
                     }
-                    await subscriptionButton.click({trial: true});
                     await courseButton.click({trial: true});
-                    await exportButton.click({trial: true});
-                    await offlineButton.click({trial: true});
                 }
             }
         }
@@ -239,6 +236,7 @@ test("calendar secret links and explicit minimal offline schedule survive reload
         await expect(
             page.locator(".fc-event").filter({hasText: "PRIVATE APPOINTMENT"}),
         ).toBeVisible();
+        await subscribe.click();
         await page
             .getByRole("button", {name: "Kalenderadresse erstellen", exact: true})
             .click();

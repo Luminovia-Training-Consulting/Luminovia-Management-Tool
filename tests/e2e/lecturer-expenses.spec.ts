@@ -1,4 +1,5 @@
 /** Exercise the actual scanner, lecturer and finance browser workflow on an owned stack. */
+import { selectPortalPreference } from "./helpers/preferences";
 import { expect, test } from "@playwright/test";
 import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
@@ -36,7 +37,7 @@ test("an expense receipt scans, receives partial approval and is reimbursed once
       starts_at: started.toISOString(), ends_at: ended.toISOString(),
     }));
     await login(page, lecturer.email);
-    await page.getByLabel(/^(Sprache|Language)$/).selectOption("de");
+    await selectPortalPreference(page, "language", "de");
     await page.goto("/finance");
     const confirmation = page.waitForEvent("download");
     await page.getByRole("row").filter({hasText: title}).getByRole("button", {name: "Auftragsbestätigung als PDF"}).click();
@@ -76,7 +77,7 @@ test("an expense receipt scans, receives partial approval and is reimbursed once
     const reviewerPage = await page.context().browser()!.newPage({ baseURL: process.env.E2E_BASE_URL });
     try {
       await login(reviewerPage, reviewer.email);
-      await reviewerPage.getByLabel(/^(Sprache|Language)$/).selectOption("de");
+      await selectPortalPreference(reviewerPage, "language", "de");
       await reviewerPage.goto("/admin/finance");
       await reviewerPage.getByText("Auslagen und Erstattungen", { exact: true }).click();
       const row = reviewerPage.getByRole("listitem").filter({ hasText: title });

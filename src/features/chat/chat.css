@@ -1349,6 +1349,10 @@
   padding: 10px 18px;
 }
 
+.chat-room-retention {
+  padding: 0 18px 8px;
+}
+
 .chat-message-scroll {
   flex: 1 1 auto;
   min-height: clamp(120px, 28dvh, 240px);

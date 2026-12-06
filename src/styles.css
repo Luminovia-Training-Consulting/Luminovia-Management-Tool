@@ -1967,10 +1967,6 @@ legend {
     gap: 2px;
   }
 
-  .topbar-actions .preferences select {
-    font-size: 10px;
-  }
-
   .topbar-actions .avatar {
     display: none;
   }
@@ -2360,12 +2356,6 @@ legend {
     width: auto;
     flex: none;
     gap: 2px;
-  }
-
-  .topbar-actions .preferences select {
-    min-height: 36px;
-    padding-inline: 3px;
-    font-size: 10px;
   }
 
   .topbar-actions > .button {
@@ -3731,10 +3721,10 @@ tr + tr td {
   border-radius: 13px;
   background: color-mix(
     in srgb,
-    var(--accent-violet) var(--accent-wash),
+    var(--accent-blue) var(--accent-wash),
     var(--surface)
   );
-  color: var(--accent-violet);
+  color: var(--accent-blue);
   cursor: pointer;
 }
 
@@ -3751,7 +3741,7 @@ tr + tr td {
 .topbar-actions > .notification-menu[open] > summary {
   background: color-mix(
     in srgb,
-    var(--accent-violet) var(--accent-wash-strong),
+    var(--accent-blue) var(--accent-wash-strong),
     var(--surface)
   );
 }
@@ -3788,8 +3778,7 @@ tr + tr td {
     padding-inline: 8px;
   }
 
-  .mobile-dashboard-link ~ .topbar-actions,
-  .mobile-dashboard-link ~ .topbar-actions > .preferences {
+  .mobile-dashboard-link ~ .topbar-actions {
     gap: 4px;
   }
 }
@@ -3800,8 +3789,7 @@ tr + tr td {
     padding-inline: 6px;
   }
 
-  .mobile-dashboard-link ~ .topbar-actions,
-  .mobile-dashboard-link ~ .topbar-actions > .preferences {
+  .mobile-dashboard-link ~ .topbar-actions {
     gap: 6px;
   }
 }
@@ -3851,16 +3839,6 @@ tr + tr td {
 
   .topbar-actions > :is(.account-menu, .mobile-more, .notification-menu) {
     position: static;
-  }
-
-  .topbar-actions > .preferences {
-    gap: 6px;
-  }
-
-  .topbar-actions > .preferences select {
-    min-inline-size: 44px;
-    min-block-size: 44px;
-    padding-inline: 4px;
   }
 
   /* These popovers stay anchored to the wrapped toolbar and its search row. */
@@ -4020,6 +3998,40 @@ summary:focus-visible {
 
 .account-menu-panel a:hover {
   background: var(--blue-soft);
+}
+
+.preferences-labeled {
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 0.75rem;
+}
+
+.preferences-labeled label {
+  display: grid;
+  gap: 0.25rem;
+  min-width: 0;
+  color: var(--muted);
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+
+.preferences-labeled select {
+  width: 100%;
+  max-width: none;
+  min-height: 44px;
+  padding-inline: 0.625rem 1.5rem;
+  background-color: var(--surface);
+  border-color: var(--input-border);
+  color: var(--ink);
+  font-size: 1rem;
+  font-weight: 400;
+}
+
+.account-menu-panel .preferences-labeled {
+  display: grid;
+  margin-top: 0.25rem;
+  padding: 0.75rem;
+  border-top: 1px solid var(--line);
 }
 
 @media (max-width: 900px) {

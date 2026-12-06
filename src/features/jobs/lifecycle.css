@@ -155,12 +155,6 @@
   border-radius: 0;
 }
 
-.job-life-settings
-  > details.operations-schedule-planner
-  + details.operations-schedule-planner {
-  border-block-start: 1px solid var(--line);
-}
-
 .job-life-settings > details.operations-schedule-planner[open] {
   padding-block-end: 0.75rem;
 }

@@ -90,3 +90,11 @@ Final result: passed (scoped chat/profile/notification/support/guest revision; l
 The company detail header separates tags from the course link. The settings and contact import use consistent disclosures, and the contact grid adapts to the available width.
 
 Playwright Chromium passed spacing, overflow, keyboard and scoped axe checks with fictional data at 390, 768 and 1440 px in German and English, each in both themes. The narrow header clearance measured 14 px, the wider clearance measured 24 px, and the import-to-contact gap measured 16 px. Nineteen related component tests, TypeScript, ESLint and Prettier passed.
+
+## 2026-12-06 — Dashboard, courses and delivery workflows
+
+The review used the supplied course-table, fee, notification and progress-ring examples. The implementation uses the existing Luminovia typography, rounded panels and section accents. The desktop course list keeps dates, status, lecturer and actions aligned. A narrow table becomes labelled cards. Secondary actions open in a positioned menu and preserve row height. The course-linked offer flow opens in three steps and saves unfinished input automatically.
+
+Chromium screenshots with fictional data confirmed the dashboard at 390 and 1440 pixels. The settings tile now fits on one line on mobile, the dashboard shows four shortcuts and the teaching-day section opens by default. The dashboard distinguishes agreed compensation from recorded monthly payments. At 320, 390, 1000 and 1440 pixels, the course-table layout fit the viewport and kept the actions menu at 44 pixels.
+
+The isolated browser showed the calendar view controls before its optional tools. The tools use one disclosure and a flat group of actions. In the delivery overview, the course and its teaching day both showed 74 percent for 44.5 confirmed minutes against a 60-minute appointment. The visible explanation states that the percentages apply to the displayed sessions. The preparation rings show the confirmed material status for each teaching day.

@@ -1,3 +1,4 @@
+import { selectPortalPreference } from "./helpers/preferences";
 import {chromium, expect, type Page, test} from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
 import {createHash, randomUUID} from "node:crypto";
@@ -1068,8 +1069,8 @@ test("real shared preparation, explicitly agreed contact and scanned file versio
             .click();
         const file = await download;
         expect(await readFile((await file.path())!)).toEqual(bytes);
-        await customer.getByLabel("Sprache", {exact: true}).selectOption("en");
-        await customer.getByLabel("Theme", {exact: true}).selectOption("dark");
+        await selectPortalPreference(customer, "language", "en");
+        await selectPortalPreference(customer, "theme", "dark");
         await customer.goto(`/courses/${f.run}/workspace#course-overview`);
         await expect(
             customer.getByRole("region", {
@@ -1453,8 +1454,8 @@ test("Private course submission uses the real scanner, current staff access and 
         const reviewer = await reviewerContext.newPage();
         await login(reviewer, f.teacher.email);
         await reviewer.goto(workspace);
-        await reviewer.getByLabel("Sprache", {exact: true}).selectOption("en");
-        await reviewer.getByLabel("Theme", {exact: true}).selectOption("dark");
+        await selectPortalPreference(reviewer, "language", "en");
+        await selectPortalPreference(reviewer, "theme", "dark");
         const review = reviewer.getByRole("region", {name: "File submissions", exact: true});
         const downloadButton = review.getByRole("button", {name: `Download file: ${filename}`, exact: true});
         await expect(downloadButton).toBeVisible();
@@ -1630,8 +1631,8 @@ test("company filters live Premium LMS analytics without exposing learners", asy
     const title = english ? "LMS analytics" : "LMS-Analysen";
     await login(page, f.client.email);
     await page.goto("/analytics");
-    await page.getByLabel(/^Sprache$|^Language$/).selectOption(english ? "en" : "de");
-    await page.getByLabel(/^Farbschema$|^Theme$/).selectOption(english ? "dark" : "light");
+    await selectPortalPreference(page, "language", english ? "en" : "de");
+    await selectPortalPreference(page, "theme", english ? "dark" : "light");
     const finance = page.getByRole("main").getByRole("navigation", {
         name: english ? "Company finances" : "Unternehmensfinanzen",
         exact: true,
@@ -1679,7 +1680,7 @@ test("scoped LMS assessment exports protect small cohorts and company views", as
     }));
     const english = info.project.name.startsWith("mobile");
     const chooseLanguage = async (target: Page) => {
-        await target.getByLabel(/^Sprache$|^Language$/).selectOption(english ? "en" : "de");
+        await selectPortalPreference(target, "language", english ? "en" : "de");
     };
     await login(page, f.manager.email);
     await page.goto("/admin/finance/analytics/learning");
@@ -1766,7 +1767,7 @@ test("the CMS offers native course and exam editors alongside a clean materials 
     const workspace = `/courses/${f.run}/workspace?legacy=learning`;
     await login(page, f.manager.email);
     await page.goto(`${workspace}#course-materials`);
-    await page.getByLabel(/^Sprache$|^Language$/).selectOption(language);
+    await selectPortalPreference(page, "language", language);
     const material = page.getByRole("region", {name: /^(Kursdateien|Course files)$/});
     await expect(material).toBeVisible();
     await expect(page.getByRole("region", {name: /^(SCORM-1\.2-Paketprüfung|SCORM 1\.2 package review)$/})).toHaveCount(0);

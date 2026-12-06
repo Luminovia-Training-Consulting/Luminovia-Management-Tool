@@ -189,6 +189,7 @@ const allocationQueryPrefixes = new Set<unknown>([
   "jobs",
   "job-board",
   "job-lifecycle",
+  "job-publication-plan",
   "job-dispatch-options",
   "assignment-withdrawals",
   "assignment-changes",

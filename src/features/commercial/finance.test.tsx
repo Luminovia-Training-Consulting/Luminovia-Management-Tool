@@ -156,6 +156,28 @@ beforeEach(async () => {
       });
     if (name === "finance_earnings")
       return Promise.resolve({ data: earnings, error: null });
+    // The lazy outlook read must not consume a mocked response for a finance write.
+    if (name === "finance_forecast") {
+      const { p_from, p_until, p_pipeline_probability } = payload as {
+        p_from: string;
+        p_until: string;
+        p_pipeline_probability: number;
+      };
+      return {
+        abortSignal: async () => ({
+          data: {
+            from: p_from,
+            until: p_until,
+            time_zone: "Europe/Berlin",
+            pipeline_probability: p_pipeline_probability,
+            gross_authorized: false,
+            payment_basis: "lecturer_invoice_payment_records",
+            months: [],
+          },
+          error: null,
+        }),
+      };
+    }
     if (name === "my_invoice_review_candidates")
       return Promise.resolve({ data: reviewCandidates, error: null });
     if (name === "my_invoice_exceptions")

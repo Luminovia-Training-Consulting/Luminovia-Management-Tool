@@ -752,6 +752,14 @@ export function RunForm({
     : undefined;
   const needsContent = !original && !selectedTemplateId;
   const linkedJobs = academy ? [] : (original?.jobs ?? []);
+  const canContinueToOffer =
+    canPrepareOffer &&
+    !original?.archived_at &&
+    !draftOnly &&
+    (promoteOffer || !original) &&
+    !linkedJobs.some(({ status }) =>
+      ["draft", "published", "filled"].includes(status),
+    );
   const linked = linkedJobs.length > 0;
   const linkedJob = linkedJobs.length === 1 ? linkedJobs[0] : undefined;
   const lifecycle = useQuery({
@@ -1822,7 +1830,7 @@ export function RunForm({
                 canPrepareOffer ? "offerHint" : "courseDraftDescription",
               )}
             </p>
-            {promoteOffer && !activeOrganisation && (
+            {canContinueToOffer && !activeOrganisation && (
               <div className="form-actions">
                 <Notice>{t("offerOrganisationRequired")}</Notice>
                 <Button
@@ -1853,7 +1861,9 @@ export function RunForm({
           )}
           <Button
             type="submit"
-            variant={promoteOffer ? "secondary" : "default"}
+            variant={
+              canContinueToOffer && activeOrganisation ? "secondary" : "default"
+            }
             disabled={
               !online ||
               save.isPending ||
@@ -1863,28 +1873,21 @@ export function RunForm({
           >
             {t(original ? "save" : "saveRunDraft")}
           </Button>
-          {!original?.archived_at &&
-            !draftOnly &&
-            !linkedJobs.some(({ status }) =>
-              ["draft", "published", "filled"].includes(status),
-            ) &&
-            canPrepareOffer &&
-            promoteOffer && (
-              <Button
-                type="button"
-                variant={promoteOffer ? "default" : "secondary"}
-                disabled={
-                  !online ||
-                  !activeOrganisation ||
-                  save.isPending ||
-                  draftSaver.status === "conflict" ||
-                  (needsContent && !topicsReady)
-                }
-                onClick={(event) => void submitRun(true)(event)}
-              >
-                {t("saveAndPrepareOffer")}
-              </Button>
-            )}
+          {canContinueToOffer && (
+            <Button
+              type="button"
+              disabled={
+                !online ||
+                !activeOrganisation ||
+                save.isPending ||
+                draftSaver.status === "conflict" ||
+                (needsContent && !topicsReady)
+              }
+              onClick={(event) => void submitRun(true)(event)}
+            >
+              {t(original ? "saveAndPrepareOffer" : "saveAndSetCompensation")}
+            </Button>
+          )}
         </div>
       </div>
       {original &&

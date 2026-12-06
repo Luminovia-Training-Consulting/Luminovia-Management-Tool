@@ -26,7 +26,7 @@ connection, retry safely to distinguish existing imports from new ones.
 
 The latest user direction supersedes older verification/subscription instructions retained later in this consolidated guide.
 
-- The calendar toolbar keeps **Kalenderanzeige in / Show calendar in** visible. Open the **Kurskalender / Course calendar** from **Kalenderfunktionen / Calendar tools**, which also groups subscriptions, ICS import/export, the offline schedule and private color preferences. Appointments, confirmed assignments and course sessions start in light blue. Previously saved light-color choices continue to apply to their event category.
+- The calendar starts with its date and view controls. Open **Kalenderfunktionen / Calendar tools** below them for **Anzeige / Display**, subscriptions, ICS import and export, the offline schedule, and the course calendar. Display includes the time zone and private color preferences. Appointments, confirmed assignments and course sessions start in light blue. Previously saved light-color choices continue to apply to their event category.
 - **Kalenderfilter / Calendar filters** groups company, topic, title and event type in a separate disclosure. It starts collapsed and shows the number of applied filters. Collapsing it keeps the filters active. Customer and topic filters use only currently authorised course/confirmed-assignment metadata. Multiple selected topic tags match any selected topic; customer, title and event-type filters combine for events overlapping the visible period. Title search ignores case using the current interface language. Choose another period to find older or later appointments. Existing date instants and IANA display zones are preserved.
 - Job discovery places a compact **Filter & Ansichten / Filters & views** control beside the result count. Open it to change optional criteria or load, save, rename or remove a personal view. On a narrow screen, the open panel sits above the results so the first offer remains reachable. Applied criteria are shown next to the results and can be removed separately. Escape closes the panel and returns focus to its control. Subject checkboxes match any selected subject (OR). Customer, dates, delivery and price filters combine with that selection. Past, expired and filled offers require opting into history. Open a job by clicking its card. Invalid filter links open the relevant controls.
 - A lecturer's self-declared required topics are sufficient for matching and job acceptance. Additional management verification or attestation expiry is not an eligibility gate. Current access, declared-topic matching, contract prerequisites, capacity, full-block allocation and overlap checks still apply.
@@ -61,15 +61,15 @@ mail is not a real invitation, external delivery, live timer or production appro
 
 In the internal portal, use **Konten → Rollen bearbeiten / Accounts → Edit roles** to grant several roles to one account. Select the organisation when you add the company role. Use the course workspace to enrol a participant or assign a lecturer. In either dedicated academy, open **Akademie verwalten / Academy administration** to grant the local roles and company scope.
 
-On desktop, use the navigation control to expand or collapse the workspace rail; this visual preference is stored in the current browser. Search, notifications and sign-out are available from the rail; language and theme controls remain in the top bar. On mobile, the More menu contains all currently permitted destinations and search; sign-out stays in a fixed footer at the bottom of the open menu, while language, theme and profile controls remain in the top bar.
+On desktop, use the navigation control to expand or collapse the workspace rail; this visual preference is stored in the current browser. Use the header for search, notifications and your account menu. Open the account menu for your profile, language and theme. On mobile, the More menu contains currently permitted destinations and sign-out in its footer.
 
 Use `./portal check` for fast local source/coverage/build validation and `./portal test` for complete isolated acceptance. [PR preview packages](../CONTRIBUTING.md) are downloadable local runtimes after the required checks; they are not continuously hosted public PR instances.
 
 <a id="section-user-guide-tour-and-help"></a>
 
-## Portal tour and help
+## Help and guides
 
-At sign-in choose **Hilfe & Anleitungen / Help & guides** for searchable bilingual instructions and troubleshooting. Signed-in users can launch **Portal-Rundgang / Portal tour**. [Usage and verification](GUIDE.md#section-tour-and-help).
+At sign-in choose **Hilfe & Anleitungen / Help & guides** for searchable bilingual instructions and troubleshooting. [Usage and verification](GUIDE.md#section-tour-and-help).
 
 Unknown URLs and unavailable administration, company or forum pages show the same **Seite nicht gefunden / Page not found** screen. It does not reveal whether the requested page exists or why it is unavailable. It keeps the address and offers links to the overview and public troubleshooting help. Temporary service errors retain their separate retry state. The database independently checks each request; an operational management role does not grant platform administration such as SMTP configuration.
 
@@ -125,9 +125,6 @@ On narrow screens, the administration links use short labels above the current p
 Open **Verwaltung → Unternehmen / Administration → Companies**, select the company and edit its visibility rules if you have company and job-management permissions. The company can inherit the installation default, set its own disclosure window, share details as soon as the assignment is confirmed, or restrict disclosure to management. The standard installation rule shares the company name, contact and full delivery details 168 hours before the first assigned session. The installation default is still available at `/admin/assignment-customer`. Enter company and contact names in their dedicated fields so the disclosure rules can apply.
 
 Under **Kurse / Courses**, switch between **Durchführungen / Runs** and **Vorlagen / Templates**. Search is always available. Open **Filter / Filters** for the period, company, lecturer or planning status where permitted. **Kurswerkzeuge / Course tools** contains imports, series planning and materials. On a course card, open **Weitere Aktionen / More actions** to find secondary actions such as copying, archiving and deletion.
-
-On your first dashboard visit, **Willkommen bei Luminovia / Welcome to Luminovia** introduces permitted areas step by step. Use Next/Back, open an area, pause and resume, or skip. Progress is private to your account and saved only after online server confirmation. Open `/welcome` to restart or continue later. The guide introduces functions; it does not assign roles or upload files. Its server-confirmed progress is separate from the Portal tour's tab-session progress. See
-the [welcome guide](GUIDE.md#section-welcome-guide).
 
 In **Verwaltung → Konten & Zugänge / Administration → Accounts & access**, use **Profil bearbeiten / Edit profile** to change the display name, language and time zone of a subordinate account. For a lecturer, **Verträge verwalten / Manage contracts** opens that lecturer's contract records and preselects them on registration. **Expertise und Qualifikationen verwalten / Manage expertise and qualifications** lets staff assign topics and review or revoke qualification verification. The lecturer's **Qualifikationen und Nachweise / Qualifications and evidence** action also opens the delegated CV and scanned-evidence controls when the required permissions are current; MFA is additionally required when the installation's privileged-authenticator policy says so. To remove a verified topic, revoke verification first. In **Unternehmen / Companies**, staff can edit the organisation and its contacts.
 
@@ -266,7 +263,7 @@ The `/availability` address now redirects to `/calendar`. The standalone availab
 
 The historical availability-window controls and their 93-day planning limit are described in the dated section below; this is not a current UI editing flow. Removing an availability window through an authorised API does not cancel an accepted job.
 
-Use **Kalenderanzeige in / Show calendar in** next to the calendar view controls to choose **Australia/Brisbane** or another display time zone. Berlin and Brisbane have different date and offset boundaries. Check the displayed zone when booking. An ambiguous or nonexistent Berlin daylight-saving local time must be resolved explicitly rather than guessed. Calendar display does not change the offer's intended zone or accepted instants.
+Under **Kalenderfunktionen / Calendar tools**, use **Kalenderanzeige in / Show calendar in** in **Anzeige / Display** to choose **Australia/Brisbane** or another display time zone. Berlin and Brisbane have different date and offset boundaries. Check the displayed zone when booking. An ambiguous or nonexistent Berlin daylight-saving local time must be resolved explicitly rather than guessed. Calendar display does not change the offer's intended zone or accepted instants.
 
 The calendar also offers an explicit fresh personal ICS download and revocable read-only subscriptions. Choose whether to include your own private appointments; that option does not grant access to anyone else's calendar. A subscription URL is a private capability: give it only to your chosen calendar application, and revoke/rotate it if shared accidentally. Its expiry and current account access still apply. The renewal dialog stays open while the server confirms the new address. Revoking another subscription keeps the displayed address available. Google/Outlook/installed-device subscription behaviour requires actual platform
 acceptance; creating a URL alone does not prove synchronisation. The separate offline snapshot option is described below. See [Calendar connections](GUIDE.md#section-calendar-connections).
@@ -353,19 +350,21 @@ editors opening a new course offer can use that value as an editable fixed-total
 starting point. Template amounts are private to authorized staff and the owning
 company. Saving a new default never reprices an existing or accepted commitment.
 
-Open **Kurswerkzeuge / Course tools** to start the course and assignment creator. When you have saved drafts, **Kurs- und Auftragsentwürfe / Course and assignment drafts** appears in the same menu and lets you resume them. **Zwischenstand speichern / Save progress** writes an actor-owned server revision. A stale revision requires a reload before continuing. If the reload fails, your open form keeps its current input. Use the draft library to copy a draft or delete it after confirmation. In an active Academy, open the same course editor from **Lernen / Learning**. After a connection interruption, the same window offers to restore unsaved edits once Academy access is confirmed again. Review those edits before saving them. If the connection drops while the editor is open, keep that window open and save again when online. The portal asks before closing the course creator while edits are still awaiting a confirmed save. This includes an edit you undo while the previous version is still saving. After creation, resume the saved run from its course workspace. In the portal, where your role permits it, choose the separate teaching offer review after saving the course draft.
+Open **Kurswerkzeuge / Course tools** to start the course and assignment creator. When you have saved drafts, **Kurs- und Auftragsentwürfe / Course and assignment drafts** appears in the same menu and lets you resume them. The creator saves your progress automatically as an actor-owned server revision. A stale revision requires a reload before continuing. If the reload fails, your open form keeps its current input. Use the draft library to copy a draft or delete it after confirmation. In an active Academy, open the same course editor from **Lernen / Learning**. After a connection interruption, the same window offers to restore unsaved edits once Academy access is confirmed again. Review those edits before saving them. If the connection drops while the editor is open, keep that window open and save again when online. The portal asks before closing the course creator while edits are still awaiting a confirmed save. This includes an edit you undo while the previous version is still saving. After creation, resume the saved run from its course workspace. In the portal, where your role permits it, choose the separate teaching offer review after saving the course draft.
 
 In the course workspace, open **Durchführung und Lernorte / Delivery and venues**. Set course defaults, then enable **Individuelle Termineinstellungen ermöglichen / Allow individual session settings** to change selected sessions, including their teaching instructions. The editor holds these fields until the server confirms a save. Hybrid supplies both a physical venue and a joining link. Mixed describes a course with different modes on separate dates. Turning off the individual settings keeps them available. **Auf Kursstandard zurücksetzen / Reset to course default** removes a session override. Use **Lernorte der Organisation / Organisation venues** to create, revise, archive or choose a default venue. A directory change does not move a previously configured course.
 
 Direct course links open the requested run after loading. If the run is unavailable for your account, dismiss the notice to continue from the current tab.
 
+From a saved course, **Auftrag erstellen / Create assignment** opens the offer wizard. Enter the listing details, review the price and fee, then save an unpublished offer or continue to its publication review. A saved template budget can prefill the price and currency. You can edit those values before reviewing the offer.
+
 Use **Kurs kopieren / Copy course** to review an independent draft from an existing course. Choose whether to reuse its template, copy its content or start with a blank template. Dates can be retained, shifted in the original time zone or omitted. Review selected existing venues, contacts, open preparation tasks and eligible material versions before saving.
 
-For a current teaching offer, set mandatory qualifications and required teaching languages in the offer's management area. The allocation review lists eligibility first, then matches on declared preferences. The **Freigabe planen / Plan publication** panel accepts selected lecturers and a private or priority window, and can release the reviewed offer later. Pending invitations can be withdrawn. A changed offer or lost permission prevents its scheduled publication.
+For a current teaching offer, set mandatory qualifications and required teaching languages in the offer's management area. The allocation review lists eligibility first, then matches on declared preferences. The **Freigabeoptionen / Publication options** lets you configure a timed release or an invitation window when you need one. An existing plan and invitations appear in the assignment history. Pending invitations can be withdrawn. A changed offer or lost permission prevents its scheduled publication.
 
-In the protected teaching offer pricing panel, **Vergütungsbausteine / Compensation components** lets authorised staff configure individual amounts and applicable on-site allowances. A selected **Kundenvorlage / Customer preset** copies the reviewed commercial values into a new offer. An already accepted outcome retains the recorded terms and currency.
+In the protected teaching offer pricing panel, **Zuschläge und Zusatzhonorare / Allowances and additional fees** lets authorised staff configure individual amounts and applicable on-site allowances. A selected **Kundenvorlage / Customer preset** copies the reviewed commercial values into a new offer. An already accepted outcome retains the recorded terms and currency.
 
-If an offer draft save loses its connection, keep the editor open and choose **Zwischenstand speichern / Save progress** again when online. The editor checks the unconfirmed save before submitting newer edits. If another window has saved a change, choose **Gespeicherten Stand laden / Load saved revision**. If loading fails, the open form keeps your input so you can try again or copy it.
+If an offer draft save loses its connection, keep the editor open until you are online. Use the retry action if the automatic save reports an error. The editor checks the unconfirmed save before submitting newer edits. If another window has saved a change, choose **Gespeicherten Stand laden / Load saved revision**. If loading fails, the open form keeps your input so you can try again or copy it.
 
 In the internal portal, open **Kurs aus dem Kalender planen / Plan a course from the calendar** with course-management permission. Choose a teaching day in the form or select a free date or time slot in the calendar. An all-day selection starts the draft on its first day at 09:00–17:00. A timed selection supplies its local start and end in the calendar's display time zone. The new course form opens with editable times. It saves only through the existing course action.
 
@@ -654,7 +653,7 @@ At `/chats`, choose a person from **Kontakte / Contacts** to start a direct conv
 
 Company/lecturer direct-message contacts are searchable only when a confirmed or cancelled job claim connects the lecturer to the company's own current organisation. This is checked for both parties when creating a DM and again for existing rooms, message history and sending; a stale room membership alone cannot preserve access after the assignment relationship is absent. Past assignment history remains valid, while unrelated companies, open offers and generic management permissions do not grant a company/lecturer contact.
 
-Use **Löschfrist für diesen Chat / Retention for this chat** in the chat header to review that room's policy. Authorised managers can set a room override, disable expiration or inherit the installation default. Administrators can set the default from the chats page. Available periods are eight hours, seven days and fourteen days. The setting applies to existing and new messages. The scheduled job removes expired messages and their message history. Files have their own lifecycle.
+Use **Löschfrist für diesen Chat / Retention for this chat** in the conversation tools to review that room's policy. Authorised managers can set a room override, disable expiration or inherit the installation default. Administrators can set the default in **Persönliche Einstellungen / Personal settings**. Available periods are eight hours, seven days and fourteen days. The setting applies to existing and new messages. The scheduled job removes expired messages and their message history. Files have their own lifecycle.
 
 Open **Kurschats ohne Nachrichten / Course chats without messages** to show empty course rooms. Search and direct links from courses can also open these rooms. Chats with activity and pinned chats appear directly in their usual list.
 
@@ -701,12 +700,12 @@ unavailable evidence; reconnect/reload through the permitted workflow. See [Qual
 
 ## Forum: discussions and articles
 
-Open **Kommunikation → Forum / Communication → Forum** to find discussions and articles in one list. Search both together or filter by post type, category and article language. **Artikel schreiben / Write article** opens the rich text editor for eligible staff. Use paragraphs/headings/lists, safe links and labelled code blocks. Selecting a supported code language adds syntax highlighting for shorter code blocks without executing the code. Articles, posts and course lessons can display code as ordinary text while optional highlighting loads. In desktop code blocks, **Enter** inserts a new code line; **Shift+Enter** exits the code block. Automated Android-emulated Chromium checks use a profile-specific Shift+Enter input path to create their code
+Open **Kommunikation → Forum / Communication → Forum** to find or start a discussion. Use the forum search and its category filter. Existing Wiki links and authorized article results in Universal Search open the separate article workspace. Eligible staff can open the rich text editor there. Use paragraphs/headings/lists, safe links and labelled code blocks. Selecting a supported code language adds syntax highlighting for shorter code blocks without executing the code. Articles, posts and course lessons can display code as ordinary text while optional highlighting loads. In desktop code blocks, **Enter** inserts a new code line; **Shift+Enter** exits the code block. Automated Android-emulated Chromium checks use a profile-specific Shift+Enter input path to create their code
 newline because no native virtual keyboard runs in emulation. Native Android virtual-keyboard Enter behavior still requires manual acceptance on a physical device; browser emulation does not establish that behavior. A page’s German or English authored text is retained when you change interface language.
 
 Save your draft to preserve it. Publishing and archiving require the corresponding management permission. An author’s changes to an already published page are saved as a newer draft until an authorised publisher publishes them; other readers continue seeing the previous published snapshot. The history shows permitted revisions and their editors. If another editor has saved since you opened the form, a version conflict requires reviewing the latest record rather than overwriting it silently.
 
-Choose **Diskussionen / Discussions** in the same forum, then open a category and create a discussion or reply. The thread owner or moderator can choose an accepted answer. Subscribe to receive the supported in-app reply notification; unsubscribe to stop it. Report a post with a reason for moderator review. The report and deletion dialogs stay open while the server confirms the action. Authorised management can pin, lock/archive and resolve reports. A locked or archived thread blocks ordinary replies/edits; permitted moderation retains an auditable history. Deleted posts become tombstones. Knowledge access is staff-only
+Open a category in the forum and create a discussion or reply. The thread owner or moderator can choose an accepted answer. Subscribe to receive the supported in-app reply notification; unsubscribe to stop it. Report a post with a reason for moderator review. The report and deletion dialogs stay open while the server confirms the action. Authorised management can pin, lock/archive and resolve reports. A locked or archived thread blocks ordinary replies/edits; permitted moderation retains an auditable history. Deleted posts become tombstones. Knowledge access is staff-only
 in this slice; course participants do not automatically receive it. Article attachments and revision-bound course-template references now have dedicated permission-aware source implementations. Full native database, API, and browser acceptance remains pending; forum attachments and participant access are still outside this slice.
 
 <a id="section-user-guide-contracts-and-receipt-acknowledgements"></a>
@@ -857,7 +856,7 @@ The shell's **Im Portal suchen / Search the portal** uses server-authorised curs
 
 In a linked customer enquiry, use **Kursentwurf aus Anfrage öffnen / Open course draft from enquiry**. This opens the recoverable course creator with the source company and time zone and shows the original description for review. Review the text, add the dates, and save either to course planning or directly to the separate offer editor. Opening the same enquiry revision in multiple tabs resumes the same draft for your account. If you leave the enquiry while the request is saving, you stay on your current page and can resume the saved draft later. After planning a series, **Auftrag für Durchlauf vorbereiten / Prepare offer for run** opens the exact new run in the same offer editor.
 
-Open **Gespeicherte Angebotsentwürfe / Saved offer drafts** in a standalone or course-backed offer form to resume or duplicate an unfinished offer. **Zwischenstand speichern / Save progress** saves incomplete values without creating a public listing. The library links to the resulting assignment after the offer is confirmed.
+Open **Gespeicherte Angebotsentwürfe / Saved offer drafts** in a standalone or course-backed offer form to resume or duplicate an unfinished offer. Incomplete changes save automatically to a private draft. If a save fails, choose **Speichern wiederholen / Retry saving**. The library links to the resulting assignment after the offer is confirmed.
 
 When copying a course, choose the schedule and content to reuse, then review the preview before saving. You can include an unpublished offer based on its base compensation and optionally its eligibility requirements. The saved copy opens in **Bearbeiten / Edit** and the address can reopen the same draft. The copied offer needs its own terms and publication review.
 
@@ -896,11 +895,11 @@ For example, use **Kurs anlegen / Create course** to save the shell, file permis
 
 Under **Courses → Templates**, find the 22 subject templates derived from the 24 supplied PDF versions. Search by short code or content and open the description. Source references show the exact version with filename, revision, pages and an expandable checksum; original files are not publicly hosted. Both versions remain visible for LPC3/LPC4.
 
-Open **Kurse → Kurs anlegen / Courses → Create course** or start from an existing template. In **Kursinformationen / Course information**, select the template and company or enter new content. **Als Vorlage speichern / Save as template** saves the reusable content without scheduling a run. Set the format and optional venue or access link under **Durchführung / Delivery**. Set the time zone and sessions under **Termine / Dates**. Save an incomplete draft with **Zwischenstand speichern / Save progress**. In **Prüfen und speichern / Review and save**, check your entries and open **Geplante Termine ansehen / View scheduled sessions** to verify the exact time ranges. Choose **Entwurf speichern / Save draft** or **Speichern und zum Auftrag / Save and open offer form** if available. You can publish a saved offer or withdraw an eligible unassigned offer from the course editor. If the server saves new reusable content but does not confirm the run, the dialog reports that state and uses the same template on retry.
+Open **Kurse → Kurs anlegen / Courses → Create course** or start from an existing template. In **Kursinformationen / Course information**, select the template and company or enter new content. **Als Vorlage speichern / Save as template** saves the reusable content without scheduling a run. Set the format and optional venue or access link under **Durchführung / Delivery**. Set the time zone and sessions under **Termine / Dates**. The creator saves incomplete changes automatically. In **Prüfen und speichern / Review and save**, check your entries and open **Geplante Termine ansehen / View scheduled sessions** to verify the exact time ranges. Choose **Entwurf speichern / Save draft** to finish course planning or **Speichern und Vergütung erfassen / Save and set compensation** to open the linked assignment at its pricing step. You can publish a saved offer or withdraw an eligible unassigned offer from the course editor. If the server saves new reusable content but does not confirm the run, the dialog reports that state and uses the same template on retry.
 
 As authorised management, choose **Plan course run**, assign the client and adjust delivery mode, location/link, time zone and sessions. The scheduling template can distribute the ten teaching days over weekdays; review holidays, breaks and actual teaching times yourself. A new run does not copy other people's personal data, contracts or allocations.
 
-On the last planning step, use **Speichern und zum Auftrag / Save and open offer form** or open the saved course later from its card. The existing assignment draft opens from that course. The linked company and dates come from course planning. Set the fee and currency in the offer form. If the course template has an optional planning budget, the form starts with that amount as an editable fixed total. Check the planned rate and price split before saving. The course and assignment details display the prices available to your role. Save the draft to assign staff internally. Choose **In der Stellenbörse veröffentlichen / Publish in the marketplace** when eligible lecturers should be able to find the offer.
+Open **Auftrag erstellen / Create assignment** from the course to review the course and company details. **Speichern und Vergütung erfassen / Save and set compensation** in the planning assistant opens the same assignment workflow at **Besetzung und Vergütung / Staffing and compensation**. For authorised pricing roles, an optional template budget pre-fills the editable fixed total. Use **Prüfen und speichern / Review and save** to check the audience, price and sessions. Choose **Als Entwurf speichern / Save as draft** to create the private assignment or **Zur Veröffentlichung prüfen / Review for publication** to open the publication review. Confirm publication there when eligible lecturers should see the offer.
 
 In the assignment, administration or management can confirm a lecturer for the whole block and explicitly select an available prerequisite exemption. The server still checks the current person, capacity, price and overlapping confirmed dates. Administrators can set **Von Übernahmevoraussetzungen befreit / Exempt from assignment prerequisites** in the account or company detail. The company setting records an exemption for future company prerequisite rules.
 
@@ -935,14 +934,6 @@ Open a job and use **Contact and job reference** to add an optional external bri
 
 Public help is available from sign-in without an account.
 
-<a id="section-tour-and-help-use-the-authenticated-portal-tour"></a>
-
-## Use the authenticated portal tour
-
-The authenticated **Portal tour** (**Portal-Rundgang**) navigates only after your explicit choice and uses current account roles/permissions to select relevant destinations. It explains real workflows and their next steps without executing business actions. Real controls still require their normal checks and online server confirmation.
-
-Only the tour step/status is kept in this browser's session storage, separately for each account. Pause/resume works across page navigation and reloads within the same browser session. This is not a server-synchronised or cross-account completion record. Storage denial falls back to in-memory operation.
-
 <a id="section-tour-and-help-open-help-and-guides"></a>
 
 ## Open help and guides
@@ -957,7 +948,6 @@ Interface instructions are authored in German and English; real authored custome
 
 - `src/features/help/catalog.ts` owns bilingual instructions for actual portal modules. Changes to live workflows should update that catalogue and tests together.
 - Public help contains authored documentation only.
-- The live tour is presentation/navigation only. It never grants permissions, imitates a real session, invokes mutation APIs or confirms a real claim. Administrative and commercial stops follow the current shell's role/permission predicates; both permissions remain necessary for qualification administration.
 - Public routes expose no private records. Existing PostgreSQL, Storage, Auth, MFA and API policies are unchanged. No database migration, new dependency, service registration or hosting configuration is required.
 - Public help can be included in the existing PWA shell cache.
 - This PR does not certify every remaining master-specification feature or deploy to production. The usual successful CI release gates still apply to authorised development updates.
@@ -971,27 +961,7 @@ the ordinary complete `./portal test` CI workflow, which separately verifies rea
 
 Follow-up functional/dead-code review and concrete regression evidence: GUIDED_EXPERIENCE_AUDIT.
 
-The separate account-specific `/welcome` checklist persists its own progress through server-confirmed writes. Automatic welcome content is shown only while the live Portal tour is inactive. On `/welcome` and `/welcome/`, the live tour keeps its stored step but hides its controls so the two walkthroughs do not compete. Neither walkthrough advances or completes the other's state; the manual welcome route is deliberately not a live-tour stop.
-
-<a id="section-welcome-guide"></a>
-
-<a id="section-welcome-guide-personal-welcome-guide"></a>
-
-# Personal welcome guide
-
-The dashboard presents a sequential DE/EN introduction for each active account. Next and Back navigate the explanation; Open this area opens the feature currently explained. The dedicated `/welcome` route and navigation entry remain available for review. Invited accounts first complete their existing password flow; the guide never replaces password setup, MFA, contract prerequisites or other authorisation checks.
-
-Steps describe the profile, security, relevant jobs/availability and company area, calendar, collaboration, files, applicable contracts, notifications and permitted account administration. Current server-returned roles and permissions select the steps. Revoking a role removes its explanation; a saved step that no longer applies falls back to the starting explanation. No commercial percentages or other accounts' rates occur in the guide.
-
-Progress belongs to the authenticated account in `private.welcome_progress`. The table has RLS, no direct client grants, and no administrator-wide access policy. Public invoker RPCs call narrow private implementations with an empty search path. Neither RPC accepts a target account ID. Active-account checks occur on every read/write. A missing record yields the first step without a write. Next, Back, pause, resume, skip, completion and restart all require confirmed online writes. The version
-condition refuses stale-tab overwrites, including concurrent first writes. This is presentation state and cannot grant a role, accept a contract or make a booking.
-
-Paused progress is offered on the dashboard. Completed/skipped introductions stop appearing there but remain available at `/welcome`; Restart explicitly begins again. Steps and status are stored independently of interface language. A failed save keeps the prior step and offers an explicit server reload. Progress is not stored in local storage, a service worker or user-editable Auth metadata.
-
-Focused verification: `npx vitest run src/features/onboarding/welcome.test.tsx src/app/shell.test.tsx` passed 10 cases. `PORTAL_DB_CONTAINER=supabase_db_luminovia-portal-test-m7 node scripts/welcome-db-tests.mjs` passed six real PostgreSQL groups on a disposable database. `scripts/welcome-api-check.mjs` and `tests/e2e/welcome-guide.spec.ts` are wired into full isolated acceptance; their actual combined execution is recorded by the QA results after the run. Browser checks cover a new real Auth
-account, both languages, feature navigation, reload/pause/resume, offline controls, completion, restart, skip and axe on desktop/mobile.
-
-Database access follows the current [Supabase RLS documentation](https://supabase.com/docs/guides/database/postgres/row-level-security). The [changelog](https://supabase.com/changelog) and installed CLI help were checked before generating the migration; no hosted project is used by this implementation or its focused tests.
+Old `/welcome` links open the dashboard. Existing private welcome progress is retained and still available through its versioned API. Use **Help & Support** to browse portal instructions.
 
 <a id="section-dashboard"></a>
 
@@ -1007,8 +977,8 @@ The dashboard gives you the next confirmed assignments, today's teaching, record
 
 | Area | Content and boundary |
 | --- | --- |
-| Next assignments | Your upcoming confirmed teaching work and the next open preparation step for your first linked course. |
-| My teaching day | Your scheduled teaching today, with the approved meeting link or venue, course contact and permitted materials. |
+| Next assignments | Your upcoming confirmed teaching work, the agreed total fee per assignment in its original currency and the next open preparation step for your first linked course. |
+| My teaching day | Open by default with your scheduled teaching today, approved meeting link or venue, course contact and permitted materials. |
 | Monthly income | Your recorded invoice payments for the current profile month, less repayments, grouped by original currency. |
 | Open jobs | Published offers available to your role. The server checks claim eligibility when you accept an offer. |
 | Management follow-ups | Drafts, past claim deadlines and soon-starting unfilled assignments for staff with `jobs.manage`. |
@@ -1017,8 +987,6 @@ Client-only and participant-only accounts receive links to the client portal or 
 
 Existing finance cards retain their own permission checks: platform revenue, client spend or personal net compensation is returned according to role as before. Role-priced job projections expose only the current lecturer's applicable quote; management without gross-finance permission receives no monetary values for those offers. The preview cards request no additional gross-revenue or other-person contract list. Private policy percentages are not dashboard defaults.
 See [delegated roles and private compensation](GUIDE.md#section-delegated-roles-pricing).
-
-The dashboard can also show the permission-aware [welcome guide](GUIDE.md#section-welcome-guide). Its progress is private to the account and changes only after online server confirmation. Opening guidance grants no role, completes no business action and exposes no other account's data.
 
 <a id="section-dashboard-freshness-without-extra-history-queries"></a>
 
@@ -1725,8 +1693,8 @@ Public documentation, examples and screenshots must use neutral descriptions or 
 ## Daily workflow
 
 1. Open **Courses → Templates**, search by code, title or curriculum and inspect the source. The detail shows the source filename, document revision/creation dates, content pages and complete SHA-256 fingerprint. Original PDFs are not publicly hosted and filenames are not broken download links.
-2. Choose **Durchführung und Auftrag vorbereiten / Prepare course run and offer** if your account manages offers. Other course planners use **Aus Vorlage erstellen / Create from template**. The source template is preselected and supplies the course content. To enter new content, open the topics, tools and programming languages picker and search in German or English. Follow **Kursinformationen / Course information**, **Durchführung / Delivery**, **Termine / Dates**, and **Prüfen und speichern / Review and save**. Add the venue or access link later if needed. **Zwischenstand speichern / Save progress** saves incomplete planning, including a draft without dates. A course run needs one complete session. New runs ignore extra rows that have neither a start nor an end. The explicit weekday planner suggests the source's ten teaching days with editable daily times. It skips weekends; holidays, breaks and exceptions remain a planning decision. Save validates each actual time instant and DST ambiguity rather than silently shifting it.
-3. To continue from planning, choose **Speichern und zum Auftrag / Save and open offer form** in the last step. Open an existing course to continue its saved assignment draft. The course needs an active company and at least one complete session before creating an offer. Save an internal draft or publish it in the marketplace when ready.
+2. Choose **Aus Vorlage erstellen / Create from template**. The source template is preselected and supplies the course content. To enter new content, open the topics, tools and programming languages picker and search in German or English. Follow **Kursinformationen / Course information**, **Durchführung / Delivery**, **Termine / Dates**, and **Prüfen und speichern / Review and save**. Add the venue or access link later if needed. The creator saves incomplete planning automatically, including changes to a draft without dates. A course run needs one complete session. New runs ignore extra rows that have neither a start nor an end. The explicit weekday planner suggests the source's ten teaching days with editable daily times. It skips weekends; holidays, breaks and exceptions remain a planning decision. Save validates each actual time instant and DST ambiguity rather than silently shifting it.
+3. To continue into assignment pricing, choose **Speichern und Vergütung erfassen / Save and set compensation** in the last planning step. Open an existing course to continue its saved assignment draft. The course needs an active company and at least one complete session before creating an offer. Save a private draft or start the publication review when ready.
 4. In the offer form, set the currency, rate unit and compensation you are authorised to edit. The preview shows the relevant price split. An optional template budget pre-fills the fixed total and can be changed before saving. The saved assignment uses the reviewed course version, company and sessions.
 5. A lecturer sees only their compensation and the source reference. Claiming reserves every actual session immediately through the existing atomic claim transaction. Gross offers appear in the appropriate client's request/spend list; net-only offers retain unknown gross and do not fabricate customer quotes.
 
@@ -2019,7 +1987,7 @@ The teaching evidence workflow uses the retained records from `20261116121600_at
 
 ## Daily workflow
 
-Open a teaching record by clicking its session card. Returning to the overview restores the selected audience and page while you remain in the delivery workspace. If an old link to a teaching record is no longer available, **Übersicht der Leistungsnachweise / Delivery evidence overview** returns to the sessions your account can currently access.
+The overview groups the visible sessions by course and local teaching day. The rings compare confirmed teaching minutes with planned minutes for the displayed dates. Each session contributes up to its planned duration. Open a teaching record by clicking its session card. Returning to the overview restores the selected audience and page while you remain in the delivery workspace. If an old link to a teaching record is no longer available, **Übersicht der Leistungsnachweise / Delivery evidence overview** returns to the sessions your account can currently access.
 
 At `/delivery`, a lecturer opens an assigned session, records actual start/finish instants in its intended IANA time zone, selects complete, partial, cancelled or interrupted delivery and saves a draft. Partial delivery, cancellation and interruption require explanatory notes. A cancelled session has no delivered interval. Actual intervals must be finite, ordered and no longer than 24 hours. The frontend rejects ambiguous/nonexistent DST wall times; the database requires explicit offsets and
 retains the intended zone.
@@ -2410,7 +2378,7 @@ Set the interface under **Profil → Standardsprache / Profile → Default langu
 
 Use **Datum wählen / Choose date** next to the calendar period to jump to a specific day while keeping the current view and filters. If the selected company has no visible appointments in that range, its filter remains selected. Use **Filter zurücksetzen / Clear filters** to show all loaded appointments again.
 
-Use **Kalenderanzeige in / Show calendar in** beside the calendar view controls to change how the calendar displays appointments. The calendar remembers your choice for your account in the current browser. **Profilzeitzone / Profile time zone** restores the account default. A zone change keeps the selected calendar date and leaves stored events and their original zones intact. In a repeated hour the calendar labels the UTC offsets. Global event details show both the original event times and the displayed times when the zones differ.
+Open **Kalenderfunktionen / Calendar tools** and choose **Anzeige / Display** to change how the calendar displays appointments with **Kalenderanzeige in / Show calendar in**. The calendar remembers your choice for your account in the current browser. **Profilzeitzone / Profile time zone** restores the account default. A zone change keeps the selected calendar date and leaves stored events and their original zones intact. In a repeated hour the calendar labels the UTC offsets. Global event details show both the original event times and the displayed times when the zones differ.
 
 If calendar colors changed in another tab, use **Aktuelle Farben laden / Load latest colors**. The form keeps your selected changes and loads the other swatches from the server. Review the combined palette before saving again.
 
@@ -3397,7 +3365,7 @@ acceptance. This is standards/transport-contract evidence, not a successful exte
 
 # Administrative audit log
 
-Open **Administration → Administration log** at `/admin/audit`. Dedicated Academy installations use `/administration/audit`. Current administrators and management can read the operational log. Management has a separate read permission and cannot clear the log. Administrators and owners can clear it after explicit confirmation. Dedicated editions require an active licence for the clear operation and allow reading during the grace period.
+Open **Administration → Activity log** at `/admin/audit`. Dedicated Academy installations use `/administration/audit`. Current administrators and management can read the operational log. Management has a separate read permission and cannot clear the log. Administrators and owners can clear it after explicit confirmation. Dedicated editions require an active licence for the clear operation and allow reading during the grace period.
 
 <a id="section-admin-audit-deliberately-reduced-projection"></a>
 
@@ -3411,7 +3379,7 @@ Mail events distinguish account-mail requests, notification queue outcomes and s
 
 ## API diagnostics
 
-The Portal HTTP alias gateway returns an `X-Request-Id` generated by the server. Operators can use it to match request timing, a registered operation name and a denial or completion status in the Edge Function logs. The gateway omits request arguments, account and company identifiers, private responses and provider error details from these diagnostics. Access to service logs is separate from the Administration log.
+The Portal HTTP alias gateway returns an `X-Request-Id` generated by the server. Operators can use it to match request timing, a registered operation name and a denial or completion status in the Edge Function logs. The gateway omits request arguments, account and company identifiers, private responses and provider error details from these diagnostics. Access to service logs is separate from the Activity log.
 
 ## Filters and retention
 

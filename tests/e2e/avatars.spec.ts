@@ -2,6 +2,7 @@
  * Browser workflows for canonical avatars after actual image processing and file validation.
  * Rendered workflows are checked in isolation; this does not replace manual device/platform acceptance.
  */
+import { selectPortalPreference } from "./helpers/preferences";
 import {expect, test} from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
 import sharp from "sharp";
@@ -131,11 +132,11 @@ test("profile picture is rasterised, scanned, retained across reload and visible
                 ),
             )
             .toBe(480);
-        await page.getByLabel("Sprache", {exact: true}).selectOption("en");
+        await selectPortalPreference(page, "language", "en");
         await expect(
             editor.getByRole("heading", {name: "Profile picture", exact: true}),
         ).toBeVisible();
-        await page.getByLabel("Theme", {exact: true}).selectOption("dark");
+        await selectPortalPreference(page, "theme", "dark");
         await page.evaluate(() => document.fonts.ready);
         const scan = await new AxeBuilder({page})
             .withTags(["wcag2a", "wcag2aa", "wcag21aa", "wcag22aa"])

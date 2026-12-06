@@ -3,7 +3,7 @@ import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import i18n from "../../lib/i18n";
-import { ChatRetention } from "./retention";
+import { ChatRetention, GlobalChatRetentionSettings } from "./retention";
 
 const { rpc } = vi.hoisted(() => ({ rpc: vi.fn() }));
 vi.mock("../../lib/supabase", () => ({ db: () => ({ rpc }) }));
@@ -12,7 +12,9 @@ let client: QueryClient;
 
 beforeEach(async () => {
   await i18n.changeLanguage("de");
-  client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  client = new QueryClient({
+    defaultOptions: { queries: { retry: false, staleTime: Infinity } },
+  });
   rpc.mockReset();
 });
 
@@ -92,3 +94,32 @@ it("shows read-only room policies and scopes global writes explicitly", async ()
     p_expected_version: 0,
   });
 });
+
+it.each([
+  ["owner", ["users.manage"], true],
+  ["admin", ["users.manage"], true],
+  ["admin", [], false],
+  ["lecturer", ["users.manage"], false],
+] as const)(
+  "shows the portal-wide policy in settings only for authorised %s accounts with permissions %j",
+  (role, permissions, visible) => {
+    client.setQueryData(["user-roles", "actor"], [role]);
+    client.setQueryData(["permissions", "actor"], permissions);
+    render(
+      <QueryClientProvider client={client}>
+        <GlobalChatRetentionSettings actor="actor" />
+      </QueryClientProvider>,
+    );
+
+    const policy = screen.queryByRole("button", {
+      name: "Globale Löschfristen",
+    });
+    if (visible) {
+      expect(policy).toBeVisible();
+      expect(screen.getByText(/Diese Vorgabe gilt portalweit/)).toBeVisible();
+    } else {
+      expect(policy).not.toBeInTheDocument();
+    }
+    expect(rpc).not.toHaveBeenCalled();
+  },
+);

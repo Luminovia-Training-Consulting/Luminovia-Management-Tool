@@ -69,12 +69,26 @@ export function PersonalIncomeScenario({
   const labels = months.map(({ month }) =>
     date.format(new Date(`${month}T00:00:00Z`)),
   );
+  const title = t("personalScenario");
+  const hasForecast = confirmed.some((value) => value !== null);
 
   return (
     <section className="panel">
-      <h2>{t("personalScenario")}</h2>
+      <div className="analytics-chart-title">
+        <h2>{title}</h2>
+        {hasForecast && (
+          <ChartTable
+            labels={labels}
+            month={t("month")}
+            title={t("data")}
+            dialogTitle={title}
+            series={series}
+            format={format}
+          />
+        )}
+      </div>
       <p className="analytics-muted">{t("personalScenarioBasis")}</p>
-      {months.length > 0 && confirmed.some((value) => value !== null) ? (
+      {hasForecast ? (
         <>
           {eligible.includes(true) ? (
             <Field
@@ -110,13 +124,6 @@ export function PersonalIncomeScenario({
           />
           <ChartKey series={series} />
           <LineChart labels={labels} series={series} format={format} />
-          <ChartTable
-            labels={labels}
-            month={t("month")}
-            title={t("data")}
-            series={series}
-            format={format}
-          />
         </>
       ) : (
         <p className="analytics-muted">{t("emptyScenario")}</p>

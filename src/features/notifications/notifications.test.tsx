@@ -811,6 +811,30 @@ it("opening the inbox closes the native notification popover", async () => {
   );
 });
 
+it("keeps the complete unread count accessible when the badge reaches its visual limit", async () => {
+  const originalRpc = state.rpc.getMockImplementation()!;
+  state.rpc.mockImplementation((name, payload) =>
+    name === "notification_inbox"
+      ? {
+          abortSignal: async () => ({
+            data: {
+              items: [notice],
+              unread_count: 123,
+              as_of: notice.created_at,
+            },
+            error: null,
+          }),
+        }
+      : originalRpc(name, payload),
+  );
+  view(<NotificationsMenu id="actor-a" zone="UTC" />);
+  const bell = await screen.findByLabelText(
+    "Benachrichtigungen: 123 ungelesen",
+  );
+  expect(bell).toHaveAccessibleName("Benachrichtigungen: 123 ungelesen");
+  expect(within(bell).getByText("99+")).toHaveAttribute("aria-hidden", "true");
+});
+
 it("lets keyboard users close the notification popover and returns focus to the bell", async () => {
   view(<NotificationsMenu id="actor-a" zone="UTC" />);
   const bell = await screen.findByLabelText("Benachrichtigungen: 45 ungelesen");

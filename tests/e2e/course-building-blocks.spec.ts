@@ -2,6 +2,7 @@
  * Browser workflows for course source templates, planned sessions and lecturer-visible net claims.
  * Rendered workflows are checked in isolation; this does not replace manual device/platform acceptance.
  */
+import { selectPortalPreference } from "./helpers/preferences";
 import {expect, type Page, test} from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
 import {assertPointerReady} from "./helpers/pointer-readiness";
@@ -94,11 +95,11 @@ test("Course source template plans ten real sessions and one linked net-only tea
     await expect(
         sourceCard.getByRole("button", {name: "Ansehen", exact: true}),
     ).toBeVisible();
-    await page.getByLabel("Sprache", {exact: true}).selectOption("en");
+    await selectPortalPreference(page, "language", "en");
     await expect(
         page.getByRole("searchbox", {name: "Search", exact: true}),
     ).toHaveValue("LPC3");
-    await page.getByLabel("Theme", {exact: true}).selectOption("dark");
+    await selectPortalPreference(page, "theme", "dark");
     await expect(
         sourceCard.getByRole("button", {name: "View", exact: true}),
     ).toBeVisible();
@@ -107,8 +108,8 @@ test("Course source template plans ten real sessions and one linked net-only tea
         path: `.local/screenshots/${testInfo.project.name}-course-building-blocks-catalogue-dark-en.png`,
         fullPage: true,
     });
-    await page.getByLabel("Language", {exact: true}).selectOption("de");
-    await page.getByLabel("Farbschema", {exact: true}).selectOption("light");
+    await selectPortalPreference(page, "language", "de");
+    await selectPortalPreference(page, "theme", "light");
     const sourceAction = sourceCard.getByRole("button", {
         name: "Ansehen",
         exact: true,
@@ -198,17 +199,19 @@ test("Course source template plans ten real sessions and one linked net-only tea
     const listingDescription = `Fictional edited description ${tag}`;
     await page.getByLabel("Titel der Stellenanzeige", {exact: true}).fill(listingTitle);
     await page.getByLabel("Beschreibung der Stellenanzeige", {exact: true}).fill(listingDescription);
+    await page
+        .getByLabel("Konditionen (optional)", {exact: true})
+        .fill(`Fictional Course complete-block terms ${tag}`);
     await expect(page.getByLabel(/^Beginn \d+$/)).toHaveCount(0);
+    await page.getByRole("button", {name: "Weiter", exact: true}).click();
     await page
         .getByLabel("Voller Auftragspreis je Einheit", {exact: true})
         .fill("100");
     await page
         .getByLabel("Voller Auftragspreis gesamt", {exact: true})
         .fill("1000");
-    await page
-        .getByLabel("Konditionen (optional)", {exact: true})
-        .fill(`Fictional Course complete-block terms ${tag}`);
-    await page.getByRole("button", {name: "Speichern und Ausschreibung prüfen", exact: true}).click();
+    await page.getByRole("button", {name: "Weiter", exact: true}).click();
+    await page.getByRole("button", {name: "Zur Veröffentlichung prüfen", exact: true}).click();
     const offerReview = page.getByRole("dialog", {name: "Ausschreibung prüfen"});
     await expect(offerReview.getByText("Lehrauftrag mit Abrechnung", {exact: true})).toBeVisible();
     await offerReview.getByRole("button", {name: "In der Stellenbörse veröffentlichen", exact: true}).click();
@@ -340,17 +343,16 @@ test("Company portal authors a template and saves an unpublished run", async ({p
     await expect(run.getByLabel("Organisation", {exact: true})).toHaveValue(organisationId);
     await expect(run.getByRole("button", {name: /Kurskatalog anzeigen|Speichern und zum Auftrag/})).toHaveCount(0);
     await run.getByRole("button", {name: "Weiter", exact: true}).click();
+    await run.getByLabel("Ort / Zugangslink", {exact: true}).fill("https://example.invalid/course");
     await run.getByRole("button", {name: "Weiter", exact: true}).click();
     await run.getByRole("button", {name: "Weiter", exact: true}).click();
     await expect(run.getByText(/Für die Durchführung brauchst du mindestens einen Termin/)).toBeVisible();
-    await run.getByRole("button", {name: "Zwischenstand speichern", exact: true}).click();
     await expect(run.getByText("Entwurf auf dem Server gespeichert.")).toBeVisible();
     await page.reload();
     await run.getByRole("button", {name: "Termine", exact: true}).click();
     await expect(run.getByLabel("Beginn 1", {exact: true})).toBeEmpty();
     await run.getByLabel("Beginn 1", {exact: true}).fill("2037-07-06T09:00");
     await run.getByLabel("Ende 1", {exact: true}).fill("2037-07-06T16:00");
-    await run.getByRole("button", {name: "Zwischenstand speichern", exact: true}).click();
     await expect(run.getByText("Entwurf auf dem Server gespeichert.")).toBeVisible();
     await page.reload();
     await run.getByRole("button", {name: "Termine", exact: true}).click();

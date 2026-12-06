@@ -1,3 +1,4 @@
+import { selectPortalPreference } from "./helpers/preferences";
 import {expect, type Page, test} from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
 import {randomUUID} from "node:crypto";
@@ -125,9 +126,9 @@ test("profile opens an actual DM, current member mentions and a dropped validate
             .filter({has: page.getByText(text, {exact: true})})
             .getByRole("list", {name: "Erwähnte Personen", exact: true}),
     ).toContainText(target.name);
-    await page.getByLabel("Sprache", {exact: true}).selectOption("en");
+    await selectPortalPreference(page, "language", "en");
     await expect(page.locator("html")).toHaveAttribute("lang", "en");
-    await page.getByLabel("Theme", {exact: true}).selectOption("dark");
+    await selectPortalPreference(page, "theme", "dark");
     await expect(
         page.getByRole("list", {name: "Mentioned people", exact: true}),
     ).toContainText(target.name);

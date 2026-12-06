@@ -6,6 +6,17 @@ import i18n from "../../lib/i18n";
 
 const en = {
   fromCourse: "Teaching offer from this course",
+  creationSteps: "Assignment creation",
+  detailsStep: "Assignment details",
+  compensationStep: "Staffing and compensation",
+  reviewStep: "Review and save",
+  reviewPublication: "Review for publication",
+  guidedSourceHelp:
+    "The company and sessions come from the course. You can edit the marketplace listing below.",
+  templateBudget:
+    "Template budget: {{amount}}. You can edit the price for this assignment below.",
+  scheduledCount_one: "{{count}} session",
+  scheduledCount_other: "{{count}} sessions",
   grossPricing: "Customer price and lecturer compensation",
   lecturerPricing: "Lecturer compensation",
   grossPricingHint:
@@ -79,6 +90,17 @@ const en = {
 };
 const de: typeof en = {
   fromCourse: "Auftrag aus diesem Kurs",
+  creationSteps: "Auftrag erstellen",
+  detailsStep: "Auftragsdaten",
+  compensationStep: "Besetzung und Vergütung",
+  reviewStep: "Prüfen und speichern",
+  reviewPublication: "Zur Veröffentlichung prüfen",
+  guidedSourceHelp:
+    "Unternehmen und Termine stammen aus dem Kurs. Den Anzeigentext für die Stellenbörse kannst du hier bearbeiten.",
+  templateBudget:
+    "Budget aus der Vorlage: {{amount}}. Den Preis für diesen Auftrag kannst du hier ändern.",
+  scheduledCount_one: "{{count}} Termin",
+  scheduledCount_other: "{{count}} Termine",
   grossPricing: "Kundenpreis und Dozierendenhonorar",
   lecturerPricing: "Dozierendenhonorar",
   grossPricingHint:

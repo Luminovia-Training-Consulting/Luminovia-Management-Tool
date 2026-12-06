@@ -44,22 +44,17 @@ vi.mock("../features/knowledge/articles", () => ({
   ),
 }));
 vi.mock("../features/knowledge/forum", () => ({
-  ForumPage: ({
-    directory,
-    alternateAction,
-  }: {
-    directory?: React.ReactNode;
-    alternateAction?: React.ReactNode;
-  }) => (
+  ForumPage: ({ directory }: { directory?: React.ReactNode }) => (
     <>
       {directory}
-      {alternateAction}
       <p>Discussion content</p>
     </>
   ),
 }));
 vi.mock("../features/knowledge/forum-directory", () => ({
-  ForumDirectory: () => <p>Shared directory</p>,
+  ForumDirectory: ({ discussionsOnly }: { discussionsOnly?: boolean }) => (
+    <p>{discussionsOnly ? "Discussion directory" : "Shared directory"}</p>
+  ),
 }));
 vi.mock("../features/help/help", () => ({
   HelpCenter: ({ embedded }: { embedded?: boolean }) => {
@@ -156,7 +151,20 @@ it("opens an old article link in the shared directory and can start a discussion
   );
   expect(await screen.findByText("Discussion content")).toBeVisible();
   expect(screen.getByText("/chats/forum?compose=1")).toBeVisible();
-  expect(screen.getAllByText("Shared directory")).toHaveLength(1);
+  expect(screen.getByText("Discussion directory")).toBeVisible();
+  expect(screen.queryByText("Shared directory")).not.toBeInTheDocument();
+  expect(
+    screen.queryByRole("link", { name: /Artikel schreiben|Write an article/ }),
+  ).not.toBeInTheDocument();
+});
+
+it("keeps discussion bookmarks in the discussion-only workspace", async () => {
+  const url = "/chats/forum?thread=123&q=questions#post";
+  renderForum(url);
+  expect(await screen.findByText("Discussion content")).toBeVisible();
+  expect(screen.getByText(url)).toBeVisible();
+  expect(screen.getByText("Discussion directory")).toBeVisible();
+  expect(screen.queryByText("Shared directory")).not.toBeInTheDocument();
 });
 
 it("does not mount articles or offer their directory to an account with discussion-only access", async () => {

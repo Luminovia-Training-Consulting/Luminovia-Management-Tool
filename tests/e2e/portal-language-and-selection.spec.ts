@@ -1,4 +1,5 @@
 /** Verify first-visit language and pointer/keyboard selection of a course in the staff table. */
+import { selectPortalPreference } from "./helpers/preferences";
 import {expect, test} from "@playwright/test";
 import {randomUUID} from "node:crypto";
 import {actor, api, checked, login} from "./helpers/accounts-support";
@@ -10,7 +11,7 @@ test.describe("first visit", () => {
         await page.goto("/login");
         await expect(page.locator("html")).toHaveAttribute("lang", "en");
         await expect(page.getByRole("button", {name: "Sign in", exact: true})).toBeVisible();
-        await page.getByLabel("Language", {exact: true}).selectOption("de");
+        await selectPortalPreference(page, "language", "de");
         await expect(page.getByRole("button", {name: "Anmelden", exact: true})).toBeVisible();
         await page.reload();
         await expect(page.locator("html")).toHaveAttribute("lang", "de");

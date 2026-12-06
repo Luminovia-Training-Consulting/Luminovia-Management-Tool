@@ -49,7 +49,10 @@ describe("course and offer draft save guard", () => {
       expect(write).toHaveBeenCalledExactlyOnceWith(edit);
       rerender(saveBar(original));
       expect(onPendingChange).toHaveBeenLastCalledWith(true);
-      expect(screen.getByRole("button")).toBeDisabled();
+      expect(screen.queryByRole("button")).not.toBeInTheDocument();
+      expect(screen.getByRole("status")).toHaveTextContent(
+        "Änderungen noch offen.",
+      );
       const beforeUnload = new Event("beforeunload", { cancelable: true });
       window.dispatchEvent(beforeUnload);
       expect(beforeUnload.defaultPrevented).toBe(true);

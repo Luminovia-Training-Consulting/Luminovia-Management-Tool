@@ -2,6 +2,7 @@
  * Browser workflows for sign-in, profiles, whole-block claims and immediate permission checks.
  * Rendered workflows are checked in isolation; this does not replace manual device/platform acceptance.
  */
+import { selectPortalPreference } from "./helpers/preferences";
 import {expect, type Page, test} from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
 import {createClient} from "@supabase/supabase-js";
@@ -677,20 +678,20 @@ test("language changes preserve input, themes render accessibly, offline mutatio
     await page.goto("/profile");
     const draft = `Ungespeicherter Sprachtest ${randomUUID().slice(0, 8)}`;
     await page.getByLabel("Über mich (Deutsch)", {exact: true}).fill(draft);
-    await page.getByLabel("Sprache", {exact: true}).selectOption("en");
+    await selectPortalPreference(page, "language", "en");
     await expect(page.getByLabel("About me (German)", {exact: true})).toHaveValue(draft);
-    await page.getByLabel("Theme", {exact: true}).selectOption("dark");
+    await selectPortalPreference(page, "theme", "dark");
     await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
     await a11y(page);
     await page.screenshot({
         path: `.local/screenshots/${testInfo.project.name}-profile-dark-en.png`,
         fullPage: true,
     });
-    await page.getByLabel("Theme", {exact: true}).selectOption("light");
+    await selectPortalPreference(page, "theme", "light");
     await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
     await a11y(page);
     await page.emulateMedia({colorScheme: "dark"});
-    await page.getByLabel("Theme", {exact: true}).selectOption("system");
+    await selectPortalPreference(page, "theme", "system");
     await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
     await context.setOffline(true);
     await expect(page.getByRole("status").filter({hasText: /You are offline/})).toBeVisible();

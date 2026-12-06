@@ -1,3 +1,4 @@
+import { selectPortalPreference } from "./helpers/preferences";
 import {expect, type Locator, type Page, test} from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
 import {randomUUID} from "node:crypto";
@@ -193,8 +194,8 @@ test("password-only authentication administration publishes bilingual revisions;
         await expect(
             banners.getByRole("heading", {name: v2, exact: true}),
         ).toBeVisible();
-        await viewer.getByLabel("Sprache", {exact: true}).selectOption("en");
-        await viewer.getByLabel("Theme", {exact: true}).selectOption("dark");
+        await selectPortalPreference(viewer, "language", "en");
+        await selectPortalPreference(viewer, "theme", "dark");
         await expect(
             viewer.getByRole("heading", {name: englishV2, exact: true}),
         ).toBeVisible();

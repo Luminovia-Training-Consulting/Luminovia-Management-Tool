@@ -99,7 +99,7 @@ it("configures a verified qualification on the reviewed assignment revision", as
       <AssignmentMatchingRequirements actor="manager" job="job" />
     </QueryClientProvider>,
   );
-  await user.click(screen.getByText("Verbindliche Zuweisungsvoraussetzungen"));
+  await user.click(screen.getByText("Fachliche Anforderungen"));
   await user.type(
     await screen.findByLabelText("Qualifikationen suchen"),
     "didak",

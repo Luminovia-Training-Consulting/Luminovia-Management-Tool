@@ -54,6 +54,7 @@ function AnalyticsView({
   const [customPeriod, setCustomPeriod] = useState<AnalyticsPeriod | null>(
     null,
   );
+  const [choosingCustomDates, setChoosingCustomDates] = useState(false);
   const [currency, setCurrency] = useState<AnalyticsCurrency>("EUR");
   const companies = access.organisations.filter((item) => item.company);
   const scopes = analyticsScopes.filter(
@@ -113,6 +114,7 @@ function AnalyticsView({
     setCompanySearch("");
     setPreset("around");
     setCustomPeriod(null);
+    setChoosingCustomDates(false);
     setCurrency("EUR");
     resetDateForm((version) => version + 1);
   }
@@ -139,6 +141,7 @@ function AnalyticsView({
                   onChange={(event) => {
                     setPreset("around");
                     setCustomPeriod(null);
+                    setChoosingCustomDates(false);
                     resetDateForm((version) => version + 1);
                     setSearchParams(
                       (previous) => {
@@ -201,23 +204,24 @@ function AnalyticsView({
               </Field>
             )}
             <ReportingPeriodSelect
-              preset={preset}
-              custom={Boolean(customPeriod)}
+              value={choosingCustomDates ? "custom" : preset}
               staff={scope === "staff"}
               onChange={(value) => {
+                setChoosingCustomDates(value === "custom");
+                // Custom dates only affect the report after explicit validation.
+                if (value === "custom") return;
                 setPreset(value);
                 setCustomPeriod(null);
               }}
             />
           </div>
-          <details className="analytics-data">
-            <summary>{t("customDates")}</summary>
+          {choosingCustomDates && (
             <PeriodForm
               key={`${period.from}/${period.through}/${dateFormVersion}`}
               period={period}
               onApply={setCustomPeriod}
             />
-          </details>
+          )}
           <div className="analytics-filter-footer">
             <p className="analytics-muted">{t("timeZone", { zone })}</p>
             <Button type="button" variant="ghost" onClick={resetFilters}>

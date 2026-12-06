@@ -21,10 +21,12 @@ export function OfflineSchedule({
   actor,
   zone,
   minimal = false,
+  embedded = false,
 }: {
   actor: string;
   zone: string;
   minimal?: boolean;
+  embedded?: boolean;
 }) {
   const { t, i18n } = useTranslation("calendarSubscriptions"),
     online = useOnline();
@@ -69,9 +71,8 @@ export function OfflineSchedule({
   }, [snapshot]);
   const save = useMutation({ mutationFn: () => refreshOfflineSchedule(actor) }),
     clear = useMutation({ mutationFn: clearOfflineSchedule });
-  return (
-    <details className="panel" open={minimal || undefined}>
-      <summary>{t("offlineTitle")}</summary>
+  const content = (
+    <>
       <p>{t("offlineHelp")}</p>
       {!minimal && (
         <>
@@ -128,6 +129,13 @@ export function OfflineSchedule({
       {(save.isError || clear.isError) && (
         <Notice kind="error">{t("offlineError")}</Notice>
       )}
+    </>
+  );
+  if (embedded) return content;
+  return (
+    <details className="panel" open={minimal || undefined}>
+      <summary>{t("offlineTitle")}</summary>
+      {content}
     </details>
   );
 }

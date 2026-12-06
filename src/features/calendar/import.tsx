@@ -53,9 +53,11 @@ function tableAppointment(row: Record<string, string>): ImportedAppointment {
 export function CalendarImport({
   actor,
   zone,
+  embedded = false,
 }: {
   actor: string;
   zone: string;
+  embedded?: boolean;
 }) {
   const { t, i18n } = useTranslation("calendarImport");
   const online = useOnline();
@@ -144,8 +146,106 @@ export function CalendarImport({
   }
 
   const de = i18n.language.startsWith("de");
+  const icsForm = (
+    <>
+      <p>{t("help", { zone })}</p>
+      <div className="calendar-import-window">
+        <Field id="calendar-import-from" label={t("from")}>
+          <input
+            id="calendar-import-from"
+            type="date"
+            value={from}
+            disabled={reading || save.isPending}
+            onChange={(e) => {
+              setFrom(e.target.value);
+              clearReview();
+            }}
+          />
+        </Field>
+        <Field id="calendar-import-until" label={t("until")}>
+          <input
+            id="calendar-import-until"
+            type="date"
+            value={until}
+            disabled={reading || save.isPending}
+            onChange={(e) => {
+              setUntil(e.target.value);
+              clearReview();
+            }}
+          />
+        </Field>
+      </div>
+      <Field id="calendar-import-file" label={t("file")}>
+        <input
+          id="calendar-import-file"
+          type="file"
+          accept=".ics,text/calendar"
+          disabled={reading || save.isPending}
+          onChange={(e) => {
+            const file = e.currentTarget.files?.[0];
+            if (!file) return;
+            e.currentTarget.value = "";
+            clearReview();
+            setSource("");
+            if (
+              file.size > 2_000_000 ||
+              !file.name.toLowerCase().endsWith(".ics")
+            ) {
+              setError("invalid_file");
+              return;
+            }
+            void review(file);
+          }}
+        />
+      </Field>
+      {source && !preview && (
+        <Button
+          variant="secondary"
+          disabled={reading || save.isPending}
+          onClick={() => void review(source)}
+        >
+          {t("review")}
+        </Button>
+      )}
+      {error && <Notice kind="error">{t(error)}</Notice>}
+      {preview && (
+        <section aria-label={t("preview")}>
+          <h3>{t("count", { count: preview.length })}</h3>
+          <ul className="calendar-import-preview">
+            {preview.map((item) => (
+              <li key={item.uid}>
+                <strong>{item.title}</strong>
+                <span>
+                  {dateTime(item.starts_at, i18n.language, zone)} –{" "}
+                  {dateTime(item.ends_at, i18n.language, zone)}
+                </span>
+              </li>
+            ))}
+          </ul>
+          <Button
+            disabled={!online || save.isPending}
+            onClick={() => save.mutate()}
+          >
+            {t("confirm")}
+          </Button>
+        </section>
+      )}
+      {save.isError && <Notice kind="error">{t("failed")}</Notice>}
+      {save.isSuccess && <Notice>{t("saved", save.data)}</Notice>}
+    </>
+  );
   return (
     <>
+      {embedded ? (
+        <div className="calendar-import">{icsForm}</div>
+      ) : (
+        <details className="panel calendar-import">
+          <summary>
+            <Upload size={18} aria-hidden="true" /> {t("title")}
+          </summary>
+          {icsForm}
+        </details>
+      )}
       <TableImport
         label={
           de
@@ -164,96 +264,8 @@ export function CalendarImport({
         parse={tableAppointment}
         saveBatch={saveAppointments}
         refresh={() => cache.invalidateQueries({ queryKey: ["events", actor] })}
+        inDialog={embedded}
       />
-      <details className="panel calendar-import">
-        <summary>
-          <Upload size={18} aria-hidden="true" /> {t("title")}
-        </summary>
-        <p>{t("help", { zone })}</p>
-        <div className="calendar-import-window">
-          <Field id="calendar-import-from" label={t("from")}>
-            <input
-              id="calendar-import-from"
-              type="date"
-              value={from}
-              disabled={reading || save.isPending}
-              onChange={(e) => {
-                setFrom(e.target.value);
-                clearReview();
-              }}
-            />
-          </Field>
-          <Field id="calendar-import-until" label={t("until")}>
-            <input
-              id="calendar-import-until"
-              type="date"
-              value={until}
-              disabled={reading || save.isPending}
-              onChange={(e) => {
-                setUntil(e.target.value);
-                clearReview();
-              }}
-            />
-          </Field>
-        </div>
-        <Field id="calendar-import-file" label={t("file")}>
-          <input
-            id="calendar-import-file"
-            type="file"
-            accept=".ics,text/calendar"
-            disabled={reading || save.isPending}
-            onChange={(e) => {
-              const file = e.currentTarget.files?.[0];
-              if (!file) return;
-              e.currentTarget.value = "";
-              clearReview();
-              setSource("");
-              if (
-                file.size > 2_000_000 ||
-                !file.name.toLowerCase().endsWith(".ics")
-              ) {
-                setError("invalid_file");
-                return;
-              }
-              void review(file);
-            }}
-          />
-        </Field>
-        {source && !preview && (
-          <Button
-            variant="secondary"
-            disabled={reading || save.isPending}
-            onClick={() => void review(source)}
-          >
-            {t("review")}
-          </Button>
-        )}
-        {error && <Notice kind="error">{t(error)}</Notice>}
-        {preview && (
-          <section aria-label={t("preview")}>
-            <h3>{t("count", { count: preview.length })}</h3>
-            <ul className="calendar-import-preview">
-              {preview.map((item) => (
-                <li key={item.uid}>
-                  <strong>{item.title}</strong>
-                  <span>
-                    {dateTime(item.starts_at, i18n.language, zone)} –{" "}
-                    {dateTime(item.ends_at, i18n.language, zone)}
-                  </span>
-                </li>
-              ))}
-            </ul>
-            <Button
-              disabled={!online || save.isPending}
-              onClick={() => save.mutate()}
-            >
-              {t("confirm")}
-            </Button>
-          </section>
-        )}
-        {save.isError && <Notice kind="error">{t("failed")}</Notice>}
-        {save.isSuccess && <Notice>{t("saved", save.data)}</Notice>}
-      </details>
     </>
   );
 }

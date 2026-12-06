@@ -1,4 +1,5 @@
 /** Exercises the customer brief through real UI, Auth, scanner and exact-byte gateway. */
+import { selectPortalPreference } from "./helpers/preferences";
 import {expect, type Page, test} from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
 import {randomUUID} from "node:crypto";
@@ -197,7 +198,7 @@ test("customer records teaching units, revises the brief, shares scanned bytes a
             path: info.outputPath("request-brief-de.png"),
             fullPage: true,
         });
-        await page.getByLabel("Sprache", {exact: true}).selectOption("en");
+        await selectPortalPreference(page, "language", "en");
         await expect(
             card.getByRole("heading", {
                 name: "Request revision history",

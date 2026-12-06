@@ -1,4 +1,5 @@
 /** Browser acceptance for the red/green admin-only Premium switch and audited retained-course view. */
+import { selectPortalPreference } from "./helpers/preferences";
 import {expect, test, type Page} from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
 import {randomUUID} from "node:crypto";
@@ -82,7 +83,7 @@ test("only an actual admin can confirm Premium ON/OFF and inspect retained cours
         await expect(premiumSwitch).toHaveAttribute("aria-checked", "false");
 
         await expect(premiumSwitch).toHaveText("Premium LMS AUS");
-        await page.getByLabel("Farbschema", {exact: true}).selectOption("light");
+        await selectPortalPreference(page, "theme", "light");
         await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
         await checkPremiumAccessibility(page);
 
@@ -129,8 +130,8 @@ test("only an actual admin can confirm Premium ON/OFF and inspect retained cours
         ).toHaveCount(0);
 
         await expect(retained).toBeFocused();
-        await page.getByLabel("Sprache", {exact: true}).selectOption("en");
-        await page.getByLabel("Theme", {exact: true}).selectOption("dark");
+        await selectPortalPreference(page, "language", "en");
+        await selectPortalPreference(page, "theme", "dark");
         await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
         await expect(premiumSwitch).toHaveText("Premium LMS ON");
         await checkPremiumAccessibility(page);

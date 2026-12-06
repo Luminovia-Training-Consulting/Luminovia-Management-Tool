@@ -1,3 +1,4 @@
+import { selectPortalPreference } from "./helpers/preferences";
 import {expect, test} from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
 import {randomUUID} from "node:crypto";
@@ -53,11 +54,11 @@ test("password-only authentication global publication, descriptions/HTTPS links,
         await dialog.getByLabel("Beginn", {exact: true}).fill(start);
         await dialog.getByLabel("Ende", {exact: true}).fill(end);
         await dialog.getByLabel("Zeitzone", {exact: true}).fill("UTC");
-        await page.getByLabel("Sprache", {exact: true}).selectOption("en");
+        await selectPortalPreference(page, "language", "en");
         await expect(dialog.getByLabel("Title", {exact: true})).toHaveValue(
             title,
         );
-        await page.getByLabel("Language", {exact: true}).selectOption("de");
+        await selectPortalPreference(page, "language", "de");
         await dialog
             .getByRole("button", {name: "Als Entwurf speichern", exact: true})
             .click();
@@ -101,8 +102,8 @@ test("password-only authentication global publication, descriptions/HTTPS links,
             name: "Kalendereintrag herunterladen (.ics)",
             exact: true,
         })).toBeVisible();
-        await viewer.getByLabel("Sprache", {exact: true}).selectOption("en");
-        await viewer.getByLabel("Theme", {exact: true}).selectOption("dark");
+        await selectPortalPreference(viewer, "language", "en");
+        await selectPortalPreference(viewer, "theme", "dark");
         await expect(
             details.getByRole("link", {name: "Open related link", exact: true}),
         ).toHaveAttribute("rel", "noopener noreferrer");

@@ -150,13 +150,17 @@ nav.help-actions {
   list-style: decimal;
 }
 
+.help-article[data-tone] {
+  border-block-start: 2px solid var(--section-accent);
+}
+
 .help-problem {
-  border-inline-start: 4px solid var(--accent-violet);
+  border-inline-start: 4px solid var(--section-accent);
   padding: 0.2rem 1rem;
   margin: 1.5rem 0;
   background: color-mix(
     in srgb,
-    var(--accent-violet) var(--accent-wash),
+    var(--section-accent) var(--accent-wash),
     var(--surface)
   );
 }
@@ -182,7 +186,7 @@ nav.help-actions {
 }
 
 .help-card > svg {
-  color: var(--muted);
+  color: var(--section-accent);
 }
 
 .help-card h3,

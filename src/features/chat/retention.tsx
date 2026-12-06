@@ -8,6 +8,7 @@ import { Button } from "../../components/ui/button";
 import { Dialog } from "../../components/ui/dialog";
 import { ErrorState, Field, Loading, Notice } from "../../components/common";
 import { requireOnline, useOnline } from "../../lib/online";
+import { permissionsQuery, userRolesQuery } from "../../lib/queries";
 import { db } from "../../lib/supabase";
 import "./retention-i18n";
 
@@ -31,6 +32,30 @@ const durationKeys = {
   336: "hours336",
 } as const;
 
+/** Navigation uses the same installation-admin guard as the global policy RPC. */
+export function GlobalChatRetentionSettings({ actor }: { actor: string }) {
+  const { t } = useTranslation("chatRetention");
+  const roles = useQuery(userRolesQuery(actor));
+  const admin =
+    roles.isSuccess &&
+    roles.data.some((role) => role === "owner" || role === "admin");
+  const permissions = useQuery({ ...permissionsQuery(actor), enabled: admin });
+  if (
+    !admin ||
+    !permissions.isSuccess ||
+    !permissions.data.includes("users.manage")
+  )
+    return null;
+
+  return (
+    <section className="panel settings-section">
+      <h2>{t("settingsTitle")}</h2>
+      <p>{t("globalScope")}</p>
+      <ChatRetention key={actor} actor={actor} />
+    </section>
+  );
+}
+
 export function ChatRetention({
   actor,
   roomId,
@@ -46,13 +71,11 @@ export function ChatRetention({
       <Button
         type="button"
         variant={roomId ? "ghost" : "secondary"}
-        size={roomId ? "icon" : "default"}
-        aria-label={title}
-        title={title}
+        size={roomId ? "sm" : "default"}
         onClick={() => setOpen(true)}
       >
         <Timer size={18} aria-hidden="true" />
-        {!roomId && title}
+        {title}
       </Button>
       {open && (
         <RetentionDialog
@@ -115,11 +138,20 @@ function RetentionDialog({
     save.error && "code" in save.error && save.error.code === "PT409";
   const initial = setting.data;
   const selected = choice === undefined ? initial?.hours : choice;
+  const canSave =
+    online &&
+    initial?.can_edit === true &&
+    !save.isPending &&
+    !conflict &&
+    confirmed &&
+    choice !== undefined &&
+    choice !== initial.hours &&
+    expectedVersion !== undefined;
   return (
     <Dialog
       open
       title={title}
-      description={t("description")}
+      description={t(roomId ? "roomDescription" : "globalDescription")}
       closeDisabled={save.isPending}
       onOpenChange={(next) => {
         if (!next && !save.isPending) close();
@@ -135,7 +167,7 @@ function RetentionDialog({
             onSubmit={(event) => {
               event.preventDefault();
               if (
-                confirmed &&
+                canSave &&
                 choice !== undefined &&
                 expectedVersion !== undefined
               )
@@ -148,6 +180,7 @@ function RetentionDialog({
               })}
             </p>
             <p>{t("attachments")}</p>
+            {!initial.can_edit && <p>{t("readOnly")}</p>}
             {initial.can_edit && (
               <>
                 <Field id="chat-retention-duration" label={t("policy")}>
@@ -199,16 +232,7 @@ function RetentionDialog({
                     }}
                   />
                 )}
-                <Button
-                  type="submit"
-                  disabled={
-                    !online ||
-                    save.isPending ||
-                    Boolean(conflict) ||
-                    !confirmed ||
-                    choice === initial.hours
-                  }
-                >
+                <Button type="submit" disabled={!canSave}>
                   {t("save")}
                 </Button>
               </>

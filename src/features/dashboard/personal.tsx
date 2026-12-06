@@ -196,7 +196,13 @@ function TeachingCourseContext({
 }
 
 /** Render the fresh own-day preview; current permissions remain authoritative on linked screens. */
-export function TeachingDayWidget({ actor }: { actor: string }) {
+export function TeachingDayWidget({
+  actor,
+  withinDisclosure = false,
+}: {
+  actor: string;
+  withinDisclosure?: boolean;
+}) {
   const { t, i18n } = useTranslation("dashboard");
   const query = useQuery(teachingDayQuery(actor));
   return (
@@ -204,10 +210,12 @@ export function TeachingDayWidget({ actor }: { actor: string }) {
       className="panel dashboard-widget dashboard-teaching-day"
       aria-label={t("teachingDay")}
     >
-      <div className="section-heading">
-        <h2>{t("teachingDay")}</h2>
-        <CalendarCheck size={22} aria-hidden="true" />
-      </div>
+      {!withinDisclosure && (
+        <div className="section-heading">
+          <h2>{t("teachingDay")}</h2>
+          <CalendarCheck size={22} aria-hidden="true" />
+        </div>
+      )}
       <p className="muted dashboard-widget-hint">{t("teachingDayHint")}</p>
       {query.isError ? (
         <>

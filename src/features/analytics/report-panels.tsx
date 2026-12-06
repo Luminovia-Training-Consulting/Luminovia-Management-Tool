@@ -123,13 +123,50 @@ export function ReportPanels({
       ),
     }))
     .filter(({ values }) => values.some((value) => value !== null));
+  const activityTitle = t(activity);
+  const teachingTitle = t("hours");
+  const cashTitle = t(
+    personal ? "personalPaymentsTrend" : "recordedPaymentsTrend",
+  );
+  const activityTable = (
+    <ChartTable
+      {...table}
+      dialogTitle={personal ? activityTitle : undefined}
+      series={activitySeries}
+      format={formatActivity}
+    />
+  );
+  const teachingTable = (
+    <ChartTable
+      {...table}
+      dialogTitle={personal ? teachingTitle : undefined}
+      series={teaching}
+      format={hours}
+    />
+  );
+  const cashTable = (
+    <ChartTable
+      {...table}
+      title={t("cashTable")}
+      dialogTitle={personal ? cashTitle : undefined}
+      series={cashSeries}
+      format={money.format}
+    />
+  );
 
   return (
     <>
       <div className="analytics-figures">
         <section className="panel">
           <div className="analytics-section-heading">
-            <h2>{t(activity)}</h2>
+            {personal ? (
+              <div className="analytics-chart-title">
+                <h2>{activityTitle}</h2>
+                {activityTable}
+              </div>
+            ) : (
+              <h2>{activityTitle}</h2>
+            )}
             <div className="analytics-filters">
               <Field id="analytics-activity" label={t("monthlyMetric")}>
                 <select
@@ -192,14 +229,17 @@ export function ReportPanels({
             activitySeries.some(({ tone }) => tone === "open") && (
               <p className="analytics-muted">{t("openNote")}</p>
             )}
-          <ChartTable
-            {...table}
-            series={activitySeries}
-            format={formatActivity}
-          />
+          {!personal && activityTable}
         </section>
         <section className="panel">
-          <h2>{t("hours")}</h2>
+          {personal ? (
+            <div className="analytics-chart-title">
+              <h2>{teachingTitle}</h2>
+              {teachingTable}
+            </div>
+          ) : (
+            <h2>{teachingTitle}</h2>
+          )}
           <TimeDonut
             past={sum(teaching[0].values)}
             future={sum(teaching[1].values)}
@@ -210,12 +250,13 @@ export function ReportPanels({
             percent={percentages.format}
           />
           <p className="analytics-muted">{t("hoursNote")}</p>
-          <ChartTable {...table} series={teaching} format={hours} />
+          {!personal && teachingTable}
         </section>
       </div>
       <MoneyPanel
         report={report}
         staff={staff}
+        personal={personal}
         companyFiltered={companyFiltered}
         currency={currency}
         setCurrency={setCurrency}
@@ -224,9 +265,14 @@ export function ReportPanels({
       />
       {(staff || personal) && cashSeries.length > 0 && (
         <section className="panel">
-          <h2>
-            {t(personal ? "personalPaymentsTrend" : "recordedPaymentsTrend")}
-          </h2>
+          {personal ? (
+            <div className="analytics-chart-title">
+              <h2>{cashTitle}</h2>
+              {cashTable}
+            </div>
+          ) : (
+            <h2>{cashTitle}</h2>
+          )}
           <p className="analytics-muted">{t("cashNote")}</p>
           <ChartKey series={cashSeries} />
           <LineChart
@@ -234,12 +280,7 @@ export function ReportPanels({
             series={cashSeries}
             format={money.format}
           />
-          <ChartTable
-            {...table}
-            title={t("cashTable")}
-            series={cashSeries}
-            format={money.format}
-          />
+          {!personal && cashTable}
         </section>
       )}
       {scenario}
@@ -259,6 +300,7 @@ const keyByMetric = {
 function MoneyPanel({
   report,
   staff,
+  personal,
   companyFiltered,
   currency,
   setCurrency,
@@ -267,6 +309,7 @@ function MoneyPanel({
 }: {
   report: AnalyticsReport;
   staff: boolean;
+  personal: boolean;
   companyFiltered: boolean;
   currency: AnalyticsCurrency;
   setCurrency: (currency: AnalyticsCurrency) => void;
@@ -346,11 +389,28 @@ function MoneyPanel({
     (total, month) => total + (month.currencies[currency]?.missing_gross ?? 0),
     0,
   );
+  const title = t("financialTrend");
+  const dataTable = (
+    <ChartTable
+      {...table}
+      title={showCumulative ? t("cumulativeData") : table.title}
+      dialogTitle={personal ? title : undefined}
+      series={chartSeries}
+      format={format}
+    />
+  );
 
   return (
     <section className="panel">
       <div className="analytics-section-heading">
-        <h2>{t("financialTrend")}</h2>
+        {personal ? (
+          <div className="analytics-chart-title">
+            <h2>{title}</h2>
+            {dataTable}
+          </div>
+        ) : (
+          <h2>{title}</h2>
+        )}
         <div className="analytics-filters">
           <Field id="analytics-metric" label={t("financeMetric")}>
             <select
@@ -412,12 +472,7 @@ function MoneyPanel({
       {companyFiltered && first.past_net !== null && (
         <p className="analytics-muted">{t("cashScope")}</p>
       )}
-      <ChartTable
-        {...table}
-        title={showCumulative ? t("cumulativeData") : table.title}
-        series={chartSeries}
-        format={format}
-      />
+      {!personal && dataTable}
     </section>
   );
 }

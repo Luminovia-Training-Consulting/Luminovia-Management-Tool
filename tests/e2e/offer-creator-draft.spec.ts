@@ -1,4 +1,5 @@
 /** Verify incomplete offer recovery and confirmation in the real desktop and mobile application. */
+import { selectPortalPreference } from "./helpers/preferences";
 import { expect, test } from "@playwright/test";
 import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
@@ -21,8 +22,8 @@ test("recovers a lost offer save receipt, restores newer edits and confirms once
     randomUUID();
   try {
     await login(page, manager.email);
-    await page.getByLabel(/^(Sprache|Language)$/).selectOption("de");
-    await page.getByLabel(/^(Farbschema|Theme)$/).selectOption("dark");
+    await selectPortalPreference(page, "language", "de");
+    await selectPortalPreference(page, "theme", "dark");
     await page.goto("/admin?create=job");
 
     // Let Supabase commit the first save but drop its response in this browser.
@@ -44,11 +45,6 @@ test("recovers a lost offer save receipt, restores newer edits and confirms once
     await page.getByLabel("Titel", { exact: true }).fill(title);
     const description = page.getByLabel("Beschreibung", { exact: true });
     await description.fill("First description with a lost receipt.");
-    const saveProgress = page.getByRole("button", {
-      name: "Zwischenstand speichern",
-      exact: true,
-    });
-    await saveProgress.click();
     await expect(
       page.getByText(/Der Vorgang konnte nicht bestätigt werden/),
     ).toBeVisible();
@@ -56,7 +52,6 @@ test("recovers a lost offer save receipt, restores newer edits and confirms once
     await page.unroute(draftAction);
 
     await description.fill("Recover the exact unsent description.");
-    await saveProgress.click();
     await expect(
       page.getByText("Entwurf auf dem Server gespeichert."),
     ).toBeVisible();
@@ -118,15 +113,11 @@ test("recovers a lost offer save receipt, restores newer edits and confirms once
       "Recover the exact unsent description.",
     );
     await otherDescription.fill("Saved from the second tab.");
-    await other
-      .getByRole("button", { name: "Zwischenstand speichern", exact: true })
-      .click();
     await expect(
       other.getByText("Entwurf auf dem Server gespeichert."),
     ).toBeVisible();
     await other.close();
     await description.fill("Unsaved input from the first tab.");
-    await saveProgress.click();
     const reloadRevision = page.getByRole("button", {
       name: "Gespeicherten Stand laden",
     });
@@ -199,17 +190,17 @@ test("keeps the course creator open until the user confirms closing unsaved edit
 }) => {
   const manager = await actor("Fictional course editor", "management");
   await login(page, manager.email);
-  await page.getByLabel(/^(Sprache|Language)$/).selectOption("de");
+  await selectPortalPreference(page, "language", "de");
   await page.goto(`/courses?creator=${randomUUID()}&startCreator=1`);
   const creator = page.getByRole("dialog", {
     name: "Kurs- und Auftragsassistent starten",
   });
   const title = creator.getByRole("textbox", { name: "Titel", exact: true });
-  const save = creator.getByRole("button", { name: "Zwischenstand speichern" });
-  await expect(save).toBeEnabled();
+  const autosave = creator.getByText("Änderungen werden automatisch gespeichert.");
+  await expect(autosave).toBeVisible();
   await context.setOffline(true);
   try {
-    await expect(save).toBeDisabled();
+    await expect(creator.getByText(/Offline. Änderungen können derzeit/)).toBeVisible();
     await title.fill("Fictional unsaved course");
     await creator.getByRole("button", { name: "Schließen" }).click();
     const confirmation = page.getByRole("dialog", {

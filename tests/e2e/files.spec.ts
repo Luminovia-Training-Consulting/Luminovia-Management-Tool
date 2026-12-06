@@ -2,6 +2,7 @@
  * Browser workflows for format-validated private bytes, previews and exact document versions.
  * Rendered workflows are checked in isolation; this does not replace manual device/platform acceptance.
  */
+import { selectPortalPreference } from "./helpers/preferences";
 import {expect, type Request, test} from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
 import {randomUUID} from "node:crypto";
@@ -156,8 +157,8 @@ test("real private upload exposes format validation and current-version details,
     // the settled list while preference-only rerenders happen.
     idleReads.length = 0;
     navigations.length = 0;
-    await page.getByLabel("Sprache", {exact: true}).selectOption("en");
-    await page.getByLabel("Theme", {exact: true}).selectOption("dark");
+    await selectPortalPreference(page, "language", "en");
+    await selectPortalPreference(page, "theme", "dark");
     await expect(page.locator("html")).toHaveAttribute("lang", "en");
     await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
     await expect(page.getByText(renamed, {exact: true})).toBeVisible();
@@ -167,8 +168,8 @@ test("real private upload exposes format validation and current-version details,
     expect(navigations).toEqual([]);
     page.off("request", countReads);
     await page.clock.resume();
-    await page.getByLabel("Language", {exact: true}).selectOption("de");
-    await page.getByLabel("Farbschema", {exact: true}).selectOption("system");
+    await selectPortalPreference(page, "language", "de");
+    await selectPortalPreference(page, "theme", "system");
     const scan = await new AxeBuilder({page})
         .withTags(["wcag2a", "wcag2aa", "wcag21aa", "wcag22aa"])
         .analyze();

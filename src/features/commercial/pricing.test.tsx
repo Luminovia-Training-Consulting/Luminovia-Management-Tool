@@ -1,11 +1,13 @@
 /** Verify role-specific default previews without granting gross detail to unauthorized actors. */
 import { afterEach, expect, it, vi } from "vitest";
 import { cleanup, render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import i18n from "../../lib/i18n";
 import type { Job } from "../../lib/types";
 import { lifecycleQuery } from "../jobs/lifecycle-api";
 import { JobPricingPanel, RoleFeePreview } from "./pricing";
+import { trainingOfferCompensation } from "./training-commercial-api";
 import {
   commissionAccessQuery,
   commissionReportJobQuery,
@@ -16,6 +18,10 @@ import {
 
 vi.mock("../auth/auth-context", () => ({
   useAuth: () => ({ session: { user: { id: "fictional-finance-actor" } } }),
+}));
+vi.mock("./training-commercial-api", async (load) => ({
+  ...(await load<typeof import("./training-commercial-api")>()),
+  trainingOfferCompensation: vi.fn(),
 }));
 
 const job: Job = {
@@ -109,7 +115,34 @@ function fee(options: Partial<CommissionRecord> = {}): CommissionRecord {
   };
 }
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.mocked(trainingOfferCompensation).mockReset();
+});
+
+it("keeps pricing and its allowance disclosure visible when there are no configurable fees", async () => {
+  await i18n.changeLanguage("de");
+  vi.mocked(trainingOfferCompensation).mockResolvedValue(null);
+  const user = userEvent.setup();
+  renderPrice([fee()]);
+
+  const pricing = screen.getByText("Auftragspreis & Aufteilung", {
+    selector: "summary",
+  });
+  const allowances = await screen.findByText("Zuschläge und Zusatzhonorare", {
+    selector: "summary",
+  });
+  expect(trainingOfferCompensation).not.toHaveBeenCalled();
+  await user.click(allowances);
+  expect(
+    await screen.findByText(/Die Preise und Honorare stehen oben/),
+  ).toBeVisible();
+  expect(allowances.closest("details")).toHaveAttribute("open");
+  expect(pricing.closest("details")).toHaveAttribute("open");
+  expect(trainingOfferCompensation).toHaveBeenCalledWith(job.id, "read");
+  await user.click(allowances);
+  expect(allowances.closest("details")).not.toHaveAttribute("open");
+});
 
 it("shows distinct regular and senior lecturer defaults from the current offer policy", async () => {
   await i18n.changeLanguage("de");
@@ -137,7 +170,7 @@ it("shows distinct regular and senior lecturer defaults from the current offer p
   ).toBeVisible();
 });
 
-it("keeps the fallback at 50 percent only until no policy has been configured", async () => {
+it("shows one price split when both roles have the 50 percent fallback", async () => {
   await i18n.changeLanguage("en");
   const access = {
     can_manage_gross: true,
@@ -149,14 +182,10 @@ it("keeps the fallback at 50 percent only until no policy has been configured", 
 
   expect(
     screen.getByRole("heading", {
-      name: /Lecturer — default share \(50\s*%\)/,
+      name: /Lecturer and senior lecturer — default share \(50\s*%\)/,
     }),
   ).toBeVisible();
-  expect(
-    screen.getByRole("heading", {
-      name: /Senior lecturer — default share \(50\s*%\)/,
-    }),
-  ).toBeVisible();
+  expect(screen.getAllByRole("group")).toHaveLength(1);
 });
 
 it("does not render role percentages when gross-finance permission is absent", async () => {

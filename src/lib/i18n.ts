@@ -37,7 +37,7 @@ const pairs: Record<string, [string, string]> = {
     "Problem verstehen und nächste Schritte finden",
     "Understand the problem and find next steps",
   ],
-  auditLog: ["Verwaltungsprotokoll", "Administration log"],
+  auditLog: ["Verwaltungslog", "Activity log"],
   availability: ["Verfügbarkeit", "Availability"],
   topics: ["Themen & Tools", "Topics & tools"],
   requestCourses: ["Kurse beauftragen", "Commission courses"],

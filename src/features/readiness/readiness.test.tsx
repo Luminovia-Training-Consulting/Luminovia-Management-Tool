@@ -184,10 +184,16 @@ it("renders derived requirements as literal authored text and excludes inapplica
     await screen.findByRole("heading", { name: data[0].title }),
   ).toBeVisible();
   expect(container.querySelector("script")).toBeNull();
-  expect(screen.getByRole("progressbar")).toHaveAttribute(
-    "aria-valuenow",
-    "75",
-  );
+  expect(
+    screen.getByRole("progressbar", {
+      name: "Unterrichtsmaterial für 1. Januar 2039",
+    }),
+  ).toHaveAttribute("aria-valuenow", "0");
+  expect(
+    screen.getByRole("progressbar", {
+      name: /^(Vorbereitungscheckliste|Preparation checklist)$/,
+    }),
+  ).toHaveAttribute("aria-valuenow", "75");
   expect(screen.queryByText("Nicht erforderlich", { exact: true })).toBeNull();
   expect(screen.queryByText(/Saubere Lehrmaterialien/)).toBeNull();
   expect(
@@ -215,10 +221,11 @@ it("opens the readiness ring and switches between open and completed checks by k
   const entry = await screen.findByRole("link", {
     name: `Fortschritt für ${data[0].title} öffnen`,
   });
-  expect(within(entry).getByRole("progressbar")).toHaveAttribute(
-    "aria-valuenow",
-    "75",
-  );
+  expect(
+    within(entry).getByRole("progressbar", {
+      name: /^(Vorbereitungscheckliste|Preparation checklist)$/,
+    }),
+  ).toHaveAttribute("aria-valuenow", "75");
   await user.click(entry);
   const checklist = within(
     await screen.findByRole("region", { name: "Vorbereitungscheckliste" }),
@@ -255,10 +262,11 @@ it("opens the readiness ring and switches between open and completed checks by k
   expect(checklist.getAllByRole("listitem")).toHaveLength(3);
   expect(checklist.queryByText("Nicht erforderlich")).toBeNull();
   expect(checklist.getByText("Verantwortlich: Unternehmen")).toBeVisible();
-  expect(screen.getByRole("progressbar")).toHaveAttribute(
-    "aria-valuenow",
-    "75",
-  );
+  expect(
+    screen.getByRole("progressbar", {
+      name: /^(Vorbereitungscheckliste|Preparation checklist)$/,
+    }),
+  ).toHaveAttribute("aria-valuenow", "75");
   expect(
     state.rpc.mock.calls.every(
       ([name]) =>
@@ -272,7 +280,9 @@ it("selects checklist filters by rotation without treating the drag as another c
   const control = await screen.findByRole("button", {
     name: "Offene Punkte anzeigen",
   });
-  const ring = screen.getByRole("progressbar").parentElement!;
+  const ring = screen.getByRole("progressbar", {
+    name: /^(Vorbereitungscheckliste|Preparation checklist)$/,
+  }).parentElement!;
   vi.spyOn(ring, "getBoundingClientRect").mockReturnValue(
     new DOMRect(0, 0, 112, 112),
   );
@@ -301,10 +311,11 @@ it("selects checklist filters by rotation without treating the drag as another c
     "aria-pressed",
     "true",
   );
-  expect(screen.getByRole("progressbar")).toHaveAttribute(
-    "aria-valuenow",
-    "75",
-  );
+  expect(
+    screen.getByRole("progressbar", {
+      name: /^(Vorbereitungscheckliste|Preparation checklist)$/,
+    }),
+  ).toHaveAttribute("aria-valuenow", "75");
 
   const center = { ...pointer, clientX: 56, clientY: 56 };
   fireEvent.pointerDown(control, top);

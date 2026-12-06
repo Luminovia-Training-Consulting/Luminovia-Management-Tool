@@ -10,7 +10,6 @@ import {
   useSearchParams,
 } from "react-router-dom";
 import { assignmentCalendarMetadataQuery } from "../jobs/discovery-api";
-import { CalendarColorPreferences } from "./calendar-colors";
 import { CalendarInvitationOverview } from "./invitations";
 import {
   calendarColorsQuery,
@@ -46,10 +45,6 @@ import {
 } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { Plus, X } from "lucide-react";
-import { CalendarExport } from "./export";
-import { CalendarSubscriptions } from "./subscriptions";
-import { CalendarImport } from "./import";
-import { OfflineSchedule } from "./offline";
 import FullCalendar from "@fullcalendar/react";
 import dayGridPlugin from "@fullcalendar/daygrid";
 import timeGridPlugin from "@fullcalendar/timegrid";
@@ -86,7 +81,6 @@ import { canRetryNextPage } from "../../lib/paged-read";
 import { requireOnline, useOnline } from "../../lib/online";
 import { Dialog } from "../../components/ui/dialog";
 import { Button } from "../../components/ui/button";
-import { CalendarDisplayZone } from "./display-zone";
 import { TimeZoneOptions } from "../../components/time-zone-options";
 import { readPreference, writePreference } from "../../lib/preferences";
 import { calendarEventTimeLabels } from "./display-time";
@@ -105,6 +99,7 @@ import "./confirmation-i18n";
 import "./personal-details-i18n";
 import "./filter-i18n";
 import { CalendarToolbar } from "./toolbar";
+import { CalendarTools } from "./tools";
 import { type CalendarView, calendarViews } from "./views";
 import "./calendar-toolbar.css";
 import {
@@ -552,56 +547,6 @@ function EventForm({
         </div>
       </Dialog>
     </form>
-  );
-}
-
-/** Mount secondary actions on first use and retain their state when collapsed. */
-function CalendarTools({
-  actor,
-  zone,
-  showingCourses,
-  onToggleCourses,
-}: {
-  actor: string;
-  zone: string;
-  showingCourses: boolean;
-  onToggleCourses: () => void;
-}) {
-  const { t } = useTranslation();
-  const filterText = useTranslation("calendarFilter").t;
-  const [used, setUsed] = useState(false);
-  return (
-    <details
-      className="panel calendar-tools"
-      onToggle={(event) => {
-        if (event.target === event.currentTarget && event.currentTarget.open)
-          setUsed(true);
-      }}
-    >
-      <summary>{t("calendarTools")}</summary>
-      {used && (
-        <div className="calendar-tools-content">
-          <Button type="button" variant="secondary" onClick={onToggleCourses}>
-            {filterText(
-              showingCourses ? "showPrivateCalendar" : "showCourseCalendar",
-            )}
-          </Button>
-          <CalendarSubscriptions
-            key={`subscriptions-${actor}`}
-            actor={actor}
-            zone={zone}
-          />
-          <CalendarImport
-            key={`import-${actor}-${zone}`}
-            actor={actor}
-            zone={zone}
-          />
-          <CalendarExport key={actor} actor={actor} zone={zone} />
-          <OfflineSchedule key={`offline-${actor}`} actor={actor} zone={zone} />
-          <CalendarColorPreferences actor={actor} />
-        </div>
-      )}
-    </details>
   );
 }
 
@@ -1191,19 +1136,30 @@ export function CalendarPage() {
           </Button>
         </Notice>
       )}
-      <div className="calendar-settings">
-        <div className="calendar-controls">
-          <CalendarDisplayZone
-            profileZone={profileZone}
-            value={displayZone}
-            onChange={(nextZone) => {
-              const date = currentCalendarDate();
-              if (date) setViewAnchor({ assignment, date });
-              setDisplayZone(nextZone);
-              writePreference(displayZonePreference, nextZone);
-            }}
-          />
-        </div>
+      {message && <Notice>{message}</Notice>}
+      <div className="panel calendar-panel">
+        <CalendarToolbar
+          title={
+            calendarTitle ||
+            DateTime.now()
+              .setZone(zone)
+              .setLocale(i18n.language)
+              .toFormat("LLLL yyyy")
+          }
+          view={calendarView}
+          waitingForDate={waitingForAnchor}
+          getDate={currentCalendarDate}
+          onGoToDate={(date) => calendarRef.current?.getApi().gotoDate(date)}
+          onNavigate={(direction) => {
+            const api = calendarRef.current?.getApi();
+            if (direction === "prev") api?.prev();
+            else if (direction === "next") api?.next();
+            else api?.today();
+          }}
+          onView={(view) => {
+            calendarRef.current?.getApi().changeView(view);
+          }}
+        />
         <div className="calendar-utilities">
           <details className="calendar-filter-menu">
             <summary>
@@ -1338,8 +1294,17 @@ export function CalendarPage() {
             </div>
           </details>
           <CalendarTools
+            key={actor}
             actor={actor}
             zone={zone}
+            profileZone={profileZone}
+            displayZone={displayZone}
+            onChangeZone={(nextZone) => {
+              const date = currentCalendarDate();
+              if (date) setViewAnchor({ assignment, date });
+              setDisplayZone(nextZone);
+              writePreference(displayZonePreference, nextZone);
+            }}
             showingCourses={global}
             onToggleCourses={() => {
               if (global) closeGlobalDraft();
@@ -1352,31 +1317,6 @@ export function CalendarPage() {
           />
           <CalendarInvitationOverview actor={session!.user.id} />
         </div>
-      </div>
-      {message && <Notice>{message}</Notice>}
-      <div className="panel calendar-panel">
-        <CalendarToolbar
-          title={
-            calendarTitle ||
-            DateTime.now()
-              .setZone(zone)
-              .setLocale(i18n.language)
-              .toFormat("LLLL yyyy")
-          }
-          view={calendarView}
-          waitingForDate={waitingForAnchor}
-          getDate={currentCalendarDate}
-          onGoToDate={(date) => calendarRef.current?.getApi().gotoDate(date)}
-          onNavigate={(direction) => {
-            const api = calendarRef.current?.getApi();
-            if (direction === "prev") api?.prev();
-            else if (direction === "next") api?.next();
-            else api?.today();
-          }}
-          onView={(view) => {
-            calendarRef.current?.getApi().changeView(view);
-          }}
-        />
         {filtersActive && filtersReady && visibleEvents.length === 0 && (
           <p className="calendar-selection-help" role="status">
             {filterText("noFilterMatches")}

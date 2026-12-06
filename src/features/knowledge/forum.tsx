@@ -890,10 +890,7 @@ function Reports({
 }
 
 /** Coordinate category/thread selection, search and authorized forum moderation. */
-export function ForumPage({
-  directory,
-  alternateAction,
-}: { directory?: ReactNode; alternateAction?: ReactNode } = {}) {
+export function ForumPage({ directory }: { directory?: ReactNode } = {}) {
   const { t, i18n } = useTranslation("knowledge");
   const online = useOnline();
   const { session } = useAuth();
@@ -952,7 +949,7 @@ export function ForumPage({
     <>
       <PageHeading
         title={t("forum")}
-        description={t(directory ? "unifiedForumIntro" : "forumIntro")}
+        description={t("forumIntro")}
         action={
           <div className="knowledge-page-actions">
             <div className="knowledge-create-actions">
@@ -960,7 +957,6 @@ export function ForumPage({
                 <Plus size={17} aria-hidden="true" />
                 {t("newThread")}
               </Button>
-              {alternateAction}
             </div>
             {access.data.can_moderate_forum && (
               <div className="knowledge-manage-actions">
@@ -1085,7 +1081,7 @@ export function ForumPage({
               }
             >
               <MessageCircle size={42} />
-              <h2>{t(directory ? "chooseKnowledgeEntry" : "chooseThread")}</h2>
+              <h2>{t("chooseThread")}</h2>
             </div>
           )}
         </div>

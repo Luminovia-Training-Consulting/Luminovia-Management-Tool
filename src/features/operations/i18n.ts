@@ -839,6 +839,10 @@ const pairs: Record<string, [string, string]> = {
     "Speichern und zum Auftrag",
     "Save and open offer form",
   ],
+  saveAndSetCompensation: [
+    "Speichern und Vergütung erfassen",
+    "Save and set compensation",
+  ],
   marketplaceStatus: ["Ausschreibungsstatus", "Teaching offer status"],
   listedCompany: ["Intern ausgeschrieben", "Listed for company lecturers"],
   listedMarketplace: ["In der Stellenbörse", "Listed in the marketplace"],

@@ -2,6 +2,7 @@
  * Browser workflows for the simplified dashboard and its scope-safe calendar destination.
  * Rendered workflows are checked in isolation; this does not replace manual device/platform acceptance.
  */
+import { selectPortalPreference } from "./helpers/preferences";
 import {expect, test} from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
 import {randomUUID} from "node:crypto";
@@ -122,8 +123,8 @@ test("dashboard keeps assignments and income prominent in both languages without
 
     await page.goto("/");
     await page.emulateMedia({reducedMotion: "reduce"});
-    await page.getByLabel("Sprache", {exact: true}).selectOption("en");
-    await page.getByLabel("Theme", {exact: true}).selectOption("dark");
+    await selectPortalPreference(page, "language", "en");
+    await selectPortalPreference(page, "theme", "dark");
     await expect(page.getByRole("region", {name: "My next assignments"})).toBeVisible();
     await expect(page.getByRole("heading", {name: "Income received this month"})).toBeVisible();
     await page.evaluate(() => document.fonts.ready);

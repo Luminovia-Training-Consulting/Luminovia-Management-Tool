@@ -233,7 +233,7 @@ test("admin persists private customer/contact, course template/run and safe unpu
     await dialog.getByRole("button", {name: "Entwurf speichern", exact: true}).click();
     await expect(dialog).toBeHidden();
     dialog = page.getByRole("dialog", {name: title, exact: true});
-    await dialog.locator("summary").getByText("Kursbeschreibung", {exact: true}).click();
+    await expect(dialog.locator(".course-description-panel")).toHaveJSProperty("open", true);
     let card = page
         .locator(".course-offer-table tr[data-course-run]")
         .filter({has: page.getByRole("heading", {name: title, exact: true})});
@@ -397,9 +397,11 @@ test("course workspace reviews and publishes a nonbillable company-only offer", 
     const details = page.getByRole("dialog", {name: title, exact: true});
     await details.getByRole("link", {name: "Auftrag erstellen", exact: true}).click();
     const form = page.getByRole("dialog", {name: "Auftrag erstellen"});
+    await form.getByRole("button", {name: "Weiter", exact: true}).click();
     await form.getByRole("checkbox", {name: "Nur für eigene Dozierende ausschreiben"}).check();
     await expect(form.getByLabel("Voller Auftragspreis gesamt")).toHaveCount(0);
-    await form.getByRole("button", {name: "Speichern und Ausschreibung prüfen"}).click();
+    await form.getByRole("button", {name: "Weiter", exact: true}).click();
+    await form.getByRole("button", {name: "Zur Veröffentlichung prüfen", exact: true}).click();
     const review = page.getByRole("dialog", {name: "Ausschreibung prüfen"});
     await expect(review.getByText("Eigene Dozierende des Unternehmens", {exact: true})).toBeVisible();
     await expect(review.getByText("Kein Honorar und keine Rechnung im Portal", {exact: true})).toBeVisible();
@@ -437,7 +439,7 @@ test("course workspace reviews and publishes a nonbillable company-only offer", 
     }
 });
 
-test("shows pricing inline after creating a course and saves the linked offer draft", async ({page}) => {
+test("continues from a course template to pricing and saves the linked offer draft", async ({page}) => {
     const operator = await actor("Fictional course offer operator", "admin");
     const service = api(process.env.SUPABASE_SERVICE_ROLE_KEY!);
     const templateId = randomUUID(), organisationId = randomUUID();
@@ -471,18 +473,18 @@ test("shows pricing inline after creating a course and saves the linked offer dr
     await wizard.getByLabel("Ende 1").fill(start.plus({hours: 2}).toFormat("yyyy-MM-dd'T'HH:mm"));
     await wizard.getByRole("button", {name: "Termin ergänzen"}).click();
     await wizard.getByRole("button", {name: "Weiter", exact: true}).click();
-    await wizard.getByRole("button", {name: "Entwurf speichern"}).click();
-    await page.getByRole("dialog", {name: title, exact: true}).getByRole("link", {name: "Auftrag erstellen", exact: true}).click();
-    await expect(page).toHaveURL(/\/courses\?offer=[0-9a-f-]+$/);
+    await wizard.getByRole("button", {name: "Speichern und Vergütung erfassen"}).click();
+    await expect(page).toHaveURL(/\/courses\?offer=[0-9a-f-]+&offerStep=compensation$/);
     const runId = new URL(page.url()).searchParams.get("offer")!;
     const offer = page.getByRole("dialog");
     const pricing = offer.getByRole("group", {name: "Kundenpreis und Dozierendenhonorar"});
     await expect(pricing).toBeVisible();
-    await expect(offer.getByRole("button", {name: "Zu Preis und Honorar"})).toHaveCount(0);
+    await expect(offer.getByRole("button", {name: "Besetzung und Vergütung", exact: true})).toHaveAttribute("aria-current", "step");
     await a11y(page);
     await pricing.getByLabel("Einheit", {exact: true}).selectOption("fixed_total");
     const total = pricing.getByLabel("Voller Auftragspreis gesamt");
     await total.fill("420");
+    await offer.getByRole("button", {name: "Weiter", exact: true}).click();
     let release!: () => void;
     const held = new Promise<void>((resolve) => { release = resolve; });
     const endpoint = "**/rest/v1/rpc/training_offer_creator_draft_action";
@@ -498,9 +500,9 @@ test("shows pricing inline after creating a course and saves the linked offer dr
         await offer.getByRole("button", {name: "Als Entwurf speichern", exact: true}).click();
         await request;
         await expect(offer.getByRole("button", {name: "Schließen", exact: true})).toBeDisabled();
-        await expect(total).toBeDisabled();
+        await expect(offer.getByRole("button", {name: "Zurück", exact: true})).toBeDisabled();
         await page.keyboard.press("Escape");
-        await expect(total).toHaveValue("420");
+        await expect(offer.getByText("Voller Auftragspreis gesamt · 420,00 €", {exact: true})).toBeVisible();
         release();
         await expect(offer.getByRole("link", {name: "Zurück zum Auftrag"})).toBeVisible();
     } finally {

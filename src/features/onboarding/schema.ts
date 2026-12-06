@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-export const welcomeStepSchema = z.enum([
+const welcomeStepSchema = z.enum([
   "welcome",
   "profile",
   "jobs",
@@ -19,5 +19,3 @@ export const welcomeProgressSchema = z.object({
   status: z.enum(["active", "paused", "completed", "skipped"]),
   version: z.number().int().min(0),
 });
-export type WelcomeProgress = z.infer<typeof welcomeProgressSchema>;
-export type WelcomeStep = z.infer<typeof welcomeStepSchema>;

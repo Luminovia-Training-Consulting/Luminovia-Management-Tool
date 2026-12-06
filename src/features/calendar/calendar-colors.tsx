@@ -28,7 +28,13 @@ const statusMessages = {
 } as const;
 
 /** Persist private-event, assignment and light customer-event colors independently for this actor. */
-export function CalendarColorPreferences({ actor }: { actor: string }) {
+export function CalendarColorPreferences({
+  actor,
+  embedded = false,
+}: {
+  actor: string;
+  embedded?: boolean;
+}) {
   const { t } = useTranslation("calendarFilter");
   const online = useOnline();
   const cache = useQueryClient();
@@ -82,9 +88,8 @@ export function CalendarColorPreferences({ actor }: { actor: string }) {
     setNotice("refreshed");
   }
 
-  return (
-    <details className="panel calendar-color-preferences">
-      <summary>{t("calendarColors")}</summary>
+  const content = (
+    <>
       {query.isPending ? (
         <Loading />
       ) : query.isError || !query.data || !draft ? (
@@ -169,6 +174,19 @@ export function CalendarColorPreferences({ actor }: { actor: string }) {
           </div>
         </form>
       )}
+    </>
+  );
+  if (embedded)
+    return (
+      <div className="calendar-color-preferences">
+        <h3>{t("calendarColors")}</h3>
+        {content}
+      </div>
+    );
+  return (
+    <details className="panel calendar-color-preferences">
+      <summary>{t("calendarColors")}</summary>
+      {content}
     </details>
   );
 }

@@ -2,9 +2,10 @@
 import i18n from "../../lib/i18n";
 
 const labels = {
-  heading: [
-    "Veröffentlichung und Einladungen planen",
-    "Plan publication and invitations",
+  heading: ["Freigabeoptionen", "Publication options"],
+  planHeading: [
+    "Geplante Freigabe und Einladungen",
+    "Publication plan and invitations",
   ],
   audience: ["Sichtbarkeit", "Audience"],
   marketplace: ["Alle berechtigten Dozent:innen", "All eligible lecturers"],

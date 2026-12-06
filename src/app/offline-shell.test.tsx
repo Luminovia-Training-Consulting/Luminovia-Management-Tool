@@ -36,7 +36,6 @@ vi.mock("../features/notifications/notifications-menu", () => ({
 vi.mock("../features/announcements/announcement-banners", () => ({
   AnnouncementBanners: () => null,
 }));
-vi.mock("../features/help/tour", () => ({ PortalTour: () => null }));
 vi.mock("../lib/supabase", () => ({
   db: () => ({ auth: { signOut: state.signOut } }),
 }));

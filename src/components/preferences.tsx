@@ -1,4 +1,4 @@
-/** Shared visual preferences stay synchronized across header, settings and browser tabs. */
+/** Shared visual preferences stay synchronized across menus, settings and browser tabs. */
 import { useEffect, useId, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
@@ -23,8 +23,10 @@ function readTheme() {
 /** A single stored value drives every control and the actual document theme. */
 export function Preferences({
   onSave,
+  labeled = false,
 }: {
   onSave?: (patch: UiPreferencesPatch) => Promise<unknown>;
+  labeled?: boolean;
 }) {
   const { t, i18n } = useTranslation();
   const id = useId();
@@ -63,43 +65,45 @@ export function Preferences({
     return () => media.removeEventListener("change", apply);
   }, [theme]);
   return (
-    <div className="preferences">
-      <label className="sr-only" htmlFor={`${id}-language`}>
-        {t("language")}
+    <div
+      className={labeled ? "preferences preferences-labeled" : "preferences"}
+    >
+      <label>
+        <span className={labeled ? undefined : "sr-only"}>{t("language")}</span>
+        <select
+          id={`${id}-language`}
+          aria-label={t("language")}
+          value={i18n.language}
+          onChange={(e) => {
+            const language = e.target.value as AccountLanguage;
+            reportUiPreferenceChange("language");
+            void i18n.changeLanguage(language);
+            save({ language });
+          }}
+        >
+          <LanguageOptions compact />
+        </select>
       </label>
-      <select
-        id={`${id}-language`}
-        aria-label={t("language")}
-        value={i18n.language}
-        onChange={(e) => {
-          const language = e.target.value as AccountLanguage;
-          reportUiPreferenceChange("language");
-          void i18n.changeLanguage(language);
-          save({ language });
-        }}
-      >
-        <LanguageOptions compact />
-      </select>
-      <label className="sr-only" htmlFor={`${id}-theme`}>
-        {t("theme")}
+      <label>
+        <span className={labeled ? undefined : "sr-only"}>{t("theme")}</span>
+        <select
+          id={`${id}-theme`}
+          aria-label={t("theme")}
+          value={theme}
+          onChange={(e) => {
+            reportUiPreferenceChange("theme");
+            writePreference("theme", e.target.value);
+            window.dispatchEvent(
+              new CustomEvent(themeChanged, { detail: e.target.value }),
+            );
+            save({ theme: e.target.value as "system" | "light" | "dark" });
+          }}
+        >
+          <option value="system">◐ {t("system")}</option>
+          <option value="light">☀ {t("light")}</option>
+          <option value="dark">☾ {t("dark")}</option>
+        </select>
       </label>
-      <select
-        id={`${id}-theme`}
-        aria-label={t("theme")}
-        value={theme}
-        onChange={(e) => {
-          reportUiPreferenceChange("theme");
-          writePreference("theme", e.target.value);
-          window.dispatchEvent(
-            new CustomEvent(themeChanged, { detail: e.target.value }),
-          );
-          save({ theme: e.target.value as "system" | "light" | "dark" });
-        }}
-      >
-        <option value="system">◐ {t("system")}</option>
-        <option value="light">☀ {t("light")}</option>
-        <option value="dark">☾ {t("dark")}</option>
-      </select>
       {saveFailed && <span role="alert">{t("uiPreferenceNotSaved")}</span>}
     </div>
   );

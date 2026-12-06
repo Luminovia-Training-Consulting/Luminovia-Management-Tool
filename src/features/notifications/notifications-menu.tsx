@@ -83,7 +83,7 @@ export function NotificationsMenu({
         <Bell aria-hidden="true" size={21} />
         {count > 0 && (
           <span className="notification-count" aria-hidden="true">
-            {count}
+            {count > 99 ? "99+" : count}
           </span>
         )}
       </summary>

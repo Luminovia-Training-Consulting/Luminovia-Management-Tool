@@ -1,6 +1,7 @@
 /** Native browser confirmation of permanent account deletion. Fictional identities
  * live only in the random canonical QA project; both Chromium layouts exercise
  * cancel, explicit confirmation, bilingual feedback, contrast and actual absence. */
+import { selectPortalPreference } from "./helpers/preferences";
 import {expect, test} from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
 import {randomUUID} from "node:crypto";
@@ -18,7 +19,7 @@ test("permanent account deletion requires reviewed confirmation and removes nati
     try {
         await adminLogin(page, admin);
         await page.goto("/admin/accounts");
-        await page.getByLabel("Farbschema", {exact: true}).selectOption("light");
+        await selectPortalPreference(page, "theme", "light");
         await page
             .getByRole("searchbox", {name: "Konten suchen", exact: true})
             .fill(target.name);
@@ -61,8 +62,8 @@ test("permanent account deletion requires reviewed confirmation and removes nati
         expect(
             (await checked(service.auth.admin.getUserById(target.id))).user?.id,
         ).toBe(target.id);
-        await page.getByLabel("Sprache", {exact: true}).selectOption("en");
-        await page.getByLabel("Theme", {exact: true}).selectOption("dark");
+        await selectPortalPreference(page, "language", "en");
+        await selectPortalPreference(page, "theme", "dark");
         await page
             .getByRole("button", {
                 name: `Delete permanently: ${target.name}`,

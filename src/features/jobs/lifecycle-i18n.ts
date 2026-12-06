@@ -55,7 +55,7 @@ const en = {
   vacancyStatusHint:
     "The vacancy status controls the remaining positions. Existing confirmed assignments remain confirmed.",
   heading: "Assignment and offer history",
-  staffingHeading: "Staffing and publication",
+  staffingHeading: "Staffing",
   offerActionsHeading: "Offer actions",
   publishBeforeAssigning: "Publish the offer to assign a lecturer.",
   assignmentSessions_one: "Show {{count}} session",
@@ -180,7 +180,7 @@ const de: typeof en = {
   vacancyStatusHint:
     "Der Veröffentlichungsstatus betrifft die verbleibenden Plätze. Bestehende Zuweisungen bleiben bestätigt.",
   heading: "Zuweisung und Auftragsverlauf",
-  staffingHeading: "Besetzung und Veröffentlichung",
+  staffingHeading: "Besetzung",
   offerActionsHeading: "Auftragsaktionen",
   publishBeforeAssigning:
     "Veröffentliche das Angebot, um eine Lehrkraft zuzuweisen.",
