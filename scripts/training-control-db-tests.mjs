@@ -89,11 +89,23 @@ await withTestDatabase("training_control", async ({ actor, sql }) => {
     initial.operations.issues.filter((item) => item.code === "delivery").length,
     1,
   );
-  // Lecturer preparation becomes applicable when the course has an assignment.
+  // Management and company preparation starts before a lecturer is assigned.
+  const preparation = initial.operations.issues.filter(
+    (item) => item.code === "preparation",
+  );
+  assert.equal(preparation.length, 1);
+  const [unassignedReadiness] = JSON.parse(
+    await actor(fixture.admin, `select public.course_readiness(${id("course")})`, "aal2"),
+  );
+  assert.deepEqual(
+    unassignedReadiness.checks
+      .filter(({ applicable, complete, responsible }) => applicable && !complete && responsible !== "lecturer")
+      .map(({ code }) => code).sort(),
+    ["contact", "delivery", "sessions"],
+  );
   assert.equal(
-    initial.operations.issues.filter((item) => item.code === "preparation")
-      .length,
-    0,
+    unassignedReadiness.checks.some(({ applicable, responsible }) => applicable && responsible === "lecturer"),
+    false,
   );
   assert.equal(
     initial.operations.issues.some((item) => "meeting_url" in item),
