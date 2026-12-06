@@ -112,6 +112,8 @@ describe("connected administration audit reader", () => {
       }),
     );
     mount();
+    const user = userEvent.setup();
+    await user.click(await screen.findByText("Filter", { exact: true }));
     expect(
       await screen.findByRole("option", {
         name: "Ankündigungen · announcement.published",
@@ -122,7 +124,6 @@ describe("connected administration audit reader", () => {
         name: "Globale Termine · calendar.global_publish",
       }),
     ).toBeInTheDocument();
-    const user = userEvent.setup();
     await user.selectOptions(
       screen.getByLabelText("Aktion"),
       "calendar.global_publish",
@@ -223,6 +224,7 @@ describe("connected administration audit reader", () => {
     mount();
     const user = userEvent.setup();
     await screen.findByText(event.actor_name);
+    await user.click(screen.getByText("Filter", { exact: true }));
     await user.selectOptions(
       screen.getByLabelText("Aktion"),
       "taxonomy.created",
@@ -310,10 +312,16 @@ describe("connected administration audit reader", () => {
     mount();
     await screen.findByText(event.actor_name);
     const user = userEvent.setup();
+    const filterTrigger = screen.getByText("Filter", { exact: true });
+    expect(filterTrigger.closest("details")).not.toHaveAttribute("open");
+    await user.click(filterTrigger);
     await user.type(
       screen.getByLabelText("Im Protokoll suchen"),
       "Fictional search",
     );
+    expect(
+      screen.getByRole("group", { name: "Angewendete Protokollfilter" }),
+    ).not.toHaveTextContent("Fictional search");
     await act(() => i18n.changeLanguage("en"));
     expect(screen.getByLabelText("Search audit trail")).toHaveValue(
       "Fictional search",
@@ -331,6 +339,28 @@ describe("connected administration audit reader", () => {
           p_search: "Fictional search",
           p_action: "taxonomy.created",
           p_before_at: null,
+        }),
+      ),
+    );
+    const summary = screen.getByRole("group", {
+      name: "Applied audit filters",
+    });
+    expect(summary).toHaveTextContent("Search for “Fictional search”");
+    expect(summary).toHaveTextContent("Action Topic catalogue");
+    await user.click(screen.getByLabelText("Search audit trail"));
+    await user.keyboard("{Escape}");
+    expect(filterTrigger).toHaveFocus();
+    await user.click(screen.getByRole("button", { name: "Reset filters" }));
+    expect(summary).not.toHaveTextContent("Fictional search");
+    expect(summary).toHaveFocus();
+    await waitFor(() =>
+      expect(state.rpc).toHaveBeenLastCalledWith(
+        "admin_audit_events",
+        expect.objectContaining({
+          p_search: "",
+          p_action: "",
+          p_before_at: null,
+          p_before_id: null,
         }),
       ),
     );
@@ -386,6 +416,7 @@ describe("connected administration audit reader", () => {
     mount();
     const user = userEvent.setup();
     await screen.findByText(event.actor_name);
+    await user.click(screen.getByText("Filter", { exact: true }));
     const action = screen.getByLabelText("Aktion");
     await user.selectOptions(action, "taxonomy.created");
     await user.click(screen.getByRole("button", { name: "Ältere Seite" }));
@@ -439,6 +470,7 @@ describe("connected administration audit reader", () => {
     const view = mount();
     await screen.findByText(event.actor_name);
     const user = userEvent.setup();
+    await user.click(screen.getByText("Filter", { exact: true }));
     await user.clear(screen.getByLabelText("Von"));
     await user.type(screen.getByLabelText("Von"), "2020-01-01");
     await user.click(screen.getByRole("button", { name: "Filter anwenden" }));
@@ -458,5 +490,14 @@ describe("connected administration audit reader", () => {
     expect(
       screen.getByRole("button", { name: "Aktualisieren" }),
     ).toBeDisabled();
+  });
+  it("shows an offline notice without waiting for a query that cannot run", async () => {
+    state.online = false;
+    mount();
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      /online|Verbindung/i,
+    );
+    expect(screen.queryByText("Wird geladen …")).not.toBeInTheDocument();
+    expect(state.rpc).not.toHaveBeenCalled();
   });
 });

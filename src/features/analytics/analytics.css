@@ -60,6 +60,14 @@
   margin-block-end: 0;
 }
 
+.portal-analytics .result-filter-context {
+  overflow-wrap: anywhere;
+}
+
+.portal-analytics .result-filter-context strong {
+  color: var(--ink);
+}
+
 .portal-analytics h2 {
   font-size: 1.2rem;
   margin-block: 0 0.4rem;

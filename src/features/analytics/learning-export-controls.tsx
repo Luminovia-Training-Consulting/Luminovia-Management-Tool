@@ -14,6 +14,7 @@ import type { AnalyticsPeriod } from "./period";
 
 type ExportFormat = "csv" | "xlsx" | "print";
 
+/** Prepare a fresh report and release it only while its report selection is mounted. */
 export function LearningExportControls({
   actor,
   page,
@@ -28,6 +29,7 @@ export function LearningExportControls({
   const { t } = useTranslation("learningAnalytics");
   const [print, setPrint] = useState<ReturnType<typeof learningExportRows>>();
   const exportReport = useMutation({
+    gcTime: 0,
     mutationFn: async (format: ExportFormat) => {
       requireOnline();
       const fresh = await refresh();
@@ -41,14 +43,26 @@ export function LearningExportControls({
               await import("../learning/attendance-xlsx")
             ).spreadsheetXlsxTemplate(table.headers, table.rows, "LMS")
           : null;
-      if ((await db().auth.getSession()).data.session?.user.id !== actor)
+      const { data, error } = await db().auth.getSession();
+      if (error || data.session?.user.id !== actor)
         throw new Error("account_changed");
-      if (format === "csv")
-        downloadCsv(`${filename}.csv`, [table.headers, ...table.rows]);
-      if (xlsx) saveBlob(xlsx, `${filename}.xlsx`);
-      if (format === "print") setPrint(table);
+      requireOnline();
+      return { table, filename, xlsx };
     },
   });
+
+  /** TanStack discards per-call handlers when the export control unmounts. */
+  function startExport(format: ExportFormat) {
+    exportReport.mutate(format, {
+      onSuccess({ table, filename, xlsx }) {
+        if (!navigator.onLine) return;
+        if (format === "csv")
+          downloadCsv(`${filename}.csv`, [table.headers, ...table.rows]);
+        if (xlsx) saveBlob(xlsx, `${filename}.xlsx`);
+        if (format === "print") setPrint(table);
+      },
+    });
+  }
 
   useEffect(() => {
     if (!print) return;
@@ -65,7 +79,7 @@ export function LearningExportControls({
           type="button"
           variant="secondary"
           disabled={exportReport.isPending}
-          onClick={() => exportReport.mutate("csv")}
+          onClick={() => startExport("csv")}
         >
           {t("reportCsv")}
         </Button>
@@ -73,7 +87,7 @@ export function LearningExportControls({
           type="button"
           variant="secondary"
           disabled={exportReport.isPending}
-          onClick={() => exportReport.mutate("xlsx")}
+          onClick={() => startExport("xlsx")}
         >
           {t("reportXlsx")}
         </Button>
@@ -81,7 +95,7 @@ export function LearningExportControls({
           type="button"
           variant="secondary"
           disabled={exportReport.isPending}
-          onClick={() => exportReport.mutate("print")}
+          onClick={() => startExport("print")}
         >
           {t("reportPrint")}
         </Button>

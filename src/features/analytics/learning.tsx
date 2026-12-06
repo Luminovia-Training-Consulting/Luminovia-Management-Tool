@@ -1,7 +1,7 @@
 /** Course participation, attendance and assessment reporting for authorized portal actors. */
 import type { FinanceScope } from "../../app/finance-access";
 import { useState, type FormEvent, type ReactNode } from "react";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { hashKey, useQuery, useQueryClient } from "@tanstack/react-query";
 import { DateTime } from "luxon";
 import { Link } from "react-router-dom";
 import { useTranslation } from "react-i18next";
@@ -390,6 +390,10 @@ function LearningAnalyticsView({
     return <Loading />;
   }
   if (!scope) return <p className="panel">{t("unavailable")}</p>;
+  const reportScope =
+    scope === "personal"
+      ? t("personal")
+      : (organisation?.name ?? t("allOrganisations"));
 
   function searchCourses(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -412,11 +416,10 @@ function LearningAnalyticsView({
     <>
       <div className="result-tools">
         <p className="result-filter-context">
-          {reportDateLabel(period, i18n.language)}
-          {organisation && scope !== "personal"
-            ? ` · ${organisation.name}`
-            : ""}
+          <strong>{reportScope}</strong>
+          {` · ${reportDateLabel(period, i18n.language)}`}
           {status !== "all" ? ` · ${t(status)}` : ""}
+          {search ? ` · ${t("appliedSearch", { search })}` : ""}
         </p>
         <ResultFilter
           label={t("reportFilters")}
@@ -547,6 +550,7 @@ function LearningAnalyticsView({
           setPage={setPage}
           exports={
             <LearningExportControls
+              key={hashKey(reportQuery.queryKey)}
               actor={actor}
               page={page}
               period={period}

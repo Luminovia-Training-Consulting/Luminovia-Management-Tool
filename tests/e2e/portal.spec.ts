@@ -117,6 +117,22 @@ test("administration navigation keeps shared workflows together on desktop and m
     await staffContracts.click();
     await expect(page).toHaveURL(/\/admin\/contracts$/);
     await expect(page.getByRole("button", {name: "Ausgeführten Vertrag hinterlegen", exact: true})).toBeVisible();
+    const activeSection = sections.getByRole("link", {name: /^Unternehmen & Personen(?: |$)/});
+    await expect(activeSection).toHaveAttribute("aria-current", "location");
+    const sectionDescription = sections.getByText("Alle verfügbaren Verwaltungsaufgaben auf einen Blick.", {exact: true});
+    if (mobile) {
+        // Every area remains reachable while the title and task stay near the top.
+        await expect(sectionDescription).toBeHidden();
+        await expect(sections.getByRole("link")).toHaveCount(5);
+        expect(await sections.evaluate((nav) => nav.getBoundingClientRect().height)).toBeLessThan(160);
+        expect(await sections.getByRole("link").evaluateAll((links) =>
+            links.every((link) => link.getBoundingClientRect().height >= 44),
+        )).toBe(true);
+        await activeSection.focus();
+        await expect(activeSection).toBeFocused();
+    } else {
+        await expect(sectionDescription).toBeVisible();
+    }
     await sections.getByRole("link", {name: /^Unternehmen & Personen(?: |$)/}).click();
     await page.getByRole("link", {name: /^Dozierende(?: |$)/}).click();
     await expect(page).toHaveURL(/\/people$/);

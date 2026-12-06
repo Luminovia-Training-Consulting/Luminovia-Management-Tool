@@ -290,6 +290,9 @@ it("keeps company finance separate from teaching income and uses original curren
   });
 
   await screen.findByRole("heading", { name: "Financial trend" });
+  const context = screen.getByText("My assignments", {
+    selector: "strong",
+  }).parentElement;
   expect(
     screen.getByRole("option", { name: "Lecturer compensation" }),
   ).toBeInTheDocument();
@@ -300,6 +303,7 @@ it("keeps company finance separate from teaching income and uses original curren
   await user.click(screen.getByText("Filter report", { selector: "summary" }));
   await user.selectOptions(screen.getByLabelText("View"), "company");
   await screen.findByRole("option", { name: "Contract fees" });
+  expect(context).toHaveTextContent("Fictional Academy");
   expect(
     screen.getByText("Reporting time zone: Australia/Brisbane"),
   ).toBeInTheDocument();
@@ -613,6 +617,9 @@ it("narrows a long company list without changing the active company or report", 
     organisations,
   });
   await screen.findByRole("heading", { name: "Confirmed assignments" });
+  const context = screen.getByText("All companies and unassigned work", {
+    selector: "strong",
+  }).parentElement;
   const picker = screen.getByLabelText("Company", { selector: "select" });
   await user.selectOptions(picker, organisations[0].id);
   await screen.findByRole("heading", { name: "Confirmed assignments" });
@@ -622,6 +629,8 @@ it("narrows a long company list without changing the active company or report", 
     "company 8",
   );
   expect(picker).toHaveValue(organisations[0].id);
+  expect(context).toHaveTextContent(organisations[0].name);
+  expect(context).not.toHaveTextContent(organisations[8].name);
   expect(
     within(picker).getByRole("option", { name: "Fictional company 8" }),
   ).toBeInTheDocument();

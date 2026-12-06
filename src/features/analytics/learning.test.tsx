@@ -1,6 +1,7 @@
 /** Exercise authorization-based report pivots and serialized export bytes. */
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
+  act,
   cleanup,
   render,
   screen,
@@ -140,15 +141,24 @@ it("shows scoped metrics and queries the chosen company, date, status, search an
   expect(within(table).getByText("80%")).toBeInTheDocument();
   expect(screen.getByText("67%", { selector: "dd" })).toBeInTheDocument();
   expect(screen.getByText("2.5 hr", { selector: "dd" })).toBeInTheDocument();
+  const context = screen.getByText("All accessible companies", {
+    selector: "strong",
+  }).parentElement;
   expect(rpc).toHaveBeenCalledWith(
     "learning_analytics_report",
     expect.objectContaining({ p_scope: "staff", p_organisation_id: null }),
   );
   await user.click(screen.getByText("Filter report", { selector: "summary" }));
+  await user.selectOptions(screen.getByLabelText("Report scope"), "personal");
+  expect(context).toHaveTextContent("My courses");
   await user.selectOptions(screen.getByLabelText("Report scope"), "company");
   await user.selectOptions(screen.getByLabelText("Course status"), "finished");
   await user.type(screen.getByRole("searchbox"), "Linux group");
+  expect(context).toHaveTextContent("Fictional Academy");
+  expect(context).toHaveTextContent("Finished");
+  expect(context).not.toHaveTextContent("Linux group");
   await user.click(screen.getByRole("button", { name: /^Search$/ }));
+  expect(context).toHaveTextContent("Search term “Linux group”");
   await user.click(await screen.findByRole("button", { name: "Next page" }));
   await waitFor(() =>
     expect(rpc).toHaveBeenLastCalledWith(
@@ -175,9 +185,13 @@ it("shows scoped metrics and queries the chosen company, date, status, search an
     ),
   );
   await user.type(screen.getByRole("searchbox"), " unapplied");
+  expect(context).toHaveTextContent("Search term “Linux group”");
+  expect(context).not.toHaveTextContent("unapplied");
   await user.click(screen.getByRole("button", { name: "Reset filters" }));
   expect(screen.getByRole("searchbox")).toHaveValue("");
   expect(screen.getByLabelText("Course status")).toHaveValue("all");
+  expect(context).not.toHaveTextContent("Linux group");
+  expect(context).not.toHaveTextContent("Finished");
   await waitFor(() =>
     expect(rpc).toHaveBeenLastCalledWith(
       "learning_analytics_report",
@@ -369,6 +383,52 @@ it("keeps refreshed bytes local when the authenticated identity changes", async 
   );
   await screen.findByText("Could not export the current report.");
   expect(saveBlob).not.toHaveBeenCalled();
+});
+
+it("discards a prepared download after switching to another report page", async () => {
+  const user = userEvent.setup();
+  const cache = open(access);
+  const exportButton = await screen.findByRole("button", {
+    name: "CSV for this page",
+  });
+  const reportQuery = cache.getQueryCache().find({
+    queryKey: ["learning-analytics", "fictional-course-admin"],
+    exact: false,
+    predicate: ({ queryKey }) => typeof queryKey[2] === "object",
+  });
+  if (!reportQuery || typeof reportQuery.queryKey[2] !== "object")
+    throw new Error("Missing initial report query");
+  cache.setQueryData(
+    [
+      ...reportQuery.queryKey.slice(0, 2),
+      { ...reportQuery.queryKey[2], page: 2 },
+    ],
+    report,
+  );
+
+  let releaseSession!: () => void;
+  const sessionCheck = new Promise<void>((resolve) => {
+    releaseSession = resolve;
+  });
+  const delayedSession = vi.fn(async () => {
+    await sessionCheck;
+    return { data: { session: { user: { id: "fictional-course-admin" } } } };
+  });
+  getSession.mockImplementationOnce(delayedSession);
+  await user.click(exportButton);
+  await waitFor(() => expect(delayedSession).toHaveBeenCalledOnce());
+  await user.click(screen.getByRole("button", { name: "Next page" }));
+  expect(await screen.findByText("Page 2 of 2")).toBeVisible();
+  await act(async () => releaseSession());
+  expect(saveBlob).not.toHaveBeenCalled();
+
+  await user.click(screen.getByRole("button", { name: "CSV for this page" }));
+  await waitFor(() =>
+    expect(saveBlob).toHaveBeenCalledExactlyOnceWith(
+      expect.any(Blob),
+      expect.stringMatching(/-2\.csv$/),
+    ),
+  );
 });
 
 it("prints only the fresh report snapshot and removes it after printing", async () => {

@@ -279,40 +279,44 @@ export function ControlCenterPage() {
       </>
     );
   const info = query.data;
+  const canManageCourses = permissions.data?.includes("courses.manage");
   const appliedPeriod = t("appliedPeriod", {
     from: formatUtcDate(period.from, i18n.language),
     until: formatUtcDate(period.until, i18n.language),
   });
   return (
     <div className="control-center">
-      <PageHeading title={t("controlCenter")} description={t("controlHelp")} />
-      <div className="control-toolbar result-tools">
-        <p className="result-filter-context">{appliedPeriod}</p>
-        {info && !query.isError && (
-          <div className="control-toolbar-actions">
-            <Button
-              variant="secondary"
-              disabled={query.isFetching}
-              onClick={() => void query.refetch()}
-            >
-              {t("refresh")}
-            </Button>
+      <PageHeading
+        title={t("controlCenter")}
+        description={t("controlHelp")}
+        action={
+          <nav className="control-shortcuts" aria-label={t("shortcuts")}>
+            {canManageCourses && (
+              <a href="#control-upcoming-starts">{t("upcomingStarts")}</a>
+            )}
             <Link to="/changes">{t("translation:assignmentChanges")}</Link>
             {permissions.data?.some((permission) =>
               ["audit.read", "audit.activity.read"].includes(permission),
             ) && <Link to="/admin/audit">{t("openHistory")}</Link>}
-          </div>
+          </nav>
+        }
+      />
+      <div className="control-toolbar result-tools">
+        <p className="result-filter-context">{appliedPeriod}</p>
+        {info && !query.isError && (
+          <Button
+            variant="secondary"
+            disabled={query.isFetching}
+            onClick={() => void query.refetch()}
+          >
+            {t("refresh")}
+          </Button>
         )}
         <ResultFilter label={t("changePeriod")}>
           <FinancePeriodFilter period={period} onChange={setPeriod} />
         </ResultFilter>
       </div>
       {info && !query.isError && <OperationalLinks info={info} />}
-      {permissions.data?.includes("courses.manage") && (
-        <div className="control-readiness">
-          <CourseStartPanel actor={actor} />
-        </div>
-      )}
       {query.isPending ? (
         <Loading />
       ) : query.isError ? (
@@ -616,6 +620,19 @@ export function ControlCenterPage() {
             </>
           )}
         </section>
+      )}
+      {canManageCourses && (
+        // The server selects upcoming starts independently of the reporting period above.
+        <div
+          id="control-upcoming-starts"
+          className="control-readiness"
+          role="group"
+          aria-label={t("upcomingStarts")}
+          tabIndex={-1}
+        >
+          <p className="control-readiness-scope">{t("upcomingStartsScope")}</p>
+          <CourseStartPanel actor={actor} />
+        </div>
       )}
     </div>
   );

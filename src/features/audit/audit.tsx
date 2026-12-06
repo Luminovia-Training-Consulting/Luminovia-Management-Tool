@@ -2,13 +2,14 @@
  * Administrative activity with explicitly applied filters and a server-authorized log clear.
  * Keep filter drafts separate from the active query.
  */
-import { type FormEvent, useId, useState } from "react";
+import { type FormEvent, useId, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { TFunction } from "i18next";
 import { Trash2 } from "lucide-react";
 import { DateTime } from "luxon";
 import { useTranslation } from "react-i18next";
 import { useAuth } from "../auth/auth-context";
+import { ResultFilter } from "../../components/result-filter";
 import { Button } from "../../components/ui/button";
 import { Dialog } from "../../components/ui/dialog";
 import {
@@ -63,6 +64,7 @@ function AuditReader({ actor, zone }: { actor: string; zone: string }) {
     online = useOnline(),
     id = useId();
   const cache = useQueryClient();
+  const appliedSummary = useRef<HTMLDivElement>(null);
   const [draft, setDraft] = useState(() => auditDraft(zone));
   const [filter, setFilter] = useState<AuditFilter>(() => ({
       ...draft,
@@ -82,12 +84,7 @@ function AuditReader({ actor, zone }: { actor: string; zone: string }) {
     mutationFn: clearAdministrationActivity,
     retry: false,
     onSuccess: () => {
-      const next = auditDraft(zone);
-      setDraft(next);
-      setFilter({ ...next, ...auditRange(next.from, next.to, zone)! });
-      setCursors([null]);
-      setPageIndex(0);
-      setInvalid(false);
+      resetFilters();
       setConfirmClear(false);
       void cache.resetQueries({ queryKey: auditEventsKey(actor) });
     },
@@ -95,6 +92,34 @@ function AuditReader({ actor, zone }: { actor: string; zone: string }) {
   // Keep the last reviewed vocabulary while another page is loading. A failed
   // read cannot supply current options, and a draft is still editable.
   const options = page.isError ? [] : (page.data?.actions ?? actions);
+  const defaults = auditDraft(zone);
+  const defaultRange = auditRange(defaults.from, defaults.to, zone)!;
+  const firstDay = DateTime.fromISO(filter.from, { zone: filter.zone });
+  const lastDay = DateTime.fromISO(filter.to, { zone: filter.zone }).minus({
+    milliseconds: 1,
+  });
+  const activeFilters =
+    Number(
+      filter.zone !== zone ||
+        firstDay.toISODate() !== defaults.from ||
+        lastDay.toISODate() !== defaults.to,
+    ) +
+    Number(Boolean(filter.action)) +
+    Number(Boolean(filter.search));
+  const displayDate = (time: DateTime) =>
+    time.setLocale(i18n.language).toLocaleString(DateTime.DATE_MED);
+
+  function showFirstPage(nextFilter: AuditFilter) {
+    setInvalid(false);
+    setCursors([null]);
+    setPageIndex(0);
+    setFilter(nextFilter);
+  }
+
+  function resetFilters() {
+    setDraft(defaults);
+    showFirstPage({ ...defaults, ...defaultRange });
+  }
 
   function apply(event: FormEvent) {
     event.preventDefault();
@@ -104,31 +129,11 @@ function AuditReader({ actor, zone }: { actor: string; zone: string }) {
       return;
     }
     if (page.data?.actions) setActions(page.data.actions);
-    setInvalid(false);
-    setCursors([null]);
-    setPageIndex(0);
-    setFilter({ ...draft, ...range, search: draft.search.trim() });
+    showFirstPage({ ...draft, ...range, search: draft.search.trim() });
   }
 
   return (
     <>
-      <div className="audit-toolbar">
-        <p>{t("privacy")}</p>
-        {mayClear && (
-          <Button
-            type="button"
-            variant="danger"
-            disabled={!online || clear.isPending}
-            onClick={() => {
-              clear.reset();
-              setConfirmClear(true);
-            }}
-          >
-            <Trash2 size={16} aria-hidden="true" />
-            {t("clear")}
-          </Button>
-        )}
-      </div>
       {clear.isSuccess && (
         <Notice kind="success">
           {t("cleared", { count: clear.data.removed })}
@@ -162,73 +167,131 @@ function AuditReader({ actor, zone }: { actor: string; zone: string }) {
         </div>
       </Dialog>
       {!online && <Notice kind="error">{t("offline")}</Notice>}
-      <form className="panel audit-filters" onSubmit={apply}>
-        <Field id={`${id}-from`} label={t("from")}>
-          <input
-            type="date"
-            value={draft.from}
-            onChange={(e) => setDraft({ ...draft, from: e.target.value })}
-            required
-          />
-        </Field>
-        <Field id={`${id}-to`} label={t("to")}>
-          <input
-            type="date"
-            value={draft.to}
-            onChange={(e) => setDraft({ ...draft, to: e.target.value })}
-            required
-          />
-        </Field>
-        <Field id={`${id}-zone`} label={t("zone")}>
-          <input
-            value={draft.zone}
-            onChange={(e) => setDraft({ ...draft, zone: e.target.value })}
-            required
-          />
-        </Field>
-        <Field id={`${id}-action`} label={t("action")}>
-          <select
-            value={draft.action}
-            onChange={(e) => setDraft({ ...draft, action: e.target.value })}
-          >
-            <option value="">{t("all")}</option>
-            {draft.action && !options.includes(draft.action) && (
-              <option value={draft.action}>
-                {actionLabel(t, draft.action)}
-              </option>
-            )}
-            {options.map((action) => (
-              <option key={action} value={action}>
-                {actionLabel(t, action)} · {action}
-              </option>
-            ))}
-          </select>
-        </Field>
-        <div className="audit-search">
-          <Field id={`${id}-search`} label={t("search")} hint={t("searchHint")}>
-            <input
-              type="search"
-              maxLength={160}
-              value={draft.search}
-              onChange={(e) => setDraft({ ...draft, search: e.target.value })}
-            />
-          </Field>
+      <div className="result-tools audit-result-tools">
+        <div
+          className="audit-applied"
+          ref={appliedSummary}
+          role="group"
+          aria-label={t("appliedFilters")}
+          aria-live="polite"
+          tabIndex={-1}
+        >
+          <p className="result-filter-context">
+            {t("window", {
+              from: displayDate(firstDay),
+              to: displayDate(lastDay),
+              zone: filter.zone,
+            })}
+          </p>
+          {filter.action && (
+            <span className="badge">
+              {t("appliedAction", { action: actionLabel(t, filter.action) })}
+            </span>
+          )}
+          {filter.search && (
+            <span className="badge">
+              {t("appliedSearch", { search: filter.search })}
+            </span>
+          )}
         </div>
-        <div className="audit-filter-actions">
-          <Button disabled={!online}>{t("apply")}</Button>
+        {activeFilters > 0 && (
           <Button
             type="button"
-            variant="secondary"
-            disabled={!online || page.isFetching}
-            onClick={() => void page.refetch()}
+            variant="ghost"
+            disabled={!online}
+            onClick={() => {
+              resetFilters();
+              appliedSummary.current?.focus();
+            }}
           >
-            {t("refresh")}
+            {t("reset")}
           </Button>
-        </div>
-      </form>
-      {invalid && <Notice kind="error">{t("rangeError")}</Notice>}
-      <p className="audit-window">{t("window", { zone: filter.zone })}</p>
-      {page.isError ? (
+        )}
+        <Button
+          type="button"
+          variant="secondary"
+          disabled={!online || page.isFetching}
+          onClick={() => void page.refetch()}
+        >
+          {t("refresh")}
+        </Button>
+        <ResultFilter label={t("filters")} activeCount={activeFilters}>
+          <form className="audit-filters" onSubmit={apply}>
+            <Field id={`${id}-from`} label={t("from")}>
+              <input
+                type="date"
+                value={draft.from}
+                onChange={(e) => setDraft({ ...draft, from: e.target.value })}
+                required
+              />
+            </Field>
+            <Field id={`${id}-to`} label={t("to")}>
+              <input
+                type="date"
+                value={draft.to}
+                onChange={(e) => setDraft({ ...draft, to: e.target.value })}
+                required
+              />
+            </Field>
+            <Field id={`${id}-zone`} label={t("zone")}>
+              <input
+                value={draft.zone}
+                onChange={(e) => setDraft({ ...draft, zone: e.target.value })}
+                required
+              />
+            </Field>
+            <Field id={`${id}-action`} label={t("action")}>
+              <select
+                value={draft.action}
+                onChange={(e) => setDraft({ ...draft, action: e.target.value })}
+              >
+                <option value="">{t("all")}</option>
+                {draft.action && !options.includes(draft.action) && (
+                  <option value={draft.action}>
+                    {actionLabel(t, draft.action)}
+                  </option>
+                )}
+                {options.map((action) => (
+                  <option key={action} value={action}>
+                    {actionLabel(t, action)} · {action}
+                  </option>
+                ))}
+              </select>
+            </Field>
+            <div className="audit-search">
+              <Field
+                id={`${id}-search`}
+                label={t("search")}
+                hint={t("searchHint")}
+              >
+                <input
+                  type="search"
+                  maxLength={160}
+                  value={draft.search}
+                  onChange={(e) =>
+                    setDraft({ ...draft, search: e.target.value })
+                  }
+                />
+              </Field>
+            </div>
+            <div className="audit-filter-actions">
+              <Button disabled={!online}>{t("apply")}</Button>
+              {activeFilters === 0 && (
+                <Button
+                  type="button"
+                  variant="secondary"
+                  disabled={!online}
+                  onClick={resetFilters}
+                >
+                  {t("reset")}
+                </Button>
+              )}
+            </div>
+            {invalid && <Notice kind="error">{t("rangeError")}</Notice>}
+          </form>
+        </ResultFilter>
+      </div>
+      {!online && !page.data ? null : page.isError ? (
         <ErrorState retry={() => void page.refetch()} />
       ) : page.isPending ? (
         <Loading />
@@ -342,6 +405,23 @@ function AuditReader({ actor, zone }: { actor: string; zone: string }) {
           </div>
         </>
       )}
+      <div className="audit-toolbar">
+        <p>{t("privacy")}</p>
+        {mayClear && (
+          <Button
+            type="button"
+            variant="danger"
+            disabled={!online || clear.isPending}
+            onClick={() => {
+              clear.reset();
+              setConfirmClear(true);
+            }}
+          >
+            <Trash2 size={16} aria-hidden="true" />
+            {t("clear")}
+          </Button>
+        )}
+      </div>
     </>
   );
 }

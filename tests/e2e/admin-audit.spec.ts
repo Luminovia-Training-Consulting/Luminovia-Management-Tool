@@ -108,6 +108,13 @@ test("administrators and management can inspect redacted activity with role-appr
                 exact: true,
             }),
         ).toBeVisible();
+        const filterTrigger = page.getByText("Filter", {exact: true});
+        const searchField = page.getByLabel("Im Protokoll suchen", {exact: true});
+        await expect(searchField).toBeHidden();
+        await filterTrigger.focus();
+        await expect(filterTrigger).toBeFocused();
+        await page.keyboard.press("Enter");
+        await expect(searchField).toBeVisible();
         await page.getByLabel("Im Protokoll suchen", {exact: true}).fill(suffix);
         await page
             .getByLabel("Aktion", {exact: true})
@@ -116,6 +123,7 @@ test("administrators and management can inspect redacted activity with role-appr
             .getByRole("button", {name: "Filter anwenden", exact: true})
             .click();
         await expect(page.getByRole("article")).toHaveCount(40);
+        await expect(page.getByRole("group", {name: "Angewendete Protokollfilter"})).toContainText(suffix);
         await expect(page.getByText(label, {exact: true})).toHaveCount(40);
         await expect(page.getByText(secret, {exact: true})).toHaveCount(0);
         expect(
@@ -157,6 +165,7 @@ test("administrators and management can inspect redacted activity with role-appr
         await login(managerPage, manager.email);
         await managerPage.goto("/admin/audit");
         await expect(managerPage.getByRole("heading", {name: "Verwaltungsprotokoll", exact: true})).toBeVisible();
+        await managerPage.getByText("Filter", {exact: true}).click();
         await managerPage.getByLabel("Im Protokoll suchen", {exact: true}).fill(suffix);
         await managerPage.getByLabel("Aktion", {exact: true}).selectOption("taxonomy.created");
         await managerPage.getByRole("button", {name: "Filter anwenden", exact: true}).click();
@@ -178,9 +187,11 @@ test("administrators and management can inspect redacted activity with role-appr
         await checked(
             service.from("user_roles").delete().eq("user_id", administrator.id),
         );
-        await page.getByRole("button", {name: "Refresh", exact: true}).click();
+        // The account boundary may remove the reader before another click is possible.
+        await page.reload();
+        await expect(page.getByRole("alert")).toHaveText(/Dein Konto hat keinen Portalzugriff\.|Your account does not have portal access\./);
+        await expect(page.getByRole("article", {includeHidden: true})).toHaveCount(0);
         await expect(page.getByText(label, {exact: true})).toHaveCount(0);
-        await expect(page.getByRole("alert")).toBeVisible();
         // Restore portal access as a lecturer without restoring audit access.
         await checked(
             service.from("user_roles").insert({

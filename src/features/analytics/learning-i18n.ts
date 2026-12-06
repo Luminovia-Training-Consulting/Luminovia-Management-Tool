@@ -19,7 +19,10 @@ const labels = {
   company: ["Unternehmen", "Company"],
   staff: ["Kursverwaltung", "Course management"],
   organisation: ["Unternehmen auswählen", "Select company"],
-  allOrganisations: ["Alle Unternehmen", "All companies"],
+  allOrganisations: [
+    "Alle zugänglichen Unternehmen",
+    "All accessible companies",
+  ],
   period: ["Zeitraum", "Date range"],
   around: ["Rund um den aktuellen Monat", "Around the current month"],
   historyYear: ["Letzte zwölf Monate bis heute", "Last twelve months to date"],
@@ -35,6 +38,7 @@ const labels = {
   resetFilters: ["Filter zurücksetzen", "Reset filters"],
   reportFilters: ["Auswertung filtern", "Filter report"],
   search: ["Kurs oder Klasse suchen", "Search course or class"],
+  appliedSearch: ["Suchbegriff „{{search}}“", "Search term “{{search}}”"],
   applySearch: ["Suchen", "Search"],
   zone: ["Zeitzone der Auswertung: {{zone}}", "Report time zone: {{zone}}"],
   cohortBasis: [

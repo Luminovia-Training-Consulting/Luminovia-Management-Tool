@@ -93,6 +93,12 @@ function AnalyticsView({
     enabled: Boolean(scope && analyticsUntil(period)),
   });
   if (!scope) return <p className="panel">{t("unavailable")}</p>;
+  const reportScope =
+    scope === "company"
+      ? (company?.name ?? t("company"))
+      : scope === "staff"
+        ? (staffCompany?.name ?? t("allOrganisations"))
+        : t("personal");
   const selectedCurrency = query.data?.months.some(
     (month) => month.currencies[currency],
   )
@@ -115,11 +121,8 @@ function AnalyticsView({
     <>
       <div className="result-tools">
         <p className="result-filter-context">
-          {reportDateLabel(period, i18n.language)}
-          {(scope === "company" && company) ||
-          (scope === "staff" && staffCompany)
-            ? ` · ${(scope === "company" ? company : staffCompany)?.name}`
-            : ""}
+          <strong>{reportScope}</strong>
+          {` · ${reportDateLabel(period, i18n.language)}`}
         </p>
         <ResultFilter
           label={t("reportFilters")}

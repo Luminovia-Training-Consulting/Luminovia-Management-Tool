@@ -27,6 +27,7 @@ import {
   profileQuery,
   userRolesQuery,
 } from "../../lib/queries";
+import "./navigation.css";
 
 type AdministrationContext = {
   links: ReturnType<typeof administrationLinks>;
@@ -110,7 +111,10 @@ export function AdminNavigation() {
   return (
     <>
       {showSectionNavigation && (
-        <nav className="section-navigation" aria-label={t("admin")}>
+        <nav
+          className="section-navigation admin-section-navigation"
+          aria-label={t("admin")}
+        >
           <SectionLink
             to="/admin"
             className="tone-card"

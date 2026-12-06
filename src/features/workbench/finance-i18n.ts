@@ -4,12 +4,16 @@ const de = {
   timesheets: "Zeiterfassung",
   timesheetsHelp:
     "Erfasse tatsächlich geleistete Unterrichtszeit für eigene bestätigte Termine. Das vereinbarte Honorar bleibt unverändert. Eingereichte und freigegebene Stände sind vor direkter Bearbeitung geschützt.",
-  controlCenter: "Control Center",
+  controlCenter: "Leitstand",
+  shortcuts: "Verwandte Verwaltungsbereiche",
+  upcomingStarts: "Offene Kursstarts",
+  upcomingStartsScope:
+    "Erste Unterrichtstermine in den vergangenen 24 Stunden und in den nächsten sieben Tagen.",
   trainingOverview: "Kursbetrieb und Forderungen",
   operationalOverview: "Operative Übersicht",
   monitoring: "Fristen, Vorbereitung und Qualität",
   controlHelp:
-    "Verfolge offene Besetzungen, fehlende Unterlagen, Aufgaben und Kursvorbereitung im gewählten Zeitraum.",
+    "Verfolge offene Besetzungen, fehlende Lehrdateien und Unternehmensanfragen im gewählten Zeitraum.",
   from: "Zeitraum von",
   until: "Zeitraum bis (ausschließlich)",
   apply: "Zeitraum anzeigen",
@@ -142,11 +146,15 @@ const en: Record<keyof typeof de, string> = {
   timesheetsHelp:
     "Record teaching time actually delivered for your confirmed sessions. Accepted compensation stays unchanged. Submitted and approved versions are protected from direct editing.",
   controlCenter: "Control Center",
+  shortcuts: "Related administration areas",
+  upcomingStarts: "Course starts with open preparation",
+  upcomingStartsScope:
+    "First teaching sessions in the past 24 hours and the next seven days.",
   trainingOverview: "Training operations and receivables",
   operationalOverview: "Operations overview",
   monitoring: "Deadlines, preparation and quality",
   controlHelp:
-    "Track unstaffed courses, missing materials, tasks and preparation within the selected period.",
+    "Track unstaffed courses, missing teaching materials and company requests within the selected period.",
   from: "Period from",
   until: "Period until (exclusive)",
   apply: "Show period",

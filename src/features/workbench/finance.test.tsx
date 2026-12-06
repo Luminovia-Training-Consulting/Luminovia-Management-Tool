@@ -122,8 +122,28 @@ function mount(view: React.ReactNode) {
 
 it("loads the Control Center's confirmed figures only when its shared period is applied", async () => {
   const user = userEvent.setup();
+  fake.responses.get_my_permissions = [
+    "jobs.manage",
+    "finance.manage",
+    "courses.manage",
+  ];
+  fake.responses.course_start_planning = {
+    can_manage: true,
+    staff: [],
+    items: [],
+  };
   mount(<ControlCenterPage />);
   expect(await screen.findByText("Fictional unstaffed course")).toBeVisible();
+  expect(
+    screen.getByRole("heading", { level: 1, name: "Leitstand" }),
+  ).toBeVisible();
+  const starts = screen.getByRole("group", { name: "Offene Kursstarts" });
+  expect(starts).toHaveTextContent(
+    "Erste Unterrichtstermine in den vergangenen 24 Stunden und in den nächsten sieben Tagen.",
+  );
+  expect(
+    screen.getByRole("link", { name: "Offene Kursstarts" }),
+  ).toHaveAttribute("href", `#${starts.id}`);
   expect(
     within(
       screen.getByRole("region", { name: "Aufträge ohne Lehrdateien" }),
@@ -136,6 +156,9 @@ it("loads the Control Center's confirmed figures only when its shared period is 
     screen.getByRole("region", { name: "Finanzen bestätigter Aufträge" }),
   );
   const table = await forecast.findByRole("table");
+  expect(
+    table.compareDocumentPosition(starts) & Node.DOCUMENT_POSITION_FOLLOWING,
+  ).toBeTruthy();
   expect(
     within(table).getByRole("columnheader", {
       name: "Vereinbarte Dozentenkosten",
@@ -180,14 +203,47 @@ it("loads the Control Center's confirmed figures only when its shared period is 
   ).toHaveTextContent(
     `${formatUtcDate(dates.p_from, "de")} bis ${formatUtcDate(dates.p_until, "de")}`,
   );
+  expect(
+    fake.rpc.mock.calls.filter(([name]) => name === "course_start_planning"),
+  ).toEqual([["course_start_planning", {}, { get: true }]]);
 
   await act(async () => {
     await i18n.changeLanguage("en");
   });
   expect(screen.getByRole("heading", { name: "Control Center" })).toBeVisible();
+  expect(starts).toHaveTextContent(
+    "First teaching sessions in the past 24 hours and the next seven days.",
+  );
   expect(
     screen.getByText("Ratings appear only after at least three responses."),
   ).toBeVisible();
+});
+
+/** Navigation uses current permissions even when the separate report has no rows to show. */
+it("keeps authorised shortcuts visible while the report loads and after it fails", async () => {
+  let finish!: () => void;
+  const pending = new Promise((resolve) => {
+    finish = () => resolve(null);
+  });
+  fake.responses.get_my_permissions = ["jobs.manage", "audit.activity.read"];
+  fake.responses.control_center = pending;
+  fake.errors.control_center = new Error("Fictional report failure");
+  mount(<ControlCenterPage />);
+  const shortcuts = within(
+    await screen.findByRole("navigation", {
+      name: "Verwandte Verwaltungsbereiche",
+    }),
+  );
+  expect(screen.getByText("Wird geladen …")).toBeVisible();
+  expect(
+    shortcuts.getByRole("link", { name: "Auftragsänderungen" }),
+  ).toHaveAttribute("href", "/changes");
+  expect(
+    shortcuts.getByRole("link", { name: "Administrativen Verlauf öffnen" }),
+  ).toHaveAttribute("href", "/admin/audit");
+  await act(async () => finish());
+  expect(await screen.findByRole("alert")).toBeVisible();
+  expect(shortcuts.getAllByRole("link")).toHaveLength(2);
 });
 
 it("keeps a compact request queue and searches across its entire permitted result set", async () => {
