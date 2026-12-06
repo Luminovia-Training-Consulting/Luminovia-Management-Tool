@@ -200,9 +200,12 @@ export function JobLifecyclePanel({
     info.confirmed_count ??
     info.claims.filter((claim) => claim.status === "confirmed").length;
   const hasVacancy = confirmedCount < capacity;
-  const canAssign = info.can_manage && job.status === "published" && hasVacancy;
+  const canAssign =
+    info.can_manage &&
+    (job.status === "published" || info.can_assign_unpublished) &&
+    hasVacancy;
   const needsPublication =
-    info.can_manage && job.status === "draft" && hasVacancy;
+    info.can_manage && job.status === "draft" && !canAssign && hasVacancy;
   const otherAmendments = amendmentCandidates.filter(
     (candidate) =>
       !info.claims.some((claim) => claim.id === candidate.claim_id),

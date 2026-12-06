@@ -47,6 +47,7 @@ export interface JobLifecycle {
   partial_replaceable_claim_ids?: string[];
   can_edit_schedule?: boolean;
   can_edit_course_details?: boolean;
+  can_assign_unpublished?: boolean;
   can_duplicate: boolean;
   organisation_id?: string | null;
   can_reassign_company?: boolean;

@@ -111,12 +111,12 @@ export function ManualAssignment({
             p_claim_id: replacement.claimId,
             p_reason: reasonText.trim(),
           })
-        : await db().rpc(
-            needsException
-              ? "manual_assign_job_with_exception"
-              : "manual_assign_job",
-            { ...input, p_job_id: jobId },
-          );
+        : needsException
+          ? await db().rpc("manual_assign_job_with_exception", {
+              ...input,
+              p_job_id: jobId,
+            })
+          : await db().rpc("manual_assign_job", { ...input, p_job_id: jobId });
       if (error) throw error;
       return data as { status: string; claim_id?: string };
     },

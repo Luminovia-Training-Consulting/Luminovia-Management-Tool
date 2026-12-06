@@ -197,12 +197,17 @@ declare
   requirement_check constant text := 'private.takeover_requirements(j.id,p_lecturer_id,';
   insert_point constant text := 'insert into public.assignment_sessions(claim_id,lecturer_id,starts_at,ends_at)';
   role_check constant text := $anchor$if not private.has_permission('jobs.manage')$anchor$;
-  lock_point constant text := 'eligibility=private.assignment_replacement_eligibility(j.id,p_lecturer_id,null);';
+  status_guard constant text := $anchor$j.status<>'published'$anchor$;
+  status_write constant text := 'update public.jobs set status=case when(select count(*)';
+  retry_guard constant text := 'if c.job_id<>p_job_id then';
 begin
   if cardinality(string_to_array(definition, eligibility_check)) <> 2
     or cardinality(string_to_array(definition, requirement_check)) <> 2
     or cardinality(string_to_array(definition, insert_point)) <> 2
-    or cardinality(string_to_array(definition, role_check)) <> 2 then
+    or cardinality(string_to_array(definition, role_check)) <> 2
+    or cardinality(string_to_array(definition, status_guard)) <> 2
+    or cardinality(string_to_array(definition, status_write)) <> 2
+    or cardinality(string_to_array(definition, retry_guard)) <> 2 then
     raise exception 'Expected the current staff allocation transaction';
   end if;
   definition := replace(definition, 'CREATE OR REPLACE FUNCTION private.confirm_staff_job_assignment(',
@@ -210,10 +215,21 @@ begin
   definition := replace(definition, 'p_replacement boolean)', 'p_replacement boolean, p_exception boolean)');
   definition := replace(definition, role_check, 'if p_exception is null or (p_replacement and p_exception) then
     raise invalid_parameter_value; end if; ' || role_check);
-  definition := replace(definition, lock_point, 'perform 1 from public.organisations
+  definition := replace(definition, eligibility_check, 'perform 1 from public.organisations
     where id = private.takeover_company(j.id,p_lecturer_id) for share;
     eligibility=case when p_exception then private.staff_assignment_eligibility(j.id,p_lecturer_id,true)
       else private.assignment_replacement_eligibility(j.id,p_lecturer_id,null) end;');
+  -- A course order may receive a confirmed allocation while its offer remains
+  -- a draft. The marketplace can only be opened by the existing publish flow.
+  definition := replace(definition, status_guard, $new$
+    (j.status<>'published' and not (j.status='draft' and j.course_run_id is not null and not p_replacement))
+  $new$);
+  definition := replace(definition, status_write,
+    $new$update public.jobs set status=case when j.status='draft' then 'draft' when(select count(*)$new$);
+  definition := replace(definition, retry_guard, $new$
+    if c.job_id<>p_job_id or p_exception is distinct from exists(
+      select 1 from private.staff_assignment_requirement_overrides where claim_id=c.id) then
+  $new$);
   definition := replace(definition, requirement_check, 'private.takeover_requirements_with_exception(j.id,p_lecturer_id,');
   definition := replace(definition,
     '(select max(ends_at) from public.job_sessions where job_id=j.id)) gate;',
@@ -251,10 +267,15 @@ do $migration$
 declare
   definition text := pg_get_functiondef('private.manual_assignment_candidates(uuid,text)'::regprocedure);
   marker constant text := 'when matched.eligibility <> ''eligible'' then matched.eligibility';
+  draft_gate constant text := $anchor$when j.status <> 'published' then 'unavailable'$anchor$;
+  capability constant text := $anchor$'can_edit_course_details',manager$anchor$;
 begin
-  if cardinality(string_to_array(definition, marker)) <> 2 then
+  if cardinality(string_to_array(definition, marker)) <> 2
+    or cardinality(string_to_array(definition, draft_gate)) <> 2 then
     raise exception 'Expected the staff candidate eligibility projection';
   end if;
+  definition := replace(definition, draft_gate,
+    $new$when j.status <> 'published' and not (j.status='draft' and j.course_run_id is not null) then 'unavailable'$new$);
   execute replace(definition, marker, $new$
     when matched.eligibility in ('not_eligible','prerequisite_missing') and matched.quote is not null then
       case private.staff_assignment_eligibility(j.id,matched.id,true)
@@ -262,6 +283,13 @@ begin
         when 'conflict' then 'conflict'
         else matched.eligibility end
     $new$ || marker);
+  definition := pg_get_functiondef('private.job_lifecycle(uuid)'::regprocedure);
+  if cardinality(string_to_array(definition, capability)) <> 2 then
+    raise exception 'Expected the staff lifecycle capability projection';
+  end if;
+  execute replace(definition, capability, $new$
+    'can_assign_unpublished',manager and j.status='draft' and j.course_run_id is not null,
+  $new$ || capability);
 end
 $migration$;
 

@@ -1207,6 +1207,12 @@ const rankedAssignmentCandidates = {
   ...manualAssignmentCandidates,
   items: object({
     ...manualAssignmentCandidates.items.properties,
+    eligibility: {
+      enum: [
+        ...manualAssignmentCandidates.items.properties.eligibility.enum,
+        "exception_available",
+      ],
+    },
     match_reasons: candidateMatchReasons,
   }),
 };
@@ -3516,6 +3522,41 @@ const nativePaths = {
     },
     manualAssignmentReceipt,
   ),
+  "/rest/v1/rpc/manual_assign_job_with_exception": rpc(
+    "native_manual_assign_job_with_exception",
+    "Jobs",
+    "Allocate a teaching block with a prerequisite exception",
+    "Requires current job management authority and a reviewed full-block allocation. Waives topic, CV and agreement checks for this allocation. Status, position, pricing, schedule, overlap and company rejection rules still apply. A course-linked draft stays private. Only a confirmed receipt with a claim ID confirms the allocation.",
+    {
+      p_job_id: uuid,
+      p_lecturer_id: uuid,
+      p_terms_version: { ...version, minimum: 1 },
+      p_expected_job_version: { ...version, minimum: 1 },
+      ...idempotency,
+    },
+    manualAssignmentReceipt,
+  ),
+  "/rest/v1/rpc/takeover_exemption": rpc(
+    "native_takeover_exemption",
+    "Jobs",
+    "Read an assignment prerequisite exemption",
+    "Required role: administrator or owner. Returns the current exemption for the active lecturer account or company.",
+    { p_kind: { enum: ["lecturer", "organisation"] }, p_id: uuid },
+    boolean,
+  ),
+  "/rest/v1/rpc/set_takeover_exemption": rpc(
+    "native_set_takeover_exemption",
+    "Jobs",
+    "Set an assignment prerequisite exemption",
+    "Required role: administrator or owner. Supply the previous setting to detect concurrent changes. Repeating an already applied setting is safe.",
+    {
+      p_kind: { enum: ["lecturer", "organisation"] },
+      p_id: uuid,
+      p_exempt: boolean,
+      p_expected: boolean,
+    },
+    boolean,
+  ),
   "/rest/v1/rpc/job_replacement_candidates": rpc(
     "native_job_replacement_candidates",
     "Jobs",
@@ -3716,6 +3757,7 @@ const nativePaths = {
       can_edit: boolean,
       can_edit_schedule: boolean,
       can_edit_course_details: boolean,
+      can_assign_unpublished: boolean,
       can_edit_metadata: boolean,
       replaceable_claim_ids: { type: "array", items: uuid },
       partial_replaceable_claim_ids: { type: "array", items: uuid },

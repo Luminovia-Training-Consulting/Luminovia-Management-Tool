@@ -64,7 +64,10 @@ await withTestDatabase("course_takeover", async ({ sql, actor }) => {
   };
   const claim = async (who, job, request = randomUUID(), version = 1) =>
     JSON.parse(
-      await actor(who, `select public.claim_job(${q(job)},${q(request)},${version})`),
+      await actor(
+        who,
+        `select public.claim_job(${q(job)},${q(request)},${version})`,
+      ),
     );
   const assign = async (who, job) =>
     JSON.parse(
@@ -130,7 +133,9 @@ await withTestDatabase("course_takeover", async ({ sql, actor }) => {
     (await assign(companyLecturer, companyJob)).status,
     "prerequisite_missing",
   );
-  await sql(`update public.contracts set status='expired' where user_id=${q(companyLecturer)}`);
+  await sql(
+    `update public.contracts set status='expired' where user_id=${q(companyLecturer)}`,
+  );
   await takeoverCompanyFixture(sql, manager, company);
   const companyAccepted = await assign(companyLecturer, companyJob);
   assert.equal(companyAccepted.status, "confirmed");
@@ -173,7 +178,9 @@ await withTestDatabase("course_takeover", async ({ sql, actor }) => {
     claim(manager, adminJob, key, adminQuote.terms_version);
   assert.equal((await adminAccept()).status, "conflict");
   assert.equal(
-    await sql(`select count(*) from public.job_claims where job_id=${q(adminJob)}`),
+    await sql(
+      `select count(*) from public.job_claims where job_id=${q(adminJob)}`,
+    ),
     "0",
   );
   await sql(`delete from public.personal_events where user_id=${q(manager)}`);
@@ -182,22 +189,128 @@ await withTestDatabase("course_takeover", async ({ sql, actor }) => {
   assert.equal(adminReceipt.status, "confirmed");
   assert.deepEqual(await adminAccept(adminKey), adminReceipt);
   assert.equal(
-    await sql(`select (contract_id is null and total_amount=40) from public.job_claims where id=${q(adminReceipt.claim_id)}`),
+    await sql(
+      `select (contract_id is null and total_amount=40) from public.job_claims where id=${q(adminReceipt.claim_id)}`,
+    ),
     "t",
   );
   assert.equal(
-    await actor(manager, `select count(*) from public.assignment_sessions where claim_id=${q(adminReceipt.claim_id)}`),
+    await actor(
+      manager,
+      `select count(*) from public.assignment_sessions where claim_id=${q(adminReceipt.claim_id)}`,
+    ),
     "2",
   );
   const assignedJobs = `array[${q(direct)}::uuid,${q(adminJob)}::uuid]`;
-  for (const projection of ["assignment_job_titles", "assignment_calendar_metadata"]) {
+  for (const projection of [
+    "assignment_job_titles",
+    "assignment_calendar_metadata",
+  ]) {
     const ownAssignments = JSON.parse(
       await actor(manager, `select public.${projection}(${assignedJobs})`),
     );
-    assert.deepEqual(ownAssignments.map(({ id }) => id), [adminJob]);
+    assert.deepEqual(
+      ownAssignments.map(({ id }) => id),
+      [adminJob],
+    );
   }
   assert.equal((await claim(manager, overlapJob)).status, "conflict");
   assert.equal((await claim(manager, companyJob)).status, "not_eligible");
+
+  // Staff can allocate an unpublished course order without exposing it.
+  // Waiving a single allocation does not grant an account exemption.
+  const [unqualified, privateDraft, conflictedDraft] = Array.from(
+    { length: 3 },
+    randomUUID,
+  );
+  await sql(`
+    insert into auth.users(id,email,email_confirmed_at)
+      values (${q(unqualified)}, ${q(unqualified + "@example.invalid")}, now());
+    insert into public.user_roles(user_id,role) values (${q(unqualified)},'lecturer');
+    insert into public.jobs(id,course_run_id,title,customer_name,delivery_type,status,amount,currency,rate_unit,total_amount,terms,requires_contract)
+    values
+      (${q(privateDraft)},${q(run)},'Fictional private order','Fictional','online','draft',100,'EUR','fixed_total',100,'Terms',true),
+      (${q(conflictedDraft)},${q(run)},'Fictional conflicting order','Fictional','online','draft',100,'EUR','fixed_total',100,'Terms',true);
+    insert into public.job_sessions(job_id,starts_at,ends_at) values
+      (${q(privateDraft)},'2040-03-10 09:00Z','2040-03-10 10:00Z'),
+      (${q(conflictedDraft)},'2040-03-10 09:30Z','2040-03-10 10:30Z');
+  `);
+  const candidateList = async (job) =>
+    JSON.parse(
+      await actor(
+        manager,
+        `select public.manual_assignment_candidates(${q(job)})`,
+      ),
+    );
+  assert.equal(
+    (await candidateList(privateDraft)).find(({ id }) => id === unqualified)
+      ?.eligibility,
+    "exception_available",
+  );
+  const allocate = async (job, request) =>
+    JSON.parse(
+      await actor(
+        manager,
+        `select public.manual_assign_job_with_exception(${q(job)},${q(unqualified)},1,1,${q(request)})`,
+      ),
+    );
+  const allocationRequest = randomUUID();
+  const allocated = await allocate(privateDraft, allocationRequest);
+  assert.equal(allocated.status, "confirmed");
+  assert.deepEqual(await allocate(privateDraft, allocationRequest), allocated);
+  assert.equal(
+    await sql(`select status from public.jobs where id=${q(privateDraft)}`),
+    "draft",
+  );
+  assert.equal(
+    await sql(
+      `select count(*) from private.staff_assignment_requirement_overrides where claim_id=${q(allocated.claim_id)}`,
+    ),
+    "1",
+  );
+  assert.equal(
+    await actor(
+      manager,
+      `select public.takeover_exemption('lecturer',${q(unqualified)})`,
+    ),
+    "f",
+  );
+  await assert.rejects(() =>
+    actor(
+      unqualified,
+      `select public.set_takeover_exemption('lecturer',${q(unqualified)},true,false)`,
+    ),
+  );
+  assert.equal(
+    (await allocate(conflictedDraft, randomUUID())).status,
+    "conflict",
+  );
+  assert.equal(
+    await actor(
+      manager,
+      `select public.set_takeover_exemption('lecturer',${q(unqualified)},true,false)`,
+    ),
+    "t",
+  );
+  assert.equal(
+    await actor(
+      manager,
+      `select public.takeover_exemption('lecturer',${q(unqualified)})`,
+    ),
+    "t",
+  );
+  assert.equal(
+    (await candidateList(conflictedDraft)).find(({ id }) => id === unqualified)
+      ?.eligibility,
+    "conflict",
+  );
+  assert.equal(
+    await actor(
+      manager,
+      `select public.set_takeover_exemption('organisation',${q(company)},true,false)`,
+    ),
+    "t",
+  );
 
   console.log(
     "PASS lecturer and company prerequisites, administrator self-claims, quote, calendar conflicts and idempotency",
