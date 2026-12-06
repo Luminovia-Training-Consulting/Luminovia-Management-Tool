@@ -217,7 +217,7 @@ await withTestDatabase("lecturer_matching", async ({ sql, actor }) => {
   ]);
   assert.equal(
     rows.find((candidate) => candidate.id === expired).eligibility,
-    "not_eligible",
+    "exception_available",
   );
   assert.deepEqual(
     rows.find((candidate) => candidate.id === expired).match_reasons,
@@ -225,12 +225,12 @@ await withTestDatabase("lecturer_matching", async ({ sql, actor }) => {
   );
   assert.equal(
     rows.find((candidate) => candidate.id === wrongLanguage).eligibility,
-    "not_eligible",
+    "exception_available",
   );
   assert.equal(
     rows.find((candidate) => candidate.id === unattested).eligibility,
-    "not_eligible",
-    "binding a clean document is not an attestation of that exact document",
+    "exception_available",
+    "an unattested document needs an explicit staff exception for this assignment",
   );
   await assert.rejects(
     () => rpc(suitable, "manual_assignment_candidates", job),
