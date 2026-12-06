@@ -1,0 +1,19 @@
+# Install on the independent reader only. The reader configuration supplies paths, never key contents.
+[Unit]
+Description=Luminovia independent recovery reader (%i)
+Wants=network-online.target
+After=network-online.target docker.service
+RequiresMountsFor=/var/lib/luminovia-recovery/replicas /opt/luminovia-recovery/source
+
+[Service]
+Type=oneshot
+User=root
+UMask=0077
+ExecStart=/usr/bin/python3 /opt/luminovia-recovery/source/deploy/hostinger/backups/recovery_reader.py %i --config /etc/luminovia-recovery/reader.json
+TimeoutStartSec=6h
+TimeoutStopSec=5min
+PrivateTmp=true
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/luminovia-recovery/replicas /opt/luminovia-recovery/source/.local/hostinger

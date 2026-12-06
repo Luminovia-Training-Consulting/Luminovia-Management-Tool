@@ -90,6 +90,7 @@ export async function restoreComplete({
                                           backup,
                                           identity,
                                           age = "age",
+                                          report = resolve(backup, "desktop-restore-result.json"),
                                           image,
                                           credentialLedger,
                                           inspectRestored,
@@ -377,10 +378,7 @@ export async function restoreComplete({
                 "OS binaries, pinned image layers and reconstructible caches require reinstall/pull/signature refresh from the recorded inventories.",
             ],
         };
-        await writePrivateJsonAtomic(
-            resolve(backup, "desktop-restore-result.json"),
-            result,
-        );
+        await writePrivateJsonAtomic(resolve(report), result);
         // An imported trusted operator can inspect/rehearse against this already
         // verified native baseline. There is intentionally no CLI arbitrary SQL
         // or apply mode, and the independent baseline result is written first.
@@ -406,7 +404,7 @@ if (
 ) {
     const options = {};
     for (let i = 2; i < process.argv.length; i += 2) {
-        assert(["--backup", "--identity", "--age"].includes(process.argv[i]));
+        assert(["--backup", "--identity", "--age", "--report"].includes(process.argv[i]));
         options[process.argv[i].slice(2)] = process.argv[i + 1];
     }
     try {

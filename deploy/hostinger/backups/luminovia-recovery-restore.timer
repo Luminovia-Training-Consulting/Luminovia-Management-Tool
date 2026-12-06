@@ -1,0 +1,11 @@
+[Unit]
+Description=Luminovia weekly isolated native restore rehearsal
+
+[Timer]
+OnCalendar=Sun *-*-* 05:45:00 UTC
+AccuracySec=1min
+Persistent=true
+Unit=luminovia-recovery-reader@drill.service
+
+[Install]
+WantedBy=timers.target

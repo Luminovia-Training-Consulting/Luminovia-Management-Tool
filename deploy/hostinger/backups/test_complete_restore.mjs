@@ -3,7 +3,7 @@
  */
 import assert from "node:assert/strict";
 import {createHash} from "node:crypto";
-import {cp, lstat, mkdir, mkdtemp, readFile, rm, writeFile} from "node:fs/promises";
+import {lstat, mkdir, mkdtemp, readFile, rm, writeFile} from "node:fs/promises";
 import {dirname, resolve} from "node:path";
 import {fileURLToPath} from "node:url";
 import {candidateDatabaseImage, createIsolatedDatabase} from "../restore-check.mjs";
@@ -92,9 +92,24 @@ try {
     assert.equal(generated.status, "complete");
     const sourceManifest = await readFile(resolve(generated.backup, "manifest.json"));
     const sourceManifestSha256 = createHash("sha256").update(sourceManifest).digest("hex");
-    const replica = resolve(temporary, "independent-reader", "copied-backup");
-    await mkdir(dirname(replica), {recursive: true, mode: 0o700});
-    await cp(generated.backup, replica, {recursive: true});
+    const replicas = resolve(temporary, "independent-reader", "replicas");
+    const pin = resolve(temporary, "authorised-source-pin.json");
+    const config = resolve(temporary, "reader.json");
+    const reader = resolve(here, "recovery_reader.py");
+    await mkdir(replicas, {recursive: true, mode: 0o700});
+    const receipt = await collectCommand("python3", [reader, "pin", "--backup", generated.backup]);
+    await writeFile(pin, receipt, {mode: 0o600});
+    await writeFile(config, JSON.stringify({
+        source: dirname(generated.backup),
+        replicas,
+        pin,
+        identity,
+        ...(age !== "age" && {age: resolve(age)}),
+        maxAgeHours: 48,
+    }), {mode: 0o600});
+    const replicated = JSON.parse(await collectCommand("python3", [reader, "replicate", "--config", config]));
+    assert.equal(replicated.manifestSha256, sourceManifestSha256);
+    const replica = resolve(replicas, replicated.backup);
     const replicaEvidence = JSON.parse(
         await collectCommand("python3", [
             resolve(here, "complete_backup.py"),
@@ -170,6 +185,17 @@ try {
     assert.deepEqual(JSON.parse(replacementEvidence), replacement);
     const replacementStat = await lstat(report);
     assert.equal(replacementStat.mode & 0o777, 0o600);
+    await rm(pin);
+    const drilled = JSON.parse(await collectCommand("python3", [reader, "drill", "--config", config]));
+    assert.equal(drilled.status, "isolated_restore_verified");
+    assert.equal(drilled.manifestSha256, sourceManifestSha256);
+    const drillReport = resolve(replicas, "verified-restore.json");
+    const receiptAfterDrill = JSON.parse(await readFile(drillReport, "utf8"));
+    assert.equal(receiptAfterDrill.native.databases, 3);
+    assert.equal(receiptAfterDrill.native.privateFileBytesAndSecretConfigurationHashesExact, true);
+    assert.equal((await lstat(drillReport)).mode & 0o777, 0o600);
+    assert.deepEqual(await readFile(resolve(replica, "manifest.json")), sourceManifest);
+    await assert.rejects(readFile(resolve(replica, "desktop-restore-result.json")), {code: "ENOENT"});
     console.log(
         `- **Native complete encrypted recovery passed** — ${replacement.databases} PostgreSQL databases; ${replacement.files} files; native verification ${replacement.nativeVerificationDurationMs} ms; conservative backup age ${replacement.backupAgeAtNativeVerificationSeconds} s. Fictional data, isolated networkless resources; live-service RTO not measured.`,
     );

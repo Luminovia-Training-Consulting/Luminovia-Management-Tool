@@ -7,6 +7,7 @@ archive and the file tar stream goes directly through age public-key encryption.
 """
 import argparse
 import datetime as dt
+import errno
 import fcntl
 import gzip
 import hashlib
@@ -26,6 +27,7 @@ import uuid
 from pathlib import Path
 
 FORMAT = "luminovia-complete-backup-v1"
+MAX_MANIFEST_BYTES = 1024 ** 2
 ROOT = Path("/opt/luminovia-portal")
 DESTINATION = Path("/var/backups/luminovia-complete")
 MIN_FREE = 5 * 1024 ** 3
@@ -65,6 +67,22 @@ def private_file(path):
     s = Path(path).lstat()
     if not stat.S_ISREG(s.st_mode) or s.st_uid != os.geteuid() or s.st_mode & 0o077:
         raise BackupError("unsafe_private_file")
+
+
+# Open without following links or waiting on special files, then check the opened file itself.
+def open_private_file(path):
+    try:
+        descriptor = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    except OSError as error:
+        if error.errno == errno.ELOOP:
+            raise BackupError("unsafe_private_file") from error
+        raise
+    stream = os.fdopen(descriptor, "rb")
+    info = os.fstat(descriptor)
+    if not stat.S_ISREG(info.st_mode) or info.st_uid != os.geteuid() or info.st_mode & 0o077:
+        stream.close()
+        raise BackupError("unsafe_private_file")
+    return stream
 
 
 # Write recovery metadata through a new private temporary file and atomic replacement.
@@ -208,9 +226,8 @@ def encrypt_command(arguments, path, recipient, *, age="age", reserve=MIN_FREE):
         raise
 
 
-# Check ciphertext parts, lengths, permissions and manifest completeness before accepting a set.
-def verify_complete(path, *, expected_manifest_sha256=None):
-    """Ciphertext integrity only. No private identity is present on the VPS."""
+# Check the trusted manifest before reading or copying the declared ciphertext files.
+def read_backup_manifest(path, *, expected_manifest_sha256=None):
     path = Path(path)
     if path.is_symlink() or not path.is_dir():
         raise BackupError("unsafe_backup_set")
@@ -218,18 +235,20 @@ def verify_complete(path, *, expected_manifest_sha256=None):
     if directory.st_uid != os.geteuid() or directory.st_mode & 0o077:
         raise BackupError("unsafe_backup_set")
     manifest_path = path / "manifest.json"
-    private_file(manifest_path)
-    manifest_bytes = manifest_path.read_bytes()
+    with open_private_file(manifest_path) as stream:
+        manifest_bytes = stream.read(MAX_MANIFEST_BYTES + 1)
+    if len(manifest_bytes) > MAX_MANIFEST_BYTES:
+        raise BackupError("backup_manifest_too_large")
     if expected_manifest_sha256 is not None and hashlib.sha256(manifest_bytes).hexdigest() != expected_manifest_sha256:
         raise BackupError("manifest_pin_mismatch")
     try:
         manifest = json.loads(manifest_bytes)
     except (UnicodeDecodeError, json.JSONDecodeError) as error:
         raise BackupError("invalid_backup_manifest") from error
-    if manifest.get("format") != FORMAT or manifest.get("status") != "complete":
+    if not isinstance(manifest, dict) or manifest.get("format") != FORMAT or manifest.get("status") != "complete":
         raise BackupError("incomplete_backup_set")
     parts = manifest.get("parts", {})
-    if not {"catalog.json.age", "globals.sql.age", "files.tar.gz.age"}.issubset(parts):
+    if not isinstance(parts, dict) or not {"catalog.json.age", "globals.sql.age", "files.tar.gz.age"}.issubset(parts):
         raise BackupError("missing_backup_parts")
     database_parts = sorted(name for name in parts if name.startswith("database-"))
     if len(database_parts) < 2 or database_parts != ["database-" + str(i).zfill(3) + ".dump.age" for i in range(len(database_parts))] or manifest.get("databaseCount") != len(database_parts):
@@ -237,23 +256,37 @@ def verify_complete(path, *, expected_manifest_sha256=None):
     for name, item in parts.items():
         if not re.fullmatch(r"(?:catalog\.json|globals\.sql|files\.tar\.gz|database-\d{3}\.dump)\.age", name):
             raise BackupError("unsafe_backup_part_name")
+        if (not isinstance(item, dict) or type(item.get("bytes")) is not int or item["bytes"] < 22
+                or not isinstance(item.get("sha256"), str) or not re.fullmatch(r"[0-9a-f]{64}", item["sha256"])):
+            raise BackupError("invalid_backup_part_metadata")
+    return manifest
+
+
+# Check every ciphertext file's bytes, length and permissions against the validated manifest.
+def verify_complete(path, *, expected_manifest_sha256=None):
+    """Ciphertext integrity only. No private identity is present on the VPS."""
+    path = Path(path)
+    manifest = read_backup_manifest(path, expected_manifest_sha256=expected_manifest_sha256)
+    for name, item in manifest["parts"].items():
         file = path / name
-        private_file(file)
-        with file.open("rb") as stream:
+        with open_private_file(file) as stream:
             if stream.read(22) != b"age-encryption.org/v1\n":
                 raise BackupError("invalid_ciphertext_header")
-        if file.stat().st_size != item["bytes"] or digest(file) != item["sha256"]:
-            raise BackupError("ciphertext_checksum_mismatch")
+            if os.fstat(stream.fileno()).st_size != item["bytes"]:
+                raise BackupError("ciphertext_checksum_mismatch")
+            stream.seek(0)
+            hashed = hashlib.sha256()
+            for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+                hashed.update(chunk)
+            if hashed.hexdigest() != item["sha256"]:
+                raise BackupError("ciphertext_checksum_mismatch")
     return manifest
 
 
 # Require zoned, ordered completion evidence; a replica is fresh only when its pinned set is recent now.
-def verify_replica(path, *, manifest_sha256, max_age_hours=26, now=None):
-    if not isinstance(manifest_sha256, str) or not re.fullmatch(r"[0-9a-f]{64}", manifest_sha256):
-        raise BackupError("invalid_manifest_pin")
+def replica_freshness(manifest, *, max_age_hours=26, now=None):
     if not isinstance(max_age_hours, int) or not 1 <= max_age_hours <= 48:
         raise BackupError("invalid_backup_freshness_limit")
-    manifest = verify_complete(path, expected_manifest_sha256=manifest_sha256)
 
     def parse_timestamp(value):
         if not isinstance(value, str):
@@ -278,11 +311,21 @@ def verify_replica(path, *, manifest_sha256, max_age_hours=26, now=None):
     if age_seconds > max_age_hours * 3600:
         raise BackupError("replica_backup_stale")
     return {
-        "status": "replica_ciphertext_verified",
-        "manifestSha256": manifest_sha256,
         "verifiedAt": measured_at.isoformat(),
+        "backupCompletedAt": completed.isoformat(),
         "backupAgeSeconds": age_seconds,
         "maxAgeHours": max_age_hours,
+    }
+
+
+def verify_replica(path, *, manifest_sha256, max_age_hours=26, now=None):
+    if not isinstance(manifest_sha256, str) or not re.fullmatch(r"[0-9a-f]{64}", manifest_sha256):
+        raise BackupError("invalid_manifest_pin")
+    manifest = verify_complete(path, expected_manifest_sha256=manifest_sha256)
+    return {
+        "status": "replica_ciphertext_verified",
+        "manifestSha256": manifest_sha256,
+        **replica_freshness(manifest, max_age_hours=max_age_hours, now=now),
         "decryptionPerformed": False,
     }
 

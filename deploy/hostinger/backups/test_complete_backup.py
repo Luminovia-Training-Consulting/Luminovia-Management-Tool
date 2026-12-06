@@ -485,8 +485,8 @@ class NativeEncryptionTests(unittest.TestCase):
         self.temp.cleanup()
 
     # Create only this case's synthetic recovery data, encrypted with a real age identity.
-    def recovery_set(self, *, unsafe_path=False):
-        directory = self.root / "complete-set"
+    def recovery_set(self, *, unsafe_path=False, directory=None):
+        directory = self.root / "complete-set" if directory is None else directory
         b.private_dir(directory)
         source = self.root / "source-config"
         source.mkdir()
@@ -505,7 +505,8 @@ class NativeEncryptionTests(unittest.TestCase):
         part = b.EncryptedPart(directory / "catalog.json.age", self.recipient, age=AGE, reserve=0)
         part.write(json.dumps(catalog).encode())
         all_parts = {**parts, "catalog.json.age": part.finish()}
-        b.write_json(directory / "manifest.json", {"format": b.FORMAT, "status": "complete", "databaseCount": 2, "completedAt": b.utc(), "parts": {name: {"sha256": item["sha256"], "bytes": item["bytes"]} for name, item in all_parts.items()}})
+        captured = b.utc()
+        b.write_json(directory / "manifest.json", {"format": b.FORMAT, "status": "complete", "databaseCount": 2, "startedAt": captured, "completedAt": captured, "parts": {name: {"sha256": item["sha256"], "bytes": item["bytes"]} for name, item in all_parts.items()}})
         return directory
 
     def test_real_complete_extraction_keeps_secrets_private_and_hashes_exact(self):
@@ -518,6 +519,28 @@ class NativeEncryptionTests(unittest.TestCase):
         restored = output / "filesystem" / secret["path"]
         self.assertEqual(hashlib.sha256(restored.read_bytes()).hexdigest(), secret["sha256"])
         self.assertEqual(stat.S_IMODE(restored.stat().st_mode), 0o600)
+
+    def test_pinned_replica_remains_decryptable_when_the_source_is_gone(self):
+        import recovery_reader as reader
+
+        source = self.root / "source"
+        backup = self.recovery_set(directory=source / "20260101T000000Z-aabbccddee01")
+        replicas = self.root / "replicas"
+        b.private_dir(replicas)
+        pin = self.root / "source-pin.json"
+        b.write_json(pin, reader.emit_pin(backup))
+        config = self.root / "reader.json"
+        b.write_json(config, {"source": str(source), "replicas": str(replicas), "pin": str(pin)})
+        verified = reader.replicate(reader.load_config(config))
+        self.assertFalse(verified["decryptionPerformed"])
+        shutil.rmtree(source)
+        output = self.root / "recovered-replica"
+        result = recovery.unpack(replicas / backup.name, self.identity, output, age=AGE)
+        self.assertEqual(result["status"], "decrypted_and_files_verified")
+        catalog = json.loads((output / "catalog.json").read_text())
+        file_entry, = [item for item in catalog["files"] if item["type"] == "file"]
+        secret = output / "filesystem" / file_entry["path"]
+        self.assertEqual(secret.read_bytes(), b"FICTIONAL_RECOVERY_SECRET=not-for-logs\n")
 
     def test_authenticated_catalog_tamper_is_rejected_and_extraction_removed(self):
         directory = self.recovery_set()

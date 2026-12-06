@@ -106,7 +106,7 @@ After obtaining both locks, a new backup refuses with `reboot_pending` if `/run/
 Retention keeps **up to three** verified complete local sets, adapting to disk use. Before a new capture, the oldest may be pruned only when at least two verified complete sets exist, preserving at least one valid set. Capture also reserves at least **5 GiB** for the operating system/runtime and fails safely when estimated space or the live reserve is insufficient. Unknown/corrupt/partial/external evidence is not silently deleted. This does not make three 10 GiB backups fit a 50 GB VPS. The
 future 100 GB document capacity and production retention/off-site recovery plan remain separate sizing work.
 
-A local VPS recovery set is not off-site retention. A manually downloaded desktop set is an off-server copy at that point; this module does not promise recurring desktop uploads while the desktop is offline. Configure provider/off-site retention only through the separately authorised service.
+A local VPS recovery set is not off-site retention. A manually downloaded desktop set is an off-server copy at that point. A recurring off-site copy requires a separately administered reader and storage destination that remain available independently of the VPS.
 
 ### Read-only check of a copied replica
 
@@ -123,7 +123,60 @@ Obtain the SHA-256 of the source `manifest.json` through a separately authentica
 
 This proves only that the observed directory matches the trusted manifest and passes ciphertext/freshness checks at that time. It does not establish that the reader is physically or administratively independent, that a scheduled transfer/monitor/alert exists, or that the replica can be decrypted or restored. A successful command must not be reported as a restore or production RPO/RTO test.
 
+### Scheduled copy and native restore on an independent reader
+
+Provision a separate reader with a reviewed checkout at `/opt/luminovia-recovery/source`, Linux, Python 3, the repository's Node version, `age`, Docker and enough private space for ciphertext, decrypted scratch and the isolated PostgreSQL volume. Restrict its storage and administrative credentials to the reader. A second directory, volume or container on the portal VPS does not satisfy this requirement. Replication only reads the configured source and pin. The native drill needs the separately held age identity and runs a networkless PostgreSQL container without host ports. The VPS does not receive the private age identity.
+
+Expose completed source sets to the reader over an authenticated read-only mount or copy them into a trusted staging root using an authenticated transport. Expose only completed directories. Preserve private permissions and map the owner to the reader service account, root with the shipped units. Supply the set ID and SHA-256 from the source through a separately authenticated channel. The pin must be written atomically to the reader's input path only when the corresponding completed source is available. Treat publishing the pin as a trusted write on the reader. An authorised source operator can produce the JSON as follows.
+
+```bash
+python3 /opt/luminovia-portal/source/deploy/hostinger/backups/recovery_reader.py \
+  pin --backup /var/backups/luminovia-complete/SET_ID
+```
+
+Create the private mode-0700 replica and scratch directories in the unit paths. Store the mode-0600 root-owned reader configuration at `/etc/luminovia-recovery/reader.json`. This example contains paths and a freshness threshold.
+
+```json
+{
+  "source": "/mnt/luminovia-source/complete-backups",
+  "replicas": "/var/lib/luminovia-recovery/replicas",
+  "pin": "/etc/luminovia-recovery/latest-source-pin.json",
+  "identity": "/etc/luminovia-recovery/keys/recovery.agekey",
+  "maxAgeHours": 26
+}
+```
+
+Create `/opt/luminovia-recovery/source/.local/hostinger` with mode 0700 before using the units. Keep the identity under independent key custody with mode 0600. The value is only needed for a drill. For a replication-only reader, omit `identity` and leave the drill timer disabled. Confirm Docker is available on the drill reader and can access the exact reviewed immutable image referenced by the encrypted catalog. If the read-only source uses a systemd mount unit, order the `@replicate` instance after it with `RequiresMountsFor` in an instance drop-in. Adjust the service's sandbox write paths if the reader uses different replica or scratch locations.
+
+Test both operations by starting the installed reader service instances manually. Check the ciphertext and restore results before enabling the timers.
+
+```bash
+systemctl start luminovia-recovery-reader@replicate.service
+systemctl start luminovia-recovery-reader@drill.service
+systemctl enable --now luminovia-recovery-replication.timer luminovia-recovery-restore.timer
+systemctl list-timers 'luminovia-recovery-*'
+```
+
+The hourly pull verifies the independently pinned manifest, copies the exact declared ciphertext into private staging, checks lengths and digests, and only then promotes a complete set. A retry of an already verified pin checks the current ciphertext and leaves the set in place. A failed transfer, invalid digest, old pin or disk shortage preserves prior verified sets. The reader reserves 1 GiB when copying and has no automatic deletion policy. Size independent storage for the desired retention and arrange separately administered versioning or immutable retention. Neither the source mount nor its write-capable principal should be able to delete replica history. Re-running the pull on an existing pin checks that set without needing the source mount when the receipt is still present.
+
+The weekly drill uses the last recorded pinned replica after rechecking freshness and ciphertext. It does not depend on the source mount or source pin channel. `verified-replica.json` records ciphertext-only acceptance and `verified-restore.json` records the successful native drill and its encrypted set pin. `last-replicate-attempt.json` and `last-drill-attempt.json` record current outcomes independently of prior success. The service exits unsuccessfully and logs a stable error code on an error. Monitor both systemd instances, stale or absent receipts and an attempt stuck in `running` from a separate observer. A hard interruption can leave an in-progress private directory or an owned isolated Docker resource. Verify the recovery process has stopped and confirm the `org.luminovia.portal.restore-validation` ownership label before removing any resource. Confirm external alert delivery separately.
+
+For a current read-only check on the reader use the following command and alert on its nonzero exit code. This check covers the last accepted pinned ciphertext, while restore monitoring needs the age and status of the drill result separately.
+
+```bash
+python3 /opt/luminovia-recovery/source/deploy/hostinger/backups/recovery_reader.py \
+  check-fresh --config /etc/luminovia-recovery/reader.json
+```
+
+### Recovery capabilities beyond this reader
+
+These sets capture a coordinated logical backup at individual capture times. PostgreSQL point-in-time recovery requires a physical base backup, a continuous WAL archive with independently proven completeness and retention, and a tested recovery target. Consistent application recovery at an arbitrary time also requires versioned Storage object bytes and a tested procedure that binds database metadata to those versions. The current reader does not establish either capability.
+
+The native drill verifies recovered databases, credentials, permissions and archived files in isolation. Full VPS reconstruction still requires a provider-approved clean host, a reviewed OS/service bootstrap, access to the exact packages and images, controlled key and archived file restore, and startup checks of Auth, HTTP, Storage, Realtime and the portal from the resulting host. The scheduled database drill does not exercise that reconstruction or measure live-service RTO.
+
 ## Executed implementation checks
+
+The independent reader passed 40 Python backup tests with native `age` and no skips. The reader cases cover exact copy and permissions, rerunning without the source when the pin is unchanged, and rejecting stale pins, altered ciphertext, lower timestamps, insufficient space and overlapping attempts. The real age case decrypted the replica and checked the original file bytes after removing the fictional source. The three reader unit files passed systemd's static verification, including both UTC timer expressions. Reader installation and external alert delivery require separate verification.
 
 All 31 Python backup tests passed, including authenticated tamper rejection, private extraction/traversal guards, no plaintext dump artifacts, adaptive retention, both lock contention paths, the pending-reboot guard, future-image proof/source binding, preserving existing maintenance, resuming only previously running services, and replica pin/freshness rejection. Three additional desktop witness tests exercise unchanged-prefix acceptance and rejection of altered/incomplete/mismatched proofs, current files,
 restored ledger, container identities, tags and major versions. A real disposable encrypted fixture passed a complete three-database restore, password-bearing roles/grantors and nondefault database ACL/settings/comment, RLS/table counts, secret configuration/key/TLS/mail/object hashes. It also uses genuine legacy extension installers/settings, checks the saved fixture SCRAM password and rejects a wrong password. The fixture contains fictional data and does not replace the actual VPS
@@ -138,7 +191,7 @@ The daily timer was then read back as **enabled and active**, next run **16 Nove
 records are retained only in ignored private desktop storage.
 
 The final post-automatic-update schema18set `20261115T201015Z-566a76ede5b4` completed20:10:56.676307UTC,24,991,480 ciphertext bytes / six parts. Its actual native desktop recovery passed20:13:18.322UTC:all 3 databases,1,990 files/48,121,876 bytes, all 5 runtime / 3 saved Auth credentials, exact permissions/function settings/extensions and configuration/keys. All18restored SQLsources and captured deployed files match main bb322746. Original 3 users/profiles/roles,1 private 114-byte
-object/document,10/1GiBquotas and22blocks/24sources/22templates remain. Final inspection was SELECT-only; owned container/volume/plaintext cleanup completed. No live restore, Auth/HTTP recovery stack or post-boot disaster reconstruction is claimed by this native drill. The02UTC daily timer remains enabled/active; recurring off-site service remains separate and unpurchased.
+object/document,10/1GiBquotas and22blocks/24sources/22templates remain. Final inspection was SELECT-only; owned container/volume/plaintext cleanup completed. No live restore, Auth/HTTP recovery stack or post-boot disaster reconstruction is claimed by this native drill. The02UTC daily timer was enabled/active at that check. The independent reader instructions above require separate provisioning and acceptance.
 
 ```bash
 python3 -m unittest discover -s deploy/hostinger/backups -p 'test_*.py'

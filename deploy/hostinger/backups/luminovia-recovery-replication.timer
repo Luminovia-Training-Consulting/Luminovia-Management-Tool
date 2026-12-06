@@ -1,0 +1,11 @@
+[Unit]
+Description=Luminovia hourly encrypted replica pull
+
+[Timer]
+OnCalendar=*-*-* *:20:00 UTC
+AccuracySec=1min
+Persistent=true
+Unit=luminovia-recovery-reader@replicate.service
+
+[Install]
+WantedBy=timers.target
