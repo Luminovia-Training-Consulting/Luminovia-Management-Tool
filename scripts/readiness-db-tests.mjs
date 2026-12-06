@@ -647,9 +647,10 @@ await withTestDatabase("course_readiness", async ({sql, actor}) => {
                 !JSON.stringify(state).includes("private-contact@example.invalid"),
             );
             assert.ok(!JSON.stringify(state).includes("restricted contact note"));
+            await assert.rejects(snap(run, otherCustomer), /42501/);
             await actor(
                 admin,
-                `select public.manage_client_organisation('${otherCustomer}','${organisation}',true)`,
+                `select public.manage_client_organisation('${otherCustomer}','${organisation}',false)`,
                 "aal1",
             );
             const company = await snap(run, otherCustomer);
