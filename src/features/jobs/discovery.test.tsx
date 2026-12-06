@@ -945,7 +945,7 @@ it("starts with optional filters and saved views collapsed while offers remain v
   expect(await screen.findByLabelText("Ansicht auswählen")).toBeVisible();
   const search = screen.getByRole("searchbox", { name: "Suchtext" });
   await userEvent.type(search, "Unapplied filter");
-  const trigger = screen.getByText("Filter & Ansichten");
+  const trigger = disclosure.querySelector("summary")!;
   await userEvent.keyboard("{Escape}");
   expect(trigger).toHaveFocus();
   await userEvent.click(trigger);

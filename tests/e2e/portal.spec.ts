@@ -467,13 +467,14 @@ test("combined filters find a real job, claim confirms all five sessions and imm
     await page
         .getByRole("button", {name: "Filter anwenden", exact: true})
         .click();
-    await expect(
-        page.getByRole("link", {name: new RegExp(title)}).first(),
-    ).toBeVisible();
-    await page
-        .getByRole("link", {name: new RegExp(title)})
-        .first()
-        .click();
+    const result = page.getByRole("link", {name: new RegExp(title)}).first();
+    await expect(result).toBeVisible();
+    if (testInfo.project.name === "mobile-chromium") {
+        const panel = await page.locator(".result-filter-panel").boundingBox();
+        const link = await result.boundingBox();
+        expect(link!.y).toBeGreaterThanOrEqual(panel!.y + panel!.height);
+    }
+    await result.click();
     await expect(page).toHaveURL(new RegExp(`/jobs/${id}`));
     await expect(page.getByText(/2\.000,00\s*€/).first()).toBeVisible();
     await page.getByLabel(/Konditionen akzeptieren/).check();
