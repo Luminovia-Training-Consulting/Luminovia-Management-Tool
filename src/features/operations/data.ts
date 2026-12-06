@@ -245,10 +245,13 @@ export const templatePlanningBudgetQuery = (actor: string, template?: string) =>
   queryOptions({
     queryKey: ["operations", "template-planning-budget", actor, template],
     enabled: Boolean(template),
-    queryFn: async ({ signal }) => {
-      const { data, error } = await db()
-        .rpc("course_template_planning_budget", { p_template_id: template! })
-        .abortSignal(signal);
+    queryFn: async () => {
+      const { data, error } = await db().rpc(
+        "course_template_planning_budget",
+        {
+          p_template_id: template!,
+        },
+      );
       if (error) throw error;
       return courseTemplatePlanningBudgetSchema.nullable().parse(data);
     },

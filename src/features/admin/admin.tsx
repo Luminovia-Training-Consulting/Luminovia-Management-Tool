@@ -86,6 +86,7 @@ const OfferCreatorDrafts = lazy(() => import("./offer-creator-drafts"));
 
 type CourseOfferSource = CourseRunJobDefaults & {
   planningBudget?: CourseTemplatePlanningBudget;
+  returnToCourse?: boolean;
 };
 
 /** Create the complete offer and bind a course-derived request to its reviewed source revision. */
@@ -1187,12 +1188,18 @@ function JobForm({
           <Button asChild variant="secondary">
             <Link
               to={
-                courseRun
+                courseRun?.returnToCourse
                   ? `/courses?run=${courseRun.course_run_id}`
                   : `/jobs/${createdId}`
               }
             >
-              {courseText(courseRun ? "returnToCourse" : "openJob")}
+              {courseText(
+                courseRun?.returnToCourse
+                  ? "returnToCourse"
+                  : courseRun && !create.variables?.publish && !publishedDraft
+                    ? "openOfferDraft"
+                    : "openJob",
+              )}
             </Link>
           </Button>
           <Button asChild variant="secondary">
@@ -1212,7 +1219,13 @@ function JobForm({
 }
 
 /** Author a course-backed offer from either the course workspace or administration. */
-export function CourseOfferForm({ runId }: { runId: string }) {
+export function CourseOfferForm({
+  runId,
+  returnToCourse = false,
+}: {
+  runId: string;
+  returnToCourse?: boolean;
+}) {
   const { t } = useTranslation();
   const courseText = useTranslation("courseOffer").t;
   const { session } = useAuth();
@@ -1259,6 +1272,7 @@ export function CourseOfferForm({ runId }: { runId: string }) {
       course={{
         ...course.data,
         planningBudget: budget.data ?? undefined,
+        returnToCourse,
       }}
     />
   );

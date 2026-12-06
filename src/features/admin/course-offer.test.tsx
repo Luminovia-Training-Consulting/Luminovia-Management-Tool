@@ -159,6 +159,8 @@ beforeEach(async () => {
           return { data: { version: 3, claims: [] }, error: null };
         if (name === "manage_job_offer")
           return { data: args?.p_job_id, error: null };
+        if (name === "course_template_planning_budget")
+          return { data: null, error: null };
         if (name === "course_run_job_defaults")
           return { data: mock.source, error: null };
         if (name === "create_capacity_job")

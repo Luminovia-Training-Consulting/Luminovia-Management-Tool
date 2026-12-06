@@ -2287,7 +2287,7 @@ export function CoursesPage() {
       >
         {offerRunId && (
           <Suspense fallback={<Loading />}>
-            <CourseOfferForm runId={offerRunId} />
+            <CourseOfferForm runId={offerRunId} returnToCourse />
           </Suspense>
         )}
       </Dialog>

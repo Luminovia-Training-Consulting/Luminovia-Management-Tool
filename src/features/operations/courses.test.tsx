@@ -268,7 +268,7 @@ beforeEach(async () => {
     if (name === "course_readiness")
       return { abortSignal: async () => ({ data: [], error: null }) };
     if (name === "course_template_planning_budget")
-      return { abortSignal: async () => ({ data: null, error: null }) };
+      return Promise.resolve({ data: null, error: null });
     if (name === "course_creator_drafts")
       return { abortSignal: async () => ({ data: [], error: null }) };
     if (name === "course_series_for_run")
