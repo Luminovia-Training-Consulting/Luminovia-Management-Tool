@@ -194,7 +194,7 @@ await withApiFixture(async ({actor, checked, defer, passwordOnly, service, sql, 
         await checked(save({ ...course, planning_budget: budget }), "Set template budget");
         assert.deepEqual(await checked(admin.client.rpc("course_template_planning_budget", target), "Read template budget"), budget);
         assert.equal(await checked(lecturer.client.rpc("course_template_planning_budget", target), "Hide template budget from lecturer"), null);
-        assert.equal(await checked(participant.client.rpc("course_template_planning_budget", target), "Hide template budget from participant"), null);
+        await requireParticipantDenial(participant.client.rpc("course_template_planning_budget", target));
         assert.equal(await checked(company.client.rpc("course_template_planning_budget", target), "Hide unrelated template budget from company"), null);
         await checked(save(course), "Save template without a budget change");
         assert.deepEqual(await checked(admin.client.rpc("course_template_planning_budget", target), "Preserve template budget"), budget);
