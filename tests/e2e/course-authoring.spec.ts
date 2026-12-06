@@ -9,7 +9,7 @@ test.skip(
   "Published course curriculum needs an isolated project with authenticated services.",
 );
 
-test("CMS old curriculum links display publications without opening a copied draft", async ({
+test("CMS course content lets staff preview a publication and open the copied lesson draft", async ({
   page,
 }) => {
   const manager = await actor("Fictional lesson librarian", "admin");
@@ -153,6 +153,9 @@ test("CMS old curriculum links display publications without opening a copied dra
   await login(page, manager.email);
   const curriculum = page.locator("#course-curriculum");
   await page.goto(`/courses/${source}/workspace#course-curriculum`);
+  await curriculum
+    .getByRole("button", { name: "Teilnehmendenvorschau" })
+    .click();
   await expect(
     curriculum.getByRole("heading", { name: lessonTitle }),
   ).toBeVisible();
@@ -162,28 +165,18 @@ test("CMS old curriculum links display publications without opening a copied dra
     .analyze();
   expect(accessibility.violations).toEqual([]);
 
-  await page.goto(
-    `/courses/${destination}/workspace?legacy=learning#course-curriculum`,
-  );
+  await page.goto(`/courses/${destination}/workspace#course-curriculum`);
   await expect(
-    curriculum.getByText(
-      "Für diesen Kurs sind noch keine Inhalte veröffentlicht.",
-    ),
+    curriculum.getByRole("button", { name: lessonTitle, exact: true }),
   ).toBeVisible();
-  await expect(curriculum.getByText(lessonTitle, { exact: true })).toHaveCount(
-    0,
-  );
   await expect(
     curriculum.getByRole("button", { name: "Modul hinzufügen" }),
-  ).toHaveCount(0);
-  await expect(
-    curriculum.getByRole("button", { name: "Lektionsbibliothek" }),
-  ).toHaveCount(0);
+  ).toBeVisible();
   expect((await read(destination)).draft_content).toEqual(draft.draft_content);
   expect((await read(source)).published_content).toEqual(originalPublication);
 });
 
-test("CMS staff and enrolled learners read the assigned publication without private drafts", async ({
+test("CMS staff can edit a private draft while learners read the assigned publication", async ({
   page,
   browser,
   baseURL,
@@ -272,20 +265,11 @@ test("CMS staff and enrolled learners read the assigned publication without priv
   await page.goto(workspace);
   const curriculum = page.locator("#course-curriculum");
   await expect(
-    curriculum.getByText("Veröffentlicht · Fassung 1", { exact: true }),
+    curriculum.getByRole("button", { name: draftTitle, exact: true }),
   ).toBeVisible();
-  await expect(
-    curriculum.getByRole("heading", { name: originalTitle }),
-  ).toBeVisible();
-  await expect(curriculum.getByText(draftTitle, { exact: true })).toHaveCount(
-    0,
-  );
   await expect(
     curriculum.getByRole("button", { name: "Teilnehmendenvorschau" }),
-  ).toHaveCount(0);
-  await expect(
-    curriculum.getByRole("button", { name: "Entwurf freigeben" }),
-  ).toHaveCount(0);
+  ).toBeVisible();
 
   const learnerState = await read();
   expect(learnerState.published_content.modules[0].title).toBe(moduleTitle);

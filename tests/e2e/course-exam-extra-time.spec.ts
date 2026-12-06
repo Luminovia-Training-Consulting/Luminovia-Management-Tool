@@ -2,6 +2,7 @@
 import { randomUUID } from "node:crypto";
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test } from "@playwright/test";
+import { DateTime } from "luxon";
 import { enablePremiumAndLinkParticipant } from "../../scripts/testing/company-participant.mjs";
 import { actor, api, checked, login } from "./helpers/accounts-support";
 
@@ -94,19 +95,6 @@ test("management assigns an individual exam time allowance and the learner recei
       p_status: "enrolled",
     }),
   );
-  await checked(
-    managerClient.rpc("save_course_exam_schedule", {
-      p_run_id: run,
-      p_title: examTitle,
-      p_visible_from: at(-15),
-      p_starts_at: at(30),
-      p_ends_at: at(60),
-      p_pass_percent: 60,
-      p_version: 0,
-    }),
-    { requireData: true },
-  );
-
   await login(page, manager.email);
   await page.goto(
     `/courses/${unconfigured}/workspace?legacy=learning#course-exam`,
@@ -114,15 +102,24 @@ test("management assigns an individual exam time allowance and the learner recei
   await expect(
     page.getByRole("heading", { name: unconfiguredTitle }),
   ).toBeVisible();
-  await expect(
-    page.getByRole("heading", { name: "Klausur planen" }),
-  ).toHaveCount(0);
-  await expect(page.getByLabel("Klausurname", { exact: true })).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: "Klausuren" })).toBeVisible();
+  await page.getByText("PDF-Klausur", { exact: true }).click();
+  await expect(page.getByLabel("Klausurname", { exact: true })).toHaveValue("");
 
   await page.goto(`/courses/${run}/workspace#course-exam`);
-  await expect(page.getByLabel("Klausurname", { exact: true })).toHaveValue(
-    examTitle,
-  );
+  await page.getByText("PDF-Klausur", { exact: true }).click();
+  const local = (minutes: number) =>
+    DateTime.fromISO(at(minutes), {
+      zone: "Australia/Brisbane",
+    }).toFormat("yyyy-MM-dd'T'HH:mm");
+  await page.getByLabel("Klausurname", { exact: true }).fill(examTitle);
+  await page
+    .getByLabel("Ankündigung sichtbar ab", { exact: true })
+    .fill(local(-15));
+  await page.getByLabel("Bearbeitung beginnt", { exact: true }).fill(local(30));
+  await page.getByLabel("Abgabeschluss", { exact: true }).fill(local(60));
+  await page.getByLabel("Bestanden ab (%)", { exact: true }).fill("60");
+  await page.getByRole("button", { name: "Zeitfenster speichern" }).click();
   const panel = page.getByRole("region", {
     name: "Individuelle Bearbeitungszeit",
   });

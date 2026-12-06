@@ -412,15 +412,13 @@ Editors can publish a numbered welcome revision with the course description, lea
 
 ### Curriculum revisions and the materials library
 
-In the internal portal, a saved `/courses/<id>/workspace#course-curriculum` link opens published course content within the current course permissions. Use **Kursmaterialien / Course materials** to share teaching files and the course activities for native tasks and mini quizzes.
-
-In an active Academy, open **Kursinhalte / Course content** to edit modules and lessons and compare the open draft with its latest published revision. Archive or restore a module or lesson inside the draft, then save and publish. Learners pinned to the new revision see its active sections. Learners already pinned to older revisions keep them until a course manager explicitly migrates an active enrolment.
+In an internal Premium course or an active Academy, open **Kursinhalte / Course content** to edit modules and lessons or read the published material within your course role. Compare the open draft with its latest published revision. Archive or restore a module or lesson inside the draft, then save and publish. Learners pinned to the new revision see its active sections. Learners already pinned to older revisions keep them until a course manager explicitly migrates an active enrolment. Use **Kursmaterialien / Course materials** for shared files and **Lernaktivitäten / Learning activities** for native practice tasks and mini quizzes.
 
 Open an active module in the destination draft and choose **Lektionsbibliothek / Lesson library**. Search by course, module or lesson title across courses you currently teach or manage in the same organisation. **Lektion übernehmen / Copy lesson** adds a separately editable lesson with a new ID to the destination draft. The source publication retains its content and version. The copy includes material links whose exact validated file versions are already shared with learners in the destination course. Save and publish the destination draft through its usual workflow.
 
 Use **Freigabe anfragen / Request approval** to lock the exact saved draft for optional curriculum review. A course manager can approve it or return it for revision. An approved draft can be published manually or scheduled using the course time zone on installations with the PostgreSQL publication job. Cancelling the review unlocks the draft. The scheduled job rechecks the saved revision, course entitlement and manager's current authority before publishing.
 
-In the Academy lesson editor, choose a validated, learner-visible course material and attach it. The lesson references the exact shared version. A withdrawn share disappears from the learner's lesson and the download gateway checks current access again. In **Materialbibliothek / Materials library**, authorised staff can edit learning objectives and a review date. Use **Metadatenverlauf / Metadata history** to inspect earlier snapshots while you have course staff access to that share.
+In the lesson editor, choose a validated, learner-visible course material and attach it. The lesson references the exact shared version. A withdrawn share disappears from the learner's lesson and the download gateway checks current access again. In **Materialbibliothek / Materials library**, authorised staff can edit learning objectives and a review date. Use **Metadatenverlauf / Metadata history** to inspect earlier snapshots while you have course staff access to that share.
 
 Use **In weiterem Kurs verwenden / Use in another course** on your own uploaded material to share that exact version with the same audience in another course in the same organisation. Only courses you currently teach or manage are offered. You can copy the current metadata when creating the new share. Later metadata edits and withdrawals are specific to each share.
 
@@ -543,9 +541,7 @@ In the assignment review, download the import template and fill the rubric point
 
 ### Native text exams
 
-In the internal portal, previously published text exams are available under the course's **Lernaktivitäten / Learning activities**. Each published version keeps its own questions, answers and reviews.
-
-In an active Premium Academy, course managers can open **Freitextprüfung / Text exam** and save a draft with up to 20 open-text questions, a maximum point value for each question, a passing threshold, and opening and submission times in the course's time zone. Publish the saved draft when it is ready. For another sitting, save and publish a new draft with a separate assessment window.
+In an internal Premium course, open **Klausuren → Freitextprüfung / Exams → Text exam**. In an active Premium Academy, open **Freitextprüfung / Text exam** under **Lernaktivitäten / Learning activities**. Course managers can save a draft with up to 20 open-text questions, a maximum point value for each question, a passing threshold, and opening and submission times in the course's time zone. Publish the saved draft when it is ready. For another sitting, save and publish a new draft with a separate assessment window. Each published version keeps its own questions, answers and reviews.
 
 Academy course managers can open **Zusatzzeit verwalten / Manage extra time** before a published sitting opens. Select one enrolled learner and enter their additional minutes. Set zero to restore the standard deadline for that sitting. The learner sees the effective deadline and can submit within it. Staff grading and grade imports open after the last applicable deadline.
 
@@ -555,9 +551,7 @@ After all effective deadlines, current course staff can select a submitted attem
 
 ### Timed exams and results
 
-In the internal portal, open **Klausur / Exam** when the workspace has an existing exam or published paper. Saved `/courses/<id>/workspace#course-exam` links and existing results still use the current course permissions. Staff can maintain an existing exam and release grades within their role.
-
-In an active Premium Academy, open **Klausur / Exam** and choose **Klausur planen / Schedule exam** to create an exam. Enter the title, announcement time, start, submission deadline and pass threshold, then save. The times use the course's time zone. Start and deadline must be on course dates. Upload and publish the scanned student PDF after saving the schedule. Previously published papers without a timed schedule retain their existing access. Use the existing exam setting to mark a course exam-free.
+In an internal Premium course, open **Klausuren → PDF-Klausur / Exams → PDF exam**. In an active Premium Academy, open **Klausur / Exam**. Choose **Klausur planen / Schedule exam** and save the title, announcement time, start, submission deadline and pass threshold. The times use the course's time zone. Start and deadline must be on course dates. After saving, upload and publish the scanned student PDF. Previously published papers without a timed schedule retain their existing access. Use the exam setting to mark a course exam-free. Saved exam links and results use current course permissions.
 
 Before the exam starts, a course manager can select an active learner in **Individuelle Bearbeitungszeit / Individual exam time** and save up to 480 additional minutes. Enter zero to return that learner to the standard deadline. The learner receives their own deadline for the paper, scan and final submission. Staff grading opens after the last applicable deadline. The workflow records the allowance and avoids collecting the learner’s reasons.
 
@@ -2143,8 +2137,9 @@ Ticket creation and updates hold the current caller profile while waiting for re
 ## Access and lifecycle
 
 Open **Hilfe & Support → Meine Tickets / Help & support → My tickets** to
-search and follow your own tickets at `/support`. **Problem melden / Report a
-problem** opens the same new-ticket form. Search and status are kept when
+follow your own tickets at `/support`. Open **Filter / Filters** beside the
+ticket list to search by subject or description and choose a status.
+**Problem melden / Report a problem** opens the same new-ticket form. Search and status are kept when
 returning from a ticket. **Ältere Tickets / Older tickets** and **Neuere Tickets
 / Newer tickets** move between pages.
 

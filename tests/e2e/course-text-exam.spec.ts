@@ -1,4 +1,4 @@
-/** Existing native exam submission and private grade release in the owned QA stack. */
+/** Native exam authoring, submission and private grade release in the owned QA stack. */
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { expect, test } from "@playwright/test";
@@ -58,7 +58,7 @@ test("a learner recovers private text, submits once and sees only the released g
   test.setTimeout(120_000);
   const { manager, learner, run, suffix } =
     await createAssessmentCourse("text exam");
-  const workspace = `/courses/${run}/workspace#course-learning`;
+  const workspace = `/courses/${run}/workspace#course-exam`;
   const readExam = () =>
     checked(learner.client.rpc("course_text_exam", { p_run_id: run }), {
       requireData: true,
@@ -66,55 +66,38 @@ test("a learner recovers private text, submits once and sees only the released g
   const title = `Routing exam ${suffix}`;
   const prompt = "Explain what happens when no more specific route matches.";
   const now = Date.now();
-  const draftRevision = await checked(
-    manager.client.rpc("course_text_exam_action", {
-      p_run_id: run,
-      p_action: "save_exam",
-      p_revision: null,
-      p_expected: 0,
-      p_payload: {
-        title,
-        opens_at: new Date(now + 3_600_000).toISOString(),
-        closes_at: new Date(now + 7_200_000).toISOString(),
-        pass_percent: 60,
-        questions: [{ prompt, max_points: 10 }],
-      },
-    }),
-    { requireData: true },
-  );
-  expect((await readExam()).exam).toBeNull();
-
   await login(page, manager.email);
-  await page.goto(`/courses/${run}/workspace?legacy=learning#course-learning`);
-  const staffExam = page.locator("#course-learning");
-  await expect(
-    staffExam.getByRole("region", { name: "Mini-Quiz" }),
-  ).toBeVisible();
-  await expect(
-    staffExam.getByText("Freitextprüfung", { exact: true }),
-  ).toHaveCount(0);
-  await checked(
-    manager.client.rpc("course_text_exam_action", {
-      p_run_id: run,
-      p_action: "publish",
-      p_revision: null,
-      p_expected: draftRevision,
-      p_payload: {},
-    }),
-    { requireData: true },
-  );
   await page.goto(workspace);
+  const staffExam = page.locator("#course-exam");
   await staffExam.getByText("Freitextprüfung", { exact: true }).click();
+  await staffExam.getByLabel("Prüfungstitel", { exact: true }).fill(title);
+  await staffExam
+    .getByLabel("Öffnet", { exact: true })
+    .fill(new Date(now + 3_600_000).toISOString().slice(0, 16));
+  await staffExam
+    .getByLabel("Schließt", { exact: true })
+    .fill(new Date(now + 7_200_000).toISOString().slice(0, 16));
+  await staffExam.getByLabel("Bestehensgrenze (%)", { exact: true }).fill("60");
+  await staffExam.getByLabel("Aufgabentext", { exact: true }).fill(prompt);
+  await staffExam.getByLabel("Maximale Punktzahl", { exact: true }).fill("10");
+  await staffExam
+    .getByRole("button", { name: "Entwurf speichern", exact: true })
+    .click();
+  const publish = staffExam.getByRole("button", {
+    name: "Prüfung veröffentlichen",
+    exact: true,
+  });
+  await expect(publish).toBeEnabled();
+  expect((await readExam()).exam).toBeNull();
+  await publish.click();
+  await page
+    .getByRole("dialog")
+    .getByRole("button", { name: "Prüfung veröffentlichen", exact: true })
+    .click();
   await expect(staffExam.getByText(title, { exact: true })).toBeVisible();
   await expect(
-    staffExam.getByLabel("Prüfungstitel", { exact: true }),
-  ).toHaveCount(0);
-  await expect(
-    staffExam.getByRole("button", {
-      name: "Prüfung veröffentlichen",
-      exact: true,
-    }),
-  ).toHaveCount(0);
+    staffExam.getByText("Veröffentlicht", { exact: true }),
+  ).toBeVisible();
   const initial = (await readExam()).exam;
   expect(initial.questions).toBeNull();
   await staffExam
@@ -145,18 +128,23 @@ test("a learner recovers private text, submits once and sees only the released g
   try {
     const candidate = await learnerContext.newPage();
     await login(candidate, learner.email, /\/learning$/);
-    await candidate.goto(workspace);
-    const learnerExam = candidate.locator("#course-learning");
+    await candidate.goto(`/courses/${run}/workspace#course-learning`);
+    const activities = candidate.locator("#course-learning");
     await expect(
-      learnerExam.getByText("Kursfeedback & Qualität", { exact: true }),
+      activities.getByText("Kursfeedback & Qualität", { exact: true }),
     ).toBeVisible();
     await expect(
-      learnerExam.getByRole("button", { name: "Kursfeedback speichern" }),
+      activities.getByRole("button", { name: "Kursfeedback speichern" }),
     ).toBeHidden();
-    const examDisclosure = candidate.getByText("Freitextprüfung", {
-      exact: true,
+    await activities.getByRole("link", { name: "Zu den Klausuren" }).click();
+    const learnerExam = candidate.locator("#course-exam");
+    const examDisclosure = learnerExam.getByRole("button", {
+      name: /^Freitextprüfung(?:\s|$)/,
     });
-    await examDisclosure.press("Enter");
+    await examDisclosure.focus();
+    await expect(examDisclosure).toBeFocused();
+    await candidate.keyboard.press("Enter");
+    await expect(examDisclosure).toHaveAttribute("aria-expanded", "true");
     await expect(candidate.getByText(prompt, { exact: true })).toBeVisible();
     await expect(learnerExam.getByRole("timer")).toHaveText(/Noch \d+ Minuten/);
     const answer = "The router forwards traffic using the default route.";
@@ -191,7 +179,7 @@ test("a learner recovers private text, submits once and sees only the released g
       /\d+ minutes remaining/,
     );
     const learnerScan = await new AxeBuilder({ page: candidate })
-      .include("#course-learning")
+      .include("#course-exam")
       .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"])
       .analyze();
     expect(learnerScan.violations).toEqual([]);
@@ -340,7 +328,7 @@ test("a learner recovers private text, submits once and sees only the released g
     await expect(candidate.getByText(notes, { exact: true })).toBeVisible();
     expect(
       await candidate
-        .locator("#course-learning")
+        .locator("#course-exam")
         .evaluate((section) => section.scrollWidth <= section.clientWidth + 1),
     ).toBe(true);
   } finally {

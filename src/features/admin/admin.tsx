@@ -154,7 +154,7 @@ function JobForm({
         .abortSignal(signal)
         .maybeSingle();
       if (error) throw error;
-      return data?.time_zone as string | undefined;
+      return data?.time_zone ?? null;
     },
   });
   const profile = useQuery(profileQuery(actor));

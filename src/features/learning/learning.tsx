@@ -64,6 +64,7 @@ import { CourseMeetingLinkEditor } from "./meeting-link";
 import { CourseTeachingChecklist } from "./course-teaching-checklist";
 import { courseClassroom } from "./meeting-url";
 import { CourseExams } from "./exams";
+import { CourseExamCard } from "./course-exam-card";
 import {
   ExamGrades,
   ExamSchedule,
@@ -1246,13 +1247,15 @@ function CourseWorkspaceLayout({
   const learner = course.access.learner;
   const editor = course.access.staff || course.access.client;
   const canEdit = academy !== "grace";
+  const internal = __PORTAL_INTERNAL_EDITION__ && !academy;
   const queryClient = useQueryClient();
   const online = useOnline();
-  // Academy retains its licensed editors. In the CMS a configured exam or
-  // published paper can still be completed and assessed under the existing ACL.
+  const canScheduleExam = course.exams.can_edit && canEdit;
+  const hasTextExam = internal && (course.access.staff || learner);
   const hasExamPaper = course.exams.documents.length > 0;
   const examAccess =
     Boolean(academy) ||
+    canScheduleExam ||
     course.exams.required ||
     hasExamPaper ||
     location.hash === "#course-exam" ||
@@ -1270,9 +1273,10 @@ function CourseWorkspaceLayout({
       });
     }
   }, [actor, course.id, examWindow, learner, online, queryClient]);
-  const examVisible = academy
+  const hasPdfExam = academy
     ? Boolean(exam || course.exams.required || course.exams.can_edit || editor)
-    : Boolean(exam || hasExamPaper);
+    : Boolean(canScheduleExam || exam || hasExamPaper);
+  const examVisible = hasPdfExam || hasTextExam;
   const hasActivities = learner || editor;
   const hasSubmissions = course.lms_enabled && hasActivities;
   const hasEvaluations = course.lms_enabled && course.ended && hasActivities;
@@ -1290,9 +1294,7 @@ function CourseWorkspaceLayout({
   const canManageEnrolments =
     canEdit && (course.access.manager || course.access.client);
   const hasCurriculum =
-    course.lms_enabled &&
-    (academy || location.hash === "#course-curriculum") &&
-    (learner || (canEdit && course.access.staff));
+    course.lms_enabled && (learner || (canEdit && course.access.staff));
   const hasGradebook = course.lms_enabled && (learner || course.access.staff);
   const hasPortfolioShares = course.lms_enabled && course.access.teacher;
   const hasLti = course.lms_enabled && (course.access.staff || learner);
@@ -1301,11 +1303,7 @@ function CourseWorkspaceLayout({
       label: t("workspaceCourseGroup"),
       sections: [
         ["course-overview", t("courseOverview"), true],
-        [
-          "course-curriculum",
-          t("curriculum"),
-          hasCurriculum && Boolean(academy),
-        ],
+        ["course-curriculum", t("curriculum"), hasCurriculum],
         ["course-materials", t("workspaceMaterials"), true],
         ["course-chat", t("courseChat"), true],
         ["course-lti", t("ltiTools"), hasLti],
@@ -1316,7 +1314,11 @@ function CourseWorkspaceLayout({
       sections: [
         ["course-learning", t("workspaceActivities"), hasActivities],
         ["course-submissions", t("submissions"), hasSubmissions],
-        ["course-exam", t("workspaceExam"), examVisible],
+        [
+          "course-exam",
+          t(internal ? "workspaceExams" : "workspaceExam"),
+          examVisible,
+        ],
         ["course-gradebook", t("gradebookTitle"), hasGradebook],
         ["course-weighted-gradebook", t("weightedTab"), hasGradebook],
         ["course-portfolio", t("portfolioShared"), hasPortfolioShares],
@@ -1345,11 +1347,7 @@ function CourseWorkspaceLayout({
   );
   const currentSection =
     activeGroup?.sections.find(({ id }) => location.hash === "#" + id)?.id ??
-    (hasCurriculum && location.hash === "#course-curriculum"
-      ? "course-curriculum"
-      : examVisible && location.hash === "#course-exam"
-        ? "course-exam"
-        : "course-overview");
+    "course-overview";
   const sectionClass = (id: string) =>
     id === currentSection
       ? "course-room-section"
@@ -1380,8 +1378,63 @@ function CourseWorkspaceLayout({
   useDeadlineClock(nextChange, setSessionClock);
   const classroom = courseClassroom(course);
   const pageTarget = academy || learner ? "/learning" : "/courses";
-  const showManagementActions =
-    __PORTAL_INTERNAL_EDITION__ && !academy && !learner && editor;
+  const showManagementActions = internal && !learner && editor;
+
+  const examDocuments = (
+    <CourseExams
+      key={`${actor}:${course.id}:${course.exams.version ?? course.exams.required}`}
+      course={course}
+      examTitle={exam?.title}
+      examPaperOpen={examState.isSuccess ? exam?.open : false}
+      actor={actor}
+      academy={academy}
+    />
+  );
+  const pdfExam = hasPdfExam && (
+    <div className="course-room-section">
+      {examState.isError ? (
+        <ErrorState retry={() => void examState.refetch()} />
+      ) : examState.isPending ? (
+        <Loading />
+      ) : (
+        <>
+          {canScheduleExam && (
+            <ExamSchedule
+              key={exam?.version ?? 0}
+              actor={actor}
+              run={course.id}
+              zone={course.time_zone}
+              exam={exam}
+            />
+          )}
+          {canEdit && exam?.can_set_extra_time && (
+            <ExamTimeAllowance actor={actor} run={course.id} exam={exam} />
+          )}
+          {learner && exam?.required && (
+            <LearnerExam
+              key={course.id}
+              actor={actor}
+              run={course.id}
+              zone={course.time_zone}
+              exam={exam}
+              now={now}
+            />
+          )}
+          {!academy && examDocuments}
+          {internal && hasExamGrades && (
+            <Button asChild variant="secondary">
+              <Link
+                to={{ search: location.search, hash: "#course-evaluations" }}
+              >
+                {t(learner ? "workspaceExamResults" : "workspaceExamMarking")}
+              </Link>
+            </Button>
+          )}
+        </>
+      )}
+      {academy && examDocuments}
+    </div>
+  );
 
   // React Router may resolve a deep link before the scoped course data
   // loads. Apply that hash when its destination first becomes available.
@@ -1629,7 +1682,7 @@ function CourseWorkspaceLayout({
                 key={`curriculum:${actor}:${course.id}`}
                 actor={actor}
                 courseId={course.id}
-                editable={Boolean(academy && canEdit && course.access.staff)}
+                editable={canEdit && course.access.staff}
                 manager={course.access.manager}
                 roster={course.roster}
                 resources={course.resources}
@@ -1765,36 +1818,45 @@ function CourseWorkspaceLayout({
           )}
           {examVisible && (
             <div className={sectionClass("course-exam")} id="course-exam">
-              {course.exams.can_edit && canEdit && (academy || exam) && (
-                <ExamSchedule
-                  key={exam?.version ?? 0}
-                  actor={actor}
-                  run={course.id}
-                  zone={course.time_zone}
-                  exam={exam}
-                />
+              {internal ? (
+                <>
+                  <h2 className="course-exam-heading">{t("workspaceExams")}</h2>
+                  {hasTextExam && (
+                    <Suspense fallback={<Loading />}>
+                      <CourseTextExam
+                        actor={actor}
+                        course={course.id}
+                        zone={course.time_zone}
+                        description={t(
+                          course.access.manager
+                            ? "workspaceTextExamAuthorHelp"
+                            : "workspaceTextExamHelp",
+                        )}
+                      />
+                    </Suspense>
+                  )}
+                  {hasPdfExam && (
+                    <CourseExamCard
+                      title={t("workspacePdfExam")}
+                      description={t(
+                        canScheduleExam
+                          ? "workspacePdfExamAuthorHelp"
+                          : "workspacePdfExamHelp",
+                      )}
+                      initiallyOpen={
+                        exam?.required === true ||
+                        course.exams.required ||
+                        hasExamPaper ||
+                        !hasTextExam
+                      }
+                    >
+                      {pdfExam}
+                    </CourseExamCard>
+                  )}
+                </>
+              ) : (
+                pdfExam
               )}
-              {canEdit && exam?.can_set_extra_time && (
-                <ExamTimeAllowance actor={actor} run={course.id} exam={exam} />
-              )}
-              {learner && exam?.required && (
-                <LearnerExam
-                  key={course.id}
-                  actor={actor}
-                  run={course.id}
-                  zone={course.time_zone}
-                  exam={exam}
-                  now={now}
-                />
-              )}
-              <CourseExams
-                key={`${actor}:${course.id}:${course.exams.version ?? course.exams.required}`}
-                course={course}
-                examTitle={exam?.title}
-                examPaperOpen={exam?.open}
-                actor={actor}
-                academy={academy}
-              />
             </div>
           )}
           {canManageEnrolments && (
@@ -1894,7 +1956,15 @@ function CourseWorkspaceLayout({
                 ) : (
                   <Notice>{t("competencyOffline")}</Notice>
                 ))}
-              {course.lms_enabled &&
+              {internal && examVisible && (
+                <Button asChild variant="secondary">
+                  <Link to={{ search: location.search, hash: "#course-exam" }}>
+                    {t("workspaceOpenExams")}
+                  </Link>
+                </Button>
+              )}
+              {academy &&
+                course.lms_enabled &&
                 (course.access.staff || learner) &&
                 currentSection === "course-learning" && (
                   <Suspense fallback={<Loading />}>
@@ -1902,7 +1972,6 @@ function CourseWorkspaceLayout({
                       actor={actor}
                       course={course.id}
                       zone={course.time_zone}
-                      publishedOnly={!academy}
                     />
                   </Suspense>
                 )}

@@ -778,7 +778,7 @@ describe("connected course workspace", () => {
       "aria-current",
       "location",
     );
-    expect(nav.querySelector('[href$="#course-exam"]')).toBeNull();
+    expect(nav.querySelector('[href$="#course-exam"]')).toBeInTheDocument();
     expect(nav.querySelector('[href$="#course-register"]')).toBeNull();
     await user.click(screen.getByRole("link", { name: "Materialien" }));
     expect(nav.querySelector('[href$="#course-materials"]')).toHaveAttribute(
@@ -897,7 +897,7 @@ describe("connected course workspace", () => {
     ).toBeVisible();
   });
 
-  it("renders an old CMS curriculum bookmark with its published content and no editor", async () => {
+  it("opens the native curriculum from its workspace navigation and previews the published module", async () => {
     fake.learningReads.course_content_studio = {
       ...(fake.learningReads.course_content_studio as object),
       published_version: 1,
@@ -913,33 +913,64 @@ describe("connected course workspace", () => {
         ],
       },
     };
-    setup("?legacy=learning#course-curriculum");
-    expect(await screen.findByText("Published module")).toBeVisible();
+    setup();
+    const user = userEvent.setup();
+    const nav = await screen.findByRole("navigation", {
+      name: "Bereiche im Kursraum",
+    });
+    await user.click(within(nav).getByRole("link", { name: "Kursinhalte" }));
     expect(
-      screen.queryByRole("button", { name: "Modul hinzufügen" }),
-    ).not.toBeInTheDocument();
+      await screen.findByRole("button", { name: "Modul hinzufügen" }),
+    ).toBeVisible();
+    await user.click(
+      screen.getByRole("button", { name: "Teilnehmendenvorschau" }),
+    );
+    expect(await screen.findByText("Published module")).toBeVisible();
   });
 
-  it("does not offer an exam schedule on an old CMS bookmark for a new course", async () => {
+  it("offers both native exam formats when an authorised CMS manager opens a new course", async () => {
+    fake.workspace.access.manager = true;
     fake.workspace.exams = {
       required: false,
       version: 0,
       can_edit: true,
       documents: [],
     };
-    setup("?legacy=learning#course-exam");
+    setup("#course-exam");
+    const user = userEvent.setup();
+    expect(
+      await screen.findByRole("heading", { name: "Klausuren" }),
+    ).toBeVisible();
     await waitFor(() =>
       expect(fake.rpc).toHaveBeenCalledWith("course_exam_state", {
         p_run_id: "course-a",
       }),
     );
+    const courseExam = document.getElementById("course-exam")!;
+    await user.click(
+      within(courseExam).getByText("PDF-Klausur", { exact: true }),
+    );
     expect(
-      screen.queryByRole("heading", { name: "Klausur planen" }),
-    ).not.toBeInTheDocument();
-    expect(document.getElementById("course-exam")).toBeNull();
+      within(courseExam).getByRole("textbox", { name: "Klausurname" }),
+    ).toHaveValue("");
+    await user.click(
+      within(courseExam).getByText("Freitextprüfung", { exact: true }),
+    );
+    expect(
+      await within(courseExam).findByRole("textbox", { name: "Prüfungstitel" }),
+    ).toHaveValue("");
+    expect(within(courseExam).queryByText(/SCORM|H5P/)).not.toBeInTheDocument();
   });
 
-  it("continues a published CMS text exam while keeping draft creation hidden", async () => {
+  it("opens a learner's published text exam without authoring or PDF controls", async () => {
+    fake.workspace.access = {
+      manager: false,
+      teacher: false,
+      learner: true,
+      client: false,
+      staff: false,
+      lms_enabled: true,
+    };
     const published = {
       revision: 1,
       title: "Published text exam",
@@ -947,11 +978,10 @@ describe("connected course workspace", () => {
     };
     fake.learningReads.course_text_exam = {
       ...(fake.learningReads.course_text_exam as object),
-      head_revision: 2,
-      versions: [
-        { revision: 2, title: "Unpublished text exam", published_at: null },
-        published,
-      ],
+      staff: false,
+      can_author: false,
+      head_revision: null,
+      versions: [published],
       exam: {
         ...published,
         opens_at: "2026-03-10T09:00:00Z",
@@ -961,7 +991,11 @@ describe("connected course workspace", () => {
         questions: [{ prompt: "Explain a fictional process", max_points: 10 }],
       },
     };
-    setup("?legacy=learning#course-learning");
+    setup("#course-learning");
+    const user = userEvent.setup();
+    await user.click(
+      await screen.findByRole("link", { name: "Zu den Klausuren" }),
+    );
     await userEvent.click(
       await screen.findByText("Freitextprüfung", { exact: true }),
     );
@@ -970,12 +1004,46 @@ describe("connected course workspace", () => {
     ).toBeVisible();
     expect(fake.rpc).toHaveBeenCalledWith(
       "course_text_exam",
-      expect.objectContaining({ p_revision: 1 }),
+      expect.objectContaining({ p_revision: null }),
     );
-    expect(screen.queryByText("Unpublished text exam")).not.toBeInTheDocument();
+    expect(
+      screen.queryByText("PDF-Klausur", { exact: true }),
+    ).not.toBeInTheDocument();
     expect(
       screen.queryByRole("textbox", { name: "Prüfungstitel" }),
     ).not.toBeInTheDocument();
+  });
+
+  it("opens the current timed exam before the course overview has refreshed", async () => {
+    fake.workspace.access = {
+      ...fake.workspace.access,
+      staff: false,
+      teacher: false,
+      learner: true,
+    };
+    const title = "Fictional PDF exam";
+    fake.learningReads.course_exam_state = {
+      title,
+      visible_from: "2026-03-10T08:00:00Z",
+      starts_at: "2026-03-10T09:00:00Z",
+      ends_at: "2026-03-10T11:00:00Z",
+      pass_percent: 60,
+      version: 1,
+      required: true,
+      published: false,
+      open: true,
+      grading_open: false,
+      can_submit: true,
+      can_grade: false,
+      submitted_at: null,
+      draft: null,
+      rows: [],
+    };
+    setup("#course-exam");
+    expect(await screen.findByRole("heading", { name: title })).toBeVisible();
+    expect(
+      screen.getByRole("button", { name: /^PDF-Klausur/ }),
+    ).toHaveAttribute("aria-expanded", "true");
   });
 
   it("connects learner quiz, feedback and completion without staff controls", async () => {

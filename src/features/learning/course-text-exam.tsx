@@ -28,13 +28,13 @@ import {
   type TextExamState,
 } from "./course-text-exam-schema";
 import { ExamTimeRemaining } from "./exam-time-remaining";
+import { CourseExamCard } from "./course-exam-card";
 import "./course-text-exam-i18n";
 
 type Props = {
   actor: string;
   course: string;
   zone: string;
-  publishedOnly?: boolean;
 };
 type Paper = NonNullable<TextExamState["exam"]>;
 type Attempt = NonNullable<TextExamState["attempt"]>;
@@ -82,23 +82,23 @@ function textExamRead(
   };
 }
 
-/** The CMS can continue a published sitting without opening its authoring tools. */
-export function CourseTextExam(props: Props) {
+/** Load the actor's current exam only after opening the course exam card. */
+export function CourseTextExam({
+  description,
+  ...props
+}: Props & { description?: string }) {
   const { t } = useTranslation("textExam");
-  const online = useOnline();
   const [visited, setVisited] = useState(false);
-  const existing = useQuery({
-    ...textExamRead(props.actor, props.course),
-    enabled: Boolean(props.publishedOnly && online),
-  });
-  const publishedRevision = existing.data?.versions.find(
-    (version) => version.published_at !== null,
-  )?.revision;
-  if (
-    props.publishedOnly &&
-    (!existing.isSuccess || publishedRevision === undefined)
-  )
-    return null;
+  const workspace = (
+    <ExamWorkspace key={props.actor + ":" + props.course} {...props} />
+  );
+  if (description)
+    return (
+      <CourseExamCard title={t("title")} description={description}>
+        {workspace}
+      </CourseExamCard>
+    );
+
   return (
     <details
       className="panel learning-panel space-y-3"
@@ -107,24 +107,12 @@ export function CourseTextExam(props: Props) {
       }}
     >
       <summary>{t("title")}</summary>
-      {visited && (
-        <ExamWorkspace
-          key={props.actor + ":" + props.course}
-          {...props}
-          publishedRevision={publishedRevision}
-        />
-      )}
+      {visited && workspace}
     </details>
   );
 }
 
-function ExamWorkspace({
-  actor,
-  course,
-  zone,
-  publishedOnly,
-  publishedRevision,
-}: Props & { publishedRevision?: number }) {
+function ExamWorkspace({ actor, course, zone }: Props) {
   const { t, i18n } = useTranslation("textExam");
   const id = useId();
   const online = useOnline();
@@ -135,13 +123,7 @@ function ExamWorkspace({
   const [answerDraft, setAnswerDraft] = useState<LearnerAnswerDraft>();
   const key = textExamKey(actor, course);
   const read = useQuery({
-    ...textExamRead(
-      actor,
-      course,
-      revision ?? publishedRevision,
-      learner || null,
-      offset,
-    ),
+    ...textExamRead(actor, course, revision, learner || null, offset),
     enabled: online,
     refetchInterval: (query) => {
       const data = query.state.data;
@@ -260,9 +242,7 @@ function ExamWorkspace({
 
   const state = read.data;
   const paper = state.exam;
-  const versions = publishedOnly
-    ? state.versions.filter((version) => version.published_at !== null)
-    : state.versions;
+  const { versions } = state;
   const day = (iso: string) => dateTime(iso, i18n.language, zone);
   const pending = write.isPending;
   const disabled = pending || !state.can_write || !online;
@@ -361,8 +341,7 @@ function ExamWorkspace({
         />
       )}
       {!paper && !state.can_author && <p>{t("noExam")}</p>}
-      {!publishedOnly &&
-        state.can_author &&
+      {state.can_author &&
         state.head_revision !== null &&
         revision === undefined && (
           <ExamAuthor

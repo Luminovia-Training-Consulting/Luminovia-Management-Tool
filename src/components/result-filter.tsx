@@ -9,12 +9,14 @@ export function ResultFilter({
   activeCount = 0,
   open,
   onExpand,
+  onOpenChange,
   children,
 }: {
   label: string;
   activeCount?: number;
   open?: boolean;
   onExpand?: () => void;
+  onOpenChange?: (open: boolean) => void;
   children: ReactNode;
 }) {
   const trigger = useRef<HTMLElement>(null);
@@ -24,7 +26,9 @@ export function ResultFilter({
       className="result-filter"
       open={open}
       onToggle={(event) => {
-        if (event.currentTarget.open) onExpand?.();
+        const expanded = event.currentTarget.open;
+        onOpenChange?.(expanded);
+        if (expanded) onExpand?.();
       }}
       onKeyDown={(event) => {
         // Editors in a portal handle their own Escape and restore focus to

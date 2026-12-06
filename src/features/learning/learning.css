@@ -508,6 +508,49 @@
   display: none;
 }
 
+.course-exam-heading {
+  margin: 0;
+}
+
+.course-exam-card-trigger {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0.75rem;
+  inline-size: 100%;
+  padding-block: 0.4rem;
+  min-block-size: 44px;
+  background: transparent;
+  border: 0;
+  color: inherit;
+  text-align: start;
+  font-weight: 650;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+
+.course-exam-card-trigger:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: 0.2rem;
+}
+
+.course-exam-card-trigger .muted {
+  display: block;
+  margin-block-start: 0.25rem;
+  font-size: 0.95rem;
+  font-weight: 400;
+}
+
+.course-exam-card-trigger[aria-expanded="true"] svg {
+  transform: rotate(180deg);
+}
+
+.course-exam-card-content:not([hidden]) {
+  border-block-start: 1px solid var(--line);
+  margin-block-start: 0.85rem;
+  padding-block-start: 1rem;
+}
+
 @media (max-width: 850px) {
   .course-room-layout {
     grid-template-columns: minmax(0, 1fr);

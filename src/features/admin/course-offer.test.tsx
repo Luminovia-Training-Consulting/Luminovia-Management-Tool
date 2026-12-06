@@ -333,24 +333,23 @@ it("creates two per-position allocations sharing the trusted schedule and a sing
   const description = screen.getByLabelText("Beschreibung der Stellenanzeige");
   expect(title).toHaveValue(source.title);
   expect(description).toHaveValue(source.description);
-  await user.clear(title);
-  await user.type(title, "Fictional listing title");
-  await user.clear(description);
-  await user.type(description, "Fictional listing copy");
-  const positions = screen.getByRole("spinbutton", {
-    name: "Dozierendenplätze",
+  fireEvent.change(title, { target: { value: "Fictional listing title" } });
+  fireEvent.change(description, {
+    target: { value: "Fictional listing copy" },
   });
-  await user.clear(positions);
-  await user.type(positions, "2");
-  await user.type(
-    screen.getByLabelText("Konditionen (optional)"),
-    "Agreed course teaching terms",
+  fireEvent.change(
+    screen.getByRole("spinbutton", { name: "Dozierendenplätze" }),
+    {
+      target: { value: "2" },
+    },
   );
+  fireEvent.change(screen.getByLabelText("Konditionen (optional)"), {
+    target: { value: "Agreed course teaching terms" },
+  });
   await user.selectOptions(screen.getByLabelText("Einheit"), "fixed_total");
   await user.selectOptions(screen.getByLabelText("Währung"), "CHF");
   const total = screen.getByLabelText("Voller Auftragspreis gesamt");
-  await user.clear(total);
-  await user.type(total, "1000");
+  fireEvent.change(total, { target: { value: "1000" } });
   let finishRefresh!: () => void;
   const refresh = new Promise<void>((resolve) => {
     finishRefresh = resolve;
@@ -406,13 +405,12 @@ it("retains the reviewed source during background changes and shows a stale-prev
   const user = userEvent.setup();
   setup();
   await screen.findByRole("heading", { name: "Auftrag aus diesem Kurs" });
-  await user.type(
-    screen.getByLabelText("Konditionen (optional)"),
-    "Reviewed source terms",
-  );
+  fireEvent.change(screen.getByLabelText("Konditionen (optional)"), {
+    target: { value: "Reviewed source terms" },
+  });
   const total = screen.getByLabelText("Voller Auftragspreis gesamt");
-  await user.clear(total);
-  await user.type(total, "1400");
+  fireEvent.change(total, { target: { value: "1400" } });
+  expect(total).toHaveValue(1400);
   mock.source = {
     ...mock.source,
     title: "Changed remotely",
@@ -668,6 +666,15 @@ it("uses the account zone when company metadata is unavailable and keeps a manua
   const user = userEvent.setup();
   const first = setup();
   const deadline = await screen.findByLabelText("Übernahmefrist");
+  await waitFor(() =>
+    expect(
+      cache.getQueryState([
+        "offer-company-zone",
+        "admin-actor",
+        source.organisation_id,
+      ]),
+    ).toMatchObject({ status: "success", data: null }),
+  );
   await waitFor(() =>
     expect(deadline).toHaveAccessibleDescription(/America\/Los_Angeles/),
   );
@@ -960,14 +967,12 @@ it("recovers a dropped save receipt before saving newer offer edits", async () =
   setup();
   const input = await screen.findByLabelText("Titel der Stellenanzeige");
   const save = screen.getByRole("button", { name: "Zwischenstand speichern" });
-  await user.clear(input);
-  await user.type(input, "First fictional title");
+  fireEvent.change(input, { target: { value: "First fictional title" } });
   await user.click(save);
   await screen.findByText(/Der Vorgang konnte nicht bestätigt werden/);
 
   mock.draftRpc.mockImplementation(transport);
-  await user.clear(input);
-  await user.type(input, "Updated fictional title");
+  fireEvent.change(input, { target: { value: "Updated fictional title" } });
   await user.click(save);
   await screen.findByText("Entwurf auf dem Server gespeichert.");
   const saves = mock.draftRpc.mock.calls

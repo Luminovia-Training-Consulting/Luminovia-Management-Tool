@@ -49,11 +49,16 @@ test("own support lifecycle, restricted management note, reasoned reopening and 
             await page.goto("/support");
             await expect(page.getByText("Hier sind noch keine Supporttickets.", {exact: true})).toBeVisible();
             const search = page.getByRole("searchbox", {name: "Betreff und Beschreibung durchsuchen", exact: true});
+            await expect(search).toBeHidden();
+            await page.getByText("Filter", {exact: true}).click();
             await search.fill("Fictional missing ticket");
             await page.getByRole("button", {name: "Filter anwenden", exact: true}).click();
             await expect(page.getByText("Keine Tickets passen zu deiner Suche.", {exact: true})).toBeVisible();
+            await search.press("Escape");
+            await expect(search).toBeHidden();
             await page.getByRole("button", {name: "Filter zurücksetzen", exact: true}).click();
             await expect(search).toHaveValue("");
+            await expect(search).toBeFocused();
             await page
                 .getByRole("button", {name: "Supportticket erstellen", exact: true})
                 .click();

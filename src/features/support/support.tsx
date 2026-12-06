@@ -15,6 +15,7 @@ import { LifeBuoy, MessageSquare, Upload } from "lucide-react";
 import { useAuth } from "../auth/auth-context";
 import { requireOnline, useOnline } from "../../lib/online";
 import { dateTime } from "../../lib/dates";
+import { ResultFilter } from "../../components/result-filter";
 import { Button } from "../../components/ui/button";
 import { Dialog } from "../../components/ui/dialog";
 import {
@@ -256,6 +257,7 @@ function TicketList({
   };
   const [search, setSearch] = useState(filter.search);
   const [status, setStatus] = useState(filter.status);
+  const [filtersOpen, setFiltersOpen] = useState(false);
   const [pages, setPages] = useState<{ at: string; id: string }[]>([]);
   const cursor = pages.at(-1) ?? null;
   const searchField = useRef<HTMLInputElement>(null);
@@ -270,7 +272,8 @@ function TicketList({
       cursor,
     ),
   );
-  const filtered = Boolean(filter.search || filter.status !== defaultStatus);
+  const activeFilters =
+    Number(Boolean(filter.search)) + Number(filter.status !== defaultStatus);
   const detailParams = new URLSearchParams(params);
   detailParams.delete("new");
 
@@ -295,7 +298,8 @@ function TicketList({
     setSearch("");
     setStatus(defaultStatus);
     applyFilters("", defaultStatus);
-    searchField.current?.focus();
+    if (filtersOpen) searchField.current?.focus();
+    else setFiltersOpen(true);
   }
 
   /** Opening the new-ticket dialog through Help or the list uses the same draft. */
@@ -320,67 +324,71 @@ function TicketList({
           )
         }
       />
-      <form
-        className="support-filters"
-        role="search"
-        aria-label={t("search")}
-        onSubmit={(event) => {
-          event.preventDefault();
-          const term = search.trim();
-          if (!cursor && filter.search === term && filter.status === status)
-            void tickets.refetch();
-          applyFilters(term, status);
-        }}
-      >
-        <Field id="support-search" label={t("search")}>
-          <input
-            ref={searchField}
-            type="search"
-            value={search}
-            maxLength={200}
-            onChange={(event) => setSearch(event.target.value)}
-          />
-        </Field>
-        <div className="support-actions">
-          <Button
-            type="submit"
-            variant="secondary"
-            disabled={!online || tickets.isFetching}
+      <div className="result-tools support-list-tools">
+        {filter.status === "active" && (
+          <p className="result-filter-context">{t("staffActive")}</p>
+        )}
+        <ResultFilter
+          label={t("filterOptions")}
+          activeCount={activeFilters}
+          open={filtersOpen}
+          onOpenChange={setFiltersOpen}
+          onExpand={() => searchField.current?.focus()}
+        >
+          <form
+            className="support-filters"
+            role="search"
+            aria-label={t("search")}
+            onSubmit={(event) => {
+              event.preventDefault();
+              const term = search.trim();
+              if (!cursor && filter.search === term && filter.status === status)
+                void tickets.refetch();
+              applyFilters(term, status);
+            }}
           >
-            {t("filter")}
-          </Button>
-        </div>
-        <details className="support-filter-status">
-          <summary>
-            {t("filterOptions")}
-            {filter.status === "active" ? ` · ${t("staffActive")}` : ""}
-            {filter.status !== defaultStatus ? " (1)" : ""}
-          </summary>
-          <Field id="support-filter-status" label={t("status")}>
-            <select
-              value={status}
-              onChange={(event) => {
-                const next = event.target.value;
-                setStatus(next);
-                applyFilters(search.trim(), next);
-              }}
+            <Field id="support-search" label={t("search")}>
+              <input
+                ref={searchField}
+                type="search"
+                value={search}
+                maxLength={200}
+                onChange={(event) => setSearch(event.target.value)}
+              />
+            </Field>
+            <Field id="support-filter-status" label={t("status")}>
+              <select
+                value={status}
+                onChange={(event) => {
+                  const next = event.target.value;
+                  setStatus(next);
+                  applyFilters(search.trim(), next);
+                }}
+              >
+                <option value="">{t("all")}</option>
+                {statuses.map((value) => (
+                  <option key={value} value={value}>
+                    {t(
+                      value === "active"
+                        ? "staffActive"
+                        : value === "finished"
+                          ? "staffFinished"
+                          : value,
+                    )}
+                  </option>
+                ))}
+              </select>
+            </Field>
+            <Button
+              type="submit"
+              variant="secondary"
+              disabled={!online || tickets.isFetching}
             >
-              <option value="">{t("all")}</option>
-              {statuses.map((value) => (
-                <option key={value} value={value}>
-                  {t(
-                    value === "active"
-                      ? "staffActive"
-                      : value === "finished"
-                        ? "staffFinished"
-                        : value,
-                  )}
-                </option>
-              ))}
-            </select>
-          </Field>
-        </details>
-      </form>
+              {t("filter")}
+            </Button>
+          </form>
+        </ResultFilter>
+      </div>
       {tickets.isError ? (
         <ErrorState retry={() => void tickets.refetch()} />
       ) : tickets.isPending ? (
@@ -423,14 +431,14 @@ function TicketList({
                 {t(
                   cursor
                     ? "emptyPage"
-                    : filtered
+                    : activeFilters > 0
                       ? "empty"
                       : staff
                         ? "emptyStaff"
                         : "emptyInbox",
                 )}
               </p>
-              {filtered && (
+              {activeFilters > 0 && (
                 <Button
                   type="button"
                   variant="secondary"

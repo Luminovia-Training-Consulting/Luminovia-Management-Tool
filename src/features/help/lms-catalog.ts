@@ -18,13 +18,13 @@ const lmsHelpGuides: GuideModule[] = [
         "Öffne Meine Kurse oder den Lernbereich. Bestätige eine offene Unternehmenseinladung mit dem Konto, an das sie gerichtet ist.",
         "Öffne einen eingeschriebenen Kurs. Die Übersicht zeigt die Begrüßung, die Termine und einen freigegebenen Meetinglink.",
         "Lade unter Kursmaterialien die freigegebene Fassung herunter. Nutze den Kurschat für Nachrichten und Anhänge.",
-        "Aufgaben, Mini-Quiz und freigegebene Freitextprüfungen findest du unter Lernaktivitäten. Öffne eine vorhandene Klausur im Prüfungsbereich oder über den Kurslink.",
+        "Unter Kursinhalte findest du veröffentlichte Module und Lektionen. Öffne Klausuren für Freitextprüfungen, PDF-Aufgabenblätter und freigegebene Ergebnisse. Übungen und Mini-Quiz findest du unter Lernaktivitäten.",
       ],
       en: [
         "Open My courses or Learning workspace. Accept a pending company invitation with the account it was addressed to.",
         "Open a course you are enrolled in. The overview shows the welcome, sessions and a published meeting link.",
         "Download the shared version in Course materials. Use Course chat for messages and attachments.",
-        "Find tasks, mini quizzes and published text exams in Learning activities. Open an existing timed exam from its exam area or your course link.",
+        "Find published modules and lessons under Course content. Open Exams for text exams, PDF papers and released results. Find practice tasks and mini quizzes in Learning activities.",
       ],
     },
     problem: {
@@ -66,12 +66,14 @@ const lmsHelpGuides: GuideModule[] = [
       de: [
         "Öffne in der Kursübersicht den dir zugewiesenen Kurs. Prüfe die Termine, veröffentliche die Begrüßung und hinterlege bei Bedarf den Meetinglink.",
         "Lade die Unterlagen hoch. Nach der Format- und Inhaltsprüfung gib die richtige Fassung für die gewünschte Gruppe frei. Bei aktiviertem Malware-Schutz erfolgt eine zusätzliche Prüfung vor der Freigabe.",
-        "Wähle in der Anwesenheitsliste den Termin und speichere die Einträge. Nutze Aufgaben und Mini-Quiz für neue Übungen. Bereits veröffentlichte Prüfungen und ihre Ergebnisse bleiben für die jeweiligen Kursrollen abrufbar.",
+        "Gliedere den Kurs in Module und Lektionen und verwende Aufgaben oder Mini-Quiz für Übungen. Öffne Klausuren, um je nach Kursrolle eine Prüfung vorzubereiten oder Abgaben zu bewerten.",
+        "Wähle in der Anwesenheitsliste den Termin und speichere die Einträge.",
       ],
       en: [
         "Open the assigned course from the course list. Check the sessions, publish a welcome and add a meeting link if needed.",
         "Upload your materials. After format and content validation, share the correct version with the intended group. Malware scanning also applies if enabled for this installation.",
-        "Select the session in the attendance register and save its entries. Use tasks and mini quizzes for new practice. Previously published exams and their results remain available to the relevant course roles.",
+        "Organise the course into modules and lessons and use tasks or mini quizzes for practice. Open Exams to prepare a sitting or grade submissions according to your course role.",
+        "Select the session in the attendance register and save its entries.",
       ],
     },
     problem: {

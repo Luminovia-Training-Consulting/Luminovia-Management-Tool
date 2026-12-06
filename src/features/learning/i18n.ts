@@ -524,6 +524,27 @@ const pairs: Record<string, [string, string]> = {
     "The class assignment could not be saved. Reload the current state.",
   ],
   workspaceExam: ["Klausur", "Exam"],
+  workspaceExams: ["Klausuren", "Exams"],
+  workspaceOpenExams: ["Zu den Klausuren", "Open exams"],
+  workspaceTextExamAuthorHelp: [
+    "Aufgaben und Bearbeitungszeit festlegen, veröffentlichen und Antworten bewerten.",
+    "Set questions and timing, publish the exam and grade responses.",
+  ],
+  workspaceTextExamHelp: [
+    "Antworten online eingeben, speichern und verbindlich abgeben.",
+    "Write answers online, save a draft and submit the exam.",
+  ],
+  workspacePdfExam: ["PDF-Klausur", "PDF exam"],
+  workspacePdfExamAuthorHelp: [
+    "Zeitfenster planen, Aufgabenblatt freigeben und Abgaben auswerten.",
+    "Schedule the exam, release the paper and grade submissions.",
+  ],
+  workspacePdfExamHelp: [
+    "Aufgabenblatt im Zeitfenster öffnen und die bearbeitete Datei abgeben.",
+    "Open the paper during the exam window and submit your completed file.",
+  ],
+  workspaceExamMarking: ["Zur Klausurbewertung", "Open exam grading"],
+  workspaceExamResults: ["Zu den Klausurergebnissen", "Open exam results"],
   academyInstructors: ["Lehrteam zuweisen", "Assign instructors"],
   academyInstructorsHelp: [
     "Weise alle Kurstermine einer aktiven Lehrkraft dieser Akademie zu.",

@@ -410,6 +410,9 @@ describe("connected private support desk", () => {
       await screen.findByText("Hier sind noch keine Supporttickets."),
     ).toBeVisible();
     const user = userEvent.setup();
+    const filter = screen.getByText("Filter", { exact: true });
+    expect(filter.closest("details")).not.toHaveAttribute("open");
+    await user.click(filter);
     const search = screen.getByRole("searchbox");
     await user.type(search, "Fictional outage");
     await user.click(screen.getByRole("button", { name: "Filter anwenden" }));
@@ -424,11 +427,16 @@ describe("connected private support desk", () => {
       p_before_id: null,
       p_limit: 40,
     });
+    await user.click(search);
+    await user.keyboard("{Escape}");
+    expect(filter).toHaveFocus();
     await user.click(
       screen.getByRole("button", { name: "Filter zurücksetzen" }),
     );
-    expect(search).toHaveValue("");
-    expect(search).toHaveFocus();
+    await waitFor(() => {
+      expect(search).toHaveValue("");
+      expect(search).toHaveFocus();
+    });
     expect(
       await screen.findByText("Hier sind noch keine Supporttickets."),
     ).toBeVisible();

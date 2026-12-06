@@ -76,6 +76,12 @@ function Location() {
   return <output aria-label="route">{useLocation().search}</output>;
 }
 
+function findSavedViews() {
+  return screen.findByLabelText("Ansicht auswählen", undefined, {
+    timeout: 4000,
+  });
+}
+
 function setup({
   role = "lecturer",
   write = (args: Record<string, unknown>) =>
@@ -248,7 +254,7 @@ it("loads a saved view over unapplied edits even when its filters are already ac
     ],
   });
   const user = userEvent.setup();
-  const views = await screen.findByLabelText("Ansicht auswählen");
+  const views = await findSavedViews();
   expect(
     within(views).getByRole("option", { name: "Fictional default view" }),
   ).toBeInTheDocument();
@@ -573,10 +579,7 @@ it("retains the reviewed saved-view version when another session changes the lis
     }),
   });
   const user = userEvent.setup();
-  await user.selectOptions(
-    await screen.findByLabelText("Ansicht auswählen"),
-    view.id,
-  );
+  await user.selectOptions(await findSavedViews(), view.id);
   await user.click(
     await screen.findByRole("button", { name: "Ansicht umbenennen" }),
   );
@@ -690,10 +693,7 @@ it.each(["create", "rename", "remove"] as const)(
       }),
     });
     const user = userEvent.setup();
-    await user.selectOptions(
-      await screen.findByLabelText("Ansicht auswählen"),
-      privateView.id,
-    );
+    await user.selectOptions(await findSavedViews(), privateView.id);
     await user.click(
       await screen.findByRole("button", {
         name:
@@ -756,10 +756,7 @@ it.each(["create", "rename", "remove"] as const)(
       }),
     });
     const user = userEvent.setup();
-    await user.selectOptions(
-      await screen.findByLabelText("Ansicht auswählen"),
-      privateView.id,
-    );
+    await user.selectOptions(await findSavedViews(), privateView.id);
     await user.click(
       await screen.findByRole("button", {
         name:
@@ -803,10 +800,7 @@ it("preserves a captured rename draft and version through an ordinary list netwo
     }),
   });
   const user = userEvent.setup();
-  await user.selectOptions(
-    await screen.findByLabelText("Ansicht auswählen"),
-    privateView.id,
-  );
+  await user.selectOptions(await findSavedViews(), privateView.id);
   await user.click(
     await screen.findByRole("button", { name: "Ansicht umbenennen" }),
   );
@@ -859,10 +853,7 @@ it("hides a captured private dialog on the first denied response before an autom
     },
   });
   const user = userEvent.setup();
-  await user.selectOptions(
-    await screen.findByLabelText("Ansicht auswählen"),
-    privateView.id,
-  );
+  await user.selectOptions(await findSavedViews(), privateView.id);
   await user.click(
     await screen.findByRole("button", { name: "Ansicht umbenennen" }),
   );
@@ -942,7 +933,7 @@ it("starts with optional filters and saved views collapsed while offers remain v
     state.rpc.mock.calls.some(([name]) => name === "saved_job_views"),
   ).toBe(false);
   await userEvent.click(screen.getByText("Filter & Ansichten"));
-  expect(await screen.findByLabelText("Ansicht auswählen")).toBeVisible();
+  expect(await findSavedViews()).toBeVisible();
   const search = screen.getByRole("searchbox", { name: "Suchtext" });
   await userEvent.type(search, "Unapplied filter");
   const trigger = screen.getByText("Filter & Ansichten");

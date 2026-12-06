@@ -1759,7 +1759,7 @@ test("scoped LMS assessment exports protect small cohorts and company views", as
     }
 });
 
-test("obsolete workspace links cannot open package, curriculum or exam authoring", async ({ page }, info) => {
+test("the CMS offers native course and exam editors alongside a clean materials page", async ({ page }, info) => {
     test.setTimeout(90_000);
     const f = await fixture();
     const language = info.project.name.startsWith("mobile") ? "en" : "de";
@@ -1775,12 +1775,14 @@ test("obsolete workspace links cannot open package, curriculum or exam authoring
 
     await page.goto(`${workspace}#course-curriculum`);
     await expect(page.getByRole("heading", {name: f.title, exact: true})).toBeVisible();
-    await expect(page.getByRole("button", {name: /^(Modul hinzufügen|Add module)$/})).toHaveCount(0);
+    await expect(page.getByRole("button", {name: /^(Modul hinzufügen|Add module)$/})).toBeVisible();
 
     await page.goto(`${workspace}#course-exam`);
     await expect(page.getByRole("heading", {name: f.title, exact: true})).toBeVisible();
-    await expect(page.getByRole("region", {name: /^(Kursprüfung|Course exam)$/})).toHaveCount(0);
-    await expect(page.getByRole("button", {name: /^(Zeitfenster speichern|Save exam schedule)$/})).toHaveCount(0);
+    await expect(page.getByRole("heading", {name: /^(Klausuren|Exams)$/})).toBeVisible();
+    await page.getByText(/^(PDF-Klausur|PDF exam)$/).click();
+    await expect(page.getByRole("button", {name: /^(Zeitfenster speichern|Save exam schedule)$/})).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(true);
 });
 
 test("completed Premium course records a named closeout follow-up without resending it", async ({page}) => {
@@ -2026,20 +2028,19 @@ test("LMS lifecycle links curriculum, assignments, competency, completion and re
     const published = await curriculumAction("publish", {published_version: 0, draft_version: draft.draft_version});
     expect(published.published_version).toBe(1);
     const unpublishedTitle = "Fiktiver Nachtrag im Entwurf";
-    const unpublished = structuredClone(content);
-    unpublished.modules[0].lessons[0].title = unpublishedTitle;
-    await curriculumAction("save_draft", {
-        content: unpublished,
-        published_version: published.published_version,
-        draft_version: published.draft_version,
-    });
     await adminLogin(page, f.manager);
     await page.goto(curriculum);
-    const publishedCurriculum = page.locator("#course-curriculum");
-    await expect(publishedCurriculum.getByText(lessonText, {exact: true})).toBeVisible();
-    await expect(publishedCurriculum.getByText(unpublishedTitle, {exact: true})).toHaveCount(0);
-    await expect(publishedCurriculum.getByRole("button", {name: "Modul hinzufügen"})).toHaveCount(0);
-    await expect(publishedCurriculum.getByRole("button", {name: "Veröffentlichen", exact: true})).toHaveCount(0);
+    const curriculumEditor = page.locator("#course-curriculum");
+    await expect(curriculumEditor.getByRole("button", {name: "Modul hinzufügen"})).toBeVisible();
+    await curriculumEditor.getByRole("button", {name: "Arbeitsverzeichnis anzeigen", exact: true}).click();
+    await curriculumEditor.getByLabel("Lektionstitel", {exact: true}).fill(unpublishedTitle);
+    await expect(curriculumEditor.getByText("Der Entwurf wurde sicher gespeichert.", {exact: true})).toBeVisible();
+    await page.reload();
+    await expect(curriculumEditor.getByRole("button", {name: unpublishedTitle, exact: true})).toBeVisible();
+    await curriculumEditor.getByRole("button", {name: "Teilnehmendenvorschau"}).click();
+    await expect(curriculumEditor.getByRole("heading", {name: unpublishedTitle, exact: true})).toBeVisible();
+    await expect(curriculumEditor.getByText(lessonText, {exact: true})).toBeVisible();
+    await expect(curriculumEditor.getByRole("button", {name: "Modul hinzufügen"})).toHaveCount(0);
     const curriculumAudit = await new AxeBuilder({page})
         .include("#course-curriculum")
         .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"])
@@ -2117,6 +2118,10 @@ test("LMS lifecycle links curriculum, assignments, competency, completion and re
         const learnerPage = await context.newPage();
         await login(learnerPage, f.learner.email, /\/learning$/);
         await learnerPage.goto(curriculum);
+        const publishedCurriculum = learnerPage.locator("#course-curriculum");
+        await expect(publishedCurriculum.getByRole("heading", {name: "Arbeitsverzeichnis anzeigen", exact: true})).toBeVisible();
+        await expect(publishedCurriculum.getByText(unpublishedTitle, {exact: true})).toHaveCount(0);
+        await expect(publishedCurriculum.getByRole("button", {name: "Veröffentlichen", exact: true})).toHaveCount(0);
         await expect(learnerPage.getByText(lessonText, {exact: true})).toBeVisible();
         await learnerPage.goto(assignments);
         const submission = assignment(learnerPage);
