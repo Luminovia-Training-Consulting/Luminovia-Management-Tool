@@ -11,6 +11,14 @@ export type CourseOfferGroup =
   | "closedOffer"
   | "archivedRun";
 
+/** An internal draft can already have an assigned lecturer without being visible in discovery. */
+export function hasConfirmedAssignment({ status, job_claims }: CourseOffer) {
+  return (
+    status === "filled" ||
+    job_claims?.some((claim) => claim.status === "confirmed") === true
+  );
+}
+
 /** A published offer stops accepting claims at its deadline or first session. */
 export function isCourseOfferOpen(
   { status, claim_deadline, first_session }: CourseOffer,
@@ -33,7 +41,7 @@ export function classifyCourseOffer(
   if (run.archived_at) return "archivedRun";
   const jobs = run.jobs ?? [];
   if (jobs.some((job) => isCourseOfferOpen(job, now))) return "openOffer";
-  if (jobs.some(({ status }) => status === "filled")) return "filledOffer";
+  if (jobs.some(hasConfirmedAssignment)) return "filledOffer";
   if (jobs.some(({ status }) => status === "draft")) return "draftOffer";
   return jobs.length ? "closedOffer" : "noOffer";
 }

@@ -6,6 +6,7 @@ import { queryOptions } from "@tanstack/react-query";
 import { db } from "../../lib/supabase";
 import { readDirectoryPages } from "../../lib/paged-read";
 import { companyPremiumSettingsSchema } from "./company-premium-schema";
+import { courseTemplatePlanningBudgetSchema } from "./course-building-block-schema";
 
 /** Shared organization metadata from the permitted directory. */
 export interface Organisation {
@@ -238,6 +239,19 @@ export const templatesQuery = (actor: string, company?: string) =>
           .range(from, to)
           .abortSignal(signal);
       }),
+  });
+/** Read a selected private planning estimate without exposing it in the public course catalogue. */
+export const templatePlanningBudgetQuery = (actor: string, template?: string) =>
+  queryOptions({
+    queryKey: ["operations", "template-planning-budget", actor, template],
+    enabled: Boolean(template),
+    queryFn: async ({ signal }) => {
+      const { data, error } = await db()
+        .rpc("course_template_planning_budget", { p_template_id: template! })
+        .abortSignal(signal);
+      if (error) throw error;
+      return courseTemplatePlanningBudgetSchema.nullable().parse(data);
+    },
   });
 /** Read course_runs through the native client, propagate access/read failures and scope cached data to the actor and requested resource. */
 export const runsQuery = (

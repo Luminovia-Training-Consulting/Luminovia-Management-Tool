@@ -3,6 +3,8 @@ import { SessionScroll } from "../../components/session-scroll";
  * Offer editor for standalone jobs and jobs derived from a course run. Retain the reviewed
  * source while editing; the server checks actual sessions and prices on save.
  */
+import { templatePlanningBudgetQuery } from "../operations/data";
+import type { CourseTemplatePlanningBudget } from "../operations/course-building-block-schema";
 import { currencyCodes } from "../../lib/currencies.ts";
 import { useRequestKey } from "../../lib/request-key";
 import { PublishOfferDraft } from "../jobs/publish-draft";
@@ -82,12 +84,16 @@ const RemovalAppealsPanel = lazy(async () => {
 });
 const OfferCreatorDrafts = lazy(() => import("./offer-creator-drafts"));
 
+type CourseOfferSource = CourseRunJobDefaults & {
+  planningBudget?: CourseTemplatePlanningBudget;
+};
+
 /** Create the complete offer and bind a course-derived request to its reviewed source revision. */
 function JobForm({
   courseRun: initialSource,
   draft,
 }: {
-  courseRun?: CourseRunJobDefaults;
+  courseRun?: CourseOfferSource;
   draft?: OfferDraftEditor;
 }) {
   // Keep the reviewed source stable while editing money. A background refetch
@@ -206,10 +212,12 @@ function JobForm({
           delivery_type: courseRun?.delivery_type ?? "online",
           location: courseRun?.location ?? "",
           time_zone: courseRun?.time_zone ?? "Europe/Berlin",
-          amount: 400,
-          total_amount: 400 * (courseRun?.sessions.length ?? 5),
-          currency: "EUR",
-          rate_unit: "per_day",
+          amount: courseRun?.planningBudget?.amount ?? 400,
+          total_amount:
+            courseRun?.planningBudget?.amount ??
+            400 * (courseRun?.sessions.length ?? 5),
+          currency: courseRun?.planningBudget?.currency ?? "EUR",
+          rate_unit: courseRun?.planningBudget ? "fixed_total" : "per_day",
           terms: "",
           publish: false,
           requires_contract: !internalOnly,
@@ -1177,12 +1185,14 @@ function JobForm({
             </Button>
           )}
           <Button asChild variant="secondary">
-            <Link to={`/jobs/${createdId}`}>
-              {courseText(
-                courseRun && !create.variables?.publish && !publishedDraft
-                  ? "openOfferDraft"
-                  : "openJob",
-              )}
+            <Link
+              to={
+                courseRun
+                  ? `/courses?run=${courseRun.course_run_id}`
+                  : `/jobs/${createdId}`
+              }
+            >
+              {courseText(courseRun ? "plan" : "openJob")}
             </Link>
           </Button>
           <Button asChild variant="secondary">
@@ -1215,6 +1225,16 @@ export function CourseOfferForm({ runId }: { runId: string }) {
     ...courseRunJobDefaultsQuery(actor, runId),
     enabled: Boolean(runId && allowed),
   });
+  const pricing = useQuery({
+    ...commissionAccessQuery(actor),
+    enabled: Boolean(allowed),
+  });
+  const budget = useQuery(
+    templatePlanningBudgetQuery(
+      actor,
+      pricing.data?.can_manage_gross ? course.data?.template_id : undefined,
+    ),
+  );
   if (permissions.isError)
     return <ErrorState retry={() => void permissions.refetch()} />;
   if (permissions.isPending) return <Loading />;
@@ -1230,7 +1250,18 @@ export function CourseOfferForm({ runId }: { runId: string }) {
         </Button>
       </>
     );
-  return <OfferEditor actor={actor} course={course.data} />;
+  if (pricing.isPending || (pricing.data?.can_manage_gross && budget.isPending))
+    return <Loading />;
+  if (budget.isError) return <ErrorState retry={() => void budget.refetch()} />;
+  return (
+    <OfferEditor
+      actor={actor}
+      course={{
+        ...course.data,
+        planningBudget: budget.data ?? undefined,
+      }}
+    />
+  );
 }
 
 /** The live draft editor is shared by both offer entry points. */
@@ -1239,7 +1270,7 @@ function OfferEditor({
   course,
 }: {
   actor: string;
-  course?: CourseRunJobDefaults;
+  course?: CourseOfferSource;
 }) {
   if (!__PORTAL_INTERNAL_EDITION__) return <JobForm courseRun={course} />;
   return (

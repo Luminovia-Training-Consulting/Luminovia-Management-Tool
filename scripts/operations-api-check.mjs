@@ -187,6 +187,21 @@ await withApiFixture(async ({actor, checked, defer, passwordOnly, service, sql, 
         assert.equal(saved.syllabus, course.syllabus);
         assert.equal(saved.course_template_topics.length, course.topic_ids.length);
     });
+    await test("Template planning defaults stay private and support optional updates", async () => {
+        const budget = { amount: 1250.45, currency: "EUR" };
+        const target = { p_template_id: template };
+        const save = (p_payload) => admin.client.rpc("save_course_template", { p_id: template, p_payload });
+        await checked(save({ ...course, planning_budget: budget }), "Set template budget");
+        assert.deepEqual(await checked(admin.client.rpc("course_template_planning_budget", target), "Read template budget"), budget);
+        assert.equal(await checked(lecturer.client.rpc("course_template_planning_budget", target), "Hide template budget from lecturer"), null);
+        assert.equal(await checked(participant.client.rpc("course_template_planning_budget", target), "Hide template budget from participant"), null);
+        assert.equal(await checked(company.client.rpc("course_template_planning_budget", target), "Hide unrelated template budget from company"), null);
+        await checked(save(course), "Save template without a budget change");
+        assert.deepEqual(await checked(admin.client.rpc("course_template_planning_budget", target), "Preserve template budget"), budget);
+        assert.equal((await save({ ...course, planning_budget: { amount: 1250.455, currency: "EUR" } })).error.code, "22023");
+        await checked(save({ ...course, planning_budget: null }), "Clear template budget");
+        assert.equal(await checked(admin.client.rpc("course_template_planning_budget", target), "Read cleared budget"), null);
+    });
     const first = new Date(Date.now() + 80 * 86400000);
     first.setUTCHours(8, 0, 0, 0);
     const sessions = [0, 1].map((day) => ({

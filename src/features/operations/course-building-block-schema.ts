@@ -20,6 +20,17 @@ export const courseTemplateFormSchema = z.object({
   archived: z.boolean(),
 });
 
+const amount = z.number().min(0.01).max(9999999999.99).multipleOf(0.01);
+
+/** A template's optional planning estimate is separate from signed and accepted offers. */
+export const courseTemplatePlanningBudgetSchema = z.strictObject({
+  amount,
+  currency: z.enum(currencyCodes),
+});
+export type CourseTemplatePlanningBudget = z.infer<
+  typeof courseTemplatePlanningBudgetSchema
+>;
+
 export const courseTemplatePayloadSchema = z.strictObject({
   owner_organisation_id: id.nullable().optional(),
   title: templateFields.title.regex(/[^ ]/),
@@ -33,6 +44,7 @@ export const courseTemplatePayloadSchema = z.strictObject({
       "Up to 50 distinct topic identifiers. Duplicate identifiers are collapsed.",
     ),
   exam_required: z.boolean().optional(),
+  planning_budget: courseTemplatePlanningBudgetSchema.nullable().optional(),
   archived: z.boolean().nullable().optional().meta({ default: false }),
 });
 
@@ -89,7 +101,6 @@ export const courseOfferRateUnitSchema = z.enum([
   "per_hour",
   "fixed_total",
 ]);
-const amount = z.number().min(0.01).max(9999999999.99).multipleOf(0.01);
 const commonOfferFields = {
   source_revision: sourceRevision,
   title: templateFields.title

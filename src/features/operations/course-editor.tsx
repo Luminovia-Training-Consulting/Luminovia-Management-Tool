@@ -28,6 +28,7 @@ import { Button } from "../../components/ui/button";
 import { ErrorState, Field, Loading, Notice } from "../../components/common";
 import { topicsQuery } from "../../lib/queries";
 import { db } from "../../lib/supabase";
+import { currencyCodes } from "../../lib/currencies";
 import type { Topic } from "../../lib/types";
 import type { calendarCourseSchedule } from "../../lib/course-calendar-link";
 import {
@@ -51,6 +52,7 @@ import {
   buildingBlockPlanningQuery,
   type CourseRun,
   type Organisation,
+  templatePlanningBudgetQuery,
   type Template,
 } from "./data";
 import { CourseSessionBulkEdit } from "./course-session-bulk-edit";
@@ -61,7 +63,11 @@ import {
   type CourseCreatorSnapshot,
 } from "./course-creator-drafts-api";
 import { runSchema } from "./course-editor-schema";
-import { courseTemplateFormSchema as templateSchema } from "./course-building-block-schema";
+import {
+  courseTemplateFormSchema as templateSchema,
+  courseTemplatePlanningBudgetSchema,
+  type CourseTemplatePlanningBudget,
+} from "./course-building-block-schema";
 import "./i18n";
 import "./styles.css";
 import "./course-creator-drafts-i18n";
@@ -136,11 +142,18 @@ async function saveCourseTemplate(
   values: z.infer<typeof templateSchema>,
   id: string | null,
   owner?: string,
+  planningBudget?: CourseTemplatePlanningBudget | null,
 ) {
   requireOnline();
   const { data, error } = await db().rpc("save_course_template", {
     p_id: id,
-    p_payload: owner ? { ...values, owner_organisation_id: owner } : values,
+    p_payload: {
+      ...values,
+      ...(owner ? { owner_organisation_id: owner } : {}),
+      ...(planningBudget === undefined
+        ? {}
+        : { planning_budget: planningBudget }),
+    },
   });
   if (error) throw error;
   return data as string;
@@ -306,22 +319,49 @@ function CourseContentFields({
   );
 }
 
-/** Edit reusable content templates separately from particular customers and schedules. */
-export function TemplateForm({
-  original,
-  organisations,
-  companyOnly,
-  onDone,
-}: {
+interface TemplateFormProps {
   original?: Template;
   organisations: PlanningOrganisation[];
   companyOnly: boolean;
   onDone: () => void;
-}) {
+}
+
+/** Load the existing authorized budget before exposing editable defaults. */
+export function TemplateForm(props: TemplateFormProps) {
+  const actor = useAuth().session!.user.id;
+  const budget = useQuery(
+    templatePlanningBudgetQuery(actor, props.original?.id),
+  );
+  if (props.original && budget.isPending) return <Loading />;
+  if (budget.isError) return <ErrorState retry={() => void budget.refetch()} />;
+  return <TemplateFormFields {...props} budget={budget.data ?? null} />;
+}
+
+/** Edit reusable template data and its optional budget in the same transaction. */
+function TemplateFormFields({
+  original,
+  organisations,
+  companyOnly,
+  onDone,
+  budget,
+}: TemplateFormProps & { budget: CourseTemplatePlanningBudget | null }) {
   const { t } = useTranslation("operations");
   const client = useQueryClient();
   const online = useOnline();
   const topics = useQuery(topicsQuery);
+  const [budgetAmount, setBudgetAmount] = useState(
+    budget ? String(budget.amount) : "",
+  );
+  const [budgetCurrency, setBudgetCurrency] = useState(
+    budget?.currency ?? "EUR",
+  );
+  const [budgetEdited, setBudgetEdited] = useState(false);
+  const enteredBudget = budgetAmount.trim()
+    ? courseTemplatePlanningBudgetSchema.safeParse({
+        amount: Number(budgetAmount.replace(",", ".")),
+        currency: budgetCurrency,
+      })
+    : null;
   const [owner, setOwner] = useState(
     original?.owner_organisation_id ??
       (companyOnly ? organisations[0]?.id : "") ??
@@ -353,6 +393,7 @@ export function TemplateForm({
         values,
         original?.id ?? null,
         companyOnly || !original?.owner_organisation_id ? owner : undefined,
+        budgetEdited ? (enteredBudget?.data ?? null) : undefined,
       ),
     onSuccess: async () => {
       await client.invalidateQueries({ queryKey: ["operations"] });
@@ -362,7 +403,13 @@ export function TemplateForm({
   if (topics.isPending) return <Loading />;
   if (topics.isError) return <ErrorState retry={() => void topics.refetch()} />;
   return (
-    <form noValidate onSubmit={handleSubmit((v) => save.mutate(v))}>
+    <form
+      noValidate
+      onSubmit={handleSubmit((v) => {
+        if (enteredBudget?.success === false) return;
+        save.mutate(v);
+      })}
+    >
       <Field id="template-owner" label={t("templateOwner")}>
         <select
           id="template-owner"
@@ -392,6 +439,50 @@ export function TemplateForm({
           setValue("topic_ids", ids, { shouldDirty: true })
         }
       />
+      <fieldset>
+        <legend>{t("courseTemplateBudget")}</legend>
+        <Field
+          id="template-budget-amount"
+          label={t("courseTemplateBudgetAmount")}
+        >
+          <input
+            id="template-budget-amount"
+            value={budgetAmount}
+            inputMode="decimal"
+            maxLength={14}
+            aria-invalid={enteredBudget?.success === false || undefined}
+            onChange={(event) => {
+              setBudgetAmount(event.currentTarget.value);
+              setBudgetEdited(true);
+            }}
+          />
+        </Field>
+        <Field
+          id="template-budget-currency"
+          label={t("courseTemplateBudgetCurrency")}
+        >
+          <select
+            id="template-budget-currency"
+            value={budgetCurrency}
+            onChange={(event) => {
+              const currency = currencyCodes.find(
+                (code) => code === event.currentTarget.value,
+              );
+              if (!currency) return;
+              setBudgetCurrency(currency);
+              setBudgetEdited(true);
+            }}
+          >
+            {currencyCodes.map((currency) => (
+              <option key={currency}>{currency}</option>
+            ))}
+          </select>
+        </Field>
+        <p className="muted">{t("courseTemplateBudgetHint")}</p>
+        {enteredBudget?.success === false && (
+          <Notice kind="error">{t("courseTemplateBudgetInvalid")}</Notice>
+        )}
+      </fieldset>
       <label className="checkbox-label">
         <input
           type="checkbox"
@@ -444,7 +535,6 @@ export function RunForm({
   companyOnly,
   focusTarget,
   canPrepareOffer,
-  preferOffer = false,
   canReadBlockPlanning,
   onDone,
   onBusy,
@@ -474,9 +564,8 @@ export function RunForm({
   sourceSearch?: ReactNode;
   reloadCreator?: () => Promise<void>;
   companyOnly: boolean;
-  focusTarget?: "schedule" | "organisation";
+  focusTarget?: "schedule" | "organisation" | "delivery";
   canPrepareOffer: boolean;
-  preferOffer?: boolean;
   canReadBlockPlanning: boolean;
   onDone: (
     result: "template" | "run",
@@ -489,12 +578,13 @@ export function RunForm({
 }) {
   const { t, i18n } = useTranslation("operations");
   const creatorText = useTranslation("courseCreator").t;
-  const promoteOffer =
-    focusTarget === "organisation" || (!original && preferOffer);
+  const promoteOffer = focusTarget === "organisation";
   const draftOnly = Boolean(initialTemplateId) && !original && !creator;
   const stepId = useId();
   const [step, setStep] = useState<CourseStep>(
-    focusTarget === "schedule" ? "schedule" : "information",
+    focusTarget === "schedule" || focusTarget === "delivery"
+      ? focusTarget
+      : "information",
   );
   const stepHeadings = useRef<Partial<Record<CourseStep, HTMLHeadingElement>>>(
     {},
@@ -632,6 +722,7 @@ export function RunForm({
     if (!focusTarget) return;
     const frame = requestAnimationFrame(() => {
       if (focusTarget === "schedule") schedule.current?.focus();
+      else if (focusTarget === "delivery") setFocus("delivery_type");
       else setFocus("organisation_id");
     });
     return () => cancelAnimationFrame(frame);
@@ -1765,7 +1856,7 @@ export function RunForm({
                 canPrepareOffer ? "offerHint" : "courseDraftDescription",
               )}
             </p>
-            {preferOffer && !activeOrganisation && (
+            {promoteOffer && !activeOrganisation && (
               <div className="form-actions">
                 <Notice>{t("offerOrganisationRequired")}</Notice>
                 <Button
@@ -1812,7 +1903,7 @@ export function RunForm({
               ["draft", "published", "filled"].includes(status),
             ) &&
             canPrepareOffer &&
-            (activeOrganisation || promoteOffer) && (
+            promoteOffer && (
               <Button
                 type="button"
                 variant={promoteOffer ? "default" : "secondary"}

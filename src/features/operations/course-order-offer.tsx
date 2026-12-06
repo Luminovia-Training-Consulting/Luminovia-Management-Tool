@@ -1,0 +1,103 @@
+/** Show existing price, assignment and publication actions within the course record. */
+import { useQuery } from "@tanstack/react-query";
+import { Link } from "react-router-dom";
+import { useTranslation } from "react-i18next";
+import { Button } from "../../components/ui/button";
+import { money } from "../../lib/dates";
+import { ownJobClaimQuery } from "../../lib/queries";
+import { JobPricingPanel } from "../commercial/pricing";
+import { jobDetailQuery } from "../jobs/discovery-api";
+import { lifecycleQuery } from "../jobs/lifecycle-api";
+import { ManualAssignment } from "../jobs/manual-assignment";
+import { PublishOfferDraft } from "../jobs/publish-draft";
+import type { CourseRun } from "./data";
+
+type Offer = NonNullable<CourseRun["jobs"]>[number];
+
+/** Read each offer and claim using its established actor-scoped permission boundary. */
+export function CourseOrderOffer({
+  actor,
+  offer,
+  canManage,
+  teaching,
+  archived,
+}: {
+  actor: string;
+  offer: Offer;
+  canManage: boolean;
+  teaching: boolean;
+  archived: boolean;
+}) {
+  const { t, i18n } = useTranslation("operations");
+  const detail = useQuery({
+    ...jobDetailQuery(actor, offer.id),
+    enabled: canManage,
+  });
+  const lifecycle = useQuery({
+    ...lifecycleQuery(actor, offer.id),
+    enabled:
+      canManage &&
+      !archived &&
+      (offer.status === "published" || offer.status === "draft"),
+  });
+  const claim = useQuery({
+    ...ownJobClaimQuery(actor, offer.id),
+    enabled: teaching,
+  });
+  const job = detail.isSuccess ? detail.data : undefined;
+  const assignment = lifecycle.isSuccess ? lifecycle.data : undefined;
+  const remainingCapacity =
+    job && assignment
+      ? job.capacity -
+        (assignment.confirmed_count ??
+          assignment.claims.filter(({ status }) => status === "confirmed")
+            .length)
+      : 0;
+  const ownTerms =
+    claim.isSuccess && claim.data?.status === "confirmed" ? claim.data : null;
+  const lecturers = offer.job_claims?.flatMap(({ profiles }) =>
+    profiles?.display_name ? [profiles.display_name] : [],
+  );
+
+  if (!canManage && !ownTerms) return null;
+  return (
+    <section className="course-marketplace-state">
+      <strong>{offer.title}</strong>
+      {lecturers?.length ? (
+        <span>
+          {t("confirmedCourseLecturers", { names: lecturers.join(", ") })}
+        </span>
+      ) : null}
+      {job && <JobPricingPanel job={job} openOnLink />}
+      {ownTerms && (
+        <span>
+          {t("courseOrderOwnFee", {
+            amount: money(
+              ownTerms.total_amount,
+              ownTerms.currency,
+              i18n.language,
+            ),
+          })}
+        </span>
+      )}
+      <div className="operations-actions">
+        {assignment?.can_manage && job && remainingCapacity > 0 && (
+          <ManualAssignment
+            jobId={job.id}
+            version={assignment.version}
+            published
+          />
+        )}
+        {canManage && !archived && offer.status === "draft" && (
+          <PublishOfferDraft
+            jobId={offer.id}
+            triggerLabel={t("courseReviewPublication")}
+          />
+        )}
+        <Button asChild variant="secondary">
+          <Link to={`/jobs/${offer.id}`}>{t("courseOrderOfferDetails")}</Link>
+        </Button>
+      </div>
+    </section>
+  );
+}

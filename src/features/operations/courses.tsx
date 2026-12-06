@@ -29,7 +29,7 @@ import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import "../learning/i18n";
 import { courseWorkspaceEntitlementQuery } from "../learning/api";
 import { ResourceComments } from "../comments/comments";
-import { PublishOfferDraft } from "../jobs/publish-draft";
+import { CourseOrderOffer } from "./course-order-offer";
 import { CoursePhaseFilter } from "../learning/course-phase-filter";
 import {
   scheduledCourseSummary,
@@ -95,6 +95,7 @@ import { courseOfferSaveKey } from "./building-blocks-api";
 import { CourseOfferTable } from "./course-offer-table";
 import {
   classifyCourseOffer,
+  hasConfirmedAssignment,
   isCourseOfferOpen,
   type CourseOfferGroup,
 } from "./course-offer-status";
@@ -142,7 +143,7 @@ const TemplateForm = lazy(() =>
 function courseOfferState(run: CourseRun, now: number) {
   const jobs = run.jobs ?? [];
   const liveOffers = jobs.filter((job) => isCourseOfferOpen(job, now));
-  const closedReason = jobs.some(({ status }) => status === "filled")
+  const closedReason = jobs.some(hasConfirmedAssignment)
     ? "marketplaceAssigned"
     : jobs.some(
           ({ status, claim_deadline }) =>
@@ -285,7 +286,9 @@ export function CoursesPage() {
   const [runSaving, setRunSaving] = useState(false);
   const [creatorPending, setCreatorPending] = useState(false);
   const [creatorToClose, setCreatorToClose] = useState<string>();
-  const [focusTarget, setFocusTarget] = useState<"schedule" | "organisation">();
+  const [focusTarget, setFocusTarget] = useState<
+    "schedule" | "organisation" | "delivery"
+  >();
   const [params, setParams] = useSearchParams();
   const creatorText = useTranslation("courseCreator").t;
   const creatorRoute = params.get("creator");
@@ -555,6 +558,13 @@ export function CoursesPage() {
     );
   };
   const detail = runs.data?.find((run) => run.id === requestedRun);
+  const staffing = useRef<HTMLDivElement>(null);
+  const staffingRequested = params.get("focus") === "staffing";
+  useEffect(() => {
+    if (!detail || !staffingRequested) return;
+    const frame = requestAnimationFrame(() => staffing.current?.focus());
+    return () => cancelAnimationFrame(frame);
+  }, [detail, staffingRequested]);
   const editedRun =
     runEdit !== undefined
       ? runEdit
@@ -588,7 +598,7 @@ export function CoursesPage() {
     : runTemplateDetail;
   const editRun = (
     run: CourseRun | null,
-    target?: "schedule" | "organisation",
+    target?: "schedule" | "organisation" | "delivery",
   ) => {
     setFocusTarget(target);
     setRunEdit(run);
@@ -597,11 +607,7 @@ export function CoursesPage() {
     setCourseView({}, true);
     editRun(run, "schedule");
   };
-  const templateRunAction = t(
-    canPrepareOffer
-      ? "prepareRunAndOfferFromTemplate"
-      : "createRunFromTemplate",
-  );
+  const templateRunAction = t("createRunFromTemplate");
   const planRun = (templateId: string) => {
     // Keep the validated template in the URL until the first acknowledged save.
     setCourseView({
@@ -919,17 +925,14 @@ export function CoursesPage() {
   const offerStatus = (
     run: CourseRun,
     { liveOffers, closedReason }: ReturnType<typeof courseOfferState>,
-    compact = false,
   ) => {
-    const lecturerNames = canPrepareOffer
-      ? Array.from(
-          new Set(
-            assignmentsByRun
-              .get(run.id)
-              ?.flatMap(({ lecturers }) => lecturers.map(({ name }) => name)),
-          ),
-        ).join(", ")
-      : "";
+    const lecturerNames = Array.from(
+      new Set(
+        assignmentsByRun
+          .get(run.id)
+          ?.flatMap(({ lecturers }) => lecturers.map(({ name }) => name)),
+      ),
+    ).join(", ");
     const filled = closedReason === "marketplaceAssigned";
     const status =
       filled && lecturerNames
@@ -939,59 +942,12 @@ export function CoursesPage() {
       !filled && lecturerNames
         ? t("confirmedCourseLecturers", { names: lecturerNames })
         : null;
-    if (compact) {
-      const summary = [filled || !liveOffers.length ? status : null, staffing]
-        .filter(Boolean)
-        .join(" · ");
-      return summary ? <p className="muted">{summary}</p> : null;
-    }
-    return (
-      <>
-        <strong>{t("marketplaceStatus")}</strong>
-        {liveOffers.map((job) => (
-          <Link key={job.id} to={`/jobs/${job.id}`}>
-            {t(
-              job.company_internal || run.own_lecturers_only
-                ? "openCompanyOffer"
-                : "openListedOffer",
-              { title: job.title },
-            )}
-          </Link>
-        ))}
-        {(filled || !liveOffers.length) && <span>{status}</span>}
-        {staffing && <span>{staffing}</span>}
-        {run.jobs
-          ?.filter(
-            ({ id, status }) =>
-              status !== "draft" &&
-              !liveOffers.some((offer) => offer.id === id),
-          )
-          .map((job) => (
-            <Button key={job.id} asChild variant="secondary">
-              <Link to={`/jobs/${job.id}`}>
-                {t("viewCourseJob", { title: job.title })}
-              </Link>
-            </Button>
-          ))}
-      </>
-    );
+    const summary = [filled || !liveOffers.length ? status : null, staffing]
+      .filter(Boolean)
+      .join(" · ");
+    return summary ? <p className="muted">{summary}</p> : null;
   };
   const marketplaceAction = (run: CourseRun, compact = false) => {
-    if (!manage) return null;
-    const draft = run.jobs?.find(({ status }) => status === "draft");
-    if (draft)
-      return (
-        <>
-          {!compact && (
-            <Link to={`/jobs/${draft.id}`}>
-              {t("openMarketplaceDraft", { title: draft.title })}
-            </Link>
-          )}
-          {canPrepareOffer && !run.archived_at && (
-            <PublishOfferDraft jobId={draft.id} />
-          )}
-        </>
-      );
     if (run.archived_at) return null;
     if (!canPrepareOffer)
       return compact ? null : (
@@ -1073,26 +1029,15 @@ export function CoursesPage() {
       />
     </>
   );
-  /** Keep creation, draft review and real assignment links distinct in each row. */
+  /** Each course row opens the same record; offer details stay with that record. */
   const offerRow = ({
     run,
     first,
-    phase: scheduledPhase,
     offerGroup,
   }: (typeof indexedRuns)[number]) => {
     const item = bulkItem(run);
     const jobs = run.jobs ?? [];
-    const drafts = jobs.filter(({ status }) => status === "draft");
-    const assignments = jobs.filter(({ status }) => status !== "draft");
     const open = jobs.filter((job) => isCourseOfferOpen(job, courseNow));
-    const leadAssignment =
-      open[0] ??
-      assignments.find(({ status }) => status === "filled") ??
-      assignments[0];
-    const draft = drafts[0];
-    const draftPrimary = offerGroup === "draftOffer";
-    const listed = !unpublishedGroups.includes(offerGroup);
-    const upcoming = scheduledPhase === "upcoming";
     const lecturers = [
       ...new Set(
         assignmentsByRun
@@ -1100,24 +1045,6 @@ export function CoursesPage() {
           ?.flatMap(({ lecturers }) => lecturers.map(({ name }) => name)),
       ),
     ];
-    const review = (jobId: string) => (
-      <PublishOfferDraft
-        jobId={jobId}
-        triggerLabel={t("courseReviewPublication")}
-      />
-    );
-    const draftLink = (
-      offer: NonNullable<CourseRun["jobs"]>[number],
-      single: boolean,
-    ) => (
-      <Button asChild variant="secondary">
-        <Link to={`/jobs/${offer.id}`}>
-          {t(single ? "courseViewDraft" : "openMarketplaceDraft", {
-            title: offer.title,
-          })}
-        </Link>
-      </Button>
-    );
     const closedReason =
       offerGroup === "closedOffer"
         ? courseOfferState(run, courseNow).closedReason
@@ -1155,51 +1082,8 @@ export function CoursesPage() {
             >
               {t("viewCourseRun")}
             </Button>
-            {listed && leadAssignment && (
-              <Button asChild variant="secondary">
-                <Link to={`/jobs/${leadAssignment.id}`}>
-                  {t("viewCourseAssignment")}
-                </Link>
-              </Button>
-            )}
-            {draftPrimary && draft && (
-              <>
-                {draftLink(draft, true)}
-                {review(draft.id)}
-              </>
-            )}
-            {offerGroup === "noOffer" &&
-              (upcoming ? (
-                marketplaceAction(run, true)
-              ) : (
-                <Button
-                  variant="secondary"
-                  disabled={!online}
-                  onClick={() => editRun(run, "schedule")}
-                >
-                  {t("coursePlanDates")}
-                </Button>
-              ))}
           </div>
           <CourseActionDisclosure>
-            {drafts
-              .filter(({ id }) => !draftPrimary || id !== draft?.id)
-              .map((offer) => (
-                <div className="operations-actions" key={offer.id}>
-                  {draftLink(offer, drafts.length === 1)}
-                  {!run.archived_at && review(offer.id)}
-                </div>
-              ))}
-            {assignments
-              .filter(({ id }) => !listed || id !== leadAssignment?.id)
-              .map(({ id, title }) => (
-                <Button key={id} asChild variant="secondary">
-                  <Link to={`/jobs/${id}`}>
-                    {t("viewCourseJob", { title })}
-                  </Link>
-                </Button>
-              ))}
-            {listed && upcoming && !draft && marketplaceAction(run, true)}
             {manageRunActions(run, findTemplate(run))}
           </CourseActionDisclosure>
         </>
@@ -1212,18 +1096,13 @@ export function CoursesPage() {
     canPrepareOffer && tab === "runs"
       ? [
           {
-            label: "courseNeedsAssignment",
-            section: "courseOffersUnpublished",
-            groups: ["noOffer"],
-          },
-          {
             label: "courseOfferDrafts",
             section: "courseOffersUnpublished",
-            groups: ["draftOffer"],
+            groups: unpublishedGroups,
           },
           {
             label: "coursePublishedAssignments",
-            section: "courseOffersPublished",
+            section: "coursePublishedAssignments",
             groups: publishedGroups,
           },
           {
@@ -1763,7 +1642,7 @@ export function CoursesPage() {
         <div className="course-offer-tables">
           {[
             "courseOffersUnpublished",
-            "courseOffersPublished",
+            "coursePublishedAssignments",
             "courseArchivedRuns",
           ].map((section) => {
             const tables = offerTables.filter(
@@ -1777,7 +1656,7 @@ export function CoursesPage() {
                   <CourseOfferTable
                     key={label}
                     heading={t(label)}
-                    showHeading={section === "courseOffersUnpublished"}
+                    showHeading={false}
                     rows={entries.slice(0, offerTableLimit).map(offerRow)}
                   />
                 ))}
@@ -1789,7 +1668,6 @@ export function CoursesPage() {
         <div className="operations-courses-grid">
           {filteredRuns.slice(0, shownCount).map(({ run, status, first }) => {
             const template = findTemplate(run);
-            const jobs = run.jobs ?? [];
             const offers = courseOfferState(run, courseNow);
             const { liveOffers, closedReason } = offers;
             const firstLabel =
@@ -1875,7 +1753,7 @@ export function CoursesPage() {
                   </div>
                 </div>
                 <h2>{template?.title ?? t("template")}</h2>
-                {manage && offerStatus(run, offers, true)}
+                {manage && offerStatus(run, offers)}
                 {canPrepareOffer &&
                   assignmentsByRun
                     .get(run.id)
@@ -1928,34 +1806,9 @@ export function CoursesPage() {
                     >
                       {t("viewCourseRun")}
                     </Button>
-                    {manage && jobs.length === 1 && (
-                      <Button
-                        asChild
-                        variant="secondary"
-                        className="course-run-job-link"
-                      >
-                        <Link to={`/jobs/${jobs[0].id}`}>
-                          {t("viewCourseAssignment")}
-                        </Link>
-                      </Button>
-                    )}
-                    {marketplaceAction(run, true)}
                   </div>
                   {manage && (
                     <CourseActionDisclosure>
-                      {jobs.length > 1 &&
-                        jobs.map((job) => (
-                          <Button
-                            key={job.id}
-                            asChild
-                            variant="secondary"
-                            className="course-run-job-link"
-                          >
-                            <Link to={`/jobs/${job.id}`}>
-                              {t("viewCourseJob", { title: job.title })}
-                            </Link>
-                          </Button>
-                        ))}
                       {manageRunActions(run, template)}
                     </CourseActionDisclosure>
                   )}
@@ -2186,13 +2039,6 @@ export function CoursesPage() {
                 key={`${creatorId}:${creatorEpoch}`}
                 creator={{ id: creatorId, saved: creatorRecord }}
                 initialTemplateId={creatorTemplate?.id}
-                preferOffer={
-                  canPrepareOffer &&
-                  Boolean(
-                    creatorTemplateParam ||
-                    creatorRecord?.payload?.run.template_id,
-                  )
-                }
                 initialSchedule={calendarPlan}
                 reloadCreator={async () => {
                   await reloadCourseCreatorDraft(client, actor, creatorId);
@@ -2221,7 +2067,7 @@ export function CoursesPage() {
                     });
                   }
                   if (run) setSavedRun(run);
-                  setCourseView(offer ? { offer } : {});
+                  setCourseView(offer ? { offer } : run ? { run } : {});
                   if (!offer) setMessage(t("courseDraftCreated"));
                 }}
               />
@@ -2267,7 +2113,11 @@ export function CoursesPage() {
             organisations={planningOrganisations}
             initialSchedule={calendarPlan}
             companyOnly={!manage}
-            focusTarget={focusTarget}
+            focusTarget={
+              editId && params.get("focus") === "delivery"
+                ? "delivery"
+                : focusTarget
+            }
             canPrepareOffer={canPrepareOffer}
             canReadBlockPlanning={manage}
             onBusy={setRunSaving}
@@ -2280,7 +2130,14 @@ export function CoursesPage() {
                 navigate(`/courses?offer=${encodeURIComponent(offerRun)}`);
                 return;
               }
-              if (!editId) setTab(result === "template" ? "templates" : "runs");
+              if (!editId)
+                setCourseView(
+                  savedId
+                    ? { run: savedId }
+                    : result === "template"
+                      ? { tab: "templates" }
+                      : {},
+                );
               setMessage(t("saved"));
             }}
           />
@@ -2436,21 +2293,41 @@ export function CoursesPage() {
         title={
           detail ? (findTemplate(detail)?.title ?? t("courses")) : t("courses")
         }
-        description={t("readOnly")}
+        description={t("courseOrderHeading")}
       >
         {detail && (
           <>
-            <p className="badge">
-              {t(
-                courseRunStatus(detail) === "archived"
-                  ? "archive"
-                  : courseRunStatus(detail) === "published"
+            <div className="tags" aria-label={t("courseOrderStatus")}>
+              <span className="badge">
+                {t(
+                  detail.archived_at
+                    ? "archive"
+                    : detail.jobs?.some(hasConfirmedAssignment)
+                      ? scheduledCourseSummary(
+                          detail.course_sessions,
+                          courseNow,
+                        ).phase === "completed"
+                        ? "courseOrderDelivered"
+                        : "courseOrderConfirmed"
+                      : detail.jobs?.some(
+                            ({ status }) => status === "published",
+                          )
+                        ? "courseOrderOpen"
+                        : "draft",
+                )}
+              </span>
+              <span className="badge">
+                {t(
+                  detail.published ||
+                    detail.jobs?.some(({ status }) => status === "published")
                     ? "published"
-                    : "draft",
-              )}
-            </p>
+                    : "courseOrderInternal",
+                )}
+              </span>
+            </div>
+            <p>{organisationName(detail.organisation_id) ?? t("noCustomer")}</p>
             <div className="page-actions course-record-actions">
-              {manage && (
+              {manage && !detail.archived_at && (
                 <Button
                   disabled={!online}
                   onClick={() => {
@@ -2461,37 +2338,58 @@ export function CoursesPage() {
                   {t("edit")}
                 </Button>
               )}
-              {manage && (
-                <Button
-                  variant="secondary"
-                  disabled={!online || archiveRun.isPending}
-                  onClick={() =>
-                    archiveRun.mutate({
-                      run: detail,
-                      archived: !detail.archived_at,
-                    })
-                  }
-                >
-                  {t(detail.archived_at ? "restore" : "archiveAction")}
-                </Button>
+              {manage ? (
+                <CourseActionDisclosure>
+                  {detail.jobs?.length &&
+                  !detail.jobs.some(({ status }) => status === "draft") &&
+                  scheduledCourseSummary(detail.course_sessions, courseNow)
+                    .phase === "upcoming"
+                    ? marketplaceAction(detail, true)
+                    : null}
+                  {manageRunActions(detail, findTemplate(detail))}
+                </CourseActionDisclosure>
+              ) : (
+                <PermanentDeleteAction
+                  shortLabel
+                  kind="course_run"
+                  id={detail.id}
+                  label={findTemplate(detail)?.title ?? t("courses")}
+                  linkedJobs={detail.jobs}
+                />
               )}
-              <PermanentDeleteAction
-                shortLabel
-                kind="course_run"
-                id={detail.id}
-                label={findTemplate(detail)?.title ?? t("courses")}
-                linkedJobs={detail.jobs}
-                onReviewSessions={
-                  manage ? () => reviewSchedule(detail) : undefined
-                }
-              />
             </div>
-            {manage && (
-              <div className="course-marketplace-state">
-                {offerStatus(detail, courseOfferState(detail, courseNow))}
-                {marketplaceAction(detail)}
-              </div>
-            )}
+            <div
+              ref={staffing}
+              tabIndex={-1}
+              aria-label={t("courseOrderStaffing")}
+            >
+              {detail.jobs?.map((job) => (
+                <CourseOrderOffer
+                  actor={actor}
+                  key={job.id}
+                  offer={job}
+                  canManage={canPrepareOffer}
+                  teaching={hasTeachingRole(roles.data)}
+                  archived={Boolean(detail.archived_at)}
+                />
+              ))}
+              {manage &&
+                !detail.jobs?.length &&
+                (detail.course_sessions.length > 0 ? (
+                  marketplaceAction(detail)
+                ) : (
+                  <Button
+                    variant="secondary"
+                    disabled={!online}
+                    onClick={() => {
+                      setCourseView({}, true);
+                      editRun(detail, "schedule");
+                    }}
+                  >
+                    {t("coursePlanDates")}
+                  </Button>
+                ))}
+            </div>
             {!detail.archived_at && (
               <div className="page-actions">
                 {workspaceEntitlement.isPending ? (
@@ -2500,7 +2398,7 @@ export function CoursesPage() {
                   <>
                     <Button asChild variant="secondary">
                       <Link to={`/courses/${detail.id}/workspace`}>
-                        {t("learning:openWorkspace")}
+                        {t("courseOrderWorkspace")}
                       </Link>
                     </Button>
                     {!workspaceEntitlement.data.lms_enabled && (
@@ -2514,24 +2412,6 @@ export function CoursesPage() {
                 )}
               </div>
             )}
-            <h3>{t("syllabus")}</h3>
-            <p className="preserve-text">
-              {findTemplate(detail)?.syllabus || "—"}
-            </p>
-            {detail.teaching_language && (
-              <p>
-                <strong>{t("teachingLanguage")}</strong>{" "}
-                {t(
-                  detail.teaching_language === "de"
-                    ? "teachingLanguageGerman"
-                    : "teachingLanguageEnglish",
-                )}
-              </p>
-            )}
-            <h3>{t("prerequisites")}</h3>
-            <p className="preserve-text">
-              {findTemplate(detail)?.prerequisites || "—"}
-            </p>
             <h3>{t("courseTimeline")}</h3>
             <CourseTimeline
               sessions={detail.course_sessions}
@@ -2568,6 +2448,27 @@ export function CoursesPage() {
             <p>
               {detail.time_zone} · {detail.venue}
             </p>
+            <details>
+              <summary>{t("courseOrderCourseDetails")}</summary>
+              <h3>{t("syllabus")}</h3>
+              <p className="preserve-text">
+                {findTemplate(detail)?.syllabus || "—"}
+              </p>
+              {detail.teaching_language && (
+                <p>
+                  <strong>{t("teachingLanguage")}</strong>{" "}
+                  {t(
+                    detail.teaching_language === "de"
+                      ? "teachingLanguageGerman"
+                      : "teachingLanguageEnglish",
+                  )}
+                </p>
+              )}
+              <h3>{t("prerequisites")}</h3>
+              <p className="preserve-text">
+                {findTemplate(detail)?.prerequisites || "—"}
+              </p>
+            </details>
             {!detail.archived_at && (manage || companyViewer) && online && (
               <Suspense fallback={null}>
                 <CourseSeriesRevision
