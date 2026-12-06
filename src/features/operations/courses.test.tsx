@@ -1500,6 +1500,74 @@ it("opens a saved offer draft for editing and publication review", async () => {
   ).not.toBeInTheDocument();
 });
 
+it("offers staffed publication and keeps a filled job visibly published", async () => {
+  const respond = state.rpc.getMockImplementation()!;
+  state.rpc.mockImplementation((name: string) =>
+    name === "course_offer_publication_preview"
+      ? {
+          abortSignal: async () => ({
+            data: {
+              version: protectedLifecycle.version,
+              audience: "marketplace",
+              billable: true,
+              eligible: false,
+              ready: true,
+              fully_staffed: true,
+            },
+            error: null,
+          }),
+        }
+      : respond(name),
+  );
+  const staffed = {
+    ...job,
+    status: "draft",
+    job_claims: [{ status: "confirmed", profiles: null }],
+  };
+  const currentRun = { ...run, jobs: [staffed] };
+  const client = renderCourses({
+    permissions: ["courses.manage", "jobs.manage"],
+    runs: [currentRun],
+  });
+  await userEvent.click(screen.getByRole("button", { name: "Kurs ansehen" }));
+  const order = within(
+    await screen.findByRole("dialog", { name: template.title }),
+  );
+  expect(order.getByText("Intern", { exact: true })).toBeVisible();
+  await userEvent.click(
+    order.getByRole("button", { name: "Veröffentlichung prüfen" }),
+  );
+  const review = within(
+    await screen.findByRole("dialog", { name: "Ausschreibung prüfen" }),
+  );
+  expect(
+    await review.findByText(
+      "Zugewiesene Dozierende und berechtigte Kurskonten",
+    ),
+  ).toBeVisible();
+  await userEvent.click(
+    review.getByRole("button", { name: "Besetzten Auftrag veröffentlichen" }),
+  );
+  expect(state.rpc).toHaveBeenCalledWith(
+    "manage_job_offer",
+    expect.objectContaining({ p_job_id: job.id, p_action: "published" }),
+  );
+  await waitFor(() =>
+    expect(
+      screen.queryByRole("dialog", { name: "Ausschreibung prüfen" }),
+    ).toBeNull(),
+  );
+  act(() => {
+    client.setQueryData(runsQuery(actor, true).queryKey, [
+      { ...currentRun, jobs: [{ ...staffed, status: "filled" }] },
+    ]);
+  });
+  expect(
+    await order.findByText("Veröffentlicht", { exact: true }),
+  ).toBeVisible();
+  expect(order.getByText("Bestätigt", { exact: true })).toBeVisible();
+});
+
 it.each([true, false])(
   "offers draft staffing only when the server allows it (%s)",
   async (canAssign) => {

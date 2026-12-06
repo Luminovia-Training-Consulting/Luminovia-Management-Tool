@@ -56,6 +56,7 @@ const en = {
   reviewAudience: "Audience",
   reviewCompany: "Company lecturers",
   reviewMarketplace: "Eligible marketplace lecturers",
+  reviewStaffedAudience: "Assigned lecturers and authorised course users",
   reviewBilling: "Billing",
   reviewPaid: "Billable teaching assignment",
   reviewNoBilling: "No fee or invoice in the portal",
@@ -63,6 +64,9 @@ const en = {
     "At least one eligible lecturer is available for the full schedule.",
   reviewNoEligible:
     "No lecturer currently meets all conditions for the full schedule. You can publish the offer and fill it later.",
+  reviewAlreadyStaffed:
+    "All places have a confirmed lecturer. Publication keeps those assignments.",
+  publishStaffedOffer: "Publish staffed assignment",
   reviewBlocked:
     "This draft cannot be published. Check the roster, course dates and claim deadline.",
   reviewRefreshRequired:
@@ -125,6 +129,7 @@ const de: typeof en = {
   reviewAudience: "Zielgruppe",
   reviewCompany: "Eigene Dozierende des Unternehmens",
   reviewMarketplace: "Berechtigte Dozierende der Stellenbörse",
+  reviewStaffedAudience: "Zugewiesene Dozierende und berechtigte Kurskonten",
   reviewBilling: "Abrechnung",
   reviewPaid: "Lehrauftrag mit Abrechnung",
   reviewNoBilling: "Kein Honorar und keine Rechnung im Portal",
@@ -132,6 +137,9 @@ const de: typeof en = {
     "Mindestens eine geeignete Lehrkraft ist für den gesamten Terminblock verfügbar.",
   reviewNoEligible:
     "Aktuell erfüllt keine Lehrkraft alle Bedingungen für den gesamten Terminblock. Du kannst veröffentlichen und den Auftrag später besetzen.",
+  reviewAlreadyStaffed:
+    "Alle Plätze sind verbindlich besetzt. Die bestätigten Zuweisungen bleiben bestehen.",
+  publishStaffedOffer: "Besetzten Auftrag veröffentlichen",
   reviewBlocked:
     "Dieser Entwurf kann noch nicht veröffentlicht werden. Prüfe Lehrteam, Kurstermine und Annahmefrist.",
   reviewRefreshRequired:

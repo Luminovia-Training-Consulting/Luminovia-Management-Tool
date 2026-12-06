@@ -63,6 +63,7 @@ export function PublishOfferDraft({
   });
   const publication = preview.data;
   const internal = publication?.audience === "company";
+  const staffed = publication?.fully_staffed === true;
   return (
     <>
       <Button
@@ -91,7 +92,15 @@ export function PublishOfferDraft({
           <>
             <dl className="commercial-facts">
               <dt>{t("reviewAudience")}</dt>
-              <dd>{t(internal ? "reviewCompany" : "reviewMarketplace")}</dd>
+              <dd>
+                {t(
+                  staffed
+                    ? "reviewStaffedAudience"
+                    : internal
+                      ? "reviewCompany"
+                      : "reviewMarketplace",
+                )}
+              </dd>
               <dt>{t("reviewBilling")}</dt>
               <dd>
                 {t(publication.billable ? "reviewPaid" : "reviewNoBilling")}
@@ -103,9 +112,11 @@ export function PublishOfferDraft({
                   ? "companyOfferContentRequired"
                   : !publication.ready
                     ? "reviewBlocked"
-                    : publication.eligible
-                      ? "reviewEligible"
-                      : "reviewNoEligible",
+                    : staffed
+                      ? "reviewAlreadyStaffed"
+                      : publication.eligible
+                        ? "reviewEligible"
+                        : "reviewNoEligible",
               )}
             </Notice>
             {publish.isError && (
@@ -140,7 +151,13 @@ export function PublishOfferDraft({
                 }
                 onClick={() => publish.mutate(publication.version)}
               >
-                {internal ? t("publishCompanyOffer") : t("publishOffer")}
+                {t(
+                  staffed
+                    ? "publishStaffedOffer"
+                    : internal
+                      ? "publishCompanyOffer"
+                      : "publishOffer",
+                )}
               </Button>
             </div>
           </>

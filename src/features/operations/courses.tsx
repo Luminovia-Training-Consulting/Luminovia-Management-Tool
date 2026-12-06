@@ -2332,7 +2332,10 @@ export function CoursesPage() {
               <span className="badge">
                 {t(
                   detail.published ||
-                    detail.jobs?.some(({ status }) => status === "published")
+                    detail.jobs?.some(
+                      ({ status }) =>
+                        status === "published" || status === "filled",
+                    )
                     ? "published"
                     : "courseOrderInternal",
                 )}

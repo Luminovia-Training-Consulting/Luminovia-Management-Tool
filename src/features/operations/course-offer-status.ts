@@ -41,7 +41,8 @@ export function classifyCourseOffer(
   if (run.archived_at) return "archivedRun";
   const jobs = run.jobs ?? [];
   if (jobs.some((job) => isCourseOfferOpen(job, now))) return "openOffer";
-  if (jobs.some(hasConfirmedAssignment)) return "filledOffer";
+  if (jobs.some((job) => job.status !== "draft" && hasConfirmedAssignment(job)))
+    return "filledOffer";
   if (jobs.some(({ status }) => status === "draft")) return "draftOffer";
   return jobs.length ? "closedOffer" : "noOffer";
 }

@@ -48,6 +48,21 @@ describe("classifyCourseOffer", () => {
     );
   });
 
+  it("keeps a confirmed internal allocation in drafts until publication", () => {
+    const job = offer("draft", {
+      job_claims: [{ status: "confirmed", profiles: null }],
+    });
+    expect(classifyCourseOffer({ ...run, jobs: [job] }, now)).toBe(
+      "draftOffer",
+    );
+    expect(
+      classifyCourseOffer(
+        { ...run, jobs: [{ ...job, status: "filled" }] },
+        now,
+      ),
+    ).toBe("filledOffer");
+  });
+
   it.each([
     offer("published", { claim_deadline: "2026-12-03T08:00:00Z" }),
     offer("published", {

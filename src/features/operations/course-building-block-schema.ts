@@ -148,6 +148,7 @@ export const courseOfferPublicationPreviewSchema = z.strictObject({
   eligible: z.boolean(),
   ready: z.boolean(),
   content_ready: z.boolean().optional(),
+  fully_staffed: z.boolean().optional(),
 });
 const commissionOfferPayload = z.strictObject({
   ...offerFields,
