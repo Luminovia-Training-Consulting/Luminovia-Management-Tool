@@ -21,7 +21,7 @@ import { ManagedExpertise } from "../admin/people";
 import { InviteForm } from "../admin/invite";
 import { commissionAccessQuery } from "../commercial/commission-api";
 import { db } from "../../lib/supabase";
-import { permissionsQuery } from "../../lib/queries";
+import { permissionsQuery, userRolesQuery } from "../../lib/queries";
 import { requireOnline, useOnline } from "../../lib/online";
 import { Button } from "../../components/ui/button";
 import { Dialog } from "../../components/ui/dialog";
@@ -41,6 +41,7 @@ import {
   accountOrganisationsQuery,
   accountRoleCatalogQuery,
 } from "./api";
+import { TakeoverExemption } from "./takeover-exemption";
 import { ManagedProfileEditor } from "./managed-profile-editor";
 import { useManagedProfileBusy } from "./managed-profile-api";
 import { PersonContractAction } from "./person-contract-action";
@@ -61,6 +62,7 @@ function AccountProfileDialog({
   actorId,
   canVerify,
   canManageContracts,
+  canManageExemptions,
   companySettings,
   accessAction,
   close,
@@ -69,6 +71,7 @@ function AccountProfileDialog({
   actorId: string;
   canVerify: boolean;
   canManageContracts: boolean;
+  canManageExemptions: boolean;
   companySettings?: ReactNode;
   accessAction?: ReactNode;
   close: () => void;
@@ -148,6 +151,12 @@ function AccountProfileDialog({
           </Button>
         )}
       </div>
+      {!showExpertise &&
+        canManageExemptions &&
+        person.active &&
+        person.roles.some(
+          (role) => role === "lecturer" || role === "senior_lecturer",
+        ) && <TakeoverExemption kind="lecturer" id={person.id} />}
       {companySettings}
       {canVerify && openedExpertise && (
         <div hidden={!showExpertise}>
@@ -166,12 +175,14 @@ function AccountsDirectory({
   canVerify,
   canManageContracts,
   canManageCompanies,
+  canManageExemptions,
 }: {
   actorId: string;
   canAssign: boolean;
   canVerify: boolean;
   canManageContracts: boolean;
   canManageCompanies: boolean;
+  canManageExemptions: boolean;
 }) {
   const { t } = useTranslation("accounts");
   const common = useTranslation().t;
@@ -703,6 +714,7 @@ function AccountsDirectory({
           key={openAccount.id}
           person={openAccount}
           actorId={actorId}
+          canManageExemptions={canManageExemptions}
           canVerify={
             canVerify &&
             openAccount.roles.some(
@@ -882,6 +894,7 @@ export function AccountsPage() {
   const { session } = useAuth();
   const { t } = useTranslation("accounts");
   const permissions = useQuery(permissionsQuery(session!.user.id));
+  const roles = useQuery(userRolesQuery(session!.user.id));
   return (
     <>
       <PageHeading title={t("title")} description={t("hint")} />
@@ -896,6 +909,10 @@ export function AccountsPage() {
           key={session!.user.id}
           actorId={session!.user.id}
           canAssign={permissions.data.includes("users.roles.manage")}
+          canManageExemptions={
+            roles.data?.some((role) => role === "admin" || role === "owner") ??
+            false
+          }
           canVerify={permissions.data.includes("qualifications.verify")}
           canManageContracts={permissions.data.includes("contracts.manage")}
           canManageCompanies={permissions.data.includes("organisations.manage")}

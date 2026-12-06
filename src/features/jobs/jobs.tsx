@@ -27,7 +27,7 @@ import {
   userRolesQuery,
 } from "../../lib/queries";
 import { lazy, Suspense, useMemo, useRef, useState } from "react";
-import { Link, NavLink, useLocation, useParams } from "react-router-dom";
+import { Link, NavLink, useParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { CalendarDays, CheckCircle2, ChevronLeft, MapPin } from "lucide-react";
@@ -122,7 +122,6 @@ function JobDetailLabels({ actor, job }: { actor: string; job: Job }) {
 /** Display own accepted terms and request new allocation only through the atomic claim RPC. */
 export function JobDetail() {
   const { id } = useParams();
-  const { hash } = useLocation();
   const { t, i18n } = useTranslation();
   const lifeText = useTranslation("jobLifecycle").t;
   const { session } = useAuth();
@@ -338,7 +337,7 @@ export function JobDetail() {
         </header>
         <div className="panel job-detail-disclosures">
           {permissions.data?.includes("jobs.manage") && (
-            <JobPricingPanel job={job} openOnLink={hash === "#job-pricing"} />
+            <JobPricingPanel job={job} openOnLink />
           )}
           {personalAssignment && (
             <details className="job-detail-disclosure">

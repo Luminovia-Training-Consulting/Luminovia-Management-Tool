@@ -16,6 +16,7 @@ import "./styles.css";
 import { useAuth } from "../auth/auth-context";
 import { commissionAccessQuery } from "../commercial/commission-api";
 import "../accounts/i18n";
+import { TakeoverExemption } from "../accounts/takeover-exemption";
 import { permissionsQuery, userRolesQuery } from "../../lib/queries";
 import { validZone } from "../../lib/dates";
 import { db } from "../../lib/supabase";
@@ -293,6 +294,7 @@ function ClientWorkspace({
   isAdmin,
   canManageIntegrations,
   canManageWebhooks,
+  canManageExemptions,
   canSubscribeAccounting,
   canManageCourses,
   canManageContracts,
@@ -302,6 +304,7 @@ function ClientWorkspace({
   isAdmin: boolean;
   canManageIntegrations: boolean;
   canManageWebhooks: boolean;
+  canManageExemptions: boolean;
   canSubscribeAccounting: boolean;
   canManageCourses: boolean;
   canManageContracts: boolean;
@@ -733,6 +736,9 @@ function ClientWorkspace({
             }}
           />
         )}
+        {orgEdit && !orgEdit.archived_at && canManageExemptions && (
+          <TakeoverExemption kind="organisation" id={orgEdit.id} />
+        )}
         {orgEdit && (
           <div className="operations-actions company-delete-actions">
             <PermanentDeleteAction
@@ -810,6 +816,9 @@ export function ClientsPage() {
       canManageWebhooks={
         roles.data.includes("admin") || roles.data.includes("owner")
       }
+      canManageExemptions={roles.data.some(
+        (role) => role === "admin" || role === "owner",
+      )}
       canSubscribeAccounting={permissions.data.includes("finance.gross.read")}
       canManageCourses={permissions.data.includes("courses.manage")}
       canManageContracts={permissions.data.includes("contracts.manage")}

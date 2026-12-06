@@ -51,6 +51,7 @@ export function ManualAssignment({
     [search, setSearch] = useState(""),
     [selected, setSelected] = useState(""),
     [reasonText, setReasonText] = useState(""),
+    [exceptionAccepted, setExceptionAccepted] = useState(false),
     [reviewedVersion, setReviewedVersion] = useState(version);
   const request = useRequestKey();
   const formId = replacement?.claimId ?? jobId;
@@ -81,11 +82,15 @@ export function ManualAssignment({
   const candidate = query.isSuccess
     ? query.data.find((p) => p.id === selected)
     : undefined;
+  const needsException =
+    !replacement && candidate?.eligibility === "exception_available";
+  const canAssign =
+    candidate?.eligibility === "eligible" ||
+    (needsException && exceptionAccepted);
   const save = useMutation({
     mutationFn: async () => {
       requireOnline();
-      if (!candidate || candidate.eligibility !== "eligible")
-        throw Error("Choose an available lecturer");
+      if (!candidate || !canAssign) throw Error("Choose an available lecturer");
       const input = {
         p_lecturer_id: candidate.id,
         p_terms_version: candidate.terms_version,
@@ -96,6 +101,7 @@ export function ManualAssignment({
             candidate.terms_version,
             reviewedVersion,
             reasonText.trim(),
+            needsException && exceptionAccepted,
           ]),
         ),
       };
@@ -105,7 +111,12 @@ export function ManualAssignment({
             p_claim_id: replacement.claimId,
             p_reason: reasonText.trim(),
           })
-        : await db().rpc("manual_assign_job", { ...input, p_job_id: jobId });
+        : await db().rpc(
+            needsException
+              ? "manual_assign_job_with_exception"
+              : "manual_assign_job",
+            { ...input, p_job_id: jobId },
+          );
       if (error) throw error;
       return data as { status: string; claim_id?: string };
     },
@@ -118,6 +129,7 @@ export function ManualAssignment({
         setOpen(false);
         setSelected("");
         setReasonText("");
+        setExceptionAccepted(false);
         request.clear();
       }
     },
@@ -132,6 +144,9 @@ export function ManualAssignment({
       prerequisite_missing: de
         ? "Lebenslauf oder passender Vertrag fehlt"
         : "CV or applicable agreement missing",
+      exception_available: de
+        ? "Voraussetzungen fehlen · Ausnahme möglich"
+        : "Prerequisites missing · exception available",
       unavailable: de ? "Nicht verfügbar" : "Unavailable",
       terms_changed: de
         ? "Der Auftrag wurde geändert. Öffne die Zuweisung erneut."
@@ -148,6 +163,7 @@ export function ManualAssignment({
         onClick={() => {
           save.reset();
           setReviewedVersion(version);
+          setExceptionAccepted(false);
           setOpen(true);
         }}
         disabled={!online || save.isPending || (!replacement && !published)}
@@ -208,7 +224,10 @@ export function ManualAssignment({
               id={`assign-user-${formId}`}
               value={selected}
               disabled={save.isPending}
-              onChange={(e) => setSelected(e.target.value)}
+              onChange={(e) => {
+                setSelected(e.target.value);
+                setExceptionAccepted(false);
+              }}
             >
               <option value="">
                 {de ? "Bitte auswählen" : "Choose a lecturer"}
@@ -217,7 +236,11 @@ export function ManualAssignment({
                 <option
                   key={person.id}
                   value={person.id}
-                  disabled={person.eligibility !== "eligible"}
+                  disabled={
+                    person.eligibility !== "eligible" &&
+                    (Boolean(replacement) ||
+                      person.eligibility !== "exception_available")
+                  }
                 >
                   {person.name} · {reason(person.eligibility)}
                 </option>
@@ -244,6 +267,21 @@ export function ManualAssignment({
             )}
           </p>
         )}
+        {needsException && (
+          <label className="checkbox-label">
+            <input
+              type="checkbox"
+              checked={exceptionAccepted}
+              disabled={save.isPending}
+              onChange={(event) =>
+                setExceptionAccepted(event.currentTarget.checked)
+              }
+            />
+            {de
+              ? "Für diesen Auftrag von fehlenden Übernahmevoraussetzungen befreien"
+              : "Waive missing prerequisites for this assignment"}
+          </label>
+        )}
         {replacement && (
           <Field
             id={`replacement-reason-${formId}`}
@@ -264,7 +302,7 @@ export function ManualAssignment({
             (Boolean(replacement) && reasonText.trim().length < 5) ||
             save.isPending ||
             query.isFetching ||
-            candidate?.eligibility !== "eligible"
+            !canAssign
           }
           onClick={() => save.mutate()}
         >
