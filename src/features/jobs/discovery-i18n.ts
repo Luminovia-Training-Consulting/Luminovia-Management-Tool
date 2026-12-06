@@ -4,6 +4,15 @@ import i18n from "../../lib/i18n";
 const de = {
   title: "Aufträge finden",
   filterOptions: "Filter & Ansichten",
+  activeFilters: "Angewendete Filter",
+  removeFilter: "{{filter}} entfernen",
+  topicFilter: "Fachgebiete",
+  deliveryFilter: "Format",
+  historyFilter: "Vergangene Aufträge",
+  dateFilter: "Terminzeitraum",
+  feeFilter: "Honorar",
+  hoursFilter: "Unterrichtsdauer",
+  availabilityFilter: "Kalenderpassung",
   help: "Die Suche wird auf dem Server gegen deine aktuellen Rechte geprüft. Kalenderpassung ist keine Reservierung oder Zusage.",
   feeHelp:
     "Preisfilter und Sortierung verwenden dein aktuell berechtigtes Honorar. Geschützte Honorare bleiben leer und werden bei Preissortierung zuletzt angezeigt.",
@@ -75,6 +84,15 @@ const de = {
 const en: Record<keyof typeof de, string> = {
   title: "Find teaching offers",
   filterOptions: "Filters & views",
+  activeFilters: "Applied filters",
+  removeFilter: "Remove {{filter}}",
+  topicFilter: "Subjects",
+  deliveryFilter: "Format",
+  historyFilter: "Past offers",
+  dateFilter: "Session dates",
+  feeFilter: "Compensation",
+  hoursFilter: "Teaching duration",
+  availabilityFilter: "Calendar fit",
   help: "Server-side search checks your current access. Calendar fit is not a reservation or confirmation.",
   feeHelp:
     "Price filters and sorting use your currently authorized compensation. Restricted fees remain empty and sort last by price.",

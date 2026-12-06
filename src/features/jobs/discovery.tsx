@@ -26,7 +26,9 @@ import { topicsQuery, userRolesQuery } from "../../lib/queries";
 import { useOnline } from "../../lib/online";
 import { Button } from "../../components/ui/button";
 import { Dialog } from "../../components/ui/dialog";
+import { ResultFilter } from "../../components/result-filter";
 import { TimeZoneOptions } from "../../components/time-zone-options";
+import { X } from "lucide-react";
 import {
   ErrorState,
   Field,
@@ -52,6 +54,52 @@ import {
 } from "./discovery-api";
 import "./discovery-i18n";
 import "./discovery.css";
+
+/** Keep dependent criteria in the same removable chip so URL edits stay valid. */
+function activeFilterGroups(filters: JobFilters) {
+  const feeSort = /^(total|rate)_/.test(filters.sort);
+  const groups = [
+    { label: "text", keys: ["q"], value: filters.q },
+    { label: "customer", keys: ["customer"], value: filters.customer },
+    {
+      label: "topicFilter",
+      keys: ["topic_ids"],
+      value: String(filters.topic_ids.length),
+    },
+    { label: "deliveryFilter", keys: ["delivery"] },
+    { label: "status", keys: ["status"] },
+    { label: "historyFilter", keys: ["include_history"] },
+    { label: "dateFilter", keys: ["from", "to", "zone"] },
+    {
+      label: "feeFilter",
+      keys: [
+        "currency",
+        "unit",
+        "min_total",
+        "max_total",
+        "min_rate",
+        "max_rate",
+        ...(feeSort ? (["sort"] as const) : []),
+      ],
+      value: filters.currency,
+    },
+    { label: "hoursFilter", keys: ["min_hours", "max_hours"] },
+    { label: "availabilityFilter", keys: ["available_only"] },
+    { label: "sort", keys: feeSort ? [] : ["sort"] },
+  ] satisfies {
+    label: string;
+    keys: (keyof JobFilters)[];
+    value?: string;
+  }[];
+  return groups.filter(({ keys }) =>
+    keys.some((key) => {
+      const value = filters[key];
+      return Array.isArray(value)
+        ? value.length > 0
+        : value !== defaultJobFilters[key];
+    }),
+  );
+}
 
 function FilterForm({
   initial,
@@ -578,6 +626,7 @@ export function JobDiscovery() {
     () => mergeCursorItems(pages, { preferLast: true }),
     [pages],
   );
+  const active = filters ? activeFilterGroups(filters) : [];
   if (roles.isPending) return <Loading />;
   if (roles.isError) return <ErrorState retry={() => void roles.refetch()} />;
   if (!staff)
@@ -593,34 +642,65 @@ export function JobDiscovery() {
       <PageHeading title={t("title")} description={t("help")} />
       {sickDayReleased && <Notice>{common("sickDay:released")}</Notice>}
       {teaching && <MyJobWaitlist />}
-      <details
-        className="panel discovery-filter-disclosure"
-        open={!filters}
-        onToggle={(event) => {
-          if (event.target === event.currentTarget && event.currentTarget.open)
-            setOpenedFilters(true);
-        }}
-      >
-        <summary>{t("filterOptions")}</summary>
-        {(openedFilters || !filters) && (
-          <div className="discovery-filter-content">
-            <FilterForm
-              initial={initial}
-              revision={draftRevision}
-              apply={applyFilters}
-            />
-            <SavedViews
-              key={actor}
-              actor={actor}
-              filters={filters}
-              editorRevision={editorRevision}
-              search={search}
-              select={selectView}
-            />
-            <p className="muted">{t("feeHelp")}</p>
-          </div>
-        )}
-      </details>
+      <div className="result-tools">
+        <p className="result-filter-context" role="status">
+          {query.isSuccess ? t("loaded", { count: items.length }) : ""}
+        </p>
+        <ResultFilter
+          label={t("filterOptions")}
+          open={filters ? undefined : true}
+          activeCount={active.length}
+          onExpand={() => setOpenedFilters(true)}
+        >
+          {(openedFilters || !filters) && (
+            <div className="discovery-filter-content">
+              <SavedViews
+                key={actor}
+                actor={actor}
+                filters={filters}
+                editorRevision={editorRevision}
+                search={search}
+                select={selectView}
+              />
+              <FilterForm
+                initial={initial}
+                revision={draftRevision}
+                apply={applyFilters}
+              />
+              <p className="muted">{t("feeHelp")}</p>
+            </div>
+          )}
+        </ResultFilter>
+      </div>
+      {filters && active.length > 0 && (
+        <ul
+          className="discovery-active-filters"
+          aria-label={t("activeFilters")}
+        >
+          {active.map(({ label, keys, value }) => {
+            const text = value ? `${t(label)} · ${value}` : t(label);
+            return (
+              <li key={label}>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="secondary"
+                  aria-label={t("removeFilter", { filter: text })}
+                  onClick={() => {
+                    const next = { ...filters };
+                    for (const key of keys)
+                      Object.assign(next, { [key]: defaultJobFilters[key] });
+                    applyFilters(next);
+                  }}
+                >
+                  <span>{text}</span>
+                  <X size={14} aria-hidden="true" />
+                </Button>
+              </li>
+            );
+          })}
+        </ul>
+      )}
       {!filters ? (
         <Notice kind="error">
           {t(
@@ -637,7 +717,6 @@ export function JobDiscovery() {
         <ErrorState retry={() => void query.refetch()} />
       ) : (
         <>
-          <p role="status">{t("loaded", { count: items.length })}</p>
           {items.length ? (
             <div className="jobs-grid">
               {items.map((job, index) => (
@@ -648,6 +727,15 @@ export function JobDiscovery() {
             <div className="empty-state">
               <h2>{common("noJobs")}</h2>
               <p>{common("noJobsHint")}</p>
+              {active.length > 0 && (
+                <Button
+                  type="button"
+                  variant="secondary"
+                  onClick={() => applyFilters(defaultJobFilters)}
+                >
+                  {t("reset")}
+                </Button>
+              )}
             </div>
           )}
           {retryNextPage ? (

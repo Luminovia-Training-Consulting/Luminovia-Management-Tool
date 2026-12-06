@@ -159,9 +159,7 @@ function setup({
     </QueryClientProvider>,
   );
   // These mutation/filter fixtures explicitly open the optional controls they exercise.
-  const summary = document.querySelector(
-    ".discovery-filter-disclosure > summary",
-  );
+  const summary = document.querySelector(".result-filter > summary");
   if (expandFilters && summary) fireEvent.click(summary);
   return client;
 }
@@ -937,7 +935,7 @@ it.each([
 it("starts with optional filters and saved views collapsed while offers remain visible", async () => {
   setup({ expandFilters: false });
   expect(await screen.findByText("Fictional discovery 1")).toBeVisible();
-  const disclosure = document.querySelector(".discovery-filter-disclosure")!;
+  const disclosure = document.querySelector(".result-filter")!;
   expect(disclosure).not.toHaveAttribute("open");
   expect(screen.queryByLabelText("Ansicht auswählen")).not.toBeInTheDocument();
   expect(
@@ -947,8 +945,38 @@ it("starts with optional filters and saved views collapsed while offers remain v
   expect(await screen.findByLabelText("Ansicht auswählen")).toBeVisible();
   const search = screen.getByRole("searchbox", { name: "Suchtext" });
   await userEvent.type(search, "Unapplied filter");
-  await userEvent.click(screen.getByText("Filter & Ansichten"));
-  await userEvent.click(screen.getByText("Filter & Ansichten"));
+  const trigger = screen.getByText("Filter & Ansichten");
+  await userEvent.keyboard("{Escape}");
+  expect(trigger).toHaveFocus();
+  await userEvent.click(trigger);
   expect(search).toBeVisible();
   expect(search).toHaveValue("Unapplied filter");
+});
+
+it("clears related criteria from the result chips without creating an invalid URL", async () => {
+  setup({
+    expandFilters: false,
+    initialEntry: "/?q=course&currency=EUR&min_total=100&sort=total_desc",
+  });
+  const user = userEvent.setup();
+  await screen.findByRole("link", { name: "Fictional discovery 1" });
+  await user.click(
+    screen.getByRole("button", { name: "Honorar · EUR entfernen" }),
+  );
+  expect(screen.getByLabelText("route")).toHaveTextContent("?q=course");
+  expect(
+    screen.getByRole("button", { name: "Suchtext · course entfernen" }),
+  ).toBeVisible();
+  await waitFor(() =>
+    expect(
+      state.rpc.mock.calls
+        .filter(([name]) => name === "job_discovery")
+        .at(-1)?.[1].p_filters,
+    ).toMatchObject({
+      q: "course",
+      currency: "",
+      min_total: null,
+      sort: "soonest",
+    }),
+  );
 });

@@ -1,0 +1,75 @@
+/* Disclosure panels are anchored to their own results and leave space for the first row. */
+.result-tools {
+  position: relative;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-block-end: 14px;
+}
+
+.result-tools > :first-child {
+  margin-inline-end: auto;
+}
+
+.result-filter > summary,
+.result-tools select {
+  min-block-size: 44px;
+  min-inline-size: 0;
+  max-inline-size: 100%;
+}
+
+.result-filter > summary {
+  display: inline-flex;
+  gap: 8px;
+  align-items: center;
+  list-style: none;
+  padding-inline: 12px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  color: var(--ink);
+  background: var(--surface);
+  font-weight: 650;
+  cursor: pointer;
+}
+
+.result-filter > summary::-webkit-details-marker {
+  display: none;
+}
+
+.result-filter > summary:focus-visible {
+  outline: 3px solid var(--brand);
+  outline-offset: 3px;
+}
+
+.result-filter-count {
+  display: grid;
+  place-items: center;
+  min-inline-size: 1.5rem;
+  min-block-size: 1.5rem;
+  border-radius: 999px;
+  padding-inline: 4px;
+  background: var(--paper);
+  font-variant-numeric: tabular-nums;
+}
+
+.result-filter-panel {
+  position: absolute;
+  z-index: 20;
+  inset-block-start: calc(100% + 8px);
+  inset-inline-end: 0;
+  inline-size: min(100%, 38rem);
+  max-block-size: min(70dvh, 36rem);
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: clamp(14px, 3vw, 22px);
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: var(--surface);
+  box-shadow: 0 12px 32px rgb(0 0 0 / 18%);
+}
+
+.result-filter-context {
+  margin-block: 0;
+  color: var(--muted);
+}

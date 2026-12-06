@@ -51,7 +51,7 @@ test("bounded server discovery, saved-view persistence and private actor boundar
     try {
         await login(page, teacher.email);
         await page.goto("/jobs");
-        const filters = page.locator(".discovery-filter-disclosure");
+        const filters = page.locator(".result-filter");
         await expect(filters).not.toHaveAttribute("open");
         await expect(filters.locator("select")).toHaveCount(0);
         const filterToggle = filters.locator("summary");

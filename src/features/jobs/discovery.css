@@ -1,11 +1,7 @@
-.discovery-filters,
-.discovery-views {
-  margin-block: 1rem;
-}
-
+/* Marketplace form and active criteria inside the shared result tools. */
 .discovery-filter-grid {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 1rem;
 }
 
@@ -76,12 +72,6 @@
   margin-top: 0;
 }
 
-@media (max-width: 900px) {
-  .discovery-filter-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-}
-
 @media (max-width: 560px) {
   .discovery-filter-grid {
     grid-template-columns: minmax(0, 1fr);
@@ -90,30 +80,6 @@
   .discovery-view-controls > .field {
     flex-basis: 100%;
   }
-}
-
-/* Search options remain available on demand rather than displacing the offer list. */
-.discovery-filter-disclosure {
-  margin-bottom: 20px;
-  padding: 16px 20px;
-}
-
-.discovery-filter-disclosure > summary {
-  font-weight: 650;
-  min-height: 28px;
-  line-height: 1.5;
-  color: var(--ink);
-  cursor: pointer;
-}
-
-.discovery-filter-disclosure > summary:focus-visible {
-  outline: 3px solid var(--brand);
-  outline-offset: 4px;
-  border-radius: 6px;
-}
-
-.discovery-filter-content {
-  padding-top: 18px;
 }
 
 .discovery-filter-content .discovery-filters {
@@ -125,8 +91,9 @@
 }
 
 .discovery-filter-content .discovery-views {
-  padding-top: 16px;
-  border-top: 1px solid var(--line);
+  margin-block-end: 16px;
+  padding-block-end: 16px;
+  border-block-end: 1px solid var(--line);
 }
 
 .discovery-filter-content > .muted {
@@ -134,13 +101,31 @@
   font-size: 12px;
 }
 
-@media (max-width: 560px) {
-  .discovery-filter-disclosure {
-    padding-block: 8px;
-  }
+.discovery-active-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 0;
+  margin: 0 0 14px;
+  list-style: none;
+}
 
-  .discovery-filter-disclosure > summary {
-    min-block-size: 44px;
-    align-content: center;
-  }
+.discovery-active-filters li,
+.discovery-active-filters button {
+  min-inline-size: 0;
+  max-inline-size: 100%;
+}
+
+.discovery-active-filters button {
+  border-radius: 999px;
+}
+
+.discovery-active-filters button span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.discovery-active-filters svg {
+  flex-shrink: 0;
 }
