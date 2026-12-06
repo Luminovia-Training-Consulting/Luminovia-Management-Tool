@@ -42,6 +42,8 @@ Run from the repository root, using an ignored private output path:
 The command creates three mode-0600 files: the private server file, `<server-env>.notification.env` for the disabled worker, and a `.public.env` containing only `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY`. The notification file has only its own service-role key and generated internal relay credential; provider mail passwords remain in Vault. Existing files are never overwritten. Credential values are never printed. Do not copy either private file into a frontend build or static
 document root.
 
+Review the [privileged authenticator rollout and recovery rehearsal](PRIVILEGED-MFA.md) before enabling enforcement.
+
 The generated environment keeps Auth enrollment/verification and its security emails disabled unless explicitly requested. To stage only the native Authenticator transport, append `--enable-authenticator`; to also enable Authenticator enrolled/removed notices, pass both `--enable-authenticator` and `--enable-authenticator-security-notices`. Notices without the transport are rejected before any files are written. This only configures GoTrue; it does not enable the separate PostgreSQL privileged-role policy or assert that any account has enrolled a factor. Keep the database policy disabled until the application, API, SMTP delivery, account recovery and lockout-safe enforcement path have passed their own acceptance. The notices use Auth's configured SMTP path, so verify its provider configuration and the exact templates before enabling them outside an isolated candidate.
 
 For an installation that already has a private server environment, first inspect the dry run, then use the additive migration only after the normal backup/change review:

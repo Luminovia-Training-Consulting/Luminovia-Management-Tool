@@ -1,0 +1,42 @@
+# Independent repeatable audits for the exact source and runtime images.
+name: Runtime and source security scans
+on:
+  schedule:
+    - cron: "47 4 * * 1"
+  workflow_dispatch:
+    inputs:
+      source_base:
+        description: Optional full ancestor SHA for scanning source commit history
+        required: false
+        type: string
+permissions:
+  contents: read
+jobs:
+  scan:
+    name: ${{ matrix.area }} security scan
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        area: [source, dependencies, images]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .node-version
+      - name: Scan immutable inputs
+        env:
+          AREA: ${{ matrix.area }}
+          SOURCE_BASE: ${{ inputs.source_base }}
+        run: |
+          if [[ "$AREA" == source ]]; then
+            bash scripts/security-scan.sh source "$SOURCE_BASE"
+          else
+            bash scripts/security-scan.sh "$AREA"
+          fi

@@ -1,0 +1,10 @@
+title = "Luminovia source credential rules"
+
+[extend]
+useDefault = true
+
+[[rules]]
+id = "supabase-service-secret"
+description = "Supabase server-side secret API key"
+regex = '''\bsb_secret_[A-Za-z0-9_-]{20,}\b'''
+keywords = ["sb_secret_"]

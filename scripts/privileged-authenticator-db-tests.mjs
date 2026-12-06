@@ -273,8 +273,25 @@ for (const edition of [
       `update auth.sessions set aal = 'aal2' where id = ${q(adminSession)}`,
     );
     await gate(admin, adminProof);
+    // Rehearse one operator's loss and replacement without lowering the policy
+    // or granting password-only privileged access during re-enrolment.
     await sql(`delete from auth.mfa_factors where id = ${q(adminFactor)}`);
     await assert.rejects(gate(admin, adminProof), /PT412/);
+    await assert.rejects(gate(admin), /PT412/);
+    await gate(owner, ownerProof);
+    const replacementFactor = randomUUID();
+    const replacementSession = randomUUID();
+    await sql(`
+      insert into auth.mfa_factors values (${q(replacementFactor)}, ${q(admin)}, 'totp', 'verified');
+      insert into auth.sessions values (${q(replacementSession)}, ${q(admin)}, 'aal2', ${q(replacementFactor)}, null);
+    `);
+    await gate(admin, { aal: "aal2", sessionId: replacementSession });
+    await assert.rejects(gate(admin, adminProof), /PT412/);
+    await gate(owner, ownerProof);
+    assert.equal(
+      await sql("select mode from private.privileged_authenticator_policy where singleton"),
+      "required",
+    );
     await sql(`delete from auth.sessions where id = ${q(ownerSession)}`);
     await assert.rejects(gate(owner, ownerProof), /PT412/);
     assert.equal(await setPolicy("disabled"), "disabled");
