@@ -363,8 +363,17 @@ it("keeps unconfirmed course creator edits when closing or reloading by mistake"
     name: "Kurs- und Auftragsassistent starten",
   });
   const fields = within(creator);
-  const title = await fields.findByRole("textbox", { name: "Titel" });
-  await fields.findByRole("button", { name: "Zwischenstand speichern" });
+  // This is the first lazy creator and autosave module load in this suite.
+  const title = await fields.findByRole(
+    "textbox",
+    { name: "Titel" },
+    { timeout: 5000 },
+  );
+  await fields.findByRole(
+    "button",
+    { name: "Zwischenstand speichern" },
+    { timeout: 5000 },
+  );
   await act(async () => {
     state.online = false;
     window.dispatchEvent(new Event("offline"));
@@ -1378,9 +1387,11 @@ it("keeps the course offer dialog and entered fee visible until the server confi
       name: "Auftrag erstellen",
     }),
   );
-  const amount = await dialog.findByRole("spinbutton", {
-    name: "Gesamtvergütung",
-  });
+  const amount = await dialog.findByRole(
+    "spinbutton",
+    { name: "Gesamtvergütung" },
+    { timeout: 5000 },
+  );
   const close = dialog.getByRole("button", { name: "Schließen" });
   expect(close).toBeEnabled();
   await userEvent.clear(amount);

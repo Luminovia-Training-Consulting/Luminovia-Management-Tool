@@ -298,7 +298,11 @@ it("creates two per-position allocations sharing the trusted schedule and a sing
   mock.planningBudget = { amount: 1250.45, currency: "AUD" };
   const user = userEvent.setup();
   setup();
-  await screen.findByRole("heading", { name: "Auftrag aus diesem Kurs" });
+  await screen.findByRole(
+    "heading",
+    { name: "Auftrag aus diesem Kurs" },
+    { timeout: 5000 },
+  );
   expect(screen.getByRole("heading", { name: source.title })).toBeVisible();
   const pricing = screen.getByRole("group", {
     name: "Kundenpreis und Dozierendenhonorar",
