@@ -1,0 +1,36 @@
+name: CMS development uptime
+on:
+  schedule:
+    - cron: "7,22,37,52 * * * *"
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: cms-development-uptime
+  cancel-in-progress: false
+jobs:
+  check:
+    # The target is opt-in. The script also compares it with the tracked development origin.
+    if: github.repository == 'Luminovia-Training-Consulting/Luminovia-Management-Tool' && github.ref == 'refs/heads/main' && vars.CMS_UPTIME_ORIGIN != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    env:
+      NODE_USE_ENV_PROXY: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: ".node-version"
+      - name: Check public CMS ingress and Auth
+        id: uptime
+        env:
+          CMS_UPTIME_ORIGIN: ${{ vars.CMS_UPTIME_ORIGIN }}
+        run: node deploy/hostinger/monitoring/cms-uptime.mjs
+      - name: Send opted-in Slack alert
+        if: failure() && steps.uptime.outputs.outcome == 'unhealthy' && vars.CMS_UPTIME_ALERTS_ENABLED == 'true'
+        env:
+          CMS_UPTIME_ORIGIN: ${{ vars.CMS_UPTIME_ORIGIN }}
+          CMS_UPTIME_ALERT_WEBHOOK: ${{ secrets.CMS_UPTIME_ALERT_WEBHOOK }}
+        run: node deploy/hostinger/monitoring/notify-cms-uptime.mjs

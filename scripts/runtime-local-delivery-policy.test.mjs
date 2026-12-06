@@ -408,13 +408,13 @@ test("release shell preflight independently rejects missing or mismatched revisi
     }
 });
 
-test("automatic CMS publication only consumes trusted exact-main push completions", () => {
+test("automatic CMS publication reconciles main and consumes only trusted push completions", () => {
     const automatic = workflow("automatic-cms-release");
-    assert.deepEqual(automatic.on, {workflow_run: {
-        workflows: ["Portal checks", "Security analysis"],
-        branches: ["main"],
-        types: ["completed"],
-    }});
+    assert.deepEqual(automatic.on.workflow_run, {
+        workflows: ["Portal checks", "Security analysis"], branches: ["main"], types: ["completed"],
+    });
+    assert.deepEqual(automatic.on.schedule, [{cron: "17 * * * *"}]);
+    assert.ok(Object.hasOwn(automatic.on, "workflow_dispatch"));
     const job = automatic.jobs.publish;
     const repository = "Luminovia-Training-Consulting/Luminovia-Management-Tool";
     const sha = "a".repeat(40);
@@ -427,7 +427,11 @@ test("automatic CMS publication only consumes trusted exact-main push completion
     }
     assert.equal(allows(job.if, {...github, event_name: "push"}), false);
     assert.equal(allows(job.if, {...github, repository: "fictional/fork"}), false);
-    assert.deepEqual(job.permissions, {actions: "read", contents: "write", "pull-requests": "read"});
+    for (const event_name of ["schedule", "workflow_dispatch"]) {
+        assert.equal(allows(job.if, {...github, event_name}), true);
+        assert.equal(allows(job.if, {...github, event_name, ref: "refs/heads/topic"}), false);
+    }
+    assert.deepEqual(job.permissions, {actions: "read", contents: "write"});
     assert.equal(
         job.concurrency.group,
         "cms-release-${{ github.sha }}",
@@ -445,20 +449,17 @@ test("automatic CMS publication only consumes trusted exact-main push completion
         "fetch-depth": "0",
     });
     assert.match(gate.run, /test "\$\(git rev-parse HEAD\)" = "\$TARGET_SHA"\nif bash scripts\/verify-cms-release\.sh/);
+    assert.match(gate.run, /reconcile-cms-release\.sh --check/);
     for (const step of job.steps.slice(2))
         assert.equal(step.if, "steps.gate.outputs.publish == 'true'");
     assert.ok(job.steps.some((step) => step.run?.includes("npm run build")));
     for (const publisher of [job, workflow("ci").jobs["release-cms"]]) {
         assert.ok(publisher.steps.slice(0, -1).some((step) => step.run?.includes("bash scripts/verify-cms-release.sh")));
-        const publication = publisher.steps.at(-1).run;
-        assert.match(publication, /bash scripts\/verify-cms-release\.sh\nRELEASE_TAG="cms-dev-\$TARGET_SHA"/);
-        assert.match(publication, /bash scripts\/verify-cms-release\.sh\ngh release edit .*--draft=false/);
-        assert.match(publication, /existing draft requires operator inspection/);
-        assert.doesNotMatch(publication, /--clobber/);
+        assert.equal(publisher.steps.at(-1).run, 'bash scripts/reconcile-cms-release.sh "$RUNNER_TEMP/cms-release"');
     }
 });
 
-test("release metadata gate requires exact merged PR and both current push suites", () => {
+test("release metadata gate requires exact current main and both current push suites", () => {
     const dir = mkdtempSync(join(tmpdir(), "cms-gate-"));
     try {
         const gh = join(dir, "gh");
@@ -468,7 +469,6 @@ case "$*" in
   *"/branches/main"*)
     if [[ -f "$FAKE_BRANCH_ACCESSED" ]]; then printf '%s\n' "$FAKE_MAIN_FINAL";
     else touch "$FAKE_BRANCH_ACCESSED"; printf '%s\n' "$FAKE_MAIN"; fi ;;
-  *"/commits/$TARGET_SHA/pulls"*) printf '%s\n' "$FAKE_PULLS" ;;
   *"/ci.yml/runs?branch=main&event=push&head_sha=$TARGET_SHA&"*) printf '%s\n' "$FAKE_CI" ;;
   *"/security.yml/runs?branch=main&event=push&head_sha=$TARGET_SHA&"*) printf '%s\n' "$FAKE_SECURITY" ;;
   *) exit 7 ;;
@@ -478,19 +478,15 @@ esac
         const sha = "a".repeat(40);
         const otherSha = "b".repeat(40);
         const repo = {full_name: "Luminovia-Training-Consulting/Luminovia-Management-Tool"};
-        const pr = {base: {ref: "main", repo}, state: "closed", merged_at: "2026-11-26T03:00:00Z", merge_commit_sha: sha};
         const ci = {id: 1, created_at: "2026-11-26T03:00:00Z", head_sha: sha, head_branch: "main",
             event: "push", path: ".github/workflows/ci.yml", repository: repo, head_repository: repo,
             status: "completed", conclusion: "success"};
         const runs = (...workflow_runs) => JSON.stringify({workflow_runs});
         const security = {...ci, path: ".github/workflows/security.yml"};
         const cases = [
-            ["two exact green push runs and merged PR", {}, 0],
+            ["two exact green push runs for a direct main commit", {}, 0],
             ["stale target", {FAKE_MAIN: otherSha}, 3],
             ["main advances during check", {FAKE_MAIN_FINAL: otherSha}, 3],
-            ["missing PR", {FAKE_PULLS: "[[]]"}, 3],
-            ["open PR", {FAKE_PULLS: JSON.stringify([[{...pr, state: "open", merged_at: null}]])}, 3],
-            ["different merged commit", {FAKE_PULLS: JSON.stringify([[{...pr, merge_commit_sha: otherSha}]])}, 3],
             ["missing application suite", {FAKE_CI: runs()}, 3],
             ["wrong SHA on security suite", {FAKE_SECURITY: runs({...security, head_sha: otherSha})}, 3],
             ["manual security run", {FAKE_SECURITY: runs({...security, event: "workflow_dispatch"})}, 3],
@@ -509,13 +505,22 @@ esac
                 cwd: new URL("../", import.meta.url),
                 env: {PATH: `${dir}:${process.env.PATH}`, GH_REPO: repo.full_name, TARGET_SHA: sha,
                     FAKE_BRANCH_ACCESSED: marker, FAKE_MAIN: sha, FAKE_MAIN_FINAL: sha,
-                    FAKE_PULLS: JSON.stringify([[pr]]), FAKE_CI: runs(ci), FAKE_SECURITY: runs(security), ...overrides},
+                    FAKE_CI: runs(ci), FAKE_SECURITY: runs(security), ...overrides},
                 encoding: "utf8",
                 timeout: 3000,
             });
             assert.ifError(result.error);
             assert.equal(result.status, status, `${label}: ${result.stderr}`);
         }
+        rmSync(join(dir, "branch-accessed"), {force: true});
+        const head = spawnSync("bash", ["scripts/verify-cms-release.sh", "--current-main"], {
+            cwd: new URL("../", import.meta.url),
+            env: {PATH: `${dir}:${process.env.PATH}`, GH_REPO: repo.full_name, TARGET_SHA: sha,
+                FAKE_BRANCH_ACCESSED: join(dir, "branch-accessed"), FAKE_MAIN: sha},
+            encoding: "utf8", timeout: 3000,
+        });
+        assert.ifError(head.error);
+        assert.equal(head.status, 0, head.stderr);
     } finally {
         rmSync(dir, {recursive: true, force: true});
     }

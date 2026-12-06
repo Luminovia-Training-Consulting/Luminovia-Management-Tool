@@ -406,9 +406,8 @@ jobs:
             echo 'Review the contributor source, unpack portal-source.tar.gz and run node preview.mjs start on Linux with Node and Docker. This wrapper uses separate data volumes and ports. Read README.txt and portal/README.md first.'
           } >> "$GITHUB_STEP_SUMMARY"
   release-cms:
-    # Explicit development release with an immutable commit tag. Main pushes,
-    # ordinary verification and daily maintenance cannot enable this gate.
-    # The exact reviewed SHA still passes every application gate in this run.
+    # Explicit development release with an immutable commit tag. The exact
+    # SHA must pass both this run and the canonical main push suites.
     name: Publish tested CMS update
     # Share the publication lock with automatic releases for the same SHA.
     concurrency:
@@ -421,7 +420,6 @@ jobs:
     permissions:
       actions: read
       contents: write
-      pull-requests: read
     steps:
       - name: Confirm explicit exact-revision publication request
         env:
@@ -437,7 +435,7 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - name: Require current main, merged PR and successful push suites
+      - name: Require current main and successful exact push suites
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: Luminovia-Training-Consulting/Luminovia-Management-Tool
@@ -466,20 +464,4 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: Luminovia-Training-Consulting/Luminovia-Management-Tool
           TARGET_SHA: ${{ github.sha }}
-        run: |
-          set -euo pipefail
-          bash scripts/verify-cms-release.sh
-          RELEASE_TAG="cms-dev-$TARGET_SHA"
-          if gh release view "$RELEASE_TAG" --json isDraft > "$RUNNER_TEMP/cms-existing-release.json" 2>/dev/null; then
-            if test "$(jq -r .isDraft "$RUNNER_TEMP/cms-existing-release.json")" = false; then
-              echo "The immutable release is already published."
-              exit 0
-            fi
-            echo 'An existing draft requires operator inspection; it will not be overwritten.' >&2
-            exit 1
-          else
-            gh release create "$RELEASE_TAG" --target "$TARGET_SHA" --draft --prerelease --title "CMS development $TARGET_SHA" --notes "Explicitly published after successful application and security checks for this exact main commit."
-          fi
-          gh release upload "$RELEASE_TAG" "$RUNNER_TEMP/cms-release/cms-release.tar.gz" "$RUNNER_TEMP/cms-release/cms-release.json"
-          bash scripts/verify-cms-release.sh
-          gh release edit "$RELEASE_TAG" --draft=false
+        run: bash scripts/reconcile-cms-release.sh "$RUNNER_TEMP/cms-release"
