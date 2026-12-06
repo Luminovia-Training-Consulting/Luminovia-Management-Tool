@@ -19,11 +19,14 @@ import { AdminPage } from "./admin";
 import i18n from "../../lib/i18n";
 import type { CourseRunJobDefaults } from "../operations/building-blocks-api";
 
+import type { CourseTemplatePlanningBudget } from "../operations/course-building-block-schema";
+
 const mock = vi.hoisted(() => ({
   rpc: vi.fn(),
   draftRpc: vi.fn(),
   source: {} as CourseRunJobDefaults,
   gross: true,
+  planningBudget: null as CourseTemplatePlanningBudget | null,
   scopedPricing: false,
   companyZone: null as string | null,
   accountZone: null as string | null,
@@ -120,6 +123,7 @@ beforeEach(async () => {
   await i18n.changeLanguage("de");
   mock.source = structuredClone(source);
   mock.gross = true;
+  mock.planningBudget = null;
   mock.scopedPricing = false;
   mock.companyZone = null;
   mock.accountZone = null;
@@ -160,7 +164,7 @@ beforeEach(async () => {
         if (name === "manage_job_offer")
           return { data: args?.p_job_id, error: null };
         if (name === "course_template_planning_budget")
-          return { data: null, error: null };
+          return { data: mock.planningBudget, error: null };
         if (name === "course_run_job_defaults")
           return { data: mock.source, error: null };
         if (name === "create_capacity_job")
@@ -291,6 +295,7 @@ function setup(url = `/admin?courseRun=${source.course_run_id}`) {
 }
 
 it("creates two per-position allocations sharing the trusted schedule and a single request identity", async () => {
+  mock.planningBudget = { amount: 1250.45, currency: "AUD" };
   const user = userEvent.setup();
   setup();
   await screen.findByRole("heading", { name: "Auftrag aus diesem Kurs" });
@@ -299,6 +304,11 @@ it("creates two per-position allocations sharing the trusted schedule and a sing
     name: "Kundenpreis und Dozierendenhonorar",
   });
   expect(pricing).toBeVisible();
+  expect(
+    within(pricing).getByLabelText("Voller Auftragspreis gesamt"),
+  ).toHaveValue(1250.45);
+  expect(within(pricing).getByLabelText("Währung")).toHaveValue("AUD");
+  expect(within(pricing).getByLabelText("Einheit")).toHaveValue("fixed_total");
   expect(
     screen.queryByRole("button", { name: "Zu Preis und Honorar" }),
   ).not.toBeInTheDocument();
@@ -433,6 +443,10 @@ it("keeps fixed-total net offers consistent for management without submitting gr
   await screen.findByRole("heading", { name: "Auftrag aus diesem Kurs" });
   const pricing = screen.getByRole("group", { name: "Dozierendenhonorar" });
   expect(pricing).toBeVisible();
+  expect(mock.rpc).not.toHaveBeenCalledWith(
+    "course_template_planning_budget",
+    expect.anything(),
+  );
   expect(
     screen.queryByRole("button", { name: "Zum Dozierendenhonorar" }),
   ).not.toBeInTheDocument();
