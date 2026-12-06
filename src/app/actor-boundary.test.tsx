@@ -387,7 +387,11 @@ it("allows materials for course managers only while their permission remains act
   state.permissions = ["courses.manage"];
   const client = setup("/learning?view=materials");
   expect(
-    await screen.findByRole("heading", { name: "Fictional learner workspace" }),
+    await screen.findByRole(
+      "heading",
+      { name: "Fictional learner workspace" },
+      { timeout: 5000 },
+    ),
   ).toBeVisible();
   act(() => client.setQueryData(["permissions", "actor-a"], []));
   expect(

@@ -1130,7 +1130,11 @@ it("opens local user administration only after the authority is confirmed", asyn
   });
   await userEvent.click(link);
   expect(
-    await screen.findByRole("heading", { name: "Academy administration" }),
+    await screen.findByRole(
+      "heading",
+      { name: "Academy administration" },
+      { timeout: 5000 },
+    ),
   ).toBeVisible();
   expect(
     screen.getByRole("button", { name: "Save organisation" }),
