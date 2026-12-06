@@ -265,6 +265,8 @@ beforeEach(async () => {
   vi.spyOn(navigator, "onLine", "get").mockImplementation(() => state.online);
   state.rpc.mockReset();
   state.rpc.mockImplementation((name: string) => {
+    if (name === "course_readiness")
+      return { abortSignal: async () => ({ data: [], error: null }) };
     if (name === "course_template_planning_budget")
       return { abortSignal: async () => ({ data: null, error: null }) };
     if (name === "course_creator_drafts")

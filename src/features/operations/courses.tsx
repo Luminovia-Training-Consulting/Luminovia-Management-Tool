@@ -121,6 +121,12 @@ const CourseReuseForm = lazy(() =>
   })),
 );
 
+const CoursePreparationPanel = lazy(() =>
+  import("../readiness/readiness").then(({ CoursePreparationPanel }) => ({
+    default: CoursePreparationPanel,
+  })),
+);
+
 const CourseSeriesRevision = lazy(() => import("./course-series-revision"));
 
 const CourseOfferForm = lazy(() =>
@@ -2448,6 +2454,12 @@ export function CoursesPage() {
             <p>
               {detail.time_zone} · {detail.venue}
             </p>
+            {!detail.archived_at &&
+              (manage || companyViewer || teachingCourseList) && (
+                <Suspense fallback={<Loading />}>
+                  <CoursePreparationPanel run={detail.id} actor={actor} />
+                </Suspense>
+              )}
             <details>
               <summary>{t("courseOrderCourseDetails")}</summary>
               <h3>{t("syllabus")}</h3>

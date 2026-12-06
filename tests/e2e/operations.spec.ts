@@ -4,7 +4,6 @@
  */
 import {expect, type Page, test} from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
-import {assertPointerReady} from "./helpers/pointer-readiness";
 import {actor, assertPasswordOnly, bookableLecturer, login, seedCompanyBookingRequirements} from "./helpers/accounts-support";
 import {createClient} from "@supabase/supabase-js";
 import {randomUUID} from "node:crypto";
@@ -238,7 +237,6 @@ test("admin persists private customer/contact, course template/run and safe unpu
     let card = page
         .locator(".course-offer-table tr[data-course-run]")
         .filter({has: page.getByRole("heading", {name: title, exact: true})});
-    await expect(card).toHaveCount(1);
     await expect(
         dialog.getByText("Shell, Rechte und Prozesse. <script>alert(1)</script>", {
             exact: true,
@@ -259,6 +257,7 @@ test("admin persists private customer/contact, course template/run and safe unpu
         first.plus({days: 1, hours: 5}).toMillis(),
     ]);
     await dialog.getByRole("button", {name: "Schließen", exact: true}).click();
+    await expect(card).toHaveCount(1);
     await card.locator("summary").getByText("Weitere Aktionen", {exact: true}).click();
     await card
         .getByRole("button", {name: "Sicher kopieren", exact: true})
