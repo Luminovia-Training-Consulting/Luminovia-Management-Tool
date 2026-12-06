@@ -1,3 +1,4 @@
+import { ResultFilter } from "../../components/result-filter";
 import { SessionScroll } from "../../components/session-scroll";
 import { currencyCodes } from "../../lib/currencies.ts";
 import { useRequestKey } from "../../lib/request-key";
@@ -37,14 +38,7 @@ import {
 } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { DateTime } from "luxon";
-import {
-  Building2,
-  CalendarDays,
-  Plus,
-  Search,
-  Trash2,
-  UserRound,
-} from "lucide-react";
+import { Building2, CalendarDays, Plus, Trash2, UserRound } from "lucide-react";
 import { useAuth } from "../auth/auth-context";
 import { sessionCacheBoundary } from "../auth/session-cache-boundary";
 import { profileQuery, topicsQuery } from "../../lib/queries";
@@ -986,28 +980,102 @@ export function ClientPortalPage() {
           </Link>
         </Button>
       </div>
-      {orgs.isError ||
-      requests.isError ||
-      spend.isError ||
-      (monthly.isEnabled && monthly.isError) ? (
-        <ErrorState
-          retry={() => {
-            void orgs.refetch();
-            void requests.refetch();
-            void spend.refetch();
-            if (monthly.isError) void monthly.refetch();
-          }}
-        />
-      ) : orgs.isPending ||
-        requests.isPending ||
-        spend.isPending ||
-        (monthly.isEnabled && monthly.isPending) ? (
+      {orgs.isError ? (
+        <ErrorState retry={() => void orgs.refetch()} />
+      ) : orgs.isPending ? (
         <Loading />
       ) : (
         <>
+          <section
+            className="company-request-list"
+            aria-labelledby="client-requests-heading"
+          >
+            <h2 id="client-requests-heading">{t("companyRequestsHeading")}</h2>
+            <div className="result-tools company-request-tools">
+              <Field id="client-search" label={t("searchRequests")}>
+                <input
+                  id="client-search"
+                  type="search"
+                  value={search}
+                  onChange={(event) => setSearch(event.target.value)}
+                />
+              </Field>
+              <ResultFilter
+                label={t("companyRequestFilters")}
+                activeCount={
+                  Number(Boolean(organisation)) +
+                  Number(phase !== "all") +
+                  Number(Boolean(status))
+                }
+              >
+                <div className="platform-filters">
+                  <Field id="client-organisation" label={t("organisations")}>
+                    <select
+                      id="client-organisation"
+                      value={organisation}
+                      onChange={(event) => {
+                        setOrganisation(event.target.value);
+                        clearRequestLink();
+                      }}
+                    >
+                      <option value="">{t("allOrganisations")}</option>
+                      {orgs.data.map((org) => (
+                        <option key={org.id} value={org.id}>
+                          {org.name}
+                        </option>
+                      ))}
+                    </select>
+                  </Field>
+                  <CoursePhaseFilter
+                    id="client-request-phase"
+                    value={phase}
+                    onChange={setPhase}
+                    requested
+                  />
+                  <Field id="client-status" label={t("requestStatus")}>
+                    <select
+                      id="client-status"
+                      value={status}
+                      onChange={(event) => setStatus(event.target.value)}
+                    >
+                      <option value="">{t("allStatuses")}</option>
+                      {statusOptions.map(([value, label]) => (
+                        <option key={value} value={value}>
+                          {t(label)}
+                        </option>
+                      ))}
+                    </select>
+                  </Field>
+                </div>
+              </ResultFilter>
+            </div>
+            {requests.isError ? (
+              <ErrorState retry={() => void requests.refetch()} />
+            ) : requests.isPending ? (
+              <Loading />
+            ) : filtered.length ? (
+              <div className="commercial-contract-grid">
+                {filtered.map((request) => (
+                  <RequestCard
+                    key={request.id}
+                    actor={actor}
+                    request={request}
+                    manager={access.data.can_manage_gross}
+                  />
+                ))}
+              </div>
+            ) : (
+              <div className="panel commercial-empty">
+                <Building2 size={34} />
+                <p>{orgs.data.length ? t("noRequests") : t("noMembership")}</p>
+              </div>
+            )}
+          </section>
+          {spend.isError && <ErrorState retry={() => void spend.refetch()} />}
+          {spend.isPending && <Loading />}
           <div className="platform-spend-grid">
             {spend.data
-              .filter(
+              ?.filter(
                 (row) => !organisation || row.organisation_id === organisation,
               )
               .map((row) => (
@@ -1045,6 +1113,9 @@ export function ClientPortalPage() {
                 </section>
               ))}
           </div>
+          {monthly.isEnabled && monthly.isError && (
+            <ErrorState retry={() => void monthly.refetch()} />
+          )}
           {!access.data.can_manage_gross && monthly.data && (
             <CompanySpendingChart
               rows={monthly.data}
@@ -1088,71 +1159,6 @@ export function ClientPortalPage() {
                 />
               ))}
           </div>
-          <section className="panel platform-filters">
-            <Search size={18} />
-            <Field id="client-search" label={t("searchRequests")}>
-              <input
-                id="client-search"
-                type="search"
-                value={search}
-                onChange={(event) => setSearch(event.target.value)}
-              />
-            </Field>
-            <Field id="client-organisation" label={t("organisations")}>
-              <select
-                id="client-organisation"
-                value={organisation}
-                onChange={(event) => {
-                  setOrganisation(event.target.value);
-                  clearRequestLink();
-                }}
-              >
-                <option value="">{t("allOrganisations")}</option>
-                {orgs.data.map((org) => (
-                  <option key={org.id} value={org.id}>
-                    {org.name}
-                  </option>
-                ))}
-              </select>
-            </Field>
-            <CoursePhaseFilter
-              id="client-request-phase"
-              value={phase}
-              onChange={setPhase}
-              requested
-            />
-            <Field id="client-status" label={t("requestStatus")}>
-              <select
-                id="client-status"
-                value={status}
-                onChange={(event) => setStatus(event.target.value)}
-              >
-                <option value="">{t("allStatuses")}</option>
-                {statusOptions.map(([value, label]) => (
-                  <option key={value} value={value}>
-                    {t(label)}
-                  </option>
-                ))}
-              </select>
-            </Field>
-          </section>
-          {filtered.length ? (
-            <div className="commercial-contract-grid">
-              {filtered.map((request) => (
-                <RequestCard
-                  key={request.id}
-                  actor={actor}
-                  request={request}
-                  manager={access.data.can_manage_gross}
-                />
-              ))}
-            </div>
-          ) : (
-            <div className="panel commercial-empty">
-              <Building2 size={34} />
-              <p>{orgs.data.length ? t("noRequests") : t("noMembership")}</p>
-            </div>
-          )}
         </>
       )}
       {!access.data.can_manage_gross && (

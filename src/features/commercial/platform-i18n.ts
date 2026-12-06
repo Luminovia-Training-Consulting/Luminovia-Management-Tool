@@ -335,6 +335,8 @@ const pairs: Record<string, [string, string]> = {
   netTotal: ["Dozierendenhonorar gesamt", "Total lecturer compensation"],
   ownCompensation: ["Dein vereinbartes Honorar", "Your accepted compensation"],
   searchRequests: ["Anfragen suchen", "Search requests"],
+  companyRequestsHeading: ["Kursanfragen", "Course requests"],
+  companyRequestFilters: ["Filter", "Filters"],
   pricePreview: ["Vorschau der Vergütung", "Compensation preview"],
   courseCommission: [
     "Plattformanteil für diesen Auftrag (%)",

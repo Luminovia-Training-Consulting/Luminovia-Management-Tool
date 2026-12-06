@@ -1,6 +1,12 @@
-/** Verify role-specific default previews without granting gross detail to unauthorized actors. */
+/** Verify authorized previews, fee edits and the privacy of confirmed snapshots. */
 import { afterEach, expect, it, vi } from "vitest";
-import { cleanup, render, screen, within } from "@testing-library/react";
+import {
+  cleanup,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import i18n from "../../lib/i18n";
@@ -16,6 +22,8 @@ import {
   type CommissionRecord,
 } from "./commission-api";
 
+const rpc = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/supabase", () => ({ db: () => ({ rpc }) }));
 vi.mock("../auth/auth-context", () => ({
   useAuth: () => ({ session: { user: { id: "fictional-finance-actor" } } }),
 }));
@@ -53,6 +61,7 @@ function renderPrice(
     pricePolicy = null,
     jobOptions = {},
     grossBudget = null,
+    canEdit = false,
   }: {
     fullFinance?: boolean;
     scopedPricing?: boolean;
@@ -63,6 +72,7 @@ function renderPrice(
     } | null;
     jobOptions?: Partial<Job>;
     grossBudget?: number | null;
+    canEdit?: boolean;
   } = {},
 ) {
   const actor = "fictional-finance-actor";
@@ -80,7 +90,7 @@ function renderPrice(
   client.setQueryData(lifecycleQuery(actor, job.id).queryKey, {
     version: 1,
     can_manage: true,
-    can_edit: false,
+    can_edit: canEdit,
     can_duplicate: true,
     claims: [],
     gross_budget: grossBudget,
@@ -117,6 +127,7 @@ function fee(options: Partial<CommissionRecord> = {}): CommissionRecord {
 
 afterEach(() => {
   cleanup();
+  rpc.mockReset();
   vi.mocked(trainingOfferCompensation).mockReset();
 });
 
@@ -142,6 +153,105 @@ it("keeps pricing and its allowance disclosure visible when there are no configu
   expect(trainingOfferCompensation).toHaveBeenCalledWith(job.id, "read");
   await user.click(allowances);
   expect(allowances.closest("details")).not.toHaveAttribute("open");
+});
+
+it("edits one fixed price per position and sends the same total as the unit amount", async () => {
+  await i18n.changeLanguage("de");
+  rpc.mockResolvedValue({ error: null });
+  const user = userEvent.setup();
+  renderPrice(
+    [
+      fee({
+        claim_id: null,
+        gross_amount: 900,
+        gross_total_amount: 900,
+        currency: "CHF",
+      }),
+    ],
+    {
+      canEdit: true,
+      jobOptions: { status: "draft", capacity: 2, currency: "CHF" },
+    },
+  );
+
+  await user.click(
+    screen.getByRole("button", { name: "Preisaufteilung bearbeiten" }),
+  );
+  const dialog = within(screen.getByRole("dialog"));
+  const total = dialog.getByRole("spinbutton", {
+    name: "Auftragspreis je Position",
+  });
+  const save = dialog.getByRole("button", {
+    name: "Preisaufteilung speichern",
+  });
+  expect(total).toHaveValue(900);
+  expect(total).toHaveAccessibleDescription("CHF");
+  expect(dialog.getAllByRole("spinbutton")).toHaveLength(2); // Total and platform share.
+  await user.clear(total);
+  expect(save).toBeDisabled();
+  await user.type(total, "1234.56");
+  expect(dialog.getByText(/1\.234,56\s*CHF/)).toBeVisible();
+  await user.click(save);
+
+  await waitFor(() => {
+    expect(rpc).toHaveBeenCalledWith("set_job_commission", {
+      p_job_id: job.id,
+      p_gross_amount: 1234.56,
+      p_gross_total_amount: 1234.56,
+      p_platform_percent: null,
+    });
+  });
+});
+
+it("retains independent unit and total amounts for scoped management's day-rate offers", async () => {
+  await i18n.changeLanguage("en");
+  rpc.mockResolvedValue({ error: null });
+  const user = userEvent.setup();
+  renderPrice([], {
+    canEdit: true,
+    fullFinance: false,
+    scopedPricing: true,
+    pricePolicy: {
+      gross_amount: 100,
+      gross_total_amount: 300,
+      platform_percent_override: 40,
+    },
+    jobOptions: { status: "draft", rate_unit: "per_day" },
+  });
+
+  await user.click(screen.getByRole("button", { name: "Edit fee split" }));
+  const dialog = within(screen.getByRole("dialog"));
+  const rate = dialog.getByRole("spinbutton", {
+    name: "Full contract fee per unit",
+  });
+  const total = dialog.getByRole("spinbutton", {
+    name: "Full total contract fee",
+  });
+  const share = dialog.getByRole("spinbutton", {
+    name: "Platform share for this offer (%)",
+  });
+  const save = dialog.getByRole("button", { name: "Save fee split" });
+  expect(rate).toHaveValue(100);
+  expect(total).toHaveValue(300);
+  await user.clear(rate);
+  await user.type(rate, "150.25");
+  expect(total).toHaveValue(300);
+  await user.clear(total);
+  await user.type(total, "450.75");
+  expect(rate).toHaveValue(150.25);
+  await user.clear(share);
+  expect(save).toBeDisabled();
+  await user.type(share, "37.5");
+  await user.click(save);
+
+  await waitFor(() => {
+    expect(rpc).toHaveBeenCalledWith("set_job_commission", {
+      p_job_id: job.id,
+      p_gross_amount: 150.25,
+      p_gross_total_amount: 450.75,
+      p_platform_percent: 37.5,
+    });
+  });
 });
 
 it("shows distinct regular and senior lecturer defaults from the current offer policy", async () => {

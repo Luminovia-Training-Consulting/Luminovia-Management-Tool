@@ -90,6 +90,14 @@ test("customer records teaching units, revises the brief, shares scanned bytes a
     try {
         await login(page, customer.email);
         await page.goto("/client");
+        const requests = page.getByRole("region", {name: "Kursanfragen", exact: true});
+        const status = requests.getByLabel("Anfragestatus", {exact: true});
+        await expect(requests.getByRole("searchbox", {name: "Anfragen suchen"})).toBeVisible();
+        await expect(status).toBeHidden();
+        await requests.getByText("Filter", {exact: true}).click();
+        await expect(status).toBeVisible();
+        await status.press("Escape");
+        await expect(status).toBeHidden();
         await page
             .getByRole("button", {name: "Kurs anfragen", exact: true})
             .click();
@@ -116,7 +124,7 @@ test("customer records teaching units, revises the brief, shares scanned bytes a
             })
             .click();
         await expect(dialog).toBeHidden();
-        const card = page
+        const card = requests
             .getByRole("article")
             .filter({has: page.getByRole("heading", {name: title, exact: true})});
         await card

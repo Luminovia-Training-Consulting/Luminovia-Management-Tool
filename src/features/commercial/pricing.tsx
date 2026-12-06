@@ -341,17 +341,23 @@ function EditPrice({
   const { t } = useTranslation("platform");
   const online = useOnline();
   const client = useQueryClient();
+  const fixedTotal = job.rate_unit === "fixed_total";
+  const grossLabel =
+    (job.capacity ?? 1) > 1 ? t("grossPositionTotal") : undefined;
   const [amount, setAmount] = useState(String(record?.gross_amount ?? ""));
   const [total, setTotal] = useState(String(record?.gross_total_amount ?? ""));
   const [commission, setCommission] = useState(
     String(platformPercentOverride ?? ""),
   );
+  // The RPC still expects both amounts. A fixed price uses the entered total for both.
+  const grossTotal = Number(total);
+  const grossRate = fixedTotal ? grossTotal : Number(amount);
   const percent = parseCourseCommission(commission);
   const valid =
-    Number(amount) > 0 &&
-    Number(amount) <= maximumGross &&
-    Number(total) > 0 &&
-    Number(total) <= maximumGross &&
+    grossRate > 0 &&
+    grossRate <= maximumGross &&
+    grossTotal > 0 &&
+    grossTotal <= maximumGross &&
     !Number.isNaN(percent) &&
     (access.can_manage_gross || percent !== null);
   const save = useMutation({
@@ -360,8 +366,8 @@ function EditPrice({
       if (!valid) throw new Error("invalid_price");
       const { error } = await db().rpc("set_job_commission", {
         p_job_id: job.id,
-        p_gross_amount: Number(amount),
-        p_gross_total_amount: Number(total),
+        p_gross_amount: grossRate,
+        p_gross_total_amount: grossTotal,
         p_platform_percent: percent,
       });
       if (error) throw error;
@@ -390,23 +396,26 @@ function EditPrice({
       }}
     >
       <div className="form-row">
-        <Field id="edit-gross-rate" label={t("grossRate")}>
-          <input
-            id="edit-gross-rate"
-            type="number"
-            required
-            min="0.01"
-            max={maximumGross}
-            step="0.01"
-            value={amount}
-            onChange={(event) => {
-              setAmount(event.target.value);
-              if (job.rate_unit === "fixed_total") setTotal(event.target.value);
-            }}
-            disabled={save.isPending}
-          />
-        </Field>
-        <Field id="edit-gross-total" label={t("grossTotal")}>
+        {!fixedTotal && (
+          <Field id="edit-gross-rate" label={t("grossRate")}>
+            <input
+              id="edit-gross-rate"
+              type="number"
+              required
+              min="0.01"
+              max={maximumGross}
+              step="0.01"
+              value={amount}
+              onChange={(event) => setAmount(event.target.value)}
+              disabled={save.isPending}
+            />
+          </Field>
+        )}
+        <Field
+          id="edit-gross-total"
+          label={grossLabel ?? t("grossTotal")}
+          hint={job.currency}
+        >
           <input
             id="edit-gross-total"
             type="number"
@@ -415,11 +424,7 @@ function EditPrice({
             max={maximumGross}
             step="0.01"
             value={total}
-            onChange={(event) => {
-              setTotal(event.target.value);
-              if (job.rate_unit === "fixed_total")
-                setAmount(event.target.value);
-            }}
+            onChange={(event) => setTotal(event.target.value)}
             disabled={save.isPending}
           />
         </Field>
@@ -432,8 +437,9 @@ function EditPrice({
         disabled={save.isPending}
       />
       <RoleFeePreview
-        gross={Number(total)}
-        grossRate={Number(amount)}
+        gross={grossTotal}
+        grossRate={grossRate}
+        grossLabel={grossLabel}
         access={access}
         currency={job.currency}
         platformPercent={percent}

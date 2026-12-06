@@ -120,6 +120,24 @@
   padding: 0;
 }
 
+.company-request-list {
+  display: grid;
+  gap: 1rem;
+  margin-block: 1.5rem;
+}
+
+.company-request-tools {
+  align-items: end;
+  margin-block-end: 0;
+}
+
+.company-request-tools > .field {
+  flex: 1 1 14rem;
+  min-width: 0;
+  max-width: 32rem;
+  margin: 0 auto 0 0;
+}
+
 .platform-revenue {
   margin: 1.6rem 0 2rem;
 }

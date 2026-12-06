@@ -108,7 +108,17 @@ function openPortal() {
 it("starts from the selected company and submits the entered rate and currency", async () => {
   const user = userEvent.setup();
   openPortal();
-  const companyFilter = await screen.findByRole("combobox", {
+  const requests = within(
+    await screen.findByRole("region", { name: "Kursanfragen" }),
+  );
+  expect(
+    requests.getByRole("searchbox", { name: "Anfragen suchen" }),
+  ).toBeVisible();
+  const filter = requests.getByText("Filter", { exact: true });
+  expect(filter.closest("details")).not.toHaveAttribute("open");
+  await user.click(filter);
+  expect(filter.closest("details")).toHaveAttribute("open");
+  const companyFilter = await requests.findByRole("combobox", {
     name: "Organisation",
   });
   await user.selectOptions(companyFilter, companies[1].id);
