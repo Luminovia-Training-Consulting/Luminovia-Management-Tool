@@ -141,7 +141,7 @@ test("course managers can review, archive and recover multiple courses", async (
     .poll(async () => (await states()).every(({ archived_at }) => archived_at))
     .toBe(true);
 
-  await page.locator(".course-filters > summary").click();
+  await page.locator(".course-toolbar .result-filter > summary").click();
   await page
     .getByRole("combobox", { name: "Auftragsstatus", exact: true })
     .selectOption("archivedRun");

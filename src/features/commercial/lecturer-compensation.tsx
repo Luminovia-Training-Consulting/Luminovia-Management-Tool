@@ -10,6 +10,8 @@ import { requireOnline, useOnline } from "../../lib/online";
 import { Button } from "../../components/ui/button";
 import { ErrorState, Field, Loading, Notice } from "../../components/common";
 
+const maximumDailyRate = 999_999_999_999.99;
+
 interface Compensation {
   mode: "percent" | "daily";
   percent: number;
@@ -17,6 +19,13 @@ interface Compensation {
   currency: CurrencyCode;
   version: number;
   is_customized: boolean;
+}
+
+/** Validate the same cent precision and upper bounds as the compensation RPC. */
+function rate(value: string, maximum: number) {
+  if (!/^(?:\d+(?:\.\d{0,2})?|\.\d{1,2})$/.test(value)) return null;
+  const amount = Number(value);
+  return amount <= maximum ? amount : null;
 }
 
 function Editor({
@@ -36,13 +45,14 @@ function Editor({
     [percent, setPercent] = useState(String(value.percent)),
     [daily, setDaily] = useState(String(value.daily_rate)),
     [currency, setCurrency] = useState(value.currency);
-  const valid =
-    percent !== "" &&
-    daily !== "" &&
-    Number(percent) >= 0 &&
-    Number(percent) <= 100 &&
-    Number(daily) >= 0 &&
-    Number.isFinite(Number(daily));
+  const percentage = rate(percent, 100);
+  const dailyRate = rate(daily, maximumDailyRate);
+  const valid = mode === "percent" ? percentage !== null : dailyRate !== null;
+  // A partial edit in the other mode must not block a valid displayed rate.
+  const values = {
+    p_percent: percentage ?? value.percent,
+    p_daily_rate: dailyRate ?? value.daily_rate,
+  };
   const save = useMutation({
     mutationFn: async () => {
       requireOnline();
@@ -50,8 +60,7 @@ function Editor({
       const { data, error } = await db().rpc("save_lecturer_compensation", {
         p_user_id: userId,
         p_mode: mode,
-        p_percent: Number(percent),
-        p_daily_rate: Number(daily),
+        ...values,
         p_currency: currency,
         p_expected_version: value.version,
       });
@@ -67,22 +76,22 @@ function Editor({
     <form
       onSubmit={(e) => {
         e.preventDefault();
-        save.mutate();
+        if (online && valid && !save.isPending) save.mutate();
       }}
     >
       <p>
         {de
-          ? "Das hinterlegte Honorar gilt für künftige Übernahmen und manuelle Zuweisungen. Bereits angenommene Vereinbarungen behalten ihr Honorar."
-          : "These terms apply to future claims and manual assignments. Accepted agreements keep their original compensation."}
+          ? "Das Honorar gilt für neue Auftragsübernahmen und Zuweisungen. Eine eigene Preisaufteilung im Auftrag hat Vorrang."
+          : "This fee applies to future claims and assignments. A split configured for the assignment takes precedence."}
       </p>
       <p className="muted">
         {value.is_customized
           ? de
-            ? "Dies ist ein individueller Override für diese Lehrkraft."
-            : "This is an individual override for this lecturer."
+            ? "Für diese Lehrkraft gelten individuelle Konditionen."
+            : "This lecturer has individual compensation terms."
           : de
-            ? "Dies ist der aktuelle rollenabhängige Standard. Persönliche Angebote behalten ihren bei Veröffentlichung gespeicherten Satz."
-            : "This is the current role-based default. Individual offers retain the rate captured when published."}
+            ? "Aktuell gilt der rollenabhängige Standard."
+            : "The current role-based default applies."}
       </p>
       <div className="form-row">
         <Field
@@ -92,6 +101,7 @@ function Editor({
           <select
             id={`pay-mode-${userId}`}
             value={mode}
+            disabled={save.isPending}
             onChange={(e) => setMode(e.target.value as Compensation["mode"])}
           >
             <option value="percent">
@@ -119,6 +129,7 @@ function Editor({
               step="0.01"
               required
               value={percent}
+              disabled={save.isPending}
               onChange={(e) => setPercent(e.target.value)}
             />
           </Field>
@@ -136,9 +147,11 @@ function Editor({
                 id={`pay-daily-${userId}`}
                 type="number"
                 min="0"
+                max={maximumDailyRate}
                 step="0.01"
                 required
                 value={daily}
+                disabled={save.isPending}
                 onChange={(e) => setDaily(e.target.value)}
               />
             </Field>
@@ -149,6 +162,7 @@ function Editor({
               <select
                 id={`pay-currency-${userId}`}
                 value={currency}
+                disabled={save.isPending}
                 onChange={(e) =>
                   setCurrency(e.target.value as Compensation["currency"])
                 }
@@ -171,7 +185,13 @@ function Editor({
         </p>
       )}
       <Button disabled={!online || !valid || save.isPending}>
-        {de ? "Honorar speichern" : "Save compensation"}
+        {save.isPending
+          ? de
+            ? "Honorar wird gespeichert …"
+            : "Saving compensation…"
+          : de
+            ? "Honorar speichern"
+            : "Save compensation"}
       </Button>
       {save.isError && (
         <Notice kind="error">
@@ -189,7 +209,8 @@ export function LecturerCompensation({ userId }: { userId: string }) {
   const actor = useAuth().session!.user.id,
     { i18n } = useTranslation(),
     permissions = useQuery(permissionsQuery(actor));
-  const allowed = Boolean(permissions.data?.includes("finance.gross.read"));
+  const allowed =
+    permissions.isSuccess && permissions.data.includes("finance.gross.read");
   const query = useQuery({
     queryKey: ["lecturer-compensation", actor, userId],
     enabled: allowed,
@@ -216,7 +237,8 @@ export function LecturerCompensation({ userId }: { userId: string }) {
         <ErrorState retry={() => void query.refetch()} />
       ) : (
         <Editor
-          key={query.data.version}
+          // Equal revisions on different cached profiles are independent drafts.
+          key={`${actor}:${userId}:${query.data.version}`}
           userId={userId}
           value={query.data}
           onSaved={() => setSavedFor(userId)}

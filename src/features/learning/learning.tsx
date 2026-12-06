@@ -39,6 +39,7 @@ import {
   PageHeading,
 } from "../../components/common";
 import { contactEmailLink, contactPhoneLink } from "../profile/contact-api";
+import { refreshCourseContactViews } from "../operations/course-contact-cache";
 import {
   courseAction,
   type CourseWorkspace,
@@ -180,6 +181,10 @@ function useAction(course: string, actor: string, academy = false) {
         ? courseAction(course, action, payload, version, true)
         : courseAction(course, action, payload, version),
     onSuccess: async (_, { action }) => {
+      if (action === "contact_select") {
+        await refreshCourseContactViews(client, actor);
+        return;
+      }
       await client.invalidateQueries({
         queryKey: courseWorkspaceKey(actor, course),
       });
@@ -192,13 +197,6 @@ function useAction(course: string, actor: string, academy = false) {
         await client.invalidateQueries({
           queryKey: courseCompletionStatusKey(actor, course),
         });
-      }
-      if (action === "contact_select") {
-        await Promise.all(
-          ["job-briefing", "job-lifecycle", "teaching-day", "readiness"].map(
-            (key) => client.invalidateQueries({ queryKey: [key, actor] }),
-          ),
-        );
       }
     },
   });
@@ -360,16 +358,16 @@ function AcademyNotebook({ course, actor, academy }: ActivityProps) {
   );
 }
 
-/** Lets a manager explicitly select a same-organisation contact for this course. */
+/** Show the effective scoped contact and let permitted managers override it for one course. */
 function CourseContact({
   course,
   actor,
   url,
-  canEditContact = course.access.manager,
+  canEditContact,
   canEditMeeting = course.meeting_link?.can_edit === true,
 }: WorkProps & {
   url: string | null;
-  canEditContact?: boolean;
+  canEditContact: boolean;
   canEditMeeting?: boolean;
 }) {
   const { t } = useTranslation("learning");
@@ -390,6 +388,9 @@ function CourseContact({
   const phone = course.contact?.phone
     ? contactPhoneLink(course.contact.phone)
     : null;
+  const contactMethods = [course.contact?.email, course.contact?.phone].filter(
+    Boolean,
+  );
   return (
     <section className="panel learning-panel" aria-label={t("courseInfo")}>
       <h2>{t("courseInfo")}</h2>
@@ -442,14 +443,23 @@ function CourseContact({
       <h3>{t("contact")}</h3>
       {course.contact ? (
         <>
-          <p>{course.contact.name}</p>
-          <p>
-            {course.contact.email} · {course.contact.phone}
-          </p>
           <div className="form-actions">
-            {email && <a href={email}>{t("writeEmail")}</a>}
-            {phone && <a href={phone}>{t("call")}</a>}
+            <strong>{course.contact.name}</strong>
+            {course.contact_source && (
+              <span className="badge">
+                {t(`contactSource.${course.contact_source}`)}
+              </span>
+            )}
           </div>
+          {contactMethods.length > 0 && (
+            <p className="muted">{contactMethods.join(" · ")}</p>
+          )}
+          {(email || phone) && (
+            <div className="form-actions">
+              {email && <a href={email}>{t("writeEmail")}</a>}
+              {phone && <a href={phone}>{t("call")}</a>}
+            </div>
+          )}
         </>
       ) : (
         <p>{t("noContact")}</p>
@@ -472,6 +482,7 @@ function CourseContact({
             <select
               id="course-contact"
               value={selected}
+              disabled={!online || save.isPending}
               onChange={(event) =>
                 setDraftContact({
                   id: event.target.value,
@@ -488,7 +499,13 @@ function CourseContact({
             </select>
           </Field>
           <p className="muted">{t("contactHelp")}</p>
-          <Button disabled={!online || save.isPending || !draftContact}>
+          <Button
+            disabled={
+              !online ||
+              save.isPending ||
+              selected === (course.selected_contact_id ?? "")
+            }
+          >
             {t("save")}
           </Button>
         </form>
@@ -2245,6 +2262,7 @@ function StandardCourseWorkspace({
               course={course}
               actor={actor}
               url={courseClassroom(course)}
+              canEditContact={false}
               canEditMeeting={
                 writable && course.meeting_link?.can_edit === true
               }

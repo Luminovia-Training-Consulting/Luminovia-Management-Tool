@@ -11,6 +11,10 @@ export const companyClassDirectorySchema = z.object({
     }),
   ),
   contact_id: z.uuid().nullable(),
+  contact_source: z
+    .enum(["company_default", "company_single", "none"])
+    .nullable()
+    .optional(),
   contacts: z.array(
     z.object({
       id: z.uuid(),

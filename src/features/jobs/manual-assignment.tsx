@@ -49,7 +49,10 @@ export function ManualAssignment({
   const matchingText = useTranslation("teachingMatching").t;
   const [open, setOpen] = useState(false),
     [search, setSearch] = useState(""),
-    [selected, setSelected] = useState(""),
+    [selected, setSelected] = useState<Pick<
+      Candidate,
+      "id" | "terms_version"
+    > | null>(null),
     [reasonText, setReasonText] = useState(""),
     [exceptionAccepted, setExceptionAccepted] = useState(false),
     [reviewedVersion, setReviewedVersion] = useState(version);
@@ -80,13 +83,19 @@ export function ManualAssignment({
     },
   });
   const candidate = query.isSuccess
-    ? query.data.find((p) => p.id === selected)
+    ? query.data.find((p) => p.id === selected?.id)
     : undefined;
+  // A candidate refresh can change a personal fee without changing the job
+  // revision. Keep both reviews bound to what the operator actually accepted.
+  const termsChanged = Boolean(
+    candidate && candidate.terms_version !== selected?.terms_version,
+  );
   const needsException =
     !replacement && candidate?.eligibility === "exception_available";
   const canAssign =
-    candidate?.eligibility === "eligible" ||
-    (needsException && exceptionAccepted);
+    !termsChanged &&
+    (candidate?.eligibility === "eligible" ||
+      (needsException && exceptionAccepted));
   const save = useMutation({
     mutationFn: async () => {
       requireOnline();
@@ -127,13 +136,20 @@ export function ManualAssignment({
       });
       if (receipt.status === "confirmed") {
         setOpen(false);
-        setSelected("");
+        setSelected(null);
         setReasonText("");
         setExceptionAccepted(false);
         request.clear();
       }
     },
   });
+  function reviewCandidate(person: Candidate | undefined) {
+    setSelected(
+      person ? { id: person.id, terms_version: person.terms_version } : null,
+    );
+    setExceptionAccepted(false);
+    save.reset();
+  }
   const reason = (value: string) =>
     ({
       eligible: de ? "Verfügbar" : "Available",
@@ -222,11 +238,12 @@ export function ManualAssignment({
           >
             <select
               id={`assign-user-${formId}`}
-              value={selected}
+              value={selected?.id ?? ""}
               disabled={save.isPending}
               onChange={(e) => {
-                setSelected(e.target.value);
-                setExceptionAccepted(false);
+                reviewCandidate(
+                  query.data.find(({ id }) => id === e.target.value),
+                );
               }}
             >
               <option value="">
@@ -266,6 +283,23 @@ export function ManualAssignment({
               i18n.language,
             )}
           </p>
+        )}
+        {candidate && termsChanged && (
+          <Notice kind="error">
+            <p>
+              {de
+                ? "Die Konditionen wurden aktualisiert. Prüfe den neuen Stand, bevor du zuweist."
+                : "The terms were updated. Review the current terms before assigning."}
+            </p>
+            <Button
+              type="button"
+              variant="secondary"
+              disabled={query.isFetching || save.isPending}
+              onClick={() => reviewCandidate(candidate)}
+            >
+              {de ? "Aktuelle Konditionen geprüft" : "Reviewed current terms"}
+            </Button>
+          </Notice>
         )}
         {needsException && (
           <label className="checkbox-label">

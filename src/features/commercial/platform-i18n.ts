@@ -136,8 +136,39 @@ const pairs: Record<string, [string, string]> = {
     "Pauschal für den Gesamtauftrag",
     "Fixed price for the entire assignment",
   ],
-  requestBudgetAmount: ["Höchstbetrag", "Maximum amount"],
+  requestBudgetFixedAmount: [
+    "Höchstbetrag für den Auftrag",
+    "Maximum assignment amount",
+  ],
+  requestBudgetDayAmount: [
+    "Höchstbetrag pro Unterrichtstag",
+    "Maximum amount per teaching day",
+  ],
+  requestBudgetUnitAmount: [
+    "Höchstbetrag pro Unterrichtseinheit",
+    "Maximum amount per teaching unit",
+  ],
   requestBudgetTotal: ["Maximales Gesamtbudget", "Maximum total budget"],
+  requestBudgetPreviewPending: [
+    "Gib einen gültigen Betrag ein und ergänze die für die Abrechnung benötigten Angaben.",
+    "Enter a valid amount and complete the details required for this pricing basis.",
+  ],
+  requestBudgetDayCalculation_one: [
+    "{{rate}} × {{count}} Unterrichtstag",
+    "{{rate}} × {{count}} teaching day",
+  ],
+  requestBudgetDayCalculation_other: [
+    "{{rate}} × {{count}} Unterrichtstage",
+    "{{rate}} × {{count}} teaching days",
+  ],
+  requestBudgetUnitCalculation_one: [
+    "{{rate}} × {{count}} Unterrichtseinheit",
+    "{{rate}} × {{count}} teaching unit",
+  ],
+  requestBudgetUnitCalculation_other: [
+    "{{rate}} × {{count}} Unterrichtseinheiten",
+    "{{rate}} × {{count}} teaching units",
+  ],
   requestBudgetDaysHint: [
     "Jeder geplante Unterrichtstag zählt einmal.",
     "Each scheduled teaching day counts once.",

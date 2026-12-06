@@ -50,6 +50,22 @@ test("readonly course overview is accessible and private client directory is den
     await expect(
         page.getByRole("heading", {name: "Meine Kurse", exact: true}),
     ).toBeVisible();
+    const catalogue = page.getByRole("region", {name: "Kursübersicht", exact: true});
+    await expect(catalogue.getByRole("button", {name: "Aufträge", exact: true})).toHaveCount(0);
+    const search = catalogue.getByRole("searchbox", {name: "Suchen", exact: true});
+    const filters = catalogue.locator("summary");
+    await expect(search).toBeVisible();
+    await expect(filters).toBeVisible();
+    const searchBox = (await search.boundingBox())!;
+    const filterBox = (await filters.boundingBox())!;
+    // Keep the search and optional filters on one control row at both tested viewport sizes.
+    expect(Math.abs(searchBox.y + searchBox.height - filterBox.y - filterBox.height)).toBeLessThan(2);
+    await filters.press("Enter");
+    const period = catalogue.getByRole("combobox", {name: "Kurse nach Zeitraum filtern"});
+    await expect(period).toBeVisible();
+    await period.press("Escape");
+    await expect(period).toBeHidden();
+    await expect(filters).toBeFocused();
     await a11y(page);
     expect(
         await page.evaluate(

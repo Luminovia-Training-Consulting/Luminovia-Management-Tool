@@ -11,7 +11,6 @@ import {actor, api, checked, login} from "./helpers/accounts-support";
 /** Seed only this test's explicit course shares; object-transfer acceptance stays in the real scanner/gateway suite. */
 function seedTeachingContext(ids: {
     run: string;
-    contact: string;
     teacher: string;
     doc: string;
     version: string;
@@ -28,7 +27,7 @@ function seedTeachingContext(ids: {
         readFileSync("supabase/config.toml", "utf8"),
     )?.[1];
     if (!project) throw new Error("Canonical disposable database required");
-    const {run, contact, teacher, doc, version, resource} = ids;
+    const {run, teacher, doc, version, resource} = ids;
     execFileSync(
         "docker",
         [
@@ -46,9 +45,7 @@ function seedTeachingContext(ids: {
             "ON_ERROR_STOP=1",
         ],
         {
-            input: `insert into private.course_workspace_settings(run_id, contact_id)
-                    values ('${run}', '${contact}');
-            insert into private.course_preparation_items(run_id, label, done)
+            input: `insert into private.course_preparation_items(run_id, label, done)
             values ('${run}', 'Fictional agreed preparation', true),
                    ('${run}', 'Fictional remaining preparation', false);
             insert into public.documents(id, owner_id, uploaded_by, scope, kind, original_name, mime_type, size_bytes, status, client_id)
@@ -82,6 +79,7 @@ test("personal cards and teaching preparation persist in the real account across
         session = randomUUID(),
         org = randomUUID(),
         contact = randomUUID(),
+        alternateContact = randomUUID(),
         template = randomUUID(),
         run = randomUUID(),
         doc = randomUUID(),
@@ -108,14 +106,24 @@ test("personal cards and teaching preparation persist in the real account across
         p_organisation_id: org, p_enabled: true, p_expected_version: 0, p_request_id: randomUUID(),
     }));
     await checked(
-        service.from("organisation_contacts").insert({
-            id: contact,
-            organisation_id: org,
-            name: "Explicit daily course contact",
-            email: "daily@example.invalid",
-            phone: "+49 40 123",
-            notes: "Private daily note never shown",
-        }),
+        service.from("organisation_contacts").insert([
+            {
+                id: contact,
+                organisation_id: org,
+                name: "Fictional company contact",
+                email: "daily@example.invalid",
+                phone: "+49 40 123",
+                notes: "Private daily note never shown",
+            },
+            {
+                id: alternateContact,
+                organisation_id: org,
+                name: "Fictional alternate company contact",
+                email: "alternate@example.invalid",
+                phone: "",
+                notes: "",
+            },
+        ]),
     );
     await checked(
         service
@@ -127,9 +135,11 @@ test("personal cards and teaching preparation persist in the real account across
             .from("course_runs")
             .insert({id: run, template_id: template, organisation_id: org}),
     );
+    await checked(admin.rpc("save_company_dispatch_settings", {
+        p_organisation_id: org, p_contact_id: contact, p_new_contact: null,
+    }));
     seedTeachingContext({
         run,
-        contact,
         teacher: teacher.id,
         doc,
         version,
@@ -314,6 +324,19 @@ test("personal cards and teaching preparation persist in the real account across
             exact: true,
         }),
     ).toBeEnabled();
+    // An existing course inherits a newly selected company default on refresh.
+    await checked(admin.rpc("save_company_dispatch_settings", {
+        p_organisation_id: org, p_contact_id: alternateContact, p_new_contact: null,
+    }));
+    await page.reload();
+    await expect(english.getByRole("link", {
+        name: "alternate@example.invalid",
+        exact: true,
+    })).toHaveAttribute("href", "mailto:alternate%40example.invalid");
+    await expect(english.getByRole("link", {
+        name: "daily@example.invalid",
+        exact: true,
+    })).toHaveCount(0);
     await page.evaluate(() => document.fonts.ready);
     expect(
         await page.evaluate(

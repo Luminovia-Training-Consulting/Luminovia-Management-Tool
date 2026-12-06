@@ -13,6 +13,8 @@ const en = {
   reviewPublication: "Review for publication",
   guidedSourceHelp:
     "The company and sessions come from the course. You can edit the marketplace listing below.",
+  agreedTotal: "Enter the agreed total for all scheduled sessions.",
+  validCompensation: "Enter an amount between 0 and 1,000,000.",
   templateBudget:
     "Template budget: {{amount}}. You can edit the price for this assignment below.",
   scheduledCount_one: "{{count}} session",
@@ -97,6 +99,9 @@ const de: typeof en = {
   reviewPublication: "Zur Veröffentlichung prüfen",
   guidedSourceHelp:
     "Unternehmen und Termine stammen aus dem Kurs. Den Anzeigentext für die Stellenbörse kannst du hier bearbeiten.",
+  agreedTotal:
+    "Trage den vereinbarten Gesamtbetrag für alle geplanten Termine ein.",
+  validCompensation: "Gib einen Betrag zwischen 0 und 1.000.000 ein.",
   templateBudget:
     "Budget aus der Vorlage: {{amount}}. Den Preis für diesen Auftrag kannst du hier ändern.",
   scheduledCount_one: "{{count}} Termin",

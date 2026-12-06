@@ -523,36 +523,45 @@ export const workspaceResult = record({
   ...workspaceFields,
   selected_contact_id: nullable(uuid),
 });
-export const internalWorkspaceResult = {
-  oneOf: [
-    workspaceResult,
+const standardWorkspaceResult = record({
+  ...workspaceFields,
+  lms_enabled: { const: false },
+  access: record({
+    ...workspaceFields.access.properties,
+    lms_enabled: { const: false },
+  }),
+  meeting_link: { type: "null" },
+  learner_status: nullable({ enum: ["enrolled", "completed"] }),
+  resources: itemList(
     record({
-      ...workspaceFields,
-      lms_enabled: { const: false },
-      access: record({
-        ...workspaceFields.access.properties,
-        lms_enabled: { const: false },
-      }),
-      meeting_link: { type: "null" },
-      learner_status: nullable({ enum: ["enrolled", "completed"] }),
-      resources: itemList(
-        record({
-          ...workspaceFields.resources.items.properties,
-          category: { const: "material" },
-        }),
-      ),
-      roster: { ...workspaceFields.roster, maxItems: 0 },
-      exams: record({
-        required: { const: false },
-        version: { type: "null" },
-        can_edit: { const: false },
-        documents: {
-          ...workspaceFields.exams.properties.documents,
-          maxItems: 0,
-        },
-      }),
+      ...workspaceFields.resources.items.properties,
+      category: { const: "material" },
     }),
-  ],
+  ),
+  roster: { ...workspaceFields.roster, maxItems: 0 },
+  exams: record({
+    required: { const: false },
+    version: { type: "null" },
+    can_edit: { const: false },
+    documents: {
+      ...workspaceFields.exams.properties.documents,
+      maxItems: 0,
+    },
+  }),
+});
+export const internalWorkspaceResult = {
+  oneOf: [workspaceResult, standardWorkspaceResult].map((variant) => ({
+    ...variant,
+    properties: {
+      ...variant.properties,
+      contact: nullable(
+        record({ name: text, email: nullable(text), phone: nullable(text) }),
+      ),
+      contact_source: {
+        enum: ["course", "company_default", "company_single", null],
+      },
+    },
+  })),
 };
 
 export const participantInvitesResult = itemList(

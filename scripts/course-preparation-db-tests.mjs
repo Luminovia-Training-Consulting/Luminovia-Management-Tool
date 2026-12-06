@@ -64,10 +64,29 @@ await withTestDatabase("course_preparation", async ({ sql, actor }) => {
   assert.equal(check(state, "sessions").complete, false);
   assert.equal(check(state, "contact").complete, false);
   const ownCompany = await readiness(client);
-  assert.deepEqual(ownCompany.checks.map(({ code }) => code), ["delivery", "contact"]);
+  assert.deepEqual(
+    ownCompany.checks.map(({ code }) => code),
+    ["delivery", "contact"],
+  );
   assert.deepEqual(ownCompany.lecturers, []);
   assert.equal(ownCompany.settings.instructions, "");
   await assert.rejects(readiness(foreignClient), /42501/);
+  const companyContact = randomUUID();
+  await sql(`insert into public.organisation_contacts(id,organisation_id,name,email,phone)
+    values (${q(companyContact)},${q(company)},'Fictional support','missing-at','++123')`);
+  // Explicit choices without a reachable channel may display by name but do
+  // not complete the shared contact check for management or for the company.
+  await call(
+    staff,
+    `save_company_dispatch_settings(${q(company)},${q(companyContact)})`,
+  );
+  assert.equal(check(await readiness(staff), "contact").complete, false);
+  assert.equal(check(await readiness(client), "contact").complete, false);
+  await sql(
+    `update public.organisation_contacts set phone='+49 (30) 123456' where id=${q(companyContact)}`,
+  );
+  assert.equal(check(await readiness(staff), "contact").complete, true);
+  assert.equal(check(await readiness(client), "contact").complete, true);
   const access = (await readiness(admin)).access_checks[0];
   const confirmAccess = (who, key, prepared = true) =>
     call(who, `set_course_access_prepared(${q(run)},${q(key)},${prepared})`);
@@ -113,7 +132,10 @@ await withTestDatabase("course_preparation", async ({ sql, actor }) => {
   await assert.rejects(confirmAccess(admin, access.access_key), /PT409/);
   const reviewedAccess = (await readiness(admin)).access_checks[0];
   assert.equal(await confirmAccess(admin, reviewedAccess.access_key), run);
-  assert.equal(await confirmAccess(admin, reviewedAccess.access_key, false), run);
+  assert.equal(
+    await confirmAccess(admin, reviewedAccess.access_key, false),
+    run,
+  );
   assert.equal(check(await readiness(staff), "access").complete, false);
 
   const settings = {

@@ -1,3 +1,4 @@
+/** Compute organization request limits from the same rate and quantity shown to the requester. */
 import { DateTime } from "luxon";
 import { validZone } from "../../lib/dates";
 import type { SessionWindow } from "../jobs/session-schedule";
@@ -47,17 +48,17 @@ function countTeachingDays(sessions: readonly SessionWindow[], zone: string) {
  * Derive the company-facing cap from one rate and the selected billing basis.
  * Callers pass resolved sessions and separately validate the teaching brief against them.
  */
-export function clientRequestBudgetTotal(
+export function clientRequestBudgetQuote(
   amount: number,
   unit: ClientRequestBudgetUnit,
   sessions: readonly SessionWindow[] | null,
   zone: string,
   teachingUnits: number,
-): number | null {
+): { total: number; quantity: number } | null {
   const cents = Math.round(amount * 100);
   if (cents / 100 !== amount || cents <= 0 || cents > maxBudgetCents)
     return null;
-  if (unit === "fixed_total") return amount;
+  if (unit === "fixed_total") return { total: amount, quantity: 1 };
   if (!sessions?.length || !validZone(zone)) return null;
 
   const quantity =
@@ -67,6 +68,8 @@ export function clientRequestBudgetTotal(
   if (quantity === null || !Number.isSafeInteger(quantity) || quantity <= 0)
     return null;
 
-  const total = cents * quantity;
-  return total <= maxBudgetCents ? total / 100 : null;
+  const totalCents = cents * quantity;
+  return totalCents <= maxBudgetCents
+    ? { total: totalCents / 100, quantity }
+    : null;
 }

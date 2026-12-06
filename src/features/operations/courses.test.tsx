@@ -538,6 +538,8 @@ it.each(["lecturer", "senior_lecturer"])(
     ).toBeVisible();
     expect(screen.getByRole("heading", { name: template.title })).toBeVisible();
     expect(screen.queryByRole("link", { name: "Meine Kurse" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Aufträge" })).toBeNull();
+    expect(screen.getByRole("searchbox", { name: "Suchen" })).toBeVisible();
     await user.click(
       screen.getByText("Kurswerkzeuge", { selector: "summary" }),
     );
@@ -660,10 +662,12 @@ it("filters the visible course list by time without requiring administrative per
     })),
   });
 
-  await user.click(screen.getByText("Filter", { selector: "summary" }));
-  const period = await screen.findByRole("combobox", {
+  const filterTrigger = screen.getByText("Filter", { selector: "summary" });
+  await user.click(filterTrigger);
+  const period = screen.getByRole("combobox", {
     name: "Kurse nach Zeitraum filtern",
   });
+  expect(period).toBeVisible();
   for (const [index, option] of [
     "current",
     "upcoming",
@@ -680,6 +684,10 @@ it("filters the visible course list by time without requiring administrative per
         ).toBeNull();
     }
   }
+  period.focus();
+  await user.keyboard("{Escape}");
+  expect(filterTrigger).toHaveFocus();
+  expect(period).not.toBeVisible();
 });
 
 it("opens the exact course schedule from a blocked deletion and focuses its dates", async () => {
@@ -3182,7 +3190,9 @@ it("clears a zero-result course search and the active company and status filters
     path: `/courses?company=${companyId}`,
   });
   const user = userEvent.setup();
-  await user.click(screen.getByText("Filter (1)", { selector: "summary" }));
+  const filters = screen.getByText("Filter", { selector: "summary" });
+  expect(filters).toHaveTextContent("1");
+  await user.click(filters);
   await user.selectOptions(screen.getByLabelText("Planungsstatus"), "planning");
   const search = screen.getByRole("searchbox", { name: "Suchen" });
   await user.type(search, "a nonexistent course");
@@ -3514,9 +3524,7 @@ it("opens company-scoped planning and keeps drafts with no published offer visib
       },
     ],
   });
-  await userEvent.click(
-    screen.getByText("Filter (1)", { selector: "summary" }),
-  );
+  await userEvent.click(screen.getByText("Filter", { selector: "summary" }));
   const status = screen.getByRole("combobox", { name: "Planungsstatus" });
   expect(screen.getByRole("combobox", { name: "Unternehmen" })).toHaveValue(
     companyId,

@@ -1168,19 +1168,25 @@ const dispatchClasses = {
   type: "array",
   items: object({ id: uuid, name: text, meeting_url: dispatchText }),
 };
-const dispatchDirectory = object({
-  classes: dispatchClasses,
-  contact_id: nullableUuid,
-  contacts: {
-    type: "array",
-    items: object({
-      id: uuid,
-      name: text,
-      email: dispatchText,
-      phone: dispatchText,
-    }),
-  },
-});
+const dispatchDirectory = {
+  ...object({
+    classes: dispatchClasses,
+    contact_id: nullableUuid,
+    contact_source: {
+      enum: ["company_default", "company_single", "none", null],
+    },
+    contacts: {
+      type: "array",
+      items: object({
+        id: uuid,
+        name: text,
+        email: dispatchText,
+        phone: dispatchText,
+      }),
+    },
+  }),
+  required: ["classes", "contact_id", "contacts"],
+};
 const manualAssignmentEligibility = [
   "eligible",
   "unavailable",
@@ -3720,7 +3726,7 @@ const nativePaths = {
     "native_company_class_directory",
     "Jobs",
     "Read company classes and dispatch contacts",
-    "Requires current authority for the internal company. Premium LMS is optional. Returns the effective default contact, including the legacy fallback until a default is explicitly saved.",
+    "Requires current authority for the internal company. Premium LMS is optional. Returns the saved company course contact, an unambiguous reachable company contact, or an empty selection. The source distinguishes a saved clear.",
     { p_organisation_id: uuid },
     dispatchDirectory,
   ),
@@ -3740,7 +3746,7 @@ const nativePaths = {
   "/rest/v1/rpc/save_company_dispatch_settings": rpc(
     "native_save_company_dispatch_settings",
     "Jobs",
-    "Set the default company job contact",
+    "Set the default company course and assignment contact",
     "Select a current contact of the company, clear the default, or create and select a contact in one operation.",
     {
       p_organisation_id: uuid,
@@ -5462,7 +5468,7 @@ const nativePaths = {
     "readCourseWorkspace",
     "Standard LMS",
     "Read an authorised course workspace",
-    "Returns the actor-scoped course. With Premium disabled, authorised staff, company contacts and enrolled learners receive Standard course details, scheduled sessions and eligible material shares. Learners also receive their own enrolment status. Active Premium enables the existing additional workspace projections. Learners have no roster, staff audit history, quiz answer indices or exam answer keys.",
+    "Returns the actor-scoped course. Standard includes course details, sessions and eligible material shares. Contact information is available to authorised staff and company readers and can come from the course or its company. Learners also receive their own enrolment status. Active Premium enables the existing additional workspace projections. Learners have no roster, staff audit history, quiz answer indices or exam answer keys.",
     course,
     internalWorkspaceResult,
   ),

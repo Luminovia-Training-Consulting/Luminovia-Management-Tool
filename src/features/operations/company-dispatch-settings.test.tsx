@@ -150,6 +150,7 @@ it("lets a company deliberately clear an inherited contact", async () => {
   const directory = {
     ...empty,
     contact_id: contactId,
+    contact_source: "company_single",
     contacts: [
       { id: contactId, name: "Fiktiver Kontakt", email: null, phone: null },
     ],
@@ -158,20 +159,58 @@ it("lets a company deliberately clear an inherited contact", async () => {
     procedure === "company_class_directory"
       ? { abortSignal: async () => ({ data: directory, error: null }) }
       : Promise.resolve({
-          data: { ...directory, contact_id: null },
+          data: { ...directory, contact_id: null, contact_source: "none" },
           error: null,
         }),
   );
 
   const user = await open();
   const contact = await screen.findByLabelText("Standardkontakt für Aufträge");
-  expect(contact).toHaveValue(contactId);
-  await user.selectOptions(contact, "");
+  expect(contact).toHaveDisplayValue(
+    "Automatisch gewählter Kontakt · Fiktiver Kontakt",
+  );
+  await user.selectOptions(
+    contact,
+    screen.getByRole("option", { name: "Keinen Standardkontakt verwenden" }),
+  );
   await user.click(screen.getByRole("button", { name: "Speichern" }));
   expect(await screen.findByText("Gespeichert.")).toBeVisible();
   expect(fake.rpc).toHaveBeenCalledWith("save_company_dispatch_settings", {
     p_organisation_id: first,
     p_contact_id: null,
   });
-  expect(contact).toHaveValue("");
+  expect(contact).toHaveDisplayValue("Kein Standardkontakt");
+});
+
+it("pins the only active contact explicitly so future contacts do not replace the default", async () => {
+  const directory = {
+    ...empty,
+    contact_id: contactId,
+    contact_source: "company_single",
+    contacts: [
+      { id: contactId, name: "Fiktiver Kontakt", email: null, phone: null },
+    ],
+  };
+  fake.rpc.mockImplementation((procedure: string) =>
+    procedure === "company_class_directory"
+      ? { abortSignal: async () => ({ data: directory, error: null }) }
+      : Promise.resolve({
+          data: { ...directory, contact_source: "company_default" },
+          error: null,
+        }),
+  );
+
+  const user = await open();
+  const contact = await screen.findByLabelText("Standardkontakt für Aufträge");
+  expect(contact).toHaveDisplayValue(
+    "Automatisch gewählter Kontakt · Fiktiver Kontakt",
+  );
+  await user.selectOptions(contact, contactId);
+  await user.click(screen.getByRole("button", { name: "Speichern" }));
+  expect(await screen.findByText("Gespeichert.")).toBeVisible();
+  expect(fake.rpc).toHaveBeenCalledWith("save_company_dispatch_settings", {
+    p_organisation_id: first,
+    p_contact_id: contactId,
+  });
+  expect(contact).toHaveDisplayValue("Fiktiver Kontakt");
 });

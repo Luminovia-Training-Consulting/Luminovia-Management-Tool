@@ -1,5 +1,6 @@
+/** Regression checks for original-currency quotes and calendar-based pricing. */
 import { expect, it } from "vitest";
-import { clientRequestBudgetTotal } from "./client-request-budget";
+import { clientRequestBudgetQuote } from "./client-request-budget";
 
 const sessions = [
   {
@@ -18,31 +19,31 @@ const sessions = [
 
 it("computes an exact amount from the declared teaching units", () => {
   expect(
-    clientRequestBudgetTotal(
+    clientRequestBudgetQuote(
       19.99,
       "per_teaching_unit",
       sessions,
       "Europe/Berlin",
       7,
     ),
-  ).toBe(139.93);
+  ).toEqual({ total: 139.93, quantity: 7 });
 });
 
 it("counts distinct local dates across a daylight-saving change", () => {
   expect(
-    clientRequestBudgetTotal(
+    clientRequestBudgetQuote(
       125.01,
       "per_day",
       [...sessions].reverse(),
       "Europe/Berlin",
       7,
     ),
-  ).toBe(250.02);
+  ).toEqual({ total: 250.02, quantity: 2 });
 });
 
 it("uses the offer's dates instead of UTC dates and treats midnight as exclusive", () => {
   expect(
-    clientRequestBudgetTotal(
+    clientRequestBudgetQuote(
       100,
       "per_day",
       [
@@ -52,41 +53,45 @@ it("uses the offer's dates instead of UTC dates and treats midnight as exclusive
       "Europe/Berlin",
       0,
     ),
-  ).toBe(100);
+  ).toEqual({ total: 100, quantity: 1 });
 });
 
 it("charges both local dates when a session continues past midnight", () => {
   expect(
-    clientRequestBudgetTotal(
+    clientRequestBudgetQuote(
       80,
       "per_day",
       [{ starts_at: "2030-06-02T21:00:00Z", ends_at: "2030-06-02T23:00:00Z" }],
       "Europe/Berlin",
       0,
     ),
-  ).toBe(160);
+  ).toEqual({ total: 160, quantity: 2 });
 });
 
 it("keeps a fixed total available before sessions have been entered", () => {
-  expect(clientRequestBudgetTotal(800.01, "fixed_total", null, "", 0)).toBe(
-    800.01,
-  );
+  expect(clientRequestBudgetQuote(800.01, "fixed_total", null, "", 0)).toEqual({
+    total: 800.01,
+    quantity: 1,
+  });
 });
 
 it("rejects invalid inputs and totals above the request budget limit", () => {
-  expect(clientRequestBudgetTotal(0, "fixed_total", null, "UTC", 1)).toBeNull();
   expect(
-    clientRequestBudgetTotal(10.001, "fixed_total", null, "UTC", 1),
+    clientRequestBudgetQuote(Number.NaN, "fixed_total", null, "UTC", 1),
   ).toBeNull();
-  expect(clientRequestBudgetTotal(100, "per_day", null, "UTC", 1)).toBeNull();
+  expect(clientRequestBudgetQuote(0, "fixed_total", null, "UTC", 1)).toBeNull();
   expect(
-    clientRequestBudgetTotal(100, "per_day", sessions, "invalid", 1),
+    clientRequestBudgetQuote(10.001, "fixed_total", null, "UTC", 1),
+  ).toBeNull();
+  expect(clientRequestBudgetQuote(100, "per_day", null, "UTC", 1)).toBeNull();
+  expect(
+    clientRequestBudgetQuote(100, "per_day", sessions, "invalid", 1),
   ).toBeNull();
   expect(
-    clientRequestBudgetTotal(100, "per_teaching_unit", sessions, "UTC", 1.5),
+    clientRequestBudgetQuote(100, "per_teaching_unit", sessions, "UTC", 1.5),
   ).toBeNull();
   expect(
-    clientRequestBudgetTotal(
+    clientRequestBudgetQuote(
       500_000.01,
       "per_day",
       sessions,
@@ -95,7 +100,7 @@ it("rejects invalid inputs and totals above the request budget limit", () => {
     ),
   ).toBeNull();
   expect(
-    clientRequestBudgetTotal(
+    clientRequestBudgetQuote(
       50,
       "per_day",
       [{ starts_at: sessions[0].ends_at, ends_at: sessions[0].starts_at }],

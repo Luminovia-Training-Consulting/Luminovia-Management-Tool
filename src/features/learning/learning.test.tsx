@@ -268,6 +268,95 @@ function setup(hash = "", academy?: "active" | "grace") {
 }
 
 describe("connected course workspace", () => {
+  it("shows effective company contacts separately from a course override", async () => {
+    const automatic = {
+      name: "Fictional company contact",
+      email: "company@example.invalid",
+      phone: null,
+    };
+    const override = {
+      name: "Fictional course contact",
+      email: null,
+      phone: "+49 1234",
+    };
+    const explicit = "65c34ff7-6b4a-4f20-ae36-54c3a472eefc";
+    fake.workspace.access.manager = true;
+    fake.workspace.contact = automatic;
+    fake.workspace.contact_source = "company_single";
+    fake.workspace.contact_options = [{ id: explicit, name: override.name }];
+    const existing = fake.rpc.getMockImplementation()!;
+    fake.rpc.mockImplementation((name: string, args) => {
+      if (
+        name === "course_workspace_action" &&
+        args.p_action === "contact_select"
+      ) {
+        const selected = args.p_payload.contact_id;
+        fake.workspace = {
+          ...fake.workspace,
+          selected_contact_id: selected,
+          contact: selected ? override : automatic,
+          contact_source: selected ? "course" : "company_single",
+          settings_version: fake.workspace.settings_version + 1,
+        };
+        return Promise.resolve({ data: { saved: true }, error: null });
+      }
+      return existing(name, args);
+    });
+
+    setup();
+    const user = userEvent.setup();
+    const info = within(
+      await screen.findByRole("region", {
+        name: "Kursinformationen & Kontakt",
+      }),
+    );
+    const selection = info.getByLabelText(
+      "Unternehmenskontakt für diesen Kurs freigeben",
+    );
+    const save = info.getByRole("button", { name: "Speichern" });
+    expect(
+      info.getByText("Automatisch vom Unternehmen übernommen"),
+    ).toBeVisible();
+    expect(
+      info.getByRole("link", { name: "E-Mail schreiben" }),
+    ).toHaveAttribute("href", "mailto:company%40example.invalid");
+    expect(selection).toHaveValue("");
+    expect(save).toBeDisabled();
+    await user.selectOptions(selection, explicit);
+    await user.click(save);
+    expect(await info.findByText("Für diesen Kurs festgelegt")).toBeVisible();
+    expect(info.getByText(override.name, { selector: "strong" })).toBeVisible();
+    expect(selection).toHaveValue(explicit);
+    await user.selectOptions(selection, "");
+    await user.click(save);
+    expect(
+      await info.findByText("Automatisch vom Unternehmen übernommen"),
+    ).toBeVisible();
+    expect(selection).toHaveValue("");
+  });
+
+  it("shows the company contact in the Standard workspace without the Premium editor", async () => {
+    fake.workspace.lms_enabled = false;
+    fake.workspace.access.lms_enabled = false;
+    fake.workspace.access.manager = true;
+    fake.workspace.contact = {
+      name: "Fictional default contact",
+      email: null,
+      phone: null,
+    };
+    fake.workspace.contact_source = "company_default";
+
+    setup();
+    const info = within(
+      await screen.findByRole("region", {
+        name: "Kursinformationen & Kontakt",
+      }),
+    );
+    expect(info.getByText("Fictional default contact")).toBeVisible();
+    expect(info.getByText("Standardkontakt des Unternehmens")).toBeVisible();
+    expect(info.queryByRole("combobox")).not.toBeInTheDocument();
+  });
+
   it("updates the earliest active session in the course header at its actual boundaries", async () => {
     vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
     try {

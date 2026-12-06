@@ -12,7 +12,6 @@ const pairs: Record<string, [string, string]> = {
   courseTools: ["Kurswerkzeuge", "Course tools"],
   courseMoreActions: ["Weitere Aktionen", "More actions"],
   courseFilters: ["Filter", "Filters"],
-  courseActiveFilters: ["Filter ({{count}})", "Filters ({{count}})"],
   courseNoMatches: [
     "Keine Kurse oder Vorlagen entsprechen der aktuellen Auswahl.",
     "No courses or templates match the current selection.",

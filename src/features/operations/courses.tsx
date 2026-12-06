@@ -7,6 +7,7 @@ import { useCourseBulkArchive } from "./use-course-bulk-archive";
 import { LoadMore } from "../../components/load-more";
 import { CourseTimeline } from "../../components/course-timeline";
 import { PermanentDeleteAction } from "../deletions/deletions";
+import { ResultFilter } from "../../components/result-filter";
 /**
  * Reusable templates and actual course runs with concrete sessions. Content, participant
  * management and versioned publication of linked teaching offers.
@@ -42,14 +43,7 @@ import {
   useQueryClient,
 } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
-import {
-  BookOpen,
-  CalendarDays,
-  ChevronDown,
-  Copy,
-  Plus,
-  SlidersHorizontal,
-} from "lucide-react";
+import { BookOpen, CalendarDays, ChevronDown, Copy, Plus } from "lucide-react";
 import "./i18n";
 import "./styles.css";
 import { useAuth } from "../auth/auth-context";
@@ -1456,7 +1450,7 @@ export function CoursesPage() {
         </Notice>
       )}
       <section className="panel course-toolbar" aria-label={t("catalogue")}>
-        <div className="course-toolbar-header">
+        {(manage || companyViewer) && (
           <div
             className="course-view-switch"
             role="group"
@@ -1469,18 +1463,16 @@ export function CoursesPage() {
             >
               {t("runs")}
             </Button>
-            {(manage || companyViewer) && (
-              <Button
-                variant="navigation"
-                aria-pressed={tab === "templates"}
-                onClick={() => setTab("templates")}
-              >
-                {t("templates")}
-              </Button>
-            )}
+            <Button
+              variant="navigation"
+              aria-pressed={tab === "templates"}
+              onClick={() => setTab("templates")}
+            >
+              {t("templates")}
+            </Button>
           </div>
-        </div>
-        <div className="course-search-row">
+        )}
+        <div className="result-tools course-search-row">
           {companyViewer &&
             tab === "templates" &&
             companyOrganisations.length > 0 && (
@@ -1525,126 +1517,127 @@ export function CoursesPage() {
               }}
             />
           </Field>
-        </div>
-        {tab === "runs" && (
-          <details className="course-filters">
-            <summary className="button button-secondary">
-              <SlidersHorizontal size={16} aria-hidden="true" />
-              {activeFilters
-                ? t("courseActiveFilters", { count: activeFilters })
-                : t("courseFilters")}
-            </summary>
-            <div className="course-toolbar-filters">
-              <CoursePhaseFilter
-                id="catalogue-course-phase"
-                value={phase}
-                onChange={setPhase}
-              />
-              {canPrepareOffer && (
-                <>
-                  <Field
-                    id="course-offer-filter"
-                    label={t("courseOfferStatusFilter")}
-                  >
-                    <select
-                      id="course-offer-filter"
-                      value={selectedRunStatus}
-                      onChange={(event) => setRunStatus(event.target.value)}
-                    >
-                      <option value="all">{t("allCourseRunStatuses")}</option>
-                      <option value="unpublished">
-                        {t("courseOfferDrafts")}
-                      </option>
-                      <optgroup label={t("courseOffersPublished")}>
-                        <option value="published">
-                          {t("courseOffersPublished")}
-                        </option>
-                        <option value="openOffer">
-                          {t("courseOpenOffer")}
-                        </option>
-                        <option value="filledOffer">
-                          {t("courseRunAssigned")}
-                        </option>
-                        <option value="closedOffer">
-                          {t("courseClosedOffer")}
-                        </option>
-                      </optgroup>
-                      <option value="assigned">{t("onlyAssignedRuns")}</option>
-                      <option value="archivedRun">
-                        {t("courseArchivedRuns")}
-                      </option>
-                    </select>
-                  </Field>
-                  <Field
-                    id="course-lecturer-filter"
-                    label={t("courseLecturerFilter")}
-                  >
-                    <select
-                      id="course-lecturer-filter"
-                      value={lecturer}
-                      onChange={(event) => {
-                        setLecturer(event.target.value);
-                      }}
-                    >
-                      <option value="">{t("allCourseLecturers")}</option>
-                      {lecturerOptions.map(([id, name]) => (
-                        <option key={id} value={id}>
-                          {name}
-                        </option>
-                      ))}
-                    </select>
-                  </Field>
-                </>
-              )}
-              {manage && (
-                <>
-                  <Field
-                    id="course-company-filter"
-                    label={t("courseCompanyFilter")}
-                  >
-                    <select
-                      id="course-company-filter"
-                      value={company}
-                      onChange={(event) => {
-                        const next = new URLSearchParams(params);
-                        if (event.target.value)
-                          next.set("company", event.target.value);
-                        else next.delete("company");
-                        setParams(next, { replace: true });
-                      }}
-                    >
-                      <option value="">{t("allCourseCompanies")}</option>
-                      {directoryOrganisations.map(({ id, name }) => (
-                        <option key={id} value={id}>
-                          {name}
-                        </option>
-                      ))}
-                    </select>
-                  </Field>
-                  {!canPrepareOffer && (
+          {tab === "runs" && (
+            <ResultFilter
+              label={t("courseFilters")}
+              activeCount={activeFilters}
+            >
+              <div className="course-toolbar-filters">
+                <CoursePhaseFilter
+                  id="catalogue-course-phase"
+                  value={phase}
+                  onChange={setPhase}
+                />
+                {canPrepareOffer && (
+                  <>
                     <Field
-                      id="course-staffing-filter"
-                      label={t("courseRunStatusFilter")}
+                      id="course-offer-filter"
+                      label={t("courseOfferStatusFilter")}
                     >
                       <select
-                        id="course-staffing-filter"
+                        id="course-offer-filter"
                         value={selectedRunStatus}
                         onChange={(event) => setRunStatus(event.target.value)}
                       >
                         <option value="all">{t("allCourseRunStatuses")}</option>
-                        <option value="planning">
-                          {t("courseDraftCount", { count: draftCount })}
+                        <option value="unpublished">
+                          {t("courseOfferDrafts")}
                         </option>
-                        <option value="published">{t("published")}</option>
-                        <option value="archived">{t("archive")}</option>
+                        <optgroup label={t("courseOffersPublished")}>
+                          <option value="published">
+                            {t("courseOffersPublished")}
+                          </option>
+                          <option value="openOffer">
+                            {t("courseOpenOffer")}
+                          </option>
+                          <option value="filledOffer">
+                            {t("courseRunAssigned")}
+                          </option>
+                          <option value="closedOffer">
+                            {t("courseClosedOffer")}
+                          </option>
+                        </optgroup>
+                        <option value="assigned">
+                          {t("onlyAssignedRuns")}
+                        </option>
+                        <option value="archivedRun">
+                          {t("courseArchivedRuns")}
+                        </option>
                       </select>
                     </Field>
-                  )}
-                </>
-              )}
-            </div>
-          </details>
-        )}
+                    <Field
+                      id="course-lecturer-filter"
+                      label={t("courseLecturerFilter")}
+                    >
+                      <select
+                        id="course-lecturer-filter"
+                        value={lecturer}
+                        onChange={(event) => {
+                          setLecturer(event.target.value);
+                        }}
+                      >
+                        <option value="">{t("allCourseLecturers")}</option>
+                        {lecturerOptions.map(([id, name]) => (
+                          <option key={id} value={id}>
+                            {name}
+                          </option>
+                        ))}
+                      </select>
+                    </Field>
+                  </>
+                )}
+                {manage && (
+                  <>
+                    <Field
+                      id="course-company-filter"
+                      label={t("courseCompanyFilter")}
+                    >
+                      <select
+                        id="course-company-filter"
+                        value={company}
+                        onChange={(event) => {
+                          const next = new URLSearchParams(params);
+                          if (event.target.value)
+                            next.set("company", event.target.value);
+                          else next.delete("company");
+                          setParams(next, { replace: true });
+                        }}
+                      >
+                        <option value="">{t("allCourseCompanies")}</option>
+                        {directoryOrganisations.map(({ id, name }) => (
+                          <option key={id} value={id}>
+                            {name}
+                          </option>
+                        ))}
+                      </select>
+                    </Field>
+                    {!canPrepareOffer && (
+                      <Field
+                        id="course-staffing-filter"
+                        label={t("courseRunStatusFilter")}
+                      >
+                        <select
+                          id="course-staffing-filter"
+                          value={selectedRunStatus}
+                          onChange={(event) => setRunStatus(event.target.value)}
+                        >
+                          <option value="all">
+                            {t("allCourseRunStatuses")}
+                          </option>
+                          <option value="planning">
+                            {t("courseDraftCount", { count: draftCount })}
+                          </option>
+                          <option value="published">{t("published")}</option>
+                          <option value="archived">{t("archive")}</option>
+                        </select>
+                      </Field>
+                    )}
+                  </>
+                )}
+              </div>
+            </ResultFilter>
+          )}
+        </div>
       </section>
       {optionalRunDirectories && (orgs.isError || topics.isError) && (
         <Notice kind="error">

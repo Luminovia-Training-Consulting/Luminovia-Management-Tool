@@ -111,7 +111,8 @@ export interface CourseWorkspace {
     can_edit: boolean;
     company_platform?: boolean;
   } | null;
-  contact: { name: string; email: string; phone: string } | null;
+  contact: { name: string; email: string | null; phone: string | null } | null;
+  contact_source?: "course" | "company_default" | "company_single" | null;
   selected_contact_id?: string | null;
   contact_options: { id: string; name: string }[];
   sessions: CourseSession[];

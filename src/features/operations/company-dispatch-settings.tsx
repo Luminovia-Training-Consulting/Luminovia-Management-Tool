@@ -12,16 +12,29 @@ import {
 } from "./company-class-directory-api";
 import { contactsQuery } from "./data";
 import { CompanyClassFeedback } from "./company-class-feedback";
+import { refreshCourseContactViews } from "./course-contact-cache";
 
 const messages = {
-  heading: ["Klassen und Auftragskontakt", "Classes and assignment contact"],
+  heading: ["Standardkontakt und Klassen", "Default contact and classes"],
   intro: [
-    "Aufträge übernehmen den Standardkontakt des Unternehmens automatisch. Ein eigens gewählter Kurskontakt hat Vorrang. Klassen und Meetinglinks kannst du hier verwalten.",
-    "Assignments automatically use the company's default contact. A contact selected for the course takes precedence. Manage company classes and meeting links here.",
+    "Kurse und Aufträge übernehmen den Standardkontakt des Unternehmens automatisch. Eine eigene Kurszuordnung hat Vorrang.",
+    "Courses and assignments automatically use the company's default contact. A contact selected for a course takes precedence.",
   ],
   company: ["Unternehmen", "Company"],
   contact: ["Standardkontakt für Aufträge", "Default assignment contact"],
   noContact: ["Kein Standardkontakt", "No default contact"],
+  automatic: [
+    "Automatisch gewählter Kontakt",
+    "Automatically selected contact",
+  ],
+  disableAutomatic: [
+    "Keinen Standardkontakt verwenden",
+    "Use no default contact",
+  ],
+  automaticHelp: [
+    "Wähle die Person ausdrücklich als Standard, damit sie auch bei weiteren Kontakten die Ansprechperson bleibt.",
+    "Select that person as the default to keep using them when more contacts are added.",
+  ],
   addContact: ["Neuen Auftragskontakt anlegen", "Create assignment contact"],
   name: ["Name", "Name"],
   email: ["E-Mail", "Email"],
@@ -51,6 +64,7 @@ function useText() {
 }
 
 type Company = { id: string; name: string };
+const disableAutomatic = "disable-automatic";
 type SaveInput =
   | { kind: "class"; id: string | null; name: string; meetingUrl: string }
   | {
@@ -158,6 +172,7 @@ function CompanyDispatchEditor({
       } else {
         selectContact(undefined);
         setAddingContact(false);
+        await refreshCourseContactViews(cache, actor);
         if (input.newContact)
           void cache.invalidateQueries({
             queryKey: contactsQuery(actor, organisationId).queryKey,
@@ -170,7 +185,12 @@ function CompanyDispatchEditor({
   if (directory.isError)
     return <ErrorState retry={() => void directory.refetch()} />;
   const current = directory.data;
-  const contactId = selectedContact ?? current.contact_id ?? "";
+  const automaticContact =
+    current.contact_source === "company_single"
+      ? current.contacts.find(({ id }) => id === current.contact_id)
+      : undefined;
+  const initialSelection = automaticContact ? "" : (current.contact_id ?? "");
+  const contactId = selectedContact ?? initialSelection;
   const canSave = online && !save.isPending;
 
   function createContact(event: FormEvent<HTMLFormElement>) {
@@ -210,29 +230,47 @@ function CompanyDispatchEditor({
         className="form"
         onSubmit={(event) => {
           event.preventDefault();
-          if (canSave && contactId !== (current.contact_id ?? ""))
-            save.mutate({ kind: "contact", id: contactId || null });
+          if (canSave && contactId !== initialSelection)
+            save.mutate({
+              kind: "contact",
+              id:
+                contactId && contactId !== disableAutomatic ? contactId : null,
+            });
         }}
       >
-        <Field id={`${id}-contact`} label={word("contact")}>
+        <Field
+          id={`${id}-contact`}
+          label={word("contact")}
+          hint={automaticContact ? word("automaticHelp") : undefined}
+        >
           <select
             id={`${id}-contact`}
             value={contactId}
+            disabled={!canSave}
             onChange={(event) => selectContact(event.currentTarget.value)}
           >
-            <option value="">{word("noContact")}</option>
+            <option value="">
+              {automaticContact
+                ? `${word("automatic")} · ${automaticContact.name}`
+                : word("noContact")}
+            </option>
             {current.contacts.map((contact) => (
               <option key={contact.id} value={contact.id}>
                 {contact.name}
                 {contact.email ? ` · ${contact.email}` : ""}
               </option>
             ))}
+            {automaticContact && (
+              <option value={disableAutomatic}>
+                {word("disableAutomatic")}
+              </option>
+            )}
           </select>
         </Field>
         <div className="form-actions">
           <Button
             type="submit"
-            disabled={!canSave || contactId === (current.contact_id ?? "")}
+            disabled={!canSave || contactId === initialSelection}
           >
             {t("save")}
           </Button>

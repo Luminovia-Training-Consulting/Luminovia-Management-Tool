@@ -750,6 +750,15 @@ const pairs: Record<string, [string, string]> = {
   add: ["Hinzufügen", "Add"],
   courseInfo: ["Kursinformationen & Kontakt", "Course information & contact"],
   contact: ["Ansprechperson dieses Kurses", "Contact for this course"],
+  "contactSource.course": ["Für diesen Kurs festgelegt", "Set for this course"],
+  "contactSource.company_default": [
+    "Standardkontakt des Unternehmens",
+    "Company default contact",
+  ],
+  "contactSource.company_single": [
+    "Automatisch vom Unternehmen übernommen",
+    "Automatically inherited from the company",
+  ],
   noContact: [
     "Keine Kursansprechperson freigegeben",
     "No course contact shared",
@@ -763,8 +772,8 @@ const pairs: Record<string, [string, string]> = {
     "Use the company contact for assignments",
   ],
   contactHelp: [
-    "Nur ein Kontakt der zugeordneten Organisation wird im Kurs für berechtigte Kursmitglieder sichtbar. Interne Unternehmensnotizen bleiben privat.",
-    "Only a contact from the linked organisation is shared with authorised course members. Internal company notes stay private.",
+    "Die Auswahl gilt für diesen Kurs. Die Unternehmensvorgabe greift wieder, wenn du zur automatischen Übernahme wechselst.",
+    "The selection applies to this course. Switch to automatic inheritance to use the company contact again.",
   ],
   teachingLink: ["Unterrichtslink öffnen", "Open teaching link"],
   copyTeachingLink: ["Unterrichtslink kopieren", "Copy teaching link"],

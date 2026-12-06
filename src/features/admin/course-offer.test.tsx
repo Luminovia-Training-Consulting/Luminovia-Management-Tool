@@ -346,6 +346,56 @@ it("keeps an edited template budget through the assignment steps and saves only 
   );
 });
 
+it("asks for the price of a new course assignment and keeps its fixed total independent of unit prices", async () => {
+  const user = userEvent.setup();
+  setup(`/courses?offer=${source.course_run_id}`);
+  await user.click(await screen.findByRole("button", { name: "Weiter" }));
+  const pricing = within(
+    await screen.findByRole("group", {
+      name: "Kundenpreis und Dozierendenhonorar",
+    }),
+  );
+  const total = pricing.getByLabelText("Voller Auftragspreis gesamt");
+  const unit = pricing.getByLabelText("Einheit");
+  const unitPriceLabel = "Voller Auftragspreis je Einheit";
+  expect(unit).toHaveValue("fixed_total");
+  expect(total).toHaveValue(null);
+  expect(pricing.queryByLabelText(unitPriceLabel)).toBeNull();
+
+  await user.click(screen.getByRole("button", { name: "Weiter" }));
+  expect(
+    await pricing.findByText("Gib einen Betrag zwischen 0 und 1.000.000 ein."),
+  ).toBeVisible();
+
+  fireEvent.change(total, { target: { value: "1120.45" } });
+  await user.selectOptions(unit, "per_day");
+  const dailyPrice = pricing.getByLabelText(unitPriceLabel);
+  expect(dailyPrice).toHaveValue(null);
+  fireEvent.change(dailyPrice, { target: { value: "350" } });
+  expect(total).toHaveValue(1120.45);
+  await user.selectOptions(unit, "fixed_total");
+  expect(pricing.queryByLabelText(unitPriceLabel)).toBeNull();
+  expect(total).toHaveValue(1120.45);
+
+  await user.click(screen.getByRole("button", { name: "Weiter" }));
+  await user.click(
+    await screen.findByRole("button", { name: "Als Entwurf speichern" }),
+  );
+  await waitFor(() =>
+    expect(mock.rpc).toHaveBeenCalledWith(
+      "create_course_run_job",
+      expect.objectContaining({
+        p_payload: expect.objectContaining({
+          rate_unit: "fixed_total",
+          gross_amount: 1120.45,
+          gross_total_amount: 1120.45,
+          status: "draft",
+        }),
+      }),
+    ),
+  );
+});
+
 it("creates two per-position allocations sharing the trusted schedule and a single request identity", async () => {
   mock.planningBudget = { amount: 1250.45, currency: "AUD" };
   const user = userEvent.setup();

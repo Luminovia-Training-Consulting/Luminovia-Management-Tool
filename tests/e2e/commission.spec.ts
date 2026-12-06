@@ -204,16 +204,21 @@ test("client full-fee request becomes a net-only lecturer assignment with immuta
         const budget = dialog.getByRole("group", {name: "Budget", exact: true});
         const total = budget.getByRole("status");
         const pricingBasis = budget.getByLabel("Abrechnung", {exact: true});
-        const maximumAmount = budget.getByLabel("Höchstbetrag", {exact: true});
+        await expect(
+            budget.getByLabel("Höchstbetrag für den Auftrag", {exact: true}),
+        ).toBeEmpty();
         await expect(budget.getByRole("spinbutton")).toHaveCount(1);
         await expect(pricingBasis.getByRole("option")).toHaveCount(3);
         await expect(dialog.getByText("Plattformanteil (%)", {exact: true})).toHaveCount(0);
         await expect(dialog.getByText(/Standardanteil/)).toHaveCount(0);
         await pricingBasis.selectOption("per_teaching_unit");
-        await maximumAmount.fill("125");
+        await budget
+            .getByLabel("Höchstbetrag pro Unterrichtseinheit", {exact: true})
+            .fill("125");
         const teachingUnits = dialog.getByLabel("Benötigte Unterrichtseinheiten", {exact: true});
         await teachingUnits.fill("4");
         await expect(total).toContainText("500,00");
+        await expect(total).toContainText("× 4 Unterrichtseinheiten");
         await teachingUnits.fill("8");
         await expect(total).toContainText("1.000,00");
         await budget.getByLabel("Währung", {exact: true}).selectOption("CHF");
@@ -222,8 +227,11 @@ test("client full-fee request becomes a net-only lecturer assignment with immuta
         await pricingBasis.selectOption("fixed_total");
         await expect(total).toContainText("125,00");
         await pricingBasis.selectOption("per_day");
-        await maximumAmount.fill("1000");
+        await budget
+            .getByLabel("Höchstbetrag pro Unterrichtstag", {exact: true})
+            .fill("1000");
         await expect(total).toContainText("1.000,00");
+        await expect(total).toContainText("× 1 Unterrichtstag");
         await dialog
             .getByRole("button", {
                 name: "Anfrage verbindlich speichern",

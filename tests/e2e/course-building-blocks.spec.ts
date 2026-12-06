@@ -204,6 +204,7 @@ test("Course source template plans ten real sessions and one linked net-only tea
         .fill(`Fictional Course complete-block terms ${tag}`);
     await expect(page.getByLabel(/^Beginn \d+$/)).toHaveCount(0);
     await page.getByRole("button", {name: "Weiter", exact: true}).click();
+    await page.getByLabel("Einheit", {exact: true}).selectOption("per_day");
     await page
         .getByLabel("Voller Auftragspreis je Einheit", {exact: true})
         .fill("100");

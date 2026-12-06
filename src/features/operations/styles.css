@@ -251,9 +251,13 @@
   font-size: 12px;
 }
 
+/* Fit at most two readable course cards within the remaining workspace width. */
 .operations-courses-grid {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: repeat(
+    auto-fit,
+    minmax(min(100%, max(17rem, 40%)), 1fr)
+  );
   gap: 21px;
 }
 
@@ -507,6 +511,7 @@
     var(--surface) 50%
   );
   min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .operations-course:nth-child(4n + 2) {
@@ -686,27 +691,25 @@
   overflow-wrap: anywhere;
 }
 
+/* Keep the optional catalogue switch beside the search tools when they fit. */
 .course-toolbar {
-  container-type: inline-size;
-  display: grid;
-  gap: 16px;
-  margin-bottom: 20px;
-}
-
-.course-toolbar-header {
-  padding-bottom: 12px;
-  border-bottom: 1px solid var(--line);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 0.75rem 1rem;
+  margin-block-end: 1.25rem;
+  padding: clamp(0.75rem, 2vw, 1.125rem);
 }
 
 .course-view-switch {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr));
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 8px;
-  inline-size: min(100%, 21rem);
+  inline-size: min(100%, 20rem);
 }
 
 .course-view-switch .button {
-  min-block-size: 3rem;
+  min-block-size: 44px;
   font-size: 0.95rem;
   white-space: normal;
 }
@@ -724,11 +727,23 @@
   margin: 0;
 }
 
-.course-search-row {
-  inline-size: min(100%, 34rem);
+.course-toolbar .course-search-row {
+  flex: 1 1 18rem;
+  align-items: flex-end;
+  min-inline-size: 0;
+  max-inline-size: 42rem;
+  margin-block-end: 0;
 }
 
-:is(.course-tools, .course-filters, .course-card-more) > summary {
+.course-search-row > .field {
+  flex: 1 1 9rem;
+}
+
+.course-search-row > .field :is(input, select) {
+  min-block-size: 44px;
+}
+
+:is(.course-tools, .course-card-more) > summary {
   width: fit-content;
   max-width: 100%;
   cursor: pointer;
@@ -736,8 +751,7 @@
   white-space: normal;
 }
 
-:is(.course-tools, .course-filters, .course-card-more)
-  > summary::-webkit-details-marker {
+:is(.course-tools, .course-card-more) > summary::-webkit-details-marker {
   display: none;
 }
 
@@ -755,8 +769,7 @@
   white-space: normal;
 }
 
-.course-tools[open] > summary,
-.course-filters[open] > summary {
+.course-tools[open] > summary {
   margin-block-end: 0.65rem;
 }
 
@@ -935,7 +948,7 @@
 }
 
 .course-offer-actions {
-  min-inline-size: 23rem;
+  min-inline-size: 24rem;
 }
 
 .course-offer-row-actions {

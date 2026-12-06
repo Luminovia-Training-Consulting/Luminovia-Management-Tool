@@ -248,7 +248,12 @@ function JobForm({
     defaultValues: draft?.restored
       ? {
           ...draft.restored.values,
-          amount: draft.restored.values.amount ?? Number.NaN,
+          // A fixed-price course has one editable amount even when a legacy
+          // draft was saved with two fields.
+          amount:
+            (guided && draft.restored.values.rate_unit === "fixed_total"
+              ? draft.restored.values.total_amount
+              : draft.restored.values.amount) ?? Number.NaN,
           total_amount: draft.restored.values.total_amount ?? Number.NaN,
           capacity: draft.restored.values.capacity ?? Number.NaN,
         }
@@ -260,12 +265,14 @@ function JobForm({
           delivery_type: courseRun?.delivery_type ?? "online",
           location: courseRun?.location ?? "",
           time_zone: courseRun?.time_zone ?? "Europe/Berlin",
-          amount: courseRun?.planningBudget?.amount ?? 400,
+          amount:
+            courseRun?.planningBudget?.amount ?? (guided ? Number.NaN : 400),
           total_amount:
             courseRun?.planningBudget?.amount ??
-            400 * (courseRun?.sessions.length ?? 5),
+            (guided ? Number.NaN : 400 * (courseRun?.sessions.length ?? 5)),
           currency: courseRun?.planningBudget?.currency ?? "EUR",
-          rate_unit: courseRun?.planningBudget ? "fixed_total" : "per_day",
+          rate_unit:
+            guided || courseRun?.planningBudget ? "fixed_total" : "per_day",
           terms: "",
           publish: false,
           requires_contract: !internalOnly,
@@ -296,6 +303,8 @@ function JobForm({
               }),
         },
   });
+  const rateUnit = useWatch({ control, name: "rate_unit" });
+  const showUnitRate = !guided || rateUnit !== "fixed_total";
   const watchedRate = useWatch({ control, name: "amount" });
   const watchedTotal = useWatch({ control, name: "total_amount" });
   const watchedCurrency = useWatch({ control, name: "currency" });
@@ -685,24 +694,26 @@ function JobForm({
         </p>
       )}
       <div className="form-row offer-pricing-fields">
-        <Field
-          id="job-amount"
-          label={gross ? priceText("grossRate") : t("amount")}
-          error={Boolean(errors.amount)}
-        >
-          <input
-            id="job-amount"
-            type="number"
-            min="0"
-            step="0.01"
-            {...register("amount", {
-              valueAsNumber: true,
+        <Field id="job-unit" label={t("unit")}>
+          <select
+            id="job-unit"
+            {...register("rate_unit", {
               onChange: (event) => {
-                if (getValues("rate_unit") === "fixed_total")
-                  setValue("total_amount", Number(event.target.value));
+                if (event.target.value === "fixed_total")
+                  setValue("amount", getValues("total_amount"));
+                else if (guided)
+                  setValue("amount", Number.NaN, { shouldDirty: true });
               },
             })}
-          />
+          >
+            {["fixed_total", "per_day", "per_teaching_unit", "per_hour"].map(
+              (unit) => (
+                <option key={unit} value={unit}>
+                  {t(unit)}
+                </option>
+              ),
+            )}
+          </select>
         </Field>
         <Field id="job-currency" label={t("currency")}>
           <select id="job-currency" {...register("currency")}>
@@ -713,40 +724,58 @@ function JobForm({
             ))}
           </select>
         </Field>
-        <Field id="job-unit" label={t("unit")}>
-          <select
-            id="job-unit"
-            {...register("rate_unit", {
-              onChange: (event) => {
-                if (event.target.value === "fixed_total")
-                  setValue("amount", getValues("total_amount"));
-              },
-            })}
+        {showUnitRate && (
+          <Field
+            id="job-amount"
+            label={gross ? priceText("grossRate") : t("amount")}
+            error={Boolean(errors.amount)}
+            hint={
+              guided && errors.amount
+                ? courseText("validCompensation")
+                : undefined
+            }
           >
-            {["per_day", "per_teaching_unit", "per_hour", "fixed_total"].map(
-              (unit) => (
-                <option key={unit} value={unit}>
-                  {t(unit)}
-                </option>
-              ),
-            )}
-          </select>
-        </Field>
+            <input
+              id="job-amount"
+              type="number"
+              min="0"
+              max="1000000"
+              step="0.01"
+              {...register("amount", {
+                valueAsNumber: true,
+                onChange: (event) => {
+                  if (getValues("rate_unit") === "fixed_total")
+                    setValue("total_amount", event.target.valueAsNumber);
+                },
+              })}
+            />
+          </Field>
+        )}
         <Field
           id="job-total"
           label={gross ? priceText("grossTotal") : t("total")}
           error={Boolean(errors.total_amount)}
+          hint={
+            guided
+              ? errors.total_amount
+                ? courseText("validCompensation")
+                : showUnitRate
+                  ? courseText("agreedTotal")
+                  : undefined
+              : undefined
+          }
         >
           <input
             id="job-total"
             type="number"
             min="0"
+            max="1000000"
             step="0.01"
             {...register("total_amount", {
               valueAsNumber: true,
               onChange: (event) => {
                 if (getValues("rate_unit") === "fixed_total")
-                  setValue("amount", Number(event.target.value));
+                  setValue("amount", event.target.valueAsNumber);
               },
             })}
           />

@@ -42,6 +42,7 @@ import {
   orgQuery,
 } from "./data";
 import { CompanyDispatchSettings } from "./company-dispatch-settings";
+import { refreshCourseContactViews } from "./course-contact-cache";
 import { CompanyPremiumControl } from "./company-premium";
 import { CompanyLecturers } from "./company-lecturers";
 import { CompanyLecturerBlocks } from "./company-lecturer-blocks";
@@ -219,10 +220,12 @@ function OrganisationForm({
 
 /** Edit organization contacts under their existing private data permissions. */
 function ContactForm({
+  actor,
   original,
   organisation,
   onDone,
 }: {
+  actor: string;
   original?: Contact;
   organisation: string;
   onDone: () => void;
@@ -250,8 +253,13 @@ function ContactForm({
       saveContact(values, organisation, original?.id ?? null),
     onSuccess: async () => {
       await Promise.all([
-        client.invalidateQueries({ queryKey: ["operations"] }),
-        client.invalidateQueries({ queryKey: ["company-class-directory"] }),
+        client.invalidateQueries({
+          queryKey: contactsQuery(actor, organisation).queryKey,
+        }),
+        client.invalidateQueries({
+          queryKey: ["company-class-directory", actor, organisation],
+        }),
+        refreshCourseContactViews(client, actor),
       ]);
       onDone();
     },
@@ -578,11 +586,18 @@ function ClientWorkspace({
                             organisation.id,
                           ],
                         }),
+                        refreshCourseContactViews(client, actor),
                       ]);
                     }}
                   />
                 </div>
               </div>
+              {!organisation.archived_at && (
+                <CompanyDispatchSettings
+                  actor={actor}
+                  organisations={[organisation]}
+                />
+              )}
               <div className="operations-contact-list">
                 {contacts.isPending && <Loading />}
                 {contacts.isError && (
@@ -662,12 +677,6 @@ function ClientWorkspace({
                 <AssignmentCustomerSettings
                   key={`visibility:${organisation.id}`}
                   organisationId={organisation.id}
-                />
-              )}
-              {!organisation.archived_at && (
-                <CompanyDispatchSettings
-                  actor={actor}
-                  organisations={[organisation]}
                 />
               )}
               {!organisation.archived_at && (
@@ -770,6 +779,7 @@ function ClientWorkspace({
         {organisation && (
           <ContactForm
             key={contactEdit?.id ?? `new-${organisation.id}`}
+            actor={actor}
             original={contactEdit ?? undefined}
             organisation={organisation.id}
             onDone={() => {

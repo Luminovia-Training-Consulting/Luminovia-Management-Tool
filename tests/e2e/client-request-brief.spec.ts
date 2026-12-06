@@ -107,6 +107,9 @@ test("customer records teaching units, revises the brief, shares scanned bytes a
             .getByLabel("Hinweise zur Kursvorbereitung", {exact: true})
             .fill("Original fictional course preparation");
         await dialog
+            .getByLabel("Höchstbetrag für den Auftrag", {exact: true})
+            .fill("800");
+        await dialog
             .getByRole("button", {
                 name: "Anfrage verbindlich speichern",
                 exact: true,

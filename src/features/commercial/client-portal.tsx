@@ -29,7 +29,12 @@ import {
 import { useFieldArray, useForm, useWatch } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  useIsMutating,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { DateTime } from "luxon";
 import {
@@ -70,7 +75,7 @@ import {
   commissionKeys,
 } from "./commission-api";
 import {
-  clientRequestBudgetTotal,
+  clientRequestBudgetQuote,
   clientRequestBudgetUnits,
 } from "./client-request-budget";
 import { CompanySpendingChart } from "./company-spending-chart";
@@ -121,15 +126,22 @@ const schema = z
       });
   });
 
+/** Keep an active request dialog open until its server write is settled. */
+function requestSaveKey(actor: string) {
+  return ["client-request-create", actor] as const;
+}
+
 /** Create an organization-bound course request from local schedule/price drafts. */
 function RequestForm({
   actor,
   organisations,
+  selectedOrganisation,
   zone,
   onDone,
 }: {
   actor: string;
   organisations: ClientOrganisation[];
+  selectedOrganisation: string;
   zone: string;
   onDone: () => void;
 }) {
@@ -153,14 +165,18 @@ function RequestForm({
   const form = useForm<z.infer<typeof schema>>({
     resolver: zodResolver(schema),
     defaultValues: {
-      organisation: organisations[0]?.id ?? "",
+      organisation: organisations.some(({ id }) => id === selectedOrganisation)
+        ? selectedOrganisation
+        : organisations.length === 1
+          ? organisations[0].id
+          : "",
       title: "",
       description: "",
       delivery_type: "online",
       location: "",
       time_zone: zone,
       own_lecturers_only: false,
-      gross_amount: 800,
+      gross_amount: Number.NaN,
       currency: "EUR",
       rate_unit: "fixed_total",
       topic_ids: [],
@@ -179,9 +195,9 @@ function RequestForm({
     control: form.control,
     name: ["gross_amount", "currency", "rate_unit", "sessions", "time_zone"],
   });
-  const budgetTotal = internalOnly
+  const budgetQuote = internalOnly
     ? null
-    : clientRequestBudgetTotal(
+    : clientRequestBudgetQuote(
         amount,
         rateUnit,
         rateUnit === "fixed_total"
@@ -200,6 +216,7 @@ function RequestForm({
     name: "sessions",
   });
   const save = useMutation({
+    mutationKey: requestSaveKey(actor),
     mutationFn: async (values: z.infer<typeof schema>) => {
       requireOnline();
       setInvalidSessions(false);
@@ -226,13 +243,14 @@ function RequestForm({
         throw new Error("company_offer_content_required");
       if (!validRequestBrief(cleanedBrief, sessions))
         throw new Error("invalid_brief");
-      const gross_total_amount = clientRequestBudgetTotal(
-        gross_amount,
-        rate_unit,
-        sessions,
-        values.time_zone,
-        cleanedBrief.teaching_units,
-      );
+      const gross_total_amount =
+        clientRequestBudgetQuote(
+          gross_amount,
+          rate_unit,
+          sessions,
+          values.time_zone,
+          cleanedBrief.teaching_units,
+        )?.total ?? null;
       if (!own_lecturers_only && gross_total_amount === null)
         throw new Error("invalid_budget");
       // The scanner and idempotent file reservation belong to the existing
@@ -302,6 +320,9 @@ function RequestForm({
           })}
           disabled={save.isPending}
         >
+          {organisations.length > 1 && (
+            <option value="">{t("chooseOrganisation")}</option>
+          )}
           {organisations.map((org) => (
             <option key={org.id} value={org.id}>
               {org.name}
@@ -511,7 +532,13 @@ function RequestForm({
             </Field>
             <Field
               id="request-rate"
-              label={t("requestBudgetAmount")}
+              label={t(
+                rateUnit === "per_day"
+                  ? "requestBudgetDayAmount"
+                  : rateUnit === "per_teaching_unit"
+                    ? "requestBudgetUnitAmount"
+                    : "requestBudgetFixedAmount",
+              )}
               error={Boolean(form.formState.errors.gross_amount)}
             >
               <input
@@ -520,6 +547,7 @@ function RequestForm({
                 min="0.01"
                 max="1000000"
                 step="0.01"
+                required
                 {...form.register("gross_amount", { valueAsNumber: true })}
                 disabled={save.isPending}
               />
@@ -547,17 +575,36 @@ function RequestForm({
               )}
             </p>
           )}
-          <output className="platform-request-budget-total">
-            {t("requestBudgetTotal")}{" "}
-            <strong>
-              {budgetTotal === null
-                ? "—"
-                : money(budgetTotal, currency, i18n.language)}
-            </strong>
+          <output
+            className="platform-request-budget-total"
+            htmlFor="request-rate request-unit request-currency"
+          >
+            {budgetQuote ? (
+              <>
+                <span>{t("requestBudgetTotal")}</span>
+                <strong>
+                  {money(budgetQuote.total, currency, i18n.language)}
+                </strong>
+                {rateUnit !== "fixed_total" && (
+                  <small>
+                    {t(
+                      rateUnit === "per_day"
+                        ? "requestBudgetDayCalculation"
+                        : "requestBudgetUnitCalculation",
+                      {
+                        count: budgetQuote.quantity,
+                        rate: money(amount, currency, i18n.language),
+                      },
+                    )}
+                  </small>
+                )}
+              </>
+            ) : (
+              <span className="muted">{t("requestBudgetPreviewPending")}</span>
+            )}
           </output>
         </fieldset>
       )}
-      <p className="muted commercial-small">{t("requestHint")}</p>
       <div className="form-actions">
         <Button
           disabled={
@@ -827,6 +874,8 @@ export function ClientPortalPage() {
   });
   const profile = useQuery(profileQuery(actor));
   const [writing, setWriting] = useState(false);
+  const savingRequest =
+    useIsMutating({ mutationKey: requestSaveKey(actor), exact: true }) > 0;
   const [search, setSearch] = useState("");
   const [status, setStatus] = useState("");
   const [phase, setPhase] = useState<CoursePhaseSelection>("all");
@@ -1119,6 +1168,7 @@ export function ClientPortalPage() {
       <Dialog
         open={writing}
         onOpenChange={setWriting}
+        closeDisabled={savingRequest}
         title={t("newRequest")}
         description={t("requestHint")}
       >
@@ -1126,6 +1176,7 @@ export function ClientPortalPage() {
           <RequestForm
             actor={actor}
             organisations={orgs.data}
+            selectedOrganisation={organisation}
             zone={profile.data?.time_zone ?? "Europe/Berlin"}
             onDone={() => setWriting(false)}
           />
