@@ -303,6 +303,7 @@ test("management preparation and assigned lecturer acknowledgements update actua
         ).toBeVisible();
         await accessible(page);
         await page.goto("/admin/audit");
+        await page.locator("summary").filter({hasText: /^Filters$/}).click();
         await page.getByLabel("Action", {exact: true})
             .selectOption("course.preparation.instructions_acknowledged");
         await page.getByRole("button", {name: "Apply filters", exact: true}).click();
