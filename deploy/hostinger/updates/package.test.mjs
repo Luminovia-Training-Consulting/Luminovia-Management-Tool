@@ -21,6 +21,11 @@ const postgres = image("supabase/postgres:17.12.0.000");
 const digest = (bytes) => createHash("sha256").update(bytes).digest("hex");
 const pgProofPath = "deploy/hostinger/selfhost/postgres-candidate-proof.json";
 const repositoryRoot = fileURLToPath(new URL("../../../", import.meta.url));
+const deploymentMonitorFiles = [
+    "deploy/hostinger/maintenance/deployment_monitor.py",
+    "deploy/hostinger/maintenance/luminovia-deployment-monitor.service",
+    "deploy/hostinger/maintenance/luminovia-deployment-monitor.timer",
+];
 const newRuntimeFiles = [
     "deploy/hostinger/updates/luminovia-update.service",
     "deploy/hostinger/updates/luminovia-update.timer",
@@ -151,6 +156,8 @@ function fixture(t) {
     put("deploy/hostinger/updates/updater.py", "print('fixture updater')\n");
     for (const name of newRuntimeFiles)
         put(name, "# fictional selected runtime fixture\n");
+    for (const name of deploymentMonitorFiles)
+        put(name, readFileSync(join(repositoryRoot, name)));
     for (const name of [
         "package.json",
         "package-lock.json",
@@ -179,6 +186,8 @@ function fixture(t) {
         "maintenance/promote.mjs",
         "maintenance/selfhost-candidate-check.mjs",
         "maintenance/daily-updates.test.mjs",
+        "maintenance/test_deployment_monitor.py",
+        "maintenance/smtp.json",
         "backups/create_recovery_key.py",
         "backups/make_fixture.py",
         "backups/test_complete_backup.py",
@@ -252,6 +261,8 @@ test("real archive and manifest contain only runtime files with exact byte hashe
         names.includes("deploy/hostinger/mail-templates/authenticator-unenrolled.html"),
     );
     for (const name of newRuntimeFiles) assert(names.includes(name));
+    for (const name of deploymentMonitorFiles) assert(names.includes(name));
+    assert(!names.some((name) => /(?:test_deployment_monitor\.py|smtp\.json)$/.test(name)));
     assert(
         names.includes(
             "deploy/hostinger/backups/luminovia-complete-backup.service",

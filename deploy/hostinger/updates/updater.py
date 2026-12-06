@@ -21,6 +21,7 @@ import subprocess
 import sys
 import tarfile
 import tempfile
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -42,6 +43,12 @@ MAX_FILE = 64 * 1024 * 1024
 # Match the UTF-16 string length used by package.mjs.
 MAX_RELEASE_PATH = 250
 MIN_FREE = 2 * 1024 * 1024 * 1024
+# Fenced migrations should not wait for contended locks or rely on killing
+# the Docker client to cancel an active PostgreSQL transaction.
+MIGRATION_LOCK_TIMEOUT_MS = 5_000
+MIGRATION_STATEMENT_TIMEOUT_MS = 180_000
+MIGRATION_TRANSACTION_TIMEOUT_MS = 240_000
+MIGRATION_BATCH_TIMEOUT_SECONDS = 900
 CONTROLLER = "deploy/hostinger/updates/updater.py"
 REBOOT_PENDING = Path("/run/luminovia-reboot-pending")
 MAINTENANCE_LOCK = Path("/run/lock/luminovia-maintenance.lock")
@@ -425,7 +432,11 @@ def imported_history(path):
 
 
 # Wrap the same source in a transaction, advisory lock and exact history entry.
-def migration_sql(source, version, name, *, operator_reviewed=False):
+def migration_sql(source, version, name, *, operator_reviewed=False, transaction_timeout_ms=MIGRATION_TRANSACTION_TIMEOUT_MS):
+    # The batch may shorten the final transaction. PostgreSQL treats 0 as
+    # unlimited, so a spent budget must stop before any SQL is issued.
+    if not isinstance(transaction_timeout_ms, int) or not 1 <= transaction_timeout_ms <= MIGRATION_TRANSACTION_TIMEOUT_MS:
+        raise UpdateError("invalid_migration_transaction_budget")
     if operator_reviewed:
         reviewed_transaction(source)
     else:
@@ -438,7 +449,13 @@ def migration_sql(source, version, name, *, operator_reviewed=False):
     ending = MIGRATION_COMMIT.search(execution)
     command = execution[:ending.start()] + "\n" + record + "COMMIT;\n"
     opening = MIGRATION_BEGIN.match(command)
-    return command[:opening.end()] + "\nSELECT pg_advisory_xact_lock(hashtext('luminovia.schema_migrations'));\n" + command[opening.end():]
+    limits = (
+        f"\nSET LOCAL lock_timeout = {MIGRATION_LOCK_TIMEOUT_MS};\n"
+        f"SET LOCAL statement_timeout = {min(MIGRATION_STATEMENT_TIMEOUT_MS, transaction_timeout_ms)};\n"
+        f"SET LOCAL transaction_timeout = {transaction_timeout_ms};\n"
+        "SELECT pg_advisory_xact_lock(hashtext('luminovia.schema_migrations'));\n"
+    )
+    return command[:opening.end()] + limits + command[opening.end():]
 
 
 # Restrict redirects to the release source's explicitly allowed HTTPS download targets.
@@ -517,27 +534,39 @@ class Updater:
         except (OSError, ValueError, urllib.error.URLError) as error:
             raise UpdateError("github_request_failed") from error
 
-    # Bind the candidate to current main and its exact immutable release tag. CI results do not gate customer-requested automatic updates.
-    def candidate(self):
-        # GitHub's release list order is not a deployment ordering guarantee.
-        # Read current main first, then resolve that commit's exact release tag.
+    # Resolve the current branch independently of release listing order.
+    def main_commit(self):
         branch = self.api("/branches/main")
-        commit = branch.get("commit", {}).get("sha") if isinstance(branch, dict) else None
+        record = branch.get("commit") if isinstance(branch, dict) else None
+        commit = record.get("sha") if isinstance(record, dict) else None
         if not isinstance(commit, str) or not SHA.fullmatch(commit):
             raise UpdateError("invalid_github_main_response")
+        return commit
+
+    # The publisher attests acceptance. The updater independently verifies
+    # exact Git and package identity before installing an immutable release.
+    def candidate(self):
+        commit = self.main_commit()
         if commit == self.state.get("currentCommit"):
             return {"status": "current", "commit": commit}
         if commit == self.state.get("failedCommit"):
             return {"status": "failed_release_suppressed", "commit": commit}
         # Three API calls only for a new release; normal polls use one.
+        return self.release_for_commit(commit) or {"status": "waiting_for_main_release", "commit": commit}
+
+    def release_for_commit(self, commit, *, require_prerelease=False):
+        if not isinstance(commit, str) or not SHA.fullmatch(commit):
+            raise UpdateError("invalid_release_commit")
         tag_name = CMS_RELEASE_PREFIX + commit
         release = self.api("/releases/tags/" + tag_name, missing_ok=True)
         if release is None or isinstance(release, dict) and release.get("draft"):
-            return {"status": "waiting_for_main_release", "commit": commit}
+            return None
         if not isinstance(release, dict) or release.get("tag_name") != tag_name:
             raise UpdateError("release_tag_identity_mismatch")
         if release.get("immutable") is not True:
             raise UpdateError("automatic_release_must_be_immutable")
+        if require_prerelease and (release.get("prerelease") is not True or release.get("draft") is not False):
+            raise UpdateError("forward_recovery_requires_release_prerelease")
         tag = self.api("/git/ref/tags/" + release["tag_name"])
         if tag.get("object", {}).get("type") != "commit" or tag.get("object", {}).get("sha") != commit:
             raise UpdateError("release_tag_commit_mismatch")
@@ -785,10 +814,22 @@ class Updater:
         candidate = self.candidate()
         if candidate.get("status") != "candidate" or candidate.get("commit") != manifest["commit"]:
             raise UpdateError("reviewed_release_requires_eligible_current_main")
+        self.verify_published_manifest(manifest, candidate)
+
+    def verify_forward_retry_identity(self, manifest):
+        # A fenced retry recovers an already activated release after user writes.
+        # Confirm its original release directly if main has since moved.
+        release = self.release_for_commit(manifest["commit"], require_prerelease=True)
+        if release is None:
+            raise UpdateError("forward_recovery_requires_published_failed_release")
+        self.verify_published_manifest(manifest, release)
+
+    def verify_published_manifest(self, manifest, release):
+        # The validated published manifest also binds the local archive hash and size.
         private_directory(self.control / "downloads")
         with tempfile.TemporaryDirectory(prefix="reviewed-identity-", dir=self.control / "downloads") as directory:
             path = Path(directory) / "manifest.json"
-            self.download(candidate["assets"]["cms-release.json"], path, 4 * 1024 * 1024)
+            self.download(release["assets"]["cms-release.json"], path, 4 * 1024 * 1024)
             try:
                 published = json.loads(path.read_text(encoding="utf8"))
                 validate_manifest(published)
@@ -931,6 +972,36 @@ class Updater:
         required = object_bytes + 2 * db_bytes + 2 * stage_bytes + MIN_FREE
         if shutil.disk_usage(self.root).free < required:
             raise UpdateError("insufficient_free_disk_for_safe_update")
+
+    # Recheck the filesystem that actually holds PGDATA after backups/copies
+    # have consumed space. Reserve room for a database-sized rewrite and the
+    # existing operational floor. The expected bind mount is verified by the
+    # checkpoint helper before this check can permit migration writes.
+    def require_migration_headroom(self):
+        postgres_data = self.root / "data/postgres"
+        if postgres_data.is_symlink() or not postgres_data.is_dir():
+            raise UpdateError("unexpected_migration_data_directory")
+        size = self.sql("SELECT pg_database_size(current_database());")
+        if not re.fullmatch(r"[1-9][0-9]{0,18}", size):
+            raise UpdateError("migration_database_size_unavailable")
+        if shutil.disk_usage(postgres_data).free < MIN_FREE + int(size):
+            raise UpdateError("insufficient_database_migration_headroom")
+
+    # Start the batch clock immediately before pending SQL. The database-side
+    # timeout also bounds a statement already executing at the end of the batch.
+    def apply_pending_migrations(self, pending, *, operator_reviewed=False):
+        if not pending:
+            return
+        deadline = time.monotonic() + MIGRATION_BATCH_TIMEOUT_SECONDS
+        for version, name, source in pending:
+            self.require_migration_headroom()
+            remaining_ms = int((deadline - time.monotonic()) * 1000)
+            if remaining_ms <= 0:
+                raise UpdateError("migration_batch_timeout")
+            self.sql(migration_sql(
+                source, version, name, operator_reviewed=operator_reviewed,
+                transaction_timeout_ms=min(remaining_ms, MIGRATION_TRANSACTION_TIMEOUT_MS),
+            ))
 
     # Read actual systemd state before application and OS maintenance could overlap.
     def os_updates_busy(self):
@@ -1189,6 +1260,8 @@ class Updater:
                 if database_changed:
                     self.state["lastPostgresPreflight"] = self.postgres_preflight(stage, manifest)
                     atomic_json(self.state_file, self.state)
+                if pending:
+                    self.require_migration_headroom()
                 if reviewed is not None:
                     # Writers are stopped and the complete physical checkpoint
                     # has been validated. Recheck live source history immediately
@@ -1207,8 +1280,7 @@ class Updater:
                 self.compose("backend", ["up", "-d", "--wait", "db", "mailpit"])
                 # Inspect actual catalog versions, not filesystem ICU guesses or image tags.
                 self.collation_guard(manifest)
-                for version, name, source in pending:
-                    self.sql(migration_sql(source, version, name, operator_reviewed=reviewed is not None))
+                self.apply_pending_migrations(pending, operator_reviewed=reviewed is not None)
                 self.sql("NOTIFY pgrst, 'reload schema';")
                 self.compose("backend", ["up", "-d", "--wait", "--force-recreate", "--no-deps", *self.mail_relay(), *WRITERS])
                 self.activate_web(changed)
@@ -1330,11 +1402,13 @@ class Updater:
                 validate_manifest(manifest)
                 if retry_failed and verify_local_release and manifest["commit"] != failed_commit:
                     raise UpdateError("reviewed_retry_requires_exact_failed_commit")
-                if manifest["commit"] == self.state.get("currentCommit"):
+                if not recovering and manifest["commit"] == self.state.get("currentCommit"):
                     return {"status": "current", "commit": manifest["commit"]}
                 if manifest["commit"] == self.state.get("failedCommit"):
                     return {"status": "failed_release_suppressed", "commit": manifest["commit"]}
-                if verify_local_release:
+                if recovering:
+                    self.verify_forward_retry_identity(manifest)
+                elif verify_local_release:
                     self.verify_reviewed_release_identity(manifest)
                 if reviewed_migration_plan is not None:
                     return self.apply(Path(package), manifest, reviewed_migration_plan=reviewed_migration_plan)
@@ -1365,10 +1439,15 @@ class Updater:
                     if manifest["commit"] != candidate["commit"]:
                         raise UpdateError("release_manifest_commit_mismatch")
                     self.download(candidate["assets"]["cms-release.tar.gz"], archive, MAX_ARCHIVE)
+                    # Download can outlive a main push. Leave the installed
+                    # version alone and let the next check resolve the new head.
+                    head = self.main_commit()
+                    if head != candidate["commit"]:
+                        return {"status": "main_advanced_during_download", "commit": head}
                     return self.apply(archive, manifest)
             except Exception as error:
                 code = str(error) if isinstance(error, UpdateError) else "invalid_release_download"
-                if (code in {"release_download_failed", "incomplete_release_metadata_download", "archive_hash_or_size_mismatch"} or isinstance(error, RuntimeImagePullError)) and not self.state.get("manualRecoveryRequired"):
+                if (code in {"github_request_failed", "release_download_failed", "incomplete_release_metadata_download", "archive_hash_or_size_mismatch"} or isinstance(error, RuntimeImagePullError)) and not self.state.get("manualRecoveryRequired"):
                     return self.defer_network_retry(code, candidate["commit"])
                 if self.state.get("failedCommit") != candidate["commit"]:
                     self.state.update({"status": "failed", "failedCommit": candidate["commit"], "failureCode": code, "lastFailureAt": now()})

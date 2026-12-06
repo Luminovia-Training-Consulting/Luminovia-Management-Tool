@@ -14,6 +14,7 @@ import tarfile
 import tempfile
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import patch
 
 import updater as u
@@ -89,6 +90,7 @@ def installed_runtime(root, files):
 def network_candidate(updater, archive, manifest):
     u.atomic_json(updater.state_file, {"bootstrapApproved": True})
     updater.candidate = lambda: {"status": "candidate", "commit": COMMIT, "assets": {"cms-release.json": "manifest", "cms-release.tar.gz": "archive"}}
+    updater.main_commit = lambda: COMMIT
 
     def download(url, destination, limit):
         if url == "manifest":
@@ -124,6 +126,9 @@ class FakeUpdater(u.Updater):
 
     def preflight_space(self, tree):
         self.calls.append("space-check")
+
+    def require_migration_headroom(self):
+        self.calls.append("migration-headroom")
 
     def backup(self, commit):
         self.calls.append("backup")
@@ -272,7 +277,7 @@ class MigrationTests(unittest.TestCase):
             with self.subTest(name=name):
                 source = (directory / f"{version}_{name}.sql").read_bytes().decode("utf-8")
                 command = u.migration_sql(source, version, name, operator_reviewed=True)
-                self.assertTrue(command.startswith("BEGIN;\nSELECT pg_advisory"))
+                self.assertTrue(command.startswith("BEGIN;\nSET LOCAL lock_timeout"))
                 self.assertEqual(command.count(source), 2)
                 self.assertTrue(command.endswith("COMMIT;\n"))
                 with self.assertRaisesRegex(u.UpdateError, "migration_requires_single_transaction"):
@@ -291,7 +296,10 @@ class MigrationTests(unittest.TestCase):
     def test_sql_quoting_history_and_advisory_lock_preserve_exact_source(self):
         source = "-- begin; in a comment must not receive the lock\nBEGIN;\nCREATE FUNCTION public.example() RETURNS text LANGUAGE sql AS $$ SELECT 'regexp$' || 'delete from examples' $$;\nGRANT SELECT, UPDATE, DELETE ON public.example_table TO authenticated;\nCOMMIT;\n"
         command = u.migration_sql(source, "20261116120000", "example")
-        self.assertTrue(command.startswith("-- begin; in a comment must not receive the lock\nBEGIN;\nSELECT pg_advisory"))
+        self.assertTrue(command.startswith("-- begin; in a comment must not receive the lock\nBEGIN;\nSET LOCAL lock_timeout"))
+        self.assertIn("SET LOCAL statement_timeout = 180000;", command)
+        self.assertIn("SET LOCAL transaction_timeout = 240000;", command)
+        self.assertLess(command.index("SET LOCAL lock_timeout"), command.index("SELECT pg_advisory"))
         self.assertIn(source, command)
         self.assertIn("regexp$'", command)
         self.assertTrue(command.endswith("COMMIT;\n"))
@@ -335,11 +343,22 @@ COMMIT;
         for operator_reviewed in (False, True):
             with self.subTest(operator_reviewed=operator_reviewed):
                 command = u.migration_sql(source, "20261116120000", "example", operator_reviewed=operator_reviewed)
-                self.assertTrue(command.startswith(opening + "\nSELECT pg_advisory_xact_lock"))
+                self.assertTrue(command.startswith(opening + "\nSET LOCAL lock_timeout"))
+                self.assertIn("SELECT pg_advisory_xact_lock", command)
                 self.assertIn(source, command)
                 self.assertTrue(command.endswith("COMMIT;\n"))
                 with self.assertRaisesRegex(u.UpdateError, "migration_transaction_delimiters_require_own_lines"):
                     u.migration_sql("BEGIN; SELECT 1; COMMIT;", "20261116120000", "example", operator_reviewed=operator_reviewed)
+
+    def test_short_remaining_batch_budget_caps_statement_and_transaction(self):
+        source = "BEGIN;\nSELECT 1;\nCOMMIT;\n"
+        command = u.migration_sql(source, "20261116120000", "example", transaction_timeout_ms=500)
+        self.assertIn("SET LOCAL statement_timeout = 500;", command)
+        self.assertIn("SET LOCAL transaction_timeout = 500;", command)
+        self.assertIn(source, command)
+        for invalid in (0, -1, 240001, "0"):
+            with self.subTest(invalid=invalid), self.assertRaisesRegex(u.UpdateError, "invalid_migration_transaction_budget"):
+                u.migration_sql(source, "20261116120000", "example", transaction_timeout_ms=invalid)
 
     def test_destructive_and_multi_transaction_sql_requires_review(self):
         commands = ["DELETE FROM profiles", "UPDATE profiles SET active=false", "TRUNCATE profiles", "DROP TABLE profiles", "ALTER TABLE profiles DROP COLUMN id", "ALTER TABLE profiles ALTER COLUMN id TYPE text", "DO $$ BEGIN DELETE FROM profiles; END $$", "WITH removed AS (DELETE FROM profiles RETURNING id) SELECT * FROM removed", "COMMIT; BEGIN", "SET standard_conforming_strings=off"]
@@ -695,6 +714,7 @@ class InstallationTests(unittest.TestCase):
             updater = FakeUpdater(instance(directory))
             u.atomic_json(updater.state_file, {"bootstrapApproved": True})
             updater.candidate = lambda: {"status": "candidate", "commit": COMMIT, "assets": {"cms-release.json": "manifest", "cms-release.tar.gz": "archive"}}
+            updater.main_commit = lambda: COMMIT
             downloads = []
 
             def unavailable(url, destination, limit):
@@ -736,6 +756,7 @@ class InstallationTests(unittest.TestCase):
                     updater.candidate = unavailable
                 else:
                     updater.candidate = lambda: {"status": "candidate", "commit": COMMIT, "assets": {"cms-release.json": "manifest", "cms-release.tar.gz": "archive"}}
+                    updater.main_commit = lambda: COMMIT
 
                     def corrupted(url, destination, limit):
                         Path(destination).write_text(json.dumps(manifest) if url == "manifest" else "truncated archive")
@@ -902,6 +923,7 @@ class InstallationTests(unittest.TestCase):
             root = instance(directory)
             updater = FakeUpdater(root)
             self.assertEqual(updater.once()["status"], "not_initialized")
+            updater.main_commit = lambda: COMMIT
             u.atomic_json(updater.state_file, {"bootstrapApproved": True})
             updater.candidate = lambda: {"status": "candidate", "commit": COMMIT, "assets": {"cms-release.json": "manifest", "cms-release.tar.gz": "archive"}}
 
@@ -916,6 +938,18 @@ class InstallationTests(unittest.TestCase):
             self.assertFalse(json.loads(updater.state_file.read_text())["bootstrapApproved"])
             # Inspect the real receipt and symlink written by the update, not a GitHub candidate.
             self.assertEqual(u.installed_release(root), {"status": "installed", "version": "cms-dev-" + COMMIT, "commit": COMMIT})
+
+    def test_new_main_head_during_download_leaves_runtime_and_retry_state_unchanged(self):
+        with tempfile.TemporaryDirectory() as directory:
+            archive, manifest, _ = fixture(directory)
+            updater = FakeUpdater(instance(directory))
+            network_candidate(updater, archive, manifest)
+            latest = "b" * 40 if COMMIT != "b" * 40 else "c" * 40
+            updater.main_commit = lambda: latest
+            previous = updater.state_file.read_bytes()
+            self.assertEqual(updater.once(), {"status": "main_advanced_during_download", "commit": latest})
+            self.assertEqual(updater.state_file.read_bytes(), previous)
+            self.assertEqual(updater.calls, [])
 
     def test_other_operator_maintenance_and_manual_recovery_block_automatic_install(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -944,6 +978,56 @@ class InstallationTests(unittest.TestCase):
             self.assertFalse(state["manualRecoveryRequired"])
             self.assertFalse((root / "www/maintenance.enabled").exists())
             self.assertFalse(any("pg_restore" in str(call) for call in updater.calls))
+
+    def test_migration_headroom_checks_the_database_mount_and_requires_the_operating_reserve(self):
+        with tempfile.TemporaryDirectory() as directory:
+            updater = u.Updater(instance(directory))
+            data = updater.root / "data/postgres"
+            data.mkdir(parents=True)
+            with patch.object(updater, "sql", return_value="1048576"), patch.object(
+                u.shutil, "disk_usage", return_value=SimpleNamespace(free=u.MIN_FREE + 1048575)
+            ) as disk, self.assertRaisesRegex(u.UpdateError, "insufficient_database_migration_headroom"):
+                updater.require_migration_headroom()
+            disk.assert_called_once_with(data)
+            with patch.object(updater, "sql", return_value="1048576"), patch.object(
+                u.shutil, "disk_usage", return_value=SimpleNamespace(free=u.MIN_FREE + 1048576)
+            ):
+                updater.require_migration_headroom()
+            with patch.object(updater, "sql", return_value=""), self.assertRaisesRegex(u.UpdateError, "migration_database_size_unavailable"):
+                updater.require_migration_headroom()
+
+    def test_batch_does_not_start_another_migration_after_the_deadline(self):
+        with tempfile.TemporaryDirectory() as directory:
+            updater = FakeUpdater(instance(directory))
+            pending = [
+                ("20261116120000", "first", "BEGIN;\nSELECT 1;\nCOMMIT;\n"),
+                ("20261116120001", "second", "BEGIN;\nSELECT 2;\nCOMMIT;\n"),
+            ]
+            with patch.object(updater, "sql") as execute, patch.object(
+                u.time, "monotonic", side_effect=[0, u.MIGRATION_BATCH_TIMEOUT_SECONDS - 0.5, u.MIGRATION_BATCH_TIMEOUT_SECONDS + 1]
+            ), self.assertRaisesRegex(u.UpdateError, "migration_batch_timeout"):
+                updater.apply_pending_migrations(pending)
+            execute.assert_called_once()
+            self.assertIn("SET LOCAL transaction_timeout = 500;", execute.call_args.args[0])
+
+    def test_migration_headroom_failure_uses_checkpoint_before_external_writes_resume(self):
+        with tempfile.TemporaryDirectory() as directory:
+            archive, manifest, _ = fixture(directory)
+            updater = FakeUpdater(instance(directory))
+            updater.pending = [
+                ("20261116120000", "first", "BEGIN;\nSELECT 1;\nCOMMIT;\n"),
+                ("20261116120001", "second", "BEGIN;\nSELECT 2;\nCOMMIT;\n"),
+            ]
+            with patch.object(updater, "require_migration_headroom", side_effect=[
+                None, None, u.UpdateError("insufficient_database_migration_headroom"),
+            ]), self.assertRaisesRegex(u.UpdateError, "insufficient_database_migration_headroom"):
+                updater.apply(archive, manifest)
+            self.assertEqual(updater.calls.count("sql"), 1)
+            self.assertLess(updater.calls.index("sql"), updater.calls.index("restore-checkpoint"))
+            state = json.loads(updater.state_file.read_text())
+            self.assertTrue(state["automaticRollbackCompleted"])
+            self.assertFalse(state["forwardRetryAvailable"])
+            self.assertFalse(updater.maintenance.exists())
 
     def test_runtime_failure_restores_checkpoint_before_external_writes_resume(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -994,7 +1078,7 @@ class InstallationTests(unittest.TestCase):
             self.assertTrue(json.loads(updater.state_file.read_text())["forwardRetryAvailable"])
             self.assertEqual(gate_during_static_rollback, [True])
 
-    def test_forward_retry_rechecks_release_and_reopens_even_when_all_bytes_match(self):
+    def test_forward_retry_rechecks_the_failed_release_after_main_advances(self):
         with tempfile.TemporaryDirectory() as directory:
             archive, manifest, files = fixture(directory)
             updater = FakeUpdater(instance(directory))
@@ -1005,7 +1089,28 @@ class InstallationTests(unittest.TestCase):
             updater.state = {"currentCommit": OLD, "failedCommit": COMMIT, "manualRecoveryRequired": True, "forwardRetryAvailable": True}
             u.atomic_json(updater.state_file, updater.state)
             updater.maintenance.write_text("Operator recovery required.\n")
-            updater.candidate = lambda: {"status": "candidate", "commit": COMMIT, "assets": {"cms-release.json": "manifest"}}
+            tag = u.CMS_RELEASE_PREFIX + COMMIT
+            release_path = "/releases/tags/" + tag
+            reference_path = "/git/ref/tags/" + tag
+            release = {
+                "tag_name": tag, "immutable": True, "prerelease": True, "draft": False,
+                "assets": [
+                    {"name": name, "state": "uploaded", "browser_download_url": f"https://github.com/{u.REPOSITORY}/releases/download/{tag}/{name}"}
+                    for name in ("cms-release.tar.gz", "cms-release.json")
+                ],
+            }
+            reference = {"object": {"type": "commit", "sha": COMMIT}}
+            api_calls = []
+
+            def api(path, *, missing_ok=False):
+                api_calls.append(path)
+                return {
+                    "/branches/main": {"commit": {"sha": "c" * 40}},
+                    release_path: release,
+                    reference_path: reference,
+                }[path]
+
+            updater.api = api
             updater.download = lambda url, path, limit: path.write_text(json.dumps(manifest))
             lock = Path(directory) / "maintenance.lock"
             with patch.object(u, "REBOOT_PENDING", Path(directory) / "no-reboot"), patch.object(u, "REVIEWED_ROOT_UID", os.geteuid()), patch.object(u, "MAINTENANCE_LOCK", lock):
@@ -1013,11 +1118,28 @@ class InstallationTests(unittest.TestCase):
                 arguments = {"package": archive, "manifest_path": manifest_path, "retry_failed": True}
                 with self.assertRaisesRegex(u.UpdateError, "exact_failed_commit"):
                     updater.once(**arguments)
+                self.assertEqual(api_calls, [])
+                manifest_path.write_text(json.dumps(manifest))
+                for field, rejected, error in (
+                    ("draft", True, "forward_recovery_requires_published_failed_release"),
+                    ("prerelease", False, "forward_recovery_requires_release_prerelease"),
+                    ("immutable", False, "automatic_release_must_be_immutable"),
+                ):
+                    with self.subTest(field=field), patch.dict(release, {field: rejected}), self.assertRaisesRegex(u.UpdateError, error):
+                        updater.once(**arguments)
+                with patch.dict(reference["object"], {"sha": "c" * 40}), self.assertRaisesRegex(u.UpdateError, "release_tag_commit_mismatch"):
+                    updater.once(**arguments)
                 manifest_path.write_text(json.dumps({**manifest, "archiveSha256": "9" * 64}))
                 with self.assertRaisesRegex(u.UpdateError, "local_manifest_differs"):
                     updater.once(**arguments)
                 self.assertEqual(updater.calls, [])
                 manifest_path.write_text(json.dumps(manifest))
+                corrupt_archive = Path(directory) / "corrupt-recovery.tar.gz"
+                corrupt_archive.write_bytes(b"fictional altered archive")
+                with self.assertRaisesRegex(u.UpdateError, "archive_hash_or_size_mismatch"):
+                    updater.once(**{**arguments, "package": corrupt_archive})
+                self.assertTrue(json.loads(updater.state_file.read_text())["forwardRetryAvailable"])
+                self.assertNotIn("checkpoint", updater.calls)
                 source = files[manifest["migrations"][0]["path"]].decode()
                 updater.pending = [(manifest["migrations"][0]["version"], "add_example", source)]
                 with self.assertRaisesRegex(u.UpdateError, "forward_recovery_requires_applied_migrations"):
@@ -1026,6 +1148,8 @@ class InstallationTests(unittest.TestCase):
                 self.assertTrue(updater.maintenance.exists())
                 self.assertNotIn("backup", updater.calls)
                 self.assertEqual(updater.once(**arguments), {"status": "updated", "commit": COMMIT, "mode": "full"})
+            self.assertNotIn("/branches/main", api_calls)
+            self.assertEqual(api_calls[-2:], [release_path, reference_path])
             self.assertIn("checkpoint", updater.calls)
             self.assertNotIn("restore-checkpoint", updater.calls)
             self.assertFalse(updater.maintenance.exists())

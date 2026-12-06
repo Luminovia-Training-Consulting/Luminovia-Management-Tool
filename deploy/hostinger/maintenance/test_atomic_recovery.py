@@ -149,6 +149,49 @@ class AtomicRecoveryTests(unittest.TestCase):
                 recovery.restore_checkpoint(updater, checkpoint, public_unblocked=False, restart_old_runtime=lambda: None, verify_health=lambda: None)
             self.assertFalse(any(call[0] in {"cp", "compose"} for call in updater.calls))
 
+    def test_forward_retry_restores_only_the_checkpoint_that_contains_public_writes(self):
+        with tempfile.TemporaryDirectory() as directory:
+            updater = Installation(directory)
+            original_backup = Path(updater.state["lastBackup"])
+            original_checkpoint = recovery.create_checkpoint(updater)
+
+            gate = updater.root / "www/maintenance.enabled"
+            gate.unlink()
+            public_writes = {
+                "postgres": b"fictional invoice entered after release",
+                "storage": b"fictional PDF bytes uploaded after release",
+            }
+            for mount, content in public_writes.items():
+                (updater.paths[mount] / "external-write.bin").write_bytes(content)
+            gate.write_text("Closed for forward recovery.")
+            with self.assertRaisesRegex(recovery.RecoveryError, "forbidden_after_public"):
+                recovery.restore_checkpoint(
+                    updater, original_checkpoint, public_unblocked=True,
+                    restart_old_runtime=updater.restart_old, verify_health=lambda: None,
+                )
+
+            retry_backup = original_backup.with_name("fictional-forward-retry")
+            retry_backup.mkdir(mode=0o700)
+            shutil.copy2(original_backup / "manifest.json", retry_backup / "manifest.json")
+            updater.state["lastBackup"] = str(retry_backup)
+            retry_checkpoint = recovery.create_checkpoint(updater)
+            for mount, content in public_writes.items():
+                self.assertFalse((original_checkpoint / "copies" / mount / "external-write.bin").exists())
+                self.assertEqual((retry_checkpoint / "copies" / mount / "external-write.bin").read_bytes(), content)
+                (updater.paths[mount] / "external-write.bin").write_bytes(b"failed forward retry")
+
+            def verify_retained_writes():
+                self.assertTrue(gate.exists())
+                for mount, content in public_writes.items():
+                    self.assertEqual((updater.paths[mount] / "external-write.bin").read_bytes(), content)
+
+            result = recovery.restore_checkpoint(
+                updater, retry_checkpoint, public_unblocked=False,
+                restart_old_runtime=updater.restart_old, verify_health=verify_retained_writes,
+            )
+            self.assertEqual(result["status"], "restored")
+            verify_retained_writes()
+
     def test_snapshot_rejects_wrong_owner_running_writers_stale_backup_and_disk_pressure(self):
         for reason in ("owner", "writers", "backup", "disk"):
             with self.subTest(reason=reason), tempfile.TemporaryDirectory() as directory:

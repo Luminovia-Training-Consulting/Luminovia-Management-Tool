@@ -4,7 +4,7 @@
 import assert from "node:assert/strict";
 import {spawn} from "node:child_process";
 import {createHash, randomBytes} from "node:crypto";
-import {closeSync, constants, copyFileSync, existsSync, fstatSync, fsyncSync, ftruncateSync, lstatSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync, writeSync,} from "node:fs";
+import {closeSync, constants, copyFileSync, existsSync, fstatSync, fsyncSync, ftruncateSync, lstatSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, rmSync, statfsSync, symlinkSync, writeFileSync, writeSync,} from "node:fs";
 import {tmpdir, totalmem} from "node:os";
 import {createServer} from "node:net";
 import {request as httpsRequest} from "node:https";
@@ -29,6 +29,12 @@ const expectedServices = [
     "web",
 ].sort();
 const immutable = /^[A-Za-z0-9./_-]+(?::[A-Za-z0-9._-]+)?@sha256:[a-f0-9]{64}$/;
+// Match the hosted Python updater. Keep the original SQL in the history row.
+const migrationLockTimeoutMs = 5_000;
+const migrationStatementTimeoutMs = 180_000;
+const migrationTransactionTimeoutMs = 240_000;
+const migrationBatchTimeoutMs = 900_000;
+const migrationReserveBytes = 2n * 1024n ** 3n;
 
 // The archived scanner predates the candidate and its bundled databases expire.
 // This official amd64 image bundles signed daily definitions 28196 (2026-11-29).
@@ -182,14 +188,16 @@ export function candidateCertificateArguments(directory) {
 export function assertCandidateConfiguration(
     configuration,
     scope,
-    {allowLegacyClamAV = false} = {},
+    {archivedBaseline = false} = {},
 ) {
     assert.match(scope.project, /^luminovia-portal-test-[a-f0-9]{24}$/);
     assert.equal(scope.network, scope.project + "-backend");
     assert(isAbsolute(scope.directory));
     const actualServices = Object.keys(configuration.services).sort();
-    const serviceNames = [...expectedServices];
-    if (allowLegacyClamAV && actualServices.includes("clamav"))
+    const serviceNames = expectedServices.filter(
+        (name) => !archivedBaseline || name !== "mail-relay" || actualServices.includes(name),
+    );
+    if (archivedBaseline && actualServices.includes("clamav"))
         serviceNames.push("clamav");
     serviceNames.sort();
     assert.deepEqual(actualServices, serviceNames);
@@ -240,7 +248,7 @@ export function assertCandidateConfiguration(
     }
     const candidateRelay = configuration.services["mail-relay"];
     const candidateAuth = configuration.services.auth.environment;
-    if (candidateRelay.network_mode === "service:auth") {
+    if (candidateRelay?.network_mode === "service:auth") {
         assert.equal(candidateAuth.GOTRUE_SMTP_HOST, "127.0.0.1");
         assert.equal(candidateAuth.GOTRUE_SMTP_PORT, "2525");
         assert.equal(candidateRelay.environment.PORTAL_MAIL_RELAY_CAPTURE_PENDING, "true");
@@ -254,31 +262,35 @@ export function assertCandidateConfiguration(
         configuration.services.mailpit.environment.MP_SMTP_AUTH_ACCEPT_ANY,
         "true",
     );
-    assert.equal(configuration.services["mail-relay"].read_only, true);
-    assert.equal(configuration.services["mail-relay"].user, "10001:10001");
-    assert.deepEqual(configuration.services["mail-relay"].cap_drop, ["ALL"]);
-    assert.equal(
-        configuration.services["mail-relay"].environment.PORTAL_MAIL_RELAY_API_URL,
-        "http://api-gw:8000/rest/v1",
-    );
-    assert(
-        configuration.services["mail-relay"].environment
-            .PORTAL_MAIL_RELAY_SERVICE_KEY,
-    );
+    if (candidateRelay) {
+        assert.equal(candidateRelay.read_only, true);
+        assert.equal(candidateRelay.user, "10001:10001");
+        assert.deepEqual(candidateRelay.cap_drop, ["ALL"]);
+        assert.equal(
+            candidateRelay.environment.PORTAL_MAIL_RELAY_API_URL,
+            "http://api-gw:8000/rest/v1",
+        );
+        assert(candidateRelay.environment.PORTAL_MAIL_RELAY_SERVICE_KEY);
+    }
     assert.equal(
         configuration.services.db.container_name,
         "supabase_db_" + scope.project,
     );
 }
 
-// Store exact migration source in a real ledger entry, not only its version number.
-export function migrationWithHistory(filename, source) {
+// Keep source history byte-exact and exercise the server-side limits used on the VPS.
+export function migrationWithHistory(filename, source, transactionTimeoutMs = migrationTransactionTimeoutMs) {
+    assert(
+        Number.isInteger(transactionTimeoutMs) && transactionTimeoutMs > 0 && transactionTimeoutMs <= migrationTransactionTimeoutMs,
+        "Invalid migration transaction budget.",
+    );
     assert.match(filename, /^\d{14}_[a-z0-9_]+\.sql$/);
     // Keep the original bytes in the ledger while replaying pinned historical SQL
     // inside the same transaction as its history entry.
     const command = migrationTransaction(filename, source);
+    const begin = /^\s*(?:--[^\n]*\n\s*)*begin(?:\s+transaction)?\s*;/i;
     assert(
-        /^\s*(?:--[^\n]*\n\s*)*begin;/i.test(command) && /commit;\s*$/i.test(command),
+        begin.test(command) && /commit;\s*$/i.test(command),
         `Migration requires a transaction envelope: ${filename}`,
     );
     const version = filename.slice(0, 14),
@@ -286,7 +298,14 @@ export function migrationWithHistory(filename, source) {
     const delimiter = "$candidate_history_" + version + "$";
     assert(!source.includes(delimiter));
     const record = `INSERT INTO supabase_migrations.schema_migrations(version,name,statements) VALUES ('${version}','${name}',ARRAY[${delimiter}${source}${delimiter}]);\n`;
-    return command.replace(/commit;\s*$/i, () => record + "COMMIT;\n");
+    const limits = [
+        `SET LOCAL lock_timeout = ${migrationLockTimeoutMs};`,
+        `SET LOCAL statement_timeout = ${Math.min(migrationStatementTimeoutMs, transactionTimeoutMs)};`,
+        `SET LOCAL transaction_timeout = ${transactionTimeoutMs};`,
+        "SELECT pg_advisory_xact_lock(hashtext('luminovia.schema_migrations'));",
+    ].join("\n");
+    return command.replace(/commit;\s*$/i, () => record + "COMMIT;\n")
+        .replace(begin, (opening) => opening + "\n" + limits + "\n");
 }
 
 // Copy allowed source files without private data or unrelated checkout artifacts.
@@ -746,7 +765,7 @@ export async function checkCandidate({
         );
         return value;
     };
-    const sql = (source) =>
+    const sql = (source, timeout = 180000) =>
         docker(
             [
                 "exec",
@@ -762,7 +781,7 @@ export async function checkCandidate({
                 "-v",
                 "ON_ERROR_STOP=1",
             ],
-            {input: source, timeout: 180000},
+            {input: source, timeout},
         );
     let failure, cleanupFailure;
     try {
@@ -811,7 +830,7 @@ export async function checkCandidate({
             "<!doctype html><title>Fictional candidate fixture</title>",
         );
         symlinkSync("releases/candidate", join(scratch, "www/current"));
-        const renderConfiguration = async ({allowLegacyClamAV = false} = {}) => {
+        const renderConfiguration = async ({archivedBaseline = false} = {}) => {
             const templates = join(scratch, "deploy/hostinger/mail-templates");
             mkdirSync(templates, {recursive: true});
             for (const name of ["invite", "recovery"])
@@ -865,13 +884,13 @@ export async function checkCandidate({
             };
             // Refresh the scanner fixture only in the isolated archived topology.
             // Leave the source archive, candidate services and scan policy intact.
-            if (allowLegacyClamAV && configuration.services.clamav && process.arch === "x64") {
+            if (archivedBaseline && configuration.services.clamav && process.arch === "x64") {
                 configuration.services.clamav.image = legacyClamAvAmd64Image;
             }
             // Exercise GoTrue through the real relay for candidates with the
             // shared loopback setup. Baseline versions retain direct capture.
             const relay = configuration.services["mail-relay"];
-            if (relay.network_mode === "service:auth") {
+            if (relay?.network_mode === "service:auth") {
                 relay.environment.PORTAL_MAIL_RELAY_CAPTURE_PENDING = "true";
                 Object.assign(configuration.services.auth.environment, {
                     GOTRUE_SMTP_HOST: "127.0.0.1",
@@ -909,16 +928,15 @@ export async function checkCandidate({
                 target: "/certs",
                 read_only: true,
             });
-            assertCandidateConfiguration(configuration, scope, {allowLegacyClamAV});
+            assertCandidateConfiguration(configuration, scope, {archivedBaseline});
             writeFileSync(composeFile, JSON.stringify(configuration), {
                 mode: 0o600,
             });
             await compose(["config", "--quiet"]);
         };
-        // The accepted baseline may still run the previous ClamAV service. It
-        // is permitted only while verifying retained data on that old stack;
-        // candidate configuration below must match the scanner-free topology.
-        await renderConfiguration({allowLegacyClamAV: true});
+        // The archived baseline may have ClamAV and use direct Mailpit capture
+        // before the relay was introduced. The candidate must use all ten current services.
+        await renderConfiguration({archivedBaseline: true});
         await docker([
             "network",
             "create",
@@ -1011,7 +1029,8 @@ export async function checkCandidate({
             readdirSync(join(scratch, "supabase/migrations"))
                 .filter((name) => /^\d{14}_[a-z0-9_]+\.sql$/.test(name))
                 .sort();
-        const replay = async (migrations = readMigrationNames()) => {
+        let upgradeMigrationBatch;
+        const replay = async (migrations = readMigrationNames(), {upgrade = false} = {}) => {
             assert(
                 migrations.length >= 14,
                 "Complete application history is required.",
@@ -1034,6 +1053,8 @@ export async function checkCandidate({
                     "An applied baseline migration was changed or removed.",
                 );
             const versions = new Set(applied.map((record) => record.version));
+            const batchStartedAt = performance.now();
+            let pendingCount = 0;
             for (const filename of migrations)
                 if (!versions.has(filename.slice(0, 14))) {
                     assert(
@@ -1045,10 +1066,34 @@ export async function checkCandidate({
                             .at(-1),
                         "Out-of-order candidate migration.",
                     );
+                    let transactionTimeoutMs = migrationTransactionTimeoutMs;
+                    if (upgrade) {
+                        // This bound uses only the owned candidate's fixed PGDATA bind mount.
+                        const databaseBytes = await sql("SELECT pg_database_size(current_database());");
+                        assert.match(databaseBytes, /^[1-9][0-9]{0,18}$/);
+                        const filesystem = statfsSync(join(scratch, "runtime-data/postgres"), {bigint: true});
+                        assert(
+                            filesystem.bavail * filesystem.bsize >= BigInt(databaseBytes) + migrationReserveBytes,
+                            "Insufficient candidate database migration headroom.",
+                        );
+                        transactionTimeoutMs = Math.min(
+                            migrationTransactionTimeoutMs,
+                            Math.floor(migrationBatchTimeoutMs - (performance.now() - batchStartedAt)),
+                        );
+                        assert(transactionTimeoutMs > 0, "Candidate migration batch deadline exceeded.");
+                    }
                     await sql(
-                        migrationWithHistory(filename, sources.get(filename.slice(0, 14))),
+                        migrationWithHistory(filename, sources.get(filename.slice(0, 14)), transactionTimeoutMs),
+                        transactionTimeoutMs + 30_000,
                     );
+                    pendingCount++;
                 }
+            if (upgrade) {
+                upgradeMigrationBatch = {
+                    pendingMigrations: pendingCount,
+                    durationMs: Math.round(performance.now() - batchStartedAt),
+                };
+            }
             const recorded = JSON.parse(
                 await sql(
                     "SELECT json_agg(json_build_object('version',version,'source',statements[1]) ORDER BY version)::text FROM supabase_migrations.schema_migrations;",
@@ -1166,7 +1211,7 @@ export async function checkCandidate({
             assert.equal(value.State.Status, "running");
             if (name !== "web") assert.equal(value.State.Health.Status, "healthy");
         }
-        migrations = await replay();
+        migrations = await replay(readMigrationNames(), {upgrade: true});
         assert.deepEqual(
             JSON.parse(await sql(roleSnapshotSQL)),
             baselineRoles,
@@ -1304,6 +1349,7 @@ export async function checkCandidate({
             topology: "actual candidate ten-service selfhost Compose",
             migrations: migrations.length,
             baselineUpgradePassed: true,
+            upgradeMigrationBatch,
             changedServices,
             retainedPasswordOnlyAuthPrivateEventAndFile: true,
             retainedAcceptedClaimsAndInvoices: true,

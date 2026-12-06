@@ -1,0 +1,20 @@
+[Unit]
+Description=Observe the development CMS release and recover its stateless gateway when safe
+Wants=network-online.target docker.service
+After=network-online.target docker.service
+
+[Service]
+Type=oneshot
+User=root
+WorkingDirectory=/opt/luminovia-portal
+ExecStart=/usr/bin/python3 -I /opt/luminovia-portal/source/deploy/hostinger/maintenance/deployment_monitor.py --once --recover-stateless
+TimeoutStartSec=5min
+Environment=PYTHONUNBUFFERED=1
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=true
+ProtectSystem=full
+RestrictSUIDSGID=true
+StandardOutput=journal
+StandardError=journal

@@ -469,7 +469,7 @@ test("candidate boundary accepts only the fictional isolated topology", () => {
     assert.doesNotThrow(() => assertCandidateConfiguration(fixture(), scope));
     assert.doesNotThrow(() =>
         assertCandidateConfiguration(fixture(), scope, {
-            allowLegacyClamAV: true,
+            archivedBaseline: true,
         }),
     );
     const legacyBaseline = fixture();
@@ -494,9 +494,16 @@ test("candidate boundary accepts only the fictional isolated topology", () => {
     assert.throws(() => assertCandidateConfiguration(legacyBaseline, scope));
     assert.doesNotThrow(() =>
         assertCandidateConfiguration(legacyBaseline, scope, {
-            allowLegacyClamAV: true,
+            archivedBaseline: true,
         }),
     );
+    delete legacyBaseline.services["mail-relay"];
+    assert.doesNotThrow(() => assertCandidateConfiguration(legacyBaseline, scope, {archivedBaseline: true}));
+    legacyBaseline.services.auth.environment.GOTRUE_SMTP_HOST = "real-smtp.example.invalid";
+    assert.throws(() => assertCandidateConfiguration(legacyBaseline, scope, {archivedBaseline: true}));
+    const candidateWithoutRelay = fixture();
+    delete candidateWithoutRelay.services["mail-relay"];
+    assert.throws(() => assertCandidateConfiguration(candidateWithoutRelay, scope));
     const changes = [
         (c) => {
             c.services.web.ports[0].host_ip = "0.0.0.0";
@@ -608,7 +615,15 @@ test("migration replay preserves every original SQL dollar and exact history sou
     const result = migrationWithHistory("20261115111133_fixture.sql", source);
     const delimiter = "$candidate_history_20261115111133$";
     assert(result.includes("ARRAY[" + delimiter + source + delimiter + "]"));
-    assert(result.startsWith(source.slice(0, source.lastIndexOf("commit;"))));
+    assert(
+        result.startsWith(
+            "begin;\nSET LOCAL lock_timeout = 5000;\n" +
+            "SET LOCAL statement_timeout = 180000;\n" +
+            "SET LOCAL transaction_timeout = 240000;\n" +
+            "SELECT pg_advisory_xact_lock(hashtext('luminovia.schema_migrations'));\n",
+        ),
+    );
+    assert(result.includes(source.slice(source.indexOf("create function"), source.lastIndexOf("commit;"))));
     assert.equal(result.match(/INSERT INTO supabase_migrations/g).length, 1);
     for (const [name, sql] of [
         ["../../private.sql", source],
@@ -616,6 +631,14 @@ test("migration replay preserves every original SQL dollar and exact history sou
         ["20261115111133_fixture.sql", source + delimiter],
     ])
         assert.throws(() => migrationWithHistory(name, sql));
+});
+
+test("the remaining batch duration can shorten a migration and a spent budget is rejected", () => {
+    const filename = "20261115111133_fixture.sql";
+    const source = "BEGIN TRANSACTION;\nCREATE TABLE public.fixture(id integer);\nCOMMIT;\n";
+    const result = migrationWithHistory(filename, source, 450);
+    assert.match(result, /SET LOCAL statement_timeout = 450;\nSET LOCAL transaction_timeout = 450;/);
+    assert.throws(() => migrationWithHistory(filename, source, 0), /Invalid migration transaction budget/);
 });
 
 test("every actual application migration can be atomically replayed with its exact history source", () => {
@@ -646,7 +669,8 @@ test("released migrations without envelopes are wrapped only with their exact so
     ]) {
         const source = readFileSync(join("supabase/migrations", name), "utf8");
         const replay = migrationWithHistory(name, source);
-        assert(replay.startsWith("BEGIN;\n" + source));
+        assert(replay.startsWith("BEGIN;\nSET LOCAL lock_timeout"));
+        assert(replay.includes(source));
         assert(replay.includes("ARRAY[$candidate_history_" + name.slice(0, 14) + "$" + source));
         assert.throws(() => migrationWithHistory(name, source + "\n-- modified"), /transaction envelope/);
         assert.throws(() => migrationWithHistory("20261126205001_unreviewed.sql", source), /transaction envelope/);

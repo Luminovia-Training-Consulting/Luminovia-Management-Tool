@@ -50,6 +50,9 @@ const OPTIONAL_FILES = [
     PG_PROOF,
     "deploy/hostinger/backups/luminovia-complete-backup.service",
     "deploy/hostinger/backups/luminovia-complete-backup.timer",
+    "deploy/hostinger/maintenance/deployment_monitor.py",
+    "deploy/hostinger/maintenance/luminovia-deployment-monitor.service",
+    "deploy/hostinger/maintenance/luminovia-deployment-monitor.timer",
 ];
 const WORKER_FILES = [
     ...["notification-mail", "notification-push"].flatMap((kind) => [
