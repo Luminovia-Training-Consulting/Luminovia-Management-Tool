@@ -228,6 +228,7 @@ function DeliveryEditor({
     },
     onSuccess: (receipt) => {
       cache.setQueryData(["training-delivery", actor, course], receipt);
+      void cache.invalidateQueries({ queryKey: ["readiness", actor] });
       onSaved();
     },
   });

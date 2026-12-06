@@ -112,6 +112,8 @@ beforeEach(async () => {
         };
       if (name === "training_delivery_view")
         return { abortSignal: async () => ({ data: null, error: null }) };
+      if (name === "course_readiness")
+        return { abortSignal: async () => ({ data: [], error: null }) };
       if (name === "get_my_permissions")
         return Promise.resolve({ data: [], error: null });
       const request = {
@@ -842,6 +844,28 @@ describe("connected course workspace", () => {
       ),
     );
   });
+
+  it.each([false, true])(
+    "loads only the exact company course's scoped preparation (Premium: %s)",
+    async (premium) => {
+      fake.workspace.ended = false;
+      fake.workspace.lms_enabled = premium;
+      fake.workspace.access = {
+        manager: false,
+        teacher: false,
+        learner: false,
+        client: true,
+        staff: false,
+        lms_enabled: premium,
+      };
+      setup("#course-overview");
+      await waitFor(() =>
+        expect(fake.rpc).toHaveBeenCalledWith("course_readiness", {
+          p_course_run_id: fake.workspace.id,
+        }),
+      );
+    },
+  );
 
   it("shows operational course details without retired learner and delivery workflows", async () => {
     setup();

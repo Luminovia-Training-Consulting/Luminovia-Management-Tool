@@ -154,6 +154,11 @@ const CourseCompletionPolicyEditor = lazy(() =>
 const CourseLtiTools = lazy(() =>
   import("./lti-course").then((module) => ({ default: module.CourseLtiTools })),
 );
+const CoursePreparationPanel = lazy(() =>
+  import("../readiness/readiness").then((module) => ({
+    default: module.CoursePreparationPanel,
+  })),
+);
 type WorkProps = { course: CourseWorkspace; actor: string };
 type ActivityProps = WorkProps & { academy?: "active" | "grace" };
 
@@ -189,8 +194,8 @@ function useAction(course: string, actor: string, academy = false) {
       }
       if (action === "contact_select") {
         await Promise.all(
-          ["job-briefing", "job-lifecycle", "teaching-day"].map((key) =>
-            client.invalidateQueries({ queryKey: [key, actor] }),
+          ["job-briefing", "job-lifecycle", "teaching-day", "readiness"].map(
+            (key) => client.invalidateQueries({ queryKey: [key, actor] }),
           ),
         );
       }
@@ -1185,9 +1190,11 @@ const StructuredDelivery = lazy(
 function CourseBasics({
   course,
   writable,
+  showCompanyPreparation,
 }: {
   course: CourseWorkspace;
   writable: boolean;
+  showCompanyPreparation: boolean;
 }) {
   const { t, i18n } = useTranslation("learning");
   const { session } = useAuth();
@@ -1221,6 +1228,11 @@ function CourseBasics({
           renderSchedule={schedule}
         />
       </Suspense>
+      {showCompanyPreparation && !course.ended && (
+        <Suspense fallback={<Loading />}>
+          <CoursePreparationPanel run={course.id} actor={actor} />
+        </Suspense>
+      )}
     </section>
   );
 }
@@ -1543,7 +1555,16 @@ function CourseWorkspaceLayout({
             {course.access.teacher && (
               <CourseTeachingChecklist course={course} classroom={classroom} />
             )}
-            <CourseBasics course={course} writable={canEdit} />
+            <CourseBasics
+              course={course}
+              writable={canEdit}
+              showCompanyPreparation={
+                __PORTAL_INTERNAL_EDITION__ &&
+                !academy &&
+                course.access.client &&
+                !course.access.staff
+              }
+            />
             {__PORTAL_INTERNAL_EDITION__ &&
               !academy &&
               course.access.client &&
@@ -2148,7 +2169,13 @@ function StandardCourseWorkspace({
         </nav>
       )}
       <div id="course-overview" hidden={sectionHidden("course-overview")}>
-        <CourseBasics course={course} writable={writable} />
+        <CourseBasics
+          course={course}
+          writable={writable}
+          showCompanyPreparation={
+            internal && course.access.client && !course.access.staff
+          }
+        />
         {internal &&
           (course.contact ||
             course.meeting_link ||
