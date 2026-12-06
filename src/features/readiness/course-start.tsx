@@ -1,4 +1,4 @@
-import { useId, useState, type FormEvent } from "react";
+import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import {
   queryOptions,
   useMutation,
@@ -6,7 +6,7 @@ import {
   useQueryClient,
 } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
-import { Link } from "react-router-dom";
+import { Link, useLocation } from "react-router-dom";
 import { z } from "zod";
 import { Button } from "../../components/ui/button";
 import { ErrorState, Field, Loading, Notice } from "../../components/common";
@@ -23,6 +23,7 @@ const labels = {
   overdue: "startOverdue",
   unscheduled: "startUnscheduled",
 } as const;
+const responsibilityId = "course-start-responsibility";
 
 type Plan = z.infer<typeof courseStartResponse>;
 type Course = Plan["items"][number];
@@ -231,6 +232,17 @@ export function CourseStartPanel({
   const { t } = useTranslation("readiness");
   const query = useQuery(courseStartQuery(actor, run));
   const first = query.data?.items[0];
+  const { hash } = useLocation();
+  const responsibility = useRef<HTMLDetailsElement>(null);
+  const canEdit =
+    query.isSuccess && query.data.can_manage && Boolean(run && first);
+  useEffect(() => {
+    const target = responsibility.current;
+    if (canEdit && hash === `#${responsibilityId}` && target) {
+      target.open = true;
+      target.querySelector("summary")?.focus();
+    }
+  }, [canEdit, hash, run]);
   return (
     <section className="panel" aria-label={t("courseStart")}>
       <h2>{t("courseStart")}</h2>
@@ -241,8 +253,12 @@ export function CourseStartPanel({
       ) : run && first ? (
         <>
           <CourseStartFacts course={first} />
-          {query.data.can_manage && (
-            <details className="course-start-responsibility">
+          {canEdit && (
+            <details
+              ref={responsibility}
+              id={responsibilityId}
+              className="course-start-responsibility"
+            >
               <summary>{t("startEditResponsibility")}</summary>
               <ResponsibilityForm
                 key={`${actor}:${first.id}`}
@@ -261,6 +277,17 @@ export function CourseStartPanel({
                 {course.title}
               </Link>
               <CourseStartFacts course={course} />
+              {query.data.can_manage && (
+                <Link
+                  className="text-link"
+                  to={`/readiness/${course.id}#${responsibilityId}`}
+                  aria-label={t("startEditCourseResponsibility", {
+                    course: course.title,
+                  })}
+                >
+                  {t("startEditResponsibility")}
+                </Link>
+              )}
             </li>
           ))}
         </ul>

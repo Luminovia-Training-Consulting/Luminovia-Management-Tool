@@ -106,6 +106,7 @@ export function CourseOrderOffer({
         {canManage && !archived && offer.status === "draft" && (
           <PublishOfferDraft
             jobId={offer.id}
+            offerTitle={offer.title}
             triggerLabel={t("courseReviewPublication")}
           />
         )}

@@ -904,6 +904,10 @@ const pairs: Record<string, [string, string]> = {
   courseOffersPublished: ["Veröffentlicht", "Published"],
   courseNeedsAssignment: ["Auftrag fehlt", "Needs an assignment"],
   courseOfferDrafts: ["Entwürfe", "Draft offers"],
+  courseOfferPublishedNotice: [
+    "Auftrag veröffentlicht · {{title}}",
+    "Assignment published · {{title}}",
+  ],
   coursePublishedAssignments: [
     "Aktive und abgeschlossene Aufträge",
     "Active and completed assignments",

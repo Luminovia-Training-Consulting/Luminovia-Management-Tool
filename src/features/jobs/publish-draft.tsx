@@ -15,12 +15,14 @@ import "./lifecycle-i18n";
 
 export function PublishOfferDraft({
   jobId,
+  offerTitle,
   onPublished,
   disabled = false,
   reviewOnMount = false,
   triggerLabel,
 }: {
   jobId: string;
+  offerTitle?: string;
   reviewOnMount?: boolean;
   triggerLabel?: string;
   onPublished?: () => void;
@@ -90,6 +92,7 @@ export function PublishOfferDraft({
           <Loading />
         ) : publication ? (
           <>
+            {offerTitle && <h3>{offerTitle}</h3>}
             <dl className="commercial-facts">
               <dt>{t("reviewAudience")}</dt>
               <dd>

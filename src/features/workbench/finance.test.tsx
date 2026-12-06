@@ -13,6 +13,7 @@ import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MemoryRouter } from "react-router-dom";
 import i18n from "../../lib/i18n";
+import { formatUtcDate } from "../../lib/dates";
 import { ControlCenterPage } from "./control-center";
 import { financePeriodSchema, type ControlCenter } from "./finance-api";
 import { ForecastExport } from "./forecast-export";
@@ -63,7 +64,7 @@ beforeEach(async () => {
           open_positions: 1,
         },
       ],
-      missing_documents: [],
+      missing_documents: [{ id: job, title: "Fictional material request" }],
       cancellations: [],
       overdue_tasks: [],
       requests: [],
@@ -119,38 +120,67 @@ function mount(view: React.ReactNode) {
   );
 }
 
-it("renders scoped Control Center findings and scenario controls without exposing unauthorized gross values", async () => {
+it("loads the Control Center's confirmed figures only when its shared period is applied", async () => {
   const user = userEvent.setup();
   mount(<ControlCenterPage />);
   expect(await screen.findByText("Fictional unstaffed course")).toBeVisible();
   expect(
+    within(
+      screen.getByRole("region", { name: "Aufträge ohne Lehrdateien" }),
+    ).getByRole("link", { name: "Fictional material request" }),
+  ).toHaveAttribute("href", `/jobs/${job}#job-documents`);
+  expect(
     screen.getByText("Bewertung wird erst ab drei Rückmeldungen angezeigt."),
   ).toBeVisible();
-  const table = await screen.findByRole("table");
+  const forecast = within(
+    screen.getByRole("region", { name: "Finanzen bestätigter Aufträge" }),
+  );
+  const table = await forecast.findByRole("table");
+  expect(
+    within(table).getByRole("columnheader", {
+      name: "Vereinbarte Dozentenkosten",
+    }),
+  ).toBeVisible();
   expect(
     within(table).queryByRole("columnheader", {
       name: "Bekannter Bruttoumsatz",
     }),
-  ).not.toBeInTheDocument();
-  await user.click(screen.getByText("Optionales Szenario für offene Aufträge"));
-  await user.clear(
-    screen.getByLabelText(
-      "Angenommene Wahrscheinlichkeit für offene Angebote und Anfragen (%)",
-    ),
+  ).toBeNull();
+  expect(forecast.queryByRole("spinbutton")).toBeNull();
+  expect(forecast.queryByText(/offene Dozentenkosten/)).toBeNull();
+
+  await user.click(
+    screen.getByText("Zeitraum ändern", { selector: "summary" }),
   );
-  await user.type(
-    screen.getByLabelText(
-      "Angenommene Wahrscheinlichkeit für offene Angebote und Anfragen (%)",
-    ),
-    "50",
+  const from = screen.getByLabelText("Zeitraum von", { exact: true });
+  const until = screen.getByLabelText("Zeitraum bis (ausschließlich)", {
+    exact: true,
+  });
+  fireEvent.change(from, { target: { value: "2020-01-01" } });
+  fireEvent.change(until, { target: { value: "2020-02-01" } });
+  const dates = { p_from: "2020-01-01", p_until: "2020-02-01" };
+  expect(fake.rpc).not.toHaveBeenCalledWith(
+    "finance_forecast",
+    expect.objectContaining(dates),
   );
-  await user.click(screen.getByRole("button", { name: "Szenario berechnen" }));
-  await waitFor(() =>
-    expect(fake.rpc).toHaveBeenCalledWith(
-      "finance_forecast",
-      expect.objectContaining({ p_pipeline_probability: 0.5 }),
-    ),
+  await user.click(screen.getByRole("button", { name: "Zeitraum anzeigen" }));
+  await waitFor(() => {
+    expect(fake.rpc).toHaveBeenCalledWith("control_center", dates);
+    expect(fake.rpc).toHaveBeenCalledWith("finance_forecast", {
+      ...dates,
+      p_pipeline_probability: 0,
+    });
+  });
+  for (const [name, params] of fake.rpc.mock.calls) {
+    if (name === "finance_forecast")
+      expect(params.p_pipeline_probability).toBe(0);
+  }
+  expect(
+    (await forecast.findByRole("table")).querySelector("caption"),
+  ).toHaveTextContent(
+    `${formatUtcDate(dates.p_from, "de")} bis ${formatUtcDate(dates.p_until, "de")}`,
   );
+
   await act(async () => {
     await i18n.changeLanguage("en");
   });
@@ -285,37 +315,27 @@ it("makes the forecast table a bilingual keyboard-reachable scroll group", async
   mount(<ControlCenterPage />);
   const table = await screen.findByRole("table");
   const scroll = table.parentElement!;
-  await user.click(screen.getByText("Optionales Szenario für offene Aufträge"));
-  await user.click(
-    screen.getByLabelText(
-      "Angenommene Wahrscheinlichkeit für offene Angebote und Anfragen (%)",
-    ),
-  );
-  await user.tab();
-  expect(
-    screen.getByRole("button", { name: "Szenario berechnen" }),
-  ).toHaveFocus();
-  await user.tab();
-  expect(
-    screen.getByRole("button", {
-      name: "Finanzszenario als CSV herunterladen",
-    }),
-  ).toHaveFocus();
+  const exportButton = screen.getByRole("button", {
+    name: "Finanzübersicht als CSV herunterladen",
+  });
+  exportButton.focus();
   await user.tab();
   expect(scroll).toHaveFocus();
-  expect(screen.getByRole("group", { name: "Finanzszenario" })).toBe(scroll);
+  expect(
+    screen.getByRole("group", { name: "Finanzen bestätigter Aufträge" }),
+  ).toBe(scroll);
   expect(scroll).toContainElement(table);
   await act(async () => {
     await i18n.changeLanguage("en");
   });
-  expect(screen.getByRole("group", { name: "Financial scenario" })).toBe(
-    scroll,
-  );
+  expect(
+    screen.getByRole("group", { name: "Confirmed assignment finances" }),
+  ).toBe(scroll);
   expect(scroll).toHaveFocus();
   expect(within(scroll).getByRole("table")).toBe(table);
 });
 
-it("exports the applied scenario while masking gross columns without the current permission", async () => {
+it("keeps the existing CSV shape and verifies the current gross permission", async () => {
   const user = userEvent.setup();
   const period = { from: "2020-01-01", until: "2020-02-01" };
   const forecast = fake.responses.finance_forecast as {
@@ -342,7 +362,7 @@ it("exports the applied scenario while masking gross columns without the current
     />,
   );
   const button = screen.getByRole("button", {
-    name: "Finanzszenario als CSV herunterladen",
+    name: "Finanzübersicht als CSV herunterladen",
   });
   await user.click(button);
   await waitFor(() => expect(fake.download).toHaveBeenCalledTimes(1));
@@ -350,6 +370,7 @@ it("exports the applied scenario while masking gross columns without the current
   expect(filename).toBe("luminovia-forecast-2020-01-01-2020-02-01.csv");
   expect(header).not.toContain("Bekannter Bruttoumsatz");
   expect(header).not.toContain("Gewichtete Marge bepreister Angebote");
+  expect(row[header.indexOf("Angenommene Wahrscheinlichkeit (%)")]).toBe(0);
   expect(row).toContain(null);
   expect(row).toContain(2);
   await waitFor(() => expect(button).toBeEnabled());
@@ -385,27 +406,46 @@ it("does not fetch any privileged Control Center or forecast data without curren
   expect(fake.rpc).toHaveBeenCalledWith("get_my_permissions");
 });
 
-it("keeps an open role-dependent cost unknown in both languages instead of rendering a zero fee", async () => {
+it("shows the original currencies and unknown confirmed gross in both languages", async () => {
+  fake.responses.get_my_permissions = [
+    "jobs.manage",
+    "finance.manage",
+    "finance.gross.read",
+  ];
   const forecast = fake.responses.finance_forecast as {
+    gross_authorized: boolean;
     months: Array<Record<string, unknown>>;
   };
-  forecast.months[0]!.pipeline_lecturer_cost_known = null;
-  forecast.months[0]!.pipeline_cost_unknown_positions = 3;
+  forecast.gross_authorized = true;
+  Object.assign(forecast.months[0], {
+    accepted_gross_known: null,
+    accepted_margin_known: null,
+    unknown_gross_claims: 3,
+    pipeline_lecturer_cost_known: null,
+    pipeline_cost_unknown_positions: 7,
+  });
+  forecast.months.push({
+    ...forecast.months[0],
+    currency: "AUD",
+    accepted_lecturer_cost: 410,
+    accepted_gross_known: 580,
+    accepted_margin_known: 170,
+    unknown_gross_claims: 0,
+  });
   mount(<ControlCenterPage />);
-  const table = await screen.findByRole("table");
-  const marker = await within(table).findByText(
-    "3 offene Positionen ohne verbindlich vereinbarte persönliche Vergütung",
-  );
+  const table = within(await screen.findByRole("table"));
+  expect(table.getByRole("cell", { name: "EUR" })).toBeVisible();
+  expect(table.getByRole("cell", { name: "AUD" })).toBeVisible();
+  const marker = table.getByText("3 Zuweisungen ohne bekannten Bruttowert");
   const cell = marker.closest("td")!;
   expect(cell).toHaveTextContent("Nicht verfügbar");
   expect(cell).not.toHaveTextContent(/0[,.]00/);
+  expect(table.queryByText(/7 offene Positionen/)).toBeNull();
   await act(async () => {
     await i18n.changeLanguage("en");
   });
   expect(cell).toHaveTextContent("Not available");
-  expect(cell).toHaveTextContent(
-    "3 open positions without agreed personal compensation",
-  );
+  expect(cell).toHaveTextContent("3 assignments without a known gross value");
 });
 
 it("rejects impossible and oversized periods before any new data request", () => {

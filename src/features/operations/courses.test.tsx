@@ -1493,49 +1493,57 @@ it("opens a saved offer draft for editing and publication review", async () => {
     }),
   ).not.toBeInTheDocument();
   expect(
-    screen.getByRole("button", { name: "Veröffentlichung prüfen" }),
+    order.getByRole("button", { name: "Veröffentlichung prüfen" }),
   ).toBeVisible();
   expect(
     screen.queryByRole("link", { name: /Ausschreibung öffnen/ }),
   ).not.toBeInTheDocument();
 });
 
-it("offers staffed publication and keeps a filled job visibly published", async () => {
-  const respond = state.rpc.getMockImplementation()!;
-  state.rpc.mockImplementation((name: string) =>
-    name === "course_offer_publication_preview"
-      ? {
-          abortSignal: async () => ({
-            data: {
-              version: protectedLifecycle.version,
-              audience: "marketplace",
-              billable: true,
-              eligible: false,
-              ready: true,
-              fully_staffed: true,
-            },
-            error: null,
-          }),
-        }
-      : respond(name),
-  );
+it("publishes a staffed draft from its row and shows the filled assignment", async () => {
   const staffed = {
     ...job,
     status: "draft",
     job_claims: [{ status: "confirmed", profiles: null }],
   };
   const currentRun = { ...run, jobs: [staffed] };
-  const client = renderCourses({
+  const respond = state.rpc.getMockImplementation()!;
+  state.rpc.mockImplementation((name: string) => {
+    if (name === "course_offer_publication_preview")
+      return {
+        abortSignal: async () => ({
+          data: {
+            version: protectedLifecycle.version,
+            audience: "marketplace",
+            billable: true,
+            eligible: false,
+            ready: true,
+            fully_staffed: true,
+          },
+          error: null,
+        }),
+      };
+    if (name === "manage_job_offer") {
+      state.tables.course_runs = [
+        { ...currentRun, jobs: [{ ...staffed, status: "filled" }] },
+      ];
+      return Promise.resolve({ data: jobId, error: null });
+    }
+    return respond(name);
+  });
+  renderCourses({
     permissions: ["courses.manage", "jobs.manage"],
     runs: [currentRun],
   });
-  await userEvent.click(screen.getByRole("button", { name: "Kurs ansehen" }));
-  const order = within(
-    await screen.findByRole("dialog", { name: template.title }),
+  const row = within(
+    screen.getByRole("row", { name: new RegExp(template.title) }),
   );
-  expect(order.getByText("Intern", { exact: true })).toBeVisible();
   await userEvent.click(
-    order.getByRole("button", { name: "Veröffentlichung prüfen" }),
+    row.getByRole("button", { name: "Veröffentlichung prüfen" }),
+  );
+  expect(state.rpc).not.toHaveBeenCalledWith(
+    "manage_job_offer",
+    expect.anything(),
   );
   const review = within(
     await screen.findByRole("dialog", { name: "Ausschreibung prüfen" }),
@@ -1545,6 +1553,7 @@ it("offers staffed publication and keeps a filled job visibly published", async 
       "Zugewiesene Dozierende und berechtigte Kurskonten",
     ),
   ).toBeVisible();
+  expect(review.getByRole("heading", { name: job.title })).toBeVisible();
   await userEvent.click(
     review.getByRole("button", { name: "Besetzten Auftrag veröffentlichen" }),
   );
@@ -1557,14 +1566,25 @@ it("offers staffed publication and keeps a filled job visibly published", async 
       screen.queryByRole("dialog", { name: "Ausschreibung prüfen" }),
     ).toBeNull(),
   );
-  act(() => {
-    client.setQueryData(runsQuery(actor, true).queryKey, [
-      { ...currentRun, jobs: [{ ...staffed, status: "filled" }] },
-    ]);
-  });
   expect(
-    await order.findByText("Veröffentlicht", { exact: true }),
+    screen.getByText(`Auftrag veröffentlicht · ${job.title}`),
   ).toBeVisible();
+  const published = within(
+    await screen.findByRole("table", {
+      name: "Aktive und abgeschlossene Aufträge",
+    }),
+  );
+  expect(published.getByText("Besetzt", { exact: true })).toBeVisible();
+  expect(
+    published.queryByRole("button", { name: "Veröffentlichung prüfen" }),
+  ).toBeNull();
+  await userEvent.click(
+    published.getByRole("button", { name: "Kurs ansehen" }),
+  );
+  const order = within(
+    await screen.findByRole("dialog", { name: template.title }),
+  );
+  expect(order.getByText("Veröffentlicht", { exact: true })).toBeVisible();
   expect(order.getByText("Bestätigt", { exact: true })).toBeVisible();
 });
 
@@ -3581,11 +3601,13 @@ it("groups by linked offer and never shows a published assignment for a bare run
   expect(row(0).queryByText("Veröffentlicht", { exact: true })).toBeNull();
   expect(row(0).queryByRole("link", { name: "Auftrag ansehen" })).toBeNull();
   expect(row(0).getByRole("button", { name: "Kurs ansehen" })).toBeVisible();
-  expect(row(0).queryByRole("link", { name: "Auftrag erstellen" })).toBeNull();
+  expect(
+    row(0).getByRole("link", { name: "Auftrag erstellen" }),
+  ).toHaveAttribute("href", `/courses?offer=table-run-0`);
   expect(row(1).getByRole("button", { name: "Kurs ansehen" })).toBeVisible();
   expect(
-    row(1).queryByRole("button", { name: "Veröffentlichung prüfen" }),
-  ).toBeNull();
+    row(1).getByRole("button", { name: "Veröffentlichung prüfen" }),
+  ).toBeVisible();
 
   const user = userEvent.setup();
   expect(

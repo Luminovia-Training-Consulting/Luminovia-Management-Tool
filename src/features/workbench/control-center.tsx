@@ -1,4 +1,4 @@
-/** Management overview for course readiness, operational exceptions and authorised financial scenarios. */
+/** Management overview for course readiness, operational exceptions and confirmed assignment finances. */
 import {
   ArrowDownRight,
   ClipboardList,
@@ -70,6 +70,7 @@ function Section({
 }
 
 const REQUEST_BATCH_SIZE = 8;
+const CONFIRMED_WORK_PROBABILITY = 0;
 
 /** Reset the searchable queue when the actor or applied period changes. */
 function CompanyRequestQueue({
@@ -240,7 +241,7 @@ function OperationalLinks({ info }: { info: ControlCenter }) {
   );
 }
 
-/** Keep the shared period, operational queries and finance scenario bound to the current actor. */
+/** Keep the shared period, operational queries and confirmed finance bound to the current actor. */
 export function ControlCenterPage() {
   const { session } = useAuth();
   const actor = session!.user.id;
@@ -248,11 +249,9 @@ export function ControlCenterPage() {
   const { t, i18n } = useTranslation("financeOps");
   const [showTraining, setShowTraining] = useState(false);
   const [period, setPeriod] = useState(() => ({
-      from: DateTime.now().minus({ days: 30 }).toISODate()!,
-      until: DateTime.now().plus({ days: 60 }).toISODate()!,
-    })),
-    [draftProbability, setDraftProbability] = useState("0"),
-    [probability, setProbability] = useState(0);
+    from: DateTime.now().minus({ days: 30 }).toISODate()!,
+    until: DateTime.now().plus({ days: 60 }).toISODate()!,
+  }));
   const permissions = useQuery(permissionsQuery(actor));
   const permitted =
       !permissions.isError &&
@@ -262,7 +261,12 @@ export function ControlCenterPage() {
       Boolean(permissions.data?.includes("finance.manage"));
   const query = useQuery(controlCenterQuery(actor, period, permitted));
   const forecast = useQuery(
-    forecastQuery(actor, period, probability, permitted && canFinance),
+    forecastQuery(
+      actor,
+      period,
+      CONFIRMED_WORK_PROBABILITY,
+      permitted && canFinance,
+    ),
   );
   if (permissions.isPending) return <Loading />;
   if (permissions.isError)
@@ -275,16 +279,15 @@ export function ControlCenterPage() {
       </>
     );
   const info = query.data;
+  const appliedPeriod = t("appliedPeriod", {
+    from: formatUtcDate(period.from, i18n.language),
+    until: formatUtcDate(period.until, i18n.language),
+  });
   return (
     <div className="control-center">
       <PageHeading title={t("controlCenter")} description={t("controlHelp")} />
       <div className="control-toolbar result-tools">
-        <p className="result-filter-context">
-          {t("appliedPeriod", {
-            from: formatUtcDate(period.from, i18n.language),
-            until: formatUtcDate(period.until, i18n.language),
-          })}
-        </p>
+        <p className="result-filter-context">{appliedPeriod}</p>
         {info && !query.isError && (
           <div className="control-toolbar-actions">
             <Button
@@ -357,7 +360,9 @@ export function ControlCenterPage() {
                   <ul>
                     {info.missing_documents.map((item) => (
                       <li key={item.id}>
-                        <Link to={`/jobs/${item.id}`}>{item.title}</Link>
+                        <Link to={`/jobs/${item.id}#job-documents`}>
+                          {item.title}
+                        </Link>
                       </li>
                     ))}
                   </ul>
@@ -508,32 +513,6 @@ export function ControlCenterPage() {
         <section className="panel control-forecast" aria-label={t("forecast")}>
           <h2>{t("forecast")}</h2>
           <p>{t("forecastHelp")}</p>
-          <details className="control-scenario-settings">
-            <summary>{t("scenarioSettings")}</summary>
-            <form
-              className="finance-scenario"
-              onSubmit={(event) => {
-                event.preventDefault();
-                const value = Number(draftProbability);
-                if (Number.isFinite(value) && value >= 0 && value <= 100)
-                  setProbability(value / 100);
-              }}
-            >
-              <Field id="pipeline-probability" label={t("probability")}>
-                <input
-                  id="pipeline-probability"
-                  type="number"
-                  required
-                  min="0"
-                  max="100"
-                  step="1"
-                  value={draftProbability}
-                  onChange={(event) => setDraftProbability(event.target.value)}
-                />
-              </Field>
-              <Button type="submit">{t("calculate")}</Button>
-            </form>
-          </details>
           {forecast.isPending ? (
             <Loading />
           ) : forecast.isError ? (
@@ -547,12 +526,11 @@ export function ControlCenterPage() {
                   boundary,
                   period.from,
                   period.until,
-                  probability,
                 ])}
                 actor={actor}
                 boundary={boundary}
                 period={period}
-                probability={probability}
+                probability={CONFIRMED_WORK_PROBABILITY}
                 hasRows={forecast.data.months.length > 0}
               />
               {/* The wide table must remain keyboard-scrollable on mobile.
@@ -565,10 +543,7 @@ export function ControlCenterPage() {
               >
                 <table className="finance-table">
                   <caption>
-                    {t("forecast")} ·{" "}
-                    {new Intl.NumberFormat(i18n.language, {
-                      style: "percent",
-                    }).format(forecast.data.pipeline_probability)}
+                    {appliedPeriod} · {forecast.data.time_zone}
                   </caption>
                   <thead>
                     <tr>
@@ -580,10 +555,6 @@ export function ControlCenterPage() {
                           <th scope="col">{t("knownGross")}</th>
                           <th scope="col">{t("knownMargin")}</th>
                         </>
-                      )}
-                      <th scope="col">{t("pipelineCost")}</th>
-                      {forecast.data.gross_authorized && (
-                        <th scope="col">{t("pipelineGross")}</th>
                       )}
                       <th scope="col">{t("payments")}</th>
                     </tr>
@@ -628,33 +599,6 @@ export function ControlCenterPage() {
                                   )}
                             </td>
                           </>
-                        )}
-                        <td>
-                          {item.pipeline_lecturer_cost_known === null
-                            ? t("unknown")
-                            : money(
-                                item.pipeline_lecturer_cost_known,
-                                item.currency,
-                                i18n.language,
-                              )}
-                          {item.pipeline_cost_unknown_positions > 0 && (
-                            <p>
-                              {t("unknownPipelineCost", {
-                                count: item.pipeline_cost_unknown_positions,
-                              })}
-                            </p>
-                          )}
-                        </td>
-                        {forecast.data.gross_authorized && (
-                          <td>
-                            {item.pipeline_gross_known === null
-                              ? t("unknown")
-                              : money(
-                                  item.pipeline_gross_known,
-                                  item.currency,
-                                  i18n.language,
-                                )}
-                          </td>
                         )}
                         <td>
                           {money(

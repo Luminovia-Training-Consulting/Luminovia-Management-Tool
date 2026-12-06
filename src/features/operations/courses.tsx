@@ -107,6 +107,7 @@ import {
   type CourseCreatorDraft,
 } from "./course-creator-drafts-api";
 import { CourseSeriesForm } from "./course-series";
+import { PublishOfferDraft } from "../jobs/publish-draft";
 
 import { courseTemplateFormSchema as templateSchema } from "./course-building-block-schema";
 
@@ -283,6 +284,17 @@ export function CoursesPage() {
   const needle = useDeferredValue(search).trim().toLowerCase();
   const [phase, setPhase] = useState<CoursePhaseSelection>("all");
   const [runStatus, setRunStatus] = useState("all");
+  const [publishedOffer, setPublishedOffer] = useState<{
+    title: string;
+  }>();
+  const publicationNotice = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!publishedOffer) return;
+    const frame = requestAnimationFrame(() =>
+      publicationNotice.current?.focus(),
+    );
+    return () => cancelAnimationFrame(frame);
+  }, [publishedOffer]);
   const [lecturer, setLecturer] = useState("");
   const [templateEdit, setTemplateEdit] = useState<Template | null>();
   const [seriesTemplate, setSeriesTemplate] = useState<Template | null>();
@@ -1043,6 +1055,11 @@ export function CoursesPage() {
   }: (typeof indexedRuns)[number]) => {
     const item = bulkItem(run);
     const jobs = run.jobs ?? [];
+    const drafts = jobs.filter(({ status }) => status === "draft");
+    const singleDraft =
+      offerGroup === "draftOffer" && drafts.length === 1
+        ? drafts[0]
+        : undefined;
     const open = jobs.filter((job) => isCourseOfferOpen(job, courseNow));
     const lecturers = [
       ...new Set(
@@ -1082,6 +1099,17 @@ export function CoursesPage() {
       actions: (
         <>
           <div className="operations-actions">
+            {singleDraft && (
+              <PublishOfferDraft
+                jobId={singleDraft.id}
+                offerTitle={singleDraft.title}
+                triggerLabel={t("courseReviewPublication")}
+                onPublished={() =>
+                  setPublishedOffer({ title: singleDraft.title })
+                }
+              />
+            )}
+            {offerGroup === "noOffer" && first && marketplaceAction(run, true)}
             <Button
               variant="secondary"
               onClick={() => setCourseView({ run: run.id })}
@@ -1165,6 +1193,13 @@ export function CoursesPage() {
   };
   return (
     <>
+      {canPrepareOffer && tab === "runs" && publishedOffer && (
+        <div ref={publicationNotice} tabIndex={-1}>
+          <Notice>
+            {t("courseOfferPublishedNotice", { title: publishedOffer.title })}
+          </Notice>
+        </div>
+      )}
       <PageHeading
         title={teachingCourseList ? t("translation:myCourses") : t("courses")}
         action={

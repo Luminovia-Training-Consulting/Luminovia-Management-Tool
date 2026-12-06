@@ -130,6 +130,9 @@ test("administration navigation keeps shared workflows together on desktop and m
     await sections.getByRole("link", {name: /^Plattformbetrieb(?: |$)/}).click();
     await expect(page.getByRole("link", {name: /^Leitstand(?: |$)/})).toHaveAttribute("href", "/control-center");
     await page.getByRole("link", {name: /^Leitstand(?: |$)/}).click();
+    const confirmedFinances = page.getByRole("region", {name: "Finanzen bestätigter Aufträge", exact: true});
+    await expect(confirmedFinances.getByRole("columnheader", {name: "Vereinbarte Dozentenkosten"})).toBeVisible();
+    await expect(confirmedFinances.getByRole("spinbutton")).toHaveCount(0);
     await page.getByText("Zeitraum ändern", {exact: true}).click();
     const dates = page.locator(".finance-period");
     const until = dates.locator('input[type="date"]').last();

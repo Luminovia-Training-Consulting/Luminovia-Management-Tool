@@ -2,7 +2,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { MemoryRouter } from "react-router-dom";
+import { MemoryRouter, Route, Routes } from "react-router-dom";
 import i18n from "../../lib/i18n";
 import { CourseStartPanel } from "./course-start";
 
@@ -16,6 +16,7 @@ const people = [
   { id: "b2877792-39a4-4a46-a551-3ffa6783614e", name: "Fictional new owner" },
 ];
 const key = ["course-start", "fictional-manager", run];
+const responsibilityPath = `/readiness/${run}#course-start-responsibility`;
 const snapshot = (version: number, owner: (typeof people)[number]) => ({
   can_manage: true,
   staff: people,
@@ -99,3 +100,73 @@ it("keeps an unsaved change across a background refresh and requires review befo
     }),
   );
 });
+
+it("keeps the preparation link and opens the exact responsibility editor from the course-start list", async () => {
+  await i18n.changeLanguage("de");
+  const user = userEvent.setup();
+  const data = snapshot(1, people[0]);
+  rpc.mockReturnValue({ abortSignal: async () => ({ data, error: null }) });
+  client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  render(
+    <MemoryRouter initialEntries={["/control-center"]}>
+      <QueryClientProvider client={client}>
+        <Routes>
+          <Route
+            path="/control-center"
+            element={<CourseStartPanel actor="fictional-manager" />}
+          />
+          <Route
+            path="/readiness/:id"
+            element={<CourseStartPanel actor="fictional-manager" run={run} />}
+          />
+        </Routes>
+      </QueryClientProvider>
+    </MemoryRouter>,
+  );
+
+  expect(
+    await screen.findByRole("link", { name: "Fictional course" }),
+  ).toHaveAttribute("href", `/courses?run=${run}#course-preparation`);
+  const edit = screen.getByRole("link", {
+    name: "Zuständigkeit bearbeiten für Fictional course",
+  });
+  expect(edit).toHaveAttribute("href", responsibilityPath);
+  await user.click(edit);
+  const owner = await screen.findByRole("combobox", {
+    name: "Verantwortlich für den Kursstart",
+  });
+  expect(owner).toBeVisible();
+  expect(owner).toHaveValue(people[0].id);
+  expect(screen.getByText("Zuständigkeit bearbeiten")).toHaveFocus();
+  expect(rpc).toHaveBeenCalledWith(
+    "course_start_planning",
+    { p_course_run_id: run },
+    { get: true },
+  );
+});
+
+it.each(["/control-center", responsibilityPath])(
+  "keeps responsibility editing unavailable for a read-only viewer at %s",
+  async (path) => {
+    await i18n.changeLanguage("de");
+    const data = { ...snapshot(1, people[0]), can_manage: false, staff: [] };
+    rpc.mockReturnValue({ abortSignal: async () => ({ data, error: null }) });
+    client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <MemoryRouter initialEntries={[path]}>
+        <QueryClientProvider client={client}>
+          <CourseStartPanel
+            actor="fictional-viewer"
+            run={path === responsibilityPath ? run : undefined}
+          />
+        </QueryClientProvider>
+      </MemoryRouter>,
+    );
+
+    expect(await screen.findByText(people[0].name)).toBeVisible();
+    expect(
+      screen.queryByRole("link", { name: /Zuständigkeit bearbeiten/ }),
+    ).toBeNull();
+    expect(screen.queryByRole("combobox")).toBeNull();
+  },
+);

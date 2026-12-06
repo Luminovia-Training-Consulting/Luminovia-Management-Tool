@@ -14,6 +14,7 @@ const de = {
   startMissing: "Noch offen: {{items}}",
   startSave: "Zuständigkeit speichern",
   startEditResponsibility: "Zuständigkeit bearbeiten",
+  startEditCourseResponsibility: "Zuständigkeit bearbeiten für {{course}}",
   startChanged:
     "Die Zuständigkeit wurde inzwischen geändert. Übernimm den aktuellen Stand, bevor du erneut bearbeitest.",
   startUseCurrent: "Entwurf verwerfen und aktuellen Stand übernehmen",
@@ -182,6 +183,7 @@ const en = {
   startMissing: "Still open: {{items}}",
   startSave: "Save responsibility",
   startEditResponsibility: "Edit responsibility",
+  startEditCourseResponsibility: "Edit responsibility for {{course}}",
   startChanged:
     "The assignment of responsibility has changed. Load the current values before editing again.",
   startUseCurrent: "Discard draft and load current values",
