@@ -271,7 +271,7 @@ test("management preparation and assigned lecturer acknowledgements update actua
             outsider.getByRole("heading", {name: title, exact: true}),
         ).toHaveCount(0);
         await page.goto("/readiness");
-        await page.getByText("Filters", {exact: true, selector: "summary"}).click();
+        await page.locator("summary").filter({hasText: /^Filters$/}).click();
         await page
             .getByLabel("Search courses or organisations", {exact: true})
             .fill(title);
