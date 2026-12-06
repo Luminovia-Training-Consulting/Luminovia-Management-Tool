@@ -589,6 +589,7 @@ await withTestDatabase("company_job_deletion", async ({sql, actor}) => {
                 "gross_budget",
                 "max_net_budget",
                 "can_manage",
+                "can_assign_unpublished",
                 "can_edit",
                 "can_duplicate",
                 "can_edit_course_details",
@@ -615,6 +616,7 @@ await withTestDatabase("company_job_deletion", async ({sql, actor}) => {
                 const current = await read(who, rolePriced, aal);
                 assert.deepEqual(Object.keys(current).sort(), fields);
                 assert.equal(current.capacity, 3);
+                assert.equal(current.can_assign_unpublished, false);
                 assert.equal(current.gross_budget, privileged ? 300.03 : null);
                 assert.equal(current.max_net_budget, privileged ? 300.03 : null);
                 assert.deepEqual(current.claims, []);
