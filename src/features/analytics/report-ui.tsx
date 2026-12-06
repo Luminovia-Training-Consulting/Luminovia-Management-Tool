@@ -2,7 +2,6 @@ import { useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { Field } from "../../components/common";
 import { Button } from "../../components/ui/button";
-import { formatUtcDate } from "../../lib/dates";
 import {
   analyticsUntil,
   analyticsPresets,
@@ -14,11 +13,6 @@ import "./i18n";
 import "./analytics.css";
 
 type Reading = { label: string; value: string };
-
-/** Present inclusive report dates without shifting them into the browser's time zone. */
-export function reportDateLabel(period: AnalyticsPeriod, locale: string) {
-  return `${formatUtcDate(period.from, locale)} – ${formatUtcDate(period.through, locale)}`;
-}
 
 export function Totals({ items }: { items: Reading[] }) {
   return (

@@ -21,6 +21,7 @@ import {
   analyticsPreset,
   type AnalyticsPreset,
   analyticsUntil,
+  reportDateLabel,
   type AnalyticsPeriod,
 } from "./period";
 import { ReportPanels } from "./report-panels";
@@ -30,11 +31,7 @@ import {
   type AnalyticsAccess,
   type AnalyticsCurrency,
 } from "./schema";
-import {
-  PeriodForm,
-  ReportingPeriodSelect,
-  reportDateLabel,
-} from "./report-ui";
+import { PeriodForm, ReportingPeriodSelect } from "./report-ui";
 import "./i18n";
 
 function AnalyticsView({

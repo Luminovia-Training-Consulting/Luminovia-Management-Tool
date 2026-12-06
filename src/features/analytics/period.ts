@@ -1,7 +1,13 @@
 import { DateTime } from "luxon";
+import { formatUtcDate } from "../../lib/dates";
 
 export type AnalyticsPeriod = { from: string; through: string };
 export type ForecastWindow = "30" | "60" | "90" | "quarter" | "year";
+
+/** Present inclusive report dates without shifting them into the browser's time zone. */
+export function reportDateLabel(period: AnalyticsPeriod, locale: string) {
+  return `${formatUtcDate(period.from, locale)} – ${formatUtcDate(period.through, locale)}`;
+}
 
 /** Forecast dates use exclusive bounds and calendar-aware quarter/year windows. */
 export function forecastPeriod(

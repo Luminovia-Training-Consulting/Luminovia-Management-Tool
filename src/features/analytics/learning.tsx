@@ -17,6 +17,7 @@ import { useOnline } from "../../lib/online";
 import { useAuth } from "../auth/auth-context";
 import {
   analyticsPreset,
+  reportDateLabel,
   type AnalyticsPeriod,
   type AnalyticsPreset,
 } from "./period";
@@ -42,7 +43,7 @@ import {
   type ChartSeries,
 } from "./charts";
 import { LearningExportControls } from "./learning-export-controls";
-import { PeriodForm, Totals, reportDateLabel } from "./report-ui";
+import { PeriodForm, Totals } from "./report-ui";
 import { ResultFilter } from "../../components/result-filter";
 import "./learning-i18n";
 
