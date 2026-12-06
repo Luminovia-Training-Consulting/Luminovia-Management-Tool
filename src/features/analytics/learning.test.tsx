@@ -144,6 +144,7 @@ it("shows scoped metrics and queries the chosen company, date, status, search an
     "learning_analytics_report",
     expect.objectContaining({ p_scope: "staff", p_organisation_id: null }),
   );
+  await user.click(screen.getByText("Filter report", { selector: "summary" }));
   await user.selectOptions(screen.getByLabelText("Report scope"), "company");
   await user.selectOptions(screen.getByLabelText("Course status"), "finished");
   await user.type(screen.getByRole("searchbox"), "Linux group");

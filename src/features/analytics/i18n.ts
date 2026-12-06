@@ -36,6 +36,7 @@ const labels = {
     "Last completed quarter",
   ],
   resetFilters: ["Filter zurücksetzen", "Reset filters"],
+  reportFilters: ["Auswertung filtern", "Filter report"],
   customDates: ["Eigenen Zeitraum wählen", "Choose custom dates"],
   companySearch: ["Unternehmen suchen", "Search companies"],
   noCompanyMatches: ["Keine passenden Unternehmen", "No matching companies"],
@@ -44,7 +45,7 @@ const labels = {
   forecastWindow: ["Vorschauzeitraum", "Forecast window"],
   forecastDays: ["Nächste {{count}} Tage", "Next {{count}} days"],
   nextCalendarQuarter: ["Nächstes Kalenderquartal", "Next calendar quarter"],
-  calendarYear: ["Ganzes Kalenderjahr", "Full calendar year"],
+  calendarYear: ["Kalenderjahr", "Calendar year"],
   forecastYear: ["Kalenderjahr auswählen", "Select calendar year"],
   forecastCurrency: ["Währung der Vorschau", "Forecast currency"],
   platformMargin: ["Bekannte Plattformmarge", "Known platform margin"],
@@ -202,7 +203,7 @@ const labels = {
   ],
   scenario: ["Vorschau für offene Aufträge", "Open work scenario"],
   revenueForecast: ["Erwarteter Umsatz", "Expected revenue"],
-  financeForecast: ["Finanzvorschau", "Finance outlook"],
+  financeForecast: ["Vorschau bestätigter Aufträge", "Confirmed work outlook"],
   revenueConfirmed: ["Bestätigter bekannter Umsatz", "Confirmed known revenue"],
   revenueExpected: ["Erwarteter bekannter Umsatz", "Expected known revenue"],
   revenueForecastTiming: [
@@ -211,7 +212,16 @@ const labels = {
   ],
   forecastCosts: ["Dozentenkosten im Monatsverlauf", "Monthly lecturer costs"],
   confirmedCosts: ["Bestätigte Dozentenkosten", "Confirmed lecturer costs"],
-  forecastOptions: ["Prognose anpassen", "Adjust forecast"],
+  forecastOptions: ["Zeitraum und Währung", "Period and currency"],
+  confirmedForecastBasis: [
+    "Vereinbarte Beträge nach geplantem Kursbeginn. Zahlungseingänge und Auszahlungen werden am tatsächlichen Buchungsdatum erfasst.",
+    "Agreed amounts by scheduled course start. Receipts and payments are recorded on the effective payment date.",
+  ],
+  confirmedMarginBasis: [
+    "Bekannter Auftragswert abzüglich vereinbarter Dozentenvergütung, vor weiteren Kosten und Steuern.",
+    "Known contract value less agreed lecturer compensation, before other costs and taxes.",
+  ],
+  marginData: ["Marge je Monat", "Margin by month"],
   revenueForecastTimingShort: [
     "Auftragswerte nach geplantem Kursbeginn. Zahlungen können später eingehen.",
     "Contract values by scheduled course start. Payments may arrive later.",

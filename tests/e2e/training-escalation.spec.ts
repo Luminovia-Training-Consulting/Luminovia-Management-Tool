@@ -46,6 +46,7 @@ test("delegates a staffing issue and opens the shared task after a reload", asyn
     await page.getByLabel(/^(Sprache|Language)$/).selectOption("de");
     await page.getByLabel(/^(Farbschema|Theme)$/).selectOption("dark");
     await page.goto("/control-center");
+    await page.getByText("Zeitraum ändern", { exact: true }).click();
     const period = page.locator(".finance-period");
     const from = period.getByLabel("Zeitraum von", { exact: true });
     const until = period.getByLabel("Zeitraum bis (ausschließlich)", {
@@ -84,6 +85,7 @@ test("delegates a staffing issue and opens the shared task after a reload", asyn
     await from.fill(originalFrom);
     await until.fill(originalUntil);
     await period.getByRole("button", { name: "Zeitraum anzeigen" }).click();
+    await period.getByRole("button", { name: "Zeitraum anzeigen" }).press("Escape");
 
     await page
       .getByText("Kursbetrieb und Forderungen", { exact: true })

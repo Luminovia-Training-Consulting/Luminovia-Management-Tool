@@ -132,6 +132,7 @@ it("renders scoped Control Center findings and scenario controls without exposin
       name: "Bekannter Bruttoumsatz",
     }),
   ).not.toBeInTheDocument();
+  await user.click(screen.getByText("Optionales Szenario für offene Aufträge"));
   await user.clear(
     screen.getByLabelText(
       "Angenommene Wahrscheinlichkeit für offene Angebote und Anfragen (%)",
@@ -284,6 +285,7 @@ it("makes the forecast table a bilingual keyboard-reachable scroll group", async
   mount(<ControlCenterPage />);
   const table = await screen.findByRole("table");
   const scroll = table.parentElement!;
+  await user.click(screen.getByText("Optionales Szenario für offene Aufträge"));
   await user.click(
     screen.getByLabelText(
       "Angenommene Wahrscheinlichkeit für offene Angebote und Anfragen (%)",

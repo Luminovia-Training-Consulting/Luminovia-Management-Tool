@@ -80,6 +80,11 @@
   margin: 0;
 }
 
+.result-filter-panel .platform-filters {
+  margin: 0;
+  padding: 0;
+}
+
 .platform-revenue {
   margin: 1.6rem 0 2rem;
 }

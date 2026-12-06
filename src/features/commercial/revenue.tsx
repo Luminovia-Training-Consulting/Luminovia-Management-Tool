@@ -12,6 +12,7 @@ import { Download } from "lucide-react";
 import { useAuth } from "../auth/auth-context";
 import { money } from "../../lib/dates";
 import { Button } from "../../components/ui/button";
+import { ResultFilter } from "../../components/result-filter";
 import { ErrorState, Field, Loading } from "../../components/common";
 import { downloadCsv } from "./api";
 import {
@@ -58,6 +59,8 @@ export function RevenuePanel() {
   if (!access.data?.can_manage_gross) return null;
   if (report.isPending) return <Loading />;
   if (report.isError) return <ErrorState retry={() => void report.refetch()} />;
+  const activeFilters =
+    Number(Boolean(search.trim())) + Number(Boolean(currency));
   return (
     <section className="platform-revenue">
       <div className="commercial-section-heading">
@@ -98,29 +101,49 @@ export function RevenuePanel() {
           {t("exportRevenue")}
         </Button>
       </div>
-      <div className="platform-filters panel">
-        <Field id="revenue-search" label={t("revenueSearch")}>
-          <input
-            id="revenue-search"
-            type="search"
-            value={search}
-            onChange={(event) => setSearch(event.target.value)}
-          />
-        </Field>
-        <Field id="revenue-currency" label={common("currency")}>
-          <select
-            id="revenue-currency"
-            value={currency}
-            onChange={(event) => setCurrency(event.target.value)}
-          >
-            <option value="">{t("allCurrencies")}</option>
-            {currencyCodes.map((code) => (
-              <option key={code} value={code}>
-                {code}
-              </option>
-            ))}
-          </select>
-        </Field>
+      <div className="result-tools">
+        <p className="result-filter-context">
+          {t("revenueMatches", { count: rows.length })}
+          {currency && ` · ${currency}`}
+        </p>
+        <ResultFilter label={t("revenueFilters")} activeCount={activeFilters}>
+          <div className="platform-filters">
+            <Field id="revenue-search" label={t("revenueSearch")}>
+              <input
+                id="revenue-search"
+                type="search"
+                value={search}
+                onChange={(event) => setSearch(event.target.value)}
+              />
+            </Field>
+            <Field id="revenue-currency" label={common("currency")}>
+              <select
+                id="revenue-currency"
+                value={currency}
+                onChange={(event) => setCurrency(event.target.value)}
+              >
+                <option value="">{t("allCurrencies")}</option>
+                {currencyCodes.map((code) => (
+                  <option key={code} value={code}>
+                    {code}
+                  </option>
+                ))}
+              </select>
+            </Field>
+            {activeFilters > 0 && (
+              <Button
+                type="button"
+                variant="ghost"
+                onClick={() => {
+                  setSearch("");
+                  setCurrency("");
+                }}
+              >
+                {t("resetRevenueFilters")}
+              </Button>
+            )}
+          </div>
+        </ResultFilter>
       </div>
       {totals.length ? (
         <div className="platform-spend-grid">

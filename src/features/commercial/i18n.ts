@@ -133,6 +133,14 @@ const pairs: Record<string, [string, string]> = {
     "Showing {{shown}} of {{total}} entries",
   ],
   earnings: ["Vereinbarte Honorare", "Accepted earnings"],
+  financeSummary: [
+    "Honorare und Zahlungen im Überblick",
+    "Fees and payments summary",
+  ],
+  financeSummaryBasis: [
+    "Alle sichtbaren Zeiträume, je Originalwährung. Honorare stammen aus bestätigten Aufträgen. Rechnungsbeträge, offene Beträge und erfasste Zahlungen stammen aus den jeweiligen Rechnungen.",
+    "All visible periods, by original currency. Fees come from confirmed assignments. Invoiced and outstanding amounts and recorded payments come from their invoices.",
+  ],
   expected: ["Erwartet", "Expected"],
   invoiceReviewStage: ["Prüfung erforderlich", "Review required"],
   invoiceEarly: ["Früh im Zahlungsziel", "Before the payment-term midpoint"],
@@ -144,6 +152,13 @@ const pairs: Record<string, [string, string]> = {
   invoiceOverdue: ["Überfällig", "Overdue"],
   invoicePaidStatus: ["Bezahlt", "Paid"],
   invoiceOutstanding: ["Offener Betrag", "Outstanding"],
+  invoiceFilters: ["Rechnungen filtern", "Filter invoices"],
+  resetInvoiceFilters: [
+    "Rechnungsfilter zurücksetzen",
+    "Reset invoice filters",
+  ],
+  invoiceMatches_one: ["{{count}} Rechnung", "{{count}} invoice"],
+  invoiceMatches_other: ["{{count}} Rechnungen", "{{count}} invoices"],
   financeTrends: ["Monatliche Entwicklung", "Monthly trends"],
   earningsTrendSource: [
     "Eigene oder ausdrücklich freigegebene Honorare nach lokalem Terminmonat; Originalwährungen bleiben getrennt.",

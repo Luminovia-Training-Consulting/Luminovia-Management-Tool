@@ -48,6 +48,7 @@ import { dateTime, formatUtcDate, money, zonedInstant } from "../../lib/dates";
 import { requireOnline, useOnline } from "../../lib/online";
 import { Button } from "../../components/ui/button";
 import { Dialog } from "../../components/ui/dialog";
+import { ResultFilter } from "../../components/result-filter";
 import {
   ErrorState,
   Field,
@@ -65,6 +66,7 @@ import {
   invoicesDueFirst,
   invoicesQuery,
   invoiceSeriesRecordsQuery,
+  monthlyInvoiceTrend,
   paymentsQuery,
 } from "./api";
 import type { EarningRecord, InvoicePayment, InvoiceRecord } from "./types";
@@ -1249,12 +1251,53 @@ export function FinancePage({
       today,
     ],
   );
-  const summaries = useMemo(
-    () => groupedEarnings(earnings.data ?? []),
-    [earnings.data],
-  );
+  const summaries = useMemo(() => {
+    const earningGroups = groupedEarnings(earnings.data ?? []);
+    const invoiceMonths = monthlyInvoiceTrend(invoices.data ?? []);
+    return currencyCodes.flatMap((currency) => {
+      const fees = earningGroups.find((group) => group.currency === currency);
+      const months = invoiceMonths.filter(
+        (month) => month.currency === currency,
+      );
+      if (!fees && months.length === 0) return [];
+      const sum = (field: "invoiced" | "outstanding" | "paid") =>
+        months.reduce(
+          (cents, month) => cents + Math.round(month[field] * 100),
+          0,
+        ) / 100;
+      // Fees and invoices have separate sources. A single invoice can cover
+      // several assignments, and partially paid invoices contribute cash.
+      return [
+        {
+          currency,
+          agreed: fees
+            ? fees.expected +
+              fees.review +
+              fees.completed +
+              fees.invoiced +
+              fees.paid
+            : null,
+          invoiced: sum("invoiced"),
+          outstanding: sum("outstanding"),
+          paid: sum("paid"),
+        },
+      ];
+    });
+  }, [earnings.data, invoices.data]);
   const trendSource = manager || canSubmit ? "earnings" : "invoices";
   const trendQuery = trendSource === "earnings" ? earnings : invoices;
+  const invoiceFilterCount = [
+    invoiceSearch,
+    invoiceStatus,
+    invoiceLabel,
+    invoiceCurrency,
+  ].filter(Boolean).length;
+  function resetInvoiceFilters() {
+    setInvoiceSearch("");
+    setInvoiceStatus("");
+    setInvoiceLabel("");
+    setInvoiceCurrency("");
+  }
   return (
     <>
       <header className="finance-overview-header">
@@ -1292,6 +1335,53 @@ export function FinancePage({
         />
       </header>
       <div className="section-stack finance-overview">
+        {mayRead &&
+          earnings.isSuccess &&
+          invoices.isSuccess &&
+          summaries.length > 0 && (
+            <section aria-label={t("financeSummary")}>
+              <h2>{t("financeSummary")}</h2>
+              <p className="muted commercial-small">
+                {t("financeSummaryBasis")}
+              </p>
+              <div className="commercial-currency-grid">
+                {summaries.map((group) => (
+                  <section
+                    className="panel commercial-currency"
+                    key={group.currency}
+                  >
+                    <div className="commercial-section-heading">
+                      <h3>{group.currency}</h3>
+                      <Wallet size={21} aria-hidden="true" />
+                    </div>
+                    <dl>
+                      {(
+                        [
+                          ["agreed", "earnings"],
+                          ["invoiced", "invoiced"],
+                          ["outstanding", "invoiceOutstanding"],
+                          ["paid", "paid"],
+                        ] as const
+                      ).map(([field, label]) => (
+                        <div key={field}>
+                          <dt>{t(label)}</dt>
+                          <dd>
+                            {group[field] === null
+                              ? "—"
+                              : money(
+                                  group[field],
+                                  group.currency,
+                                  i18n.language,
+                                )}
+                          </dd>
+                        </div>
+                      ))}
+                    </dl>
+                  </section>
+                ))}
+              </div>
+            </section>
+          )}
         {manager && (
           <Suspense fallback={<Loading />}>
             <RevenueForecast actor={actor} zone={zone} compact />
@@ -1361,43 +1451,7 @@ export function FinancePage({
         />
       ) : mayRead && earnings.isSuccess && invoices.isSuccess ? (
         <>
-          {summaries.length ? (
-            <div className="commercial-currency-grid">
-              {summaries.map((group) => (
-                <section
-                  className="panel commercial-currency"
-                  key={group.currency}
-                >
-                  <div className="commercial-section-heading">
-                    <h2>{group.currency}</h2>
-                    <Wallet size={21} />
-                  </div>
-                  <dl>
-                    {(
-                      [
-                        "expected",
-                        "review",
-                        "completed",
-                        "invoiced",
-                        "paid",
-                      ] as const
-                    ).map((stage) => (
-                      <div key={stage}>
-                        <dt>
-                          {stage === "review"
-                            ? t("invoiceReviewStage")
-                            : t(stage)}
-                        </dt>
-                        <dd>
-                          {money(group[stage], group.currency, i18n.language)}
-                        </dd>
-                      </div>
-                    ))}
-                  </dl>
-                </section>
-              ))}
-            </div>
-          ) : (
+          {summaries.length === 0 && (
             <div className="panel commercial-empty">
               <Wallet size={34} />
               <p>{t("noEarnings")}</p>
@@ -1521,72 +1575,96 @@ export function FinancePage({
                 {t("exportInvoices")}
               </Button>
             </div>
-            <div className="panel platform-filters">
-              <Field id="invoice-search" label={platformText("invoiceSearch")}>
-                <input
-                  id="invoice-search"
-                  type="search"
-                  value={invoiceSearch}
-                  onChange={(event) => setInvoiceSearch(event.target.value)}
-                />
-              </Field>
-              <Field
-                id="invoice-status-filter"
-                label={platformText("invoiceStatus")}
+            <div className="result-tools">
+              <p className="result-filter-context">
+                {t("invoiceMatches", { count: visibleInvoices.length })}
+              </p>
+              <ResultFilter
+                label={t("invoiceFilters")}
+                activeCount={invoiceFilterCount}
               >
-                <select
-                  id="invoice-status-filter"
-                  value={invoiceStatus}
-                  onChange={(event) => setInvoiceStatus(event.target.value)}
-                >
-                  <option value="">{platformText("allStatuses")}</option>
-                  {[
-                    "submitted",
-                    "approved",
-                    "paid",
-                    "rejected",
-                    "cancelled",
-                  ].map((status) => (
-                    <option key={status} value={status}>
-                      {t(status)}
-                    </option>
-                  ))}
-                </select>
-              </Field>
-              <Field
-                id="invoice-label-filter"
-                label={platformText("invoiceLabels")}
-              >
-                <select
-                  id="invoice-label-filter"
-                  value={invoiceLabel}
-                  onChange={(event) => setInvoiceLabel(event.target.value)}
-                >
-                  <option value="">{platformText("allLabels")}</option>
-                  {invoiceLabels.map((label) => (
-                    <option key={label} value={label}>
-                      {label}
-                    </option>
-                  ))}
-                </select>
-              </Field>
-              <Field
-                id="invoice-currency-filter"
-                label={i18n.getFixedT(i18n.language)("currency")}
-              >
-                <select
-                  id="invoice-currency-filter"
-                  value={invoiceCurrency}
-                  onChange={(event) => setInvoiceCurrency(event.target.value)}
-                >
-                  <option value="">{platformText("allCurrencies")}</option>
-                  {currencyCodes.map((code) => (
-                    <option key={code} value={code}>
-                      {code}
-                    </option>
-                  ))}
-                </select>
-              </Field>
+                <div className="platform-filters">
+                  <Field
+                    id="invoice-search"
+                    label={platformText("invoiceSearch")}
+                  >
+                    <input
+                      id="invoice-search"
+                      type="search"
+                      value={invoiceSearch}
+                      onChange={(event) => setInvoiceSearch(event.target.value)}
+                    />
+                  </Field>
+                  <Field
+                    id="invoice-status-filter"
+                    label={platformText("invoiceStatus")}
+                  >
+                    <select
+                      id="invoice-status-filter"
+                      value={invoiceStatus}
+                      onChange={(event) => setInvoiceStatus(event.target.value)}
+                    >
+                      <option value="">{platformText("allStatuses")}</option>
+                      {[
+                        "submitted",
+                        "approved",
+                        "paid",
+                        "rejected",
+                        "cancelled",
+                      ].map((status) => (
+                        <option key={status} value={status}>
+                          {t(status)}
+                        </option>
+                      ))}
+                    </select>
+                  </Field>
+                  <Field
+                    id="invoice-label-filter"
+                    label={platformText("invoiceLabels")}
+                  >
+                    <select
+                      id="invoice-label-filter"
+                      value={invoiceLabel}
+                      onChange={(event) => setInvoiceLabel(event.target.value)}
+                    >
+                      <option value="">{platformText("allLabels")}</option>
+                      {invoiceLabels.map((label) => (
+                        <option key={label} value={label}>
+                          {label}
+                        </option>
+                      ))}
+                    </select>
+                  </Field>
+                  <Field
+                    id="invoice-currency-filter"
+                    label={i18n.getFixedT(i18n.language)("currency")}
+                  >
+                    <select
+                      id="invoice-currency-filter"
+                      value={invoiceCurrency}
+                      onChange={(event) =>
+                        setInvoiceCurrency(event.target.value)
+                      }
+                    >
+                      <option value="">{platformText("allCurrencies")}</option>
+                      {currencyCodes.map((code) => (
+                        <option key={code} value={code}>
+                          {code}
+                        </option>
+                      ))}
+                    </select>
+                  </Field>
+                  {invoiceFilterCount > 0 && (
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      onClick={resetInvoiceFilters}
+                    >
+                      {t("resetInvoiceFilters")}
+                    </Button>
+                  )}
+                </div>
+              </ResultFilter>
             </div>
             {visibleInvoices.length ? (
               <FinanceRows
@@ -1620,6 +1698,15 @@ export function FinancePage({
               <div className="panel commercial-empty">
                 <Receipt size={34} />
                 <p>{t("noInvoices")}</p>
+                {invoiceFilterCount > 0 && (
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    onClick={resetInvoiceFilters}
+                  >
+                    {t("resetInvoiceFilters")}
+                  </Button>
+                )}
               </div>
             )}
           </section>

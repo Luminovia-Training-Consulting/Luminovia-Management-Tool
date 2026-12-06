@@ -13,6 +13,7 @@ const de = {
   from: "Zeitraum von",
   until: "Zeitraum bis (ausschließlich)",
   apply: "Zeitraum anzeigen",
+  changePeriod: "Zeitraum ändern",
   appliedPeriod:
     "Angewendeter Zeitraum vom {{from}} bis {{until}} (Enddatum ausgeschlossen)",
   unappliedPeriod: "Änderung noch nicht übernommen",
@@ -109,6 +110,7 @@ const de = {
   suppressed: "Bewertung wird erst ab drei Rückmeldungen angezeigt.",
   rating: "Durchschnitt {{value}} von 5",
   forecast: "Finanzszenario",
+  scenarioSettings: "Optionales Szenario für offene Aufträge",
   probability:
     "Angenommene Wahrscheinlichkeit für offene Angebote und Anfragen (%)",
   calculate: "Szenario berechnen",
@@ -155,6 +157,7 @@ const en: Record<keyof typeof de, string> = {
   from: "Period from",
   until: "Period until (exclusive)",
   apply: "Show period",
+  changePeriod: "Change period",
   appliedPeriod: "Applied period {{from}} to {{until}} (end date excluded)",
   unappliedPeriod: "Changes haven’t been applied",
   resetPeriodDraft: "Reset date inputs",
@@ -247,6 +250,7 @@ const en: Record<keyof typeof de, string> = {
   suppressed: "Ratings appear only after at least three responses.",
   rating: "Average {{value}} out of 5",
   forecast: "Financial scenario",
+  scenarioSettings: "Optional scenario for open work",
   probability: "Assumed probability for open offers and requests (%)",
   calculate: "Calculate scenario",
   forecastExport: "Download financial scenario as CSV",

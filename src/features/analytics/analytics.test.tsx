@@ -189,13 +189,15 @@ it("shows known platform margin as a signed period total, with a missing-revenue
     "staff",
     true,
   );
-  const heading = await screen.findByRole("heading", {
-    name: "Known platform margin",
+  const disclosure = await screen.findByText("Known platform margin", {
+    selector: "summary",
   });
-  const margin = within(heading.closest("section")!);
+  const outlook = within(disclosure.closest("section")!);
+  await userEvent.click(disclosure);
+  const margin = within(disclosure.closest("details")!);
   expect(margin.getByText("€175.00", { selector: "dd" })).toBeVisible();
-  expect(margin.getByText(/has no contract amount/)).toBeVisible();
-  await userEvent.click(margin.getByText("Monthly values as a table"));
+  expect(outlook.getByText(/has no contract amount/)).toBeVisible();
+  await userEvent.click(margin.getByText("Margin by month"));
   expect(margin.getByText("-€25.00", { selector: "td" })).toBeVisible();
 });
 
@@ -295,6 +297,7 @@ it("keeps company finance separate from teaching income and uses original curren
     screen.queryByRole("option", { name: "Contract fees" }),
   ).not.toBeInTheDocument();
   expect(screen.queryByLabelText("Show in the assignment chart")).toBeNull();
+  await user.click(screen.getByText("Filter report", { selector: "summary" }));
   await user.selectOptions(screen.getByLabelText("View"), "company");
   await screen.findByRole("option", { name: "Contract fees" });
   expect(
@@ -360,6 +363,9 @@ it("applies a selected staff company and an inclusive date range, with German la
   expect(
     screen.getByRole("heading", { name: "Unterrichtsstunden pro Monat" }),
   ).toBeInTheDocument();
+  await user.click(
+    screen.getByText("Auswertung filtern", { selector: "summary" }),
+  );
   await user.selectOptions(screen.getByLabelText("Unternehmen"), company);
 
   await user.click(screen.getByText("Eigenen Zeitraum wählen"));
@@ -380,7 +386,7 @@ it("applies a selected staff company and an inclusive date range, with German la
   );
 });
 
-it("applies the finance scenario probability and hides the global scenario when a company is selected", async () => {
+it("shows only confirmed costs, supports changing the window, and hides the global outlook for one company", async () => {
   const user = userEvent.setup();
   openAnalytics(
     {
@@ -400,14 +406,17 @@ it("applies the finance scenario probability and hides the global scenario when 
   );
   const scenario = within(
     (
-      await screen.findByRole("heading", { name: "Open work scenario" })
+      await screen.findByRole("heading", { name: "Confirmed work outlook" })
     ).closest("section")!,
   );
-  await scenario.findByText("Estimated lecturer costs", { selector: "dt" });
-  expect(scenario.getByText("Estimate unavailable")).toBeVisible();
-  expect(scenario.queryByText("Estimated known contract fees")).toBeNull();
+  await scenario.findByText("Confirmed lecturer costs", { selector: "dt" });
+  expect(scenario.queryByText("Confirmed known revenue")).toBeNull();
+  expect(scenario.queryByLabelText("Acceptance probability")).toBeNull();
   await user.click(scenario.getByText("Monthly values as a table"));
-  expect(scenario.getByText("€100.00", { selector: "td" })).toBeVisible();
+  expect(scenario.getAllByText("€0.00", { selector: "td" })).toHaveLength(2);
+  await user.click(
+    scenario.getByText("Period and currency", { selector: "summary" }),
+  );
   await user.selectOptions(screen.getByLabelText("Forecast window"), "30");
   const request = rpc.mock.calls
     .filter(([name]) => name === "finance_forecast")
@@ -418,20 +427,17 @@ it("applies the finance scenario probability and hides the global scenario when 
       "days",
     ).days,
   ).toBe(30);
-  await user.selectOptions(
-    screen.getByLabelText("Acceptance probability"),
-    "0.75",
-  );
   await waitFor(() =>
     expect(rpc).toHaveBeenCalledWith(
       "finance_forecast",
-      expect.objectContaining({ p_pipeline_probability: 0.75 }),
+      expect.objectContaining({ p_pipeline_probability: 0 }),
     ),
   );
+  await user.click(screen.getByText("Filter report", { selector: "summary" }));
   await user.selectOptions(screen.getByLabelText("Company"), company);
   await screen.findByRole("heading", { name: "Confirmed assignments" });
   expect(
-    screen.queryByRole("heading", { name: "Open work scenario" }),
+    screen.queryByRole("heading", { name: "Confirmed work outlook" }),
   ).not.toBeInTheDocument();
 });
 
@@ -496,10 +502,10 @@ it("keeps real zero margins and hides the margin disclosure for an empty forecas
     within(margin.closest("details")!).getAllByText("€0.00", {
       selector: "dd",
     }),
-  ).toHaveLength(2);
+  ).toHaveLength(1);
 
   await user.click(
-    screen.getByText("Adjust forecast", { exact: false, selector: "summary" }),
+    screen.getByText("Period and currency", { selector: "summary" }),
   );
   await user.selectOptions(screen.getByLabelText("Forecast window"), "30");
   expect(
@@ -510,7 +516,7 @@ it("keeps real zero margins and hides the margin disclosure for an empty forecas
   ).not.toBeInTheDocument();
 });
 
-it("combines confirmed and already weighted contract amounts without masking missing prices", async () => {
+it("breaks out confirmed fees and recorded payments without counting the open pipeline", async () => {
   const user = userEvent.setup();
   openAnalytics(
     {
@@ -525,11 +531,13 @@ it("combines confirmed and already weighted contract amounts without masking mis
     true,
   );
   const revenue = within(
-    (await screen.findByRole("heading", { name: "Expected revenue" })).closest(
-      "section",
-    )!,
+    (
+      await screen.findByRole("heading", { name: "Confirmed work outlook" })
+    ).closest("section")!,
   );
-  expect(revenue.getByText("€1,800.00", { selector: "dd" })).toBeVisible();
+  expect(
+    await revenue.findByText("€1,500.00", { selector: "dd" }),
+  ).toBeVisible();
   expect(revenue.getByText(/one confirmed assignment/i)).toBeVisible();
   const cash = within(
     screen
@@ -540,24 +548,9 @@ it("combines confirmed and already weighted contract amounts without masking mis
   expect(cash.getByText("€340.00", { selector: "td" })).toBeVisible();
   expect(cash.getByText("€140.00", { selector: "td" })).toBeVisible();
   await user.click(revenue.getByText("Monthly values as a table"));
-  expect(revenue.getByText("€1,200.00", { selector: "td" })).toBeVisible();
-  const costs = within(
-    screen
-      .getByRole("heading", { name: "Monthly lecturer costs" })
-      .closest("section")!,
-  );
-  expect(costs.getByText("Estimate unavailable")).toBeVisible();
-  await user.selectOptions(
-    screen.getByLabelText("Acceptance probability"),
-    "0",
-  );
-  await waitFor(() => {
-    expect(
-      screen.getByText("Expected known revenue", { selector: "dt" })
-        .nextElementSibling,
-    ).toHaveTextContent("€1,500.00");
-  });
-  expect(screen.queryByText("Estimate unavailable")).toBeNull();
+  expect(revenue.getByText("€1,000.00", { selector: "td" })).toBeVisible();
+  expect(revenue.queryByLabelText("Acceptance probability")).toBeNull();
+  expect(revenue.queryByText("Estimated known contract fees")).toBeNull();
 });
 
 it("shows an operations or a finance comparison without reloading the scoped report", async () => {
@@ -754,7 +747,7 @@ it("ignores a platform query parameter in a fixed personal analytics view", asyn
     finance.getByRole("columnheader", { name: "Confirmed, past" }),
   ).toBeInTheDocument();
   expect(
-    screen.queryByRole("heading", { name: "Open work scenario" }),
+    screen.queryByRole("heading", { name: "Confirmed work outlook" }),
   ).toBeNull();
   expect(
     rpc.mock.calls.filter(([name]) => name === "analytics_report"),

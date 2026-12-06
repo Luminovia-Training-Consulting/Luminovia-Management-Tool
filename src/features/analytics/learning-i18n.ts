@@ -33,6 +33,7 @@ const labels = {
   finished: ["Beendet", "Finished"],
   archived: ["Archiviert", "Archived"],
   resetFilters: ["Filter zurücksetzen", "Reset filters"],
+  reportFilters: ["Auswertung filtern", "Filter report"],
   search: ["Kurs oder Klasse suchen", "Search course or class"],
   applySearch: ["Suchen", "Search"],
   zone: ["Zeitzone der Auswertung: {{zone}}", "Report time zone: {{zone}}"],

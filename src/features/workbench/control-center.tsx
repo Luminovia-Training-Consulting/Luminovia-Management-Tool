@@ -13,9 +13,10 @@ import { useQuery } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { useAuth } from "../auth/auth-context";
 import { permissionsQuery } from "../../lib/queries";
-import { dateTime, money } from "../../lib/dates";
+import { dateTime, formatUtcDate, money } from "../../lib/dates";
 import { useLoadOnIntersection } from "../../lib/use-load-on-intersection";
 import { Button } from "../../components/ui/button";
+import { ResultFilter } from "../../components/result-filter";
 import {
   ErrorState,
   Field,
@@ -284,8 +285,13 @@ export function ControlCenterPage() {
   return (
     <div className="control-center">
       <PageHeading title={t("controlCenter")} description={t("controlHelp")} />
-      <div className="control-toolbar">
-        <FinancePeriodFilter period={period} onChange={setPeriod} />
+      <div className="control-toolbar result-tools">
+        <p className="result-filter-context">
+          {t("appliedPeriod", {
+            from: formatUtcDate(period.from, i18n.language),
+            until: formatUtcDate(period.until, i18n.language),
+          })}
+        </p>
         {info && !query.isError && (
           <div className="control-toolbar-actions">
             <Button
@@ -300,6 +306,9 @@ export function ControlCenterPage() {
             ) && <Link to="/admin/audit">{t("openHistory")}</Link>}
           </div>
         )}
+        <ResultFilter label={t("changePeriod")}>
+          <FinancePeriodFilter period={period} onChange={setPeriod} />
+        </ResultFilter>
       </div>
       {info && !query.isError && <OperationalLinks info={info} />}
       {permissions.data?.includes("courses.manage") && (
@@ -525,29 +534,32 @@ export function ControlCenterPage() {
         <section className="panel control-forecast" aria-label={t("forecast")}>
           <h2>{t("forecast")}</h2>
           <p>{t("forecastHelp")}</p>
-          <form
-            className="finance-scenario"
-            onSubmit={(event) => {
-              event.preventDefault();
-              const value = Number(draftProbability);
-              if (Number.isFinite(value) && value >= 0 && value <= 100)
-                setProbability(value / 100);
-            }}
-          >
-            <Field id="pipeline-probability" label={t("probability")}>
-              <input
-                id="pipeline-probability"
-                type="number"
-                required
-                min="0"
-                max="100"
-                step="1"
-                value={draftProbability}
-                onChange={(event) => setDraftProbability(event.target.value)}
-              />
-            </Field>
-            <Button type="submit">{t("calculate")}</Button>
-          </form>
+          <details className="control-scenario-settings">
+            <summary>{t("scenarioSettings")}</summary>
+            <form
+              className="finance-scenario"
+              onSubmit={(event) => {
+                event.preventDefault();
+                const value = Number(draftProbability);
+                if (Number.isFinite(value) && value >= 0 && value <= 100)
+                  setProbability(value / 100);
+              }}
+            >
+              <Field id="pipeline-probability" label={t("probability")}>
+                <input
+                  id="pipeline-probability"
+                  type="number"
+                  required
+                  min="0"
+                  max="100"
+                  step="1"
+                  value={draftProbability}
+                  onChange={(event) => setDraftProbability(event.target.value)}
+                />
+              </Field>
+              <Button type="submit">{t("calculate")}</Button>
+            </form>
+          </details>
           {forecast.isPending ? (
             <Loading />
           ) : forecast.isError ? (

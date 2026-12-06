@@ -254,6 +254,35 @@ it("pages accepted earnings within their own region", async () => {
   ).not.toBeInTheDocument();
 });
 
+it("summarises agreed fees and partial invoice payments from separate sources", async () => {
+  earnings = [
+    { ...earning("eur-a"), stage: "invoiced", invoice_id: "invoice-a" },
+    { ...earning("eur-b"), stage: "invoiced", invoice_id: "invoice-a" },
+    earning("aud-a", "AUD"),
+  ];
+  invoices = [{ ...invoice(), claim_ids: ["eur-a", "eur-b"] }];
+  view();
+  const summary = await screen.findByRole("region", {
+    name: "Honorare und Zahlungen im Überblick",
+  });
+  const euro = within(
+    within(summary).getByRole("heading", { name: "EUR" }).closest("section")!,
+  );
+  expect(
+    euro.getByText("Vereinbarte Honorare").nextElementSibling,
+  ).toHaveTextContent(/240,00\s*€/);
+  expect(
+    euro.getByText("In Rechnung gestellt").nextElementSibling,
+  ).toHaveTextContent(/120,00\s*€/);
+  expect(euro.getByText("Offener Betrag").nextElementSibling).toHaveTextContent(
+    /100,00\s*€/,
+  );
+  expect(euro.getByText("Bezahlt").nextElementSibling).toHaveTextContent(
+    /20,00\s*€/,
+  );
+  expect(within(summary).getByRole("heading", { name: "AUD" })).toBeVisible();
+});
+
 it("formats only the latest twelve months per currency and reuses the history calculation", () => {
   const history = [
     ...Array.from({ length: 18 }, (_, index) => {
@@ -313,6 +342,9 @@ it("limits mounted invoices while searches and exports span the REST response ca
     region().getByRole("button", { name: "Weitere Einträge laden" }),
   );
   expect(region().getAllByRole("article")).toHaveLength(24);
+  await userEvent.click(
+    screen.getByText("Rechnungen filtern", { selector: "summary" }),
+  );
   const search = screen.getByRole("searchbox", {
     name: "Rechnungen durchsuchen",
   });

@@ -356,6 +356,10 @@ const pairs: Record<string, [string, string]> = {
   invoiceStatus: ["Rechnungsstatus", "Invoice status"],
   allStatuses: ["Alle Status", "All statuses"],
   allCurrencies: ["Alle Währungen", "All currencies"],
+  revenueFilters: ["Umsätze filtern", "Filter revenue"],
+  resetRevenueFilters: ["Umsatzfilter zurücksetzen", "Reset revenue filters"],
+  revenueMatches_one: ["{{count}} Auftrag", "{{count}} assignment"],
+  revenueMatches_other: ["{{count}} Aufträge", "{{count}} assignments"],
   requestStatus: ["Anfragestatus", "Request status"],
   platformVisibility: [
     "Volle Auftragspreise und Plattformanteile sind nur für die autorisierten Rollen sichtbar.",

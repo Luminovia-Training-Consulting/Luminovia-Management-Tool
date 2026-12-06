@@ -42,7 +42,8 @@ import {
   type ChartSeries,
 } from "./charts";
 import { LearningExportControls } from "./learning-export-controls";
-import { PeriodForm, Totals } from "./report-ui";
+import { PeriodForm, Totals, reportDateLabel } from "./report-ui";
+import { ResultFilter } from "../../components/result-filter";
 import "./learning-i18n";
 
 const presets = ["around", "historyYear", "nextQuarter"] as const;
@@ -340,7 +341,7 @@ function LearningAnalyticsView({
   access: LearningAnalyticsAccess;
   fixedScope?: FinanceScope;
 }) {
-  const { t } = useTranslation("learningAnalytics");
+  const { t, i18n } = useTranslation("learningAnalytics");
   const cache = useQueryClient();
   const [selectedScope, setScope] = useState<AnalyticsScope>();
   const [organisationId, setOrganisation] = useState("");
@@ -408,113 +409,132 @@ function LearningAnalyticsView({
 
   return (
     <>
-      <section className="panel">
-        <div className="analytics-filters">
-          {scopes.length > 1 && (
-            <Field id="learning-scope" label={t("scope")}>
+      <div className="result-tools">
+        <p className="result-filter-context">
+          {reportDateLabel(period, i18n.language)}
+          {organisation && scope !== "personal"
+            ? ` · ${organisation.name}`
+            : ""}
+          {status !== "all" ? ` · ${t(status)}` : ""}
+        </p>
+        <ResultFilter
+          label={t("reportFilters")}
+          activeCount={
+            Number(scope === "staff" && Boolean(organisation)) +
+            Number(Boolean(periodOverride) || preset !== "around") +
+            Number(status !== "all") +
+            Number(Boolean(search))
+          }
+        >
+          <div className="analytics-filters">
+            {scopes.length > 1 && (
+              <Field id="learning-scope" label={t("scope")}>
+                <select
+                  value={scope}
+                  onChange={(event) => {
+                    setScope(event.target.value as AnalyticsScope);
+                    setOrganisation("");
+                    setPage(1);
+                  }}
+                >
+                  {scopes.map((value) => (
+                    <option key={value} value={value}>
+                      {t(value)}
+                    </option>
+                  ))}
+                </select>
+              </Field>
+            )}
+            {scope !== "personal" && organisations.length > 0 && (
+              <Field id="learning-company" label={t("organisation")}>
+                <select
+                  value={organisation?.id ?? ""}
+                  onChange={(event) => {
+                    setOrganisation(event.target.value);
+                    setPage(1);
+                  }}
+                >
+                  {scope === "staff" && (
+                    <option value="">{t("allOrganisations")}</option>
+                  )}
+                  {organisations.map(({ id, name }) => (
+                    <option key={id} value={id}>
+                      {name}
+                    </option>
+                  ))}
+                </select>
+              </Field>
+            )}
+            <Field id="learning-period" label={t("period")}>
               <select
-                value={scope}
+                value={periodOverride ? "custom" : preset}
                 onChange={(event) => {
-                  setScope(event.target.value as AnalyticsScope);
-                  setOrganisation("");
+                  setPreset(event.target.value as AnalyticsPreset);
+                  setPeriod(undefined);
                   setPage(1);
                 }}
               >
-                {scopes.map((value) => (
+                {periodOverride && (
+                  <option value="custom">{t("custom")}</option>
+                )}
+                {presets.map((value) => (
                   <option key={value} value={value}>
                     {t(value)}
                   </option>
                 ))}
               </select>
             </Field>
-          )}
-          {scope !== "personal" && organisations.length > 0 && (
-            <Field id="learning-company" label={t("organisation")}>
+            <Field id="learning-status" label={t("status")}>
               <select
-                value={organisation?.id ?? ""}
+                value={status}
                 onChange={(event) => {
-                  setOrganisation(event.target.value);
+                  setStatus(learningReportStatus.parse(event.target.value));
                   setPage(1);
                 }}
               >
-                {scope === "staff" && (
-                  <option value="">{t("allOrganisations")}</option>
-                )}
-                {organisations.map(({ id, name }) => (
-                  <option key={id} value={id}>
-                    {name}
+                {learningReportStatus.options.map((value) => (
+                  <option key={value} value={value}>
+                    {t(value)}
                   </option>
                 ))}
               </select>
             </Field>
-          )}
-          <Field id="learning-period" label={t("period")}>
-            <select
-              value={periodOverride ? "custom" : preset}
-              onChange={(event) => {
-                setPreset(event.target.value as AnalyticsPreset);
-                setPeriod(undefined);
-                setPage(1);
-              }}
-            >
-              {periodOverride && <option value="custom">{t("custom")}</option>}
-              {presets.map((value) => (
-                <option key={value} value={value}>
-                  {t(value)}
-                </option>
-              ))}
-            </select>
-          </Field>
-          <Field id="learning-status" label={t("status")}>
-            <select
-              value={status}
-              onChange={(event) => {
-                setStatus(learningReportStatus.parse(event.target.value));
-                setPage(1);
-              }}
-            >
-              {learningReportStatus.options.map((value) => (
-                <option key={value} value={value}>
-                  {t(value)}
-                </option>
-              ))}
-            </select>
-          </Field>
-        </div>
-        <PeriodForm
-          idPrefix="learning-dates"
-          key={`${period.from}/${period.through}/${dateFormVersion}`}
-          period={period}
-          onApply={(next) => {
-            setPeriod(next);
-            setPage(1);
-          }}
-        />
-        <form
-          className="analytics-filters analytics-date-filters"
-          onSubmit={searchCourses}
-        >
-          <Field id="learning-search" label={t("search")}>
-            <input
-              type="search"
-              name="search"
-              maxLength={120}
-              value={searchDraft}
-              onChange={(event) => setSearchDraft(event.target.value)}
-            />
-          </Field>
-          <Button type="submit" variant="secondary">
-            {t("applySearch")}
-          </Button>
-        </form>
-        <div className="analytics-filter-footer">
-          <p className="analytics-muted">{t("zone", { zone })}</p>
-          <Button type="button" variant="ghost" onClick={resetFilters}>
-            {t("resetFilters")}
-          </Button>
-        </div>
-        <p className="analytics-muted">{t("cohortBasis")}</p>
-      </section>
+          </div>
+          <PeriodForm
+            idPrefix="learning-dates"
+            key={`${period.from}/${period.through}/${dateFormVersion}`}
+            period={period}
+            onApply={(next) => {
+              setPeriod(next);
+              setPage(1);
+            }}
+          />
+          <form
+            className="analytics-filters analytics-date-filters"
+            onSubmit={searchCourses}
+          >
+            <Field id="learning-search" label={t("search")}>
+              <input
+                type="search"
+                name="search"
+                maxLength={120}
+                value={searchDraft}
+                onChange={(event) => setSearchDraft(event.target.value)}
+              />
+            </Field>
+            <Button type="submit" variant="secondary">
+              {t("applySearch")}
+            </Button>
+          </form>
+          <div className="analytics-filter-footer">
+            <p className="analytics-muted">{t("zone", { zone })}</p>
+            <Button type="button" variant="ghost" onClick={resetFilters}>
+              {t("resetFilters")}
+            </Button>
+          </div>
+        </ResultFilter>
+      </div>
+      <p className="analytics-muted">{t("cohortBasis")}</p>
       {query.isPending ? (
         <Loading />
       ) : query.isError ? (

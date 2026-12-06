@@ -12,6 +12,7 @@ import {
   PageHeading,
 } from "../../components/common";
 import { Button } from "../../components/ui/button";
+import { ResultFilter } from "../../components/result-filter";
 import { portalInternalEdition } from "../../lib/installation-brand";
 import { useAuth } from "../auth/auth-context";
 import RevenueForecast from "./revenue-forecast";
@@ -29,7 +30,11 @@ import {
   type AnalyticsAccess,
   type AnalyticsCurrency,
 } from "./schema";
-import { PeriodForm, ReportingPeriodSelect } from "./report-ui";
+import {
+  PeriodForm,
+  ReportingPeriodSelect,
+  reportDateLabel,
+} from "./report-ui";
 import "./i18n";
 
 function AnalyticsView({
@@ -41,7 +46,7 @@ function AnalyticsView({
   access: AnalyticsAccess;
   fixedScope?: FinanceScope;
 }) {
-  const { t } = useTranslation("analytics");
+  const { t, i18n } = useTranslation("analytics");
   const [searchParams, setSearchParams] = useSearchParams();
   const requestedScope = searchParams.get("scope");
   const [companyId, setCompanyId] = useState("");
@@ -111,101 +116,116 @@ function AnalyticsView({
 
   return (
     <>
-      <section className="panel">
-        <div className="analytics-filters">
-          {scopes.length > 1 && (
-            <Field id="analytics-scope" label={t("scope")}>
-              <select
-                value={scope}
-                onChange={(event) => {
-                  setPreset("around");
-                  setCustomPeriod(null);
-                  resetDateForm((version) => version + 1);
-                  setSearchParams(
-                    (previous) => {
-                      const next = new URLSearchParams(previous);
-                      next.set("scope", event.target.value);
-                      return next;
-                    },
-                    { replace: true },
-                  );
-                }}
-              >
-                {scopes.map((item) => (
-                  <option key={item} value={item}>
-                    {t(item)}
-                  </option>
-                ))}
-              </select>
-            </Field>
-          )}
-          {scope === "company" && (
-            <Field id="analytics-company" label={t("organisation")}>
-              <select
-                value={company?.id}
-                onChange={(event) => setCompanyId(event.target.value)}
-              >
-                {companies.map(({ id, name }) => (
-                  <option key={id} value={id}>
-                    {name}
-                  </option>
-                ))}
-              </select>
-            </Field>
-          )}
-          {scope === "staff" && access.organisations.length > 8 && (
-            <Field id="analytics-company-search" label={t("companySearch")}>
-              <input
-                type="search"
-                value={companySearch}
-                maxLength={120}
-                onChange={(event) => setCompanySearch(event.target.value)}
-              />
-            </Field>
-          )}
-          {scope === "staff" && access.organisations.length > 0 && (
-            <Field id="analytics-staff-company" label={t("organisation")}>
-              <select
-                value={staffCompany?.id ?? ""}
-                onChange={(event) => setStaffCompanyId(event.target.value)}
-              >
-                <option value="">{t("allOrganisations")}</option>
-                {staffOptions.length === 0 && (
-                  <option disabled>{t("noCompanyMatches")}</option>
-                )}
-                {staffOptions.map(({ id, name }) => (
-                  <option key={id} value={id}>
-                    {name}
-                  </option>
-                ))}
-              </select>
-            </Field>
-          )}
-          <ReportingPeriodSelect
-            preset={preset}
-            custom={Boolean(customPeriod)}
-            staff={scope === "staff"}
-            onChange={(value) => {
-              setPreset(value);
-              setCustomPeriod(null);
-            }}
-          />
-        </div>
-        <details className="analytics-data">
-          <summary>{t("customDates")}</summary>
-          <PeriodForm
-            key={`${period.from}/${period.through}/${dateFormVersion}`}
-            period={period}
-            onApply={setCustomPeriod}
-          />
-        </details>
-        <div className="analytics-filter-footer">
-          <p className="analytics-muted">{t("timeZone", { zone })}</p>
-          <Button type="button" variant="ghost" onClick={resetFilters}>
-            {t("resetFilters")}
-          </Button>
-        </div>
-      </section>
+      <div className="result-tools">
+        <p className="result-filter-context">
+          {reportDateLabel(period, i18n.language)}
+          {(scope === "company" && company) ||
+          (scope === "staff" && staffCompany)
+            ? ` · ${(scope === "company" ? company : staffCompany)?.name}`
+            : ""}
+        </p>
+        <ResultFilter
+          label={t("reportFilters")}
+          activeCount={
+            Number(scope === "staff" && Boolean(staffCompany)) +
+            Number(Boolean(customPeriod) || preset !== "around")
+          }
+        >
+          <div className="analytics-filters">
+            {scopes.length > 1 && (
+              <Field id="analytics-scope" label={t("scope")}>
+                <select
+                  value={scope}
+                  onChange={(event) => {
+                    setPreset("around");
+                    setCustomPeriod(null);
+                    resetDateForm((version) => version + 1);
+                    setSearchParams(
+                      (previous) => {
+                        const next = new URLSearchParams(previous);
+                        next.set("scope", event.target.value);
+                        return next;
+                      },
+                      { replace: true },
+                    );
+                  }}
+                >
+                  {scopes.map((item) => (
+                    <option key={item} value={item}>
+                      {t(item)}
+                    </option>
+                  ))}
+                </select>
+              </Field>
+            )}
+            {scope === "company" && (
+              <Field id="analytics-company" label={t("organisation")}>
+                <select
+                  value={company?.id}
+                  onChange={(event) => setCompanyId(event.target.value)}
+                >
+                  {companies.map(({ id, name }) => (
+                    <option key={id} value={id}>
+                      {name}
+                    </option>
+                  ))}
+                </select>
+              </Field>
+            )}
+            {scope === "staff" && access.organisations.length > 8 && (
+              <Field id="analytics-company-search" label={t("companySearch")}>
+                <input
+                  type="search"
+                  value={companySearch}
+                  maxLength={120}
+                  onChange={(event) => setCompanySearch(event.target.value)}
+                />
+              </Field>
+            )}
+            {scope === "staff" && access.organisations.length > 0 && (
+              <Field id="analytics-staff-company" label={t("organisation")}>
+                <select
+                  value={staffCompany?.id ?? ""}
+                  onChange={(event) => setStaffCompanyId(event.target.value)}
+                >
+                  <option value="">{t("allOrganisations")}</option>
+                  {staffOptions.length === 0 && (
+                    <option disabled>{t("noCompanyMatches")}</option>
+                  )}
+                  {staffOptions.map(({ id, name }) => (
+                    <option key={id} value={id}>
+                      {name}
+                    </option>
+                  ))}
+                </select>
+              </Field>
+            )}
+            <ReportingPeriodSelect
+              preset={preset}
+              custom={Boolean(customPeriod)}
+              staff={scope === "staff"}
+              onChange={(value) => {
+                setPreset(value);
+                setCustomPeriod(null);
+              }}
+            />
+          </div>
+          <details className="analytics-data">
+            <summary>{t("customDates")}</summary>
+            <PeriodForm
+              key={`${period.from}/${period.through}/${dateFormVersion}`}
+              period={period}
+              onApply={setCustomPeriod}
+            />
+          </details>
+          <div className="analytics-filter-footer">
+            <p className="analytics-muted">{t("timeZone", { zone })}</p>
+            <Button type="button" variant="ghost" onClick={resetFilters}>
+              {t("resetFilters")}
+            </Button>
+          </div>
+        </ResultFilter>
+      </div>
       {query.isPending && <Loading />}
       {query.isError && <ErrorState retry={() => void query.refetch()} />}
       {query.isSuccess &&
