@@ -48,6 +48,7 @@ export function administrationLinks(
     visible: boolean | undefined;
     area: AdministrationArea;
     end?: boolean;
+    placement?: "legacy" | "danger";
   }[] = [
     {
       to: "/admin/assignments",
@@ -56,12 +57,13 @@ export function administrationLinks(
       visible: has("jobs.manage"),
       area: "operations",
       end: true,
+      placement: "legacy",
     },
     {
       to: "/control-center",
       label: "controlCenter",
       description: "adminDestination_controlCenter",
-      area: "operations",
+      area: "platform",
       visible: has("jobs.manage"),
     },
     {
@@ -125,11 +127,19 @@ export function administrationLinks(
       visible: has("announcements.manage"),
     },
     {
+      to: "/admin/platform/support",
+      label: "adminSupportTickets",
+      description: "adminDestination_supportTickets",
+      visible: has("support.manage"),
+      area: "platform",
+    },
+    {
       to: "/admin/assignment-customer",
       label: "assignmentCustomerSettings",
       description: "adminDestination_assignmentCustomerSettings",
       area: "platform",
       visible: has("jobs.manage"),
+      placement: "legacy",
     },
     {
       to: "/admin/audit",
@@ -151,6 +161,7 @@ export function administrationLinks(
       description: "adminDestination_whiteLabel",
       area: "platform",
       visible: administrator,
+      placement: "danger",
     },
     {
       to: "/admin/reset",
@@ -158,6 +169,7 @@ export function administrationLinks(
       description: "adminDestination_fullPlatformReset",
       area: "platform",
       visible: administrator,
+      placement: "danger",
     },
   ];
   return links.filter(({ visible }) => visible);

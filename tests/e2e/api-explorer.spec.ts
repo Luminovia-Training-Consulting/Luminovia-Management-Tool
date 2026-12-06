@@ -164,6 +164,7 @@ test("Swagger and OpenAPI links remain usable while browsing and returning to th
   await page.getByRole("link", { name: /^OpenAPI JSON(?: |$)/ }).click();
   expect((await download).suggestedFilename()).toBe("openapi.json");
 
+  await page.getByText("Nach HTTP-Methode filtern", { exact: true }).click();
   const methods = page.getByRole("group", { name: "HTTP-Methoden" });
   const reads = methods.getByRole("button", { name: /^GET [1-9]/ });
   await reads.focus();

@@ -561,6 +561,10 @@ export default function PortalRoutes() {
           />
           <Route path="wiki" element={<LegacyWikiRoute />} />
           <Route path="assistance" element={<SectionHub kind="assistance" />} />
+          <Route
+            path="api"
+            element={<SectionHub kind="assistance" current="api" />}
+          />
           <Route path="forum" element={<LegacyForumRoute />} />
           <Route path="files" element={<FilesPage />} />
           <Route path="profile" element={<ProfilePage />} />
@@ -614,6 +618,14 @@ export default function PortalRoutes() {
               <Route
                 path="platform"
                 element={<AdministrationSection area="platform" />}
+              />
+              <Route
+                path="platform/support"
+                element={<SupportDeskPage staff />}
+              />
+              <Route
+                path="platform/support/:id"
+                element={<SupportDeskPage staff />}
               />
               <Route
                 path="finance"

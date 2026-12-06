@@ -2,9 +2,13 @@
 import i18n from "../../lib/i18n";
 
 const en = {
-  title: "Support desk",
-  description:
-    "Ask for help and follow your requests. Only authorised support staff can see other people's tickets.",
+  title: "My tickets",
+  description: "Follow your requests and replies.",
+  staffTitle: "Support tickets",
+  staffDescription: "Assign and respond to support requests.",
+  staffActive: "Open and in progress",
+  staffFinished: "Resolved and closed",
+  filterOptions: "Filters",
   privacy:
     "Describe the issue and the expected result. Never include passwords, keys, private messages or unrelated personal records.",
   new: "Create support ticket",
@@ -25,6 +29,7 @@ const en = {
   newer: "Newer tickets",
   emptyPage: "No more tickets on this page.",
   emptyInbox: "There are no support tickets yet.",
+  emptyStaff: "There are no open or in-progress tickets.",
   clearFilters: "Clear filters",
   mine: "Your ticket",
   requester: "Requested by",
@@ -110,9 +115,13 @@ const en = {
     "The server did not confirm this action. Reload or try again; no success is assumed.",
 };
 const de: typeof en = {
-  title: "Support",
-  description:
-    "Stelle Fragen und verfolge deine Anliegen. Nur berechtigtes Supportpersonal sieht Tickets anderer Personen.",
+  title: "Meine Tickets",
+  description: "Verfolge deine Anfragen und Antworten.",
+  staffTitle: "Supporttickets",
+  staffDescription: "Anfragen zuweisen und beantworten.",
+  staffActive: "Offen und in Bearbeitung",
+  staffFinished: "Gelöst und geschlossen",
+  filterOptions: "Filter",
   privacy:
     "Beschreibe das Problem und das erwartete Ergebnis. Nenne niemals Passwörter, Schlüssel, private Nachrichten oder unbeteiligte personenbezogene Daten.",
   new: "Supportticket erstellen",
@@ -133,6 +142,7 @@ const de: typeof en = {
   newer: "Neuere Tickets",
   emptyPage: "Auf dieser Seite sind keine weiteren Tickets.",
   emptyInbox: "Hier sind noch keine Supporttickets.",
+  emptyStaff: "Es gibt keine offenen Tickets oder Tickets in Bearbeitung.",
   clearFilters: "Filter zurücksetzen",
   mine: "Dein Ticket",
   requester: "Angefragt von",

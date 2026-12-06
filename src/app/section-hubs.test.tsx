@@ -106,6 +106,11 @@ it("embeds help without losing the active assistance section on topic navigation
     </MemoryRouter>,
   );
   const help = await screen.findByRole("button", { name: "Embedded help" });
+  const api = screen.getByRole("link", {
+    name: /API & Integrationen|API & integrations/,
+  });
+  expect(api).toHaveAttribute("href", "/api");
+  expect(screen.queryByRole("link", { name: /Swagger|OpenAPI/ })).toBeNull();
   await userEvent.click(help);
   expect(
     screen.getByRole("button", { name: "Embedded help" }),

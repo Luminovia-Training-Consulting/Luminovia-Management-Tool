@@ -124,10 +124,13 @@ test("administration navigation keeps shared workflows together on desktop and m
     await expect(sections.getByRole("link", {name: /^Unternehmen & Personen(?: |$)/})).toHaveAttribute("aria-current", "location");
 
     await sections.getByRole("link", {name: /^Kursbetrieb(?: |$)/}).click();
-    await expect(page.getByRole("link", {name: /^Leitstand(?: |$)/})).toHaveAttribute("href", "/control-center");
     await expect(page.getByRole("link", {name: /^Themen & Tools(?: |$)/})).toHaveAttribute("href", "/topics");
     await expect(administrationContent.getByRole("link", {name: /^Verträge(?: |$)/})).toHaveCount(0);
+    await expect(administrationContent.getByRole("link", {name: /^Kurse und Aufträge(?: |$)/})).toHaveCount(0);
+    await sections.getByRole("link", {name: /^Plattformbetrieb(?: |$)/}).click();
+    await expect(page.getByRole("link", {name: /^Leitstand(?: |$)/})).toHaveAttribute("href", "/control-center");
     await page.getByRole("link", {name: /^Leitstand(?: |$)/}).click();
+    await page.getByText("Zeitraum ändern", {exact: true}).click();
     const dates = page.locator(".finance-period");
     const until = dates.locator('input[type="date"]').last();
     const show = dates.getByRole("button", {name: "Zeitraum anzeigen", exact: true});
@@ -138,6 +141,7 @@ test("administration navigation keeps shared workflows together on desktop and m
         expect(Math.abs(fieldBox.y + fieldBox.height - buttonBox.y - buttonBox.height)).toBeLessThan(2);
     }
     await show.click();
+    await show.press("Escape");
     await sections.getByRole("link", {name: /^Kursbetrieb(?: |$)/}).click();
     await page.getByRole("link", {name: /^Auftragsänderungen(?: |$)/}).click();
     await expect(page).toHaveURL(/\/changes$/);
@@ -161,12 +165,16 @@ test("section cards remain visible and file search clears its icon on desktop an
     await expect(courseSections.getByRole("button", {name: /^Durchführung(?: |$)/})).toHaveAttribute("aria-current", "page");
 
     await page.goto("/assistance");
-    await expect(page.getByRole("button", {name: /^Support(?: |$)/})).toHaveAccessibleName(/Tickets/);
-    await expect(page.getByRole("button", {name: /^Probleme lösen(?: |$)/})).toHaveAccessibleName(/Schritt/);
+    const helpSections = page.getByRole("navigation", {name: "Hilfe & Support", exact: true});
+    await expect(helpSections.getByRole("link", {name: "Meine Tickets"})).toBeVisible();
+    await expect(page.getByRole("button", {name: "Probleme lösen", exact: true})).toBeVisible();
+    await expect(page.getByRole("link", {name: /^Swagger UI|^OpenAPI JSON/})).toHaveCount(0);
+    await helpSections.getByRole("link", {name: "API & Integrationen"}).click();
+    await expect(helpSections.getByRole("link", {name: "API & Integrationen"})).toHaveAttribute("aria-current", "page");
     await page.getByRole("link", {name: /^API-Dokumentation(?: |$)/}).click();
-    await expect(page.getByRole("link", {name: /^API-Dokumentation(?: |$)/})).toHaveAttribute("aria-current", "page");
-    await page.getByRole("link", {name: /^Swagger UI(?: |$)/}).click();
-    await expect(page.getByRole("link", {name: /^Swagger UI(?: |$)/})).toHaveAttribute("aria-current", "page");
+    await expect(page.getByRole("heading", {name: "API-Dokumentation", exact: true})).toBeVisible();
+    await page.getByRole("link", {name: "Swagger UI", exact: true}).click();
+    await expect(page.getByRole("heading", {name: "Swagger UI", exact: true})).toBeVisible();
 
     await page.goto("/files");
     const search = page.getByRole("searchbox", {name: "Dateien suchen"});

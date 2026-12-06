@@ -145,37 +145,6 @@ export function ApiCatalogue({
       className="api-explorer"
       aria-label={de ? "API-Katalog" : "API catalogue"}
     >
-      <div
-        className="api-method-filter"
-        role="group"
-        aria-label={de ? "HTTP-Methoden" : "HTTP methods"}
-      >
-        {(
-          [
-            "all",
-            ...httpMethods.filter((value) => availableMethods.has(value)),
-          ] as const
-        ).map((value) => (
-          <Button
-            key={value}
-            type="button"
-            variant={method === value ? "default" : "secondary"}
-            aria-pressed={method === value}
-            onClick={() => {
-              setMethod(value);
-              setPage(0);
-            }}
-          >
-            {value === "all" ? (de ? "Alle" : "All") : value.toUpperCase()}{" "}
-            <span>
-              {(value === "all"
-                ? matches.length
-                : (counts.get(value) ?? 0)
-              ).toLocaleString(i18n.language)}
-            </span>
-          </Button>
-        ))}
-      </div>
       <form
         className="api-explorer-search"
         onSubmit={(event) => {
@@ -228,6 +197,43 @@ export function ApiCatalogue({
           </Button>
         )}
       </form>
+      <details className="api-method-options">
+        <summary>
+          {de ? "Nach HTTP-Methode filtern" : "Filter by HTTP method"}
+          {method !== "all" && ` · ${method.toUpperCase()}`}
+        </summary>
+        <div
+          className="api-method-filter"
+          role="group"
+          aria-label={de ? "HTTP-Methoden" : "HTTP methods"}
+        >
+          {(
+            [
+              "all",
+              ...httpMethods.filter((value) => availableMethods.has(value)),
+            ] as const
+          ).map((value) => (
+            <Button
+              key={value}
+              type="button"
+              variant={method === value ? "default" : "secondary"}
+              aria-pressed={method === value}
+              onClick={() => {
+                setMethod(value);
+                setPage(0);
+              }}
+            >
+              {value === "all" ? (de ? "Alle" : "All") : value.toUpperCase()}{" "}
+              <span>
+                {(value === "all"
+                  ? matches.length
+                  : (counts.get(value) ?? 0)
+                ).toLocaleString(i18n.language)}
+              </span>
+            </Button>
+          ))}
+        </div>
+      </details>
       {filtered.length > 0 ? (
         <>
           <div className="api-catalogue-pagination">

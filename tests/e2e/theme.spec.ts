@@ -97,22 +97,24 @@ test("section colours stay distinct and readable across the workspace in both th
         await expect(courses.getByRole("button", { name: /^Courses/ })).toHaveAttribute("aria-current", "page");
 
         await page.goto("/assistance");
-        const helpSections = page.getByRole("navigation", { name: "Help sections", exact: true });
-        const helpSectionStripes = await navigationStripes(helpSections.getByRole("button"), 2);
-        const help = page.getByRole("navigation", { name: "API documentation", exact: true });
-        const helpStripes = await navigationStripes(help.locator("a, button"), 4);
-        await help.getByRole("button", { name: /^Solve problems/ }).click();
+        const helpSections = page.getByRole("navigation", { name: "Help & support", exact: true });
+        await expect(helpSections.getByRole("link")).toHaveCount(3);
+        await expect(page.getByRole("link", { name: /Swagger UI|OpenAPI JSON/ })).toHaveCount(0);
+        await page.getByRole("button", { name: "Solve problems", exact: true }).click();
         await expect(page.getByRole("heading", { name: "Solve problems step by step" })).toBeFocused();
         await expectAccessible(page, "Help and troubleshooting", theme);
         await page.screenshot({ path: `.local/screenshots/${testInfo.project.name}-theme-help-${theme}.png` });
 
-        const support = helpSections.getByRole("button", { name: /^Support(?: |$)/ });
+        await helpSections.getByRole("link", { name: "API & integrations" }).click();
+        const api = page.getByRole("navigation", { name: "API & integrations", exact: true });
+        const apiStripes = await navigationStripes(api.getByRole("link"), 3);
+        const support = helpSections.getByRole("link", { name: "My tickets" });
         await support.click();
         await expect(support).toHaveAttribute("aria-current", "page");
-        await expect(page.getByRole("heading", { name: "Support desk", exact: true })).toBeVisible();
+        await expect(page.getByRole("heading", { name: "My tickets", exact: true })).toBeVisible();
         await expect(page.getByRole("button", { name: "Create support ticket", exact: true })).toBeVisible();
         await expectAccessible(page, "Support", theme);
-        snapshots.push([...shortcutStripes, ...adminOverviewStripes, ...adminStripes, ...courseStripes, ...helpSectionStripes, ...helpStripes]);
+        snapshots.push([...shortcutStripes, ...adminOverviewStripes, ...adminStripes, ...courseStripes, ...apiStripes]);
     }
 
     expect(snapshots[0]).not.toEqual(snapshots[1]);

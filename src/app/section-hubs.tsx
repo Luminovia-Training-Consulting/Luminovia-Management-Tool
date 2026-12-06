@@ -56,6 +56,11 @@ const Support = lazy(() =>
     default: m.SupportDeskPage,
   })),
 );
+const ApiTools = lazy(() =>
+  import("../features/developer-api/api-navigation").then((m) => ({
+    default: m.ApiToolsPage,
+  })),
+);
 const Forum = lazy(() =>
   import("../features/knowledge/forum").then((m) => ({ default: m.ForumPage })),
 );
@@ -120,12 +125,21 @@ const sections = {
     ],
     [
       "support",
-      "Support",
-      "Support",
+      "Meine Tickets",
+      "My tickets",
       Support,
       "Tickets erstellen und Antworten verfolgen.",
       "Create tickets and follow replies.",
       "coral",
+    ],
+    [
+      "api",
+      "API & Integrationen",
+      "API & integrations",
+      ApiTools,
+      "Dokumentation, Swagger und Downloads.",
+      "Documentation, Swagger and downloads.",
+      "blue",
     ],
   ],
 } as const;
@@ -184,22 +198,51 @@ export function SectionHub({
   // Direct links never mount a page hidden by the hub's audience rules.
   if (current && !items.some(([id]) => id === current)) return <PageNotFound />;
   const selected =
-    items.find((item) => item[0] === params.get("section")) ?? items[0];
+    items.find((item) => item[0] === (current ?? params.get("section"))) ??
+    items[0];
   if (!selected) return children ?? <Navigate to="/profile" replace />;
   const Page = selected[3];
+  if (kind === "assistance")
+    return (
+      <>
+        <nav
+          className="page-actions"
+          aria-label={de ? "Hilfe & Support" : "Help & support"}
+        >
+          {items.map(([id, german, english]) => (
+            <Button key={id} variant="ghost" asChild>
+              <Link
+                to={
+                  id === "support"
+                    ? "/support"
+                    : id === "api"
+                      ? "/api"
+                      : "/assistance"
+                }
+                aria-current={
+                  (current ?? selected[0]) === id ? "page" : undefined
+                }
+              >
+                {de ? german : english}
+              </Link>
+            </Button>
+          ))}
+        </nav>
+        <Suspense fallback={<Loading />}>
+          {children ??
+            (selected[0] === "help" ? (
+              <Help embedded canOpenSupport={!isGuestOnly(roles.data)} />
+            ) : (
+              <Page />
+            ))}
+        </Suspense>
+      </>
+    );
   return (
     <>
       <nav
         className="section-navigation"
-        aria-label={
-          kind === "courses"
-            ? de
-              ? "Kursbereiche"
-              : "Course sections"
-            : de
-              ? "Hilfebereiche"
-              : "Help sections"
-        }
+        aria-label={de ? "Kursbereiche" : "Course sections"}
       >
         {items.map((item) => {
           const [id, german, english, , descriptionDe, descriptionEn, tone] =
@@ -238,14 +281,7 @@ export function SectionHub({
           );
         })}
       </nav>
-      <Suspense fallback={<Loading />}>
-        {children ??
-          (kind === "assistance" && selected[0] === "help" ? (
-            <Help embedded />
-          ) : (
-            <Page />
-          ))}
-      </Suspense>
+      <Suspense fallback={<Loading />}>{children ?? <Page />}</Suspense>
     </>
   );
 }

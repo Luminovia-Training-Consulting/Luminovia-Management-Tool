@@ -370,6 +370,7 @@ it("ranks HTTP endpoints first and keeps per-method totals stable across pages",
       requestInterceptor={async (request) => request}
     />,
   );
+  await user.click(screen.getByText("Filter by HTTP method"));
   const choices = within(screen.getByRole("group", { name: "HTTP methods" }));
   const method = (name: string) => choices.getByRole("button", { name });
   expect(method("All 34")).toHaveAttribute("aria-pressed", "true");

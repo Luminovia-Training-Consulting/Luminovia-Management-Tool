@@ -2,7 +2,14 @@
 import { useRequestKey } from "../../lib/request-key";
 import { useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Link, useNavigate, useParams } from "react-router-dom";
+import {
+  Link,
+  Navigate,
+  useLocation,
+  useNavigate,
+  useParams,
+  useSearchParams,
+} from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import { LifeBuoy, MessageSquare, Upload } from "lucide-react";
 import { useAuth } from "../auth/auth-context";
@@ -35,6 +42,9 @@ import {
 } from "./api";
 import "./i18n";
 import "./support.css";
+
+const ownTicketsPath = "/support";
+const supportInboxPath = "/admin/platform/support";
 
 /** Offer only course/claim/customer choices returned for this actor; identifiers are not an authorisation mechanism. */
 function RelatedFields({
@@ -217,53 +227,109 @@ function NewTicket({
 function TicketList({
   actor,
   context,
+  staff,
 }: {
   actor: string;
   context: SupportContext;
+  staff: boolean;
 }) {
   const { t, i18n } = useTranslation("support");
   const online = useOnline();
   const navigate = useNavigate();
-  const [search, setSearch] = useState("");
-  const [status, setStatus] = useState("");
-  const [filter, setFilter] = useState({ search: "", status: "" });
+  const [params, setParams] = useSearchParams();
+  const statuses = staff
+    ? ([
+        "active",
+        "waiting_for_user",
+        "finished",
+        ...supportStatuses.filter((value) => value !== "waiting_for_user"),
+      ] as const)
+    : supportStatuses;
+  const defaultStatus = staff ? "active" : "";
+  const initialStatus = params.get("status") ?? defaultStatus;
+  const filter = {
+    search: params.get("q")?.slice(0, 200) ?? "",
+    status:
+      initialStatus === "" || statuses.some((value) => value === initialStatus)
+        ? initialStatus
+        : defaultStatus,
+  };
+  const [search, setSearch] = useState(filter.search);
+  const [status, setStatus] = useState(filter.status);
   const [pages, setPages] = useState<{ at: string; id: string }[]>([]);
   const cursor = pages.at(-1) ?? null;
   const searchField = useRef<HTMLInputElement>(null);
-  const [creating, setCreating] = useState(false);
+  const creating = !staff && params.get("new") === "1";
+  const basePath = staff ? supportInboxPath : ownTicketsPath;
   const tickets = useQuery(
-    supportTicketsQuery(actor, filter.search, filter.status, cursor),
+    supportTicketsQuery(
+      actor,
+      staff ? "staff" : "own",
+      filter.search,
+      filter.status,
+      cursor,
+    ),
   );
-  const filtered = Boolean(filter.search || filter.status);
+  const filtered = Boolean(filter.search || filter.status !== defaultStatus);
+  const detailParams = new URLSearchParams(params);
+  detailParams.delete("new");
+
+  /** Link to a ticket with the originating list filters available for the return action. */
+  function ticketPath(id: string) {
+    const search = detailParams.toString();
+    return { pathname: `${basePath}/${id}`, search };
+  }
+
+  /** Keep applied filters in the list location and reset pagination when they change. */
+  function applyFilters(search: string, status: string) {
+    const next = new URLSearchParams(params);
+    if (search) next.set("q", search);
+    else next.delete("q");
+    if (status === defaultStatus) next.delete("status");
+    else next.set("status", status);
+    setPages([]);
+    setParams(next, { replace: true });
+  }
+
   function resetFilters() {
     setSearch("");
-    setStatus("");
-    setFilter({ search: "", status: "" });
-    setPages([]);
+    setStatus(defaultStatus);
+    applyFilters("", defaultStatus);
     searchField.current?.focus();
+  }
+
+  /** Opening the new-ticket dialog through Help or the list uses the same draft. */
+  function setCreating(open: boolean) {
+    const next = new URLSearchParams(params);
+    if (open) next.set("new", "1");
+    else next.delete("new");
+    setParams(next, { replace: true });
   }
 
   return (
     <>
       <PageHeading
         tone="mint"
-        title={t("title")}
-        description={t("description")}
+        title={t(staff ? "staffTitle" : "title")}
+        description={t(staff ? "staffDescription" : "description")}
         action={
-          <Button onClick={() => setCreating(true)} disabled={!online}>
-            {t("new")}
-          </Button>
+          !staff && (
+            <Button onClick={() => setCreating(true)} disabled={!online}>
+              {t("new")}
+            </Button>
+          )
         }
       />
       <form
-        className="panel support-filters"
+        className="support-filters"
+        role="search"
+        aria-label={t("search")}
         onSubmit={(event) => {
           event.preventDefault();
           const term = search.trim();
           if (!cursor && filter.search === term && filter.status === status)
             void tickets.refetch();
-          setPages([]);
-          setFilter({ search: term, status });
+          applyFilters(term, status);
         }}
       >
         <Field id="support-search" label={t("search")}>
@@ -275,35 +341,45 @@ function TicketList({
             onChange={(event) => setSearch(event.target.value)}
           />
         </Field>
-        <Field id="support-filter-status" label={t("status")}>
-          <select
-            value={status}
-            onChange={(event) => setStatus(event.target.value)}
-          >
-            <option value="">{t("all")}</option>
-            {supportStatuses.map((value) => (
-              <option key={value} value={value}>
-                {t(value)}
-              </option>
-            ))}
-          </select>
-        </Field>
         <div className="support-actions">
-          <Button disabled={!online || tickets.isFetching}>
-            {t("filter")}
-          </Button>
           <Button
-            type="button"
+            type="submit"
             variant="secondary"
             disabled={!online || tickets.isFetching}
-            onClick={() => {
-              if (cursor) setPages([]);
-              else void tickets.refetch();
-            }}
           >
-            {t("refresh")}
+            {t("filter")}
           </Button>
         </div>
+        <details className="support-filter-status">
+          <summary>
+            {t("filterOptions")}
+            {filter.status === "active" ? ` · ${t("staffActive")}` : ""}
+            {filter.status !== defaultStatus ? " (1)" : ""}
+          </summary>
+          <Field id="support-filter-status" label={t("status")}>
+            <select
+              value={status}
+              onChange={(event) => {
+                const next = event.target.value;
+                setStatus(next);
+                applyFilters(search.trim(), next);
+              }}
+            >
+              <option value="">{t("all")}</option>
+              {statuses.map((value) => (
+                <option key={value} value={value}>
+                  {t(
+                    value === "active"
+                      ? "staffActive"
+                      : value === "finished"
+                        ? "staffFinished"
+                        : value,
+                  )}
+                </option>
+              ))}
+            </select>
+          </Field>
+        </details>
       </form>
       {tickets.isError ? (
         <ErrorState retry={() => void tickets.refetch()} />
@@ -322,7 +398,7 @@ function TicketList({
                   <span className="badge">{t(ticket.category)}</span>{" "}
                   <span className="badge">{t(ticket.status)}</span>
                   <h2>
-                    <Link to={`/support/${ticket.id}`}>{ticket.title}</Link>
+                    <Link to={ticketPath(ticket.id)}>{ticket.title}</Link>
                   </h2>
                   <p className="muted">
                     {t("requester")}: {ticket.requester_name}
@@ -344,7 +420,15 @@ function TicketList({
           {!tickets.data.items.length && (
             <div className="panel support-empty">
               <p role="status">
-                {t(cursor ? "emptyPage" : filtered ? "empty" : "emptyInbox")}
+                {t(
+                  cursor
+                    ? "emptyPage"
+                    : filtered
+                      ? "empty"
+                      : staff
+                        ? "emptyStaff"
+                        : "emptyInbox",
+                )}
               </p>
               {filtered && (
                 <Button
@@ -385,9 +469,9 @@ function TicketList({
           )}
         </>
       )}
-      {context.can_manage && (
-        <section className="panel support-report" aria-label={t("report")}>
-          <h2>{t("report")}</h2>
+      {staff && (
+        <details className="panel support-report">
+          <summary>{t("report")}</summary>
           <p className="muted">{t("reportHint")}</p>
           {context.report.length ? (
             <div className="support-report-grid">
@@ -414,15 +498,14 @@ function TicketList({
           ) : (
             <p>{t("noReport")}</p>
           )}
-        </section>
+        </details>
       )}
       {creating && (
         <NewTicket
           context={context}
           onClose={() => setCreating(false)}
           onCreated={(id) => {
-            setCreating(false);
-            navigate(`/support/${id}`);
+            navigate(ticketPath(id), { replace: true });
           }}
         />
       )}
@@ -776,14 +859,18 @@ function TicketDetail({
   actor,
   id,
   context,
+  staff,
 }: {
   actor: string;
   id: string;
   context: SupportContext;
+  staff: boolean;
 }) {
   const { t, i18n } = useTranslation("support");
   const online = useOnline();
   const cache = useQueryClient();
+  const { search } = useLocation();
+  const back = { pathname: staff ? supportInboxPath : ownTicketsPath, search };
   const ticket = useQuery(supportTicketQuery(actor, id));
   const [editing, setEditing] = useState<{
     action: SupportAction;
@@ -802,7 +889,7 @@ function TicketDetail({
   if (ticket.isError)
     return (
       <>
-        <Link to="/support">{t("back")}</Link>
+        <Link to={back}>{t(staff ? "staffTitle" : "title")}</Link>
         <Notice kind="error">{t(supportError(ticket.error))}</Notice>
         <Button
           disabled={!online || ticket.isFetching}
@@ -818,6 +905,10 @@ function TicketDetail({
   // staff projection while the detailed query revalidates its own permission.
   if (row.can_manage && !context.can_manage)
     return <Notice kind="error">{t("denied")}</Notice>;
+  // Notifications and older links still use /support/:id. Move a permitted
+  // foreign ticket to the staff inbox while keeping the original URL valid.
+  if (!row.mine && !staff && row.can_manage)
+    return <Navigate to={`${supportInboxPath}/${id}`} replace />;
   const title = (action: SupportAction) =>
     action === "status"
       ? "changeStatus"
@@ -832,8 +923,8 @@ function TicketDetail({
               : action;
   return (
     <div className="support-ticket-detail">
-      <Link className="text-link support-back" to="/support">
-        {t("back")}
+      <Link className="text-link support-back" to={back}>
+        {t(staff ? "staffTitle" : "title")}
       </Link>
       <PageHeading
         tone="mint"
@@ -1036,7 +1127,8 @@ function TicketDetail({
 }
 
 /** Switch own list/detail routes with actor-scoped queries and keep offline mutations disabled. */
-export function SupportDeskPage() {
+export function SupportDeskPage({ staff = false }: { staff?: boolean }) {
+  const { t } = useTranslation("support");
   const { session } = useAuth();
   const { id } = useParams();
   const actor = session?.user.id ?? "";
@@ -1048,14 +1140,22 @@ export function SupportDeskPage() {
   if (context.isError)
     return <ErrorState retry={() => void context.refetch()} />;
   if (context.isPending) return <Loading />;
+  if (staff && !context.data.can_manage)
+    return <Notice kind="error">{t("denied")}</Notice>;
   return id ? (
     <TicketDetail
       key={`${actor}:${id}`}
       actor={actor}
       id={id}
       context={context.data}
+      staff={staff}
     />
   ) : (
-    <TicketList key={actor} actor={actor} context={context.data} />
+    <TicketList
+      key={`${actor}:${staff}`}
+      actor={actor}
+      context={context.data}
+      staff={staff}
+    />
   );
 }

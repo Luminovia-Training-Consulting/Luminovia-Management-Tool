@@ -154,6 +154,23 @@ await withTestDatabase("support_test", async ({sql, actor}) => {
         },
     );
     await check(
+        "Personal inbox remains self-only for managers and the staff inbox has independent access and grouped filters",
+        async () => {
+            const own = (who) => success("support_inbox", actor(who, "select public.support_inbox('own')"));
+            const staff = (who, status) => success("support_inbox", actor(who, `select public.support_inbox('staff','',${q(status)})`));
+            const staffTicket = await create(support, {...payload, title: "Fictional support staff requester"});
+            assert.deepEqual((await own(support)).items.map(({id}) => id), [staffTicket]);
+            assert.deepEqual((await own(owner)).items.map(({id}) => id), [ticket]);
+            assert.deepEqual(new Set((await staff(support, "active")).items.map(({id}) => id)), new Set([staffTicket, ticket]));
+            assert.deepEqual((await staff(support, "waiting_for_user")).items, []);
+            assert.deepEqual((await staff(support, "finished")).items, []);
+            await assert.rejects(staff(owner, ""), /Support access denied/);
+            await assert.rejects(actor(inactive, "select public.support_inbox('own')"), /Support access denied/);
+            await assert.rejects(sql("set role anon;select public.support_inbox('own')"), /permission denied/);
+            await assert.rejects(actor(support, "select public.support_tickets('','active')"), /Invalid support filter/);
+        },
+    );
+    await check(
         "Replies are append-only and retries do not duplicate messages, history or notifications",
         async () => {
             const key = randomUUID();

@@ -56,6 +56,11 @@ const HelpCenter = lazy(() =>
     default: module.HelpCenter,
   })),
 );
+const ApiToolsPage = lazy(() =>
+  import("../features/developer-api/api-navigation").then((module) => ({
+    default: module.ApiToolsPage,
+  })),
+);
 const AcademyAdministrationPage = lazy(() =>
   import("../features/learning/academy-administration").then((module) => ({
     default: module.AcademyAdministrationPage,
@@ -91,7 +96,7 @@ const StandaloneSwagger = lazy(() =>
 const courseId =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const courseReturnRoute =
-  /^(?:\/administration(?:\/(?:mail|audit))?|\/timetable|\/support\/access|\/analytics\/learning|\/notifications|\/settings|\/api\/(?:docs|swagger)|\/courses\/[0-9a-f-]{36}\/workspace(?:#course-(?:overview|materials|chat|enrolments|register|exam|learning|submissions|evaluations))?)$/i;
+  /^(?:\/administration(?:\/(?:mail|audit))?|\/timetable|\/support\/access|\/analytics\/learning|\/notifications|\/settings|\/api(?:\/(?:docs|swagger))?|\/courses\/[0-9a-f-]{36}\/workspace(?:#course-(?:overview|materials|chat|enrolments|register|exam|learning|submissions|evaluations))?)$/i;
 
 const AcademyAuditPage = lazy(() =>
   import("../features/audit/audit").then((module) => ({
@@ -348,6 +353,7 @@ export default function AcademyRoutes() {
               element={<LearningAnalyticsPage />}
             />
             <Route path="/settings" element={<AcademyPersonalSettingsPage />} />
+            <Route path="/api" element={<ApiToolsPage />} />
             <Route
               path="/api/docs"
               element={

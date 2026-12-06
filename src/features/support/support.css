@@ -1,8 +1,10 @@
 /** Layout and visible workflow states for support, using the existing theme and brand tokens across responsive sizes. */
 .support-filters {
-  display: grid;
-  grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
-  gap: 16px;
+  display: flex;
+  align-items: end;
+  flex-wrap: wrap;
+  gap: 0.65rem;
+  max-width: 46rem;
 }
 
 .support-actions {
@@ -14,8 +16,31 @@
 }
 
 .support-filters .support-actions {
-  grid-column: 1/-1;
   margin: 0;
+}
+
+.support-filter-status > summary,
+.support-report > summary {
+  min-height: 44px;
+  width: fit-content;
+  padding: 0.65rem 0.75rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.support-filters > .field {
+  flex: 1 1 14rem;
+  min-width: 0;
+  margin: 0;
+}
+
+.support-filter-status[open] {
+  flex: 0 1 100%;
+}
+
+.support-filter-status > .field {
+  max-width: 18rem;
+  margin-block: 0.5rem;
 }
 
 .support-ticket-list,
@@ -163,7 +188,6 @@
 }
 
 @media (max-width: 650px) {
-  .support-filters,
   .support-ticket-card {
     grid-template-columns: 1fr;
   }
@@ -191,10 +215,6 @@
 .support-ticket-detail .section-heading {
   flex-wrap: wrap;
   gap: 12px;
-}
-
-.support-filters > .field {
-  margin: 0;
 }
 
 .support-related-disclosure {

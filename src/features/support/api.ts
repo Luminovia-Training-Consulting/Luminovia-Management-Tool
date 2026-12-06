@@ -38,16 +38,18 @@ export const supportContextQuery = (actor: string) =>
   });
 export const supportTicketsQuery = (
   actor: string,
+  scope: "own" | "staff",
   search: string,
   status: string,
   cursor: Cursor,
 ) =>
   queryOptions({
-    queryKey: ["support-tickets", actor, search, status, cursor],
+    queryKey: ["support-tickets", actor, scope, search, status, cursor],
     queryFn: async ({ signal }) => {
       requireOnline();
       const { data, error } = await db()
-        .rpc("support_tickets", {
+        .rpc("support_inbox", {
+          p_scope: scope,
           p_search: search,
           p_status: status,
           p_before_at: cursor?.at ?? null,

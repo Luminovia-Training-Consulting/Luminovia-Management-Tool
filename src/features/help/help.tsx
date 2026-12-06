@@ -7,8 +7,6 @@ import { useEffect, useRef, useState } from "react";
 import { Link, useLocation, useSearchParams } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import { ArrowRight, BookOpen, Search } from "lucide-react";
-import { SectionButton } from "../../components/section-card";
-import { ApiNavigation } from "../developer-api/api-navigation";
 import { Button } from "../../components/ui/button";
 import { Preferences } from "../../components/preferences";
 import { useAcademyBrand } from "../branding/academy-branding";
@@ -86,7 +84,13 @@ function searchText(module: GuideModule) {
 }
 
 /** Resolve public catalog topics from the URL and keep search/filter state local to this page. */
-export function HelpCenter({ embedded = false }: { embedded?: boolean }) {
+export function HelpCenter({
+  embedded = false,
+  canOpenSupport = false,
+}: {
+  embedded?: boolean;
+  canOpenSupport?: boolean;
+}) {
   const { i18n } = useTranslation();
   const brand = useAcademyBrand();
   const Content = embedded ? "section" : "main";
@@ -176,67 +180,42 @@ export function HelpCenter({ embedded = false }: { embedded?: boolean }) {
             )}
           </p>
         </section>
-        <div className="help-tools">
-          <label className="help-search" htmlFor="help-search">
-            <span>
-              <Search size={18} aria-hidden="true" />
-              {text(labels.search)}
-            </span>
-            <input
-              id="help-search"
-              ref={searchInput}
-              type="search"
-              value={query}
-              onChange={(event) => setQuery(event.target.value)}
-              placeholder={text(labels.placeholder)}
-            />
-          </label>
-          <label className="help-category">
-            <span>{text(labels.area)}</span>
-            <select
-              value={category}
-              onChange={(event) => {
-                const next = topicParams();
-                if (event.target.value) next.set("area", event.target.value);
-                else next.delete("area");
-                setParams(next);
-              }}
-            >
-              <option value="">{text(labels.allAreas)}</option>
-              {areas.map((area) => (
-                <option key={area} value={area}>
-                  {text(areaLabels[area])}
-                </option>
-              ))}
-            </select>
-          </label>
-        </div>
-        <ApiNavigation>
+        <nav className="help-actions" aria-label={text(labels.title)}>
           {topic ? (
-            <SectionButton
-              title={text(labels.overview)}
-              description={text({
-                de: "Zur Suche und zu allen Anleitungen.",
-                en: "Return to search and all guides.",
-              })}
+            <Button
+              type="button"
+              variant="secondary"
               onClick={() => {
                 choose();
                 searchInput.current?.focus();
               }}
-            />
+            >
+              {text(labels.overview)}
+            </Button>
           ) : (
-            <SectionButton
-              className="tone-card"
-              data-tone="amber"
-              title={text(labels.problems)}
-              description={text({
-                de: "Häufige Fehler Schritt für Schritt beheben.",
-                en: "Troubleshoot common issues step by step.",
-              })}
+            <Button
+              type="button"
+              variant="secondary"
               onClick={() => choose("troubleshooting")}
-            />
+            >
+              {text(labels.problems)}
+            </Button>
           )}
-        </ApiNavigation>
+          {canOpenSupport && (
+            <Button asChild>
+              <Link to="/support?new=1">
+                {text({ de: "Problem melden", en: "Report a problem" })}
+              </Link>
+            </Button>
+          )}
+          {!embedded && (
+            <Button asChild variant="ghost">
+              <Link to="/api">
+                {text({ de: "API & Integrationen", en: "API & integrations" })}
+              </Link>
+            </Button>
+          )}
+        </nav>
         {topic && !selected && !troubleshooting && (
           <p role="status" className="help-info">
             {text(labels.unknown)}
@@ -327,6 +306,41 @@ export function HelpCenter({ embedded = false }: { embedded?: boolean }) {
         )}
         <section aria-labelledby="help-sections-title">
           <h2 id="help-sections-title">{text(labels.topics)}</h2>
+          <div className="help-tools">
+            <label className="help-search" htmlFor="help-search">
+              <span>
+                <Search size={18} aria-hidden="true" />
+                {text(labels.search)}
+              </span>
+              <input
+                id="help-search"
+                ref={searchInput}
+                type="search"
+                value={query}
+                onChange={(event) => setQuery(event.target.value)}
+                placeholder={text(labels.placeholder)}
+              />
+            </label>
+            <label className="help-category">
+              <span>{text(labels.area)}</span>
+              <select
+                value={category}
+                onChange={(event) => {
+                  const next = topicParams();
+                  if (event.target.value) next.set("area", event.target.value);
+                  else next.delete("area");
+                  setParams(next);
+                }}
+              >
+                <option value="">{text(labels.allAreas)}</option>
+                {areas.map((area) => (
+                  <option key={area} value={area}>
+                    {text(areaLabels[area])}
+                  </option>
+                ))}
+              </select>
+            </label>
+          </div>
           <p className="help-result-count" role="status">
             {text(labels.count)}: {results.length}
           </p>

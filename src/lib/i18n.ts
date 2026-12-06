@@ -328,6 +328,12 @@ const pairs: Record<string, [string, string]> = {
     "Portalweite Mitteilungen verfassen und veröffentlichen.",
     "Write and publish announcements for the portal.",
   ],
+  adminSupportTickets: ["Supporttickets", "Support tickets"],
+  adminDestination_supportTickets: [
+    "Supportanfragen zuweisen und beantworten.",
+    "Assign and respond to support requests.",
+  ],
+  adminDangerZone: ["Danger Zone", "Danger zone"],
   adminDestination_auditLog: [
     "Administrative Aktionen und Änderungen nachvollziehen.",
     "Review administrative actions and changes.",
@@ -354,8 +360,8 @@ const pairs: Record<string, [string, string]> = {
   ],
   adminOperations: ["Kursbetrieb", "Course operations"],
   adminOperationsDescription: [
-    "Aufträge, Leitstand, Themen und Verträge",
-    "Assignments, Control Center, topics and contracts",
+    "Änderungsanträge, Themen und Tools",
+    "Change requests, topics and tools",
   ],
   adminDirectory: ["Unternehmen & Personen", "Companies & people"],
   adminDirectoryDescription: [
@@ -364,8 +370,8 @@ const pairs: Record<string, [string, string]> = {
   ],
   adminPlatform: ["Plattformbetrieb", "Platform operations"],
   adminPlatformDescription: [
-    "Ankündigungen, Protokoll, Mail und Systemeinstellungen",
-    "Announcements, audit trail, mail and system settings",
+    "Leitstand, Supporttickets, Ankündigungen und Systemeinstellungen",
+    "Control Center, support tickets, announcements and system settings",
   ],
   adminAccounts: ["Benutzerkonten", "User accounts"],
   whiteLabel: ["White Label", "White Label"],

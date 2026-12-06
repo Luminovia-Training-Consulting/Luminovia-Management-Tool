@@ -314,7 +314,7 @@ export function Shell() {
   // Keep standalone learners out of operational page loaders, including on direct links.
   if (
     participantOnly &&
-    !/^\/(?:learning|my-reviews|notifications|profile|api\/docs|auth\/password|courses\/[^/]+\/workspace)\/?$/.test(
+    !/^\/(?:learning|my-reviews|notifications|profile|api(?:\/docs)?|auth\/password|courses\/[^/]+\/workspace)\/?$/.test(
       location.pathname,
     )
   )

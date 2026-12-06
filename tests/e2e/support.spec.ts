@@ -103,7 +103,14 @@ test("own support lifecycle, restricted management note, reasoned reopening and 
             staffContext = await browser.newContext();
             const staff = await staffContext.newPage();
             await adminLogin(staff, manager);
+            await staff.goto("/support");
+            await expect(staff.getByRole("heading", {name: "Meine Tickets", exact: true})).toBeVisible();
+            await expect(staff.getByRole("link", {name: title, exact: true})).toHaveCount(0);
+            await staff.goto("/admin/platform");
+            await staff.getByRole("link", {name: /^Supporttickets(?: |$)/}).click();
+            await expect(staff.getByRole("link", {name: title, exact: true})).toBeVisible();
             await staff.goto(path);
+            await expect(staff).toHaveURL(/\/admin\/platform\/support\/[a-f0-9-]+$/);
             await staff
                 .getByRole("button", {name: "Interne Notiz speichern", exact: true})
                 .click();

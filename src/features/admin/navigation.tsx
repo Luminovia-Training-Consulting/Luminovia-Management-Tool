@@ -72,7 +72,7 @@ export function AdminNavigation() {
   };
   const legacyAssignment = overview && isAssignmentRequest(params);
   const areaLinks = Object.entries(administrationAreas).filter(([area]) =>
-    links.some((entry) => entry.area === area),
+    links.some((entry) => entry.area === area && entry.placement !== "legacy"),
   );
 
   // Mount administrative routes only for the capabilities used to advertise
@@ -151,26 +151,33 @@ export function AdministrationSection({ area }: { area?: AdministrationArea }) {
   if (failed) return <ErrorState retry={retry} />;
   if (pending) return <Loading />;
   const items = area
-    ? links.filter((item) => item.area === area)
+    ? links.filter((item) => item.area === area && item.placement !== "legacy")
     : Object.entries(administrationAreas)
-        .filter(([key]) => links.some((item) => item.area === key))
+        .filter(([key]) =>
+          links.some(
+            (item) => item.area === key && item.placement !== "legacy",
+          ),
+        )
         .map(([, item]) => item);
+  const danger = items.filter(
+    (item) => "placement" in item && item.placement === "danger",
+  );
+  const destinations = items.filter((item) => !danger.includes(item));
   const title = area ? t(administrationAreas[area].label) : t("admin");
   const description = area
     ? t(administrationAreas[area].description)
     : undefined;
   if (!items.length) return <PageNotFound />;
 
-  return (
-    <>
-      <PageHeading
-        title={title}
-        description={description}
-        tone={area && administrationAreas[area].tone}
-      />
-      <nav aria-label={title}>
+  /** Render the same destination controls in normal and restricted sections. */
+  function destinationList(
+    label: string,
+    entries: ReadonlyArray<(typeof items)[number]>,
+  ) {
+    return (
+      <nav aria-label={label}>
         <ul className="administration-destinations">
-          {items.map((item) => {
+          {entries.map((item) => {
             const tone = "tone" in item ? item.tone : undefined;
             return (
               <li key={item.to}>
@@ -197,6 +204,23 @@ export function AdministrationSection({ area }: { area?: AdministrationArea }) {
           })}
         </ul>
       </nav>
+    );
+  }
+
+  return (
+    <>
+      <PageHeading
+        title={title}
+        description={description}
+        tone={area && administrationAreas[area].tone}
+      />
+      {destinations.length > 0 && destinationList(title, destinations)}
+      {danger.length > 0 && (
+        <section className="mt-8" aria-labelledby="admin-danger-heading">
+          <h2 id="admin-danger-heading">{t("adminDangerZone")}</h2>
+          {destinationList(t("adminDangerZone"), danger)}
+        </section>
+      )}
     </>
   );
 }

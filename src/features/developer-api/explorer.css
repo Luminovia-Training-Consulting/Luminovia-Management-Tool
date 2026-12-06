@@ -31,6 +31,18 @@
   margin-block: 1rem 1.5rem;
 }
 
+.api-detail-navigation {
+  margin-block: 0.5rem 1rem;
+}
+
+.api-method-options > summary {
+  min-height: 44px;
+  width: fit-content;
+  padding: 0.55rem 0.35rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
 .standalone-swagger .swagger-ui .wrapper {
   padding-inline: 0;
 }

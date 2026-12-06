@@ -2115,10 +2115,21 @@ Ticket creation and updates hold the current caller profile while waiting for re
 
 ## Access and lifecycle
 
-Every active signed-in account can open and search its own tickets at `/support`.
-Use **Ältere Tickets / Older tickets** and **Neuere Tickets / Newer tickets**
-to move between pages. If a search returns no matches, **Filter zurücksetzen /
-Clear filters** returns to the unfiltered list.
+Open **Hilfe & Support → Meine Tickets / Help & support → My tickets** to
+search and follow your own tickets at `/support`. **Problem melden / Report a
+problem** opens the same new-ticket form. Search and status are kept when
+returning from a ticket. **Ältere Tickets / Older tickets** and **Neuere Tickets
+/ Newer tickets** move between pages.
+
+The staff queue is under **Verwaltung → Plattformbetrieb → Supporttickets /
+Administration → Platform operations → Support tickets** at
+`/admin/platform/support`. The default view contains open and in-progress
+tickets. Waiting and completed tickets can be selected under **Filter**.
+The same ticket history is used in both areas.
+
+**API & Integrationen / API & integrations** opens the documentation,
+Swagger and OpenAPI download from one link in Help & Support. Direct links
+to `/api/docs`, `/api/swagger` and `/api/openapi.json` still work.
 Only the explicit `support.manage` capability with current MFA permits reading
 other people's tickets, assigning support staff, choosing priority, adding
 restricted notes or changing workflow status. The migration initially assigns

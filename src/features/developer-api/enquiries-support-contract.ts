@@ -89,6 +89,10 @@ const supportLinks = {
   claim_id: optionalId,
   organisation_id: optionalId,
 };
+const supportInboxScope = {
+  p_scope: z.enum(["own", "staff", "visible"]),
+};
+const supportInboxFilters = filters([...supportStatuses, "active", "finished"]);
 const supportCommands = {
   reply: z.strictObject({ body: text(12000) }),
   internal_note: z.strictObject({ body: text(12000) }),
@@ -270,6 +274,17 @@ export const enquiriesSupportPaths = {
     filters(supportStatuses),
     supportPageSchema,
     { optionalBody: true },
+  ),
+  "/rest/v1/rpc/support_inbox": operation(
+    "readSupportInbox",
+    "Support",
+    "Page through a selected support inbox",
+    "Own scope limits results to the requester, including support managers. Staff scope requires current support management. Active combines open and in-progress tickets. Finished combines resolved and closed tickets. Visible retains the older role-scoped list and accepts only individual statuses. Pass both cursor values from the previous page.",
+    z.union([
+      supportInboxFilters.options[0].extend(supportInboxScope),
+      supportInboxFilters.options[1].extend(supportInboxScope),
+    ]),
+    supportPageSchema,
   ),
   "/rest/v1/rpc/support_ticket": operation(
     "readSupportTicket",

@@ -926,7 +926,7 @@ it("recovers a shared Academy draft and retries course creation without creating
   expect(writes[1]).toEqual(writes[0]);
 });
 
-it("publishes only academy guides and its own downloadable OpenAPI contract", async () => {
+it("publishes only academy guides and sends API readers to the API page", async () => {
   fake.actor = null;
   fake.brandName = "Fictional Training Centre";
   open("/help?topic=academy-assessments");
@@ -945,8 +945,9 @@ it("publishes only academy guides and its own downloadable OpenAPI contract", as
     }),
   ).toBeVisible();
   expect(
-    screen.getByRole("link", { name: /^OpenAPI JSON(?: |$)/ }),
-  ).toHaveAttribute("href", "/api/openapi.json");
+    screen.getByRole("link", { name: "API & integrations" }),
+  ).toHaveAttribute("href", "/api");
+  expect(screen.queryByRole("link", { name: /Swagger|OpenAPI/ })).toBeNull();
   expect(
     screen.queryByRole("link", { name: /Job marketplace/i }),
   ).not.toBeInTheDocument();
