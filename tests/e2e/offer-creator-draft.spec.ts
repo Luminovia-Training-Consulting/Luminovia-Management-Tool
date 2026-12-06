@@ -42,7 +42,7 @@ test("recovers a lost offer save receipt, restores newer edits and confirms once
       receiptDropped = true;
       await route.abort("connectionreset");
     });
-    await page.getByLabel("Titel", { exact: true }).fill(title);
+    await page.getByLabel("Titel der Stellenanzeige", { exact: true }).fill(title);
     const description = page.getByLabel("Beschreibung", { exact: true });
     await description.fill("First description with a lost receipt.");
     await expect(
@@ -91,7 +91,7 @@ test("recovers a lost offer save receipt, restores newer edits and confirms once
       )
       .toBe(true);
     await resumeDraft.click();
-    await expect(page.getByLabel("Titel", { exact: true })).toHaveValue(title);
+    await expect(page.getByLabel("Titel der Stellenanzeige", { exact: true })).toHaveValue(title);
     await expect(page.getByLabel("Beschreibung", { exact: true })).toHaveValue(
       "Recover the exact unsent description.",
     );
@@ -139,12 +139,15 @@ test("recovers a lost offer save receipt, restores newer edits and confirms once
     await page
       .getByLabel("Konditionen", { exact: true })
       .fill("Fictional reviewed terms");
+    await page.getByRole("button", { name: "Weiter", exact: true }).click();
+    await expect(page.getByRole("heading", { name: "Besetzung und Vergütung" }))
+      .toBeVisible();
+    await page.getByLabel("Voller Auftragspreis gesamt", { exact: true }).fill("2000");
+    await page.getByRole("button", { name: "Weiter", exact: true }).click();
     await page
-      .getByRole("button", { name: "Auftrag speichern", exact: true })
+      .getByRole("button", { name: "Auftrag privat anlegen", exact: true })
       .click();
-    await expect(
-      page.getByText("Auftrag gespeichert.", { exact: true }),
-    ).toBeVisible();
+    await expect(page.getByText(/Als Entwurf gespeichert\. Du kannst/)).toBeVisible();
     const jobs = await checked(
       service.from("jobs").select("id,status").eq("title", title),
     );

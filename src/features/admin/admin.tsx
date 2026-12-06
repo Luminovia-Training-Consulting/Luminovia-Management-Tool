@@ -109,19 +109,39 @@ type CourseOfferSource = CourseRunJobDefaults & {
 };
 const offerSteps = ["detailsStep", "compensationStep", "reviewStep"] as const;
 type OfferStep = (typeof offerSteps)[number];
+const detailsFields = [
+  "title",
+  "description",
+  "terms",
+  "customer_name",
+  "organisation",
+  "delivery_type",
+  "location",
+  "time_zone",
+  "topic_ids",
+  "sessions",
+] satisfies (keyof Values)[];
+const compensationFields = [
+  "capacity",
+  "amount",
+  "total_amount",
+  "rate_unit",
+  "currency",
+] satisfies (keyof Values)[];
 
 /** Create the complete offer and bind a course-derived request to its reviewed source revision. */
 function JobForm({
   courseRun: initialSource,
   draft,
+  onNewDraft,
 }: {
   courseRun?: CourseOfferSource;
   draft?: OfferDraftEditor;
+  onNewDraft?: () => void;
 }) {
   // Keep the reviewed source stable while editing money. A background refetch
   // must not silently replace the schedule or bypass the server revision check.
   const [courseRun] = useState(initialSource);
-  const guided = Boolean(courseRun?.returnToCourse);
   const [step, setStep] = useState<OfferStep>(
     courseRun?.startAtCompensation ? "compensationStep" : "detailsStep",
   );
@@ -229,9 +249,9 @@ function JobForm({
     setValue,
     setError,
     getValues,
-    formState: { errors, isDirty },
+    formState: { errors },
   } = useForm<Values>({
-    shouldFocusError: !guided,
+    shouldFocusError: false,
     resolver: zodResolver(
       courseRun
         ? schema.extend({
@@ -248,10 +268,11 @@ function JobForm({
     defaultValues: draft?.restored
       ? {
           ...draft.restored.values,
-          // A fixed-price course has one editable amount even when a legacy
+          publish: false,
+          // A fixed-price offer has one editable amount even when a legacy
           // draft was saved with two fields.
           amount:
-            (guided && draft.restored.values.rate_unit === "fixed_total"
+            (draft.restored.values.rate_unit === "fixed_total"
               ? draft.restored.values.total_amount
               : draft.restored.values.amount) ?? Number.NaN,
           total_amount: draft.restored.values.total_amount ?? Number.NaN,
@@ -265,14 +286,10 @@ function JobForm({
           delivery_type: courseRun?.delivery_type ?? "online",
           location: courseRun?.location ?? "",
           time_zone: courseRun?.time_zone ?? "Europe/Berlin",
-          amount:
-            courseRun?.planningBudget?.amount ?? (guided ? Number.NaN : 400),
-          total_amount:
-            courseRun?.planningBudget?.amount ??
-            (guided ? Number.NaN : 400 * (courseRun?.sessions.length ?? 5)),
+          amount: courseRun?.planningBudget?.amount ?? Number.NaN,
+          total_amount: courseRun?.planningBudget?.amount ?? Number.NaN,
           currency: courseRun?.planningBudget?.currency ?? "EUR",
-          rate_unit:
-            guided || courseRun?.planningBudget ? "fixed_total" : "per_day",
+          rate_unit: "fixed_total",
           terms: "",
           publish: false,
           requires_contract: !internalOnly,
@@ -304,7 +321,7 @@ function JobForm({
         },
   });
   const rateUnit = useWatch({ control, name: "rate_unit" });
-  const showUnitRate = !guided || rateUnit !== "fixed_total";
+  const showUnitRate = rateUnit !== "fixed_total";
   const watchedRate = useWatch({ control, name: "amount" });
   const watchedTotal = useWatch({ control, name: "total_amount" });
   const watchedCurrency = useWatch({ control, name: "currency" });
@@ -545,6 +562,13 @@ function JobForm({
       ]);
     },
   });
+  const canSave =
+    online &&
+    !staleDraft &&
+    !internalOfferBlocked &&
+    !Number.isNaN(percent) &&
+    !create.isPending &&
+    !done;
   const draftConflict =
     courseRun && create.error?.message === "course_run_draft_exists";
   const existingDraft = courseRecordId.safeParse(
@@ -575,7 +599,6 @@ function JobForm({
     );
 
   function stepPanel(panel: OfferStep, children: ReactNode) {
-    if (!guided) return children;
     // Keep every input registered when moving between steps.
     return (
       <section
@@ -598,28 +621,42 @@ function JobForm({
     );
   }
   function showInvalidStep(fields: FieldErrors<Values>) {
-    if (!guided) return;
     goToStep(
-      fields.title || fields.description || fields.terms
+      detailsFields.some((field) => fields[field])
         ? "detailsStep"
-        : fields.amount || fields.total_amount || fields.capacity
+        : compensationFields.some((field) => fields[field])
           ? "compensationStep"
           : "reviewStep",
     );
   }
   async function advance() {
-    const valid =
-      step === "detailsStep"
-        ? await trigger(["title", "description", "terms"], {
-            shouldFocus: true,
-          })
-        : !internalOfferBlocked &&
-          !Number.isNaN(percent) &&
-          (await trigger(["capacity", "amount", "total_amount"], {
-            shouldFocus: true,
-          }));
     const next = offerSteps[stepIndex + 1];
-    if (valid && next) goToStep(next);
+    if (!next) return;
+    if (step === "detailsStep") {
+      const valid = await trigger(detailsFields, { shouldFocus: true });
+      if (!valid) return;
+      if (
+        !courseRun &&
+        !resolveJobSessions(getValues("sessions"), getValues("time_zone"))
+      ) {
+        setError("sessions", { type: "validate" });
+        return;
+      }
+    } else {
+      const valid = await trigger(compensationFields, { shouldFocus: true });
+      if (!valid || internalOfferBlocked || Number.isNaN(percent)) return;
+    }
+    goToStep(next);
+  }
+  function saveOffer(values: Values, forPublication: boolean) {
+    // Revalidate at save too: sessions may have passed since Details.
+    if (!courseRun && !resolveJobSessions(values.sessions, values.time_zone)) {
+      setError("sessions", { type: "validate" });
+      goToStep("detailsStep");
+      return;
+    }
+    setReviewOnSave(forPublication);
+    create.mutate({ ...values, publish: false });
   }
 
   const pricingFields = !internalOnly && (
@@ -682,7 +719,7 @@ function JobForm({
           disabled={create.isPending}
         />
       )}
-      {guided && courseRun?.planningBudget && (
+      {courseRun?.planningBudget && (
         <p className="muted">
           {courseText("templateBudget", {
             amount: money(
@@ -701,8 +738,7 @@ function JobForm({
               onChange: (event) => {
                 if (event.target.value === "fixed_total")
                   setValue("amount", getValues("total_amount"));
-                else if (guided)
-                  setValue("amount", Number.NaN, { shouldDirty: true });
+                else setValue("amount", Number.NaN, { shouldDirty: true });
               },
             })}
           >
@@ -729,11 +765,7 @@ function JobForm({
             id="job-amount"
             label={gross ? priceText("grossRate") : t("amount")}
             error={Boolean(errors.amount)}
-            hint={
-              guided && errors.amount
-                ? courseText("validCompensation")
-                : undefined
-            }
+            hint={errors.amount ? courseText("validCompensation") : undefined}
           >
             <input
               id="job-amount"
@@ -756,13 +788,11 @@ function JobForm({
           label={gross ? priceText("grossTotal") : t("total")}
           error={Boolean(errors.total_amount)}
           hint={
-            guided
-              ? errors.total_amount
-                ? courseText("validCompensation")
-                : showUnitRate
-                  ? courseText("agreedTotal")
-                  : undefined
-              : undefined
+            errors.total_amount
+              ? courseText("validCompensation")
+              : showUnitRate
+                ? courseText("agreedTotal")
+                : undefined
           }
         >
           <input
@@ -815,22 +845,22 @@ function JobForm({
   );
   return (
     <form
-      className={
-        guided
-          ? "panel admin-form offer-editor offer-editor-guided"
-          : "panel admin-form offer-editor"
-      }
+      className="panel admin-form offer-editor offer-editor-guided"
       noValidate
       onSubmit={(event) => {
-        if (guided && step !== "reviewStep") {
+        if (step !== "reviewStep") {
           event.preventDefault();
           if (!create.isPending && !done) void advance();
           return;
         }
-        void handleSubmit((values) => {
-          setReviewOnSave(false);
-          create.mutate(courseRun ? { ...values, publish: false } : values);
-        }, showInvalidStep)(event);
+        if (!canSave) {
+          event.preventDefault();
+          return;
+        }
+        void handleSubmit(
+          (values) => saveOffer(values, false),
+          showInvalidStep,
+        )(event);
       }}
     >
       <h2>{courseRun ? courseText("fromCourse") : t("createJob")}</h2>
@@ -847,273 +877,196 @@ function JobForm({
         </Notice>
       )}
       {courseRun && (
-        <>
-          {!guided && <p>{courseText("sourceHelp")}</p>}
-          <div className={guided ? "offer-creation-source" : undefined}>
-            <h3>{courseRun.title}</h3>
-            <p>
-              {[
-                courseRun.customer_name,
-                t(courseRun.delivery_type),
-                courseRun.location,
-                courseRun.time_zone,
-              ]
-                .filter(Boolean)
-                .join(" · ")}
-            </p>
-          </div>
-        </>
+        <div className="offer-creation-source">
+          <h3>{courseRun.title}</h3>
+          <p>
+            {[
+              courseRun.customer_name,
+              t(courseRun.delivery_type),
+              courseRun.location,
+              courseRun.time_zone,
+            ]
+              .filter(Boolean)
+              .join(" · ")}
+          </p>
+        </div>
       )}
-      {guided && (
-        <nav
-          className="offer-creation-nav"
-          aria-label={courseText("creationSteps")}
-        >
-          <ol>
-            {offerSteps.map((item, index) => (
-              <li key={item}>
-                <Button
-                  type="button"
-                  variant={step === item ? "secondary" : "ghost"}
-                  aria-current={step === item ? "step" : undefined}
-                  aria-controls={`${stepId}-${item}`}
-                  disabled={create.isPending || done}
-                  onClick={() => goToStep(item)}
-                >
-                  <span aria-hidden="true">{index + 1}</span> {courseText(item)}
-                </Button>
-              </li>
-            ))}
-          </ol>
-        </nav>
-      )}
-      <fieldset
-        className="contents"
-        disabled={create.isPending || Boolean(courseRun && done)}
+      <nav
+        className="offer-creation-nav"
+        aria-label={courseText("creationSteps")}
       >
-        {!courseRun && (
-          <>
-            <Field
-              id="job-organisation"
-              label={courseText("company")}
-              hint={courseText("companyAssignment")}
-            >
-              <select
-                id="job-organisation"
-                {...register("organisation", {
-                  onChange: (event) => {
-                    const selected = organisations.data?.find(
-                      (org) => org.id === event.target.value,
-                    );
-                    setValue("customer_name", selected?.name ?? "", {
-                      shouldDirty: true,
-                      shouldValidate: true,
-                    });
-                  },
-                })}
-              >
-                <option value="">{priceText("newCustomer")}</option>
-                {organisations.data
-                  ?.filter((org) => !org.archived_at)
-                  .map((org) => (
-                    <option key={org.id} value={org.id}>
-                      {org.name}
-                    </option>
-                  ))}
-              </select>
-            </Field>
-            <div className="form-row">
-              <Field
-                id="job-title"
-                label={t("title")}
-                error={Boolean(errors.title)}
-              >
-                <input id="job-title" {...register("title")} />
-              </Field>
-              <Field
-                id="job-customer"
-                label={t("customer")}
-                error={Boolean(errors.customer_name)}
-              >
-                <input
-                  id="job-customer"
-                  {...register("customer_name")}
-                  readOnly={Boolean(selectedOrganisation)}
-                />
-              </Field>
-            </div>
-            <Field
-              id="job-description"
-              label={t("description")}
-              error={Boolean(errors.description)}
-            >
-              <textarea
-                id="job-description"
-                rows={4}
-                {...register("description")}
-              />
-            </Field>
-            <div className="form-row">
-              <Field id="job-delivery" label={t("delivery")}>
-                <select id="job-delivery" {...register("delivery_type")}>
-                  <option value="online">{t("online")}</option>
-                  <option value="onsite">{t("onsite")}</option>
-                </select>
-              </Field>
-              <Field
-                id="job-location"
-                label={
-                  i18n.language.startsWith("de")
-                    ? "Ort / Link"
-                    : "Location / link"
-                }
-              >
-                <input id="job-location" {...register("location")} />
-              </Field>
-              <Field
-                id="job-zone"
-                label={t("timezone")}
-                error={Boolean(errors.time_zone)}
-              >
-                <input id="job-zone" {...register("time_zone")} />
-              </Field>
-            </div>
-            <fieldset>
-              <legend>{t("sessions")}</legend>
-              <JobDateRange
-                prefix="job"
-                sessions={getValues("sessions")}
-                onApply={replace}
-                disabled={create.isPending}
-              />
-              <SessionScroll label={t("sessions")}>
-                {fields.map((field, index) => (
-                  <div className="session-form-row" key={field.id}>
-                    <Field
-                      id={`session-start-${index}`}
-                      label={`${t("start")} ${index + 1}`}
-                      error={Boolean(errors.sessions?.[index]?.starts_at)}
-                    >
-                      <input
-                        id={`session-start-${index}`}
-                        type="datetime-local"
-                        {...register(`sessions.${index}.starts_at`)}
-                      />
-                    </Field>
-                    <Field
-                      id={`session-end-${index}`}
-                      label={`${t("end")} ${index + 1}`}
-                      error={Boolean(errors.sessions?.[index]?.ends_at)}
-                    >
-                      <input
-                        id={`session-end-${index}`}
-                        type="datetime-local"
-                        {...register(`sessions.${index}.ends_at`)}
-                      />
-                    </Field>
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="icon"
-                      disabled={fields.length < 2}
-                      aria-label={`${t("remove")} ${index + 1}`}
-                      onClick={() => remove(index)}
-                    >
-                      <Trash2 size={18} />
-                    </Button>
-                  </div>
-                ))}
-              </SessionScroll>
+        <ol>
+          {offerSteps.map((item, index) => (
+            <li key={item}>
               <Button
                 type="button"
-                variant="secondary"
-                disabled={fields.length >= 60}
-                onClick={() => append({ starts_at: "", ends_at: "" })}
+                variant={step === item ? "secondary" : "ghost"}
+                aria-current={step === item ? "step" : undefined}
+                aria-controls={`${stepId}-${item}`}
+                disabled={create.isPending || done || index > stepIndex}
+                onClick={() => goToStep(item)}
               >
-                <Plus size={17} />
-                {t("newSession")}
+                <span aria-hidden="true">{index + 1}</span> {courseText(item)}
               </Button>
-            </fieldset>
-          </>
-        )}
-        {stepPanel(
-          "compensationStep",
-          <>
-            <fieldset className="offer-setup">
-              <legend>{courseText("offerSetup")}</legend>
-              <Field
-                id="job-capacity"
-                label={lifeText("positions")}
-                hint={lifeText("perPositionHint")}
-                error={Boolean(errors.capacity)}
-              >
-                <input
-                  id="job-capacity"
-                  type="number"
-                  min="1"
-                  max="20"
-                  step="1"
-                  {...register("capacity", { valueAsNumber: true })}
-                />
-              </Field>
-              {hasCompanyRoster && (
-                <div className="offer-audience">
-                  <label className="checkbox-label">
-                    <input
-                      type="checkbox"
-                      checked={internalOnly}
-                      disabled={
-                        courseRun?.company_only_course || create.isPending
-                      }
-                      aria-describedby="offer-audience-hint"
-                      onChange={(event) =>
-                        setInternalPreference(event.target.checked)
-                      }
-                    />
-                    {courseText("companyOnly")}
-                  </label>
-                  <p id="offer-audience-hint" className="muted">
-                    {courseText(
-                      courseRun?.company_only_course
-                        ? "companyAudiencePreconfigured"
-                        : "companyAudienceHelp",
-                    )}
-                  </p>
-                  {internalOnly && <p>{priceText("internalStaffing")}</p>}
-                </div>
-              )}
-              {internalOfferBlocked && (
-                <Notice kind="error">
-                  {courseText("companyRosterNeeded")}
-                </Notice>
-              )}
-            </fieldset>
-            {pricingFields &&
-              (courseRun ? (
-                <fieldset>
-                  <legend>
-                    {courseText(gross ? "grossPricing" : "lecturerPricing")}
-                  </legend>
-                  <p className="muted">
-                    {courseText(
-                      gross ? "grossPricingHint" : "lecturerPricingHint",
-                    )}
-                  </p>
-                  {pricingFields}
-                </fieldset>
-              ) : (
-                pricingFields
-              ))}
-          </>,
-        )}
+            </li>
+          ))}
+        </ol>
+      </nav>
+      <fieldset className="contents" disabled={create.isPending || done}>
         {stepPanel(
           "detailsStep",
           <>
+            {!courseRun && (
+              <>
+                <Field
+                  id="job-organisation"
+                  label={courseText("company")}
+                  hint={courseText("companyAssignment")}
+                >
+                  <select
+                    id="job-organisation"
+                    {...register("organisation", {
+                      onChange: (event) => {
+                        const selected = organisations.data?.find(
+                          (org) => org.id === event.target.value,
+                        );
+                        setValue("customer_name", selected?.name ?? "", {
+                          shouldDirty: true,
+                          shouldValidate: true,
+                        });
+                      },
+                    })}
+                  >
+                    <option value="">{priceText("newCustomer")}</option>
+                    {organisations.data
+                      ?.filter((org) => !org.archived_at)
+                      .map((org) => (
+                        <option key={org.id} value={org.id}>
+                          {org.name}
+                        </option>
+                      ))}
+                  </select>
+                </Field>
+                <div className="form-row">
+                  <Field
+                    id="job-title"
+                    label={courseText("listingTitle")}
+                    error={Boolean(errors.title)}
+                  >
+                    <input id="job-title" {...register("title")} />
+                  </Field>
+                  <Field
+                    id="job-customer"
+                    label={t("customer")}
+                    error={Boolean(errors.customer_name)}
+                  >
+                    <input
+                      id="job-customer"
+                      {...register("customer_name")}
+                      readOnly={Boolean(selectedOrganisation)}
+                    />
+                  </Field>
+                </div>
+                <Field
+                  id="job-description"
+                  label={t("description")}
+                  error={Boolean(errors.description)}
+                >
+                  <textarea
+                    id="job-description"
+                    rows={4}
+                    {...register("description")}
+                  />
+                </Field>
+                <div className="form-row">
+                  <Field id="job-delivery" label={t("delivery")}>
+                    <select id="job-delivery" {...register("delivery_type")}>
+                      <option value="online">{t("online")}</option>
+                      <option value="onsite">{t("onsite")}</option>
+                    </select>
+                  </Field>
+                  <Field
+                    id="job-location"
+                    label={
+                      i18n.language.startsWith("de")
+                        ? "Ort / Link"
+                        : "Location / link"
+                    }
+                  >
+                    <input id="job-location" {...register("location")} />
+                  </Field>
+                  <Field
+                    id="job-zone"
+                    label={t("timezone")}
+                    error={Boolean(errors.time_zone)}
+                  >
+                    <input id="job-zone" {...register("time_zone")} />
+                  </Field>
+                </div>
+                <fieldset>
+                  <legend>{t("sessions")}</legend>
+                  {errors.sessions && (
+                    <Notice kind="error">{t("invalidTime")}</Notice>
+                  )}
+                  <JobDateRange
+                    prefix="job"
+                    sessions={getValues("sessions")}
+                    onApply={replace}
+                    disabled={create.isPending}
+                  />
+                  <SessionScroll label={t("sessions")}>
+                    {fields.map((field, index) => (
+                      <div className="session-form-row" key={field.id}>
+                        <Field
+                          id={`session-start-${index}`}
+                          label={`${t("start")} ${index + 1}`}
+                          error={Boolean(errors.sessions?.[index]?.starts_at)}
+                        >
+                          <input
+                            id={`session-start-${index}`}
+                            type="datetime-local"
+                            {...register(`sessions.${index}.starts_at`)}
+                          />
+                        </Field>
+                        <Field
+                          id={`session-end-${index}`}
+                          label={`${t("end")} ${index + 1}`}
+                          error={Boolean(errors.sessions?.[index]?.ends_at)}
+                        >
+                          <input
+                            id={`session-end-${index}`}
+                            type="datetime-local"
+                            {...register(`sessions.${index}.ends_at`)}
+                          />
+                        </Field>
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="icon"
+                          disabled={fields.length < 2}
+                          aria-label={`${t("remove")} ${index + 1}`}
+                          onClick={() => remove(index)}
+                        >
+                          <Trash2 size={18} />
+                        </Button>
+                      </div>
+                    ))}
+                  </SessionScroll>
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    disabled={fields.length >= 60}
+                    onClick={() => append({ starts_at: "", ends_at: "" })}
+                  >
+                    <Plus size={17} />
+                    {t("newSession")}
+                  </Button>
+                </fieldset>
+              </>
+            )}
             {courseRun && (
               <>
-                {guided && (
-                  <p className="muted">{courseText("guidedSourceHelp")}</p>
-                )}
+                <p className="muted">{courseText("guidedSourceHelp")}</p>
                 <section className="course-offer-schedule">
                   <h3>{courseText("schedule")}</h3>
                   <SessionScroll label={courseText("schedule")}>
@@ -1215,9 +1168,79 @@ function JobForm({
           </>,
         )}
         {stepPanel(
+          "compensationStep",
+          <>
+            <fieldset className="offer-setup">
+              <legend>{courseText("offerSetup")}</legend>
+              <Field
+                id="job-capacity"
+                label={lifeText("positions")}
+                hint={lifeText("perPositionHint")}
+                error={Boolean(errors.capacity)}
+              >
+                <input
+                  id="job-capacity"
+                  type="number"
+                  min="1"
+                  max="20"
+                  step="1"
+                  {...register("capacity", { valueAsNumber: true })}
+                />
+              </Field>
+              {hasCompanyRoster && (
+                <div className="offer-audience">
+                  <label className="checkbox-label">
+                    <input
+                      type="checkbox"
+                      checked={internalOnly}
+                      disabled={
+                        courseRun?.company_only_course || create.isPending
+                      }
+                      aria-describedby="offer-audience-hint"
+                      onChange={(event) =>
+                        setInternalPreference(event.target.checked)
+                      }
+                    />
+                    {courseText("companyOnly")}
+                  </label>
+                  <p id="offer-audience-hint" className="muted">
+                    {courseText(
+                      courseRun?.company_only_course
+                        ? "companyAudiencePreconfigured"
+                        : "companyAudienceHelp",
+                    )}
+                  </p>
+                  {internalOnly && <p>{priceText("internalStaffing")}</p>}
+                </div>
+              )}
+              {internalOfferBlocked && (
+                <Notice kind="error">
+                  {courseText("companyRosterNeeded")}
+                </Notice>
+              )}
+            </fieldset>
+            {pricingFields &&
+              (courseRun ? (
+                <fieldset>
+                  <legend>
+                    {courseText(gross ? "grossPricing" : "lecturerPricing")}
+                  </legend>
+                  <p className="muted">
+                    {courseText(
+                      gross ? "grossPricingHint" : "lecturerPricingHint",
+                    )}
+                  </p>
+                  {pricingFields}
+                </fieldset>
+              ) : (
+                pricingFields
+              ))}
+          </>,
+        )}
+        {stepPanel(
           "reviewStep",
           <>
-            {guided && step === "reviewStep" && (
+            {step === "reviewStep" && (
               <dl className="offer-creation-review">
                 <div>
                   <dt>{courseText("listingTitle")}</dt>
@@ -1227,7 +1250,7 @@ function JobForm({
                   <dt>{courseText("schedule")}</dt>
                   <dd>
                     {courseText("scheduledCount", {
-                      count: courseRun?.sessions.length ?? 0,
+                      count: courseRun?.sessions.length ?? sessionInputs.length,
                     })}
                   </dd>
                 </div>
@@ -1265,11 +1288,10 @@ function JobForm({
                 })}
               />
             </Field>
-            {!guided && <p>{t("courseTakeoverRequirements")}</p>}
           </>,
         )}
       </fieldset>
-      {guided && !done && (
+      {!done && (
         <div className="form-actions offer-creation-navigation">
           {stepIndex > 0 && (
             <Button
@@ -1292,62 +1314,24 @@ function JobForm({
           )}
         </div>
       )}
-      {courseRun ? (
-        !done &&
-        (!guided || step === "reviewStep") && (
-          <div className="form-actions">
-            <Button
-              type="button"
-              disabled={
-                !online ||
-                staleDraft ||
-                internalOfferBlocked ||
-                Number.isNaN(percent) ||
-                create.isPending ||
-                done
-              }
-              onClick={(event) => {
-                void handleSubmit((values) => {
-                  setReviewOnSave(true);
-                  create.mutate({ ...values, publish: false });
-                }, showInvalidStep)(event);
-              }}
-            >
-              {courseText(guided ? "reviewPublication" : "saveAndReview")}
-            </Button>
-            <Button
-              type="submit"
-              variant="secondary"
-              disabled={
-                !online ||
-                staleDraft ||
-                internalOfferBlocked ||
-                Number.isNaN(percent) ||
-                create.isPending ||
-                done
-              }
-            >
-              {courseText("saveOfferDraft")}
-            </Button>
-          </div>
-        )
-      ) : (
-        <>
-          <label className="checkbox-label">
-            <input type="checkbox" {...register("publish")} />
-            {t("publish")}
-          </label>
+      {!done && step === "reviewStep" && (
+        <div className="form-actions">
           <Button
-            disabled={
-              !online ||
-              Number.isNaN(percent) ||
-              create.isPending ||
-              (done && (Boolean(draft) || !isDirty || Boolean(courseRun)))
-            }
+            type="button"
+            disabled={!canSave}
+            onClick={(event) => {
+              void handleSubmit(
+                (values) => saveOffer(values, true),
+                showInvalidStep,
+              )(event);
+            }}
           >
-            {t(create.isPending ? "saving" : "saveJob")}
+            {courseText("reviewPublication")}
           </Button>
-        </>
+          <Button type="submit" variant="secondary" disabled={!canSave}>
+            {courseText("saveOfferDraft")}
+          </Button>
+        </div>
       )}
       {draft && !done && (
         <DraftSaveBar
@@ -1393,49 +1377,50 @@ function JobForm({
       )}
       {done && (
         <Notice>
-          {courseRun
-            ? courseText(
-                create.variables?.publish || publishedDraft
-                  ? internalOnly
-                    ? "publishedCompanyOffer"
-                    : "publishedOffer"
-                  : "savedOfferDraft",
-              )
-            : t("jobSaved")}
+          {courseText(
+            publishedDraft
+              ? internalOnly
+                ? "publishedCompanyOffer"
+                : "publishedOffer"
+              : "savedOfferDraft",
+          )}
         </Notice>
       )}
       {createdId && (
         <div className="form-actions">
-          {courseRun && !create.variables?.publish && !publishedDraft && (
+          {!publishedDraft && (
             <PublishOfferDraft
               jobId={createdId}
               reviewOnMount={reviewOnSave}
+              standalone={!courseRun}
               onPublished={() => setPublishedDraft(true)}
             />
           )}
-          {done &&
-            courseRun &&
-            (create.variables?.publish || publishedDraft) && (
-              <Button
-                type="button"
-                variant="secondary"
-                onClick={() => {
-                  if (draft) {
-                    draft.start();
-                    return;
-                  }
-                  retry.clear();
-                  setDone(false);
-                  setPublishedDraft(false);
-                  setCreatedId(null);
-                  setValue("publish", false);
-                }}
-              >
-                {courseText("addAnother")}
-              </Button>
-            )}
-          {draft && !courseRun && (
-            <Button type="button" variant="secondary" onClick={draft.start}>
+          {done && courseRun && publishedDraft && (
+            <Button
+              type="button"
+              variant="secondary"
+              onClick={() => {
+                if (draft) {
+                  draft.start();
+                  return;
+                }
+                retry.clear();
+                setDone(false);
+                setPublishedDraft(false);
+                setCreatedId(null);
+                goToStep("detailsStep");
+              }}
+            >
+              {courseText("addAnother")}
+            </Button>
+          )}
+          {!courseRun && (
+            <Button
+              type="button"
+              variant="secondary"
+              onClick={draft?.start ?? onNewDraft}
+            >
               {draftText("newOfferDraft")}
             </Button>
           )}
@@ -1450,7 +1435,7 @@ function JobForm({
               {courseText(
                 courseRun?.returnToCourse
                   ? "returnToCourse"
-                  : courseRun && !create.variables?.publish && !publishedDraft
+                  : !publishedDraft
                     ? "openOfferDraft"
                     : "openJob",
               )}
@@ -1546,7 +1531,16 @@ function OfferEditor({
   actor: string;
   course?: CourseOfferSource;
 }) {
-  if (!__PORTAL_INTERNAL_EDITION__) return <JobForm courseRun={course} />;
+  const [formKey, setFormKey] = useState(0);
+  if (!__PORTAL_INTERNAL_EDITION__) {
+    return (
+      <JobForm
+        key={formKey}
+        courseRun={course}
+        onNewDraft={() => setFormKey((key) => key + 1)}
+      />
+    );
+  }
   return (
     <Suspense fallback={<Loading />}>
       <OfferCreatorDrafts

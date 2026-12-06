@@ -25,8 +25,6 @@ const en = {
     "Enter the full customer price. The preview shows the lecturer compensation calculated from this price.",
   lecturerPricingHint:
     "Enter the fee payable to the lecturer. The full customer price is hidden in this view.",
-  sourceHelp:
-    "The course supplies the company and sessions. Choose the audience, enter the pricing for paid assignments and edit the listing details below. Once published, the offer appears in the marketplace for eligible lecturers.",
   listingHeading: "Marketplace listing",
   listingTitle: "Listing title",
   listingDescription: "Listing description",
@@ -34,7 +32,7 @@ const en = {
   returnToCourse: "Back to the assignment",
   openJob: "Open created teaching offer",
   publishOffer: "Publish in the marketplace",
-  saveOfferDraft: "Save as draft",
+  saveOfferDraft: "Create private assignment",
   publishedOffer: "Offer published in the marketplace.",
   savedOfferDraft:
     "Saved as a draft. Open the saved offer or review it for publication.",
@@ -62,10 +60,12 @@ const en = {
   companyRosterNeeded:
     "Add an active lecturer to the company roster to use internal staffing.",
   publishedCompanyOffer: "Internal teaching offer published.",
-  saveAndReview: "Save and review offer",
   reviewOffer: "Review teaching offer",
   reviewOfferHint:
     "Check the audience, billing and current availability for the entire schedule.",
+  reviewStandaloneHint:
+    "Confirm that eligible lecturers should be able to see this assignment in the marketplace.",
+  reviewStandaloneReady: "This assignment is ready to publish.",
   reviewAudience: "Audience",
   reviewCompany: "Company lecturers",
   reviewMarketplace: "Eligible marketplace lecturers",
@@ -112,8 +112,6 @@ const de: typeof en = {
     "Trage den vollen Kundenpreis ein. Die Vorschau zeigt das daraus berechnete Dozierendenhonorar.",
   lecturerPricingHint:
     "Trage das Honorar für die Lehrkraft ein. Der volle Kundenpreis ist in dieser Ansicht ausgeblendet.",
-  sourceHelp:
-    "Unternehmen und Termine stammen aus dem gewählten Kurs. Wähle die Zielgruppe, gib bei bezahlten Aufträgen den Preis ein und bearbeite den Anzeigentext. Nach der Veröffentlichung sehen berechtigte Dozierende den Auftrag in der Stellenbörse.",
   listingHeading: "Stellenanzeige",
   listingTitle: "Titel der Stellenanzeige",
   listingDescription: "Beschreibung der Stellenanzeige",
@@ -121,7 +119,7 @@ const de: typeof en = {
   returnToCourse: "Zurück zum Auftrag",
   openJob: "Erstellten Auftrag öffnen",
   publishOffer: "In der Stellenbörse veröffentlichen",
-  saveOfferDraft: "Als Entwurf speichern",
+  saveOfferDraft: "Auftrag privat anlegen",
   publishedOffer: "Auftrag in der Stellenbörse veröffentlicht.",
   savedOfferDraft:
     "Als Entwurf gespeichert. Du kannst den gespeicherten Auftrag jetzt öffnen oder zur Veröffentlichung prüfen.",
@@ -149,10 +147,12 @@ const de: typeof en = {
   companyRosterNeeded:
     "Ordne dem Unternehmen mindestens eine aktive Lehrkraft zu, um intern auszuschreiben.",
   publishedCompanyOffer: "Interne Ausschreibung veröffentlicht.",
-  saveAndReview: "Speichern und Ausschreibung prüfen",
   reviewOffer: "Ausschreibung prüfen",
   reviewOfferHint:
     "Prüfe Zielgruppe, Abrechnung und aktuelle Verfügbarkeit für den gesamten Terminblock.",
+  reviewStandaloneHint:
+    "Bestätige, dass berechtigte Dozierende den Auftrag in der Stellenbörse sehen sollen.",
+  reviewStandaloneReady: "Der Auftrag kann veröffentlicht werden.",
   reviewAudience: "Zielgruppe",
   reviewCompany: "Eigene Dozierende des Unternehmens",
   reviewMarketplace: "Berechtigte Dozierende der Stellenbörse",

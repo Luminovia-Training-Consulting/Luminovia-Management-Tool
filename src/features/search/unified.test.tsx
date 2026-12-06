@@ -25,10 +25,10 @@ vi.mock("../auth/auth-context", () => ({
 const clients: QueryClient[] = [];
 const row = {
   id: "48a4e00a-5dbb-44f5-8bc0-5a52f77c771d",
-  kind: "wiki",
-  title: "Needle private draft",
+  kind: "forum",
+  title: "Needle discussion",
   detail: "",
-  url: "/wiki?page=48a4e00a-5dbb-44f5-8bc0-5a52f77c771d",
+  url: "/forum?thread=48a4e00a-5dbb-44f5-8bc0-5a52f77c771d",
 };
 beforeEach(async () => {
   await i18n.changeLanguage("de");
@@ -40,7 +40,7 @@ beforeEach(async () => {
           items: [row],
           has_more: true,
           next_cursor: {
-            kind: "wiki",
+            kind: "forum",
             title: "i\u0307 server cursor",
             id: row.id,
           },
@@ -57,9 +57,9 @@ afterEach(() => {
   onlineManager.setOnline(true);
 });
 
-function view() {
+function view(kind = "forum") {
   function FixtureShell() {
-    const search: SearchSession = useState({ q: "Needle", kind: "wiki" });
+    const search: SearchSession = useState({ q: "Needle", kind });
     return <Outlet context={search} />;
   }
   const client = new QueryClient({
@@ -82,16 +82,16 @@ function view() {
 it("uses authenticated server search and exact server-provided stable cursor rather than locale-guessing or client-side truncation", async () => {
   view();
   expect(
-    await screen.findByRole("link", { name: /Needle private draft/ }),
-  ).toHaveAttribute("href", "/chats/forum?view=articles&page=" + row.id);
+    await screen.findByRole("link", { name: /Needle discussion/ }),
+  ).toHaveAttribute("href", "/chats/forum?thread=" + row.id);
   await userEvent.click(
     screen.getByRole("button", { name: "Weitere Treffer laden" }),
   );
   await waitFor(() =>
     expect(state.rpc).toHaveBeenCalledWith("unified_search", {
       p_query: "Needle",
-      p_kind: "wiki",
-      p_after_kind: "wiki",
+      p_kind: "forum",
+      p_after_kind: "forum",
       p_after_title: "i\u0307 server cursor",
       p_after_id: row.id,
       p_limit: 40,
@@ -104,9 +104,40 @@ it("uses authenticated server search and exact server-provided stable cursor rat
     unifiedSearchQuery("actor-b", "Needle", "").queryKey,
   );
 });
+it("keeps forum hits and stops at the retired articles in all-area search", async () => {
+  const article = {
+    id: "fc41566c-414f-4773-bd13-a4654e314656",
+    kind: "wiki",
+    title: "Needle historic article",
+    detail: "Unlisted content",
+    url: "/wiki?page=fc41566c-414f-4773-bd13-a4654e314656",
+  };
+  state.rpc.mockImplementation(() => ({
+    abortSignal: async () => ({
+      data: {
+        items: [row, article],
+        has_more: true,
+        next_cursor: { kind: "wiki", title: article.title, id: article.id },
+      },
+      error: null,
+    }),
+  }));
+  view("");
+  expect(
+    await screen.findByRole("link", { name: /Needle discussion/ }),
+  ).toBeVisible();
+  expect(screen.queryByText(article.title)).not.toBeInTheDocument();
+  expect(
+    screen.queryByRole("option", { name: "Fachartikel" }),
+  ).not.toBeInTheDocument();
+  expect(
+    screen.queryByRole("button", { name: "Weitere Treffer laden" }),
+  ).not.toBeInTheDocument();
+  expect(state.rpc).toHaveBeenCalledOnce();
+});
 it("resubmits the same search from the first page without replaying previously loaded pages", async () => {
   view();
-  await screen.findByRole("link", { name: /Needle private draft/ });
+  await screen.findByRole("link", { name: /Needle discussion/ });
   await userEvent.click(
     screen.getByRole("button", { name: "Weitere Treffer laden" }),
   );
@@ -136,9 +167,9 @@ it("resubmits the same search from the first page without replaying previously l
 
 it("discards unobserved private results rather than replaying loaded cursors on return", async () => {
   const { unmount } = view();
-  await screen.findByRole("link", { name: /Needle private draft/ });
+  await screen.findByRole("link", { name: /Needle discussion/ });
   const client = clients.at(-1)!;
-  const key = unifiedSearchQuery("actor-a", "Needle", "wiki").queryKey;
+  const key = unifiedSearchQuery("actor-a", "Needle", "forum").queryKey;
   expect(client.getQueryData(key)).toBeDefined();
   unmount();
   await waitFor(() => expect(client.getQueryState(key)).toBeUndefined());
@@ -156,7 +187,7 @@ it("keeps the same focused field when a new search is submitted via Enter", asyn
   await waitFor(() =>
     expect(state.rpc).toHaveBeenCalledWith(
       "unified_search",
-      expect.objectContaining({ p_query: "Different search", p_kind: "wiki" }),
+      expect.objectContaining({ p_query: "Different search", p_kind: "forum" }),
     ),
   );
 });
@@ -209,7 +240,7 @@ it("reports offline search and hides previous results until the browser reconnec
     .spyOn(navigator, "onLine", "get")
     .mockReturnValue(true);
   view();
-  const hit = await screen.findByRole("link", { name: /Needle private draft/ });
+  const hit = await screen.findByRole("link", { name: /Needle discussion/ });
   const requests = state.rpc.mock.calls.length;
   connectivity.mockReturnValue(false);
   act(() => window.dispatchEvent(new Event("offline")));
@@ -223,7 +254,7 @@ it("reports offline search and hides previous results until the browser reconnec
   connectivity.mockReturnValue(true);
   act(() => window.dispatchEvent(new Event("online")));
   expect(
-    await screen.findByRole("link", { name: /Needle private draft/ }),
+    await screen.findByRole("link", { name: /Needle discussion/ }),
   ).toBeVisible();
   await waitFor(() =>
     expect(state.rpc.mock.calls.length).toBeGreaterThan(requests),
@@ -251,7 +282,7 @@ it.each([503, 403])(
     view();
     const user = userEvent.setup();
     const hit = await screen.findByRole("link", {
-      name: /Needle private draft/,
+      name: /Needle discussion/,
     });
     await user.click(
       screen.getByRole("button", { name: "Weitere Treffer laden" }),

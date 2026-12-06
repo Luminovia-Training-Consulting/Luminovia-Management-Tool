@@ -46,18 +46,17 @@ export const unifiedSearchQuery = (
         };
       if (error) throwPagedReadError(error, status);
       const page = unifiedSearchPageSchema.parse(data);
+      const items = page.items.filter((item) => item.kind !== "wiki");
+      // The server sorts by kind first. Wiki is last in that order, so its
+      // arrival means there are no following kinds visible in the portal.
+      const reachedWiki = items.length !== page.items.length;
       return {
-        ...page,
+        has_more: !reachedWiki && page.has_more,
+        next_cursor: reachedWiki ? null : page.next_cursor,
         scanLimit: false,
-        items: page.items.map((item) => {
+        items: items.map((item) => {
           if (item.kind === "files") {
             return { ...item, url: `/files#document=${item.id}` };
-          }
-          if (item.kind === "wiki" && item.url.startsWith("/wiki?")) {
-            return {
-              ...item,
-              url: item.url.replace("/wiki?", "/chats/forum?view=articles&"),
-            };
           }
           if (item.kind === "forum" && item.url.startsWith("/forum?")) {
             return {

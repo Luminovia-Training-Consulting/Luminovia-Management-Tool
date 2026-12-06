@@ -42,26 +42,26 @@ test("per-position creation, authorized keyboard/pointer board and partial accep
     await adminLogin(page, manager);
     await page.goto("/admin?create=job");
     const title = `Fictional capacity UI ${testInfo.project.name} ${randomUUID().slice(0, 8)}`;
-    await page.getByLabel("Titel", {exact: true}).fill(title);
+    await page.getByLabel("Titel der Stellenanzeige", {exact: true}).fill(title);
     await page
         .getByLabel("Unternehmen", {exact: true})
         .fill("Fictional capacity UI academy");
+    await page
+        .getByLabel("Konditionen", {exact: true})
+        .fill("Fictional per-position terms for the entire teaching block");
+    await page.getByRole("button", {name: "Weiter", exact: true}).click();
     await page.getByLabel("Dozierendenplätze", {exact: true}).fill("3");
     await page
         .getByLabel("Voller Auftragspreis gesamt", {exact: true})
         .fill("100.01");
-    await page
-        .getByLabel("Konditionen", {exact: true})
-        .fill("Fictional per-position terms for the entire teaching block");
     await expect(
         page.getByText(/Maximales Unternehmensbudget:.*300,03/),
     ).toBeVisible();
+    await page.getByRole("button", {name: "Weiter", exact: true}).click();
     await page
-        .getByRole("button", {name: "Auftrag speichern", exact: true})
+        .getByRole("button", {name: "Auftrag privat anlegen", exact: true})
         .click();
-    await expect(
-        page.getByText("Auftrag gespeichert.", {exact: true}),
-    ).toBeVisible();
+    await expect(page.getByText(/Als Entwurf gespeichert\. Du kannst/)).toBeVisible();
     const created = await checked(
         service
             .from("jobs")

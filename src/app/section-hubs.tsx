@@ -1,7 +1,6 @@
 /** Shared entry points for related workflows, retaining server-scoped module data. */
 import { lazy, Suspense, type ReactNode } from "react";
 import {
-  Link,
   Navigate,
   Outlet,
   useLocation,
@@ -11,8 +10,6 @@ import {
 import { useTranslation } from "react-i18next";
 import { PageNotFound } from "../components/page-not-found";
 import { isDatabasePermissionDenied } from "../lib/database-errors";
-import { Button } from "../components/ui/button";
-import "../features/knowledge/i18n";
 import { SectionButton, SectionLink } from "../components/section-card";
 import { ErrorState, Loading } from "../components/common";
 import { useQuery } from "@tanstack/react-query";
@@ -41,11 +38,6 @@ const Readiness = lazy(() =>
 const ForumDirectory = lazy(() =>
   import("../features/knowledge/forum-directory").then((m) => ({
     default: m.ForumDirectory,
-  })),
-);
-const Articles = lazy(() =>
-  import("../features/knowledge/articles").then((m) => ({
-    default: m.KnowledgeArticles,
   })),
 );
 const Help = lazy(() =>
@@ -340,39 +332,18 @@ export function CommunicationWorkspace() {
 }
 
 export function CommunicationForum() {
-  const { t } = useTranslation("knowledge");
   const actor = useAuth().session!.user.id;
-  const roles = useQuery(userRolesQuery(actor));
   const [params] = useSearchParams();
-  const articles = params.get("view") === "articles";
-  if (roles.isPending) return <Loading />;
-  if (roles.isError) return <ErrorState retry={() => void roles.refetch()} />;
-  const canReadArticles = hasJobStaffRole(roles.data);
-  if (articles && !canReadArticles) return <PageNotFound />;
-
-  const create = new URLSearchParams(params);
-  create.delete("thread");
-  create.delete("page");
-  create.delete("view");
-  create.delete("type");
-  create.delete("category");
-  create.delete("language");
-  create.set("compose", "1");
+  if (
+    params.get("view") === "articles" ||
+    params.get("type") === "articles" ||
+    params.has("page")
+  )
+    return <Navigate to="/chats/forum" replace />;
 
   return (
     <Suspense fallback={<Loading />}>
-      {articles ? (
-        <Articles
-          directory={<ForumDirectory actor={actor} />}
-          alternateAction={
-            <Button asChild variant="secondary">
-              <Link to={{ search: create.toString() }}>{t("newThread")}</Link>
-            </Button>
-          }
-        />
-      ) : (
-        <Forum directory={<ForumDirectory actor={actor} discussionsOnly />} />
-      )}
+      <Forum directory={<ForumDirectory actor={actor} discussionsOnly />} />
     </Suspense>
   );
 }
@@ -386,16 +357,23 @@ export function LegacyWikiRoute() {
   const params = new URLSearchParams(search);
   const section = params.get("section");
   params.delete("section");
-  let pathname = "/chats/forum";
   if (section === "help" || section === "support" || isGuestOnly(roles.data)) {
-    pathname = "/assistance";
     if (section === "support") params.set("section", "support");
-  } else if (section !== "forum" && hasJobStaffRole(roles.data)) {
-    params.set("view", "articles");
+    return (
+      <Navigate
+        to={{ pathname: "/assistance", search: params.toString(), hash }}
+        replace
+      />
+    );
   }
-  return (
-    <Navigate to={{ pathname, search: params.toString(), hash }} replace />
-  );
+  if (section === "forum")
+    return (
+      <Navigate
+        to={{ pathname: "/chats/forum", search: params.toString(), hash }}
+        replace
+      />
+    );
+  return <Navigate to="/chats/forum" replace />;
 }
 
 export function LegacyForumRoute() {

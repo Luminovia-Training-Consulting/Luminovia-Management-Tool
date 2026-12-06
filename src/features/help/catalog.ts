@@ -722,51 +722,6 @@ const guideModules: GuideModule[] = [
     keywords: ["kunde", "client", "organisation", "organization", "kontakt"],
   },
   {
-    id: "wiki",
-    path: "/chats/forum?view=articles",
-    title: { de: "Fachartikel im Forum", en: "Articles in the forum" },
-    summary: {
-      de: "Finde freigegebenes Wissen und erstelle mit passendem Zugang versionierte Artikel.",
-      en: "Find shared knowledge and create versioned articles when authorised.",
-    },
-    steps: {
-      de: [
-        "Suche einen Artikel oder wähle eine Kategorie.",
-        "Prüfe die Inhaltssprache; verfasste Beiträge werden durch den Sprachwechsel nicht übersetzt.",
-        "Bearbeite mit entsprechendem Recht einen Entwurf und veröffentliche ihn erst nach Prüfung.",
-      ],
-      en: [
-        "Search for an article or choose a category.",
-        "Check its authored language; changing interface language does not translate authored content.",
-        "With the required access, edit a draft and publish only after review.",
-      ],
-    },
-    problem: {
-      de: "Ein Artikel ist als Entwurf gespeichert oder wurde parallel geändert.",
-      en: "An article is saved as a draft or changed concurrently.",
-    },
-    resolution: {
-      de: [
-        "Ein gespeicherter Entwurf ist nicht automatisch veröffentlicht.",
-        "Lade bei einer Versionsmeldung den aktuellen Stand und übertrage deine Änderungen kontrolliert; überschreibe keine fremden Änderungen ungeprüft.",
-      ],
-      en: [
-        "A saved draft is not automatically published.",
-        "For a version conflict, reload the current revision and reapply changes carefully; do not overwrite others' changes without review.",
-      ],
-    },
-    keywords: [
-      "wiki",
-      "wissen",
-      "knowledge",
-      "artikel",
-      "article",
-      "draft",
-      "entwurf",
-      "version",
-    ],
-  },
-  {
     id: "forum",
     path: "/chats/forum",
     title: { de: "Forum", en: "Forum" },

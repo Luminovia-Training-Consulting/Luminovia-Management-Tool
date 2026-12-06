@@ -1,12 +1,12 @@
 /**
- * Browser workflows for separate wiki drafts, published revisions and forum moderation.
+ * Legacy article API and browser forum moderation on the disposable stack.
  * Rendered workflows are checked in isolation; this does not replace manual device/platform acceptance.
  */
 import {expect, type Page, test} from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
 import {createClient} from "@supabase/supabase-js";
 import {randomUUID} from "node:crypto";
-import {login as signIn} from "./helpers/accounts-support";
+import {assertPasswordOnly, checked, login as signIn} from "./helpers/accounts-support";
 
 test.skip(
     process.env.PORTAL_TEST_MODE !== "1",
@@ -83,217 +83,79 @@ async function a11y(page: Page) {
     ).toEqual([]);
 }
 
-test("wiki draft, password-only publishing, code preservation and unpublished revision privacy work through the UI", async ({
-                                                                                                                                page,
-                                                                                                                                browser,
-                                                                                                                            }, testInfo) => {
-    test.setTimeout(100_000);
+async function apiFor(user: Account) {
+    const connection = client(process.env.SUPABASE_ANON_KEY!);
+    await checked(connection.auth.signInWithPassword({
+        email: user.email,
+        password: process.env.E2E_PASSWORD!,
+    }));
+    return connection;
+}
+
+test("legacy article API retains publication, private revisions and literal code", async () => {
     const author = await account("lecturer", "Author");
     const reader = await account("lecturer", "Reader");
     const admin = await account("admin", "Editor");
-    await login(page, author);
-    await page.goto("/wiki");
-    await page
-        .getByRole("button", {name: "Artikel schreiben", exact: true})
-        .click();
+    const [authorApi, readerApi, adminApi] = await Promise.all([author, reader, admin].map(apiFor));
+    await assertPasswordOnly(adminApi);
+    const [category] = await checked(authorApi.rpc("knowledge_categories", {p_kind: "wiki"}));
     const title = `Python Wissen ${randomUUID().slice(0, 8)}`;
-    const code = 'print("Hallo Luminovia")\n# <script>bleibt Text</script>';
-    await page.getByLabel("Titel", {exact: true}).fill(title);
-    await page.getByRole("button", {name: "Codeblock", exact: true}).click();
-    await page
-        .getByRole("combobox", {name: "Code-Sprache", exact: true})
-        .selectOption("python");
-    await page.getByRole("textbox", {name: "Inhalt", exact: true}).click();
-    // Desktop Enter inserts code newlines; Shift+Enter exits desktop code blocks.
-    // Android UA emulation has no native virtual keyboard, so its explicit
-    // Shift+Enter event takes the emulated line-break path instead.
-    const lineBreak = testInfo.project.use.isMobile ? "Shift+Enter" : "Enter";
-    for (const [index, line] of code.split("\n").entries()) {
-        if (index) await page.keyboard.press(lineBreak);
-        await page.keyboard.insertText(line);
-    }
-    await expect(page.locator(".knowledge-write pre code")).toHaveText(code);
-    await page
-        .getByRole("button", {name: "Entwurf speichern", exact: true})
-        .click();
-    await expect(
-        page.getByRole("heading", {name: title, exact: true}),
-    ).toBeVisible();
-    const codeBlock = page.locator(
-        '.knowledge-readonly pre[data-language="python"] code',
-    );
-    await expect(codeBlock).toHaveText(code);
-    expect(await codeBlock.textContent()).toBe(code);
-    expect(await page.locator(".knowledge-readonly script").count()).toBe(0);
-    const id = new URL(page.url()).searchParams.get("page");
-    expect(id).toBeTruthy();
-    const readerApi = client(process.env.SUPABASE_ANON_KEY!);
-    expect(
-        (
-            await readerApi.auth.signInWithPassword({
-                email: reader.email,
-                password: process.env.E2E_PASSWORD!,
-            })
-        ).error,
-    ).toBeNull();
+    const content = {type: "doc", content: [{
+        type: "codeBlock", attrs: {language: "python"},
+        content: [{type: "text", text: 'print("Hallo Luminovia")\n# <script>bleibt Text</script>'}],
+    }]};
+    const first = {
+        p_id: null, p_title: title, p_locale: "de", p_category_id: category.id,
+        p_content: content, p_status: "draft", p_expected_version: null,
+    };
+    const original = await checked(authorApi.rpc("save_wiki_page", first));
+    const id = original.page_id;
     expect((await readerApi.rpc("wiki_page", {p_id: id})).error).toBeTruthy();
-    const context = await browser.newContext({
-        baseURL: process.env.E2E_BASE_URL!,
-        viewport: testInfo.project.use.viewport,
-        isMobile: testInfo.project.use.isMobile,
-        hasTouch: testInfo.project.use.hasTouch,
-    });
-    try {
-        const moderator = await context.newPage();
-        await login(moderator, admin);
-        await moderator.goto(`/wiki?page=${id}`);
-        await moderator
-            .getByRole("button", {name: "Bearbeiten", exact: true})
-            .click();
-        await moderator
-            .getByRole("button", {name: "Veröffentlichen", exact: true})
-            .click();
-        await expect(
-            moderator.getByRole("heading", {name: title, exact: true}),
-        ).toBeVisible();
-        const published = await readerApi.rpc("wiki_page", {p_id: id});
-        expect(published.error).toBeNull();
-        expect(JSON.stringify(published.data.content)).toContain("Hallo Luminovia");
-        await page.reload();
-        await page.getByRole("button", {name: "Bearbeiten", exact: true}).click();
-        const draftTitle = `${title} Entwurf`;
-        await page.getByLabel("Titel", {exact: true}).fill(draftTitle);
-        await page
-            .getByRole("button", {name: "Entwurf speichern", exact: true})
-            .click();
-        await expect(
-            page.getByRole("heading", {name: draftTitle, exact: true}),
-        ).toBeVisible();
-        const unchanged = await readerApi.rpc("wiki_page", {p_id: id});
-        expect(unchanged.error).toBeNull();
-        expect(unchanged.data.title).toBe(title);
-        await page
-            .getByRole("button", {name: "Versionsverlauf", exact: true})
-            .click();
-        await expect(
-            page.getByRole("dialog", {name: "Versionsverlauf", exact: true}),
-        ).toBeVisible();
-        await page
-            .getByRole("dialog")
-            .getByRole("button", {name: "Schließen", exact: true})
-            .click();
-        await a11y(page);
-        await page.screenshot({
-            path: `.local/screenshots/${testInfo.project.name}-wiki.png`,
-            fullPage: true,
-        });
-    } finally {
-        await context.close();
-    }
+    const published = await checked(adminApi.rpc("save_wiki_page", {
+        ...first, p_id: id, p_status: "published", p_expected_version: original.version,
+    }));
+    expect(await checked(readerApi.rpc("wiki_page", {p_id: id}))).toMatchObject({title, content});
+    const draftTitle = `${title} Entwurf`;
+    await checked(authorApi.rpc("save_wiki_page", {
+        ...first, p_id: id, p_title: draftTitle, p_expected_version: published.version,
+    }));
+    expect(await checked(authorApi.rpc("wiki_page", {p_id: id}))).toMatchObject({title: draftTitle});
+    expect(await checked(readerApi.rpc("wiki_page", {p_id: id}))).toMatchObject({title});
+    const history = await checked(authorApi.rpc("wiki_page_history", {p_id: id}));
+    expect(history).toHaveLength(3);
 });
 
-test("wiki template references preserve publication revisions and current template access", async ({
-                                                                                                       page,
-                                                                                                       browser,
-                                                                                                   }, testInfo) => {
-    test.setTimeout(100_000);
+test("legacy article template references preserve current template permissions", async () => {
     const editor = await account("admin", "TemplateLinkEditor");
     const reader = await account("lecturer", "TemplateLinkReader");
-    // Use a fresh unrun template. The current catalogue may contain published
-    // runs a lecturer can already read, which would not test wiki grant leakage.
+    const [editorApi, readerApi] = await Promise.all([editor, reader].map(apiFor));
     const template = {
         id: randomUUID(),
         title: `Fictional unpublished template ${randomUUID().slice(0, 8)}`,
     };
-    const templateResult = await service()
-        .from("course_templates")
-        .insert(template);
-    expect(templateResult.error).toBeNull();
-    await login(page, editor);
-    await page.goto("/wiki");
-    await page
-        .getByRole("button", {name: "Artikel schreiben", exact: true})
-        .click();
+    await checked(service().from("course_templates").insert(template));
+    const [category] = await checked(editorApi.rpc("knowledge_categories", {p_kind: "wiki"}));
     const title = `Fictional template reference ${randomUUID().slice(0, 8)}`;
-    await page.getByLabel("Titel", {exact: true}).fill(title);
-    await page.getByRole("textbox", {name: "Inhalt", exact: true}).click();
-    await page.keyboard.insertText("Customer-neutral course reference test.");
-    await page
-        .getByRole("button", {name: "Veröffentlichen", exact: true})
-        .click();
-    await expect(
-        page.getByRole("heading", {name: title, exact: true}),
-    ).toBeVisible();
-    const id = new URL(page.url()).searchParams.get("page");
-    expect(id).toBeTruthy();
-
-    // A new editable revision is required; this does not change the published snapshot.
-    await page.getByRole("button", {name: "Bearbeiten", exact: true}).click();
-    await page
-        .locator(".knowledge-write")
-        .getByRole("button", {name: "Entwurf speichern", exact: true})
-        .click();
-    const references = page.getByRole("region", {name: "Kursvorlagen"});
-    await expect(references.getByLabel("Lesbare Kursvorlage auswählen", {exact: true})).toHaveCount(0);
-    const browse = references.locator("summary").filter({hasText: /^Kursvorlagen durchsuchen$/});
-    await expect(browse).toBeVisible();
-    expect((await browse.boundingBox())!.height).toBeGreaterThanOrEqual(44);
-    await browse.press("Enter");
-    await page
-        .getByLabel("Lesbare Kursvorlage auswählen", {exact: true})
-        .selectOption(template.id);
-    await references
-        .getByRole("button", {name: "Verknüpfung hinzufügen", exact: true})
-        .click();
-    const templateLink = references.getByRole("link", {
-        name: template.title,
-        exact: true,
-    });
-    await expect(templateLink).toHaveAttribute(
-        "href",
-        `/courses?template=${template.id}`,
-    );
-    await templateLink.click();
-    await expect(page).toHaveURL(
-        new RegExp(`/courses\\?template=${template.id}`),
-    );
-    await expect(
-        page.getByRole("heading", {name: template.title, exact: true}),
-    ).toBeVisible();
-
-    // Publishing carries the reference with that revision; the lecturer's wiki access does not
-    // grant a new course-template permission, so the protected projection omits the link.
-    await page.goto(`/wiki?page=${id}`);
-    await page.getByRole("button", {name: "Bearbeiten", exact: true}).click();
-    await page
-        .locator(".knowledge-write")
-        .getByRole("button", {name: "Veröffentlichen", exact: true})
-        .click();
-    const learnerContext = await browser.newContext({
-        baseURL: process.env.E2E_BASE_URL!,
-        viewport: testInfo.project.use.viewport,
-        isMobile: testInfo.project.use.isMobile,
-        hasTouch: testInfo.project.use.hasTouch,
-    });
-    try {
-        const learner = await learnerContext.newPage();
-        await login(learner, reader);
-        await learner.goto(`/wiki?page=${id}`);
-        await expect(
-            learner.getByRole("heading", {name: title, exact: true}),
-        ).toBeVisible();
-        await expect(
-            learner.getByRole("link", {name: template.title, exact: true}),
-        ).toHaveCount(0);
-        await expect(
-            learner.getByText("Customer-neutral course reference test.", {
-                exact: true,
-            }),
-        ).toBeVisible();
-        await a11y(learner);
-    } finally {
-        await learnerContext.close();
-    }
+    const first = {
+        p_id: null, p_title: title, p_locale: "de", p_category_id: category.id,
+        p_content: {type: "doc", content: [{type: "paragraph", content: [{
+            type: "text", text: "Customer-neutral course reference test.",
+        }]}]},
+        p_status: "draft", p_expected_version: null,
+    };
+    const draft = await checked(editorApi.rpc("save_wiki_page", first));
+    const id = draft.page_id;
+    await checked(editorApi.rpc("manage_wiki_course_template", {
+        p_page_id: id, p_revision: draft.version, p_template_id: template.id, p_remove: false,
+    }));
+    expect(await checked(editorApi.rpc("wiki_course_templates", {p_page_id: id}))).toEqual([
+        expect.objectContaining({template_id: template.id, title: template.title}),
+    ]);
+    await checked(editorApi.rpc("save_wiki_page", {
+        ...first, p_id: id, p_status: "published", p_expected_version: draft.version,
+    }));
+    expect(await checked(readerApi.rpc("wiki_page", {p_id: id}))).toMatchObject({title});
+    expect(await checked(readerApi.rpc("wiki_course_templates", {p_page_id: id}))).toEqual([]);
 });
 
 test("forum supports real rich-text discussion, accepted answers, reports and role-authorized moderation", async ({

@@ -138,25 +138,22 @@ function renderForum(url: string) {
   );
 }
 
-it("opens an old article link in the shared directory and can start a discussion there", async () => {
-  renderForum("/wiki?section=wiki&page=sample#revision");
-  expect(
-    await screen.findByText("/chats/forum?page=sample&view=articles#revision"),
-  ).toBeVisible();
-  expect(await screen.findByText("Article content")).toBeVisible();
-  expect(screen.queryByText("Discussion content")).not.toBeInTheDocument();
-  expect(await screen.findByText("Shared directory")).toBeVisible();
-  await userEvent.click(
-    screen.getByRole("link", { name: /Diskussion starten|Start a discussion/ }),
-  );
-  expect(await screen.findByText("Discussion content")).toBeVisible();
-  expect(screen.getByText("/chats/forum?compose=1")).toBeVisible();
-  expect(screen.getByText("Discussion directory")).toBeVisible();
-  expect(screen.queryByText("Shared directory")).not.toBeInTheDocument();
-  expect(
-    screen.queryByRole("link", { name: /Artikel schreiben|Write an article/ }),
-  ).not.toBeInTheDocument();
-});
+it.each([
+  ["lecturer", "/wiki?section=wiki&page=sample#revision"],
+  ["client", "/chats/forum?view=articles&page=sample"],
+  ["lecturer", "/chats/forum?type=articles&q=old+search"],
+])(
+  "redirects %s from an obsolete article link to discussions",
+  async (role, url) => {
+    state.roles = [role];
+    renderForum(url);
+    expect(await screen.findByText("/chats/forum")).toBeVisible();
+    expect(await screen.findByText("Discussion content")).toBeVisible();
+    expect(screen.getByText("Discussion directory")).toBeVisible();
+    expect(screen.queryByText("Article content")).not.toBeInTheDocument();
+    expect(screen.queryByText("Shared directory")).not.toBeInTheDocument();
+  },
+);
 
 it("keeps discussion bookmarks in the discussion-only workspace", async () => {
   const url = "/chats/forum?thread=123&q=questions#post";
@@ -167,22 +164,12 @@ it("keeps discussion bookmarks in the discussion-only workspace", async () => {
   expect(screen.queryByText("Shared directory")).not.toBeInTheDocument();
 });
 
-it("does not mount articles or offer their directory to an account with discussion-only access", async () => {
-  state.roles = ["client"];
-  renderForum("/chats/forum?view=articles&page=sample");
+it("keeps old discussion bookmarks entered through Wiki", async () => {
+  renderForum("/wiki?section=forum&thread=123&q=questions#post");
+  expect(await screen.findByText("Discussion content")).toBeVisible();
   expect(
-    await screen.findByRole("heading", {
-      name: /Diese Seite wurde nicht gefunden|This page could not be found/,
-    }),
+    screen.getByText("/chats/forum?thread=123&q=questions#post"),
   ).toBeVisible();
-  expect(
-    screen.getByText("/chats/forum?view=articles&page=sample"),
-  ).toBeVisible();
-  expect(screen.queryByText("Discussion content")).not.toBeInTheDocument();
-  expect(screen.queryByText("Article content")).not.toBeInTheDocument();
-  expect(
-    screen.queryByRole("button", { name: /Fachartikel|Articles/ }),
-  ).not.toBeInTheDocument();
 });
 
 it("retains old help links including their selected article", async () => {

@@ -39,11 +39,13 @@ test("Chats and legacy articles reach the same Forum and outsiders cannot open a
         await expect(
             page.getByRole("heading", {name: "Forum", exact: true}),
         ).toBeVisible();
-        await page.goto("/wiki");
-        await expect(page).toHaveURL(/\/chats\/forum\?view=articles$/);
+        const obsoleteArticle = randomUUID();
+        await page.goto(`/wiki?page=${obsoleteArticle}`);
+        await expect(page).toHaveURL(/\/chats\/forum$/);
         await expect(page.getByRole("heading", {name: "Forum", exact: true})).toBeVisible();
-        await expect(page.getByRole("searchbox", {name: "Beiträge durchsuchen"})).toHaveCount(1);
-        await page.getByRole("link", {name: "Diskussion starten", exact: true}).click();
+        await expect(page.getByRole("searchbox", {name: "Forum durchsuchen"})).toHaveCount(1);
+        await expect(page.getByRole("button", {name: "Artikel schreiben"})).toHaveCount(0);
+        await page.getByRole("button", {name: "Diskussion starten", exact: true}).click();
         await expect(page).toHaveURL(/\/chats\/forum\?compose=1$/);
         await expect(
             page.getByRole("heading", {name: "Forum", exact: true}),

@@ -1404,7 +1404,7 @@ it("keeps the course offer dialog and entered fee visible until the server confi
   await userEvent.click(
     await dialog.findByRole(
       "button",
-      { name: "Als Entwurf speichern" },
+      { name: "Auftrag privat anlegen" },
       { timeout: 5000 },
     ),
   );

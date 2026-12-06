@@ -39,6 +39,18 @@ function page(path = "/help") {
 }
 
 describe("public bilingual help", () => {
+  it("reuses the forum guide for obsolete article help links", () => {
+    page("/help?topic=wiki");
+    expect(
+      screen.getByRole("heading", { name: "Forum", level: 2 }),
+    ).toBeVisible();
+    expect(
+      screen.getByRole("link", { name: "Bereich im Portal öffnen" }),
+    ).toHaveAttribute("href", "/chats/forum");
+    expect(
+      screen.queryByRole("link", { name: /Fachartikel im Forum/ }),
+    ).not.toBeInTheDocument();
+  });
   it("opens a practical claim guide directly and keeps the topic while switching languages", async () => {
     page("/help?topic=jobs");
     expect(

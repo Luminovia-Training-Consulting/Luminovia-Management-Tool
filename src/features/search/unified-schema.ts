@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-/** The finite server allowlist also supplies the bilingual category selector. */
+/** Compatibility allowlist for server results and the public API. */
 export const searchKinds = [
   "jobs",
   "files",

@@ -513,7 +513,7 @@ test("continues from a course template to pricing and saves the linked offer dra
             candidate.url().endsWith("/training_offer_creator_draft_action")
             && candidate.postDataJSON()?.p_action === "commit",
         );
-        await offer.getByRole("button", {name: "Als Entwurf speichern", exact: true}).click();
+        await offer.getByRole("button", {name: "Auftrag privat anlegen", exact: true}).click();
         await request;
         await expect(offer.getByRole("button", {name: "Schließen", exact: true})).toBeDisabled();
         await expect(offer.getByRole("button", {name: "Zurück", exact: true})).toBeDisabled();

@@ -108,7 +108,8 @@ export function HelpCenter({
   const [query, setQuery] = useState("");
   const searchInput = useRef<HTMLInputElement>(null);
   const articleHeading = useRef<HTMLHeadingElement>(null);
-  const topic = params.get("topic");
+  const requestedTopic = params.get("topic");
+  const topic = requestedTopic === "wiki" ? "forum" : requestedTopic;
   const category = areas.find((area) => area === params.get("area")) ?? "";
   const selected = visibleHelpModules.find((module) => module.id === topic);
   const troubleshooting = topic === "troubleshooting";

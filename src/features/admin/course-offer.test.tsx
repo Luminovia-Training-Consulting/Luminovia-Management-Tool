@@ -26,6 +26,7 @@ const mock = vi.hoisted(() => ({
   draftRpc: vi.fn(),
   source: {} as CourseRunJobDefaults,
   gross: true,
+  permissions: [] as string[],
   planningBudget: null as CourseTemplatePlanningBudget | null,
   scopedPricing: false,
   companyZone: null as string | null,
@@ -123,6 +124,7 @@ beforeEach(async () => {
   await i18n.changeLanguage("de");
   mock.source = structuredClone(source);
   mock.gross = true;
+  mock.permissions = ["jobs.manage", "courses.manage"];
   mock.planningBudget = null;
   mock.scopedPricing = false;
   mock.companyZone = null;
@@ -140,7 +142,7 @@ beforeEach(async () => {
     .mockImplementation(
       async (name: string, args?: Record<string, unknown>) => {
         if (name === "get_my_permissions")
-          return { data: ["jobs.manage", "courses.manage"], error: null };
+          return { data: mock.permissions, error: null };
         if (name === "commission_access")
           return {
             data: {
@@ -160,7 +162,10 @@ beforeEach(async () => {
         if (name === "course_offer_publication_preview")
           return { data: mock.preview, error: null };
         if (name === "job_lifecycle")
-          return { data: { version: 3, claims: [] }, error: null };
+          return {
+            data: { version: 3, can_manage: true, claims: [] },
+            error: null,
+          };
         if (name === "manage_job_offer")
           return { data: args?.p_job_id, error: null };
         if (name === "course_template_planning_budget")
@@ -298,6 +303,21 @@ function setup(url = `/admin?courseRun=${source.course_run_id}`) {
   );
 }
 
+async function nextStep(user: ReturnType<typeof userEvent.setup>) {
+  await user.click(await screen.findByRole("button", { name: "Weiter" }));
+}
+
+async function completeCourseDetails(user: ReturnType<typeof userEvent.setup>) {
+  await nextStep(user);
+  const total = screen.queryByRole("spinbutton", {
+    name: mock.gross ? "Voller Auftragspreis gesamt" : "Gesamtvergütung",
+  });
+  if (total && (total as HTMLInputElement).value === "") {
+    fireEvent.change(total, { target: { value: "400" } });
+  }
+  await nextStep(user);
+}
+
 it("keeps an edited template budget through the assignment steps and saves only a private offer draft", async () => {
   mock.planningBudget = { amount: 1250.45, currency: "EUR" };
   const user = userEvent.setup();
@@ -329,7 +349,7 @@ it("keeps an edited template budget through the assignment steps and saves only 
   await user.click(screen.getByRole("button", { name: "Weiter" }));
   expect(screen.getByText("Fictional guided assignment")).toBeVisible();
   await user.click(
-    screen.getByRole("button", { name: "Als Entwurf speichern" }),
+    screen.getByRole("button", { name: "Auftrag privat anlegen" }),
   );
   await waitFor(() =>
     expect(mock.rpc).toHaveBeenCalledWith(
@@ -379,7 +399,7 @@ it("asks for the price of a new course assignment and keeps its fixed total inde
 
   await user.click(screen.getByRole("button", { name: "Weiter" }));
   await user.click(
-    await screen.findByRole("button", { name: "Als Entwurf speichern" }),
+    await screen.findByRole("button", { name: "Auftrag privat anlegen" }),
   );
   await waitFor(() =>
     expect(mock.rpc).toHaveBeenCalledWith(
@@ -406,6 +426,21 @@ it("creates two per-position allocations sharing the trusted schedule and a sing
     { timeout: 5000 },
   );
   expect(screen.getByRole("heading", { name: source.title })).toBeVisible();
+  expect(
+    screen.getByRole("heading", { name: "Geplante Kurstermine" }),
+  ).toBeVisible();
+  const title = screen.getByLabelText("Titel der Stellenanzeige");
+  const description = screen.getByLabelText("Beschreibung der Stellenanzeige");
+  expect(title).toHaveValue(source.title);
+  expect(description).toHaveValue(source.description);
+  fireEvent.change(title, { target: { value: "Fictional listing title" } });
+  fireEvent.change(description, {
+    target: { value: "Fictional listing copy" },
+  });
+  fireEvent.change(screen.getByLabelText("Konditionen (optional)"), {
+    target: { value: "Agreed course teaching terms" },
+  });
+  await nextStep(user);
   const pricing = screen.getByRole("group", {
     name: "Kundenpreis und Dozierendenhonorar",
   });
@@ -419,11 +454,6 @@ it("creates two per-position allocations sharing the trusted schedule and a sing
     screen.queryByRole("button", { name: "Zu Preis und Honorar" }),
   ).not.toBeInTheDocument();
   expect(
-    pricing.compareDocumentPosition(
-      screen.getByRole("heading", { name: "Geplante Kurstermine" }),
-    ) & Node.DOCUMENT_POSITION_FOLLOWING,
-  ).toBeTruthy();
-  expect(
     within(pricing).getByText(/berechnete Dozierendenhonorar/),
   ).toBeVisible();
   expect(
@@ -431,27 +461,17 @@ it("creates two per-position allocations sharing the trusted schedule and a sing
   ).toHaveAttribute("id", "job-total");
   expect(screen.queryByText(/Als Entwurf gespeichert/)).not.toBeInTheDocument();
 
-  const title = screen.getByLabelText("Titel der Stellenanzeige");
-  const description = screen.getByLabelText("Beschreibung der Stellenanzeige");
-  expect(title).toHaveValue(source.title);
-  expect(description).toHaveValue(source.description);
-  fireEvent.change(title, { target: { value: "Fictional listing title" } });
-  fireEvent.change(description, {
-    target: { value: "Fictional listing copy" },
-  });
   fireEvent.change(
     screen.getByRole("spinbutton", { name: "Dozierendenplätze" }),
     {
       target: { value: "2" },
     },
   );
-  fireEvent.change(screen.getByLabelText("Konditionen (optional)"), {
-    target: { value: "Agreed course teaching terms" },
-  });
   await user.selectOptions(screen.getByLabelText("Einheit"), "fixed_total");
   await user.selectOptions(screen.getByLabelText("Währung"), "CHF");
   const total = screen.getByLabelText("Voller Auftragspreis gesamt");
   fireEvent.change(total, { target: { value: "1000" } });
+  await nextStep(user);
   let finishRefresh!: () => void;
   const refresh = new Promise<void>((resolve) => {
     finishRefresh = resolve;
@@ -461,7 +481,7 @@ it("creates two per-position allocations sharing the trusted schedule and a sing
     .mockReturnValue(refresh);
   try {
     await user.click(
-      screen.getByRole("button", { name: "Als Entwurf speichern" }),
+      screen.getByRole("button", { name: "Auftrag privat anlegen" }),
     );
     expect(
       await screen.findByText(/Als Entwurf gespeichert\. Du kannst/),
@@ -499,7 +519,7 @@ it("creates two per-position allocations sharing the trusted schedule and a sing
   expect(calls[0][1]).not.toHaveProperty("p_platform_percent");
   expect(calls[0][1].p_payload).not.toHaveProperty("customer_name");
   expect(
-    screen.queryByRole("button", { name: "Als Entwurf speichern" }),
+    screen.queryByRole("button", { name: "Auftrag privat anlegen" }),
   ).not.toBeInTheDocument();
 });
 
@@ -510,6 +530,7 @@ it("retains the reviewed source during background changes and shows a stale-prev
   fireEvent.change(screen.getByLabelText("Konditionen (optional)"), {
     target: { value: "Reviewed source terms" },
   });
+  await nextStep(user);
   const total = screen.getByLabelText("Voller Auftragspreis gesamt");
   fireEvent.change(total, { target: { value: "1400" } });
   expect(total).toHaveValue(1400);
@@ -524,8 +545,9 @@ it("retains the reviewed source during background changes and shows a stale-prev
     });
   });
   expect(screen.getByRole("heading", { name: source.title })).toBeVisible();
+  await nextStep(user);
   await user.click(
-    screen.getByRole("button", { name: "Als Entwurf speichern" }),
+    screen.getByRole("button", { name: "Auftrag privat anlegen" }),
   );
   await screen.findByText(
     "Der Kurs wurde seit dieser Vorschau geändert. Prüfe den aktuellen Kurs und öffne sein Auftragsformular erneut.",
@@ -545,6 +567,11 @@ it("keeps fixed-total net offers consistent for management without submitting gr
   const user = userEvent.setup();
   setup();
   await screen.findByRole("heading", { name: "Auftrag aus diesem Kurs" });
+  await user.type(
+    screen.getByLabelText("Konditionen (optional)"),
+    "Management net offer",
+  );
+  await nextStep(user);
   const pricing = screen.getByRole("group", { name: "Dozierendenhonorar" });
   expect(pricing).toBeVisible();
   expect(mock.rpc).not.toHaveBeenCalledWith(
@@ -559,20 +586,17 @@ it("keeps fixed-total net offers consistent for management without submitting gr
     within(pricing).queryByLabelText("Voller Auftragspreis gesamt"),
   ).not.toBeInTheDocument();
 
-  await user.type(
-    screen.getByLabelText("Konditionen (optional)"),
-    "Management net offer",
-  );
   await user.selectOptions(screen.getByLabelText("Einheit"), "fixed_total");
   const total = screen.getByLabelText("Gesamtvergütung");
   await user.clear(total);
   await user.type(total, "750");
-  expect(screen.getByLabelText("Honorar")).toHaveValue(750);
+  expect(screen.queryByLabelText("Honorar")).not.toBeInTheDocument();
   expect(
     screen.queryByLabelText(/Plattformanteil für diesen Auftrag/),
   ).not.toBeInTheDocument();
+  await nextStep(user);
   await user.click(
-    screen.getByRole("button", { name: "Als Entwurf speichern" }),
+    screen.getByRole("button", { name: "Auftrag privat anlegen" }),
   );
   await waitFor(() =>
     expect(
@@ -594,6 +618,11 @@ it("saves a scoped management override and previews the lecturer fee and platfor
   const user = userEvent.setup();
   setup();
   await screen.findByRole("heading", { name: "Auftrag aus diesem Kurs" });
+  await user.type(
+    screen.getByLabelText("Konditionen (optional)"),
+    "Explicit course terms",
+  );
+  await nextStep(user);
   const rate = screen.getByRole("spinbutton", {
     name: "Plattformanteil für diesen Auftrag (%)",
   });
@@ -612,12 +641,9 @@ it("saves a scoped management override and previews the lecturer fee and platfor
   expect(screen.getByText(/677,50/)).toBeVisible();
   expect(screen.getByText(/322,50/)).toBeVisible();
   expect(screen.queryByText(/Standardanteil/)).not.toBeInTheDocument();
-  await user.type(
-    screen.getByLabelText("Konditionen (optional)"),
-    "Explicit course terms",
-  );
+  await nextStep(user);
   await user.click(
-    screen.getByRole("button", { name: "Als Entwurf speichern" }),
+    screen.getByRole("button", { name: "Auftrag privat anlegen" }),
   );
   await screen.findByText(/Als Entwurf gespeichert\. Du kannst/);
   expect(mock.rpc).toHaveBeenCalledWith(
@@ -636,9 +662,10 @@ it("reviews a saved offer before publication and uses a fresh save key for a sec
   const user = userEvent.setup();
   setup();
   for (let attempt = 0; attempt < 2; attempt++) {
+    await completeCourseDetails(user);
     await user.click(
       await screen.findByRole("button", {
-        name: "Speichern und Ausschreibung prüfen",
+        name: "Zur Veröffentlichung prüfen",
       }),
     );
     await screen.findByRole("dialog", { name: "Ausschreibung prüfen" });
@@ -664,6 +691,130 @@ it("reviews a saved offer before publication and uses a fresh save key for a sec
   expect(calls[1][1].p_client_id).not.toBe(calls[0][1].p_client_id);
 });
 
+it("guides a jobs-only manager through standalone schedule validation and explicit publication", async () => {
+  mock.permissions = ["jobs.manage"];
+  const user = userEvent.setup();
+  setup("/admin/assignments?create=job");
+
+  const steps = within(
+    await screen.findByRole("navigation", { name: "Auftrag erstellen" }),
+  );
+  expect(steps.getByRole("button", { name: "Auftragsdaten" })).toHaveAttribute(
+    "aria-current",
+    "step",
+  );
+  expect(
+    steps.getByRole("button", { name: "Prüfen und speichern" }),
+  ).toBeDisabled();
+  expect(
+    screen.queryByRole("spinbutton", { name: "Dozierendenplätze" }),
+  ).not.toBeInTheDocument();
+  expect(
+    screen.queryByRole("button", { name: "Auftrag privat anlegen" }),
+  ).not.toBeInTheDocument();
+
+  fireEvent.change(screen.getByLabelText("Titel der Stellenanzeige"), {
+    target: { value: "Fictional wizard offer" },
+  });
+  fireEvent.change(screen.getByLabelText("Unternehmen", { exact: true }), {
+    target: { value: "Fictional wizard customer" },
+  });
+  fireEvent.change(screen.getByLabelText("Konditionen"), {
+    target: { value: "Fictional agreed terms" },
+  });
+  const firstStart = screen.getByLabelText("Beginn 1");
+  const validStart = (firstStart as HTMLInputElement).value;
+  fireEvent.change(firstStart, { target: { value: "" } });
+  await nextStep(user);
+  expect(firstStart).toHaveFocus();
+  expect(steps.getByRole("button", { name: "Auftragsdaten" })).toHaveAttribute(
+    "aria-current",
+    "step",
+  );
+
+  const firstEnd = screen.getByLabelText("Ende 1");
+  fireEvent.change(firstStart, {
+    target: { value: (firstEnd as HTMLInputElement).value },
+  });
+  await nextStep(user);
+  expect(steps.getByRole("button", { name: "Auftragsdaten" })).toHaveAttribute(
+    "aria-current",
+    "step",
+  );
+  fireEvent.change(firstStart, { target: { value: validStart } });
+  await user.click(screen.getByRole("button", { name: "Entfernen 5" }));
+  await nextStep(user);
+  expect(
+    screen.getByRole("heading", { name: "Besetzung und Vergütung" }),
+  ).toHaveFocus();
+  expect(screen.getByLabelText("Einheit")).toHaveValue("fixed_total");
+  expect(screen.getByLabelText("Voller Auftragspreis gesamt")).toHaveValue(
+    null,
+  );
+  await nextStep(user);
+  expect(
+    screen.getByRole("heading", { name: "Besetzung und Vergütung" }),
+  ).toBeVisible();
+  fireEvent.change(
+    screen.getByRole("spinbutton", { name: "Voller Auftragspreis gesamt" }),
+    {
+      target: { value: "1600" },
+    },
+  );
+  await nextStep(user);
+  const review = within(
+    screen.getByRole("region", { name: "Prüfen und speichern" }),
+  );
+  expect(review.getByText("4 Termine")).toBeVisible();
+  expect(review.getByText(/1\.600,00/)).toBeVisible();
+  expect(mock.rpc).not.toHaveBeenCalledWith(
+    "create_capacity_job",
+    expect.anything(),
+  );
+  expect(mock.rpc).not.toHaveBeenCalledWith(
+    "manage_job_offer",
+    expect.anything(),
+  );
+
+  await user.click(
+    screen.getByRole("button", { name: "Zur Veröffentlichung prüfen" }),
+  );
+  const dialog = within(
+    await screen.findByRole("dialog", { name: "Ausschreibung prüfen" }),
+  );
+  const publish = await dialog.findByRole("button", {
+    name: "In der Stellenbörse veröffentlichen",
+  });
+  expect(mock.rpc).toHaveBeenCalledWith(
+    "create_capacity_job",
+    expect.objectContaining({
+      p_payload: expect.objectContaining({
+        status: "draft",
+        gross_total_amount: 1600,
+      }),
+    }),
+  );
+  expect(mock.rpc).not.toHaveBeenCalledWith(
+    "course_offer_publication_preview",
+    expect.anything(),
+  );
+  expect(mock.rpc).not.toHaveBeenCalledWith(
+    "manage_job_offer",
+    expect.anything(),
+  );
+  await user.click(publish);
+  expect(
+    await screen.findByText("Auftrag in der Stellenbörse veröffentlicht."),
+  ).toBeVisible();
+  expect(mock.rpc).toHaveBeenCalledWith(
+    "manage_job_offer",
+    expect.objectContaining({
+      p_action: "published",
+      p_expected_version: 3,
+    }),
+  );
+});
+
 it("links a standalone offer to the selected company and uses its zone for the deadline", async () => {
   const organisation = {
     id: source.organisation_id!,
@@ -680,6 +831,19 @@ it("links a standalone offer to the selected company and uses its zone for the d
   expect(screen.getByLabelText("Unternehmen", { exact: true })).toHaveValue(
     organisation.name,
   );
+  await user.type(
+    screen.getByLabelText("Titel der Stellenanzeige", { exact: true }),
+    "Fictional independent offer",
+  );
+  await user.type(
+    screen.getByLabelText("Konditionen", { exact: true }),
+    "Fictional terms",
+  );
+  await nextStep(user);
+  fireEvent.change(screen.getByLabelText("Voller Auftragspreis gesamt"), {
+    target: { value: "1500" },
+  });
+  await nextStep(user);
   expect(screen.getByLabelText("Übernahmefrist")).toHaveAccessibleDescription(
     /Australia\/Brisbane/,
   );
@@ -688,15 +852,9 @@ it("links a standalone offer to the selected company and uses its zone for the d
       name: "Nur für eigene Dozierende ausschreiben",
     }),
   ).not.toBeInTheDocument();
-  await user.type(
-    screen.getByLabelText("Titel", { exact: true }),
-    "Fictional independent offer",
+  await user.click(
+    screen.getByRole("button", { name: "Auftrag privat anlegen" }),
   );
-  await user.type(
-    screen.getByLabelText("Konditionen", { exact: true }),
-    "Fictional terms",
-  );
-  await user.click(screen.getByRole("button", { name: "Auftrag speichern" }));
   await waitFor(() =>
     expect(mock.rpc).toHaveBeenCalledWith(
       "create_capacity_job",
@@ -711,7 +869,9 @@ it("links a standalone offer to the selected company and uses its zone for the d
 });
 
 it("hides internal staffing for a company without a roster", async () => {
+  const user = userEvent.setup();
   setup();
+  await nextStep(user);
   const config = await screen.findByRole("group", {
     name: "Auftrag konfigurieren",
   });
@@ -722,8 +882,11 @@ it("hides internal staffing for a company without a roster", async () => {
 });
 
 it("blocks a course configured for internal staffing when its roster is empty", async () => {
+  const user = userEvent.setup();
   mock.source.company_only_course = true;
   setup();
+  await nextStep(user);
+  await nextStep(user);
   expect(
     await screen.findByText(/Ordne dem Unternehmen mindestens/),
   ).toBeVisible();
@@ -733,11 +896,11 @@ it("blocks a course configured for internal staffing when its roster is empty", 
     }),
   ).not.toBeInTheDocument();
   expect(
-    screen.getByRole("button", { name: "Als Entwurf speichern" }),
-  ).toBeDisabled();
+    screen.queryByRole("button", { name: "Auftrag privat anlegen" }),
+  ).not.toBeInTheDocument();
   expect(
-    screen.getByRole("button", { name: "Speichern und Ausschreibung prüfen" }),
-  ).toBeDisabled();
+    screen.queryByRole("button", { name: "Zur Veröffentlichung prüfen" }),
+  ).not.toBeInTheDocument();
 });
 
 it("uses the linked company zone for the default and sends that deadline as an instant", async () => {
@@ -745,11 +908,12 @@ it("uses the linked company zone for the default and sends that deadline as an i
   mock.accountZone = "Europe/London";
   const user = userEvent.setup();
   setup();
+  await completeCourseDetails(user);
   const deadline = await screen.findByLabelText("Übernahmefrist");
   await waitFor(() => expect(deadline).toHaveValue("2038-05-31T23:59"));
   expect(deadline).toHaveAccessibleDescription(/Australia\/Brisbane/);
   await user.click(
-    screen.getByRole("button", { name: "Als Entwurf speichern" }),
+    screen.getByRole("button", { name: "Auftrag privat anlegen" }),
   );
   await waitFor(() =>
     expect(mock.rpc).toHaveBeenCalledWith(
@@ -767,6 +931,7 @@ it("uses the account zone when company metadata is unavailable and keeps a manua
   mock.accountZone = "America/Los_Angeles";
   const user = userEvent.setup();
   const first = setup();
+  await completeCourseDetails(user);
   const deadline = await screen.findByLabelText("Übernahmefrist");
   await waitFor(() =>
     expect(
@@ -806,6 +971,7 @@ it("uses the account zone when company metadata is unavailable and keeps a manua
     }),
   );
   await user.click(screen.getByRole("button", { name: "Weiterbearbeiten" }));
+  await completeCourseDetails(user);
   const restored = await screen.findByLabelText("Übernahmefrist");
   expect(restored).toHaveValue("2038-06-03T18:00");
   expect(restored).toHaveAccessibleDescription(/America\/Los_Angeles/);
@@ -822,6 +988,7 @@ it("saves a roster-only draft without prices and requires reviewing its eligibil
     ready: true,
   };
   setup();
+  await nextStep(user);
   await user.click(
     await screen.findByRole("checkbox", {
       name: "Nur für eigene Dozierende ausschreiben",
@@ -838,12 +1005,15 @@ it("saves a roster-only draft without prices and requires reviewing its eligibil
   expect(
     screen.queryByLabelText("Gültiger Rahmenvertrag erforderlich"),
   ).not.toBeInTheDocument();
+  await nextStep(user);
   await user.click(
-    screen.getByRole("button", { name: "Speichern und Ausschreibung prüfen" }),
+    screen.getByRole("button", { name: "Zur Veröffentlichung prüfen" }),
   );
   await screen.findByText(/Aktuell erfüllt keine Lehrkraft/);
   expect(
-    screen.getByText("Kein Honorar und keine Rechnung im Portal"),
+    within(screen.getByRole("dialog")).getByText(
+      "Kein Honorar und keine Rechnung im Portal",
+    ),
   ).toBeVisible();
   const create = mock.rpc.mock.calls.find(
     ([name]) => name === "create_course_run_job",
@@ -884,9 +1054,11 @@ it("opens the existing draft when another tab saved it first", async () => {
         })
       : respond(name, args),
   );
+  const user = userEvent.setup();
   setup();
-  await userEvent.click(
-    await screen.findByRole("button", { name: "Als Entwurf speichern" }),
+  await completeCourseDetails(user);
+  await user.click(
+    await screen.findByRole("button", { name: "Auftrag privat anlegen" }),
   );
   expect(
     await screen.findByRole("link", { name: "Entwurf öffnen" }),
@@ -896,8 +1068,9 @@ it("opens the existing draft when another tab saved it first", async () => {
 it("publishes the saved draft using its ID and version without creating another offer", async () => {
   const user = userEvent.setup();
   setup();
+  await completeCourseDetails(user);
   await user.click(
-    await screen.findByRole("button", { name: "Als Entwurf speichern" }),
+    await screen.findByRole("button", { name: "Auftrag privat anlegen" }),
   );
   await user.click(
     await screen.findByRole("button", { name: "Ausschreibung prüfen" }),
@@ -935,8 +1108,9 @@ it("keeps a company course offer in draft when the publication preview lacks tea
   );
 
   setup();
+  await completeCourseDetails(user);
   await user.click(
-    await screen.findByRole("button", { name: "Als Entwurf speichern" }),
+    await screen.findByRole("button", { name: "Auftrag privat anlegen" }),
   );
   await user.click(
     await screen.findByRole("button", { name: "Ausschreibung prüfen" }),
@@ -983,6 +1157,7 @@ it("copies customer pricing only on explicit application and submits the exact p
   );
   setup();
   await screen.findByRole("heading", { name: "Auftrag aus diesem Kurs" });
+  await nextStep(user);
   const total = screen.getByLabelText("Voller Auftragspreis gesamt");
   await user.clear(total);
   await user.type(total, "550");
@@ -998,8 +1173,9 @@ it("copies customer pricing only on explicit application and submits the exact p
   expect(total).toHaveValue(400.08);
   expect(screen.getByLabelText("Währung")).toHaveValue("CHF");
   expect(screen.getByLabelText("Einheit")).toHaveValue("per_teaching_unit");
+  await nextStep(user);
   await user.click(
-    screen.getByRole("button", { name: "Als Entwurf speichern" }),
+    screen.getByRole("button", { name: "Auftrag privat anlegen" }),
   );
   await waitFor(() =>
     expect(mock.rpc).toHaveBeenCalledWith(

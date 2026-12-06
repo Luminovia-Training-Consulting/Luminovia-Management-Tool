@@ -5,7 +5,7 @@ import AxeBuilder from "@axe-core/playwright";
 import {randomUUID} from "node:crypto";
 import {actor, api, checked, login} from "./helpers/accounts-support";
 
-test("universal search finds own wiki drafts, keeps foreign drafts private and opens the selected result in DE/EN", async ({
+test("universal search hides historic articles in DE/EN and preserves the authorised legacy API", async ({
                                                                                                                                page,
                                                                                                                            }, testInfo) => {
     const owner = await actor("Fictional search owner", "lecturer"),
@@ -56,6 +56,11 @@ test("universal search finds own wiki drafts, keeps foreign drafts private and o
             );
             pages.push(saved.page_id);
         }
+        const legacy = await checked(clients[0].rpc("unified_search", {
+            p_query: needle,
+            p_kind: "wiki",
+        }), {requireData: true});
+        expect(legacy.items.map((row: {id: string}) => row.id)).toEqual([pages[0]]);
         await login(page, owner.email);
         await page.goto("/search");
         await expect(
@@ -66,13 +71,14 @@ test("universal search finds own wiki drafts, keeps foreign drafts private and o
             exact: true,
         });
         await field.fill(needle);
-        await page.getByRole("combobox", {name: "Bereich", exact: true}).selectOption("wiki");
+        await expect(page.locator("#portal-search-kind option[value=wiki]")).toHaveCount(0);
         await field.press("Enter");
         await expect(field).toBeFocused();
         const result = page.getByRole("link", {
             name: new RegExp(`${needle} own draft`),
         });
-        await expect(result).toHaveAttribute("href", `/chats/forum?view=articles&page=${pages[0]}`);
+        await expect(page.getByText("Keine sichtbaren Treffer gefunden.")).toBeVisible();
+        await expect(result).toHaveCount(0);
         await expect(
             page.getByText(`${needle} peer private`, {exact: true}),
         ).toHaveCount(0);
@@ -89,10 +95,10 @@ test("universal search finds own wiki drafts, keeps foreign drafts private and o
         await expect(englishField).toHaveValue("");
         await expect(result).toHaveCount(0);
         await englishField.fill(needle);
-        await page.getByRole("combobox", {name: "Area", exact: true}).selectOption("wiki");
         await englishField.press("Enter");
         await expect(englishField).toBeFocused();
-        await expect(result).toBeVisible();
+        await expect(page.getByText("No visible matches found.")).toBeVisible();
+        await expect(result).toHaveCount(0);
         expect(
             (
                 await new AxeBuilder({page})
@@ -127,13 +133,10 @@ test("universal search finds own wiki drafts, keeps foreign drafts private and o
             expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
             await page.keyboard.press("Escape");
         }
-        await result.click();
-        await expect(page).toHaveURL(new RegExp(`/chats/forum\\?view=articles&page=${pages[0]}`));
-        await expect(page.getByRole("heading", {
-            name: `${needle} own draft`,
-            exact: true,
-            level: 2,
-        })).toBeVisible();
+        await page.goto(`/chats/forum?view=articles&page=${pages[0]}`);
+        await expect(page).toHaveURL(/\/chats\/forum$/);
+        await expect(page.getByRole("heading", {name: "Forum", exact: true})).toBeVisible();
+        await expect(page.getByText(`${needle} own draft`, {exact: true})).toHaveCount(0);
     } finally {
         for (const client of clients) await client.auth.signOut();
         if (pages.length)

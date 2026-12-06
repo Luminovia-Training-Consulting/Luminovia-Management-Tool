@@ -26,6 +26,8 @@ import { searchKinds } from "./unified-schema";
 import "./unified-i18n";
 import "./unified.css";
 
+const visibleSearchKinds = searchKinds.filter((kind) => kind !== "wiki");
+
 type SearchCriteria = { q: string; kind: string };
 export type SearchSession = [
   SearchCriteria,
@@ -73,7 +75,7 @@ function SearchForm({
           onChange={(event) => setDraft({ ...draft, kind: event.target.value })}
         >
           <option value="">{t("all")}</option>
-          {searchKinds.map((value) => (
+          {visibleSearchKinds.map((value) => (
             <option key={value} value={value}>
               {t(value)}
             </option>

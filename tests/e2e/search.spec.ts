@@ -243,12 +243,11 @@ test("real portal search combines authorized sources, excludes foreign private r
     });
     expect(data.items).toHaveLength(7);
     const results = page.locator(".portal-search-results");
-    await expect(results.getByRole("link")).toHaveCount(7);
+    await expect(results.getByRole("link")).toHaveCount(6);
     for (const title of [
         jobTitle,
         decoyTitle,
         fileName,
-        wikiTitle,
         forumTitle,
         visibleMessage,
         peer.name,
@@ -257,13 +256,11 @@ test("real portal search combines authorized sources, excludes foreign private r
     for (const title of [
         hiddenJobTitle,
         hiddenFileName,
+        wikiTitle,
         hiddenWikiTitle,
         hiddenMessage,
     ])
         await expect(results.getByText(title, {exact: true})).toHaveCount(0);
-    await expect(
-        results.locator(`a[href="/chats/forum?view=articles&page=${wiki.page_id}"]`),
-    ).toBeVisible();
     await expect(
         results.locator(`a[href="/chats/forum?thread=${thread}"]`),
     ).toBeVisible();
@@ -296,7 +293,7 @@ test("real portal search combines authorized sources, excludes foreign private r
         exact: true,
     });
     await expect(englishSearch).toHaveValue(draft);
-    await expect(results.getByText(wikiTitle, {exact: true})).toBeVisible();
+    await expect(results.getByText(forumTitle, {exact: true})).toBeVisible();
     await englishSearch.fill(literal);
     const literalResponsePromise = waitForSearch(literal);
     await englishSearch.press("Enter");
@@ -326,9 +323,9 @@ test("real portal search combines authorized sources, excludes foreign private r
     await page.goBack();
     await englishSearch.fill(marker);
     await englishSearch.press("Enter");
-    await results.locator(`a[href="/chats/forum?view=articles&page=${wiki.page_id}"]`).click();
+    await results.locator(`a[href="/chats/forum?thread=${thread}"]`).click();
     await expect(
-        page.getByRole("heading", {name: wikiTitle, exact: true}),
+        page.getByRole("heading", {name: forumTitle, exact: true}),
     ).toBeVisible();
     await page.goBack();
     await messageLink.click();
@@ -342,7 +339,7 @@ test("real portal search combines authorized sources, excludes foreign private r
         page.getByRole("heading", {name: peer.name, exact: true}),
     ).toBeVisible();
     await page.goBack();
-    await expect(results.getByRole("link")).toHaveCount(7);
+    await expect(results.getByRole("link")).toHaveCount(6);
     await page.evaluate(() => document.fonts.ready);
     expect(
         await page.evaluate(

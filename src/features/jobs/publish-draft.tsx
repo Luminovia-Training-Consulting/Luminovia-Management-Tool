@@ -19,11 +19,13 @@ export function PublishOfferDraft({
   onPublished,
   disabled = false,
   reviewOnMount = false,
+  standalone = false,
   triggerLabel,
 }: {
   jobId: string;
   offerTitle?: string;
   reviewOnMount?: boolean;
+  standalone?: boolean;
   triggerLabel?: string;
   onPublished?: () => void;
   disabled?: boolean;
@@ -37,8 +39,22 @@ export function PublishOfferDraft({
   const [opener, setOpener] = useState<HTMLButtonElement | null>(null);
   const request = useRequestKey();
   const preview = useQuery({
-    queryKey: ["course-offer-publication-preview", actor, jobId],
+    queryKey: ["course-offer-publication-preview", actor, jobId, standalone],
     queryFn: async ({ signal }) => {
+      if (standalone) {
+        // Standalone assignment management does not require courses.manage.
+        const lifecycle = await cache.fetchQuery({
+          ...lifecycleQuery(actor, jobId),
+          staleTime: 0,
+        });
+        return courseOfferPublicationPreviewSchema.parse({
+          version: lifecycle.version,
+          audience: "marketplace",
+          billable: true,
+          eligible: false,
+          ready: lifecycle.can_manage && lifecycle.claims.length === 0,
+        });
+      }
       const { data, error } = await db()
         .rpc("course_offer_publication_preview", { p_job_id: jobId })
         .abortSignal(signal);
@@ -84,7 +100,7 @@ export function PublishOfferDraft({
         returnFocusTo={opener}
         closeDisabled={publish.isPending}
         title={t("reviewOffer")}
-        description={t("reviewOfferHint")}
+        description={t(standalone ? "reviewStandaloneHint" : "reviewOfferHint")}
       >
         {preview.isError ? (
           <ErrorState retry={() => void preview.refetch()} />
@@ -117,9 +133,11 @@ export function PublishOfferDraft({
                     ? "reviewBlocked"
                     : staffed
                       ? "reviewAlreadyStaffed"
-                      : publication.eligible
-                        ? "reviewEligible"
-                        : "reviewNoEligible",
+                      : standalone
+                        ? "reviewStandaloneReady"
+                        : publication.eligible
+                          ? "reviewEligible"
+                          : "reviewNoEligible",
               )}
             </Notice>
             {publish.isError && (

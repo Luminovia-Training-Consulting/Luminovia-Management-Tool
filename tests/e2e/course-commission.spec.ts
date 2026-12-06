@@ -15,26 +15,29 @@ test("management prices its own offer and edits it before acceptance", async ({p
     await login(page, manager.email);
     await page.goto("/admin?create=job");
     const percentage = "Plattformanteil für diesen Auftrag (%)";
-    await page.getByLabel(percentage, {exact: true}).fill("25");
     await page.locator("#job-organisation").selectOption(organisation);
-    await page.getByLabel("Titel", {exact: true}).fill(title);
-    await page.getByLabel("Voller Auftragspreis je Einheit", {exact: true}).fill("400");
-    await page.getByLabel("Voller Auftragspreis gesamt", {exact: true}).fill("2000");
+    await page.getByLabel("Titel der Stellenanzeige", {exact: true}).fill(title);
     await page.getByLabel("Konditionen", {exact: true}).fill("Fiktive Testkonditionen.");
     for (const [index, date] of ["12", "13", "14", "15", "16"].entries()) {
         await page.getByLabel(`Beginn ${index + 1}`, {exact: true}).fill(`2033-02-${date}T09:00`);
         await page.getByLabel(`Ende ${index + 1}`, {exact: true}).fill(`2033-02-${date}T15:00`);
     }
+    await page.getByRole("button", {name: "Weiter", exact: true}).click();
+    await page.getByLabel(percentage, {exact: true}).fill("25");
+    await page.getByLabel("Einheit", {exact: true}).selectOption("per_day");
+    await page.getByLabel("Voller Auftragspreis je Einheit", {exact: true}).fill("400");
+    await page.getByLabel("Voller Auftragspreis gesamt", {exact: true}).fill("2000");
     const totalPreview = page.getByRole("group", {name: "Vorschau der Vergütung", exact: true}).last();
     await expect(totalPreview).toContainText("1.500,00");
     await expect(totalPreview).toContainText("500,00");
     await expect(page.getByText("Senior-Dozent:in – Standardanteil", {exact: false})).toHaveCount(0);
+    await page.getByRole("button", {name: "Weiter", exact: true}).click();
     const create = page.waitForResponse(
         (response) => response.request().method() === "POST" &&
             new URL(response.url()).pathname.endsWith("/rest/v1/rpc/training_offer_creator_draft_action") &&
             response.request().postDataJSON()?.p_action === "commit",
     );
-    await page.getByRole("button", {name: "Auftrag speichern", exact: true}).click();
+    await page.getByRole("button", {name: "Auftrag privat anlegen", exact: true}).click();
     const created = await create;
     expect(created.ok()).toBe(true);
     const {job_id: id} = await created.json();

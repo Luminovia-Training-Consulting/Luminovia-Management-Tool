@@ -1,18 +1,14 @@
-/** Real isolated Auth, scanned Storage and browser verification for revision-scoped wiki attachments. */
+/** Real isolated Auth, scanned Storage and gateway verification for legacy revision-scoped wiki attachments. */
 import {expect, test} from "@playwright/test";
 import {randomUUID} from "node:crypto";
-import {readFile} from "node:fs/promises";
-import {actor, api, assertPasswordOnly, checked, login,} from "./helpers/accounts-support";
+import {actor, api, assertPasswordOnly, checked} from "./helpers/accounts-support";
 
 test.skip(
     process.env.PORTAL_TEST_MODE !== "1",
     "Wiki attachments run only on the disposable portal test stack.",
 );
 
-test("wiki draft attachments become readable only after publication and are revoked after archive", async ({
-                                                                                                               page,
-                                                                                                               browser,
-                                                                                                           }, testInfo) => {
+test("legacy wiki draft attachments become readable only after publication and are revoked after archive", async () => {
     test.setTimeout(100_000);
     const author = await actor("Fictional wiki author", "lecturer");
     const peer = await actor("Fictional wiki reader", "lecturer");
@@ -66,16 +62,30 @@ test("wiki draft attachments become readable only after publication and are revo
     ).toBeTruthy();
     const bytes = Buffer.from(`Fictional wiki file ${randomUUID()}`);
     const filename = `wiki-${randomUUID().slice(0, 8)}.txt`;
-    await login(page, author.email);
-    await page.goto(`/wiki?page=${pageId}`);
-    await expect(page.getByRole("heading", {name: base.p_title})).toBeVisible();
-    await page
-        .getByLabel("Datei für den Artikelentwurf auswählen")
-        .setInputFiles({name: filename, mimeType: "text/plain", buffer: bytes});
-    await page.getByRole("button", {name: "Datei prüfen und anhängen"}).click();
-    await expect(
-        page.getByRole("button", {name: `Anhang ${filename} herunterladen`}),
-    ).toBeVisible({timeout: 45_000});
+    const session = (await checked(authorApi.auth.getSession(), {requireData: true})).session;
+    const body = new FormData();
+    body.set("file", new File([bytes], filename, {type: "text/plain"}));
+    body.set("scope", "personal");
+    body.set("kind", "material");
+    body.set("client_id", randomUUID());
+    const upload = await fetch(`${process.env.SUPABASE_URL}/functions/v1/files`, {
+        method: "POST",
+        headers: {
+            Origin: new URL(process.env.E2E_BASE_URL!).origin,
+            Authorization: `Bearer ${session!.access_token}`,
+            apikey: process.env.SUPABASE_ANON_KEY!,
+        },
+        body,
+    });
+    expect(upload.ok).toBe(true);
+    const {document} = await upload.json();
+    expect(document.status).toBe("clean");
+    await checked(authorApi.rpc("manage_wiki_attachment", {
+        p_page_id: pageId,
+        p_revision: draft.version,
+        p_version_id: document.current_version_id,
+        p_remove: false,
+    }));
     const draftLinks = await checked(
         authorApi.rpc("wiki_attachments", {p_page_id: pageId}),
         {requireData: true},
@@ -116,62 +126,42 @@ test("wiki draft attachments become readable only after publication and are revo
     expect(
         (await learnerApi.rpc("wiki_attachment_access", {p_id: linkId})).error,
     ).toBeTruthy();
-    const context = await browser.newContext({
-        baseURL: process.env.E2E_BASE_URL ?? "http://127.0.0.1:5173",
-        viewport: testInfo.project.use.viewport,
-        isMobile: testInfo.project.use.isMobile,
-        hasTouch: testInfo.project.use.hasTouch,
-    });
-    try {
-        const reader = await context.newPage();
-        await login(reader, peer.email);
-        await reader.goto(`/wiki?page=${pageId}`);
-        const button = reader.getByRole("button", {
-            name: `Anhang ${filename} herunterladen`,
+    const auth = (
+        await checked(peerApi.auth.getSession(), {requireData: true})
+    ).session;
+    expect(auth).toBeTruthy();
+    const learnerSession = (
+        await checked(learnerApi.auth.getSession(), {requireData: true})
+    ).session;
+    expect(learnerSession).toBeTruthy();
+    const endpoint = `${process.env.SUPABASE_URL}/functions/v1/course-documents`;
+    const request = (token = auth!.access_token, attachmentId = linkId) =>
+        fetch(endpoint, {
+            method: "POST",
+            headers: {
+                Origin: new URL(process.env.E2E_BASE_URL!).origin,
+                Authorization: `Bearer ${token}`,
+                apikey: process.env.SUPABASE_ANON_KEY!,
+                "Content-Type": "application/json",
+            },
+            body: JSON.stringify({kind: "wiki_resource", id: attachmentId}),
         });
-        await expect(button).toBeVisible();
-        const pending = reader.waitForEvent("download");
-        await button.click();
-        const download = await pending;
-        expect(await download.failure()).toBeNull();
-        expect(await readFile((await download.path())!)).toEqual(bytes);
-        const auth = (
-            await checked(peerApi.auth.getSession(), {requireData: true})
-        ).session;
-        expect(auth).toBeTruthy();
-        const learnerSession = (
-            await checked(learnerApi.auth.getSession(), {requireData: true})
-        ).session;
-        expect(learnerSession).toBeTruthy();
-        const endpoint = `${process.env.SUPABASE_URL}/functions/v1/course-documents`;
-        const request = (token = auth!.access_token, attachmentId = linkId) =>
-            fetch(endpoint, {
-                method: "POST",
-                headers: {
-                    Origin: new URL(process.env.E2E_BASE_URL!).origin,
-                    Authorization: `Bearer ${token}`,
-                    apikey: process.env.SUPABASE_ANON_KEY!,
-                    "Content-Type": "application/json",
-                },
-                body: JSON.stringify({kind: "wiki_resource", id: attachmentId}),
-            });
-        expect((await request()).status).toBe(200);
-        // A valid learner session never grants access to staff-only wiki file bytes.
-        expect((await request(learnerSession!.access_token)).status).toBe(403);
-        expect((await request(auth!.access_token, draftId)).status).toBe(403);
-        await checked(
-            managerApi.rpc("save_wiki_page", {
-                ...base,
-                p_id: pageId,
-                p_status: "archived",
-                p_expected_version: 2,
-            }),
-        );
-        expect(
-            (await peerApi.rpc("wiki_attachment_access", {p_id: linkId})).error,
-        ).toBeTruthy();
-        expect((await request()).status).toBe(403);
-    } finally {
-        await context.close();
-    }
+    const downloaded = await request();
+    expect(downloaded.status).toBe(200);
+    expect(Buffer.from(await downloaded.arrayBuffer())).toEqual(bytes);
+    // A valid learner session never grants access to staff-only wiki file bytes.
+    expect((await request(learnerSession!.access_token)).status).toBe(403);
+    expect((await request(auth!.access_token, draftId)).status).toBe(403);
+    await checked(
+        managerApi.rpc("save_wiki_page", {
+            ...base,
+            p_id: pageId,
+            p_status: "archived",
+            p_expected_version: 2,
+        }),
+    );
+    expect(
+        (await peerApi.rpc("wiki_attachment_access", {p_id: linkId})).error,
+    ).toBeTruthy();
+    expect((await request()).status).toBe(403);
 });

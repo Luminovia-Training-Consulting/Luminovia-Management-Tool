@@ -718,19 +718,11 @@ test("admin uses password-only access and publishes a five-session job through t
     await adminSession(page);
     await page.goto("/admin?create=job");
     const title = `QA Verwaltung ${testInfo.project.name} ${randomUUID().slice(0, 8)}`;
-    await page.getByLabel("Titel", {exact: true}).fill(title);
+    await page.getByLabel("Titel der Stellenanzeige", {exact: true}).fill(title);
     await page
         .getByLabel("Beschreibung", {exact: true})
         .fill("Fiktiver über die echte Adminoberfläche angelegter Testauftrag.");
     await page.getByLabel("Unternehmen", {exact: true}).fill("QA Beispielunternehmen");
-    await page
-        .getByLabel("Voller Auftragspreis je Einheit", {exact: true})
-        .fill("450");
-    await page
-        .getByLabel("Voller Auftragspreis gesamt", {exact: true})
-        .fill("2250");
-    await page.getByLabel("Währung", {exact: true}).selectOption("EUR");
-    await page.getByLabel("Einheit", {exact: true}).selectOption("per_day");
     await page
         .getByLabel("Konditionen", {exact: true})
         .fill("Fiktive lokale QA-Konditionen.");
@@ -743,8 +735,18 @@ test("admin uses password-only access and publishes a five-session job through t
     await expect(starts.first()).toHaveValue("2028-06-12T09:00");
     await starts.nth(1).fill("2028-06-13T10:30");
     await ends.nth(1).fill("2028-06-13T16:00");
-    await page.getByLabel("Sofort veröffentlichen", {exact: true}).check();
-    const [publication] = await Promise.all([
+    await page.getByRole("button", {name: "Weiter", exact: true}).click();
+    await page.getByLabel("Einheit", {exact: true}).selectOption("per_day");
+    await page
+        .getByLabel("Voller Auftragspreis je Einheit", {exact: true})
+        .fill("450");
+    await page
+        .getByLabel("Voller Auftragspreis gesamt", {exact: true})
+        .fill("2250");
+    await page.getByLabel("Währung", {exact: true}).selectOption("EUR");
+    await page.getByRole("button", {name: "Weiter", exact: true}).click();
+    await expect(page.getByRole("heading", {name: "Prüfen und speichern"})).toBeVisible();
+    const [savedDraft] = await Promise.all([
         page.waitForResponse(
             (response) =>
                 response.request().method() === "POST" &&
@@ -752,15 +754,19 @@ test("admin uses password-only access and publishes a five-session job through t
                 response.request().postDataJSON()?.p_action === "commit",
             {timeout: 25_000},
         ),
-        page.getByRole("button", {name: "Auftrag speichern", exact: true}).click(),
+        page.getByRole("button", {name: "Zur Veröffentlichung prüfen", exact: true}).click(),
     ]);
-    expect(publication.ok(), "The server confirms the saved and published assignment").toBe(true);
-    const {job_id: publishedId} = await publication.json();
-    await expect(
-        page
-            .locator('.notice[role="status"]')
-            .filter({hasText: /^Auftrag gespeichert\.$/}),
-    ).toBeVisible();
+    expect(savedDraft.ok(), "The server confirms the private draft").toBe(true);
+    const {job_id: publishedId} = await savedDraft.json();
+    const {data: privateDraft} = await service()
+        .from("jobs")
+        .select("status")
+        .eq("id", publishedId)
+        .single();
+    expect(privateDraft?.status).toBe("draft");
+    const review = page.getByRole("dialog", {name: "Ausschreibung prüfen"});
+    await review.getByRole("button", {name: "In der Stellenbörse veröffentlichen"}).click();
+    await expect(page.getByText("Auftrag in der Stellenbörse veröffentlicht.", {exact: true})).toBeVisible();
     const {data: job, error: jobError} = await service()
         .from("jobs")
         .select("id,status,job_sessions(*)")
