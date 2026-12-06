@@ -1468,58 +1468,6 @@ export function CoursesPage() {
             />
           </Field>
         </div>
-        {tab === "runs" && canPrepareOffer && (
-          <div className="course-offer-filters">
-            <Field
-              id="course-offer-filter"
-              label={t("courseOfferStatusFilter")}
-            >
-              <select
-                id="course-offer-filter"
-                value={selectedRunStatus}
-                onChange={(event) => setRunStatus(event.target.value)}
-              >
-                <option value="all">{t("allCourseRunStatuses")}</option>
-                <optgroup label={t("courseOffersUnpublished")}>
-                  <option value="unpublished">
-                    {t("courseOffersUnpublished")}
-                  </option>
-                  <option value="noOffer">{t("courseNeedsAssignment")}</option>
-                  <option value="draftOffer">{t("courseOfferDrafts")}</option>
-                </optgroup>
-                <optgroup label={t("courseOffersPublished")}>
-                  <option value="published">
-                    {t("courseOffersPublished")}
-                  </option>
-                  <option value="openOffer">{t("courseOpenOffer")}</option>
-                  <option value="filledOffer">{t("courseRunAssigned")}</option>
-                  <option value="closedOffer">{t("courseClosedOffer")}</option>
-                </optgroup>
-                <option value="assigned">{t("onlyAssignedRuns")}</option>
-                <option value="archivedRun">{t("courseArchivedRuns")}</option>
-              </select>
-            </Field>
-            <Field
-              id="course-lecturer-filter"
-              label={t("courseLecturerFilter")}
-            >
-              <select
-                id="course-lecturer-filter"
-                value={lecturer}
-                onChange={(event) => {
-                  setLecturer(event.target.value);
-                }}
-              >
-                <option value="">{t("allCourseLecturers")}</option>
-                {lecturerOptions.map(([id, name]) => (
-                  <option key={id} value={id}>
-                    {name}
-                  </option>
-                ))}
-              </select>
-            </Field>
-          </div>
-        )}
         {tab === "runs" && (
           <details className="course-filters">
             <summary className="button button-secondary">
@@ -1534,6 +1482,62 @@ export function CoursesPage() {
                 value={phase}
                 onChange={setPhase}
               />
+              {canPrepareOffer && (
+                <>
+                  <Field
+                    id="course-offer-filter"
+                    label={t("courseOfferStatusFilter")}
+                  >
+                    <select
+                      id="course-offer-filter"
+                      value={selectedRunStatus}
+                      onChange={(event) => setRunStatus(event.target.value)}
+                    >
+                      <option value="all">{t("allCourseRunStatuses")}</option>
+                      <option value="unpublished">
+                        {t("courseOfferDrafts")}
+                      </option>
+                      <optgroup label={t("courseOffersPublished")}>
+                        <option value="published">
+                          {t("courseOffersPublished")}
+                        </option>
+                        <option value="openOffer">
+                          {t("courseOpenOffer")}
+                        </option>
+                        <option value="filledOffer">
+                          {t("courseRunAssigned")}
+                        </option>
+                        <option value="closedOffer">
+                          {t("courseClosedOffer")}
+                        </option>
+                      </optgroup>
+                      <option value="assigned">{t("onlyAssignedRuns")}</option>
+                      <option value="archivedRun">
+                        {t("courseArchivedRuns")}
+                      </option>
+                    </select>
+                  </Field>
+                  <Field
+                    id="course-lecturer-filter"
+                    label={t("courseLecturerFilter")}
+                  >
+                    <select
+                      id="course-lecturer-filter"
+                      value={lecturer}
+                      onChange={(event) => {
+                        setLecturer(event.target.value);
+                      }}
+                    >
+                      <option value="">{t("allCourseLecturers")}</option>
+                      {lecturerOptions.map(([id, name]) => (
+                        <option key={id} value={id}>
+                          {name}
+                        </option>
+                      ))}
+                    </select>
+                  </Field>
+                </>
+              )}
               {manage && (
                 <>
                   <Field

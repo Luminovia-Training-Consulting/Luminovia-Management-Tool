@@ -7,7 +7,7 @@ import type { CourseOfferGroup } from "./course-offer-status";
 import type { scheduledCourseSummary } from "../learning/course-phase";
 
 const offerGroupLabels = {
-  noOffer: "courseWithoutOffer",
+  noOffer: "draft",
   draftOffer: "draft",
   openOffer: "courseOpenOffer",
   filledOffer: "courseRunAssigned",

@@ -309,7 +309,7 @@ test("admin persists private customer/contact, course template/run and safe unpu
         .locator(".course-offer-table tr[data-course-run]")
         .filter({has: page.getByRole("heading", {name: title, exact: true})});
     await expect(card).toHaveCount(2);
-    await expect(card.filter({hasText: "Kein Auftrag"})).toHaveCount(2);
+    await expect(card.filter({hasText: "Entwurf"})).toHaveCount(2);
     await a11y(page);
 });
 test("course editor publishes and withdraws the linked marketplace offer", async ({page}) => {

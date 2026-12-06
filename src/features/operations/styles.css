@@ -727,8 +727,7 @@
 }
 
 .course-search-row .field,
-.course-toolbar-filters .field,
-.course-offer-filters .field {
+.course-toolbar-filters .field {
   min-width: 0;
   margin: 0;
 }

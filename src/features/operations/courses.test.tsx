@@ -3479,7 +3479,7 @@ it("groups by linked offer and never shows a published assignment for a bare run
   expect(
     screen.queryByRole("table", { name: "Archivierte Durchführungen" }),
   ).toBeNull();
-  expect(row(0).getByText("Kein Auftrag", { exact: true })).toBeVisible();
+  expect(row(0).getByText("Entwurf", { exact: true })).toBeVisible();
   expect(row(0).getByText(organisation.name, { exact: true })).toBeVisible();
   expect(row(0).getByText("Von Admin oder Management erstellt")).toBeVisible();
   expect(row(1).getByText("Vom Unternehmen erstellt")).toBeVisible();
@@ -3493,6 +3493,8 @@ it("groups by linked offer and never shows a published assignment for a bare run
   ).toBeNull();
 
   const user = userEvent.setup();
+  expect(screen.queryByRole("combobox", { name: "Auftragsstatus" })).toBeNull();
+  await user.click(screen.getByText("Filter", { selector: "summary" }));
   const filter = screen.getByRole("combobox", { name: "Auftragsstatus" });
   await user.selectOptions(filter, "filledOffer");
   expect(row(3).getByText("Besetzt", { exact: true })).toBeVisible();

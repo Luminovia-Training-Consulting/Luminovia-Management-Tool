@@ -28,7 +28,7 @@ test("selects a course row with its checkbox and opens the course separately", a
     await page.goto("/courses");
     await page.getByRole("searchbox", {name: "Suchen", exact: true}).fill(title);
     const row = page.getByRole("row").filter({has: page.getByRole("heading", {name: title, exact: true})});
-    await expect(row.getByText("Kein Auftrag", {exact: true})).toBeVisible();
+    await expect(row.getByText("Entwurf", {exact: true})).toBeVisible();
     await expect(row.getByRole("link", {name: "Auftrag ansehen", exact: true})).toHaveCount(0);
     const check = row.getByRole("checkbox");
     await expect(check).not.toBeChecked();
