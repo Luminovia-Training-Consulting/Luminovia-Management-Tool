@@ -210,7 +210,11 @@ export function SectionHub({
           aria-label={de ? "Hilfe & Support" : "Help & support"}
         >
           {items.map(([id, german, english]) => (
-            <Button key={id} variant="ghost" asChild>
+            <Button
+              key={id}
+              variant={(current ?? selected[0]) === id ? "secondary" : "ghost"}
+              asChild
+            >
               <Link
                 to={
                   id === "support"

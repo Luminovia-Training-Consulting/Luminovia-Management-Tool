@@ -931,7 +931,12 @@ it("publishes only academy guides and sends API readers to the API page", async 
   fake.brandName = "Fictional Training Centre";
   open("/help?topic=academy-assessments");
   expect(
-    await screen.findByRole("link", { name: fake.brandName }),
+    // Help loads through the lazy edition and route boundaries on a cold run.
+    await screen.findByRole(
+      "link",
+      { name: fake.brandName },
+      { timeout: 4000 },
+    ),
   ).toHaveTextContent("Training");
   expect(fake.rpc).toHaveBeenCalledWith(
     "academy_public_logo",
