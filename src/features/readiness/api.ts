@@ -124,15 +124,36 @@ export async function markCourseDayPrepared(
   return day;
 }
 
-/** Confirm the assigned lecturer prepared the exam for the reviewed requirement version. */
-export async function markCourseExamPrepared(run: string, version: number) {
+/** Record management's review against the current course settings version. */
+export function confirmCourseSessions(
+  run: string,
+  version: number,
+  request: string,
+) {
   requireOnline();
-  const { error } = await db().rpc("mark_course_exam_prepared", {
-    p_run_id: run,
-    p_version: version,
-  });
-  if (error) throw error;
-  return run;
+  return result(
+    db().rpc("confirm_course_sessions", {
+      p_course_run_id: run,
+      p_expected_version: version,
+      p_request_id: request,
+    }),
+  );
+}
+
+/** Bind the lecturer's access confirmation to their current allocation and delivery details. */
+export function setCourseAccessPrepared(
+  run: string,
+  accessKey: string,
+  prepared: boolean,
+) {
+  requireOnline();
+  return result(
+    db().rpc("set_course_access_prepared", {
+      p_run_id: run,
+      p_access_key: accessKey,
+      p_prepared: prepared,
+    }),
+  );
 }
 
 /** Re-fetch derived readiness and associated course state after confirmed operations. */

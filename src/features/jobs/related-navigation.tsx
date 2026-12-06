@@ -25,12 +25,10 @@ export function JobRelatedNavigation({
   actor,
   jobId,
   afterWorkspace,
-  showReadiness = false,
 }: {
   actor: string;
   jobId: string;
   afterWorkspace?: ReactNode;
-  showReadiness?: boolean;
 }) {
   const { t } = useTranslation("jobRelated");
   const { key } = useLocation();
@@ -48,7 +46,6 @@ export function JobRelatedNavigation({
     refetchInterval: 10000,
   });
   const related = query.isSuccess ? query.data : undefined;
-  const readinessCourse = showReadiness ? related?.course_id : null;
   if (
     !query.isError &&
     !afterWorkspace &&
@@ -79,20 +76,13 @@ export function JobRelatedNavigation({
         </Button>
       )}
       {afterWorkspace}
-      {(readinessCourse || Boolean(related?.rooms.length)) && (
+      {Boolean(related?.rooms.length) && (
         <details {...disclosure.attributes} className="job-related-menu">
           <summary className="button button-secondary">
             {t("courseTools")}
             <ChevronDown size={16} aria-hidden="true" />
           </summary>
           <ul>
-            {readinessCourse && (
-              <li>
-                <Link to={`/readiness/${readinessCourse}`}>
-                  {t("courseReadiness", { ns: "translation" })}
-                </Link>
-              </li>
-            )}
             {related?.rooms.map((room) => (
               <li key={room.id}>
                 <Link to={`/chats?room=${room.id}`}>{t(room.kind)}</Link>

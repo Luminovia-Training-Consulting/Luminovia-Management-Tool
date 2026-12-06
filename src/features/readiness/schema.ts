@@ -78,6 +78,22 @@ const readinessSchema = z.object({
   can_manage: z.boolean(),
   can_acknowledge: z.boolean(),
   company_platform: z.boolean().optional(),
+  company_preparation: z.boolean().optional(),
+  effective_deadline: instant.nullable().optional(),
+  staffed: z.boolean().optional(),
+  access_checks: z
+    .array(
+      z.object({
+        id: uuid,
+        display_name: z.string(),
+        access_key: z
+          .string()
+          .regex(/^[0-9a-f]{32}$/)
+          .nullable(),
+        prepared: z.boolean(),
+      }),
+    )
+    .optional(),
   prepared_days: z
     .array(
       z.object({
@@ -110,6 +126,7 @@ const readinessSchema = z.object({
         "contact",
         "sessions",
         "instructions",
+        "access",
         "exam",
         "tasks",
       ]),
@@ -144,5 +161,11 @@ export type TaskInput = z.infer<typeof readinessTaskInputSchema>;
 
 /** Keep older server responses readable during rollout while displaying only current course-start requirements. */
 export function isCourseStartCheck(code: string) {
-  return code === "delivery" || code === "instructions" || code === "exam";
+  return (
+    code === "delivery" ||
+    code === "instructions" ||
+    code === "sessions" ||
+    code === "contact" ||
+    code === "access"
+  );
 }

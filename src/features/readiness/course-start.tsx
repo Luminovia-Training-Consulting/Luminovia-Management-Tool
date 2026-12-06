@@ -257,7 +257,9 @@ export function CourseStartPanel({
         <ul className="stack course-start-list">
           {query.data.items.map((course) => (
             <li key={course.id}>
-              <Link to={`/readiness/${course.id}`}>{course.title}</Link>
+              <Link to={`/courses?run=${course.id}#course-preparation`}>
+                {course.title}
+              </Link>
               <CourseStartFacts course={course} />
             </li>
           ))}

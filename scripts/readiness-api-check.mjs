@@ -334,6 +334,13 @@ await withApiFixture(
                 "Confirm assigned lecturer preparation for the exact teaching day",
             );
         state = await snapshot(teacher);
+        assert.equal(state.checks.find((item) => item.code === "access").complete, false);
+        await checked(teacher.client.rpc("set_course_access_prepared", {
+            p_run_id: run,
+            p_access_key: state.access_checks[0].access_key,
+            p_prepared: true,
+        }));
+        state = await snapshot(teacher);
         assert.equal(state.status, "ready");
         assert.equal(state.percentage, 100);
         assert.ok(

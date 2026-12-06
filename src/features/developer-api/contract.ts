@@ -3250,7 +3250,7 @@ const nativePaths = {
     "courseReadiness",
     "Course readiness",
     "Read current course readiness",
-    "Course managers and currently assigned lecturers can read the applicable checks, actor-scoped jobs and clean document references. Omit the course ID or send null for up to 250 current courses. An exact course ID returns a one-item array and requires access to that course. Manager-only navigation and assignee choices are scoped to the current actor.",
+    "Course managers and currently assigned lecturers can read the applicable checks, actor-scoped jobs and clean document references. Omit the course ID or send null for up to 250 current courses. An exact course ID returns a one-item array and requires access to that course. Manager-only navigation and assignee choices are scoped to the current actor. For its own confirmed or published course, a company account receives only the delivery and contact requirements.",
     { p_course_run_id: nullableUuid },
     z.toJSONSchema(readinessListSchema),
     ["p_course_run_id"],
@@ -3266,6 +3266,18 @@ const nativePaths = {
       p_schedule_key: { type: "string", pattern: "^[0-9a-f]{32}$" },
     },
     { type: "string", format: "date" },
+  ),
+  "/rest/v1/rpc/set_course_access_prepared": rpc(
+    "setCourseAccessPrepared",
+    "Course readiness",
+    "Confirm or reopen the teaching access check",
+    "Requires a current teaching allocation and reviewed delivery details. Supply the opaque access key returned for the caller. A changed allocation or delivery returns HTTP 409.",
+    {
+      p_run_id: uuid,
+      p_access_key: { type: "string", pattern: "^[0-9a-f]{32}$" },
+      p_prepared: { type: "boolean" },
+    },
+    readinessReceipt,
   ),
   "/rest/v1/rpc/mark_course_exam_prepared": rpc(
     "markCourseExamPrepared",
@@ -3290,8 +3302,8 @@ const nativePaths = {
   "/rest/v1/rpc/confirm_course_sessions": rpc(
     "confirmCourseSessions",
     "Course readiness",
-    "Confirm the current course schedule",
-    "Requires course-management authority and at least one session. Binds confirmation to the current persisted course schedule and settings version. A subsequent schedule change invalidates confirmation. Returns the course ID. A stale expected version returns HTTP 409.",
+    "Confirm the current course schedule and staffing",
+    "Requires course-management authority and at least one session. Binds confirmation to the current persisted schedule, staffing and settings version. A later change to dates or staffing invalidates confirmation. Returns the course ID. A stale expected version returns HTTP 409.",
     { ...readinessRun, ...readinessVersion },
     readinessReceipt,
   ),

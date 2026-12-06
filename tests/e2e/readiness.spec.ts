@@ -118,7 +118,7 @@ test("management preparation and assigned lecturer acknowledgements update actua
         await expect(
             page.getByRole("heading", {name: title, exact: true}),
         ).toBeVisible();
-        await expect(page.locator(".readiness-status")).toHaveText("Blockiert");
+        await expect(page.locator(".readiness-status")).toHaveText("Pflichtschritte offen");
         const start = page.getByRole("region", {name: "Kursstart-Freigabe"});
         await start.getByText("Zuständigkeit bearbeiten", {exact: true}).click();
         await start.getByLabel("Verantwortlich für den Kursstart").selectOption(manager.id);
@@ -136,7 +136,7 @@ test("management preparation and assigned lecturer acknowledgements update actua
         const checklist = page.getByRole("region", {name: "Vorbereitungscheckliste"});
         await expect(checklist).toContainText("Meeting-Link oder Unterrichtsort hinterlegt");
         await expect(checklist).not.toContainText("Unterrichtstermine besetzen");
-        await expect(checklist).not.toContainText("Aktuellen Unterrichtsplan bestätigen");
+        await expect(checklist).toContainText("Termine und Besetzung bestätigen");
         const [startBounds, checklistBounds] = await Promise.all([
             start.boundingBox(),
             checklist.boundingBox(),
@@ -158,6 +158,8 @@ test("management preparation and assigned lecturer acknowledgements update actua
         await expect(page.locator(".readiness-status")).toHaveText(
             "Handlungsbedarf",
         );
+        await checklist.getByRole("button", {name: "Termine und Besetzung bestätigen"}).click();
+        await expect(checklist.getByRole("button", {name: "Termine und Besetzung bestätigen"})).not.toBeVisible();
         await page
             .getByRole("button", {name: "Aufgabe hinzufügen", exact: true})
             .click();
@@ -171,10 +173,7 @@ test("management preparation and assigned lecturer acknowledgements update actua
             .getByRole("button", {name: "Online speichern", exact: true})
             .click();
         await expect(dialog).not.toBeVisible();
-        await lecturer.goto(`/jobs/${job}`);
-        await lecturer.getByText("Kurs & Chat", {exact: true}).click();
-        await lecturer.getByRole("link", {name: "Kursbereitschaft", exact: true}).click();
-        await expect(lecturer).toHaveURL(new RegExp(`/readiness/${run}$`));
+        await lecturer.goto(`/readiness/${run}`);
         await expect(
             lecturer.getByRole("button", {
                 name: "Konfiguration bearbeiten",
@@ -193,13 +192,13 @@ test("management preparation and assigned lecturer acknowledgements update actua
                 exact: true,
             }),
         ).toHaveCount(0);
-        const materialPreparation = lecturer.getByRole("button", {
+        const materialPreparation = lecturer.getByRole("checkbox", {
             name: /Material ist bereit –/,
         });
         await expect(materialPreparation).toHaveCount(2);
-        await materialPreparation.first().click();
-        await expect(materialPreparation).toHaveCount(1);
-        await materialPreparation.first().click();
+        await materialPreparation.first().check();
+        await materialPreparation.last().check();
+        await lecturer.getByRole("checkbox", {name: "Zugang geprüft"}).check();
         await lecturer
             .getByRole("button", {name: "Als erledigt bestätigen", exact: true})
             .click();

@@ -179,21 +179,17 @@
 
 .readiness-check-result {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 0.6rem;
   font-size: 0.8rem;
   flex: 0 0 auto;
 }
 
-.readiness-check-result a {
-  display: inline-flex;
-  min-height: 2.5rem;
-  min-width: 2.5rem;
-  align-items: center;
-  justify-content: center;
-  border: 1px solid var(--line);
-  border-radius: 0.6rem;
-  color: var(--brand);
+.readiness-check-action {
+  grid-column: 1 / -1;
+  margin: 0;
+  padding-inline-start: 1.95rem;
 }
 
 .readiness-missing-preview {

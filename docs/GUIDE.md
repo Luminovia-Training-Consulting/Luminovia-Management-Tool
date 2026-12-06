@@ -1890,23 +1890,25 @@ No real learner records, production course data, real email recipients, hosting 
 
 # Course Readiness Centre
 
-The preparation centre reads existing course runs, assigned teaching days, company delivery details and exam requirements. `/readiness` lists accessible preparations; `/readiness/:id` shows the checklist, authorised documents, meeting or venue, instructions and tasks. The dashboard widget reads the same server projection. It complements personal teaching preparation and does not replace that separate private workflow.
+The course view includes **Schritte vor dem Kursstart / Steps before the course starts**. It uses the same server-calculated checks as the Control Center. Existing `/readiness` and `/readiness/:id` links still open the readiness overview and detailed workspace.
 
-Readiness writes lock the current caller profile before waiting for the course gate. Management permissions, active status and assigned-lecturer/task authority are read after any profile wait and remain protected through the mutation or retained request reply. A role/status change that commits first prevents a stale browser request from confirming preparation.
+Readiness writes lock the current caller profile before waiting for the course or lecturer state. A role or status change that commits first prevents a stale request from recording preparation.
 
 <a id="section-course-readiness-authoritative-calculation"></a>
 
 ## Authoritative calculation
 
-The course-start panel and Control Center use the same preparation checks. The panel shows assigned lecturers by default, with Management as the fallback. Course managers can record a responsible manager and backup under **Zuständigkeit bearbeiten / Edit responsibility** for operational follow-up. The effective deadline is the earlier of the configured deadline and 24 hours before the first session. The PostgreSQL scheduler alerts the named office or current management and escalates overdue courses to the configured backup. Draft-only plans are excluded.
+Each open check shows its cause and responsible role. The effective preparation deadline is the earlier of the configured deadline and 24 hours before the first session. An open check is overdue when that deadline passes. The scheduler uses the same checks to notify the responsible manager or backup. Draft-only courses stay out of the scheduler.
 
-The checklist contains the teaching venue or meeting link, material preparation for the assigned teaching days and exam preparation when the company requires an exam. The company is responsible for the meeting or venue when linked to the course. An online course can also use **Unternehmen – eigene Plattform / Company’s own platform**. The company maintains the schedule it enters. Staffing, profiles, agreements and teaching requirements are handled in the offer and acceptance workflows. A company provides a teaching description, course building block or clean material before publishing. Administrators accepting an offer themselves still need an available calendar and must belong to the offer’s permitted audience. Their own takeover requires no lecturer agreement. Operational tasks and reading receipts remain in their own sections.
+| Before starting | Who records it | Where |
+| --- | --- | --- |
+| Teaching venue, meeting link or company platform | Company or management | Edit delivery details for the course or override an individual session. |
+| Material for each local teaching day | Assigned lecturer | Check **Material ist bereit / Material is ready** for your assigned day. Open course materials beside the checkbox to upload or reuse a file. |
+| Schedule and staffing | Management | Review dates and confirm once all teaching intervals are staffed. Changing dates or staffing affects the confirmation. |
+| Reachable course contact | Company or management | Use the selected course contact or the company's current default. A phone number or email is required. |
+| Access to the venue or online platform | Assigned lecturer | Check **Zugang geprüft / Access checked** after the company or management records the delivery details. Reconfirm after an applicable allocation or delivery change. |
 
-Use **Material ist bereit / Material is ready** beside each assigned local teaching date. Changes to that teaching day's assigned intervals require confirming the new date details. If the company selected **Klausur erforderlich / Exam required** in the course or its template, use **Klausur ist fertig / Exam is ready** after preparing the exam. The server records the confirmation against the current exam requirement version and assigned lecturer. A new lecturer confirms their own work.
-
-PostgreSQL calculates progress from the complete applicable checks on every read. A missing venue or meeting blocks readiness. Pending lecturer preparation becomes blocking when its deadline passes.
-
-Preparation completed means every applicable check passes and the scheduled course end lies in the past. This is explicitly labelled as preparation, **not teaching delivery**. Attendance and proof-of-delivery use a separate auditable workflow.
+Material confirmations continue to match their original teaching day and allocated intervals. Other unchanged days remain confirmed after a date change. Existing confirmation history remains available even when a check needs reconfirmation. Personal preparation and course start remain separate from teaching attendance and proof of delivery. Exam, invoice and contract work have their own workflows.
 
 <a id="section-course-readiness-responsibility-instructions-and-history"></a>
 
@@ -1922,7 +1924,7 @@ online server response.
 
 ## Privacy and integration
 
-Preparation is accessible only to current course managers with MFA or currently confirmed assigned lecturers. The existing broad visibility of published courses is deliberately insufficient. Participants, unrelated lecturers and customer memberships do not grant preparation access. Suspension/cancellation is checked on every read and write. Private tables have RLS enabled and no browser table grants; public RPC wrappers use invoker security and narrowly granted private implementations fix an
+Current course managers and confirmed assigned lecturers can see the preparation appropriate to their roles. For its own published or booked course, a company account can see only the delivery and contact checks. Participant membership and unrelated lecturer roles do not grant preparation access. Suspension and current allocation are checked on every read and write. Private tables have RLS enabled and no browser table grants; public RPC wrappers use invoker security and narrowly granted private implementations fix an
 empty search path.
 
 Course preparation exposes clean current files in the caller’s permitted job or course room. The authenticated file gateway checks access on download. The linked course, calendar, job and file screens keep their existing permissions.
@@ -1939,11 +1941,12 @@ The additive `20261116121554_course_readiness.sql` migration creates five privat
 | --------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `course_readiness(p_course_run_id?)`                                        | Authorised current snapshots; an explicit inaccessible ID fails closed. The overview bounds results to 250 nonarchived courses, excluding those ended more than 30 days ago. |
 | `save_readiness_settings(run, payload, expected_version, request_id)`       | Versioned applicability, instructions, meeting and deadline.                                                                                                                 |
-| `confirm_course_sessions(run, expected_version, request_id)`                | Legacy schedule-confirmation API.                                                                                                                             |
+| `confirm_course_sessions(run, expected_version, request_id)`                | Confirm the current schedule and staffing for management.                                                                                                      |
 | `save_readiness_task(run, task_id?, payload, expected_version, request_id)` | Create/edit/archive a responsible task.                                                                                                                                      |
 | `complete_readiness_task(task, completed, expected_version, request_id)`    | Record or revoke completion with history.                                                                                                                                    |
 | `mark_course_day_prepared(run, day, schedule_key)`                          | Assigned lecturers confirm their material preparation for the local teaching day. Changes to that day’s intervals require a new confirmation.                                |
-| `mark_course_exam_prepared(run, version)`                                  | Assigned lecturers confirm exam preparation for the current requirement version. |
+| `set_course_access_prepared(run, access_key, prepared)`                     | Assigned lecturers confirm or reopen the access check for the current delivery and allocation.                                                                 |
+| `mark_course_exam_prepared(run, version)`                                   | Legacy exam receipt for existing clients. It has no effect on course readiness.                                                                               |
 | `set_course_company_platform(run, expected_version)`                        | Eligible course managers and contacts of the exact company select the company’s platform through the same versioned editor as the meeting link.                              |
 | `acknowledge_course_instructions(run, instruction_version, request_id)`     | Historical instruction receipt API. The readiness checklist uses day preparation now.                                                                                        |
 

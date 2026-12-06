@@ -224,6 +224,10 @@ await withTestDatabase("course_readiness", async ({sql, actor}) => {
         if (configured) {
             await save(run);
             await confirm(run);
+            if (claimed && prepared) {
+                const access = (await snap(run, teacher)).access_checks[0];
+                await actor(teacher, `select public.set_course_access_prepared('${run}','${access.access_key}',true)`);
+            }
         }
         return {job, run, organisation, claim: claim?.claim_id, document};
     };
@@ -240,7 +244,7 @@ await withTestDatabase("course_readiness", async ({sql, actor}) => {
             const state = await snap(run);
             assert.equal(state.status, "blocked");
             assert.ok(state.percentage < 100);
-            assert.deepEqual(state.checks.filter((item) => item.applicable).map((item) => item.code), ["delivery"]);
+            assert.deepEqual(state.checks.filter((item) => item.applicable).map((item) => item.code), ["delivery", "sessions", "contact"]);
             assert.equal(testCheck(state, "delivery").complete, false);
             assert.equal(state.settings.version, 0);
             await assert.rejects(snap(run, peer, "aal1"), /42501/);
@@ -478,8 +482,19 @@ await withTestDatabase("course_readiness", async ({sql, actor}) => {
             assert.equal((await snap(run)).settings.sessions_confirmed, false);
             await assert.rejects(confirm(run, before.settings.version - 1), /PT409/);
             await confirm(run);
+            assert.equal((await snap(run)).settings.sessions_confirmed, false,
+                "A schedule cannot pass the check while the teaching allocation has different times");
+            await sql(`
+              update public.job_sessions slot set ends_at = session.ends_at
+                from public.course_sessions session where slot.course_session_id = session.id and session.course_run_id = '${run}';
+              update public.assignment_sessions slot set ends_at = session.ends_at
+                from public.course_sessions session where session.course_run_id = '${run}'
+                and slot.starts_at = session.starts_at;
+            `);
+            await confirm(run);
             assert.equal((await snap(run)).settings.sessions_confirmed, true);
-            assert.equal((await snap(run)).status, before.status);
+            assert.equal(testCheck(await snap(run), "access").complete, false,
+                "A changed schedule needs a current access confirmation");
         },
     );
     await check(
@@ -623,11 +638,11 @@ await withTestDatabase("course_readiness", async ({sql, actor}) => {
         },
     );
     await check(
-        "Private customer contact fields stay private and organisation membership does not grant preparation",
+        "Exact company sees only its operations and private contacts never leak",
         async () => {
             const {run, organisation} = await create();
             const state = await snap(run, teacher, "aal1");
-            assert.equal(testCheck(state, "contact"), undefined);
+            assert.equal(testCheck(state, "contact").complete, true);
             assert.ok(
                 !JSON.stringify(state).includes("private-contact@example.invalid"),
             );
@@ -637,19 +652,27 @@ await withTestDatabase("course_readiness", async ({sql, actor}) => {
                 `select public.manage_client_organisation('${otherCustomer}','${organisation}',true)`,
                 "aal1",
             );
-            await assert.rejects(snap(run, otherCustomer, "aal1"), /42501/);
+            const company = await snap(run, otherCustomer);
+            assert.equal(company.company_preparation, true);
+            assert.deepEqual(company.checks.map((item) => item.code), ["delivery", "contact"]);
+            for (const field of ["lecturers", "tasks", "jobs", "documents"]) {
+                assert.deepEqual(company[field], []);
+            }
+            assert.equal(company.settings.instructions, "");
+            assert.equal(company.meeting_url, "");
+            assert.ok(!JSON.stringify(company).includes("private-contact@example.invalid"));
             await sql(
                 `update public.organisation_contacts set archived_at=now() where organisation_id='${organisation}'`,
             );
-            assert.equal((await snap(run)).status, "ready");
+            assert.equal(testCheck(await snap(run), "contact").complete, false);
             await sql(
                 `update public.organisations set archived_at=now() where id='${organisation}'`,
             );
-            assert.equal((await snap(run)).status, "ready");
+            await assert.rejects(snap(run, otherCustomer), /42501/);
         },
     );
     await check(
-        "Only delivery and assigned preparation count for a course with no exam",
+        "A missing company contact is visible independently of legacy finance or exam requirements",
         async () => {
             const {run} = await create({
                 requiresContract: false,
@@ -659,10 +682,10 @@ await withTestDatabase("course_readiness", async ({sql, actor}) => {
             });
             await save(run, settings({materials_required: true, agreement_required: true}));
             const state = await snap(run);
-            assert.equal(state.percentage, 100);
+            assert.equal(testCheck(state, "contact").complete, false);
             assert.deepEqual(state.checks.filter((c) => c.applicable).map((c) => c.code),
-                ["delivery", "instructions"]);
-            assert.equal(testCheck(state, "exam").applicable, false);
+                ["delivery", "instructions", "sessions", "contact", "access"]);
+            assert.equal(testCheck(state, "exam"), undefined);
         },
     );
     await check(
@@ -722,6 +745,7 @@ await withTestDatabase("course_readiness", async ({sql, actor}) => {
             );
             for (const table of [
                 "course_readiness_settings",
+                "course_access_preparation",
                 "course_readiness_tasks",
                 "course_instruction_receipts",
                 "course_readiness_requests",

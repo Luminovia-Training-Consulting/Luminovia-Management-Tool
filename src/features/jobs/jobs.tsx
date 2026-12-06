@@ -323,12 +323,6 @@ export function JobDetail() {
             <JobRelatedNavigation
               actor={session!.user.id}
               jobId={job.id}
-              showReadiness={
-                permissions.data?.includes("courses.manage") ||
-                (teaching &&
-                  claimDetail.isSuccess &&
-                  ownClaim?.status === "confirmed")
-              }
               afterWorkspace={
                 <div className="job-detail-edit" ref={setEditButtonTarget} />
               }

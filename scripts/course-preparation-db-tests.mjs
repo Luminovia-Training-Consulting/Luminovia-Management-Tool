@@ -56,11 +56,25 @@ await withTestDatabase("course_preparation", async ({ sql, actor }) => {
   const state = await readiness(staff);
   assert.deepEqual(
     state.checks.map(({ code }) => code),
-    ["delivery", "instructions", "exam"],
+    ["delivery", "instructions", "sessions", "contact", "access"],
   );
   assert.equal(check(state, "delivery").responsible, "company");
-  assert.equal(check(state, "exam").applicable, false);
-  assert.equal(state.exam_preparation, null);
+  assert.equal(check(state, "exam"), undefined);
+  assert.equal(state.exam_preparation, undefined);
+  assert.equal(check(state, "sessions").complete, false);
+  assert.equal(check(state, "contact").complete, false);
+  const ownCompany = await readiness(client);
+  assert.deepEqual(ownCompany.checks.map(({ code }) => code), ["delivery", "contact"]);
+  assert.deepEqual(ownCompany.lecturers, []);
+  assert.equal(ownCompany.settings.instructions, "");
+  await assert.rejects(readiness(foreignClient), /42501/);
+  const access = (await readiness(admin)).access_checks[0];
+  const confirmAccess = (who, key, prepared = true) =>
+    call(who, `set_course_access_prepared(${q(run)},${q(key)},${prepared})`);
+  await assert.rejects(confirmAccess(teacher, access.access_key), /42501/);
+  await assert.rejects(confirmAccess(admin, "0".repeat(32)), /PT409/);
+  assert.equal(await confirmAccess(admin, access.access_key), run);
+  assert.equal(check(await readiness(staff), "access").complete, true);
   const planning = await call(staff, `course_start_planning(${q(run)})`);
   assert.equal(
     planning.items[0].responsible,
@@ -95,6 +109,12 @@ await withTestDatabase("course_preparation", async ({ sql, actor }) => {
   );
   await assert.rejects(confirm(admin, day), /PT409/);
   assert.equal(await confirm(admin, revised.prepared_days[0]), day.day);
+  assert.equal(check(await readiness(staff), "access").complete, false);
+  await assert.rejects(confirmAccess(admin, access.access_key), /PT409/);
+  const reviewedAccess = (await readiness(admin)).access_checks[0];
+  assert.equal(await confirmAccess(admin, reviewedAccess.access_key), run);
+  assert.equal(await confirmAccess(admin, reviewedAccess.access_key, false), run);
+  assert.equal(check(await readiness(staff), "access").complete, false);
 
   const settings = {
     materials_required: false,
@@ -119,24 +139,24 @@ await withTestDatabase("course_preparation", async ({ sql, actor }) => {
     values (${q(run)},true,1)`);
   const confirmExam = (who, version) =>
     call(who, `mark_course_exam_prepared(${q(run)},${version})`);
-  assert.equal(check(await readiness(staff), "exam").complete, false);
+  assert.equal(check(await readiness(staff), "exam"), undefined);
   await assert.rejects(confirmExam(teacher, 1), /42501/);
   await assert.rejects(confirmExam(staff, 1), /42501/);
   await assert.rejects(confirmExam(admin, 0), /PT409/);
   assert.equal(await confirmExam(admin, 1), 1);
   assert.equal(await confirmExam(admin, 1), 1);
-  assert.equal(check(await readiness(staff), "exam").complete, true);
+  assert.equal(check(await readiness(staff), "exam"), undefined);
   await sql(
     `update private.course_exam_settings set required=false,version=2 where run_id=${q(run)}`,
   );
-  assert.equal((await readiness(staff)).exam_preparation, null);
+  assert.equal((await readiness(staff)).exam_preparation, undefined);
   await assert.rejects(confirmExam(admin, 1), /PT409/);
   await sql(
     `update private.course_exam_settings set required=true,version=3 where run_id=${q(run)}`,
   );
-  assert.equal(check(await readiness(staff), "exam").complete, false);
+  assert.equal(check(await readiness(staff), "exam"), undefined);
   assert.equal(await confirmExam(admin, 3), 3);
-  assert.equal(check(await readiness(staff), "exam").complete, true);
+  assert.equal(check(await readiness(staff), "exam"), undefined);
 
   const saveCompanyPlatform = (who, version) =>
     call(who, `set_course_company_platform(${q(run)},${version})`);

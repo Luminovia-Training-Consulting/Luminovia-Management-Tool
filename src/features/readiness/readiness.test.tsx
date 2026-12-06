@@ -346,7 +346,7 @@ it("explains an empty checklist filter in English", async () => {
 it("confirms only the displayed teaching date and renders the saved result", async () => {
   mount();
   const user = userEvent.setup();
-  const action = await screen.findByRole("button", {
+  const action = await screen.findByRole("checkbox", {
     name: /Material ist bereit –/,
   });
   state.rpc.mockImplementation((name) => {
@@ -357,55 +357,72 @@ it("confirms only the displayed teaching date and renders the saved result", asy
     return response(structuredClone(data));
   });
   await user.click(action);
-  expect(await screen.findByText("Vorbereitet", { exact: true })).toBeVisible();
+  await waitFor(() => expect(action).toBeChecked());
+  expect(
+    screen.getByRole("link", { name: "Materialien öffnen" }),
+  ).toHaveAttribute("href", `/courses/${run}/workspace#course-materials`);
   expect(state.rpc).toHaveBeenCalledWith("mark_course_day_prepared", {
     p_run_id: run,
     p_day: "2039-01-01",
     p_schedule_key: "a".repeat(32),
   });
 });
-it("shows the required exam and saves the assigned lecturer's reviewed version", async () => {
-  data[0].checks.push({
-    code: "exam",
-    applicable: true,
-    complete: false,
-    blocking: false,
-    responsible: "lecturer",
-    href: null,
-  });
-  data[0].exam_preparation = {
-    version: 3,
-    lecturers: [
-      { id: teacher, display_name: "Fictional teacher", prepared: false },
-      { id: run, display_name: "Fictional colleague", prepared: false },
-    ],
-  };
+it("shows only the lecturer's access checkbox and ignores retired exam requirements", async () => {
+  data[0].checks.push(
+    {
+      code: "exam",
+      applicable: true,
+      complete: false,
+      blocking: false,
+      responsible: "lecturer",
+      href: null,
+    },
+    {
+      code: "access",
+      applicable: true,
+      complete: false,
+      blocking: false,
+      responsible: "lecturer",
+      href: null,
+    },
+  );
+  data[0].access_checks = [
+    {
+      id: teacher,
+      display_name: "Fictional teacher",
+      access_key: "b".repeat(32),
+      prepared: false,
+    },
+    {
+      id: run,
+      display_name: "Fictional colleague",
+      access_key: "c".repeat(32),
+      prepared: false,
+    },
+  ];
   mount();
   const checklist = within(
     await screen.findByRole("region", { name: "Vorbereitungscheckliste" }),
   );
+  expect(checklist.queryByText("Klausur vorbereitet")).not.toBeInTheDocument();
   expect(
-    checklist.getAllByRole("button", { name: "Klausur ist fertig" }),
+    checklist.getAllByRole("checkbox", { name: "Zugang geprüft" }),
   ).toHaveLength(1);
   state.rpc.mockImplementation((name) => {
-    if (name === "mark_course_exam_prepared") {
-      data[0].exam_preparation!.lecturers[0].prepared = true;
-      return response(3);
+    if (name === "set_course_access_prepared") {
+      data[0].access_checks![0].prepared = true;
+      return response(run);
     }
     return response(structuredClone(data));
   });
-  await userEvent.click(
-    checklist.getByRole("button", { name: "Klausur ist fertig" }),
-  );
-  expect(state.rpc).toHaveBeenCalledWith("mark_course_exam_prepared", {
+  const control = checklist.getByRole("checkbox", { name: "Zugang geprüft" });
+  await userEvent.click(control);
+  expect(state.rpc).toHaveBeenCalledWith("set_course_access_prepared", {
     p_run_id: run,
-    p_version: 3,
+    p_access_key: "b".repeat(32),
+    p_prepared: true,
   });
-  await waitFor(() =>
-    expect(
-      checklist.queryByRole("button", { name: "Klausur ist fertig" }),
-    ).toBeNull(),
-  );
+  await waitFor(() => expect(control).toBeChecked());
 });
 
 it("does not render readiness returned for a different course", async () => {
@@ -578,7 +595,7 @@ it("does not expose management controls to an assigned lecturer and disables onl
     screen.queryByRole("button", { name: "Aufgabe hinzufügen" }),
   ).not.toBeInTheDocument();
   expect(
-    screen.getByRole("button", {
+    screen.getByRole("checkbox", {
       name: /Material ist bereit –/,
     }),
   ).toBeDisabled();

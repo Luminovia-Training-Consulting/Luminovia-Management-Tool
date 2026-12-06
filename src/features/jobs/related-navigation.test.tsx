@@ -32,7 +32,7 @@ it("shows exact authorized destinations and removes retained links on revocation
   render(
     <QueryClientProvider client={client}>
       <MemoryRouter>
-        <JobRelatedNavigation actor="actor" jobId={job} showReadiness />
+        <JobRelatedNavigation actor="actor" jobId={job} />
       </MemoryRouter>
     </QueryClientProvider>,
   );
@@ -47,8 +47,8 @@ it("shows exact authorized destinations and removes retained links on revocation
     screen.getByRole("link", { name: "Dozierenden-Chat öffnen" }),
   ).toHaveAttribute("href", `/chats?room=${room}`);
   expect(
-    screen.getByRole("link", { name: "Kursbereitschaft" }),
-  ).toHaveAttribute("href", `/readiness/${course}`);
+    screen.queryByRole("link", { name: "Kursbereitschaft" }),
+  ).not.toBeInTheDocument();
   await user.tab();
   await user.keyboard("{Escape}");
   expect(tools).toHaveFocus();
@@ -91,7 +91,7 @@ it("does not fabricate links for an unassigned actor and supports English", asyn
   render(
     <QueryClientProvider client={client}>
       <MemoryRouter>
-        <JobRelatedNavigation actor="actor" jobId={job} showReadiness />
+        <JobRelatedNavigation actor="actor" jobId={job} />
       </MemoryRouter>
     </QueryClientProvider>,
   );

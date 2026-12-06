@@ -1,6 +1,6 @@
 /** Course preparation derives status from scoped server records; the browser edits requirements and receipts, never an authoritative readiness percentage. Components render pending, denied and committed outcomes separately and preserve reviewed form state. */
 import { useRequestKey } from "../../lib/request-key";
-import { useId, useRef, useState, type PointerEvent } from "react";
+import { useEffect, useId, useRef, useState, type PointerEvent } from "react";
 import {
   Link,
   useLocation,
@@ -40,7 +40,8 @@ import {
   markCourseDayPrepared,
   completeReadinessTask,
   acknowledgeCourseInstructions,
-  markCourseExamPrepared,
+  confirmCourseSessions,
+  setCourseAccessPrepared,
   type CourseReadiness,
   meetingHref,
   readinessQuery,
@@ -143,11 +144,13 @@ function Action({
   write,
   label,
   disabled = false,
+  checked,
 }: {
   children: string;
   write: (request: string) => Promise<string>;
   label?: string;
   disabled?: boolean;
+  checked?: boolean;
 }) {
   const { t } = useTranslation("readiness");
   const online = useOnline();
@@ -159,14 +162,27 @@ function Action({
   });
   return (
     <div className="readiness-action">
-      <Button
-        variant="secondary"
-        aria-label={label}
-        disabled={disabled || !online || mutation.isPending}
-        onClick={() => mutation.mutate()}
-      >
-        {children}
-      </Button>
+      {checked === undefined ? (
+        <Button
+          variant="secondary"
+          aria-label={label}
+          disabled={disabled || !online || mutation.isPending}
+          onClick={() => mutation.mutate()}
+        >
+          {children}
+        </Button>
+      ) : (
+        <label className="checkbox-label">
+          <input
+            type="checkbox"
+            aria-label={label}
+            checked={checked}
+            disabled={disabled || !online || mutation.isPending}
+            onChange={() => mutation.mutate()}
+          />
+          {children}
+        </label>
+      )}
       {mutation.isError && <WriteError error={mutation.error} />}{" "}
       {mutation.isSuccess && <Notice>{t("saved")}</Notice>}
     </div>
@@ -538,17 +554,26 @@ function MaterialPreparation({
               {date}
               {course.can_manage && ` · ${day.display_name}`}
             </span>
-            {day.prepared || day.lecturer_id !== actor ? (
-              <span>{t(day.prepared ? "prepared" : "missing")}</span>
+            {day.lecturer_id === actor ? (
+              <div className="readiness-controls">
+                <Action
+                  label={t("confirmPreparedDate", { date })}
+                  checked={day.prepared}
+                  disabled={day.prepared}
+                  write={() =>
+                    markCourseDayPrepared(course.id, day.day, day.schedule_key)
+                  }
+                >
+                  {t("confirmPrepared")}
+                </Action>
+                <TextLink
+                  to={`/courses/${course.id}/workspace#course-materials`}
+                >
+                  {t("openMaterials")}
+                </TextLink>
+              </div>
             ) : (
-              <Action
-                label={t("confirmPreparedDate", { date })}
-                write={() =>
-                  markCourseDayPrepared(course.id, day.day, day.schedule_key)
-                }
-              >
-                {t("confirmPrepared")}
-              </Action>
+              <span>{t(day.prepared ? "prepared" : "missing")}</span>
             )}
           </li>
         );
@@ -557,8 +582,8 @@ function MaterialPreparation({
   );
 }
 
-/** Only actively assigned lecturers can confirm their own exam preparation. */
-function ExamPreparation({
+/** A lecturer confirms the current access details for their exact allocation. */
+function AccessPreparation({
   course,
   actor,
 }: {
@@ -566,25 +591,37 @@ function ExamPreparation({
   actor: string;
 }) {
   const { t } = useTranslation("readiness");
-  const exam = course.exam_preparation;
-  if (!exam?.lecturers.length) return null;
+  if (!course.access_checks?.length) return null;
   return (
     <ul className="readiness-preparation">
-      {exam.lecturers.map((lecturer) => (
-        <li key={lecturer.id}>
-          <span>{lecturer.display_name}</span>
-          {lecturer.prepared || lecturer.id !== actor ? (
-            <span>{t(lecturer.prepared ? "prepared" : "missing")}</span>
-          ) : (
-            <Action
-              key={exam.version}
-              write={() => markCourseExamPrepared(course.id, exam.version)}
-            >
-              {t("confirmExamPrepared")}
-            </Action>
-          )}
-        </li>
-      ))}
+      {course.access_checks.map(
+        ({ id, display_name, access_key, prepared }) => (
+          <li key={id}>
+            {course.can_manage && <span>{display_name}</span>}
+            {id === actor && access_key ? (
+              <Action
+                checked={prepared}
+                key={access_key}
+                write={() =>
+                  setCourseAccessPrepared(course.id, access_key, !prepared)
+                }
+              >
+                {t("confirmAccess")}
+              </Action>
+            ) : (
+              <span>
+                {t(
+                  prepared
+                    ? "prepared"
+                    : access_key
+                      ? "missing"
+                      : "deliveryBeforeAccess",
+                )}
+              </span>
+            )}
+          </li>
+        ),
+      )}
     </ul>
   );
 }
@@ -593,9 +630,11 @@ function ExamPreparation({
 function CourseDetail({
   course,
   actor,
+  embedded = false,
 }: {
   course: CourseReadiness;
   actor: string;
+  embedded?: boolean;
 }) {
   const { t, i18n } = useTranslation("readiness");
   const online = useOnline();
@@ -603,6 +642,12 @@ function CourseDetail({
     useState<ChecklistFilter>("allChecks");
   const checklistId = useId();
   const checklistHeading = useRef<HTMLHeadingElement>(null);
+  const { hash } = useLocation();
+  useEffect(() => {
+    if (embedded && hash === "#course-preparation") {
+      checklistHeading.current?.focus();
+    }
+  }, [embedded, hash]);
   const nextFilter =
     checklistFilter === "openChecks" ? "completedChecks" : "openChecks";
   const visibleChecks = course.checks.filter((check) => {
@@ -623,44 +668,48 @@ function CourseDetail({
     total: course.applicable_count,
   });
   const href = course.company_platform ? null : meetingHref(course.meeting_url);
+  const deadline =
+    course.effective_deadline ?? course.settings.preparation_deadline;
+  const overdue = Boolean(
+    deadline && Date.parse(deadline) <= Date.parse(course.as_of),
+  );
   return (
     <>
-      <div className="readiness-detail-header panel">
-        <ReadinessRingControl
-          course={course}
-          checklistId={checklistId}
-          nextFilter={nextFilter}
-          onSelect={(filter) => {
-            setChecklistFilter(filter);
-            checklistHeading.current?.focus();
-          }}
-        />
-        <div className="readiness-detail-summary">
-          <h2>{t("checklist")}</h2>
-          <p>{progress}</p>
-          <Status value={course.status} />
-          <p className="muted">{t("missingHelp")}</p>
-          {course.settings.preparation_deadline && (
-            <p>
-              <strong>{t("deadline")}: </strong>
-              {dateTime(
-                course.settings.preparation_deadline,
-                i18n.language,
-                course.time_zone,
-              )}
+      {!embedded && (
+        <div className="readiness-detail-header panel">
+          <ReadinessRingControl
+            course={course}
+            checklistId={checklistId}
+            nextFilter={nextFilter}
+            onSelect={(filter) => {
+              setChecklistFilter(filter);
+              checklistHeading.current?.focus();
+            }}
+          />
+          <div className="readiness-detail-summary">
+            <h2>{t("checklist")}</h2>
+            <p>{progress}</p>
+            <Status value={course.status} />
+            <p className="muted">{t("missingHelp")}</p>
+            {deadline && (
+              <p>
+                <strong>{t("deadline")}: </strong>
+                {dateTime(deadline, i18n.language, course.time_zone)}
+              </p>
+            )}
+            <p className="muted">
+              {t("asOf", {
+                date: dateTime(course.as_of, i18n.language, course.time_zone),
+              })}
             </p>
-          )}
-          <p className="muted">
-            {t("asOf", {
-              date: dateTime(course.as_of, i18n.language, course.time_zone),
-            })}
-          </p>
+          </div>
         </div>
-      </div>
-      <CourseStartPanel actor={actor} run={course.id} />
-      <div className="readiness-detail-grid">
+      )}
+      {!embedded && <CourseStartPanel actor={actor} run={course.id} />}
+      <div className={embedded ? undefined : "readiness-detail-grid"}>
         <section
           className="panel readiness-checklist"
+          id={embedded ? "course-preparation" : undefined}
           aria-label={t("checklist")}
         >
           <div className="section-heading">
@@ -669,6 +718,13 @@ function CourseDetail({
             </h2>
             <ClipboardCheck aria-hidden="true" />
           </div>
+          {embedded && <p>{progress}</p>}
+          {embedded && deadline && (
+            <p className="muted">
+              {t("deadline")}:{" "}
+              {dateTime(deadline, i18n.language, course.time_zone)}
+            </p>
+          )}
           <div
             className="readiness-checklist-filters"
             role="group"
@@ -713,18 +769,55 @@ function CourseDetail({
                     </div>
                   </div>
                   <div className="readiness-check-result">
-                    <span>{t(check.complete ? "complete" : "missing")}</span>
+                    <span>
+                      {t(
+                        check.complete
+                          ? "complete"
+                          : overdue
+                            ? "overdue"
+                            : "missing",
+                      )}
+                    </span>
                     {!check.complete && check.href && (
-                      <Link to={check.href} aria-label={t("openDelivery")}>
-                        <ArrowRight size={18} aria-hidden="true" />
-                      </Link>
+                      <TextLink to={check.href}>
+                        {t(
+                          check.code === "delivery"
+                            ? "openDelivery"
+                            : check.code === "contact"
+                              ? "openContact"
+                              : "openStaffing",
+                        )}
+                      </TextLink>
                     )}
                   </div>
                   {check.code === "instructions" && (
                     <MaterialPreparation course={course} actor={actor} />
                   )}
-                  {check.code === "exam" && (
-                    <ExamPreparation course={course} actor={actor} />
+                  {check.code === "sessions" &&
+                    !check.complete &&
+                    course.can_manage &&
+                    (course.staffed && course.starts_at ? (
+                      <div className="readiness-check-action">
+                        <Action
+                          key={course.settings.version}
+                          write={(request) =>
+                            confirmCourseSessions(
+                              course.id,
+                              course.settings.version,
+                              request,
+                            )
+                          }
+                        >
+                          {t("confirmSessions")}
+                        </Action>
+                      </div>
+                    ) : (
+                      <p className="muted readiness-check-action">
+                        {t("staffingFirst")}
+                      </p>
+                    ))}
+                  {check.code === "access" && (
+                    <AccessPreparation course={course} actor={actor} />
                   )}
                 </li>
               ))}
@@ -735,194 +828,206 @@ function CourseDetail({
             </p>
           )}
         </section>
-        <aside className="readiness-context">
-          <section className="panel">
-            <h2>{t(course.delivery_type)}</h2>
-            {course.starts_at ? (
-              <p>
-                {dateTime(course.starts_at, i18n.language, course.time_zone)}
-                {course.ends_at && (
-                  <>
-                    {" "}
-                    —{" "}
-                    {dateTime(course.ends_at, i18n.language, course.time_zone)}
-                  </>
-                )}
-              </p>
-            ) : (
-              <p className="muted">{t("noDate")}</p>
-            )}
-            <p className="muted">{course.time_zone}</p>
-            {course.venue && (
-              <p>
-                <strong>{t("venue")}: </strong>
-                {course.venue}
-              </p>
-            )}
-            {course.company_platform && <p>{t("companyPlatform")}</p>}
-            {href && (
-              <a
-                className="text-link"
-                href={href}
-                target="_blank"
-                rel="noopener noreferrer"
-              >
-                {t("meetingOpen")}
-                <ArrowRight size={16} aria-hidden="true" />
-              </a>
-            )}
-            <div className="readiness-controls">
-              <TextLink to={`/courses?run=${course.id}`}>
-                {t("openCourse")}
-              </TextLink>
-              {course.can_manage && (
-                <Button
-                  variant="secondary"
-                  disabled={!online}
-                  onClick={() => setSettingsEdit(course)}
-                >
-                  {t("editSettings")}
-                </Button>
-              )}
-            </div>
-          </section>
-          <section className="panel">
-            <h2>{t("documents")}</h2>
-            {course.documents.length ? (
-              <ul className="readiness-documents">
-                {course.documents.map((document) => (
-                  <li key={document.id}>
-                    <DocumentAttachment documentId={document.id} />
-                  </li>
-                ))}
-              </ul>
-            ) : (
-              <p className="muted">{t("noDocuments")}</p>
-            )}
-            <TextLink to="/files">{t("openFiles")}</TextLink>
-          </section>
-          {course.jobs.length > 0 && (
+        {!embedded && (
+          <aside className="readiness-context">
             <section className="panel">
-              <h2>{t("jobs")}</h2>
-              <ul className="readiness-documents">
-                {course.jobs.map((job) => (
-                  <li key={job.id}>
-                    <Link to={`/jobs/${job.id}`}>{job.title}</Link>
-                  </li>
-                ))}
-              </ul>
+              <h2>{t(course.delivery_type)}</h2>
+              {course.starts_at ? (
+                <p>
+                  {dateTime(course.starts_at, i18n.language, course.time_zone)}
+                  {course.ends_at && (
+                    <>
+                      {" "}
+                      —{" "}
+                      {dateTime(
+                        course.ends_at,
+                        i18n.language,
+                        course.time_zone,
+                      )}
+                    </>
+                  )}
+                </p>
+              ) : (
+                <p className="muted">{t("noDate")}</p>
+              )}
+              <p className="muted">{course.time_zone}</p>
+              {course.venue && (
+                <p>
+                  <strong>{t("venue")}: </strong>
+                  {course.venue}
+                </p>
+              )}
+              {course.company_platform && <p>{t("companyPlatform")}</p>}
+              {href && (
+                <a
+                  className="text-link"
+                  href={href}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                >
+                  {t("meetingOpen")}
+                  <ArrowRight size={16} aria-hidden="true" />
+                </a>
+              )}
+              <div className="readiness-controls">
+                <TextLink to={`/courses?run=${course.id}`}>
+                  {t("openCourse")}
+                </TextLink>
+                {course.can_manage && (
+                  <Button
+                    variant="secondary"
+                    disabled={!online}
+                    onClick={() => setSettingsEdit(course)}
+                  >
+                    {t("editSettings")}
+                  </Button>
+                )}
+              </div>
             </section>
-          )}
-        </aside>
-      </div>
-      <section
-        className="panel readiness-instructions"
-        aria-label={t("instructions")}
-      >
-        <h2>
-          {t("instructionsVersion", {
-            version: course.settings.instruction_version,
-          })}
-        </h2>
-        <p className="readiness-authored">
-          {course.settings.instructions || t("noInstructions")}
-        </p>
-        {course.can_acknowledge &&
-          course.settings.instructions.trim() &&
-          (course.lecturers.find((lecturer) => lecturer.id === actor)
-            ?.acknowledged ? (
-            <p className="muted" role="status">
-              {t("acknowledged")}
-            </p>
-          ) : (
-            <Action
-              key={`instructions-${course.settings.instruction_version}`}
-              write={(request) =>
-                acknowledgeCourseInstructions(
-                  course.id,
-                  course.settings.instruction_version,
-                  request,
-                )
-              }
-            >
-              {t("acknowledge")}
-            </Action>
-          ))}
-      </section>
-      <section className="panel readiness-tasks" aria-label={t("tasks")}>
-        <div className="section-heading">
-          <h2>{t("tasks")}</h2>
-          {course.can_manage && (
-            <Button
-              variant="secondary"
-              disabled={!online}
-              onClick={() => setTaskEdit({ course, task: null })}
-            >
-              {t("newTask")}
-            </Button>
-          )}
-        </div>
-        {course.tasks.length ? (
-          <ul>
-            {course.tasks.map((task) => (
-              <li key={task.id}>
-                <div>
-                  <h3>{task.title}</h3>
-                  <p className="muted">
-                    {t("responsible", { name: task.responsible_name })} ·{" "}
-                    {t(task.required ? "required" : "optional")}
-                  </p>
-                  <p>
-                    {task.due_at
-                      ? `${t("taskDue")}: ${dateTime(task.due_at, i18n.language, course.time_zone)}`
-                      : t("noDeadline")}
-                  </p>
-                  {task.completed_at && (
-                    <p>
-                      {t("doneAt", {
-                        date: dateTime(
-                          task.completed_at,
-                          i18n.language,
-                          course.time_zone,
-                        ),
-                      })}
-                    </p>
-                  )}
-                </div>
-                <div className="readiness-controls">
-                  {task.can_complete && (
-                    <Action
-                      key={`${task.id}-${task.version}`}
-                      write={(request) =>
-                        completeReadinessTask(
-                          task.id,
-                          !task.completed_at,
-                          task.version,
-                          request,
-                        )
-                      }
-                    >
-                      {t(task.completed_at ? "reopenTask" : "markComplete")}
-                    </Action>
-                  )}
-                  {course.can_manage && (
-                    <Button
-                      variant="ghost"
-                      disabled={!online}
-                      onClick={() => setTaskEdit({ course, task })}
-                    >
-                      {t("editTask")}
-                    </Button>
-                  )}
-                </div>
-              </li>
-            ))}
-          </ul>
-        ) : (
-          <p className="muted">{t("noTasks")}</p>
+            <section className="panel">
+              <h2>{t("documents")}</h2>
+              {course.documents.length ? (
+                <ul className="readiness-documents">
+                  {course.documents.map((document) => (
+                    <li key={document.id}>
+                      <DocumentAttachment documentId={document.id} />
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <p className="muted">{t("noDocuments")}</p>
+              )}
+              <TextLink to="/files">{t("openFiles")}</TextLink>
+            </section>
+            {course.jobs.length > 0 && (
+              <section className="panel">
+                <h2>{t("jobs")}</h2>
+                <ul className="readiness-documents">
+                  {course.jobs.map((job) => (
+                    <li key={job.id}>
+                      <Link to={`/jobs/${job.id}`}>{job.title}</Link>
+                    </li>
+                  ))}
+                </ul>
+              </section>
+            )}
+          </aside>
         )}
-      </section>
-      <p className="muted readiness-completion-hint">{t("completionHint")}</p>
+      </div>
+      {!embedded && (
+        <section
+          className="panel readiness-instructions"
+          aria-label={t("instructions")}
+        >
+          <h2>
+            {t("instructionsVersion", {
+              version: course.settings.instruction_version,
+            })}
+          </h2>
+          <p className="readiness-authored">
+            {course.settings.instructions || t("noInstructions")}
+          </p>
+          {course.can_acknowledge &&
+            course.settings.instructions.trim() &&
+            (course.lecturers.find((lecturer) => lecturer.id === actor)
+              ?.acknowledged ? (
+              <p className="muted" role="status">
+                {t("acknowledged")}
+              </p>
+            ) : (
+              <Action
+                key={`instructions-${course.settings.instruction_version}`}
+                write={(request) =>
+                  acknowledgeCourseInstructions(
+                    course.id,
+                    course.settings.instruction_version,
+                    request,
+                  )
+                }
+              >
+                {t("acknowledge")}
+              </Action>
+            ))}
+        </section>
+      )}
+      {!embedded && (
+        <section className="panel readiness-tasks" aria-label={t("tasks")}>
+          <div className="section-heading">
+            <h2>{t("tasks")}</h2>
+            {course.can_manage && (
+              <Button
+                variant="secondary"
+                disabled={!online}
+                onClick={() => setTaskEdit({ course, task: null })}
+              >
+                {t("newTask")}
+              </Button>
+            )}
+          </div>
+          {course.tasks.length ? (
+            <ul>
+              {course.tasks.map((task) => (
+                <li key={task.id}>
+                  <div>
+                    <h3>{task.title}</h3>
+                    <p className="muted">
+                      {t("responsible", { name: task.responsible_name })} ·{" "}
+                      {t(task.required ? "required" : "optional")}
+                    </p>
+                    <p>
+                      {task.due_at
+                        ? `${t("taskDue")}: ${dateTime(task.due_at, i18n.language, course.time_zone)}`
+                        : t("noDeadline")}
+                    </p>
+                    {task.completed_at && (
+                      <p>
+                        {t("doneAt", {
+                          date: dateTime(
+                            task.completed_at,
+                            i18n.language,
+                            course.time_zone,
+                          ),
+                        })}
+                      </p>
+                    )}
+                  </div>
+                  <div className="readiness-controls">
+                    {task.can_complete && (
+                      <Action
+                        key={`${task.id}-${task.version}`}
+                        write={(request) =>
+                          completeReadinessTask(
+                            task.id,
+                            !task.completed_at,
+                            task.version,
+                            request,
+                          )
+                        }
+                      >
+                        {t(task.completed_at ? "reopenTask" : "markComplete")}
+                      </Action>
+                    )}
+                    {course.can_manage && (
+                      <Button
+                        variant="ghost"
+                        disabled={!online}
+                        onClick={() => setTaskEdit({ course, task })}
+                      >
+                        {t("editTask")}
+                      </Button>
+                    )}
+                  </div>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="muted">{t("noTasks")}</p>
+          )}
+        </section>
+      )}
+      {!embedded && (
+        <p className="muted readiness-completion-hint">{t("completionHint")}</p>
+      )}
       <Dialog
         open={Boolean(settingsEdit)}
         onOpenChange={(value) => {
@@ -1130,7 +1235,8 @@ function Overview({
                     .slice(0, 3)
                     .map((check) => (
                       <li key={check.code}>
-                        {t(`requirements.${check.code}`)}
+                        {t(`requirements.${check.code}`)} ·{" "}
+                        {t(check.responsible)}
                       </li>
                     ))}
                 </ul>
@@ -1151,6 +1257,30 @@ function Overview({
       )}
     </>
   );
+}
+
+/** Mount the authoritative preparation list in the course detail with the same access boundary as the legacy route. */
+export function CoursePreparationPanel({
+  run,
+  actor,
+}: {
+  run: string;
+  actor: string;
+}) {
+  const courses = useQuery(readinessQuery(actor, run));
+  if (isDatabasePermissionDenied(courses.error)) return null;
+  if (courses.isError)
+    return <ErrorState retry={() => void courses.refetch()} />;
+  if (courses.isPending) return <Loading />;
+  const course = courses.data.find((item) => item.id === run);
+  return course ? (
+    <CourseDetail
+      key={`${actor}:${run}`}
+      course={course}
+      actor={actor}
+      embedded
+    />
+  ) : null;
 }
 
 /** Load either the scoped overview or an exact permitted run; denied reads suppress retained preparation data. */
@@ -1226,6 +1356,7 @@ export function CourseReadinessPage() {
           key={`${actor}:${course!.id}`}
           course={course!}
           actor={actor}
+          embedded={course!.company_preparation}
         />
       ) : (
         <Overview
