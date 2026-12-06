@@ -951,6 +951,15 @@ it("starts with optional filters and saved views collapsed while offers remain v
   await userEvent.click(trigger);
   expect(search).toBeVisible();
   expect(search).toHaveValue("Unapplied filter");
+  const save = await screen.findByRole("button", {
+    name: "Angewendete Filter speichern",
+  });
+  await userEvent.click(save);
+  expect(screen.getByRole("dialog")).toBeVisible();
+  await userEvent.keyboard("{Escape}");
+  expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  expect(save).toHaveFocus();
+  expect(search).toBeVisible();
 });
 
 it("clears related criteria from the result chips without creating an invalid URL", async () => {
