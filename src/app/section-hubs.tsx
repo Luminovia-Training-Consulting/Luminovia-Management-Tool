@@ -180,7 +180,7 @@ export function SectionHub({
       return item[0] === "catalogue" || item[0] === "reviews";
     if (isGuestOnly(roles.data))
       return kind === "assistance" && item[0] === "help";
-    if (item[0] === "readiness") return staff;
+    if (item[0] === "readiness") return staff && current === "readiness";
     if (item[0] === "delivery") return deliveryByRole || deliveryByPermission;
     return (
       item[0] !== "reviews" ||
