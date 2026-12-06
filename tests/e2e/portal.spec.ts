@@ -237,9 +237,14 @@ test("staff analytics filters and forecast charts work across viewport sizes", a
     await expect(learning).toHaveAttribute("aria-current", "page");
     await expect(general).not.toHaveAttribute("aria-current");
     await general.click();
+    await expect(page.getByRole("heading", {name: "Analysen", exact: true})).toBeVisible();
+    await expect(general).toHaveAttribute("aria-current", "page");
     const reportOptions = page.locator("summary").filter({hasText: "Auswertung filtern"});
     await expect(page.getByLabel("Zeitraum", {exact: true})).toBeHidden();
-    await reportOptions.press("Enter");
+    await reportOptions.focus();
+    await expect(reportOptions).toBeFocused();
+    await page.keyboard.press("Enter");
+    await expect(page.getByLabel("Zeitraum", {exact: true})).toBeVisible();
     await page.getByLabel("Zeitraum", {exact: true}).selectOption("previousQuarter");
     await reportOptions.press("Enter");
     const timeline = page.locator("section").filter({has: page.getByRole("heading", {name: "Bestätigte Aufträge", exact: true})});
