@@ -16,6 +16,7 @@ import "./styles.css";
 import { useAuth } from "../auth/auth-context";
 import { commissionAccessQuery } from "../commercial/commission-api";
 import "../accounts/i18n";
+import { AssignmentCustomerSettings } from "../admin/assignment-customer-settings";
 import { TakeoverExemption } from "../accounts/takeover-exemption";
 import { permissionsQuery, userRolesQuery } from "../../lib/queries";
 import { validZone } from "../../lib/dates";
@@ -295,6 +296,7 @@ function ClientWorkspace({
   canManageIntegrations,
   canManageWebhooks,
   canManageExemptions,
+  canManageVisibility,
   canSubscribeAccounting,
   canManageCourses,
   canManageContracts,
@@ -305,6 +307,7 @@ function ClientWorkspace({
   canManageIntegrations: boolean;
   canManageWebhooks: boolean;
   canManageExemptions: boolean;
+  canManageVisibility: boolean;
   canSubscribeAccounting: boolean;
   canManageCourses: boolean;
   canManageContracts: boolean;
@@ -655,6 +658,12 @@ function ClientWorkspace({
                   archived={Boolean(organisation.archived_at)}
                 />
               )}
+              {!organisation.archived_at && canManageVisibility && (
+                <AssignmentCustomerSettings
+                  key={`visibility:${organisation.id}`}
+                  organisationId={organisation.id}
+                />
+              )}
               {!organisation.archived_at && (
                 <CompanyDispatchSettings
                   actor={actor}
@@ -819,6 +828,7 @@ export function ClientsPage() {
       canManageExemptions={roles.data.some(
         (role) => role === "admin" || role === "owner",
       )}
+      canManageVisibility={permissions.data.includes("jobs.manage")}
       canSubscribeAccounting={permissions.data.includes("finance.gross.read")}
       canManageCourses={permissions.data.includes("courses.manage")}
       canManageContracts={permissions.data.includes("contracts.manage")}

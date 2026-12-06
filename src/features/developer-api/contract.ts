@@ -63,6 +63,8 @@ import { accountingPaths } from "./accounting-contract.ts";
 import {
   assignmentCustomerMode,
   assignmentCustomerSettingsSchema,
+  organisationAssignmentCustomerMode,
+  organisationAssignmentCustomerSettingsSchema,
 } from "../admin/assignment-customer-settings-schema.ts";
 import {
   assignmentFinanceExportSchema,
@@ -1857,6 +1859,27 @@ const nativePaths = {
       p_expected_revision: version,
     },
     z.toJSONSchema(assignmentCustomerSettingsSchema),
+  ),
+  "/rest/v1/rpc/organisation_assignment_customer_settings": rpc(
+    "native_organisation_assignment_customer_settings",
+    "Jobs",
+    "Read a company's assignment customer visibility settings",
+    "Requires jobs.manage and organisations.manage for an active company. Inherit uses the installation default.",
+    { p_organisation_id: uuid },
+    z.toJSONSchema(organisationAssignmentCustomerSettingsSchema),
+  ),
+  "/rest/v1/rpc/save_organisation_assignment_customer_settings": rpc(
+    "native_save_organisation_assignment_customer_settings",
+    "Jobs",
+    "Update a company's assignment customer visibility settings",
+    "Requires jobs.manage, organisations.manage and the current company revision. The setting governs customer and contact visibility for subsequent reads of that company's assignments.",
+    {
+      p_organisation_id: uuid,
+      p_mode: z.toJSONSchema(organisationAssignmentCustomerMode),
+      p_lead_hours: { type: "integer", minimum: 0, maximum: 8760 },
+      p_expected_revision: version,
+    },
+    z.toJSONSchema(organisationAssignmentCustomerSettingsSchema),
   ),
   "/rest/v1/rpc/job_discovery": rpc(
     "native_job_discovery",
