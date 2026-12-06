@@ -248,12 +248,12 @@ it("loads a saved view over unapplied edits even when its filters are already ac
     ],
   });
   const user = userEvent.setup();
-  await screen.findByRole("option", { name: "Fictional default view" });
+  const views = await screen.findByLabelText("Ansicht auswählen");
+  expect(
+    within(views).getByRole("option", { name: "Fictional default view" }),
+  ).toBeInTheDocument();
   await user.type(screen.getByRole("searchbox", { name: "Suchtext" }), "draft");
-  await user.selectOptions(
-    screen.getByLabelText("Ansicht auswählen"),
-    job().id,
-  );
+  await user.selectOptions(views, job().id);
   expect(screen.getByRole("searchbox", { name: "Suchtext" })).toHaveValue("");
   await user.click(screen.getByRole("button", { name: "Filter zurücksetzen" }));
   expect(screen.getByLabelText("Ansicht auswählen")).toHaveValue("");
