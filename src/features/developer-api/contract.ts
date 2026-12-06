@@ -1180,22 +1180,21 @@ const dispatchDirectory = object({
     }),
   },
 });
+const manualAssignmentEligibility = [
+  "eligible",
+  "unavailable",
+  "not_eligible",
+  "conflict",
+  "prerequisite_missing",
+  "quote_unavailable",
+];
 const manualAssignmentCandidates = {
   type: "array",
   maxItems: 50,
   items: object({
     id: uuid,
     name: text,
-    eligibility: {
-      enum: [
-        "eligible",
-        "unavailable",
-        "not_eligible",
-        "conflict",
-        "prerequisite_missing",
-        "quote_unavailable",
-      ],
-    },
+    eligibility: { enum: manualAssignmentEligibility },
     terms_version: { ...version, minimum: 1 },
     quote: { anyOf: [object(lecturerQuote), { type: "null" }] },
   }),
@@ -1210,10 +1209,7 @@ const rankedAssignmentCandidates = {
   items: object({
     ...manualAssignmentCandidates.items.properties,
     eligibility: {
-      enum: [
-        ...manualAssignmentCandidates.items.properties.eligibility.enum,
-        "exception_available",
-      ],
+      enum: [...manualAssignmentEligibility, "exception_available"],
     },
     match_reasons: candidateMatchReasons,
   }),
