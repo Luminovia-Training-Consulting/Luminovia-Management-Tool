@@ -605,6 +605,7 @@ it("does not expose management controls to an assigned lecturer and disables onl
 it("filters the overview and offers honest empty and no-match states in both languages", async () => {
   mount("/readiness");
   await screen.findByRole("link", { name: data[0].title });
+  await userEvent.click(screen.getByText("Filter", { exact: true }));
   await userEvent.selectOptions(
     screen.getByLabelText("Status filtern"),
     "ready",
@@ -619,6 +620,7 @@ it("filters the overview and offers honest empty and no-match states in both lan
 it("keeps readiness filters when returning from a course and can clear them", async () => {
   mount("/readiness?status=attention_required&past=1");
   const user = userEvent.setup();
+  await user.click(await screen.findByText("Filter", { exact: true }));
   await user.type(
     await screen.findByLabelText("Kurs oder Organisation suchen"),
     "Fictional",
@@ -631,6 +633,7 @@ it("keeps readiness filters when returning from a course and can clear them", as
   await user.click(courseLink);
   await screen.findByRole("heading", { name: data[0].title });
   await user.click(screen.getByRole("link", { name: "Alle Vorbereitungen" }));
+  await user.click(await screen.findByText("Filter", { exact: true }));
   const search = await screen.findByLabelText("Kurs oder Organisation suchen");
   expect(search).toHaveValue("Fictional");
   expect(screen.getByLabelText("Status filtern")).toHaveValue(

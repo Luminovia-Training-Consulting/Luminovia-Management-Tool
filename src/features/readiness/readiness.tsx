@@ -28,6 +28,7 @@ import { useOnline } from "../../lib/online";
 import { dateTime, zonedInstantForEdit } from "../../lib/dates";
 import { Button } from "../../components/ui/button";
 import { Dialog } from "../../components/ui/dialog";
+import { ResultFilter } from "../../components/result-filter";
 import {
   ErrorState,
   Field,
@@ -1085,7 +1086,7 @@ function Overview({
   const status =
     statuses.find((value) => value === filters.get("status")) ?? "";
   const past = filters.get("past") === "1";
-  const filteredView = Boolean(search || status || past);
+  const activeCount = [search.trim(), status, past].filter(Boolean).length;
   function setFilter(key: "q" | "status" | "past", value: string) {
     setFilters(
       (previous) => {
@@ -1126,49 +1127,56 @@ function Overview({
   );
   return (
     <>
-      <section className="panel readiness-filters">
-        <Field id="readiness-search" label={t("search")}>
-          <input
-            type="search"
-            id="readiness-search"
-            value={search}
-            onChange={(event) => setFilter("q", event.target.value)}
-          />
-        </Field>
-        <Field id="readiness-filter" label={t("filter")}>
-          <select
-            id="readiness-filter"
-            value={status}
-            onChange={(event) => setFilter("status", event.target.value)}
-          >
-            <option value="">{t("all")}</option>
-            {statuses.map((value) => (
-              <option key={value} value={value}>
-                {t(value)}
-              </option>
-            ))}
-          </select>
-        </Field>
-        <label className="checkbox-label">
-          <input
-            type="checkbox"
-            checked={past}
-            onChange={(event) =>
-              setFilter("past", event.target.checked ? "1" : "")
-            }
-          />
-          {t("includePast")}
-        </label>
-        {filteredView && (
-          <Button
-            variant="ghost"
-            className="readiness-clear-filters"
-            onClick={() => setFilters({}, { replace: true, state: null })}
-          >
-            {t("clearFilters")}
-          </Button>
-        )}
-      </section>
+      <div className="result-tools">
+        <p className="result-filter-context">
+          {t("matchingCourses", { count: filtered.length })}
+        </p>
+        <ResultFilter label={t("listFilters")} activeCount={activeCount}>
+          <div className="readiness-filters">
+            <Field id="readiness-search" label={t("search")}>
+              <input
+                type="search"
+                id="readiness-search"
+                value={search}
+                onChange={(event) => setFilter("q", event.target.value)}
+              />
+            </Field>
+            <Field id="readiness-filter" label={t("filter")}>
+              <select
+                id="readiness-filter"
+                value={status}
+                onChange={(event) => setFilter("status", event.target.value)}
+              >
+                <option value="">{t("all")}</option>
+                {statuses.map((value) => (
+                  <option key={value} value={value}>
+                    {t(value)}
+                  </option>
+                ))}
+              </select>
+            </Field>
+            <label className="checkbox-label">
+              <input
+                type="checkbox"
+                checked={past}
+                onChange={(event) =>
+                  setFilter("past", event.target.checked ? "1" : "")
+                }
+              />
+              {t("includePast")}
+            </label>
+            {activeCount > 0 && (
+              <Button
+                variant="ghost"
+                className="readiness-clear-filters"
+                onClick={() => setFilters({}, { replace: true, state: null })}
+              >
+                {t("clearFilters")}
+              </Button>
+            )}
+          </div>
+        </ResultFilter>
+      </div>
       {!courses.length ? (
         <section className="panel">
           <p>{t("empty")}</p>
