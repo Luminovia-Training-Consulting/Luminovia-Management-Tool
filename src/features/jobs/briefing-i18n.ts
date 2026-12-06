@@ -19,7 +19,7 @@ const de = {
   contactPhone: "Kontakt-Telefon",
   contactDescription: "Hinweise zum Kontakt",
   visibilityHint:
-    "Für Dozierende gelten die Freigabezeiten unter Unternehmenssichtbarkeit in der Verwaltung.",
+    "Bei Aufträgen mit Unternehmen stehen die Freigabezeiten für Dozierende im Unternehmensprofil unter „Unternehmenssichtbarkeit“.",
   hidden:
     "Die Kontaktangaben sind bis zur Freigabe der Unternehmensangaben ausgeblendet.",
   save: "Angaben speichern",
@@ -62,7 +62,7 @@ const en: Record<keyof typeof de, string> = {
   contactPhone: "Contact phone",
   contactDescription: "Contact notes",
   visibilityHint:
-    "The Customer visibility setting in Administration controls when lecturers see these details.",
+    "For assignments linked to a company, Customer visibility in the company profile shows when lecturers can see these details.",
   hidden:
     "Contact details are withheld until the company details are disclosed.",
   save: "Save details",

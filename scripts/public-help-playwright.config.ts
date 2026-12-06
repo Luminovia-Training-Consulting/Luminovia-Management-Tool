@@ -17,6 +17,15 @@ export default defineConfig({
   outputDir: "../.local/public-help-test-results",
   use: {
     baseURL: "http://127.0.0.1:6273",
+    storageState: {
+      cookies: [],
+      origins: [
+        {
+          origin: "http://127.0.0.1:6273",
+          localStorage: [{ name: "luminovia.language", value: "de" }],
+        },
+      ],
+    },
     trace: "retain-on-failure",
     screenshot: "only-on-failure",
   },

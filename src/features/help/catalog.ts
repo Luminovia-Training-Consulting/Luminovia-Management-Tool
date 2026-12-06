@@ -146,13 +146,13 @@ export const guideModules: GuideModule[] = [
     },
     steps: {
       de: [
-        "Filtere offene Aufträge und öffne die Details.",
+        "Öffne neben den Ergebnissen Filter & Ansichten. Dort kannst du offene Aufträge filtern, persönliche Ansichten speichern und gespeicherte Ansichten wechseln. Öffne anschließend den passenden Auftrag.",
         "Prüfe alle Termine, Zeitzone, Vergütung, Anforderungen und Vertragsbedingungen.",
         "Bestätige die Bedingungen und übernimm online. Erst die erfolgreiche Datenbankbestätigung bedeutet eine Zuteilung des gesamten Blocks.",
         "Zum Rücktritt öffnest du den übernommenen Auftrag. Bei weniger als sieben Tagen bis zum ersten Termin stellst du einen begründeten Rücktrittsantrag; die Zuweisung bleibt bis zur Genehmigung durch Administration oder Management verbindlich. Die Entscheidung steht im Posteingang.",
       ],
       en: [
-        "Filter open jobs and open their details.",
+        "Open Filters & views beside the results to filter open jobs, save a personal view or switch to a saved one. Then open the relevant job.",
         "Review every session, time zone, fee, requirement and contractual term.",
         "Accept the terms and claim online. Only successful database confirmation allocates the complete block.",
         "To withdraw, open the assigned job. With less than seven days before its first session, submit a reasoned withdrawal request; the assignment remains binding until Administration or Management approves. Read the decision in your inbox.",
@@ -412,12 +412,12 @@ export const guideModules: GuideModule[] = [
       de: [
         "Suche eine freigegebene Vorlage oder Durchführung.",
         "Prüfe Beschreibung, Themen und bei Durchführungen die konkreten Termine.",
-        "Mit Verwaltungsrecht kannst du Vorlagen oder Durchführungen anlegen und daraus Aufträge vorbereiten.",
+        "Mit Verwaltungsrecht kannst du Vorlagen mit einem optionalen Budget speichern und geplante Kurse und Aufträge im selben Bereich bearbeiten.",
       ],
       en: [
         "Find an authorised template or course run.",
         "Review the description, topics and, for runs, the actual sessions.",
-        "With management access, create templates or runs and prepare jobs from them.",
+        "With management access, save templates with an optional budget and edit planned courses and assignments in the same area.",
       ],
     },
     problem: {
@@ -959,23 +959,25 @@ export const guideModules: GuideModule[] = [
   },
   {
     id: "admin",
-    path: "/admin",
+    path: "/courses?section=catalogue",
     permission: "jobs.manage",
     title: { de: "Auftragsverwaltung", en: "Job administration" },
     summary: {
-      de: "Bereite Aufträge vor und verwalte deren veröffentlichte Lebenszyklen mit entsprechender Berechtigung.",
-      en: "Prepare jobs and manage their publication lifecycle with the required access.",
+      de: "Plane Termine, Besetzung und Konditionen unter Kurse und Aufträge. Du entscheidest, wann du einen Auftrag veröffentlichst.",
+      en: "Plan sessions, staffing and terms in Courses and assignments. You decide when to publish an assignment.",
     },
     steps: {
       de: [
-        "Erstelle einen Entwurf mit allen Terminen, Anforderungen und Vergütungsangaben.",
-        "Prüfe den vollständigen Block und veröffentliche ihn mit der erforderlichen Berechtigung.",
-        "Bearbeite Lebenszyklusänderungen im vorgesehenen Ablauf; Stornierung und Wiederöffnung sind ausdrückliche Aktionen.",
+        "Lege unter Kurse und Aufträge einen Entwurf an und ergänze Termine, Unternehmen und Anforderungen. Ein Vorlagenbudget ist ein Vorschlag. Prüfe deshalb den konkreten Auftragspreis und die Vergütung.",
+        "Pro Kursdurchführung gibt es höchstens einen unveröffentlichten Auftragsentwurf. Bearbeite einen vorhandenen Entwurf am Kurs. Wenn der Kurs weitere Aufträge zulässt, findest du die Aktion zum Anlegen ebenfalls dort.",
+        "Prüfe Besetzung, Konditionen und Sichtbarkeit. Nutze Veröffentlichung prüfen, wenn der Auftrag für die gewählte Zielgruppe sichtbar werden soll.",
+        "Öffne für Stornierungen, Rücktritte, Krankmeldungen und Übergaben die Änderungsanträge oder den betroffenen Auftrag.",
       ],
       en: [
-        "Create a draft with all sessions, requirements and fee details.",
-        "Review the complete block and publish with the required permission.",
-        "Use the lifecycle workflow for changes; cancellation and reopening are explicit actions.",
+        "Create a draft in Courses and assignments and add the sessions, company and requirements. A template budget is a starting point. Review the assignment price and compensation for this assignment.",
+        "Each course run can have one unpublished assignment draft. Edit an existing draft from the course. If the course allows further assignments, use its action to create one there.",
+        "Review staffing, terms and visibility. Select Review publication when the assignment should become visible to the chosen audience.",
+        "Open Change requests or the relevant assignment for cancellation, withdrawal, sickness or handover.",
       ],
     },
     problem: {
@@ -996,7 +998,10 @@ export const guideModules: GuideModule[] = [
       "admin",
       "publish",
       "veröffentlichen",
-      "kanban",
+      "budget",
+      "preis",
+      "entwurf",
+      "draft",
       "cancel",
       "stornieren",
       "reopen",
