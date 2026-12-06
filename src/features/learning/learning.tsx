@@ -2085,10 +2085,7 @@ function StandardCourseWorkspace({
     "course-overview";
   // Keep the installed Academy's existing stacked route and honor old internal
   // curriculum bookmarks independently of the visible Standard section links.
-  const sectionClass = (id: string) =>
-    internal && id !== currentSection
-      ? "course-room-section-inactive"
-      : undefined;
+  const sectionHidden = (id: string) => internal && id !== currentSection;
   const [scormOpen, setScormOpen] = useState(false);
   const [h5pOpen, setH5pOpen] = useState(false);
   const [ltiOpen, setLtiOpen] = useState(false);
@@ -2150,7 +2147,7 @@ function StandardCourseWorkspace({
           )}
         </nav>
       )}
-      <div id="course-overview" className={sectionClass("course-overview")}>
+      <div id="course-overview" hidden={sectionHidden("course-overview")}>
         <CourseBasics course={course} writable={writable} />
         {internal &&
           (course.contact ||
@@ -2182,7 +2179,7 @@ function StandardCourseWorkspace({
           />
         )}
       </div>
-      <div id="course-materials" className={sectionClass("course-materials")}>
+      <div id="course-materials" hidden={sectionHidden("course-materials")}>
         <Resources
           course={course}
           actor={actor}
@@ -2227,7 +2224,7 @@ function StandardCourseWorkspace({
         )}
       </div>
       {hasLti && (
-        <div id="course-lti" className={sectionClass("course-lti")}>
+        <div id="course-lti" hidden={sectionHidden("course-lti")}>
           {internal ? (
             currentSection === "course-lti" && (
               <Suspense fallback={<Loading />}>
@@ -2273,10 +2270,7 @@ function StandardCourseWorkspace({
           </div>
         )}
       {canManageEnrolments && (
-        <div
-          id="course-enrolments"
-          className={sectionClass("course-enrolments")}
-        >
+        <div id="course-enrolments" hidden={sectionHidden("course-enrolments")}>
           {academy === "active" && course.access.client && (
             <AcademyCompanyInvitation
               key={actor + ":" + course.id}
@@ -2294,7 +2288,7 @@ function StandardCourseWorkspace({
         <CourseWithdrawal course={course} actor={actor} academy={academy} />
       )}
       {hasRegister && (
-        <div id="course-register" className={sectionClass("course-register")}>
+        <div id="course-register" hidden={sectionHidden("course-register")}>
           <AttendancePanel course={course} actor={actor} academy={academy} />
         </div>
       )}

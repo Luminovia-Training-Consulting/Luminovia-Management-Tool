@@ -154,6 +154,7 @@ it("requires a correction reason and interprets arrival in the course time zone"
   expect(await screen.findByText("Fictional Learner")).toBeInTheDocument();
   const button = screen.getByRole("button", { name: "attendancepresent" });
   expect(button).toBeDisabled();
+  await userEvent.click(screen.getByText("attendanceCorrectionDetails"));
   fireEvent.change(screen.getByLabelText("arrivalTime"), {
     target: { value: "2026-11-20T10:15" },
   });
@@ -190,10 +191,12 @@ it("filters the visible session roster without changing the status totals or dis
   const totals = await screen.findByRole("list", { name: "attendanceCounts" });
   expect(within(totals).getByText("attendanceunmarked: 1")).toBeVisible();
   expect(within(totals).getByText("attendanceexcused: 1")).toBeVisible();
+  await user.click(screen.getByText("attendanceRowDetails"));
   const note = within(
     screen.getByRole("heading", { name: "Fictional Learner" }).closest("li")!,
   ).getByLabelText("attendanceNote");
   await user.type(note, "Unsaved note");
+  await user.click(screen.getByText("attendanceFilters"));
   const filter = screen.getByLabelText("attendanceFilterStatus");
   await user.selectOptions(filter, "excused");
   expect(
@@ -386,6 +389,7 @@ it("allows only confirmed manual academy edits and blocks repeat submissions aft
 it("preserves a manual draft when a newer attendance row is confirmed", async () => {
   const client = new QueryClient();
   view(course, "active", client);
+  await userEvent.click(await screen.findByText("attendanceRowDetails"));
   const note = await screen.findByLabelText("attendanceNote");
   await userEvent.type(note, "My unsaved note");
 

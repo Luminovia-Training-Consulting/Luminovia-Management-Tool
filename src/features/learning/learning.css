@@ -159,6 +159,28 @@
   gap: 0.75rem;
 }
 
+.attendance-entries > .attendance-entry {
+  padding: 0.875rem;
+}
+
+.attendance-entry-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.attendance-entry-heading h4,
+.attendance-entry-heading .attendance-status {
+  margin: 0;
+}
+
+.attendance-entry .attendance-row-details {
+  border: 0;
+  padding: 0;
+}
+
 .learning-panel a:not(.button) {
   color: var(--brand);
   font-weight: 600;

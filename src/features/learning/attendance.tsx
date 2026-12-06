@@ -116,17 +116,19 @@ function RowEditor({ hidden, ...props }: RowEditorProps & { hidden: boolean }) {
   const heading = useRef<HTMLHeadingElement>(null);
   return (
     <li className="panel learning-panel attendance-entry" hidden={hidden}>
-      <h4 id={headingId} ref={heading} tabIndex={-1}>
-        {row.name.trim() || t("attendanceUnnamedParticipant")}
-      </h4>
-      <p
-        role="status"
-        className="attendance-status"
-        data-attendance-status={row.status ?? "unmarked"}
-      >
-        {t("attendanceCurrent")}:{" "}
-        {row.status ? t(`attendance${row.status}`) : t("unreported")}
-      </p>
+      <header className="attendance-entry-heading">
+        <h4 id={headingId} ref={heading} tabIndex={-1}>
+          {row.name.trim() || t("attendanceUnnamedParticipant")}
+        </h4>
+        <p
+          role="status"
+          className="attendance-status"
+          data-attendance-status={row.status ?? "unmarked"}
+        >
+          {t("attendanceCurrent")}:{" "}
+          {row.status ? t(`attendance${row.status}`) : t("unreported")}
+        </p>
+      </header>
       <AttendanceFields
         {...props}
         headingId={headingId}
@@ -296,56 +298,6 @@ function AttendanceFields({
           </Button>
         </div>
       )}
-      <div className="attendance-fields">
-        <Field id={`arrival-${row.user_id}`} label={t("arrivalTime")}>
-          <input
-            id={`arrival-${row.user_id}`}
-            disabled={save.isPending}
-            type="datetime-local"
-            value={arrival}
-            readOnly={draftOutdated}
-            onChange={(event) => edit("arrival", event.target.value)}
-          />
-        </Field>
-        <Field id={`departure-${row.user_id}`} label={t("departureTime")}>
-          <input
-            id={`departure-${row.user_id}`}
-            disabled={save.isPending}
-            type="datetime-local"
-            value={departure}
-            readOnly={draftOutdated}
-            onChange={(event) => edit("departure", event.target.value)}
-          />
-        </Field>
-        <Field
-          id={`attendance-note-${row.user_id}`}
-          label={t("attendanceNote")}
-        >
-          <textarea
-            id={`attendance-note-${row.user_id}`}
-            disabled={save.isPending}
-            maxLength={1000}
-            value={note}
-            readOnly={draftOutdated}
-            onChange={(event) => edit("note", event.target.value)}
-          />
-        </Field>
-        {row.version > 0 && (
-          <Field
-            id={`attendance-reason-${row.user_id}`}
-            label={t("attendanceCorrectionReason")}
-          >
-            <input
-              id={`attendance-reason-${row.user_id}`}
-              disabled={save.isPending}
-              maxLength={500}
-              value={reason}
-              readOnly={draftOutdated}
-              onChange={(event) => edit("reason", event.target.value)}
-            />
-          </Field>
-        )}
-      </div>
       <div
         className="form-actions attendance-actions"
         role="group"
@@ -382,6 +334,65 @@ function AttendanceFields({
           </Button>
         ))}
       </div>
+      <details className="attendance-row-details">
+        <summary>
+          {t(
+            row.version > 0
+              ? "attendanceCorrectionDetails"
+              : "attendanceRowDetails",
+          )}
+        </summary>
+        <div className="attendance-fields">
+          <Field id={`arrival-${row.user_id}`} label={t("arrivalTime")}>
+            <input
+              id={`arrival-${row.user_id}`}
+              disabled={save.isPending}
+              type="datetime-local"
+              value={arrival}
+              readOnly={draftOutdated}
+              onChange={(event) => edit("arrival", event.target.value)}
+            />
+          </Field>
+          <Field id={`departure-${row.user_id}`} label={t("departureTime")}>
+            <input
+              id={`departure-${row.user_id}`}
+              disabled={save.isPending}
+              type="datetime-local"
+              value={departure}
+              readOnly={draftOutdated}
+              onChange={(event) => edit("departure", event.target.value)}
+            />
+          </Field>
+          <Field
+            id={`attendance-note-${row.user_id}`}
+            label={t("attendanceNote")}
+          >
+            <textarea
+              id={`attendance-note-${row.user_id}`}
+              disabled={save.isPending}
+              maxLength={1000}
+              value={note}
+              readOnly={draftOutdated}
+              onChange={(event) => edit("note", event.target.value)}
+            />
+          </Field>
+          {row.version > 0 && (
+            <Field
+              id={`attendance-reason-${row.user_id}`}
+              label={t("attendanceCorrectionReason")}
+            >
+              <input
+                id={`attendance-reason-${row.user_id}`}
+                disabled={save.isPending}
+                maxLength={500}
+                value={reason}
+                readOnly={draftOutdated}
+                onChange={(event) => edit("reason", event.target.value)}
+              />
+            </Field>
+          )}
+        </div>
+      </details>
       {draftOutdated && (
         <>
           <Notice kind="error">{t("attendanceDraftOutdated")}</Notice>

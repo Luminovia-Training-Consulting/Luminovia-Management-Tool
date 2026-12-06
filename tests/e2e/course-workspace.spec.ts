@@ -1145,6 +1145,7 @@ test("company meeting link, instructor checklist and clocked class attendance", 
         await expect(page.getByRole("region", {name: "Anwesenheitsverlauf"}).getByRole("row").filter({hasText: f.learner.name})).toBeVisible();
         const localTime = (instant: string) => DateTime.fromISO(instant, {zone: "Europe/Berlin"})
             .toFormat("yyyy-MM-dd'T'HH:mm");
+        await page.getByText("Zeiten, Notiz und Korrektur", {exact: true}).click();
         await expect(page.getByLabel("Ankunft (optional)", {exact: true})).toHaveValue(localTime(row.arrival_at));
         await expect(page.getByLabel("Ende der Anwesenheit (optional)", {exact: true})).toHaveValue(localTime(row.departure_at));
     } finally {

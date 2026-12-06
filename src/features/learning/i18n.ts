@@ -1201,6 +1201,11 @@ const pairs: Record<string, [string, string]> = {
   ],
   attendanceSession: ["Kurstermin", "Course session"],
   attendanceFilters: ["Teilnehmende filtern", "Filter participants"],
+  attendanceRowDetails: ["Zeiten und Notiz", "Times and notes"],
+  attendanceCorrectionDetails: [
+    "Zeiten, Notiz und Korrektur",
+    "Times, notes and corrections",
+  ],
   attendanceSessionTools: [
     "Anwesenheit importieren, exportieren oder belegen",
     "Import, export or attach attendance evidence",
