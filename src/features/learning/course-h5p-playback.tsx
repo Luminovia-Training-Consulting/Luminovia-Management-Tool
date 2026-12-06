@@ -146,10 +146,12 @@ export function CourseH5pPlayback({
   actor,
   course,
   allowAssessment = true,
+  existingOnly = false,
 }: {
   actor: string;
   course: string;
   allowAssessment?: boolean;
+  existingOnly?: boolean;
 }) {
   const { t } = useTranslation("learning");
   const formId = useId();
@@ -252,6 +254,9 @@ export function CourseH5pPlayback({
     onSuccess: () => cache.invalidateQueries({ queryKey: key }),
   });
 
+  // Existing course publications remain usable and withdrawable under the
+  // current role. Only Academy offers review and publication of new packages.
+  if (existingOnly && (!online || !packages.data?.packages.length)) return null;
   return (
     <section className="panel learning-panel" aria-label={t("h5pRuntime")}>
       <h2>{t("h5pRuntime")}</h2>
@@ -264,7 +269,7 @@ export function CourseH5pPlayback({
         <ErrorState retry={() => void packages.refetch()} />
       ) : (
         <>
-          {packages.data.can_publish && (
+          {!existingOnly && packages.data.can_publish && (
             <details>
               <summary>{t("h5pRuntimePublish")}</summary>
               <Field id={formId} label={t("h5pRuntimeFile")}>

@@ -225,6 +225,61 @@ async function linkWorkspaceLearner(f: Awaited<ReturnType<typeof fixture>>) {
     return learner;
 }
 
+/** Seed a legacy release through the same file validation and publication authorities. */
+async function seedLearningPackage(
+    page: Page,
+    f: Awaited<ReturnType<typeof fixture>>,
+    format: "scorm" | "h5p",
+    bytes: Buffer,
+    metadata: Record<string, unknown>,
+) {
+    const {session} = await checked(f.adminClient.auth.getSession(), {requireData: true});
+    if (!session) throw new Error("Fictional package publisher is not signed in");
+    const response = await page.request.post(`${process.env.SUPABASE_URL}/functions/v1/files?mode=${format}-package`, {
+        headers: {
+            Origin: new URL(process.env.E2E_BASE_URL!).origin,
+            Authorization: `Bearer ${session.access_token}`,
+            apikey: process.env.SUPABASE_ANON_KEY!,
+        },
+        multipart: {
+            [`${format}_course_id`]: f.run,
+            client_id: randomUUID(),
+            file: {
+                name: `fictional-activity.${format === "scorm" ? "zip" : "h5p"}`,
+                mimeType: "application/zip",
+                buffer: bytes,
+            },
+        },
+    });
+    expect(response.ok(), `Fictional ${format} upload returned HTTP ${response.status()}`).toBe(true);
+    const {document} = await response.json();
+    expect(document).toMatchObject({kind: `${format}_package`, status: "clean"});
+    const version = String(document.current_version_id ?? "");
+    expect(version).toMatch(/^[0-9a-f-]{36}$/);
+    const publish = await checked(f.adminClient.rpc(
+        format === "scorm" ? "course_scorm_action" : "course_h5p_action",
+        {
+            p_run_id: f.run,
+            p_version_id: version,
+            p_action: "publish",
+            p_payload: {...metadata, sha256: createHash("sha256").update(bytes).digest("hex")},
+        },
+    ));
+    expect(publish).toBe(true);
+    return version;
+}
+
+/** Wait for the learner's fresh catalogue before checking the withdrawn package UI. */
+async function reloadWithdrawnPackage(page: Page, format: "scorm" | "h5p") {
+    const catalogue = page.waitForResponse((response) =>
+        new URL(response.url()).pathname === `/rest/v1/rpc/course_${format}_packages`,
+    );
+    await page.reload();
+    const response = await catalogue;
+    expect(response.ok()).toBe(true);
+    expect(await response.json()).toMatchObject({packages: []});
+}
+
 test("the course menu groups tools and displays only the chosen section", async ({page}, info) => {
     const f = await fixture();
     const workspace = `/courses/${f.run}/workspace`;
@@ -557,6 +612,7 @@ test("Premium exam switching and scanned bytes follow real access across two com
         await companyAttendance.getByLabel("Kurstermin", {exact: true}).selectOption(f.session);
         await expect(companyAttendance.getByText("Anwesend: 1", {exact: true})).toBeVisible();
         await companyPage.goto(workspace + "#course-exam");
+        await expect(examRegion(companyPage)).toBeVisible();
         await expect(
             examRegion(companyPage).getByRole("option", {
                 name: "Lösungsschlüssel für das Kursteam",
@@ -1703,53 +1759,28 @@ test("scoped LMS assessment exports protect small cohorts and company views", as
     }
 });
 
-test("course staff can review a SCORM 1.2 ZIP locally without launching or uploading it", async ({ page, browser, baseURL }, info) => {
+test("obsolete workspace links cannot open package, curriculum or exam authoring", async ({ page }, info) => {
     test.setTimeout(90_000);
     const f = await fixture();
     const language = info.project.name.startsWith("mobile") ? "en" : "de";
-    const english = language === "en";
-    const regionName = english ? "SCORM 1.2 package review" : "SCORM-1.2-Paketprüfung";
-    const workspace = "/courses/" + f.run + "/workspace?legacy=learning#course-materials";
+    const workspace = `/courses/${f.run}/workspace?legacy=learning`;
     await login(page, f.manager.email);
-    await page.goto(workspace);
+    await page.goto(`${workspace}#course-materials`);
     await page.getByLabel(/^Sprache$|^Language$/).selectOption(language);
-    const review = page.getByRole("region", { name: regionName });
-    const bytes = Buffer.from(await scormFixtureZip());
-    const uploads: string[] = [];
-    page.on("request", (request) => {
-        if (request.method() === "POST" && new URL(request.url()).pathname.endsWith("/functions/v1/files"))
-            uploads.push(request.method());
-    });
-    await review.getByLabel(english ? "Choose SCORM ZIP" : "SCORM-ZIP auswählen").setInputFiles({
-        name: "fictional-course.zip", mimeType: "application/zip", buffer: bytes,
-    });
-    await review.getByRole("button", { name: english ? "Review package" : "Paket prüfen" }).click();
-    await expect(review.getByText(createHash("sha256").update(bytes).digest("hex"), { exact: true })).toBeVisible();
-    await expect(review.getByText("Exercise <summary>", { exact: true })).toBeVisible();
-    await expect(review.locator("summary,iframe,script")).toHaveCount(0);
-    await expect(review.getByRole("link")).toHaveCount(0);
-    expect(uploads).toEqual([]);
+    const material = page.getByRole("region", {name: /^(Kursdateien|Course files)$/});
+    await expect(material).toBeVisible();
+    await expect(page.getByRole("region", {name: /^(SCORM-1\.2-Paketprüfung|SCORM 1\.2 package review)$/})).toHaveCount(0);
+    await expect(page.getByText(/^(H5P-Aktivität veröffentlichen|Publish H5P activity)$/)).toHaveCount(0);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(true);
-    await review.getByLabel(english ? "Choose SCORM ZIP" : "SCORM-ZIP auswählen").setInputFiles({
-        name: "not-an-archive.zip", mimeType: "application/zip", buffer: Buffer.from("fictional invalid archive"),
-    });
-    await review.getByRole("button", { name: english ? "Review package" : "Paket prüfen" }).click();
-    await expect(review.getByRole("alert")).toContainText(english ? "readable ZIP" : "lesbares ZIP");
-    await expect(review.getByText("Exercise <summary>", { exact: true })).toHaveCount(0);
 
-    const company = await browser.newContext({
-        baseURL, viewport: info.project.use.viewport, isMobile: info.project.use.isMobile, hasTouch: info.project.use.hasTouch,
-    });
-    try {
-        const companyPage = await company.newPage();
-        await login(companyPage, f.client.email);
-        await companyPage.goto(workspace);
-        await companyPage.getByLabel(/^Sprache$|^Language$/).selectOption(language);
-        await expect(companyPage.getByRole("heading", { name: f.title, exact: true })).toBeVisible();
-        await expect(companyPage.getByRole("region", { name: regionName })).toHaveCount(0);
-    } finally {
-        await company.close();
-    }
+    await page.goto(`${workspace}#course-curriculum`);
+    await expect(page.getByRole("heading", {name: f.title, exact: true})).toBeVisible();
+    await expect(page.getByRole("button", {name: /^(Modul hinzufügen|Add module)$/})).toHaveCount(0);
+
+    await page.goto(`${workspace}#course-exam`);
+    await expect(page.getByRole("heading", {name: f.title, exact: true})).toBeVisible();
+    await expect(page.getByRole("region", {name: /^(Kursprüfung|Course exam)$/})).toHaveCount(0);
+    await expect(page.getByRole("button", {name: /^(Zeitfenster speichern|Save exam schedule)$/})).toHaveCount(0);
 });
 
 test("completed Premium course records a named closeout follow-up without resending it", async ({page}) => {
@@ -1793,32 +1824,18 @@ for (const premium of [true, false]) {
         await checked(f.adminClient.rpc("manage_course_enrolment", {
             p_course_run_id: f.run, p_user_id: f.learner.id, p_status: "enrolled",
         }));
-        const workspace = `/courses/${f.run}/workspace?legacy=learning#course-materials`;
-        const openStandardScorm = async (target: Page) => {
-            if (!premium) await target.getByText("SCORM-Kursinhalte", {exact: true}).click();
-        };
+        const workspace = `/courses/${f.run}/workspace#course-materials`;
+        const packageId = await seedLearningPackage(page, f, "scorm", Buffer.from(await scormFixtureZip()), {
+            title: "Fictional package",
+            lessons: [{id: "lesson", title: "Exercise <summary>"}],
+        });
         await adminLogin(page, f.manager);
         await page.goto(workspace);
-        await openStandardScorm(page);
-        const review = page.getByRole("region", {name: "SCORM-1.2-Paketprüfung"});
-        await review.getByLabel("SCORM-ZIP auswählen").setInputFiles({
-            name: "fictional-course.zip", mimeType: "application/zip", buffer: Buffer.from(await scormFixtureZip()),
-        });
-        await review.getByRole("button", {name: "Paket prüfen"}).press("Enter");
-        const publish = review.getByRole("button", {name: "Paket veröffentlichen"});
-        await expect(publish).toBeEnabled();
-        if (!premium) {
-            await expect(review.getByLabel("Interaktive SCORM-Wiedergabe")).toHaveCount(0);
-            await expect(page.getByRole("region", {name: "Kursprüfung", exact: true})).toHaveCount(0);
-        }
-        await publish.press("Enter");
-        await expect(review.getByText("Paket für den Kurs veröffentlicht.")).toBeVisible({timeout: 45_000});
         const staffPanel = page.getByRole("region", {name: "SCORM-Lernpakete"});
-        const scoped = await staffPanel.getByLabel("Lernpaket auswählen").locator("option").all();
-        expect(scoped).toHaveLength(2);
-        const packageId = await scoped[1].getAttribute("value");
-        expect(packageId).toMatch(/^[0-9a-f-]{36}$/);
-        await staffPanel.getByLabel("Lernpaket auswählen").selectOption({label: "Fictional package"});
+        const choices = staffPanel.getByLabel("Lernpaket auswählen");
+        await expect(choices.locator("option")).toHaveCount(2);
+        await choices.selectOption(packageId);
+        await expect(page.getByRole("button", {name: "Paket veröffentlichen", exact: true})).toHaveCount(0);
 
         const learnerContext = await browser.newContext({
             baseURL, viewport: info.project.use.viewport,
@@ -1828,9 +1845,8 @@ for (const premium of [true, false]) {
             const learnerPage = await learnerContext.newPage();
             await login(learnerPage, f.learner.email, /\/learning$/);
             await learnerPage.goto(workspace);
-            await openStandardScorm(learnerPage);
             const player = learnerPage.getByRole("region", {name: "SCORM-Lernpakete"});
-            await player.getByLabel("Lernpaket auswählen").selectOption({label: "Fictional package"});
+            await player.getByLabel("Lernpaket auswählen").selectOption(packageId);
             await expect(player.getByText("0 von 1 Lektionen abgeschlossen")).toBeVisible();
             await player.getByRole("button", {name: "Lernpaket öffnen"}).press("Enter");
             const iframe = player.locator('iframe[title="Exercise <summary>"]');
@@ -1839,16 +1855,16 @@ for (const premium of [true, false]) {
             await player.getByRole("button", {name: "Lektion abschließen"}).press("Enter");
             await expect(player.getByText("1 von 1 Lektionen abgeschlossen")).toBeVisible();
             await learnerPage.reload();
-            await openStandardScorm(learnerPage);
-            await player.getByLabel("Lernpaket auswählen").selectOption({label: "Fictional package"});
+            await player.getByLabel("Lernpaket auswählen").selectOption(packageId);
             await expect(player.getByText("1 von 1 Lektionen abgeschlossen")).toBeVisible();
             await expect(staffPanel.getByText("0 von 1 Lektionen abgeschlossen")).toBeVisible();
 
             await staffPanel.getByRole("button", {name: "Veröffentlichung zurückziehen"}).click();
             await page.getByRole("dialog").getByRole("button", {name: "Paket zurückziehen", exact: true}).click();
-            await learnerPage.reload();
-            await openStandardScorm(learnerPage);
-            await expect(player.getByText("Für diesen Kurs ist kein Lernpaket veröffentlicht.")).toBeVisible();
+            await expect(staffPanel).toHaveCount(0);
+            await reloadWithdrawnPackage(learnerPage, "scorm");
+            await expect(learnerPage.getByRole("heading", {name: f.title, exact: true})).toBeVisible();
+            await expect(player).toHaveCount(0);
         } finally {
             await learnerContext.close();
         }
@@ -1857,7 +1873,7 @@ for (const premium of [true, false]) {
 
 test.describe("separate HTTPS H5P player", () => {
     for (const premium of [true, false]) {
-        test(`native workspace publishes, plays and withdraws a scanned H5P activity (${premium ? "Premium" : "Standard"})`, async ({baseURL}, info) => {
+        test(`native workspace plays and withdraws an existing scanned H5P activity (${premium ? "Premium" : "Standard"})`, async ({baseURL}, info) => {
             test.setTimeout(120_000);
             const runtime = process.env.E2E_H5P_CONTENT_HOST;
             const sample = process.env.E2E_H5P_SAMPLE;
@@ -1881,26 +1897,22 @@ test.describe("separate HTTPS H5P player", () => {
                 await checked(f.adminClient.rpc("manage_course_enrolment", {
                     p_course_run_id: f.run, p_user_id: f.learner.id, p_status: "enrolled",
                 }));
-                const workspace = `/courses/${f.run}/workspace?legacy=learning#course-materials`;
+                const workspace = `/courses/${f.run}/workspace#course-materials`;
                 const player = (target: Page) =>
                     target.getByRole("region", {name: "Interaktive H5P-Aktivitäten"});
-                const openPractice = async (target: Page) => {
-                    if (!premium) await target.getByText("Unbenotete H5P-Übungen", {exact: true}).click();
-                };
+                const version = await seedLearningPackage(page, f, "h5p", await readFile(sample), {
+                    title: "True/False Question",
+                    ...(!premium && {practice: true}),
+                });
                 await adminLogin(page, f.manager);
                 await page.goto(workspace);
-                await openPractice(page);
                 const staff = player(page);
-                await staff.getByText("H5P-Aktivität veröffentlichen", {exact: true}).press("Enter");
-                await staff.getByLabel("H5P-Paket auswählen").setInputFiles(sample);
-                const publish = staff.getByRole("button", {name: "H5P-Aktivität veröffentlichen"});
-                await expect(publish).toBeEnabled();
-                await publish.press("Enter");
                 await expect(staff.getByRole("button", {name: "Aktivität öffnen"})).toBeVisible({timeout: 45_000});
+                await expect(staff.getByText("H5P-Aktivität veröffentlichen", {exact: true})).toHaveCount(0);
                 const scope = await checked(f.adminClient.rpc("course_h5p_packages", {p_run_id: f.run}, {get: true}));
                 expect(scope.packages).toHaveLength(1);
+                expect(scope.packages[0].id).toBe(version);
                 expect(scope.packages[0].practice).toBe(premium ? undefined : true);
-                const version = scope.packages[0].id;
                 const scan = await checked(f.service.from("document_versions").select("scanner_version,status").eq("id", version).single());
                 expect(scan).toMatchObject({status: "clean", scanner_version: "Luminovia file format validation v1"});
 
@@ -1908,7 +1920,6 @@ test.describe("separate HTTPS H5P player", () => {
                 const participant = await learnerContext.newPage();
                 await login(participant, f.learner.email, /\/learning$/);
                 await participant.goto(workspace);
-                await openPractice(participant);
                 const activity = player(participant);
                 await activity.getByRole("button", {name: "Aktivität öffnen"}).press("Enter");
                 const iframe = activity.locator('iframe[title="True/False Question"]');
@@ -1921,17 +1932,16 @@ test.describe("separate HTTPS H5P player", () => {
                 await frame.getByRole("button", {name: "Check"}).click();
                 await expect(activity.getByText("Abgeschlossen")).toBeVisible();
                 await participant.reload();
-                await openPractice(participant);
                 await expect(activity.getByText("Abgeschlossen")).toBeVisible();
                 await expect(staff.getByText("Abgeschlossen")).toHaveCount(0);
 
                 await staff.getByRole("button", {name: "H5P-Freigabe zurückziehen"}).press("Enter");
                 const dialog = page.getByRole("dialog", {name: "H5P-Freigabe zurückziehen"});
                 await dialog.getByRole("button", {name: "H5P-Freigabe zurückziehen"}).press("Enter");
-                await expect(staff.getByText("Es stehen keine H5P-Aktivitäten zur Verfügung.")).toBeVisible();
-                await participant.reload();
-                await openPractice(participant);
-                await expect(activity.getByText("Es stehen keine H5P-Aktivitäten zur Verfügung.")).toBeVisible();
+                await expect(staff).toHaveCount(0);
+                await reloadWithdrawnPackage(participant, "h5p");
+                await expect(participant.getByRole("heading", {name: f.title, exact: true})).toBeVisible();
+                await expect(activity).toHaveCount(0);
             } finally {
                 await browser.close();
             }
@@ -1995,15 +2005,41 @@ test("LMS lifecycle links curriculum, assignments, competency, completion and re
     const curriculum = `${course}#course-curriculum`;
     const assignments = `${course}#course-submissions`;
     const workspace = `${course}#course-learning`;
+    const lessonText = "Der Befehl pwd zeigt das Arbeitsverzeichnis.";
+    const curriculumAction = (name: "save_draft" | "publish", payload: Record<string, unknown>) =>
+        checked(f.adminClient.rpc("course_content_action", {
+            p_run_id: f.run, p_action: name, p_payload: payload,
+        }), {requireData: true});
+    const content = {modules: [{
+        id: randomUUID(),
+        title: "Fiktives CLI-Modul",
+        description: "",
+        lessons: [{
+            id: randomUUID(),
+            title: "Arbeitsverzeichnis anzeigen",
+            objectives: "",
+            duration_minutes: 0,
+            body: {type: "doc", content: [{type: "paragraph", content: [{type: "text", text: lessonText}]}]},
+        }],
+    }]};
+    const draft = await curriculumAction("save_draft", {content, published_version: 0, draft_version: 0});
+    const published = await curriculumAction("publish", {published_version: 0, draft_version: draft.draft_version});
+    expect(published.published_version).toBe(1);
+    const unpublishedTitle = "Fiktiver Nachtrag im Entwurf";
+    const unpublished = structuredClone(content);
+    unpublished.modules[0].lessons[0].title = unpublishedTitle;
+    await curriculumAction("save_draft", {
+        content: unpublished,
+        published_version: published.published_version,
+        draft_version: published.draft_version,
+    });
     await adminLogin(page, f.manager);
     await page.goto(curriculum);
-    await page.getByRole("button", {name: "Modul hinzufügen"}).click();
-    await page.getByLabel("Modultitel").fill("Fiktives CLI-Modul");
-    await page.getByRole("button", {name: "Lektion hinzufügen"}).click();
-    await page.getByLabel("Lektionstitel").fill("Arbeitsverzeichnis anzeigen");
-    await page.getByRole("textbox", {name: "Lektionsinhalt"}).fill("Der Befehl pwd zeigt das Arbeitsverzeichnis.");
-    await page.getByRole("button", {name: "Veröffentlichen", exact: true}).click();
-    await expect(page.getByText(/Veröffentlicht · Fassung 1/)).toBeVisible();
+    const publishedCurriculum = page.locator("#course-curriculum");
+    await expect(publishedCurriculum.getByText(lessonText, {exact: true})).toBeVisible();
+    await expect(publishedCurriculum.getByText(unpublishedTitle, {exact: true})).toHaveCount(0);
+    await expect(publishedCurriculum.getByRole("button", {name: "Modul hinzufügen"})).toHaveCount(0);
+    await expect(publishedCurriculum.getByRole("button", {name: "Veröffentlichen", exact: true})).toHaveCount(0);
     const curriculumAudit = await new AxeBuilder({page})
         .include("#course-curriculum")
         .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"])
@@ -2081,7 +2117,7 @@ test("LMS lifecycle links curriculum, assignments, competency, completion and re
         const learnerPage = await context.newPage();
         await login(learnerPage, f.learner.email, /\/learning$/);
         await learnerPage.goto(curriculum);
-        await expect(learnerPage.getByText("Der Befehl pwd zeigt das Arbeitsverzeichnis.")).toBeVisible();
+        await expect(learnerPage.getByText(lessonText, {exact: true})).toBeVisible();
         await learnerPage.goto(assignments);
         const submission = assignment(learnerPage);
         const selectAssignment = (target: Page) => assignment(target)

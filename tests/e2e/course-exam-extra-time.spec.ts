@@ -36,8 +36,13 @@ test("management assigns an individual exam time allowance and the learner recei
     signIn(company.email),
     signIn(learner.email),
   ]);
-  const [organisation, template, run] = Array.from({ length: 3 }, randomUUID);
+  const [organisation, template, run, unconfigured] = Array.from(
+    { length: 4 },
+    randomUUID,
+  );
   const suffix = randomUUID().slice(0, 8);
+  const examTitle = `Fictional timed exam ${suffix}`;
+  const unconfiguredTitle = `Fictional exam-free course ${suffix}`;
   const now = Date.now();
   const at = (minutes: number) =>
     new Date(now + minutes * 60_000).toISOString();
@@ -53,18 +58,21 @@ test("management assigns an individual exam time allowance and the learner recei
       .insert({ user_id: company.id, organisation_id: organisation }),
   );
   await checked(
-    service
-      .from("course_templates")
-      .insert({ id: template, title: `Fictional exam course ${suffix}` }),
+    service.from("course_templates").insert([
+      { id: template, title: `Fictional exam course ${suffix}` },
+      { id: unconfigured, title: unconfiguredTitle },
+    ]),
   );
   await checked(
-    service.from("course_runs").insert({
-      id: run,
-      template_id: template,
-      organisation_id: organisation,
-      time_zone: "Australia/Brisbane",
-      published: true,
-    }),
+    service.from("course_runs").insert(
+      [run, unconfigured].map((id) => ({
+        id,
+        template_id: id === run ? template : unconfigured,
+        organisation_id: organisation,
+        time_zone: "Australia/Brisbane",
+        published: true,
+      })),
+    ),
   );
   await checked(
     service
@@ -89,7 +97,7 @@ test("management assigns an individual exam time allowance and the learner recei
   await checked(
     managerClient.rpc("save_course_exam_schedule", {
       p_run_id: run,
-      p_title: `Fictional timed exam ${suffix}`,
+      p_title: examTitle,
       p_visible_from: at(-15),
       p_starts_at: at(30),
       p_ends_at: at(60),
@@ -100,7 +108,21 @@ test("management assigns an individual exam time allowance and the learner recei
   );
 
   await login(page, manager.email);
+  await page.goto(
+    `/courses/${unconfigured}/workspace?legacy=learning#course-exam`,
+  );
+  await expect(
+    page.getByRole("heading", { name: unconfiguredTitle }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("heading", { name: "Klausur planen" }),
+  ).toHaveCount(0);
+  await expect(page.getByLabel("Klausurname", { exact: true })).toHaveCount(0);
+
   await page.goto(`/courses/${run}/workspace#course-exam`);
+  await expect(page.getByLabel("Klausurname", { exact: true })).toHaveValue(
+    examTitle,
+  );
   const panel = page.getByRole("region", {
     name: "Individuelle Bearbeitungszeit",
   });
@@ -122,6 +144,7 @@ test("management assigns an individual exam time allowance and the learner recei
     learnerClient.rpc("course_exam_state", { p_run_id: run }),
     { requireData: true },
   );
+  expect(state.title).toBe(examTitle);
   expect(state.rows).toEqual([]);
   expect(state.can_set_extra_time).toBe(false);
   expect(Date.parse(state.learner_ends_at) - Date.parse(state.ends_at)).toBe(

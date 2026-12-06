@@ -1,7 +1,8 @@
-/** Import and publish a real H5P ZIP question on the disposable QA stack. */
+/** Reuse questions from existing H5P imports in the CMS native quiz. */
 import { TextReader, Uint8ArrayWriter, ZipWriter } from "@zip.js/zip.js";
 import { expect, test } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
+import { readH5pPackage } from "../../src/features/learning/h5p-import";
 import { checked, login } from "./helpers/accounts-support";
 import { createAssessmentCourse } from "./helpers/assessment-course";
 
@@ -27,7 +28,7 @@ async function h5pArchive(manifest: object, content: object) {
   return Buffer.from(await writer.close());
 }
 
-test("a staff member imports licensed H5P text and the learner sees attribution on the quiz", async ({
+test("staff reuses a saved H5P question and the learner sees attribution on the quiz", async ({
   page,
   browser,
   baseURL,
@@ -57,34 +58,33 @@ test("a staff member imports licensed H5P text and the learner sees attribution 
     },
   );
 
-  const workspace = `/courses/${run}/workspace?legacy=learning#course-learning`;
+  const imported = await readH5pPackage(
+    new File([new Uint8Array(archive)], "question.h5p"),
+  );
+  if ("questions" in imported)
+    throw new Error("Expected a single H5P question");
+  await checked(
+    manager.client.rpc("course_h5p_question_import", {
+      p_run_id: run,
+      p_package: imported,
+    }),
+    { requireData: true },
+  );
+
+  const workspace = `/courses/${run}/workspace#course-learning`;
   await login(page, manager.email);
-  await page.goto(workspace);
+  await page.goto(`/courses/${run}/workspace?legacy=learning#course-learning`);
   const quiz = page.getByRole("region", { name: "Mini-Quiz" });
   await quiz.getByText("Fragenbank", { exact: true }).click();
-  const importer = quiz
-    .locator("details")
-    .filter({
-      has: page.getByText("H5P importieren", { exact: true }),
-    })
-    .last();
-  await importer.getByText("H5P importieren", { exact: true }).click();
-  await importer.getByLabel("H5P-Datei auswählen").setInputFiles({
-    name: "question.h5p",
-    mimeType: "application/zip",
-    buffer: archive,
-  });
-  await expect(importer.getByText(prompt, { exact: true })).toBeVisible();
-  expect(
-    await page.evaluate(() => "sampleH5pCodeWasLoaded" in globalThis),
-  ).toBe(false);
-  await importer
-    .getByRole("button", { name: "H5P-Frage in Fragenbank speichern" })
+  await quiz
+    .getByRole("listitem")
+    .filter({ hasText: prompt })
+    .getByRole("button", { name: "Ins Quiz übernehmen" })
     .click();
-  await expect(
-    importer.getByText("H5P-Frage in der Fragenbank gespeichert."),
-  ).toBeVisible();
-  await importer.getByRole("button", { name: "Ins Quiz übernehmen" }).click();
+  await expect(quiz.getByText("H5P importieren", { exact: true })).toHaveCount(
+    0,
+  );
+  await expect(quiz.getByLabel("H5P-Datei auswählen")).toHaveCount(0);
   await quiz
     .getByLabel("Quiz für eingeschriebene Teilnehmende veröffentlichen")
     .check();
@@ -134,7 +134,7 @@ test("a staff member imports licensed H5P text and the learner sees attribution 
 });
 
 for (const library of ["H5P.SingleChoiceSet", "H5P.QuestionSet"]) {
-  test(`staff publishes a licensed ${library} as ordered native quiz questions`, async ({
+  test(`staff publishes saved ${library} questions in order in the native quiz`, async ({
     page,
     browser,
     baseURL,
@@ -219,31 +219,27 @@ for (const library of ["H5P.SingleChoiceSet", "H5P.QuestionSet"]) {
             ],
           },
     );
-    const workspace = `/courses/${run}/workspace?legacy=learning#course-learning`;
+    const imported = await readH5pPackage(
+      new File([new Uint8Array(archive)], "collection.h5p"),
+    );
+    if (!("questions" in imported))
+      throw new Error("Expected an H5P collection");
+    const receipt = await checked(
+      manager.client.rpc("course_h5p_collection_import", {
+        p_run_id: run,
+        p_package: imported,
+      }),
+      { requireData: true },
+    );
+    expect(receipt.questions).toHaveLength(prompt.length);
+
+    const workspace = `/courses/${run}/workspace#course-learning`;
     await login(page, manager.email);
     await page.goto(workspace);
     const quiz = page.getByRole("region", { name: "Mini-Quiz" });
     await quiz.getByText("Fragenbank", { exact: true }).click();
-    const importer = quiz
-      .locator("details")
-      .filter({
-        has: page.getByText("H5P importieren", { exact: true }),
-      })
-      .last();
-    await importer.getByText("H5P importieren", { exact: true }).click();
-    await importer.getByLabel("H5P-Datei auswählen").setInputFiles({
-      name: "collection.h5p",
-      mimeType: "application/zip",
-      buffer: archive,
-    });
-    for (const question of prompt)
-      await expect(importer.getByText(question, { exact: true })).toBeVisible();
-    await importer
-      .getByRole("button", { name: "Fragensammlung in Fragenbank speichern" })
-      .click();
-    await expect(importer.getByText("2 H5P-Fragen gespeichert.")).toBeVisible();
     for (const question of prompt) {
-      await importer
+      await quiz
         .getByRole("listitem")
         .filter({ hasText: question })
         .getByRole("button", { name: "Ins Quiz übernehmen" })

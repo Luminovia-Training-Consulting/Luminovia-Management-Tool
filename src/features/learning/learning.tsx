@@ -574,12 +574,7 @@ function Feedback({ course, actor, academy }: ActivityProps) {
   );
 }
 /** Publishes immutable quiz revisions rather than editing already accepted learner attempts. */
-function QuizEditor({
-  course,
-  actor,
-  academy,
-  legacyLearning,
-}: ActivityProps & { legacyLearning: boolean }) {
+function QuizEditor({ course, actor, academy }: ActivityProps) {
   const { t } = useTranslation("learning");
   const online = useOnline();
   const save = useAction(course.id, actor, Boolean(academy));
@@ -640,7 +635,7 @@ function QuizEditor({
         <QuestionBank
           actor={actor}
           courseId={course.id}
-          allowPackageImport={legacyLearning}
+          allowPackageImport={Boolean(academy)}
           selected={selected}
           canSelect={!pending && questions.length < 20}
           onSelect={(question) => {
@@ -886,12 +881,7 @@ function QuizEditor({
   );
 }
 /** Chooses authoring or attempt controls from the authorized course DTO. */
-function Quiz({
-  course,
-  actor,
-  academy,
-  legacyLearning,
-}: ActivityProps & { legacyLearning: boolean }) {
+function Quiz({ course, actor, academy }: ActivityProps) {
   const { t } = useTranslation("learning");
   return (
     <section className="panel learning-panel" aria-label={t("quiz")}>
@@ -922,7 +912,6 @@ function Quiz({
           course={course}
           actor={actor}
           academy={academy}
-          legacyLearning={legacyLearning}
         />
       ) : course.quiz?.published && course.access.learner ? (
         course.quiz.pool && !course.quiz.pool.request_id ? (
@@ -1259,13 +1248,13 @@ function CourseWorkspaceLayout({
   const canEdit = academy !== "grace";
   const queryClient = useQueryClient();
   const online = useOnline();
-  // The internal Portal retires legacy authoring from day-to-day navigation.
-  // Existing exam and curriculum links retain the same permission checks.
-  const legacyLearning =
-    Boolean(academy) ||
-    new URLSearchParams(location.search).get("legacy") === "learning";
+  // Academy retains its licensed editors. In the CMS a configured exam or
+  // published paper can still be completed and assessed under the existing ACL.
+  const hasExamPaper = course.exams.documents.length > 0;
   const examAccess =
-    legacyLearning ||
+    Boolean(academy) ||
+    course.exams.required ||
+    hasExamPaper ||
     location.hash === "#course-exam" ||
     location.hash === "#course-evaluations";
   const examState = useQuery({
@@ -1281,14 +1270,9 @@ function CourseWorkspaceLayout({
       });
     }
   }, [actor, course.id, examWindow, learner, online, queryClient]);
-  const examVisible = Boolean(
-    examAccess &&
-    course.exams &&
-    (exam ||
-      course.exams.required ||
-      course.exams.can_edit ||
-      (academy && editor)),
-  );
+  const examVisible = academy
+    ? Boolean(exam || course.exams.required || course.exams.can_edit || editor)
+    : Boolean(exam || hasExamPaper);
   const hasActivities = learner || editor;
   const hasSubmissions = course.lms_enabled && hasActivities;
   const hasEvaluations = course.lms_enabled && course.ended && hasActivities;
@@ -1307,7 +1291,7 @@ function CourseWorkspaceLayout({
     canEdit && (course.access.manager || course.access.client);
   const hasCurriculum =
     course.lms_enabled &&
-    (legacyLearning || location.hash === "#course-curriculum") &&
+    (academy || location.hash === "#course-curriculum") &&
     (learner || (canEdit && course.access.staff));
   const hasGradebook = course.lms_enabled && (learner || course.access.staff);
   const hasPortfolioShares = course.lms_enabled && course.access.teacher;
@@ -1317,7 +1301,11 @@ function CourseWorkspaceLayout({
       label: t("workspaceCourseGroup"),
       sections: [
         ["course-overview", t("courseOverview"), true],
-        ["course-curriculum", t("curriculum"), hasCurriculum && legacyLearning],
+        [
+          "course-curriculum",
+          t("curriculum"),
+          hasCurriculum && Boolean(academy),
+        ],
         ["course-materials", t("workspaceMaterials"), true],
         ["course-chat", t("courseChat"), true],
         ["course-lti", t("ltiTools"), hasLti],
@@ -1328,7 +1316,7 @@ function CourseWorkspaceLayout({
       sections: [
         ["course-learning", t("workspaceActivities"), hasActivities],
         ["course-submissions", t("submissions"), hasSubmissions],
-        ["course-exam", t("workspaceExam"), examVisible && legacyLearning],
+        ["course-exam", t("workspaceExam"), examVisible],
         ["course-gradebook", t("gradebookTitle"), hasGradebook],
         ["course-weighted-gradebook", t("weightedTab"), hasGradebook],
         ["course-portfolio", t("portfolioShared"), hasPortfolioShares],
@@ -1641,7 +1629,7 @@ function CourseWorkspaceLayout({
                 key={`curriculum:${actor}:${course.id}`}
                 actor={actor}
                 courseId={course.id}
-                editable={canEdit && course.access.staff}
+                editable={Boolean(academy && canEdit && course.access.staff)}
                 manager={course.access.manager}
                 roster={course.roster}
                 resources={course.resources}
@@ -1722,25 +1710,27 @@ function CourseWorkspaceLayout({
               }
             />
             {currentSection === "course-materials" &&
-              legacyLearning &&
-              course.lms_enabled &&
               (course.access.staff || learner) &&
-              (online ? (
-                <Suspense fallback={<Loading />}>
-                  <ScormMaterials
-                    key={`${actor}:${course.id}:scorm`}
-                    actor={actor}
-                    course={course}
-                    editable={course.access.staff && canEdit}
-                  />
-                  <CourseH5pPlayback
-                    key={`${actor}:${course.id}:h5p`}
-                    actor={actor}
-                    course={course.id}
-                  />
-                </Suspense>
+              (academy ? (
+                online ? (
+                  <Suspense fallback={<Loading />}>
+                    <ScormMaterials
+                      key={`${actor}:${course.id}:scorm`}
+                      actor={actor}
+                      course={course}
+                      editable={course.access.staff && canEdit}
+                    />
+                    <CourseH5pPlayback
+                      key={`${actor}:${course.id}:h5p`}
+                      actor={actor}
+                      course={course.id}
+                    />
+                  </Suspense>
+                ) : (
+                  <Notice>{t("submissionOnline")}</Notice>
+                )
               ) : (
-                <Notice>{t("submissionOnline")}</Notice>
+                <RetainedCoursePackages actor={actor} course={course} />
               ))}
           </div>
           {hasSubmissions && (
@@ -1775,7 +1765,7 @@ function CourseWorkspaceLayout({
           )}
           {examVisible && (
             <div className={sectionClass("course-exam")} id="course-exam">
-              {course.exams.can_edit && canEdit && (
+              {course.exams.can_edit && canEdit && (academy || exam) && (
                 <ExamSchedule
                   key={exam?.version ?? 0}
                   actor={actor}
@@ -1889,12 +1879,7 @@ function CourseWorkspaceLayout({
                 />
               </details>
               {(course.access.staff || (learner && course.quiz?.published)) && (
-                <Quiz
-                  course={course}
-                  actor={actor}
-                  academy={academy}
-                  legacyLearning={legacyLearning}
-                />
+                <Quiz course={course} actor={actor} academy={academy} />
               )}
               {(course.access.staff || learner) &&
                 currentSection === "course-learning" &&
@@ -1909,8 +1894,7 @@ function CourseWorkspaceLayout({
                 ) : (
                   <Notice>{t("competencyOffline")}</Notice>
                 ))}
-              {legacyLearning &&
-                course.lms_enabled &&
+              {course.lms_enabled &&
                 (course.access.staff || learner) &&
                 currentSection === "course-learning" && (
                   <Suspense fallback={<Loading />}>
@@ -1918,6 +1902,7 @@ function CourseWorkspaceLayout({
                       actor={actor}
                       course={course.id}
                       zone={course.time_zone}
+                      publishedOnly={!academy}
                     />
                   </Suspense>
                 )}
@@ -2035,6 +2020,16 @@ function ScormMaterials({
   );
 }
 
+/** Load the existing course-scoped package catalogues without offering imports. */
+function RetainedCoursePackages({ actor, course }: WorkProps) {
+  return (
+    <Suspense fallback={null}>
+      <CourseScormPlayer actor={actor} course={course.id} existingOnly />
+      <CourseH5pPlayback actor={actor} course={course.id} existingOnly />
+    </Suspense>
+  );
+}
+
 function AcademyPlanningControls({
   courseId,
   actor,
@@ -2086,9 +2081,6 @@ function StandardCourseWorkspace({
   const { t } = useTranslation("learning");
   const { hash, search, pathname } = useLocation();
   const writable = academy !== "grace";
-  const legacyLearning =
-    Boolean(academy) ||
-    new URLSearchParams(search).get("legacy") === "learning";
   const canManageEnrolments =
     writable && (course.access.manager || course.access.client);
   const hasRegister =
@@ -2219,7 +2211,7 @@ function StandardCourseWorkspace({
               course.access.client)
           }
         />
-        {legacyLearning && (course.access.staff || course.access.learner) && (
+        {academy && (course.access.staff || course.access.learner) && (
           <details onToggle={(event) => setScormOpen(event.currentTarget.open)}>
             <summary>{t("standardScormMaterials")}</summary>
             {scormOpen && (
@@ -2234,7 +2226,7 @@ function StandardCourseWorkspace({
             )}
           </details>
         )}
-        {legacyLearning && (course.access.staff || course.access.learner) && (
+        {academy && (course.access.staff || course.access.learner) && (
           <details onToggle={(event) => setH5pOpen(event.currentTarget.open)}>
             <summary>{t("standardH5pMaterials")}</summary>
             {h5pOpen && (
@@ -2249,6 +2241,11 @@ function StandardCourseWorkspace({
             )}
           </details>
         )}
+        {!academy &&
+          currentSection === "course-materials" &&
+          (course.access.staff || course.access.learner) && (
+            <RetainedCoursePackages actor={actor} course={course} />
+          )}
       </div>
       {hasLti && (
         <div id="course-lti" hidden={sectionHidden("course-lti")}>
@@ -2282,13 +2279,13 @@ function StandardCourseWorkspace({
           )}
         </div>
       )}
-      {(legacyLearning || hash === "#course-curriculum") &&
+      {(academy || hash === "#course-curriculum") &&
         (course.access.staff || course.access.learner) && (
           <div id="course-curriculum">
             <CourseAuthoring
               actor={actor}
               courseId={course.id}
-              editable={writable && course.access.staff}
+              editable={Boolean(academy && writable && course.access.staff)}
               manager={course.access.manager}
               roster={course.roster}
               resources={course.resources}

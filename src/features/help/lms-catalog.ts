@@ -17,12 +17,14 @@ const lmsHelpGuides: GuideModule[] = [
       de: [
         "Öffne Meine Kurse oder den Lernbereich. Bestätige eine offene Unternehmenseinladung mit dem Konto, an das sie gerichtet ist.",
         "Öffne einen eingeschriebenen Kurs. Die Übersicht zeigt die Begrüßung, die Termine und einen freigegebenen Meetinglink.",
-        "Lade unter Kursmaterialien die freigegebene Fassung herunter. Nutze den Kurschat für Nachrichten und Anhänge. Prüfungen und Lernaktivitäten erscheinen nach ihrer Freigabe.",
+        "Lade unter Kursmaterialien die freigegebene Fassung herunter. Nutze den Kurschat für Nachrichten und Anhänge.",
+        "Aufgaben, Mini-Quiz und freigegebene Freitextprüfungen findest du unter Lernaktivitäten. Öffne eine vorhandene Klausur im Prüfungsbereich oder über den Kurslink.",
       ],
       en: [
         "Open My courses or Learning workspace. Accept a pending company invitation with the account it was addressed to.",
         "Open a course you are enrolled in. The overview shows the welcome, sessions and a published meeting link.",
-        "Download the shared version in Course materials. Use Course chat for messages and attachments. Exams and learning activities appear after release.",
+        "Download the shared version in Course materials. Use Course chat for messages and attachments.",
+        "Find tasks, mini quizzes and published text exams in Learning activities. Open an existing timed exam from its exam area or your course link.",
       ],
     },
     problem: {
@@ -64,12 +66,12 @@ const lmsHelpGuides: GuideModule[] = [
       de: [
         "Öffne in der Kursübersicht den dir zugewiesenen Kurs. Prüfe die Termine, veröffentliche die Begrüßung und hinterlege bei Bedarf den Meetinglink.",
         "Lade die Unterlagen hoch. Nach der Format- und Inhaltsprüfung gib die richtige Fassung für die gewünschte Gruppe frei. Bei aktiviertem Malware-Schutz erfolgt eine zusätzliche Prüfung vor der Freigabe.",
-        "Wähle in der Anwesenheitsliste den Termin und speichere die Einträge. Veröffentlichte Prüfungsaufgaben und Quiz erscheinen bei eingeschriebenen Teilnehmenden. Lösungsschlüssel sind dem Kursteam vorbehalten.",
+        "Wähle in der Anwesenheitsliste den Termin und speichere die Einträge. Nutze Aufgaben und Mini-Quiz für neue Übungen. Bereits veröffentlichte Prüfungen und ihre Ergebnisse bleiben für die jeweiligen Kursrollen abrufbar.",
       ],
       en: [
         "Open the assigned course from the course list. Check the sessions, publish a welcome and add a meeting link if needed.",
         "Upload your materials. After format and content validation, share the correct version with the intended group. Malware scanning also applies if enabled for this installation.",
-        "Select the session in the attendance register and save its entries. Published exam papers and quizzes appear for enrolled learners. Answer keys are restricted to authorised course staff.",
+        "Select the session in the attendance register and save its entries. Use tasks and mini quizzes for new practice. Previously published exams and their results remain available to the relevant course roles.",
       ],
     },
     problem: {

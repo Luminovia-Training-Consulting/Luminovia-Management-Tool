@@ -26,6 +26,7 @@ const fake = vi.hoisted(() => ({
   pending: undefined as Promise<unknown> | undefined,
   workspaceRead: undefined as Promise<void> | undefined,
   shareError: null as Error | null,
+  learningReads: {} as Record<string, unknown>,
 }));
 vi.mock("../auth/auth-context", () => ({
   useAuth: () => ({ session: { user: { id: "learner-a" } } }),
@@ -103,6 +104,43 @@ beforeEach(async () => {
   fake.pending = undefined;
   fake.workspaceRead = undefined;
   fake.shareError = null;
+  fake.learningReads = {
+    course_scorm_packages: {
+      packages: [],
+      can_publish: true,
+      can_complete: true,
+    },
+    course_h5p_packages: {
+      packages: [],
+      can_publish: true,
+      can_complete: true,
+    },
+    course_content_studio: {
+      can_edit: true,
+      published_version: 0,
+      published_content: { modules: [] },
+      published_at: null,
+      draft_version: 0,
+      draft_base_version: 0,
+      draft_content: null,
+      versions: [],
+    },
+    course_exam_state: null,
+    course_question_bank: { items: [], has_more: false },
+    course_text_exam: {
+      now: "2026-03-10T10:00:00Z",
+      staff: true,
+      can_write: true,
+      can_author: true,
+      head_revision: 0,
+      versions: [],
+      exam: null,
+      submissions: [],
+      has_more: false,
+      attempt: null,
+      review: null,
+    },
+  };
   fake.rpc
     .mockReset()
     .mockImplementation((name: string, args?: { p_action?: string }) => {
@@ -119,98 +157,83 @@ beforeEach(async () => {
       const request = {
         abortSignal: () => request,
         then: (resolve: (v: unknown) => unknown) =>
-          name === "course_h5p_packages"
+          Object.hasOwn(fake.learningReads, name)
             ? Promise.resolve({
-                data: { packages: [], can_publish: false, can_complete: true },
+                data: fake.learningReads[name],
                 error: null,
               }).then(resolve)
-            : name === "course_content_studio"
+            : name === "course_welcome_content"
               ? Promise.resolve({
                   data: {
-                    can_edit: true,
-                    published_version: 0,
-                    published_content: { modules: [] },
+                    version: 0,
+                    description: "",
+                    objectives: "",
+                    joining_instructions: "",
                     published_at: null,
-                    draft_version: 0,
-                    draft_base_version: 0,
-                    draft_content: null,
-                    versions: [],
                   },
                   error: null,
                 }).then(resolve)
-              : name === "course_welcome_content"
-                ? Promise.resolve({
-                    data: {
-                      version: 0,
-                      description: "",
-                      objectives: "",
-                      joining_instructions: "",
-                      published_at: null,
-                    },
-                    error: null,
-                  }).then(resolve)
-                : name === "course_workspace"
-                  ? Promise.resolve(fake.workspaceRead).then(() =>
-                      resolve({
-                        data: fake.workspace,
-                        error: fake.error,
-                      }),
-                    )
-                  : name === "set_course_meeting_link" ||
-                      name === "set_course_company_platform"
-                    ? Promise.resolve(fake.pending).then((data) => {
-                        if (!fake.meetingError && data) {
-                          fake.workspace = {
-                            ...fake.workspace,
-                            meeting_link:
-                              data as CourseWorkspace["meeting_link"],
-                          };
-                        }
-                        return resolve({ data, error: fake.meetingError });
-                      })
-                    : name === "save_course_quiz_draft"
-                      ? Promise.resolve({ data: 1, error: null }).then(resolve)
-                      : name === "course_submissions"
+              : name === "course_workspace"
+                ? Promise.resolve(fake.workspaceRead).then(() =>
+                    resolve({
+                      data: fake.workspace,
+                      error: fake.error,
+                    }),
+                  )
+                : name === "set_course_meeting_link" ||
+                    name === "set_course_company_platform"
+                  ? Promise.resolve(fake.pending).then((data) => {
+                      if (!fake.meetingError && data) {
+                        fake.workspace = {
+                          ...fake.workspace,
+                          meeting_link: data as CourseWorkspace["meeting_link"],
+                        };
+                      }
+                      return resolve({ data, error: fake.meetingError });
+                    })
+                  : name === "save_course_quiz_draft"
+                    ? Promise.resolve({ data: 1, error: null }).then(resolve)
+                    : name === "course_submissions"
+                      ? Promise.resolve({
+                          data: {
+                            enabled: false,
+                            can_manage: false,
+                            can_upload: false,
+                            entries: [],
+                            next: null,
+                          },
+                          error: null,
+                        }).then(resolve)
+                      : name === "course_evaluations"
                         ? Promise.resolve({
                             data: {
-                              enabled: false,
-                              can_manage: false,
-                              can_upload: false,
-                              entries: [],
-                              next: null,
+                              completed: true,
+                              writable: false,
+                              targets: [],
+                              mine: [],
+                              summaries: [],
                             },
                             error: null,
                           }).then(resolve)
-                        : name === "course_evaluations"
-                          ? Promise.resolve({
-                              data: {
-                                completed: true,
-                                writable: false,
-                                targets: [],
-                                mine: [],
-                                summaries: [],
-                              },
-                              error: null,
-                            }).then(resolve)
-                          : [
-                                "course_chat_rooms",
-                                "course_enrolments",
-                                "course_enrolment_candidates",
-                              ].includes(name)
-                            ? Promise.resolve({ data: [], error: null }).then(
-                                resolve,
-                              )
-                            : Promise.resolve(
-                                fake.pending ?? { id: null, saved: true },
-                              ).then((data) =>
-                                resolve({
-                                  data,
-                                  error:
-                                    args?.p_action === "resource_share"
-                                      ? fake.shareError
-                                      : fake.error,
-                                }),
-                              ),
+                        : [
+                              "course_chat_rooms",
+                              "course_enrolments",
+                              "course_enrolment_candidates",
+                            ].includes(name)
+                          ? Promise.resolve({ data: [], error: null }).then(
+                              resolve,
+                            )
+                          : Promise.resolve(
+                              fake.pending ?? { id: null, saved: true },
+                            ).then((data) =>
+                              resolve({
+                                data,
+                                error:
+                                  args?.p_action === "resource_share"
+                                    ? fake.shareError
+                                    : fake.error,
+                              }),
+                            ),
       };
       return request;
     });
@@ -771,6 +794,188 @@ describe("connected course workspace", () => {
     expect(document.getElementById("course-chat")?.parentElement).toHaveClass(
       "course-room-section-inactive",
     );
+  });
+
+  it.each([false, true])(
+    "shows no package panels on the old CMS materials link without publications (Premium: %s)",
+    async (premium) => {
+      fake.workspace.lms_enabled = premium;
+      fake.workspace.access.lms_enabled = premium;
+      setup("?legacy=learning#course-materials");
+      await waitFor(() => {
+        expect(fake.rpc).toHaveBeenCalledWith(
+          "course_scorm_packages",
+          { p_run_id: "course-a" },
+          { get: true },
+        );
+        expect(fake.rpc).toHaveBeenCalledWith(
+          "course_h5p_packages",
+          { p_run_id: "course-a" },
+          { get: true },
+        );
+      });
+      expect(
+        screen.queryByRole("heading", { name: "SCORM-Lernpakete" }),
+      ).not.toBeInTheDocument();
+      expect(
+        screen.queryByRole("heading", { name: "Interaktive H5P-Aktivitäten" }),
+      ).not.toBeInTheDocument();
+      expect(
+        screen.queryByText(/SCORM-1\.2-Paketprüfung/),
+      ).not.toBeInTheDocument();
+    },
+  );
+
+  it("keeps existing CMS packages usable without publishing controls", async () => {
+    const catalogue = { can_publish: true, can_complete: true };
+    fake.learningReads.course_scorm_packages = {
+      ...catalogue,
+      packages: [
+        {
+          id: "483fdf53-d5a8-40a6-b3d3-6eeb9185b52f",
+          title: "Retained lesson package",
+          sha256: "a".repeat(64),
+          lessons: [{ id: "lesson", title: "First lesson" }],
+          completed: [],
+        },
+      ],
+    };
+    fake.learningReads.course_h5p_packages = {
+      ...catalogue,
+      packages: [
+        {
+          id: "d704ddd7-2197-45ff-962d-8be3e076f176",
+          title: "Retained practice",
+          sha256: "a".repeat(64),
+          progress: null,
+        },
+      ],
+    };
+    setup("#course-materials");
+    expect(
+      await screen.findByRole("option", { name: "Retained lesson package" }),
+    ).toBeInTheDocument();
+    expect(await screen.findByText("Retained practice")).toBeVisible();
+    expect(
+      screen.queryByText("H5P-Aktivität veröffentlichen"),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByText(/SCORM-1\.2-Paketprüfung/),
+    ).not.toBeInTheDocument();
+  });
+
+  it("keeps SCORM and H5P authoring available to Academy staff", async () => {
+    setup("#course-materials", "active");
+    expect(
+      await screen.findByRole("heading", { name: "SCORM-1.2-Paketprüfung" }),
+    ).toBeVisible();
+    expect(
+      await screen.findByText("H5P-Aktivität veröffentlichen", { exact: true }),
+    ).toBeVisible();
+  });
+
+  it("keeps new text exams and quiz package imports available to Academy staff", async () => {
+    setup("#course-learning", "active");
+    const user = userEvent.setup();
+    await user.click(
+      await screen.findByText(
+        "Freitextprüfung",
+        { exact: true },
+        { timeout: 5000 },
+      ),
+    );
+    expect(
+      await screen.findByRole("textbox", { name: "Prüfungstitel" }),
+    ).toBeVisible();
+    await user.click(screen.getByText("Fragenbank", { exact: true }));
+    expect(
+      await screen.findByText(
+        "H5P importieren",
+        { exact: true },
+        { timeout: 5000 },
+      ),
+    ).toBeVisible();
+  });
+
+  it("renders an old CMS curriculum bookmark with its published content and no editor", async () => {
+    fake.learningReads.course_content_studio = {
+      ...(fake.learningReads.course_content_studio as object),
+      published_version: 1,
+      published_at: "2026-03-10T10:00:00Z",
+      published_content: {
+        modules: [
+          {
+            id: "483fdf53-d5a8-40a6-b3d3-6eeb9185b52f",
+            title: "Published module",
+            description: "",
+            lessons: [],
+          },
+        ],
+      },
+    };
+    setup("?legacy=learning#course-curriculum");
+    expect(await screen.findByText("Published module")).toBeVisible();
+    expect(
+      screen.queryByRole("button", { name: "Modul hinzufügen" }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("does not offer an exam schedule on an old CMS bookmark for a new course", async () => {
+    fake.workspace.exams = {
+      required: false,
+      version: 0,
+      can_edit: true,
+      documents: [],
+    };
+    setup("?legacy=learning#course-exam");
+    await waitFor(() =>
+      expect(fake.rpc).toHaveBeenCalledWith("course_exam_state", {
+        p_run_id: "course-a",
+      }),
+    );
+    expect(
+      screen.queryByRole("heading", { name: "Klausur planen" }),
+    ).not.toBeInTheDocument();
+    expect(document.getElementById("course-exam")).toBeNull();
+  });
+
+  it("continues a published CMS text exam while keeping draft creation hidden", async () => {
+    const published = {
+      revision: 1,
+      title: "Published text exam",
+      published_at: "2026-03-10T08:00:00Z",
+    };
+    fake.learningReads.course_text_exam = {
+      ...(fake.learningReads.course_text_exam as object),
+      head_revision: 2,
+      versions: [
+        { revision: 2, title: "Unpublished text exam", published_at: null },
+        published,
+      ],
+      exam: {
+        ...published,
+        opens_at: "2026-03-10T09:00:00Z",
+        closes_at: "2026-03-10T11:00:00Z",
+        deadline: "2026-03-10T11:00:00Z",
+        pass_percent: 50,
+        questions: [{ prompt: "Explain a fictional process", max_points: 10 }],
+      },
+    };
+    setup("?legacy=learning#course-learning");
+    await userEvent.click(
+      await screen.findByText("Freitextprüfung", { exact: true }),
+    );
+    expect(
+      await screen.findByRole("heading", { name: "Published text exam" }),
+    ).toBeVisible();
+    expect(fake.rpc).toHaveBeenCalledWith(
+      "course_text_exam",
+      expect.objectContaining({ p_revision: 1 }),
+    );
+    expect(screen.queryByText("Unpublished text exam")).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("textbox", { name: "Prüfungstitel" }),
+    ).not.toBeInTheDocument();
   });
 
   it("connects learner quiz, feedback and completion without staff controls", async () => {
@@ -1359,14 +1564,14 @@ it("hides the loaded Premium workspace offline and rechecks it on reconnect", as
 });
 
 it.each([false, true])(
-  "holds the curriculum draft offscreen until reconnect is authorized (revoked: %s)",
+  "holds the Academy curriculum draft offscreen until reconnect is authorized (revoked: %s)",
   async (revoked) => {
     const connectivity = vi.spyOn(window.navigator, "onLine", "get");
     connectivity.mockReturnValue(true);
     try {
       fake.workspace.lms_enabled = false;
       fake.workspace.access.lms_enabled = false;
-      const client = setup("#course-curriculum");
+      const client = setup("#course-curriculum", "active");
       fireEvent.click(
         await screen.findByRole("button", { name: "Modul hinzufügen" }),
       );

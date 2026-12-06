@@ -1,4 +1,4 @@
-/** Native exam authoring, timed submission and private grade release in the owned QA stack. */
+/** Existing native exam submission and private grade release in the owned QA stack. */
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { expect, test } from "@playwright/test";
@@ -58,39 +58,63 @@ test("a learner recovers private text, submits once and sees only the released g
   test.setTimeout(120_000);
   const { manager, learner, run, suffix } =
     await createAssessmentCourse("text exam");
-  const workspace = `/courses/${run}/workspace?legacy=learning#course-learning`;
+  const workspace = `/courses/${run}/workspace#course-learning`;
   const readExam = () =>
     checked(learner.client.rpc("course_text_exam", { p_run_id: run }), {
       requireData: true,
     });
   const title = `Routing exam ${suffix}`;
   const prompt = "Explain what happens when no more specific route matches.";
-  const localMinute = (offset: number) =>
-    new Date(Date.now() + offset).toISOString().slice(0, 16);
-  await login(page, manager.email);
-  await page.goto(workspace);
-  const staffExam = page.locator("#course-learning");
-  await page.getByText("Freitextprüfung", { exact: true }).click();
-  await page.getByLabel("Prüfungstitel").fill(title);
-  await page.getByLabel("Öffnet").fill(localMinute(3_600_000));
-  await page.getByLabel("Schließt").fill(localMinute(7_200_000));
-  await page.getByLabel("Aufgabentext").fill(prompt);
-  await page.getByLabel("Maximale Punktzahl").fill("10");
-  await staffExam
-    .getByRole("button", { name: "Entwurf speichern", exact: true })
-    .click();
-  await expect(
-    staffExam.getByText("Gespeichert.", { exact: true }),
-  ).toBeVisible();
+  const now = Date.now();
+  const draftRevision = await checked(
+    manager.client.rpc("course_text_exam_action", {
+      p_run_id: run,
+      p_action: "save_exam",
+      p_revision: null,
+      p_expected: 0,
+      p_payload: {
+        title,
+        opens_at: new Date(now + 3_600_000).toISOString(),
+        closes_at: new Date(now + 7_200_000).toISOString(),
+        pass_percent: 60,
+        questions: [{ prompt, max_points: 10 }],
+      },
+    }),
+    { requireData: true },
+  );
   expect((await readExam()).exam).toBeNull();
-  await page
-    .getByRole("button", { name: "Prüfung veröffentlichen", exact: true })
-    .click();
-  await page
-    .getByRole("dialog")
-    .getByRole("button", { name: "Prüfung veröffentlichen", exact: true })
-    .click();
-  await expect.poll(async () => (await readExam()).exam?.title).toBe(title);
+
+  await login(page, manager.email);
+  await page.goto(`/courses/${run}/workspace?legacy=learning#course-learning`);
+  const staffExam = page.locator("#course-learning");
+  await expect(
+    staffExam.getByRole("region", { name: "Mini-Quiz" }),
+  ).toBeVisible();
+  await expect(
+    staffExam.getByText("Freitextprüfung", { exact: true }),
+  ).toHaveCount(0);
+  await checked(
+    manager.client.rpc("course_text_exam_action", {
+      p_run_id: run,
+      p_action: "publish",
+      p_revision: null,
+      p_expected: draftRevision,
+      p_payload: {},
+    }),
+    { requireData: true },
+  );
+  await page.goto(workspace);
+  await staffExam.getByText("Freitextprüfung", { exact: true }).click();
+  await expect(staffExam.getByText(title, { exact: true })).toBeVisible();
+  await expect(
+    staffExam.getByLabel("Prüfungstitel", { exact: true }),
+  ).toHaveCount(0);
+  await expect(
+    staffExam.getByRole("button", {
+      name: "Prüfung veröffentlichen",
+      exact: true,
+    }),
+  ).toHaveCount(0);
   const initial = (await readExam()).exam;
   expect(initial.questions).toBeNull();
   await staffExam

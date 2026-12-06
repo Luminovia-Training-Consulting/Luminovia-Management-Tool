@@ -139,9 +139,11 @@ function StaticScormPlayer({
 export function CourseScormPlayer({
   actor,
   course,
+  existingOnly = false,
 }: {
   actor: string;
   course: string;
+  existingOnly?: boolean;
 }) {
   const { t } = useTranslation("learning");
   const id = useId();
@@ -179,6 +181,9 @@ export function CourseScormPlayer({
   });
   const chosen = catalogue.data?.packages.find(({ id }) => id === selected);
   const active = catalogue.data?.packages.find(({ id }) => id === opened);
+  // The CMS materials list shows a legacy player only for an existing publication.
+  if (existingOnly && (!online || !catalogue.data?.packages.length))
+    return null;
   return (
     <section
       className="panel learning-panel space-y-3"
