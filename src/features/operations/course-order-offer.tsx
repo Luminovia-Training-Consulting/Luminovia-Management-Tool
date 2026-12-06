@@ -72,17 +72,25 @@ export function CourseOrderOffer({
           {t("confirmedCourseLecturers", { names: lecturers.join(", ") })}
         </span>
       ) : null}
-      {job && <JobPricingPanel job={job} openOnLink />}
-      {ownTerms && (
+      {offer.company_internal ? (
         <span>
-          {t("courseOrderOwnFee", {
-            amount: money(
-              ownTerms.total_amount,
-              ownTerms.currency,
-              i18n.language,
-            ),
-          })}
+          {i18n.getFixedT(i18n.language, "platform")("internalStaffing")}
         </span>
+      ) : (
+        <>
+          {job && <JobPricingPanel job={job} openOnLink />}
+          {ownTerms && (
+            <span>
+              {t("courseOrderOwnFee", {
+                amount: money(
+                  ownTerms.total_amount,
+                  ownTerms.currency,
+                  i18n.language,
+                ),
+              })}
+            </span>
+          )}
+        </>
       )}
       <div className="operations-actions">
         {assignment?.can_manage &&

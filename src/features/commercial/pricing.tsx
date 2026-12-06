@@ -24,6 +24,7 @@ import {
   commissionReportJobQuery,
   offerPolicyQuery,
   parseCourseCommission,
+  revenueTotals,
   splitFee,
 } from "./commission-api";
 import "./platform-i18n";
@@ -44,12 +45,14 @@ export function RoleFeePreview({
   currency,
   access,
   platformPercent,
+  grossLabel,
 }: {
   gross: number;
   grossRate?: number;
   currency: string;
   access: CommissionAccess | undefined;
   platformPercent?: number | null;
+  grossLabel?: string;
 }) {
   const { t, i18n } = useTranslation("platform");
   const de = i18n.language.startsWith("de"),
@@ -77,6 +80,7 @@ export function RoleFeePreview({
         )}
         <FeeSplitPreview
           gross={gross}
+          grossLabel={grossLabel}
           percent={lecturerPercent}
           currency={currency}
         />
@@ -94,6 +98,7 @@ export function RoleFeePreview({
       </h3>
       <FeeSplitPreview
         gross={gross}
+        grossLabel={grossLabel}
         percent={regularPercent}
         currency={currency}
       />
@@ -109,6 +114,7 @@ export function RoleFeePreview({
       </h3>
       <FeeSplitPreview
         gross={gross}
+        grossLabel={grossLabel}
         percent={seniorPercent}
         currency={currency}
       />
@@ -126,16 +132,14 @@ function FeeSplitPreview({
   gross,
   percent,
   currency,
-  lecturerAmount,
   grossLabel,
 }: {
   gross: number;
   percent: number;
   currency: string;
-  lecturerAmount?: number;
   grossLabel?: string;
 }) {
-  const { t, i18n } = useTranslation("platform");
+  const { t } = useTranslation("platform");
   if (
     !Number.isFinite(gross) ||
     !Number.isFinite(percent) ||
@@ -145,29 +149,125 @@ function FeeSplitPreview({
     percent > 100
   )
     return null;
-  const split =
-    lecturerAmount === undefined
-      ? splitFee(gross, percent)
-      : {
-          gross,
-          lecturer: lecturerAmount,
-          platform: Math.round((gross - lecturerAmount) * 100) / 100,
-        };
   return (
-    <div className="platform-split" role="group" aria-label={t("pricePreview")}>
+    <FeeSplitAmounts
+      {...splitFee(gross, percent)}
+      currency={currency}
+      grossLabel={grossLabel}
+      label={t("pricePreview")}
+    />
+  );
+}
+
+function FeeSplitAmounts({
+  gross,
+  lecturer,
+  platform,
+  currency,
+  grossLabel,
+  label,
+}: ReturnType<typeof splitFee> & {
+  currency: string;
+  grossLabel?: string;
+  label: string;
+}) {
+  const { t, i18n } = useTranslation("platform");
+  return (
+    <div className="platform-split" role="group" aria-label={label}>
       <div>
         <span>{grossLabel ?? t("grossTotal")}</span>
-        <strong>{money(split.gross, currency, i18n.language)}</strong>
+        <strong>{money(gross, currency, i18n.language)}</strong>
       </div>
       <div>
         <span>{t("lecturerShare")}</span>
-        <strong>{money(split.lecturer, currency, i18n.language)}</strong>
+        <strong>{money(lecturer, currency, i18n.language)}</strong>
       </div>
       <div>
         <span>{t("platformShare")}</span>
-        <strong>{money(split.platform, currency, i18n.language)}</strong>
+        <strong>{money(platform, currency, i18n.language)}</strong>
       </div>
     </div>
+  );
+}
+
+function RecordedFee({
+  record,
+  label,
+  grossLabel,
+}: {
+  record: CommissionRecord;
+  label: string;
+  grossLabel?: string;
+}) {
+  const { t, i18n } = useTranslation("platform");
+  if (
+    record.pricing_model === "commission" &&
+    record.gross_total_amount !== null &&
+    record.platform_total_amount !== null
+  )
+    return (
+      <FeeSplitAmounts
+        gross={Number(record.gross_total_amount)}
+        lecturer={Number(record.lecturer_net_total_amount)}
+        platform={Number(record.platform_total_amount)}
+        currency={record.currency}
+        grossLabel={grossLabel}
+        label={label}
+      />
+    );
+  return (
+    <p>
+      {t("netTotal")}{" "}
+      <strong>
+        {money(
+          record.lecturer_net_total_amount,
+          record.currency,
+          i18n.language,
+        )}
+      </strong>
+    </p>
+  );
+}
+
+/** Each accepted position retains its own original-currency financial snapshot. */
+function ConfirmedFees({
+  claims,
+  perPosition,
+}: {
+  claims: CommissionRecord[];
+  perPosition: boolean;
+}) {
+  const { t } = useTranslation("platform");
+  return (
+    <>
+      {claims.length > 1 &&
+        revenueTotals(claims)
+          .filter(({ unknown, count }) => !unknown && count > 1)
+          .map(({ currency, accepted, lecturer, platform }) => (
+            <FeeSplitAmounts
+              key={currency}
+              gross={accepted}
+              lecturer={lecturer}
+              platform={platform}
+              currency={currency}
+              grossLabel={t("confirmedGrossTotal")}
+              label={t("confirmedGrossTotal")}
+            />
+          ))}
+      {claims.map((claim) => (
+        <section key={claim.claim_id}>
+          <h3>{claim.lecturer_name || t("confirmedPosition")}</h3>
+          <RecordedFee
+            record={claim}
+            label={t("confirmedPosition")}
+            grossLabel={perPosition ? t("grossPositionTotal") : undefined}
+          />
+        </section>
+      ))}
+      {claims.some(({ pricing_model }) => pricing_model === "legacy_net") && (
+        <p className="muted">{t("legacyPricing")}</p>
+      )}
+    </>
   );
 }
 
@@ -351,30 +451,40 @@ export function JobPricingPanel({
   job: Job;
   openOnLink: boolean;
 }) {
-  const { t } = useTranslation("platform");
+  const { t, i18n } = useTranslation("platform");
   const { session } = useAuth();
   const actor = session!.user.id;
   const access = useQuery(commissionAccessQuery(actor));
   const fullFinance = Boolean(access.data?.can_manage_gross);
   const scopedPricing = Boolean(access.data?.can_manage_own_course_pricing);
   const canPrice = fullFinance || scopedPricing;
+  const billable = !job.company_internal;
   const report = useQuery({
     ...commissionReportJobQuery(actor, job.id),
-    enabled: fullFinance,
+    enabled: fullFinance && billable,
   });
   const policy = useQuery({
     ...offerPolicyQuery(actor, job.id),
-    enabled: canPrice,
+    enabled: canPrice && billable,
     retry: (count, error) =>
       count < 1 && (!("code" in error) || error.code !== "42501"),
   });
   const lifecycle = useQuery({
     ...lifecycleQuery(actor, job.id),
-    enabled: canPrice,
+    enabled: canPrice && billable,
   });
   const [editing, setEditing] = useState(false);
-  if (!access.data || !canPrice) return null;
-  if ((fullFinance && report.isPending) || policy.isPending) return <Loading />;
+  if (!access.data || !canPrice || !billable) return null;
+  const rows = fullFinance ? (report.data ?? []) : [];
+  const confirmed = rows.filter(({ claim_id }) => claim_id !== null);
+  const offer = rows.find(({ claim_id }) => claim_id === null);
+  const needsOfferPolicy =
+    !confirmed.length && offer?.pricing_model !== "legacy_net";
+  if (
+    (fullFinance && report.isPending) ||
+    (needsOfferPolicy && policy.isPending)
+  )
+    return <Loading />;
   if (
     !fullFinance &&
     policy.error &&
@@ -382,7 +492,7 @@ export function JobPricingPanel({
     policy.error.code === "42501"
   )
     return null;
-  if ((fullFinance && report.isError) || policy.isError)
+  if ((fullFinance && report.isError) || (needsOfferPolicy && policy.isError))
     return (
       <ErrorState
         retry={() => {
@@ -391,7 +501,6 @@ export function JobPricingPanel({
         }}
       />
     );
-  const record = fullFinance ? report.data?.[0] : undefined;
   const scopePolicy =
     policy.data?.gross_amount != null && policy.data.gross_total_amount != null
       ? {
@@ -402,9 +511,14 @@ export function JobPricingPanel({
   const locked =
     lifecycle.isPending ||
     lifecycle.isError ||
+    policy.isError ||
     !lifecycle.data?.can_edit ||
     (job.status !== "draft" && job.status !== "published") ||
-    Boolean(fullFinance && report.data?.some((row) => row.claim_id));
+    confirmed.length > 0;
+  const perPosition = (job.capacity ?? 1) > 1 || confirmed.length > 1;
+  const grossLabel = perPosition ? t("grossPositionTotal") : undefined;
+  const grossBudget =
+    fullFinance && perPosition ? lifecycle.data?.gross_budget : null;
   return (
     <details
       className="job-detail-disclosure"
@@ -414,34 +528,47 @@ export function JobPricingPanel({
     >
       <summary>{t("pricingTitle")}</summary>
       <div className="job-disclosure-content">
-        {record?.pricing_model === "commission" &&
-        record.gross_total_amount !== null ? (
-          record.claim_id || !policy.data ? (
-            <FeeSplitPreview
-              gross={Number(record.gross_total_amount)}
-              percent={Number(record.platform_percent)}
-              currency={record.currency}
-              lecturerAmount={Number(record.lecturer_net_total_amount)}
+        {grossBudget != null && (
+          <p>
+            {t("offeredGrossBudget")}{" "}
+            <strong>{money(grossBudget, job.currency, i18n.language)}</strong>
+          </p>
+        )}
+        {confirmed.length > 0 ? (
+          <ConfirmedFees claims={confirmed} perPosition={perPosition} />
+        ) : offer?.pricing_model === "commission" &&
+          offer.gross_total_amount !== null &&
+          policy.data ? (
+          <RoleFeePreview
+            gross={Number(offer.gross_total_amount)}
+            currency={offer.currency}
+            grossRate={Number(offer.gross_amount)}
+            grossLabel={grossLabel}
+            platformPercent={policy.data.platform_percent_override}
+            access={{ ...access.data, ...policy.data }}
+          />
+        ) : offer ? (
+          <>
+            <RecordedFee
+              record={offer}
+              label={t("pricePreview")}
+              grossLabel={grossLabel}
             />
-          ) : (
-            <RoleFeePreview
-              gross={Number(record.gross_total_amount)}
-              currency={record.currency}
-              grossRate={Number(record.gross_amount)}
-              platformPercent={policy.data.platform_percent_override}
-              access={{ ...access.data, ...policy.data }}
-            />
-          )
+            {offer.pricing_model === "legacy_net" && (
+              <p className="muted">{t("legacyPricing")}</p>
+            )}
+          </>
         ) : scopePolicy ? (
           <RoleFeePreview
             gross={scopePolicy.gross_total_amount}
             grossRate={scopePolicy.gross_amount}
+            grossLabel={grossLabel}
             currency={job.currency}
             platformPercent={policy.data?.platform_percent_override}
             access={access.data}
           />
         ) : (
-          <p className="muted">{t("legacyPricing")}</p>
+          <p className="muted">{t("privateCompensation")}</p>
         )}
         {locked ? (
           <p className="muted commercial-small">{t("acceptedImmutable")}</p>
@@ -469,7 +596,7 @@ export function JobPricingPanel({
             <EditPrice
               actor={actor}
               job={job}
-              record={record ?? scopePolicy}
+              record={offer ?? scopePolicy}
               access={access.data}
               platformPercentOverride={policy.data?.platform_percent_override}
               onDone={() => setEditing(false)}

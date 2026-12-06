@@ -213,6 +213,7 @@ export const commissionReportJobQuery = (actor: string, job: string) =>
       const { data, error } = await db()
         .rpc("commission_report", { p_organisation_id: null })
         .eq("job_id", job)
+        .order("claim_id")
         .abortSignal(signal);
       if (error) throw error;
       return (data ?? []) as CommissionRecord[];

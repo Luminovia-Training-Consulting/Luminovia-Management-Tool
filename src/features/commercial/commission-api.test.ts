@@ -199,7 +199,8 @@ describe("commission report request scope", () => {
     const abortSignal = vi
       .fn()
       .mockResolvedValue({ data: [selected], error: null });
-    const eq = vi.fn(() => ({ abortSignal }));
+    const order = vi.fn(() => ({ abortSignal }));
+    const eq = vi.fn(() => ({ order }));
     rpc.mockReset().mockReturnValue({ eq });
 
     const client = new QueryClient();
@@ -210,6 +211,7 @@ describe("commission report request scope", () => {
       p_organisation_id: null,
     });
     expect(eq).toHaveBeenCalledExactlyOnceWith("job_id", selected.job_id);
+    expect(order).toHaveBeenCalledExactlyOnceWith("claim_id");
     expect(abortSignal).toHaveBeenCalledExactlyOnceWith(
       expect.any(AbortSignal),
     );

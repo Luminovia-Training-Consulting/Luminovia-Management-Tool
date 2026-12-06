@@ -281,6 +281,13 @@ const pairs: Record<string, [string, string]> = {
   exportRevenue: ["Aufteilung als CSV", "Export fee split CSV"],
   configurePrice: ["Preisaufteilung bearbeiten", "Edit fee split"],
   pricingTitle: ["Auftragspreis & Aufteilung", "Assignment price & split"],
+  confirmedGrossTotal: [
+    "Auftragspreis für bestätigte Positionen",
+    "Total fee for confirmed positions",
+  ],
+  confirmedPosition: ["Bestätigte Position", "Confirmed position"],
+  grossPositionTotal: ["Auftragspreis je Position", "Total fee per position"],
+  offeredGrossBudget: ["Bruttobudget laut Angebot", "Quoted gross budget"],
   acceptedImmutable: [
     "Die angenommene Preisaufteilung ist unveränderlich.",
     "The accepted fee split is immutable.",
