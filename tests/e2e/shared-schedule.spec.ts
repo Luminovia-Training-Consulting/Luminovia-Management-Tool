@@ -394,8 +394,8 @@ async function sharedSchedule(
     });
     await page.goto("/admin/finance");
     const revenue = page.locator(".platform-revenue");
-    const revenueFilters = revenue.getByText(/^(Umsätze filtern|Filter revenue)$/, {
-      selector: "summary",
+    const revenueFilters = revenue.locator("summary").filter({
+      hasText: /^(Umsätze filtern|Filter revenue)$/,
     });
     await revenueFilters.click();
     await revenue.getByRole("searchbox", {
