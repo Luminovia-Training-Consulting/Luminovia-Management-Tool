@@ -644,7 +644,7 @@ export function JobDiscovery() {
       {teaching && <MyJobWaitlist />}
       <div className="result-tools">
         <p className="result-filter-context" role="status">
-          {query.isSuccess ? t("loaded", { count: items.length }) : ""}
+          {filters && pages ? t("loaded", { count: items.length }) : ""}
         </p>
         <ResultFilter
           label={t("filterOptions")}
