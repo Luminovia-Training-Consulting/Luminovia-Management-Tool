@@ -4,7 +4,7 @@
  * resource access around Storage reads; qualification evidence has its own
  * exact-version authorization context.
  */
-import {withRequestLogging} from "../_shared/request-logging.ts";
+import { withRequestLogging } from "../_shared/request-logging.ts";
 import {
   readMatchingFileBytes,
   sha256FileHex,
@@ -171,7 +171,11 @@ Deno.serve(withRequestLogging("files", async (request: Request) => {
       return json(401, { error: "authentication_required" });
     }
     const actor = auth.data.user.id;
-    const verifyPortalFile = fileVerification();
+    const verifyPortalFile = fileVerification({
+      mode: Deno.env.get("PORTAL_FILE_MALWARE_SCAN"),
+      hostname: Deno.env.get("PORTAL_CLAMAV_HOST"),
+      port: Deno.env.get("PORTAL_CLAMAV_PORT"),
+    });
     const requireProfile = async () => {
       const profile = await user.from("profiles").select("id,active").eq(
         "id",
@@ -622,7 +626,7 @@ Deno.serve(withRequestLogging("files", async (request: Request) => {
         return json(200, { document: doc });
       }
       if (doc.status === "rejected") {
-        return json(422, { error: "file_rejected", document_id: doc.id });
+        return json(422, { error: "scan_rejected", document_id: doc.id });
       }
       const protectedScan = async (
         action: string,
@@ -717,24 +721,65 @@ Deno.serve(withRequestLogging("files", async (request: Request) => {
         if (!storedBytes) return json(409, { error: "idempotency_conflict" });
         const digest = incomingDigest;
         if (!protectedUpload) {
-          await service.from("document_versions").update({ status: "scanning" })
-            .eq("id", reservation.version_id);
-          await service.from("documents").update({ status: "scanning" }).eq(
-            "id",
-            doc.id,
-          ).eq("current_version_id", reservation.version_id);
+          const versionStarted = await service.from("document_versions")
+            .update({ status: "scanning" }).eq("id", reservation.version_id);
+          if (versionStarted.error) {
+            return json(503, { error: "upload_failed" });
+          }
+          const documentStarted = await service.from("documents")
+            .update({ status: "scanning" }).eq(
+              "id",
+              doc.id,
+            ).eq("current_version_id", reservation.version_id);
+          if (documentStarted.error) {
+            return json(503, { error: "upload_failed" });
+          }
         }
-        // Actual MIME, signature, size, archive, and image-structure checks run before bytes reach staging.
-        let verdict: { accepted: true; version: string };
+        // A scanner failure or confirmed rejection keeps the stored version
+        // quarantined. No bytes reach the clean bucket before a clean verdict.
+        const recordFailure = async (
+          action: "scan_error" | "rejected",
+          scannerVersion: string | null,
+        ) => {
+          const hash = action === "rejected" ? digest : null;
+          if (protectedUpload) {
+            await protectedScan(action, lease, hash, scannerVersion);
+            return null;
+          }
+          const failure = await service.rpc(
+            "record_document_upload_scan_failure",
+            {
+              p_document_id: doc.id,
+              p_version_id: reservation.version_id,
+              p_lease_id: lease,
+              p_outcome: action,
+              p_sha256: hash,
+              p_scanner_version: scannerVersion,
+            },
+          );
+          if (failure.error?.code === "42501") throw new Error("access_denied");
+          if (failure.error?.code === "PT409") {
+            return json(409, { error: "version_superseded" });
+          }
+          return failure.error ? json(503, { error: "upload_failed" }) : null;
+        };
+        let verdict: { clean: boolean; version: string };
         try {
           verdict = await verifyPortalFile(storedBytes);
         } catch {
-          return json(503, {
-            error: "file_validation_unavailable",
+          await currentDocument();
+          return await recordFailure("scan_error", null) ?? json(503, {
+            error: "scanner_unavailable",
             document_id: doc.id,
           });
         }
-        await currentDocument(); // Membership can change while upload bytes are validated.
+        await currentDocument(); // Membership can change while bytes are scanned.
+        if (!verdict.clean) {
+          return await recordFailure("rejected", verdict.version) ?? json(422, {
+            error: "scan_rejected",
+            document_id: doc.id,
+          });
+        }
         if (doc.kind === "invoice") {
           const permission = await user.rpc("can_finalize_invoice_upload", {
             p_document_id: doc.id,

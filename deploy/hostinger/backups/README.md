@@ -1,5 +1,11 @@
 # Daily complete encrypted recovery sets
 
+## Point-in-time recovery rehearsal
+
+Run `node deploy/hostinger/backups/test-pitr-rehearsal.mjs` with the reviewed PostgreSQL image already available on a disposable Docker runner. The exercise creates and verifies a physical base backup, archives WAL, then restores to a target between two committed fictional transactions. It checks that an earlier write survived and a later write and deletion were excluded. It runs in its own networkless container and uses no live paths.
+
+The local PostgreSQL 17.12 replay fixture passed this database-only exercise. Live PITR also requires independent WAL retention, a regular physical base backup and recovery of protected configuration and file versions aligned to the chosen database point. The logical backup and off-site reader provide versioned complete snapshots. Use a matching Storage recovery point before reopening access after PITR.
+
 This module backs up the authorised self-hosted development VPS. It is a recovery set of application data, secrets, configuration and software inventories. A provider full-disk snapshot is a separate service; this module does not duplicate the operating system binaries or Docker image layers and does not call a paid storage API.
 
 The daily unit runs at **02:00 UTC**, with a persistent catch-up timer. Operating system maintenance can run at 03:00 UTC after the freshness gate. The controller acquires `/run/lock/luminovia-maintenance.lock` **first**, then `private/updates/updater.lock`, matching the application/OS maintenance order. Do not add a second outer global `flock` to the backup unit. Concurrent maintenance waits rather than changing Docker or data during the backup.

@@ -40,7 +40,7 @@ export const operationsRpcDocumentation = {
   organisation_contracts: {
     summary: "List format-validated private PDFs filed for one company",
     description:
-      "Internal edition only. Active company members see format-validated member uploads for their own current company only. Files are not scanned for malware. Authorised staff with organisations.manage and contracts.manage also see staff-filed PDFs, including archived companies. Returns up to 30 contracts in descending creation-time and ID order. If has_more is true, send both cursor fields from the last item. Download through the private files gateway; no Storage URL is returned.",
+      "Internal edition only. Active company members see format-validated member uploads for their own current company only. Malware scanning also applies if enabled for this installation. Authorised staff with organisations.manage and contracts.manage also see staff-filed PDFs, including archived companies. Returns up to 30 contracts in descending creation-time and ID order. If has_more is true, send both cursor fields from the last item. Download through the private files gateway; no Storage URL is returned.",
     parameters: {
       p_organisation_id: id,
       p_before_at: { type: "string", format: "date-time" },

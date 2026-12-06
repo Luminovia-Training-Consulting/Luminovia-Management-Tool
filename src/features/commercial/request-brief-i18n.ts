@@ -43,8 +43,8 @@ const pairs: Record<string, [string, string]> = {
   ],
   files: ["Freigegebene Anfrageunterlagen", "Shared request documents"],
   fileHint: [
-    "Nur eigene Materialien oder Berichte freigeben. Format und Inhalt werden geprüft, aber nicht auf Malware gescannt. Die konkrete Dateiversion wird für diese Organisation freigegeben. Verträge, Lebensläufe, Nachweise und Rechnungen sind hier ausgeschlossen.",
-    "Share only your own materials or reports. Format and content are validated, but files are not scanned for malware. The exact file version is shared with this organisation. Contracts, CVs, evidence and invoices are excluded here.",
+    "Nur eigene Materialien oder Berichte freigeben. Format und Inhalt werden geprüft. Bei aktiviertem Malware-Schutz erfolgt eine zusätzliche Prüfung vor der Freigabe. Die konkrete Dateiversion wird für diese Organisation freigegeben. Verträge, Lebensläufe, Nachweise und Rechnungen sind hier ausgeschlossen.",
+    "Share only your own materials or reports. Format and content are validated. Malware scanning also applies if enabled for this installation. The exact file version is shared with this organisation. Contracts, CVs, evidence and invoices are excluded here.",
   ],
   upload: [
     "Datei prüfen, hochladen und freigeben",

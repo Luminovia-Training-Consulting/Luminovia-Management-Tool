@@ -60,13 +60,16 @@ it.each([
   client.clear();
 });
 it.each([
-  ["de", "kein Malware-Scan"],
-  ["en", "files are not scanned for malware"],
-])("discloses the file-validation limit in %s", async (language, notice) => {
-  await i18n.changeLanguage(language);
-  const copy = i18n.t("types", { ns: "files" });
-  expect(copy.toLowerCase()).toContain(notice.toLowerCase());
-});
+  ["de", "bei aktiviertem Malware-Schutz"],
+  ["en", "if enabled for this installation"],
+])(
+  "describes when the additional malware check applies in %s",
+  async (language, notice) => {
+    await i18n.changeLanguage(language);
+    const copy = i18n.t("types", { ns: "files" });
+    expect(copy.toLowerCase()).toContain(notice.toLowerCase());
+  },
+);
 it("does not reuse another version when the authorized lookup fails", async () => {
   const eq = vi.fn().mockReturnThis();
   state.query.mockReturnValue({

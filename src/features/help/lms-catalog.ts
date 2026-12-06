@@ -36,7 +36,7 @@ const lmsHelpGuides: GuideModule[] = [
       ],
       en: [
         "Ask the course coordinator to check your enrolment for that course. A company invitation alone does not enrol you in a course.",
-        "For missing files, ask the instructor to check learner visibility and the file's validation status. Files are not scanned for malware.",
+        "For missing files, ask the instructor to check learner visibility and the file's validation status. Malware scanning also applies if enabled for this installation.",
       ],
     },
     keywords: [
@@ -63,12 +63,12 @@ const lmsHelpGuides: GuideModule[] = [
     steps: {
       de: [
         "Öffne in der Kursübersicht den dir zugewiesenen Kurs. Prüfe die Termine, veröffentliche die Begrüßung und hinterlege bei Bedarf den Meetinglink.",
-        "Lade die Unterlagen hoch. Nach der Format- und Inhaltsprüfung gib die richtige Fassung für die gewünschte Gruppe frei. Es erfolgt kein Malware-Scan.",
+        "Lade die Unterlagen hoch. Nach der Format- und Inhaltsprüfung gib die richtige Fassung für die gewünschte Gruppe frei. Bei aktiviertem Malware-Schutz erfolgt eine zusätzliche Prüfung vor der Freigabe.",
         "Wähle in der Anwesenheitsliste den Termin und speichere die Einträge. Veröffentlichte Prüfungsaufgaben und Quiz erscheinen bei eingeschriebenen Teilnehmenden. Lösungsschlüssel sind dem Kursteam vorbehalten.",
       ],
       en: [
         "Open the assigned course from the course list. Check the sessions, publish a welcome and add a meeting link if needed.",
-        "Upload your materials. After format and content validation, share the correct version with the intended group. Files are not scanned for malware.",
+        "Upload your materials. After format and content validation, share the correct version with the intended group. Malware scanning also applies if enabled for this installation.",
         "Select the session in the attendance register and save its entries. Published exam papers and quizzes appear for enrolled learners. Answer keys are restricted to authorised course staff.",
       ],
     },

@@ -4,8 +4,8 @@ import { registerLearningTranslations } from "./register-learning-translations";
 const scormReviewTexts: Record<string, [string, string]> = {
   scormReviewTitle: ["SCORM-1.2-Paketprüfung", "SCORM 1.2 package review"],
   scormReviewHint: [
-    "Die Prüfung liest das Archiv lokal im Browser. Sie zeigt die Kursstruktur und den SHA-256-Fingerabdruck der geprüften ZIP-Datei. Erst die Veröffentlichung startet Upload und Formatprüfung. Es erfolgt kein Malware-Scan.",
-    "The review reads the archive locally in your browser. It shows the course outline and the SHA-256 fingerprint of the reviewed ZIP file. Publication starts the upload and format validation. Files are not scanned for malware.",
+    "Die Prüfung liest das Archiv lokal im Browser. Sie zeigt die Kursstruktur und den SHA-256-Fingerabdruck der geprüften ZIP-Datei. Erst die Veröffentlichung startet Upload und Formatprüfung. Bei aktiviertem Malware-Schutz erfolgt eine zusätzliche Prüfung vor der Freigabe.",
+    "The review reads the archive locally in your browser. It shows the course outline and the SHA-256 fingerprint of the reviewed ZIP file. Publication starts the upload and format validation. Malware scanning also applies if enabled for this installation.",
   ],
   scormReviewFile: ["SCORM-ZIP auswählen", "Choose SCORM ZIP"],
   scormReviewLimit: [

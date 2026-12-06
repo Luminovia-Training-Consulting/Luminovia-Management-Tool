@@ -1,5 +1,5 @@
 /**
- * Real Auth/HTTP checks for private document versions, format validation and access boundaries.
+ * Real Auth/HTTP checks for private document versions, scanning and access boundaries.
  * Separate fictional identities verify actual API results and denied access; responses are not browser mocks.
  */
 import assert from "node:assert/strict";
@@ -10,6 +10,7 @@ import {portalJsonResponse} from "./testing/openapi-contract.mjs";
 import {accountingTestPdf} from "./testing/accounting-pdf.mjs";
 
 process.loadEnvFile(".env.test.local");
+const malwareScanRequired = process.env.PORTAL_FILE_MALWARE_SCAN === "required";
 const url = process.env.SUPABASE_URL;
 assert.ok(
     url && ["127.0.0.1", "localhost", "[::1]"].includes(new URL(url).hostname),
@@ -130,8 +131,8 @@ try {
     assert.equal(retry.body.document.id, doc.id);
     const promotions = await checked(
         service.from("audit_events").select("actor_id")
-            .eq("action", "document.scan_clean").eq("resource_id", doc.id),
-        "Read the audit entry for the actual format-validated document",
+            .eq("action", malwareScanRequired ? "document.scan_clean" : "document.format_validated").eq("resource_id", doc.id),
+        "Read the audit entry for the actual verified document",
     );
     assert.deepEqual(promotions, [{actor_id: a.id}], "The successful upload and its retry record one promotion");
     const changedBytes = bytes.slice();
@@ -152,13 +153,52 @@ try {
         versions[0].sha256,
         createHash("sha256").update(bytes).digest("hex"),
     );
-    assert.equal(versions[0].scanner_version, "Luminovia file format validation v1");
+    if (malwareScanRequired) assert.match(versions[0].scanner_version, /^ClamAV /);
+    else assert.equal(versions[0].scanner_version, "Luminovia file format validation v1");
     const own = await download(a, doc.id);
     assert.equal(own.status, 200);
     assert.deepEqual(new Uint8Array(await own.arrayBuffer()), bytes);
     assert.equal(own.headers.get("cache-control"), "no-store, private");
     assert.equal(own.headers.get("x-content-type-options"), "nosniff");
     assert.match(own.headers.get("content-disposition"), /^attachment/);
+
+    if (malwareScanRequired) {
+        // EICAR is a harmless industry-standard detector fixture. Its bytes
+        // enter only the loopback-checked, disposable upload and scanner stack.
+        const fixture = new TextEncoder().encode([
+            "X5O!P%@AP[4\\PZX54(P^)7CC)7}$",
+            "EICAR-STANDARD-ANTIVIRUS-TEST-FILE!$H+H*",
+        ].join(""));
+        const rejectedClientId = randomUUID();
+        const rejectUpload = () => upload(a, fixture, "scanner-test.txt", {}, rejectedClientId);
+        const rejected = await rejectUpload();
+        assert.equal(rejected.status, 422);
+        assert.equal(rejected.body.error, "scan_rejected");
+        const denied = rejected.body.document_id;
+        const rejectedVersion = await checked(
+            service.from("document_versions")
+                .select("id,object_path,status,sha256,scanner_version").eq("document_id", denied)
+                .single(),
+            "Read the exact isolated rejected version",
+        );
+        assert.equal(rejectedVersion.status, "rejected");
+        assert.equal(rejectedVersion.sha256, createHash("sha256").update(fixture).digest("hex"));
+        assert.match(rejectedVersion.scanner_version, /^ClamAV /);
+        const quarantined = await service.storage.from("portal-quarantine").download(rejectedVersion.object_path);
+        assert.equal(quarantined.error, null);
+        assert.deepEqual(new Uint8Array(await quarantined.data.arrayBuffer()), fixture);
+        const clean = await service.storage.from("portal-clean").info(rejectedVersion.object_path);
+        assert.equal(clean.error?.code, "NoSuchKey", "Rejected uploads do not enter clean storage");
+        assert.notEqual((await download(a, denied, rejectedVersion.id)).status, 200);
+        assert.deepEqual(await rejectUpload(), rejected);
+        const findings = await checked(
+            service.from("audit_events").select("actor_id")
+                .eq("action", "document.scan_rejected").eq("resource_id", denied),
+            "Read the isolated rejection audit",
+        );
+        assert.deepEqual(findings, [{actor_id: a.id}]);
+        console.log("PASS: required ClamAV rejected the exact EICAR fixture and kept it private.");
+    }
 
     const cvBytes = accountingTestPdf("Fictional lecturer CV");
     const cvUpload = await upload(a, cvBytes, "Fictional CV.pdf", {kind: "cv"});

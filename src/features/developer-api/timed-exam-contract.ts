@@ -92,7 +92,7 @@ export function timedExamPaths(academy: boolean) {
     "/rest/v1/rpc/submit_course_exam": post(
       "submit_course_exam",
       "Submit a checked exam file",
-      "Requires the caller’s own format-validated upload and an open exam. Files are not scanned for malware. The first confirmed version is final. Repeating that version returns the original submission time.",
+      "Requires the caller’s own format-validated upload and an open exam. Malware scanning also applies if enabled for this installation. The first confirmed version is final. Repeating that version returns the original submission time.",
       z.strictObject({ ...run, p_version_id: z.uuid() }),
       examInstant,
       true,

@@ -300,7 +300,7 @@ export const courseContentOperationDocumentation = {
   course_content_studio: {
     summary: "Read authorised course curriculum and publication state",
     description:
-      "Requires an enabled LMS and current course access. Assigned staff receive the latest published curriculum, private draft and revision metadata. Participants receive only the exact published revision pinned to their active/completed enrolment; draft content and revision history are omitted. Archived modules and lessons are omitted from participant projections. Material references are resolved against current learner-visible format-validated course shares. Files are not scanned for malware. Completed legacy enrolments without a pinned content revision do not inherit future publications. Academy reads are available while the installation is active or in its permitted grace period.",
+      "Requires an enabled LMS and current course access. Assigned staff receive the latest published curriculum, private draft and revision metadata. Participants receive only the exact published revision pinned to their active/completed enrolment; draft content and revision history are omitted. Archived modules and lessons are omitted from participant projections. Material references are resolved against current learner-visible format-validated course shares. Malware scanning also applies if enabled for this installation. Completed legacy enrolments without a pinned content revision do not inherit future publications. Academy reads are available while the installation is active or in its permitted grace period.",
     parameters: { p_run_id: uuid },
     required: ["p_run_id"],
     result: courseContentStudio,

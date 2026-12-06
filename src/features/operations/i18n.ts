@@ -471,8 +471,8 @@ const pairs: Record<string, [string, string]> = {
   clients: ["Unternehmen", "Companies"],
   companyContracts: ["Unternehmensverträge", "Company contracts"],
   companyContractsIntro: [
-    "Private Vertragsablage. Auf Format und Inhalt geprüfte Uploads von Firmenmitgliedern sind für die eigene Firma und berechtigte Verwaltung sichtbar. Es erfolgt kein Malware-Scan. Uploads der Verwaltung bleiben intern.",
-    "Private contract storage. Member uploads validated for format and content are visible to the company and authorised staff. Files are not scanned for malware. Staff uploads remain internal.",
+    "Private Vertragsablage. Auf Format und Inhalt geprüfte Uploads von Firmenmitgliedern sind für die eigene Firma und berechtigte Verwaltung sichtbar. Bei aktiviertem Malware-Schutz erfolgt eine zusätzliche Prüfung vor der Freigabe. Uploads der Verwaltung bleiben intern.",
+    "Private contract storage. Member uploads validated for format and content are visible to the company and authorised staff. Malware scanning also applies if enabled for this installation. Staff uploads remain internal.",
   ],
   companyContractsArchived: [
     "Archiviert: Vorhandene Verträge bleiben abrufbar. Neue Uploads sind nicht möglich.",

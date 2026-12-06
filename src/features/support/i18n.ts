@@ -93,7 +93,7 @@ const en = {
   internalAttachment: "Visible only to authorised support staff",
   sharedAttachment: "Visible to the requester and authorised support staff",
   attachmentHint:
-    "A new dedicated file is checked for supported format and content, then linked to this ticket. Files are not scanned for malware. Linked evidence cannot be replaced or deleted through ordinary document controls.",
+    "A new dedicated file is checked for supported format and content, then linked to this ticket. Malware scanning also applies if enabled for this installation. Linked evidence cannot be replaced or deleted through ordinary document controls.",
   attachments: "Attachments",
   fileFailed:
     "The attachment was not confirmed. Retry with the same file or reload the ticket.",

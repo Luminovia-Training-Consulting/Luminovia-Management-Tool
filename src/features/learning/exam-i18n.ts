@@ -9,8 +9,8 @@ const pairs: Record<string, [string, string]> = {
     "This setting controls whether participants can see the course exam files.",
   ],
   learnerPublication: [
-    "Nach erfolgreicher Formatprüfung können eingeschriebene Teilnehmende diese PDF sofort herunterladen. Es erfolgt kein Malware-Scan.",
-    "Enrolled participants can download this PDF after format validation. Files are not scanned for malware.",
+    "Nach erfolgreicher Formatprüfung können eingeschriebene Teilnehmende diese PDF sofort herunterladen. Bei aktiviertem Malware-Schutz erfolgt eine zusätzliche Prüfung vor der Freigabe.",
+    "Enrolled participants can download this PDF after format validation. Malware scanning also applies if enabled for this installation.",
   ],
   learnerPublicationOff: [
     "Die formatgeprüfte PDF wird für diesen Kurs gespeichert. Teilnehmende sehen sie, sobald eine Prüfung erforderlich ist.",

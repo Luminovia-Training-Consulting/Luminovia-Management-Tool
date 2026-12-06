@@ -7,7 +7,7 @@
 [![Languages: German and English](https://img.shields.io/badge/Languages-DE%20%2F%20EN-172b4b)](#what-the-application-covers)
 [![Self-hosted](https://img.shields.io/badge/Deployment-Self--hosted-172b4b)](#documentation)
 
-A bilingual German/English management application for Luminovia Training & Consulting. The React/TypeScript PWA connects teaching offers and atomic whole-block claims with courses, calendars, private collaboration, format-validated private files and contract/invoice tracking. Files are not scanned for malware.
+A bilingual German/English management application for Luminovia Training & Consulting. The React/TypeScript PWA connects teaching offers and atomic whole-block claims with courses, calendars, private collaboration, format-validated private files and contract/invoice tracking. Format validation is the default. Operators can require private malware scanning for new document uploads. [Configure document scanning](docs/FILE-MALWARE-SCANNING.md)
 
 This repository contains the application and its local/self-hosted tooling. The public [Luminovia website](https://luminovia.org/) is a separate brand reference. Development acceptance does not establish production readiness.
 
@@ -65,7 +65,7 @@ See the [feature catalogue](docs/FEATURES.md) for the full inventory across edit
 
 Public `/help` provides searchable bilingual guidance. Signed-in users have a separate welcome guide and permission-aware tour. Start with the [user guide](docs/GUIDE.md#section-user-guide) or complete [project guides](README.md#documentation).
 
-PostgreSQL permissions and current resource membership are authoritative. Claims require online confirmation of all sessions, and accepted terms and compensation remain immutable. Private DMs, calendars and contracts have no blanket administrator read bypass. Files pass format/content validation and quarantine before authorized exact-version access; they are not malware-scanned. The browser receives only the public Supabase configuration, never service credentials.
+PostgreSQL permissions and current resource membership are authoritative. Claims require online confirmation of all sessions, and accepted terms and compensation remain immutable. Private DMs, calendars and contracts have no blanket administrator read bypass. Files pass format/content validation and quarantine before authorized exact-version access. The browser receives only the public Supabase configuration, never service credentials.
 
 ## Develop and verify
 

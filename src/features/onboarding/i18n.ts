@@ -52,7 +52,7 @@ const de = {
     "Starte Gespräche über das Personenverzeichnis und nutze die Chats, zu denen du gehörst. Kurs- und Gruppenräume haben eigene Mitgliedschaften. Interne Lehrendengespräche und Teilnehmendenkanäle bleiben getrennt; zusätzliche Wissensbereiche erscheinen je nach Berechtigung im Menü.",
   filesTitle: "Dateien sicher austauschen",
   filesBody:
-    "Im Dateibereich findest du freigegebene Unterlagen. Wähle beim Hochladen den passenden Zusammenhang und prüfe die Sichtbarkeit. Format und Inhalt werden geprüft, Dateien jedoch nicht auf Malware gescannt. Private Dateien sind keine öffentlich teilbaren Links.",
+    "Im Dateibereich findest du freigegebene Unterlagen. Wähle beim Hochladen den passenden Zusammenhang und prüfe die Sichtbarkeit. Format und Inhalt werden geprüft. Bei aktiviertem Malware-Schutz erfolgt eine zusätzliche Prüfung vor der Freigabe. Private Dateien sind keine öffentlich teilbaren Links.",
   contractsTitle: "Vereinbarungen prüfen",
   contractsBody:
     "Prüfe deine eigenen verfügbaren Vertragsunterlagen und die für einen Auftrag geforderten Voraussetzungen. Bereits angenommene Aufträge behalten ihre bestätigten Konditionen. Du erhältst dadurch keinen Einblick in private Verträge anderer Personen.",
@@ -114,7 +114,7 @@ const en: Record<keyof typeof de, string> = {
     "Start conversations from the people directory and use the chats you belong to. Course and group rooms have separate memberships. Internal lecturer discussions and participant channels remain separate; additional knowledge areas appear in the menu according to your permissions.",
   filesTitle: "Share files safely",
   filesBody:
-    "Find authorised materials in Files. Choose the right context and review visibility when uploading. Format and content are checked, but files are not scanned for malware. Private files do not provide publicly shareable links.",
+    "Find authorised materials in Files. Choose the right context and review visibility when uploading. Format and content are checked. Malware scanning also applies if enabled for this installation. Private files do not provide publicly shareable links.",
   contractsTitle: "Review your agreements",
   contractsBody:
     "Check your own available contract documents and any prerequisites for an assignment. Accepted assignments retain their confirmed terms. This does not give you access to other people's private contracts.",

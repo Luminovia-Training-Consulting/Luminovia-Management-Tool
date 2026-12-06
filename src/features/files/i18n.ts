@@ -28,12 +28,12 @@ const pairs: Record<string, [string, string]> = {
   chooseAnother: ["Andere Datei auswählen", "Choose another file"],
   removeSelection: ["Auswahl entfernen", "Remove selection"],
   types: [
-    "PDF, Bilder, TXT und Office-Dateien · bis 100 MiB. Format und Inhalt werden geprüft; kein Malware-Scan.",
-    "PDF, images, TXT and Office files · up to 100 MiB. Format and content are checked; files are not scanned for malware.",
+    "PDF, Bilder, TXT und Office-Dateien · bis 100 MiB. Format und Inhalt werden geprüft. Bei aktiviertem Malware-Schutz erfolgt eine zusätzliche Prüfung vor der Freigabe.",
+    "PDF, images, TXT and Office files · up to 100 MiB. Format and content are checked. Malware scanning also applies if enabled for this installation.",
   ],
   sourceTypes: [
-    "Nur die Original-PDF mit der Prüfsumme dieser Quelle. Das Format wird geprüft; es erfolgt kein Malware-Scan.",
-    "Use the original PDF matching this source checksum. Its format is checked; it is not scanned for malware.",
+    "Nur die Original-PDF mit der Prüfsumme dieser Quelle. Das Format wird geprüft. Bei aktiviertem Malware-Schutz erfolgt eine zusätzliche Prüfung vor der Freigabe.",
+    "Use the original PDF matching this source checksum. Its format is checked. Malware scanning also applies if enabled for this installation.",
   ],
   source_mismatch: [
     "Diese PDF gehört zu einer anderen Dateiversion. Wähle die Originaldatei dieser Quelle.",

@@ -1062,8 +1062,8 @@ const pairs: Record<string, [string, string]> = {
   owner_lecturer: ["Lehrkraft", "Lecturer"],
   uploadCourseFile: ["Neue Kursdatei freigeben", "Share a new course file"],
   uploadCourseFileHelp: [
-    "Die Datei wird auf Format und Inhalt geprüft und erst nach bestätigter Freigabe für diesen Kurs sichtbar. Kein Malware-Scan. Höchstens 10 MiB.",
-    "The file is checked for format and content and becomes visible only after confirmed sharing. No malware scan. Maximum 10 MiB.",
+    "Die Datei wird auf Format und Inhalt geprüft und erst nach bestätigter Freigabe für diesen Kurs sichtbar. Bei aktiviertem Malware-Schutz erfolgt eine zusätzliche Prüfung vor der Freigabe. Höchstens 10 MiB.",
+    "The file is checked for format and content and becomes visible only after confirmed sharing. Malware scanning also applies if enabled for this installation. Maximum 10 MiB.",
   ],
   chooseCourseFile: ["Datei auswählen", "Choose file"],
   courseFileDetails: ["Dateidetails", "File details"],

@@ -618,7 +618,7 @@ const fileGateway = {
     tags: ["Files"],
     summary: "Upload validated documents or read authorized bytes",
     description:
-      "Use multipart form data to upload up to 100 MiB. The gateway validates supported formats, content signatures, size and exact stored-byte integrity; it does not scan files for malware. A successful response identifies the resulting document and exact version. Keep the same client_id and bytes for a retry. To read protected bytes, send the JSON action and current authorized reference. The gateway requires an approved browser Origin and checks permissions, scope and validation status. Use ?mode=course-submission for an enrolled participant to privately submit up to 10 MiB to a Premium course that explicitly accepts submissions. Use ?mode=exam-submission for a format-validated draft during the current exam window, then confirm it with submit_course_exam. Use ?mode=assignment-submission for the current published assignment, with assignment_id as an additional field. Confirm the exact validated version with course_assignment_action. Course and exam submission modes accept only course_run_id, client_id and file. Use ?mode=portfolio-evidence with only file (up to 10 MiB) and client_id. Link the validated version with learning_portfolio_command.",
+      "Use multipart form data to upload up to 100 MiB. The gateway validates supported formats, content signatures, size and exact stored-byte integrity. Installations with required malware scanning release only files with a clean verdict. A successful response identifies the resulting document and exact version. Keep the same client_id and bytes for a retry. To read protected bytes, send the JSON action and current authorized reference. The gateway requires an approved browser Origin and checks permissions, scope and validation status. Use ?mode=course-submission for an enrolled participant to privately submit up to 10 MiB to a Premium course that explicitly accepts submissions. Use ?mode=exam-submission for a format-validated draft during the current exam window, then confirm it with submit_course_exam. Use ?mode=assignment-submission for the current published assignment, with assignment_id as an additional field. Confirm the exact validated version with course_assignment_action. Course and exam submission modes accept only course_run_id, client_id and file. Use ?mode=portfolio-evidence with only file (up to 10 MiB) and client_id. Link the validated version with learning_portfolio_command.",
     parameters: [
       gatewayOriginHeader,
       {
@@ -2364,7 +2364,7 @@ const nativePaths = {
     "submitInvoiceSeriesEntry",
     "Finance",
     "Submit the exact PDF for an approved instalment or final invoice",
-    "Requires the current lecturer's own format-validated PDF and the exact current approval. Files are not scanned for malware. The server retains the approved amount, currency, due date, and applicable credits. A stale approval returns HTTP 409. Retry uncertainty with the same client ID and identical metadata.",
+    "Requires the current lecturer's own format-validated PDF and the exact current approval. Malware scanning also applies if enabled for this installation. The server retains the approved amount, currency, due date, and applicable credits. A stale approval returns HTTP 409. Retry uncertainty with the same client ID and identical metadata.",
     {
       p_approval_id: uuid,
       p_number: { ...text, minLength: 1, maxLength: 80 },
@@ -5014,7 +5014,7 @@ const nativePaths = {
     "native_wiki_attachments",
     "Knowledge",
     "List attachments of the visible wiki revision",
-    "The reader needs access to the exact page and selected revision. A listed attachment refers to a format-validated version; files are not scanned for malware. Use the authorised files operation to download it.",
+    "The reader needs access to the exact page and selected revision. A listed attachment refers to a format-validated version. Malware scanning also applies if enabled for this installation. Use the authorised files operation to download it.",
     { p_page_id: uuid },
     {
       type: "array",

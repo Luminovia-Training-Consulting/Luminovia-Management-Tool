@@ -394,6 +394,8 @@ try {
             const scanner = "Luminovia file format validation v1";
             const finish = (version, lease, receipt = scanner) =>
                 `select public.complete_document_upload('${document}','${version}','${lease}','${hash}',${quote(receipt)})`;
+            const fail = (version, lease, outcome, digest = null, receipt = null) =>
+                `select public.record_document_upload_scan_failure('${document}','${version}','${lease}',${quote(outcome)},${digest ? quote(digest) : "null"},${receipt ? quote(receipt) : "null"})`;
             const oldLease = await startScan(original);
             const current = (await reserveMaterial(document)).version_id;
             const lease = await startScan({version_id: current});
@@ -411,11 +413,20 @@ try {
                 select concat_ws(':', document.status, version.status, coalesce(version.sha256,'-'), coalesce(version.scanner_version,'-'))
                 from public.documents document join public.document_versions version on version.id=document.current_version_id
                 where document.id='${document}'`);
-            const audit = () => sql(`select actor_id from public.audit_events where resource_id='${document}' and action='document.scan_clean'`);
+            const audit = () => sql(`select actor_id from public.audit_events where resource_id='${document}' and action='document.format_validated'`);
+            await assert.rejects(actor(otherOwner, fail(current, lease, "scan_error")), /permission denied/);
+            await assert.rejects(asService(fail(current, oldLease, "scan_error")), /insufficient_privilege/);
+            await assert.rejects(asService(fail(original.version_id, oldLease, "scan_error")), /Upload version is no longer current/);
+            await assert.rejects(asService(fail(current, lease, "rejected", hash, scanner)), /22023|invalid_parameter_value/);
+            await asService(fail(current, lease, "scan_error"));
+            await asService(fail(current, lease, "scan_error"));
+            assert.equal(await status(), "scan_error:scan_error:-:-");
+            await asService(`select public.deletion_upload_end('${lease}')`);
+            const retryLease = await startScan({version_id: current});
             await sql(`
                 create function private.fixture_reject_scan_audit() returns trigger language plpgsql as $$
                 begin
-                    if new.resource_id = '${document}' and new.action = 'document.scan_clean' then
+                    if new.resource_id = '${document}' and new.action = 'document.format_validated' then
                         raise exception 'Fictional audit failure';
                     end if;
                     return new;
@@ -424,16 +435,25 @@ try {
                 create trigger fixture_reject_scan_audit before insert on public.audit_events
                     for each row execute function private.fixture_reject_scan_audit();
             `);
-            await assert.rejects(asService(finish(current, lease)), /Fictional audit failure/);
+            await assert.rejects(asService(finish(current, retryLease)), /Fictional audit failure/);
             assert.equal(await status(), "scanning:scanning:-:-");
             assert.equal(await audit(), "");
             await sql("drop trigger fixture_reject_scan_audit on public.audit_events");
-            await asService(finish(current, lease));
-            await asService(finish(current, lease));
+            await asService(finish(current, retryLease));
+            await asService(finish(current, retryLease));
             assert.equal(await status(), `clean:clean:${hash}:${scanner}`);
             assert.equal(await audit(), otherOwner);
             assert.equal(await sql(`select status from public.document_versions where id='${original.version_id}'`), "scanning");
-            await asService(`select public.deletion_upload_end('${lease}'); select public.deletion_upload_end('${oldLease}')`);
+            const rejected = await reserveMaterial(document);
+            const rejectionLease = await startScan(rejected);
+            const finding = "ClamAV 1.4.3/12345/Sun Dec  6 10:00:00 2026";
+            await asService(fail(rejected.version_id, rejectionLease, "rejected", hash, finding));
+            await asService(fail(rejected.version_id, rejectionLease, "rejected", hash, finding));
+            assert.equal(await status(), `rejected:rejected:${hash}:${finding}`);
+            assert.equal(await sql(`select count(*) from public.audit_events where resource_id='${document}' and action='document.scan_rejected'`), "1");
+            assert.equal(await sql(`select status from public.document_versions where id='${current}'`), "clean");
+            await assert.rejects(asService(finish(rejected.version_id, rejectionLease, finding)), /Upload scan state changed/);
+            await asService(`select public.deletion_upload_end('${rejectionLease}'); select public.deletion_upload_end('${retryLease}'); select public.deletion_upload_end('${oldLease}')`);
         },
     );
     await check(

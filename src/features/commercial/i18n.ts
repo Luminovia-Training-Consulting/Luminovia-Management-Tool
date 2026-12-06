@@ -63,8 +63,8 @@ const pairs: Record<string, [string, string]> = {
   zone: ["Zeitzone", "Time zone"],
   contractPdf: ["Ausgeführter Vertrag als PDF", "Executed contract PDF"],
   pdfHint: [
-    "PDF · maximal 100 MiB · Freigabe nach Formatprüfung; kein Malware-Scan",
-    "PDF · up to 100 MiB · available after format validation; no malware scan",
+    "PDF · maximal 100 MiB · Freigabe nach Formatprüfung und gegebenenfalls Malware-Prüfung",
+    "PDF · up to 100 MiB · available after format validation and any configured malware scan",
   ],
   dropPdf: [
     "Oder eine unterschriebene PDF hier ablegen.",

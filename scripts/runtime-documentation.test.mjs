@@ -186,6 +186,7 @@ test("documentation retains the approved project records and published materials
         "PRODUCT.md",
         "GUIDE.md",
         "FEATURES.md",
+        "FILE-MALWARE-SCANNING.md",
         "LMS-BACKLOG.md",
         "LMS-PACKAGES.md",
         "PRODUCTION-READINESS.md",
@@ -253,15 +254,16 @@ test("account HTTP reference covers the published OpenAPI routes", async () => {
     assert.deepEqual(actual, expected);
 });
 
-// Keep the API contract honest about the current file checks: format and
-// integrity validation do not provide malware detection.
-test("API reference states that uploads are not malware-scanned", async () => {
+// The API distinguishes the default validation from required scanning.
+test("API reference describes the opt-in upload malware scan and its failure status", async () => {
     const reference = await readFile("API_REFERENCE.md", "utf8");
     const files = reference
         .split("## Files and printable documents")[1]
         .split("## ")[0];
     assert.match(files, /actual byte and format validation/i);
-    assert.match(files, /files are not scanned for malware/i);
+    assert.match(files, /format validation is the default/i);
+    assert.match(files, /releases only new uploads with a clean verdict/i);
+    assert.match(files, /scanner_unavailable/);
 });
 
 // The A–N summary is maintained prose, but every RPC name it recommends must

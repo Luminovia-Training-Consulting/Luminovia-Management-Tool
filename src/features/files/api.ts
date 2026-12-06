@@ -28,7 +28,7 @@ export interface UploadContext {
   courseChat?: boolean;
 }
 
-/** Guide the browser file picker; the server independently checks MIME type, magic bytes and size, without malware scanning. */
+/** Guide the browser file picker; the server independently checks MIME type, magic bytes and size. */
 export const acceptedFiles =
   ".pdf,.png,.jpg,.jpeg,.webp,.txt,.docx,.xlsx,.pptx";
 /** Early 100 MiB browser limit; the gateway additionally enforces authoritative upload bounds. */

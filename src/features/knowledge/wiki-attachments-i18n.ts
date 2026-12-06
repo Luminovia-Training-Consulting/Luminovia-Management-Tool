@@ -3,8 +3,8 @@ import i18n from "../../lib/i18n";
 const words = {
   title: ["Dateianhänge", "Attachments"],
   hint: [
-    "Anhänge gelten für diese Artikelfassung. Eine Veröffentlichung gibt die auf Format und Inhalt geprüfte Dateiversion für berechtigte Leser:innen frei. Es erfolgt kein Malware-Scan.",
-    "Attachments belong to this article revision. Publishing shares the file version after format and content validation. Files are not scanned for malware.",
+    "Anhänge gelten für diese Artikelfassung. Eine Veröffentlichung gibt die auf Format und Inhalt geprüfte Dateiversion für berechtigte Leser:innen frei. Bei aktiviertem Malware-Schutz erfolgt eine zusätzliche Prüfung vor der Freigabe.",
+    "Attachments belong to this article revision. Publishing shares the file version after format and content validation. Malware scanning also applies if enabled for this installation.",
   ],
   draftFirst: [
     "Speichere zunächst einen neuen Entwurf, um Anhänge zu ändern.",

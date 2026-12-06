@@ -328,12 +328,12 @@ export const guideModules: GuideModule[] = [
     steps: {
       de: [
         "Wähle den richtigen Dokumentkontext und prüfe die Freigabe.",
-        "Lade eine Datei im erlaubten Format und Größenlimit hoch. Format und Inhalt werden geprüft; Dateien werden nicht auf Malware gescannt.",
+        "Lade eine Datei im erlaubten Format und Größenlimit hoch. Format und Inhalt werden geprüft. Bei aktiviertem Malware-Schutz erfolgt eine zusätzliche Prüfung vor der Freigabe.",
         "Öffne die freigegebene Version oder ersetze sie über die Versionsfunktion.",
       ],
       en: [
         "Choose the correct document context and review its visibility.",
-        "Upload a permitted format within the size limit. Format and content are checked; files are not scanned for malware.",
+        "Upload a permitted format within the size limit. Format and content are checked. Malware scanning also applies if enabled for this installation.",
         "Open the released version or replace it through the version workflow.",
       ],
     },
@@ -347,7 +347,7 @@ export const guideModules: GuideModule[] = [
         "Öffne den Download erneut aus dem Portal, um die aktuelle Berechtigung zu prüfen. Teile keine privaten Downloadlinks als dauerhafte Freigabe.",
       ],
       en: [
-        "Check the format, size and validation status. Files are not scanned for malware. Quarantined files cannot be opened.",
+        "Check the format, size and validation status. Malware scanning also applies if enabled for this installation. Quarantined files cannot be opened.",
         "Open the download again from the portal to check current access. Do not use private download links as permanent sharing links.",
       ],
     },
@@ -1178,8 +1178,8 @@ const recovery = [
   {
     title: { de: "Datei noch nicht verfügbar", en: "File not yet available" },
     body: {
-      de: "Prüfe Größenlimit, zulässigen Dateityp und Validierungsstatus. Dateien werden nicht auf Malware gescannt. Öffne einen abgelaufenen Download erneut aus dem Portal; umgehe keine Quarantäne oder Berechtigungsprüfung.",
-      en: "Check the size limit, allowed file type and validation status. Files are not scanned for malware. Reopen an expired download from the portal; never bypass quarantine or permission checks.",
+      de: "Prüfe Größenlimit, zulässigen Dateityp und Validierungsstatus. Bei aktiviertem Malware-Schutz erfolgt eine zusätzliche Prüfung vor der Freigabe. Öffne einen abgelaufenen Download erneut aus dem Portal; umgehe keine Quarantäne oder Berechtigungsprüfung.",
+      en: "Check the size limit, allowed file type and validation status. Malware scanning also applies if enabled for this installation. Reopen an expired download from the portal; never bypass quarantine or permission checks.",
     },
     topic: "files",
   },
