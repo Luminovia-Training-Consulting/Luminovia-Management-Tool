@@ -1,0 +1,109 @@
+/** Show the next session per confirmed assignment and the next required preparation step. */
+import { useState } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { CalendarDays } from "lucide-react";
+import { useTranslation } from "react-i18next";
+import { Link } from "react-router-dom";
+import { ErrorState, TextLink } from "../../components/common";
+import { dateTime } from "../../lib/dates";
+import { useDeadlineClock } from "../../lib/deadline-clock";
+import type { jobDashboardSchema } from "../jobs/discovery-schema";
+import { readinessQuery } from "../readiness/api";
+import "../readiness/i18n";
+import type { z } from "zod";
+
+type Assignments = z.infer<typeof jobDashboardSchema>["next_assignments"];
+
+/** Join only an already-confirmed assignment to the actor's current course projection. */
+function NextPreparation({ actor, job }: { actor: string; job: string }) {
+  const { t } = useTranslation(["dashboard", "readiness"]);
+  const readiness = useQuery({
+    ...readinessQuery(actor),
+    refetchInterval: false,
+  });
+  if (readiness.isPending) return null;
+  if (readiness.isError)
+    return <ErrorState retry={() => void readiness.refetch()} />;
+  const course = readiness.data.find(({ jobs }) =>
+    jobs.some(({ id }) => id === job),
+  );
+  if (!course) return null;
+  const outstanding = course.checks.filter(
+    ({ applicable, complete }) => applicable && !complete,
+  );
+  const step = outstanding.find(({ blocking }) => blocking) ?? outstanding[0];
+  return (
+    <div className="dashboard-next-preparation">
+      <h3>{t("nextPreparation")}</h3>
+      {step ? (
+        <p>
+          {t(`readiness:requirements.${step.code}`)} ·{" "}
+          {t(`readiness:${step.responsible}`)}
+        </p>
+      ) : (
+        <p>{t("readiness:ready")}</p>
+      )}
+      <TextLink to={`/readiness/${course.id}`}>
+        {t("readiness:detail")}
+      </TextLink>
+    </div>
+  );
+}
+
+/** Keep one dashboard schedule and expire sessions locally when their end passes. */
+export function NextAssignments({
+  actor,
+  next,
+  zone,
+}: {
+  actor: string;
+  next: Assignments;
+  zone: string;
+}) {
+  const { t, i18n } = useTranslation("dashboard");
+  const [observed, setObserved] = useState(Date.now);
+  const upcoming = next
+    .filter(({ ends_at }) => Date.parse(ends_at) > observed)
+    .sort((a, b) => Date.parse(a.starts_at) - Date.parse(b.starts_at));
+  useDeadlineClock(
+    Math.min(...upcoming.map(({ ends_at }) => Date.parse(ends_at))),
+    setObserved,
+  );
+  const assignments = upcoming
+    .filter(
+      (entry, index) =>
+        upcoming.findIndex(({ job }) => job.id === entry.job.id) === index,
+    )
+    .slice(0, 3);
+  return (
+    <section
+      className="panel dashboard-assignments"
+      aria-label={t("nextAssignments")}
+    >
+      <div className="section-heading">
+        <h2>{t("nextAssignments")}</h2>
+        <CalendarDays size={22} aria-hidden="true" />
+      </div>
+      {assignments.length ? (
+        <>
+          <ol className="dashboard-preview-list">
+            {assignments.map(({ id, job, starts_at }) => (
+              <li key={id}>
+                <Link to={`/jobs/${job.id}`}>{job.title}</Link>
+                <small>{dateTime(starts_at, i18n.language, zone)}</small>
+              </li>
+            ))}
+          </ol>
+          <NextPreparation
+            key={assignments[0].job.id}
+            actor={actor}
+            job={assignments[0].job.id}
+          />
+        </>
+      ) : (
+        <p className="muted">{t("noConfirmedAssignments")}</p>
+      )}
+      <TextLink to="/calendar">{t("openCalendar")}</TextLink>
+    </section>
+  );
+}

@@ -92,18 +92,6 @@
   margin: 0 0 14px;
 }
 
-.dashboard-calendar {
-  --widget-accent: var(--accent-amber);
-}
-
-.dashboard-contracts {
-  --widget-accent: var(--accent-peach);
-}
-
-.dashboard-files {
-  --widget-accent: var(--accent-violet);
-}
-
 .dashboard-followups {
   --widget-accent: var(--accent-coral);
 }
@@ -112,20 +100,8 @@
   border-block-start: 2px solid var(--widget-accent);
 }
 
-.dashboard-widget.dashboard-calendar {
-  background: linear-gradient(
-    155deg,
-    color-mix(in srgb, var(--widget-accent) var(--accent-wash), var(--surface)),
-    var(--surface) 10rem
-  );
-}
-
 :is(.dashboard-widget, .dashboard-assignments) .section-heading svg {
   color: var(--muted);
-}
-
-.dashboard-widget.dashboard-calendar .section-heading svg {
-  color: var(--widget-accent);
 }
 
 /* Wrap long titles within short bounded preview lists rather than clipping horizontally. */

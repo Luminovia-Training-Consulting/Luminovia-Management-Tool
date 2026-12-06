@@ -242,18 +242,8 @@ test("personal cards and teaching preparation persist in the real account across
     await expect(ready).toBeChecked();
     await page.goto("/settings");
     await customize.click();
-    await page
-        .getByRole("checkbox", {
-            name: "Zuletzt hinzugefügte Dateien",
-            exact: true,
-        })
-        .uncheck();
-    await page
-        .getByRole("button", {
-            name: "Mein Unterrichtstag nach unten",
-            exact: true,
-        })
-        .click();
+    await expect(page.getByRole("checkbox", {name: "Zuletzt hinzugefügte Dateien"})).toHaveCount(0);
+    await page.getByRole("checkbox", {name: "Verwaltung: nächste Schritte", exact: true}).uncheck();
     await page
         .getByRole("button", {name: "Dashboard speichern", exact: true})
         .click();
@@ -288,12 +278,7 @@ test("personal cards and teaching preparation persist in the real account across
             exact: true,
         }),
     ).toHaveCount(0);
-    await expect(
-        page
-            .locator(".dashboard-widgets > .dashboard-widget-slot")
-            .first()
-            .getByRole("region", {name: "Nachrichten & Meldungen", exact: true}),
-    ).toBeVisible();
+    await expect(page.getByRole("region", {name: "Nachrichten & Meldungen", exact: true})).toHaveCount(0);
     expect(hiddenFileReads).toHaveLength(0);
     await context.setOffline(true);
     await expect(

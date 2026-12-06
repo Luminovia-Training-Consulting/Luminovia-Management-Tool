@@ -17,11 +17,9 @@ import {
 import "./i18n";
 import "./layout-settings.css";
 
-const widgetLabels: Record<WidgetId, string> = {
+// Retired IDs stay in the saved wire format so older layouts remain editable.
+const widgetLabels: Partial<Record<WidgetId, string>> = {
   teaching_day: "teachingDay",
-  activity: "activity",
-  contracts: "pendingContracts",
-  files: "recentDocuments",
   followups: "followUps",
 };
 
@@ -59,10 +57,15 @@ function LayoutEditor({
     (save.error.code === "PT409" || save.error.code === "40001"),
   );
 
-  function move(index: number, by: number) {
+  const visibleWidgets = draft.widget_order.flatMap((id, index) => {
+    const label = widgetLabels[id];
+    return label ? [{ id, index, label }] : [];
+  });
+
+  function move(index: number, target: number) {
     setDraft((value) => {
       const order = [...value.widget_order];
-      [order[index], order[index + by]] = [order[index + by], order[index]];
+      [order[index], order[target]] = [order[target], order[index]];
       return { ...value, widget_order: order };
     });
   }
@@ -88,7 +91,7 @@ function LayoutEditor({
         <fieldset disabled={save.isPending}>
           <legend className="sr-only">{t("customize")}</legend>
           <ol>
-            {draft.widget_order.map((id, index) => (
+            {visibleWidgets.map(({ id, index, label }, position) => (
               <li key={id}>
                 <label>
                   <input
@@ -103,16 +106,18 @@ function LayoutEditor({
                       }))
                     }
                   />
-                  {t(widgetLabels[id])}
+                  {t(label)}
                 </label>
                 <div>
                   <Button
                     type="button"
                     variant="ghost"
                     size="sm"
-                    disabled={index === 0}
-                    aria-label={t("moveUp", { name: t(widgetLabels[id]) })}
-                    onClick={() => move(index, -1)}
+                    disabled={position === 0}
+                    aria-label={t("moveUp", { name: t(label) })}
+                    onClick={() =>
+                      move(index, visibleWidgets[position - 1].index)
+                    }
                   >
                     <ArrowUp size={16} aria-hidden="true" />
                   </Button>
@@ -120,9 +125,11 @@ function LayoutEditor({
                     type="button"
                     variant="ghost"
                     size="sm"
-                    disabled={index === draft.widget_order.length - 1}
-                    aria-label={t("moveDown", { name: t(widgetLabels[id]) })}
-                    onClick={() => move(index, 1)}
+                    disabled={position === visibleWidgets.length - 1}
+                    aria-label={t("moveDown", { name: t(label) })}
+                    onClick={() =>
+                      move(index, visibleWidgets[position + 1].index)
+                    }
                   >
                     <ArrowDown size={16} aria-hidden="true" />
                   </Button>

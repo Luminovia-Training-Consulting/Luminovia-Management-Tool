@@ -10,6 +10,16 @@ const pairs: Record<string, [string, string]> = {
     "Kurse, Aufträge und Zusammenarbeit – dein Überblick für heute.",
     "Courses, assignments and collaboration – your overview for today.",
   ],
+  nextPreparation: [
+    "Vorbereitung für den nächsten Auftrag",
+    "Preparation for your next assignment",
+  ],
+  paidThisMonth: ["Einnahmen diesen Monat", "Income received this month"],
+  noMonthlyPayments: [
+    "Bisher keine Zahlungseingänge erfasst.",
+    "No payments recorded so far.",
+  ],
+  openOwnFinance: ["Meine Finanzen öffnen", "Open my finances"],
   nextAssignments: ["Meine nächsten Einsätze", "My next assignments"],
   noConfirmedAssignments: [
     "Du hast noch keine bestätigten Einsätze.",

@@ -556,8 +556,19 @@ function EventForm({
 }
 
 /** Mount secondary actions on first use and retain their state when collapsed. */
-function CalendarTools({ actor, zone }: { actor: string; zone: string }) {
+function CalendarTools({
+  actor,
+  zone,
+  showingCourses,
+  onToggleCourses,
+}: {
+  actor: string;
+  zone: string;
+  showingCourses: boolean;
+  onToggleCourses: () => void;
+}) {
   const { t } = useTranslation();
+  const filterText = useTranslation("calendarFilter").t;
   const [used, setUsed] = useState(false);
   return (
     <details
@@ -570,6 +581,11 @@ function CalendarTools({ actor, zone }: { actor: string; zone: string }) {
       <summary>{t("calendarTools")}</summary>
       {used && (
         <div className="calendar-tools-content">
+          <Button type="button" variant="secondary" onClick={onToggleCourses}>
+            {filterText(
+              showingCourses ? "showPrivateCalendar" : "showCourseCalendar",
+            )}
+          </Button>
           <CalendarSubscriptions
             key={`subscriptions-${actor}`}
             actor={actor}
@@ -888,8 +904,8 @@ export function CalendarPage() {
                   display: "block",
                   color: customerCreated
                     ? colors.customer_event_color
-                    : "#326c58",
-                  textColor: customerCreated ? "#17283a" : "#ffffff",
+                    : colors.assignment_event_color,
+                  textColor: "#17283a",
                   url: `/courses?run=${run.id}`,
                   extendedProps: {
                     kind: "course",
@@ -1142,13 +1158,15 @@ export function CalendarPage() {
   return (
     <>
       <PageHeading
-        title={t("calendar")}
-        description={t("privateNote")}
+        title={global ? filterText("courseCalendar") : t("calendar")}
+        description={global ? undefined : t("privateNote")}
         action={
-          <Button onClick={() => openPersonalEditor({})} disabled={!online}>
-            <Plus size={18} />
-            {t("addEvent")}
-          </Button>
+          global ? undefined : (
+            <Button onClick={() => openPersonalEditor({})} disabled={!online}>
+              <Plus size={18} />
+              {t("addEvent")}
+            </Button>
+          )
         }
       />
       {assignmentStart.isError && (
@@ -1175,40 +1193,6 @@ export function CalendarPage() {
       )}
       <div className="calendar-settings">
         <div className="calendar-controls">
-          <div
-            className="segmented"
-            role="group"
-            aria-label={filterText("calendarScope")}
-          >
-            <Button
-              variant={!global ? "default" : "ghost"}
-              aria-pressed={!global}
-              onClick={() => {
-                if (!global) return;
-                setGlobal(false);
-                closeGlobalDraft();
-                setEventType("all");
-                setCustomer("");
-                setTopicIds([]);
-              }}
-            >
-              {t("privateCalendar")}
-            </Button>
-            <Button
-              variant={global ? "default" : "ghost"}
-              aria-pressed={global}
-              onClick={() => {
-                if (global) return;
-                setGlobal(true);
-                clearGridSelection();
-                setEventType("all");
-                setCustomer("");
-                setTopicIds([]);
-              }}
-            >
-              {publicationText("global")}
-            </Button>
-          </div>
           <CalendarDisplayZone
             profileZone={profileZone}
             value={displayZone}
@@ -1353,7 +1337,19 @@ export function CalendarPage() {
               )}
             </div>
           </details>
-          <CalendarTools actor={session!.user.id} zone={zone} />
+          <CalendarTools
+            actor={actor}
+            zone={zone}
+            showingCourses={global}
+            onToggleCourses={() => {
+              if (global) closeGlobalDraft();
+              else clearGridSelection();
+              setGlobal(!global);
+              setEventType("all");
+              setCustomer("");
+              setTopicIds([]);
+            }}
+          />
           <CalendarInvitationOverview actor={session!.user.id} />
         </div>
       </div>

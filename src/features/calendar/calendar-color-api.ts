@@ -6,9 +6,9 @@ export type CalendarColors = z.infer<typeof calendarColorsSchema>;
 
 /** Match the SQL getter's untouched-account defaults until the private read finishes. */
 export const defaultCalendarColors: CalendarColors = {
-  personal_event_color: "#E1EDDA",
+  personal_event_color: "#DCE9F8",
   assignment_event_color: "#DCE9F8",
-  customer_event_color: "#FFF0C5",
+  customer_event_color: "#DCE9F8",
   version: 0,
 };
 

@@ -27,14 +27,14 @@ import {
   defaultDashboardPreferences,
 } from "./personal-api";
 import { notificationPreviewQuery } from "../notifications/api";
-import { chatKeys } from "../chat/api";
+import { DateTime } from "luxon";
+import { type ReactNode } from "react";
 
 const fake = vi.hoisted(() => ({
   actor: "dashboard-a",
   roles: ["lecturer"],
   tables: {} as Record<string, unknown>,
   rpcData: {} as Record<string, unknown>,
-  expertiseCount: 0,
   rpcDelays: {} as Record<string, Promise<void>>,
   errors: {} as Record<string, unknown>,
   calls: [] as { method: string; table: string; args: unknown[] }[],
@@ -46,7 +46,8 @@ vi.mock("../auth/auth-context", () => ({
 }));
 vi.mock("../../lib/supabase", () => ({ db: () => fake }));
 vi.mock("../commercial/financial-summary-cards", () => ({
-  FinancialSummaryCards: () => null,
+  FinancialSummaryCards: ({ paidThisMonth }: { paidThisMonth?: ReactNode }) =>
+    paidThisMonth ?? null,
 }));
 
 const clients: QueryClient[] = [];
@@ -93,7 +94,6 @@ beforeEach(async () => {
   fake.calls = [];
   fake.errors = {};
   fake.rpcDelays = {};
-  fake.expertiseCount = 0;
   fake.tables = {
     profiles: {
       id: fake.actor,
@@ -141,6 +141,40 @@ beforeEach(async () => {
       as_of: ahead(0),
     },
     get_my_permissions: [],
+    course_readiness: [],
+    analytics_report: {
+      time_zone: "Australia/Brisbane",
+      can_model_pipeline: false,
+      months: [
+        {
+          month: DateTime.now()
+            .setZone("Australia/Brisbane")
+            .startOf("month")
+            .toISODate(),
+          history: true,
+          forecast: true,
+          past_assignments: 1,
+          future_assignments: 1,
+          past_minutes: 60,
+          future_minutes: 60,
+          open_positions: null,
+          currencies: Object.fromEntries(
+            ["EUR", "AUD"].map((currency) => [
+              currency,
+              {
+                past_net: 60,
+                future_net: 120,
+                past_gross: null,
+                future_gross: null,
+                missing_gross: null,
+                lecturer_cash: currency === "EUR" ? 30 : 0,
+                customer_cash: null,
+              },
+            ]),
+          ),
+        },
+      ],
+    },
     notification_inbox: {
       items: [
         {
@@ -202,7 +236,6 @@ beforeEach(async () => {
           table === "user_roles"
             ? fake.roles.map((role) => ({ role }))
             : fake.tables[table],
-        count: table === "lecturer_topics" ? fake.expertiseCount : null,
         error: fake.errors[table] ?? null,
       }).then(resolve);
     return builder;
@@ -234,7 +267,6 @@ function setup(onlyWidgets = false, sharedObserver = false) {
         {onlyWidgets ? (
           <DashboardWidgets
             actor={fake.actor}
-            zone="Europe/Berlin"
             teaching={fake.roles.includes("lecturer")}
             jobCounts={
               (
@@ -297,7 +329,9 @@ describe("role-aware dashboard previews", () => {
       hidden_widgets: ["contracts", "files"],
     };
     const { client } = setup();
-    expect(await screen.findByText("My private preparation")).toBeVisible();
+    expect(
+      await screen.findByRole("heading", { name: "Einnahmen diesen Monat" }),
+    ).toBeVisible();
     expect(rpcCalls("dashboard_preferences")).toHaveLength(1);
     const hiddenReads = () =>
       fake.calls.filter(
@@ -306,7 +340,9 @@ describe("role-aware dashboard previews", () => {
       );
     expect(hiddenReads()).toEqual([]);
     await act(async () => release());
-    expect(await screen.findByText("3 ungelesene Nachrichten")).toBeVisible();
+    expect(
+      await screen.findByText("Mein Unterrichtstag", { selector: "summary" }),
+    ).toBeVisible();
     expect(hiddenReads()).toEqual([]);
     fake.errors.dashboard_preferences = {
       code: "",
@@ -317,7 +353,9 @@ describe("role-aware dashboard previews", () => {
         queryKey: dashboardPreferencesKey(fake.actor),
       });
     });
-    expect(await screen.findByText("3 ungelesene Nachrichten")).toBeVisible();
+    expect(
+      await screen.findByText("Mein Unterrichtstag", { selector: "summary" }),
+    ).toBeVisible();
     expect(hiddenReads()).toEqual([]);
   });
 
@@ -370,8 +408,12 @@ describe("role-aware dashboard previews", () => {
       job("delayed offer"),
     ];
     setup();
-    expect(await screen.findByText("Fictional handout.txt")).toBeVisible();
-    expect(await screen.findByText("My private preparation")).toBeVisible();
+    expect(
+      await screen.findByText("Mein Unterrichtstag", { selector: "summary" }),
+    ).toBeVisible();
+    expect(
+      await screen.findByRole("heading", { name: "Einnahmen diesen Monat" }),
+    ).toBeVisible();
     expect(rpcCalls("job_dashboard")).toHaveLength(1);
     const offers = screen.getByRole("region", { name: i18n.t("openJobs") });
     expect(within(offers).getByRole("status")).toBeVisible();
@@ -415,8 +457,12 @@ describe("role-aware dashboard previews", () => {
     expect(
       screen.queryByText("Fictional previously authorized offer"),
     ).not.toBeInTheDocument();
-    expect(screen.getByText("Fictional handout.txt")).toBeVisible();
-    expect(screen.getByText("My private preparation")).toBeVisible();
+    expect(
+      screen.getByText("Mein Unterrichtstag", { selector: "summary" }),
+    ).toBeVisible();
+    expect(
+      screen.getByRole("heading", { name: "Einnahmen diesen Monat" }),
+    ).toBeVisible();
 
     delete fake.errors.job_dashboard;
     fireEvent.click(
@@ -439,165 +485,157 @@ describe("role-aware dashboard previews", () => {
     setup();
     expect(await screen.findByText("Fictional restricted quote")).toBeVisible();
     expect(screen.getByText("Honorar geschützt")).toBeVisible();
-    expect(screen.queryByText(/0,00/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/^0,00/)).not.toBeInTheDocument();
     expect(rpcCalls("job_dashboard")).toHaveLength(1);
   });
-  it("combines own calendar, messages, personal contract receipts and bounded clean metadata", async () => {
-    fake.tables.personal_events = [
-      ...(fake.tables.personal_events as unknown[]),
-      {
-        id: "other",
-        user_id: "other-actor",
-        title: "Foreign private appointment",
-        starts_at: ahead(1),
-        ends_at: ahead(1.1),
-      },
-    ];
+  it("keeps one confirmed-assignment list and omits the retired personal previews", async () => {
     setup();
-    expect(await screen.findByText("My private preparation")).toBeVisible();
-    expect(await screen.findByText("Fictional handout.txt")).toHaveAttribute(
-      "href",
-      "/files#document=file-a",
-    );
-    expect(await screen.findByText("Personal receipt pending")).toBeVisible();
     expect(
-      screen.queryByText("Foreign private appointment"),
-    ).not.toBeInTheDocument();
-    expect(await screen.findByText("2 ungelesene Meldungen")).toBeVisible();
-    expect(await screen.findByText("3 ungelesene Nachrichten")).toBeVisible();
-    expect(rpcCalls("contract_records")).toHaveLength(0);
-    expect(fake.calls).toContainEqual({
-      method: "select",
-      table: "contracts",
-      args: ["id,title,expires_at,contract_acceptances()"],
-    });
-    for (const [method, ...args] of [
-      ["eq", "user_id", fake.actor],
-      ["eq", "status", "active"],
-      ["not", "document_version_id", "is", null],
-      ["not", "document_sha256", "is", null],
-      ["lte", "effective_from", expect.any(String)],
-      ["or", expect.stringMatching(/^expires_at\.is\.null,expires_at\.gt\./)],
-      ["eq", "contract_acceptances.user_id", fake.actor],
-      ["is", "contract_acceptances", null],
-      ["limit", 3],
-    ]) {
-      expect(fake.calls).toContainEqual({ method, table: "contracts", args });
-    }
-    expect(fake.calls).toContainEqual({
-      method: "eq",
-      table: "personal_events",
-      args: ["user_id", fake.actor],
-    });
-    expect(fake.calls).toContainEqual({
-      method: "eq",
-      table: "documents",
-      args: ["status", "clean"],
-    });
-    for (const table of ["documents", "personal_events"])
-      expect(fake.calls).toContainEqual({ method: "limit", table, args: [5] });
-    expect(rpcCalls("commission_report")).toHaveLength(0);
-  });
-  it("a failed optional calendar does not hide the rest of the dashboard", async () => {
-    (
-      fake.rpcData.job_dashboard as { next_assignments: unknown[] }
-    ).next_assignments = [
-      {
-        id: "59b238c5-528b-49be-9b71-010ac4538096",
-        starts_at: ahead(1),
-        ends_at: ahead(1.1),
-        job: {
-          id: "f63d8304-e283-44aa-902a-85ced878857a",
-          title: "Fictional confirmed class",
-        },
-      },
-    ];
-    fake.errors.personal_events = { code: "42501", message: "denied" };
-    setup();
-    const calendar = await screen.findByRole("region", {
-      name: "Mein Kalender im Blick",
-    });
-    await waitFor(() =>
-      expect(within(calendar).getByRole("alert")).toBeVisible(),
-    );
-    expect(
-      await within(calendar).findByRole("link", {
-        name: "Fictional confirmed class",
-      }),
+      await screen.findByRole("region", { name: "Meine nächsten Einsätze" }),
     ).toBeVisible();
-    expect(
-      within(calendar).queryByText("My private preparation"),
-    ).not.toBeInTheDocument();
-    expect(await screen.findByText("Fictional handout.txt")).toBeVisible();
-    expect(await screen.findByText("Fictional course update")).toBeVisible();
-    expect(
-      screen.getByRole("region", { name: "Arbeitsbereich" }),
-    ).toBeVisible();
-    expect(
-      screen.queryByText("Dein Raum für gute Lehre."),
-    ).not.toBeInTheDocument();
-  });
-  it("expires ended calendar entries on an open dashboard without refetching", async () => {
-    vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
-    const end = new Date(Date.now() + 2_000).toISOString();
-    fake.tables.personal_events = [
-      {
-        id: "ending",
-        user_id: fake.actor,
-        title: "Finishing preparation",
-        starts_at: ahead(-1),
-        ends_at: end,
-      },
-      ...(fake.tables.personal_events as object[]),
-    ];
-    (
-      fake.rpcData.job_dashboard as { next_assignments: unknown[] }
-    ).next_assignments = [
-      {
-        id: "59b238c5-528b-49be-9b71-010ac4538096",
-        starts_at: ahead(-0.5),
-        ends_at: end,
-        job: {
-          id: "f63d8304-e283-44aa-902a-85ced878857a",
-          title: "Finishing confirmed class",
-        },
-      },
-    ];
-    setup();
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(100);
-    });
-    const calendar = within(
-      screen.getByRole("region", { name: "Mein Kalender im Blick" }),
-    );
-    expect(calendar.getByText("Finishing preparation")).toBeVisible();
-    expect(calendar.getByText("Finishing confirmed class")).toBeVisible();
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(1_900);
-    });
-    expect(calendar.queryByText("Finishing preparation")).toBeNull();
-    expect(calendar.queryByText("Finishing confirmed class")).toBeNull();
-    expect(calendar.getByText("My private preparation")).toBeVisible();
+    for (const text of [
+      "Mein Kalender im Blick",
+      "Fictional handout.txt",
+      "Personal receipt pending",
+      "Fictional course update",
+      "My private preparation",
+    ])
+      expect(screen.queryByText(text)).not.toBeInTheDocument();
     expect(
       fake.calls.filter(
-        ({ method, table }) => method === "from" && table === "personal_events",
+        ({ method, table }) =>
+          method === "from" &&
+          [
+            "personal_events",
+            "contracts",
+            "documents",
+            "lecturer_topics",
+          ].includes(table),
       ),
+    ).toEqual([]);
+    expect(rpcCalls("chat_rooms_with_manual_unread")).toHaveLength(0);
+  });
+
+  it("combines the next assignment with its own actionable preparation step", async () => {
+    const jobId = crypto.randomUUID();
+    const courseId = crypto.randomUUID();
+    const assignment = {
+      id: crypto.randomUUID(),
+      starts_at: ahead(1),
+      ends_at: ahead(1.1),
+      job: { id: jobId, title: "Fictional confirmed class" },
+    };
+    (
+      fake.rpcData.job_dashboard as { next_assignments: unknown[] }
+    ).next_assignments = [
+      assignment,
+      {
+        ...assignment,
+        id: crypto.randomUUID(),
+        starts_at: ahead(2),
+        ends_at: ahead(2.1),
+      },
+    ];
+    fake.rpcData.course_readiness = [
+      {
+        id: courseId,
+        title: "Fictional confirmed class",
+        organisation_name: "Fictional customer",
+        time_zone: "Europe/Berlin",
+        delivery_type: "online",
+        venue: "",
+        meeting_url: "",
+        starts_at: ahead(1),
+        ends_at: ahead(2.1),
+        status: "blocked",
+        percentage: 0,
+        applicable_count: 1,
+        completed_count: 0,
+        can_manage: false,
+        can_acknowledge: false,
+        settings: {
+          version: 1,
+          materials_required: true,
+          customer_required: false,
+          contact_required: false,
+          agreement_required: false,
+          instructions_required: false,
+          instructions: "",
+          instruction_version: 1,
+          meeting_url: "",
+          preparation_deadline: null,
+          sessions_confirmed: false,
+        },
+        checks: [
+          {
+            code: "delivery",
+            applicable: true,
+            complete: false,
+            blocking: true,
+            responsible: "company",
+            href: null,
+          },
+        ],
+        tasks: [],
+        lecturers: [],
+        responsible_people: [],
+        documents: [],
+        jobs: [assignment.job],
+        as_of: ahead(0),
+      },
+    ];
+    setup();
+    const next = await screen.findByRole("region", {
+      name: "Meine nächsten Einsätze",
+    });
+    expect(
+      within(next).getAllByRole("link", { name: "Fictional confirmed class" }),
     ).toHaveLength(1);
+    expect(
+      await within(next).findByRole("heading", {
+        name: "Vorbereitung für den nächsten Auftrag",
+      }),
+    ).toBeVisible();
+    expect(within(next).getByText(/Meeting-Link.*Unternehmen/)).toBeVisible();
+    expect(
+      within(next).getByRole("link", { name: "Vorbereitung öffnen" }),
+    ).toHaveAttribute("href", `/readiness/${courseId}`);
+  });
+
+  it("expires the last confirmed session on an open dashboard without refetching", async () => {
+    vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
+    (
+      fake.rpcData.job_dashboard as { next_assignments: unknown[] }
+    ).next_assignments = [
+      {
+        id: crypto.randomUUID(),
+        starts_at: ahead(-0.5),
+        ends_at: new Date(Date.now() + 2000).toISOString(),
+        job: { id: crypto.randomUUID(), title: "Finishing confirmed class" },
+      },
+    ];
+    setup();
+    await act(async () => vi.advanceTimersByTimeAsync(100));
+    expect(screen.getByText("Finishing confirmed class")).toBeVisible();
+    await act(async () => vi.advanceTimersByTimeAsync(1900));
+    expect(screen.queryByText("Finishing confirmed class")).toBeNull();
+    expect(
+      screen.getByText("Du hast noch keine bestätigten Einsätze."),
+    ).toBeVisible();
     expect(rpcCalls("job_dashboard")).toHaveLength(1);
   });
-  it("access errors hide retained file metadata instead of showing a stale private title", async () => {
-    const { client } = setup();
-    expect(await screen.findByText("Fictional handout.txt")).toBeVisible();
-    fake.errors.documents = { code: "42501", message: "revoked" };
-    await act(async () => {
-      await client.invalidateQueries({ queryKey: ["documents", fake.actor] });
+
+  it("shows received amounts in the own profile month without including forecast amounts", async () => {
+    setup();
+    expect(await screen.findByText(/30,00/)).toBeVisible();
+    expect(screen.queryByText(/120,00/)).not.toBeInTheDocument();
+    const month = DateTime.now().setZone("Australia/Brisbane").startOf("month");
+    expect(rpcCalls("analytics_report")[0].args[0]).toEqual({
+      p_scope: "personal",
+      p_organisation_id: null,
+      p_from: month.toISODate(),
+      p_until: month.plus({ months: 1 }).toISODate(),
     });
-    await waitFor(() =>
-      expect(
-        screen.queryByText("Fictional handout.txt"),
-      ).not.toBeInTheDocument(),
-    );
-    expect(screen.getByText("Fictional course update")).toBeVisible();
   });
   it.each(["client", "participant"])(
     "does not request lecturer jobs, claims, expertise or contracts for a pure %s",
@@ -605,7 +643,8 @@ describe("role-aware dashboard previews", () => {
       fake.roles = [role];
       fake.tables.documents = [];
       setup();
-      expect(await screen.findByText("2 ungelesene Meldungen")).toBeVisible();
+      expect(await screen.findByRole("heading", { level: 1 })).toBeVisible();
+      expect(rpcCalls("analytics_report")).toHaveLength(0);
       expect(
         fake.calls.some(
           (call) =>
@@ -651,42 +690,8 @@ describe("role-aware dashboard previews", () => {
     ).toBeVisible();
     expect(
       within(followups).getByRole("link", { name: "Aufträge verwalten" }),
-    ).toHaveAttribute("href", "/admin/assignments");
+    ).toHaveAttribute("href", "/courses");
     expect(rpcCalls("contract_records")).toHaveLength(0);
-  });
-  it("uses the exact expertise count without transferring any expertise records", async () => {
-    fake.expertiseCount = 1057;
-    setup();
-
-    const expertise = await screen.findByRole("link", {
-      name: new RegExp(i18n.t("expertise"), "i"),
-    });
-    expect(within(expertise).getByText("1057", { exact: true })).toBeVisible();
-    expect(fake.calls).toContainEqual({
-      method: "select",
-      table: "lecturer_topics",
-      args: ["topic_id", { count: "exact", head: true }],
-    });
-  });
-  it("refreshes an acknowledged contract preview using the existing contract invalidation key", async () => {
-    const { client } = setup(true);
-    expect(await screen.findByText("Personal receipt pending")).toBeVisible();
-
-    fake.tables.contracts = [];
-    await act(() =>
-      client.invalidateQueries({ queryKey: ["contracts", fake.actor] }),
-    );
-
-    await waitFor(() =>
-      expect(
-        screen.queryByText("Personal receipt pending"),
-      ).not.toBeInTheDocument(),
-    );
-    expect(
-      fake.calls.filter(
-        ({ method, table }) => method === "from" && table === "contracts",
-      ),
-    ).toHaveLength(2);
   });
   it("renders authoritative matching suggestions without loading the full catalogue", async () => {
     fake.rpcData.job_dashboard = {
@@ -714,49 +719,24 @@ describe("role-aware dashboard previews", () => {
       screen.getByRole("heading", { name: "Passend zu deiner Expertise" }),
     ).toBeVisible();
   });
-  it("shares the shell inbox fetch and does not create extra chat or preview polling", async () => {
-    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
-    setup(true, true);
-    expect(await screen.findByText("Fictional course update")).toBeVisible();
-    expect(rpcCalls("notification_inbox")).toHaveLength(1);
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(31000);
-    });
-    expect(rpcCalls("notification_inbox")).toHaveLength(2);
-    expect(rpcCalls("chat_rooms_with_manual_unread")).toHaveLength(1);
-    expect(rpcCalls("chat_pinned_rooms")).toHaveLength(0);
-    expect(rpcCalls("chat_personal_archives")).toHaveLength(0);
-    expect(
-      fake.calls.filter(
-        (call) => call.method === "from" && call.table === "documents",
-      ),
-    ).toHaveLength(1);
-  });
-  it("keeps the teaching dashboard alert on the shared shell polling schedule", async () => {
-    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
-    setup();
-    await screen.findByText("Fictional course update");
-    expect(rpcCalls("notification_inbox")).toHaveLength(1);
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(31000);
-    });
-    expect(rpcCalls("notification_inbox")).toHaveLength(1);
-  });
   it.each([false, true])(
-    "keeps role polling owned by the shell (present: %s)",
+    "keeps inbox and role polling owned by the shell (present: %s)",
     async (sharedObserver) => {
       vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
       setup(false, sharedObserver);
-      await screen.findByText("Fictional course update");
+      await screen.findByRole("heading", { level: 1 });
       const roleReads = () =>
         fake.calls.filter(
           (call) => call.method === "from" && call.table === "user_roles",
         );
       expect(roleReads()).toHaveLength(1);
-      await act(async () => {
-        await vi.advanceTimersByTimeAsync(31000);
-      });
+      expect(rpcCalls("notification_inbox")).toHaveLength(1);
+      await act(async () => vi.advanceTimersByTimeAsync(31000));
       expect(roleReads()).toHaveLength(sharedObserver ? 2 : 1);
+      expect(rpcCalls("notification_inbox")).toHaveLength(
+        sharedObserver ? 2 : 1,
+      );
+      expect(rpcCalls("chat_rooms_with_manual_unread")).toHaveLength(0);
     },
   );
   it("loads the teaching day once it is opened, preserving it across closing and reopening", async () => {
@@ -766,7 +746,9 @@ describe("role-aware dashboard previews", () => {
       sessions: [],
     };
     setup();
-    expect(await screen.findByText("Fictional handout.txt")).toBeVisible();
+    expect(
+      await screen.findByText("Mein Unterrichtstag", { selector: "summary" }),
+    ).toBeVisible();
     expect(rpcCalls("teaching_day")).toHaveLength(0);
 
     const summary = screen.getByText("Mein Unterrichtstag", {
@@ -787,111 +769,15 @@ describe("role-aware dashboard previews", () => {
     expect(teachingDay).toBeVisible();
     expect(rpcCalls("teaching_day")).toHaveLength(1);
   });
-  it("refreshes the unread count after the same actor's chat cache is invalidated", async () => {
-    const { client } = setup(true);
-    expect(await screen.findByText("3 ungelesene Nachrichten")).toBeVisible();
-    fake.rpcData.chat_rooms_with_manual_unread = [
-      { id: "room-a", title: "Fictional room", unread_count: 1 },
-    ];
-    await client.invalidateQueries({ queryKey: chatKeys.rooms("other-actor") });
-    expect(rpcCalls("chat_rooms_with_manual_unread")).toHaveLength(1);
-    await act(async () => {
-      await client.invalidateQueries({ queryKey: chatKeys.rooms(fake.actor) });
-    });
-    expect(await screen.findByText("1 ungelesene Nachricht")).toBeVisible();
-    expect(rpcCalls("chat_rooms_with_manual_unread")).toHaveLength(2);
-  });
-  it("language changes preserve cached previews without extra metadata requests", async () => {
-    setup(true);
-    expect(await screen.findByText("Fictional handout.txt")).toBeVisible();
-    const count = fake.calls.length;
-    await act(async () => {
-      await i18n.changeLanguage("en");
-    });
+  it("translates the next assignments without requesting private calendar metadata", async () => {
+    setup();
+    await screen.findByRole("region", { name: "Meine nächsten Einsätze" });
+    await act(async () => i18n.changeLanguage("en"));
     expect(
-      screen.getByRole("region", { name: "Recently added files" }),
+      screen.getByRole("region", { name: "My next assignments" }),
     ).toBeVisible();
-    expect(screen.getByText("Fictional handout.txt")).toBeVisible();
-    expect(fake.calls).toHaveLength(count);
-  });
-  it("an actor change hides the previous private preview immediately", async () => {
-    const page = setup(true);
-    expect(await screen.findByText("Fictional handout.txt")).toBeVisible();
-    fake.actor = "dashboard-b";
-    fake.tables.documents = [
-      {
-        id: "file-b",
-        original_name: "Different actor handout.txt",
-        kind: "material",
-        created_at: ahead(-1),
-      },
-    ];
-    fake.rpcData.notification_inbox = {
-      items: [],
-      unread_count: 0,
-      as_of: ahead(0),
-    };
-    page.update();
-    expect(screen.queryByText("Fictional handout.txt")).not.toBeInTheDocument();
-    expect(
-      screen.queryByText("Fictional course update"),
-    ).not.toBeInTheDocument();
-    expect(
-      await screen.findByText("Different actor handout.txt"),
-    ).toBeVisible();
-  });
-});
-
-it("hides loaded chat and course notification details from the activity card when connectivity drops", async () => {
-  const connectivity = vi
-    .spyOn(window.navigator, "onLine", "get")
-    .mockReturnValue(true);
-  try {
-    const inbox = fake.rpcData.notification_inbox as {
-      items: Array<{
-        id: string;
-        kind: string;
-        title: string;
-        href: string;
-        created_at: string;
-        read_at: null;
-      }>;
-      unread_count: number;
-    };
-    inbox.items.push(
-      {
-        ...inbox.items[0],
-        id: crypto.randomUUID(),
-        kind: "course_resource_shared",
-        title: "Fictional course document shared",
-        href: "/courses/example/workspace",
-      },
-      {
-        ...inbox.items[0],
-        id: crypto.randomUUID(),
-        kind: "portal_announcement",
-        title: "Fictional operational announcement",
-        href: "/announcements",
-      },
+    expect(fake.calls.some(({ table }) => table === "personal_events")).toBe(
+      false,
     );
-    inbox.unread_count = inbox.items.length;
-    setup(true);
-    expect(
-      await screen.findByRole("link", { name: "Fictional course update" }),
-    ).toBeVisible();
-    expect(
-      screen.getByRole("link", { name: "Fictional course document shared" }),
-    ).toBeVisible();
-
-    connectivity.mockReturnValue(false);
-    act(() => window.dispatchEvent(new Event("offline")));
-    expect(screen.queryByText("Fictional course update")).toBeNull();
-    expect(screen.queryByText("Fictional course document shared")).toBeNull();
-    expect(
-      screen.getByRole("link", { name: "Fictional operational announcement" }),
-    ).toBeVisible();
-  } finally {
-    connectivity.mockRestore();
-    act(() => window.dispatchEvent(new Event("online")));
-  }
+  });
 });

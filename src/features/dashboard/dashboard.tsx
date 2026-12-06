@@ -12,7 +12,6 @@ import {
   BriefcaseBusiness,
   CalendarDays,
   GraduationCap,
-  Sparkles,
 } from "lucide-react";
 import { useAuth } from "../auth/auth-context";
 import {
@@ -20,25 +19,21 @@ import {
   hasTeachingRole,
 } from "../auth/internal-capabilities";
 import { profileQuery, userRolesQuery } from "../../lib/queries";
-import { dashboardExpertiseCountQuery } from "./api";
 import { JobCard } from "../jobs/card";
 import { jobDashboardQuery } from "../jobs/discovery-api";
 import { ErrorState, Loading, Notice, TextLink } from "../../components/common";
-import { dateTime, validZone } from "../../lib/dates";
-import {
-  DashboardCalendarPreview,
-  DashboardShortcuts,
-  DashboardWidgets,
-} from "./widgets";
+import { validZone } from "../../lib/dates";
+import { DashboardShortcuts, DashboardWidgets } from "./widgets";
+import { NextAssignments } from "./next-assignments";
+import { PaidThisMonth } from "./paid-this-month";
 import { notificationPreviewQuery } from "../notifications/api";
-import { DashboardReadinessWidget } from "../readiness/widget";
 import "../jobs/removal-appeals-i18n";
 import "./i18n";
 import "./dashboard.css";
 
 /** Compose personal entry points, actual offers and confirmed assignments from shared queries. */
 export function Dashboard() {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   const dashboard = useTranslation("dashboard").t;
   const inbox = useTranslation("inbox").t;
   const appeals = useTranslation("removalAppeals").t;
@@ -55,10 +50,6 @@ export function Dashboard() {
   const jobs = useQuery({
     ...jobDashboardQuery(session!.user.id),
     enabled: roles.isSuccess && staff,
-  });
-  const expertise = useQuery({
-    ...dashboardExpertiseCountQuery(session!.user.id),
-    enabled: roles.isSuccess && teaching,
   });
   const notifications = useQuery({
     ...notificationPreviewQuery(session!.user.id),
@@ -81,7 +72,6 @@ export function Dashboard() {
   const suggested = jobSummary?.suggestions ?? [];
   const matching = teaching && jobSummary?.matching;
   const next = jobSummary?.next_assignments ?? [];
-  const expertiseCount = expertise.isSuccess ? expertise.data : undefined;
   const zone =
     profile.data?.time_zone && validZone(profile.data.time_zone)
       ? profile.data.time_zone
@@ -114,7 +104,7 @@ export function Dashboard() {
             <Link to="/notifications">{inbox("open")}</Link>
           </Notice>
         ))}
-      {staff && (jobSummary || (teaching && expertiseCount !== undefined)) && (
+      {staff && jobSummary && (
         <div className="dashboard-metrics">
           {[
             {
@@ -137,13 +127,6 @@ export function Dashboard() {
               icon: CalendarDays,
               color: "amber",
               to: "/calendar",
-            },
-            {
-              label: "expertise",
-              number: expertiseCount,
-              icon: Sparkles,
-              color: "violet",
-              to: "/profile",
             },
           ]
             .filter(
@@ -170,50 +153,9 @@ export function Dashboard() {
         </div>
       )}
       <DashboardShortcuts staff={staff} clientAccount={clientAccount} />
-      {staff ? (
-        <div className="dashboard-overview">
-          {teaching && jobSummary && (
-            <section
-              className="panel dashboard-assignments"
-              aria-label={dashboard("nextAssignments")}
-            >
-              <div className="section-heading">
-                <h2>{dashboard("nextAssignments")}</h2>
-                <CalendarDays size={22} aria-hidden="true" />
-              </div>
-              {next.length ? (
-                <ol className="dashboard-preview-list">
-                  {next.slice(0, 3).map((assignment) => (
-                    <li key={assignment.id}>
-                      <Link
-                        to={
-                          assignment.job
-                            ? `/jobs/${assignment.job.id}`
-                            : "/calendar"
-                        }
-                      >
-                        {assignment.job?.title ?? dashboard("assignment")}
-                      </Link>
-                      <small>
-                        {dateTime(assignment.starts_at, i18n.language, zone)}
-                      </small>
-                    </li>
-                  ))}
-                </ol>
-              ) : (
-                <p className="muted">{dashboard("noConfirmedAssignments")}</p>
-              )}
-              <TextLink to="/calendar">{dashboard("openCalendar")}</TextLink>
-            </section>
-          )}
-          <DashboardReadinessWidget actor={session!.user.id} />
-          <DashboardCalendarPreview
-            actor={session!.user.id}
-            zone={zone}
-            assignments={teaching ? next : []}
-          />
-        </div>
-      ) : null}
+      {teaching && jobSummary && (
+        <NextAssignments actor={session!.user.id} next={next} zone={zone} />
+      )}
       {(!staff || clientAccount) && (
         <section className="panel dashboard-account-destination">
           <h2>{t(clientAccount ? "clientPortal" : "myCourses")}</h2>
@@ -229,16 +171,8 @@ export function Dashboard() {
           </div>
         </section>
       )}
-      {!staff && (
-        <DashboardCalendarPreview
-          actor={session!.user.id}
-          zone={zone}
-          assignments={[]}
-        />
-      )}
       <DashboardWidgets
         actor={session!.user.id}
-        zone={zone}
         teaching={teaching}
         jobCounts={jobSummary?.management ?? undefined}
       />
@@ -280,7 +214,13 @@ export function Dashboard() {
             )}
           </section>
         )}
-        <FinancialSummaryCards />
+        <FinancialSummaryCards
+          paidThisMonth={
+            teaching && profile.isSuccess ? (
+              <PaidThisMonth actor={session!.user.id} zone={zone} />
+            ) : undefined
+          }
+        />
       </div>
     </section>
   );

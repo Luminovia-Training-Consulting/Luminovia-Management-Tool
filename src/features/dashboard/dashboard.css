@@ -154,18 +154,6 @@
   max-width: 780px;
 }
 
-.dashboard-overview {
-  display: grid;
-  grid-template-columns: 1.1fr 1fr 1fr;
-  align-items: stretch;
-  gap: 18px;
-  min-width: 0;
-}
-
-.dashboard-overview > section {
-  min-width: 0;
-}
-
 .dashboard-assignments {
   --widget-accent: var(--accent-peach);
 }
@@ -231,37 +219,9 @@
   margin-top: 0;
 }
 
-@media (min-width: 761px) {
-  .dashboard-overview:has(> :nth-child(2):last-child) {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-
-  .dashboard-overview:has(> :only-child) {
-    grid-template-columns: minmax(0, 1fr);
-  }
-}
-
-@media (max-width: 1150px) {
-  .dashboard-overview {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-
-  .dashboard-overview > .dashboard-calendar:nth-child(3) {
-    grid-column: 1 / -1;
-  }
-}
-
 @media (max-width: 760px) {
   .dashboard-welcome {
     padding: 22px;
-  }
-
-  .dashboard-overview {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
-  .dashboard-overview > .dashboard-calendar:nth-child(3) {
-    grid-column: auto;
   }
 }
 
@@ -310,19 +270,32 @@
   font-size: clamp(27px, 2.6vw, 38px);
 }
 
-.dashboard-overview > .panel {
-  padding: 18px;
+/* Keep the preparation action in the assignments panel rather than in a duplicate widget. */
+.dashboard-next-preparation,
+.dashboard-paid-month {
+  border-block-start: 1px solid var(--line);
+  padding-block: 0.75rem;
 }
 
-.dashboard-overview .dashboard-widget-hint,
-.dashboard-overview p,
-.dashboard-overview li {
-  font-size: 13px;
-  line-height: 1.5;
+.dashboard-next-preparation h3,
+.dashboard-paid-month h3 {
+  margin: 0 0 0.35rem;
+  font-size: 1rem;
 }
 
-.dashboard-overview .readiness-widget-count {
-  font-size: 19px;
+.dashboard-next-preparation p,
+.dashboard-paid-month p {
+  margin: 0 0 0.5rem;
+}
+
+.dashboard-paid-currencies {
+  list-style: none;
+  margin: 0 0 0.5rem;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 1rem;
+  font-weight: 650;
 }
 
 .dashboard-page .dashboard-widgets {

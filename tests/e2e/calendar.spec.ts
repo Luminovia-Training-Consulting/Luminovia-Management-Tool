@@ -433,9 +433,8 @@ test("global calendar reveals published events and opens the precise published c
     await expect(
         page.locator(".fc-event").filter({hasText: published}),
     ).toHaveCount(0);
-    await page
-        .getByRole("button", {name: "Globale Termine", exact: true})
-        .click();
+    await page.locator("summary").getByText(/^(Kalenderfunktionen|Calendar tools)$/).click();
+    await page.getByRole("button", {name: /^(Kurskalender öffnen|Open course calendar)$/}).click();
     await expect(
         page.locator(".fc-event").filter({hasText: published}),
     ).toBeVisible();

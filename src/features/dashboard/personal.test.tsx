@@ -109,8 +109,12 @@ function mount(view: React.ReactNode) {
 }
 
 const cards = {
-  activity: <section aria-label="Activity fixture">Activity fixture</section>,
-  files: <section aria-label="Files fixture">Files fixture</section>,
+  teaching_day: (
+    <section aria-label="Teaching fixture">Teaching fixture</section>
+  ),
+  followups: (
+    <section aria-label="Follow-up fixture">Follow-up fixture</section>
+  ),
 };
 describe("personal dashboard", () => {
   it("shows explicitly shared contact, exact resource links and shared progress without changing private checkbox state", async () => {
@@ -184,7 +188,7 @@ describe("personal dashboard", () => {
     const user = userEvent.setup();
     fake.responses.dashboard_preferences = {
       ...defaultDashboardPreferences,
-      hidden_widgets: ["files"],
+      hidden_widgets: ["activity", "followups"],
       version: 2,
     };
     mount(
@@ -197,14 +201,17 @@ describe("personal dashboard", () => {
       name: "Dashboard anpassen",
     });
     await waitFor(() => expect(customize).toBeEnabled());
-    expect(screen.queryByText("Files fixture")).not.toBeInTheDocument();
+    expect(screen.queryByText("Follow-up fixture")).not.toBeInTheDocument();
     await user.click(customize);
+    expect(
+      screen.queryByRole("checkbox", { name: "Zuletzt hinzugefügte Dateien" }),
+    ).not.toBeInTheDocument();
     await user.click(
-      screen.getByRole("checkbox", { name: "Zuletzt hinzugefügte Dateien" }),
+      screen.getByRole("checkbox", { name: "Verwaltung: nächste Schritte" }),
     );
     await user.click(
       screen.getByRole("button", {
-        name: "Zuletzt hinzugefügte Dateien nach oben",
+        name: "Verwaltung: nächste Schritte nach oben",
       }),
     );
     let resolve!: (data: unknown) => void;
@@ -214,35 +221,35 @@ describe("personal dashboard", () => {
     await user.click(
       screen.getByRole("button", { name: "Dashboard speichern" }),
     );
-    expect(screen.queryByText("Files fixture")).not.toBeInTheDocument();
+    expect(screen.queryByText("Follow-up fixture")).not.toBeInTheDocument();
     expect(fake.rpc).toHaveBeenLastCalledWith("save_dashboard_preferences", {
       p_expected_version: 2,
       p_payload: {
         widget_order: [
-          "teaching_day",
-          "activity",
-          "files",
-          "contracts",
           "followups",
+          "activity",
+          "contracts",
+          "files",
+          "teaching_day",
         ],
-        hidden_widgets: [],
+        hidden_widgets: ["activity"],
       },
     });
     await act(async () =>
       resolve({
         widget_order: [
-          "teaching_day",
-          "activity",
-          "files",
-          "contracts",
           "followups",
+          "activity",
+          "contracts",
+          "files",
+          "teaching_day",
         ],
-        hidden_widgets: [],
+        hidden_widgets: ["activity"],
         version: 3,
       }),
     );
     expect(
-      await screen.findByRole("region", { name: "Files fixture" }),
+      await screen.findByRole("region", { name: "Follow-up fixture" }),
     ).toBeVisible();
     expect(
       screen.queryByRole("button", { name: "Dashboard speichern" }),
@@ -262,7 +269,7 @@ describe("personal dashboard", () => {
     await waitFor(() => expect(customize).toBeEnabled());
     await user.click(customize);
     await user.click(
-      screen.getByRole("checkbox", { name: "Zuletzt hinzugefügte Dateien" }),
+      screen.getByRole("checkbox", { name: "Verwaltung: nächste Schritte" }),
     );
     fake.errors.save_dashboard_preferences = { code: "PT409" };
     await user.click(
@@ -272,12 +279,12 @@ describe("personal dashboard", () => {
       await screen.findByText(/Dashboard wurde inzwischen geändert/),
     ).toBeVisible();
     expect(
-      screen.getByRole("checkbox", { name: "Zuletzt hinzugefügte Dateien" }),
+      screen.getByRole("checkbox", { name: "Verwaltung: nächste Schritte" }),
     ).not.toBeChecked();
-    expect(screen.getByText("Files fixture")).toBeInTheDocument();
+    expect(screen.getByText("Follow-up fixture")).toBeInTheDocument();
     fake.responses.dashboard_preferences = {
       ...defaultDashboardPreferences,
-      hidden_widgets: ["activity"],
+      hidden_widgets: ["teaching_day"],
       version: 3,
     };
     await user.click(
@@ -285,11 +292,11 @@ describe("personal dashboard", () => {
     );
     await waitFor(() =>
       expect(
-        screen.getByRole("checkbox", { name: "Nachrichten & Meldungen" }),
+        screen.getByRole("checkbox", { name: "Mein Unterrichtstag" }),
       ).not.toBeChecked(),
     );
     expect(
-      screen.getByRole("checkbox", { name: "Zuletzt hinzugefügte Dateien" }),
+      screen.getByRole("checkbox", { name: "Verwaltung: nächste Schritte" }),
     ).toBeChecked();
   });
   it("renders authorized course files and HTTPS link and waits for actual checklist save", async () => {

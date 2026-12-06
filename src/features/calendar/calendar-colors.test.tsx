@@ -101,7 +101,7 @@ it("keeps the saved choices private to its actor and reloads the same swatches",
   const selected = screen.getByLabelText("Eigene private Termine");
   expect(selected).toHaveValue("#E1EDDA");
   await user.selectOptions(
-    screen.getByLabelText("Bestätigte Aufträge ohne Unternehmen"),
+    screen.getByLabelText("Kurse und bestätigte Aufträge ohne Unternehmen"),
     "#DFE6EA",
   );
   await user.click(
@@ -134,7 +134,7 @@ it("locks every swatch until the submitted palette receives a server response", 
   await user.click(await screen.findByText("Kalenderfarben"));
   const personal = screen.getByLabelText("Eigene private Termine");
   const assignments = screen.getByLabelText(
-    "Bestätigte Aufträge ohne Unternehmen",
+    "Kurse und bestätigte Aufträge ohne Unternehmen",
   );
   const customer = screen.getByLabelText(
     "Von Unternehmen erstellte Kurse und Aufträge",
@@ -182,7 +182,7 @@ it("reloads a conflicting palette and retries only after reviewing the rebased c
   await user.click(await screen.findByText("Kalenderfarben"));
   const personal = screen.getByLabelText("Eigene private Termine");
   const assignments = screen.getByLabelText(
-    "Bestätigte Aufträge ohne Unternehmen",
+    "Kurse und bestätigte Aufträge ohne Unternehmen",
   );
   const save = screen.getByRole("button", { name: "Kalenderfarben speichern" });
   await user.selectOptions(personal, "#E6E0F0");

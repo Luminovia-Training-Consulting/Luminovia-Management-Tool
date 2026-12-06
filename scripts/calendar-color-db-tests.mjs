@@ -40,9 +40,9 @@ await withTestDatabase("calendar_colors_test", async ({sql, actor}) => {
             const firstDefaults = await rpc(first, "get_my_calendar_color_preferences");
             assertRpcResponse("get_my_calendar_color_preferences", firstDefaults);
             assert.deepEqual(firstDefaults, {
-                personal_event_color: "#E1EDDA",
+                personal_event_color: "#DCE9F8",
                 assignment_event_color: "#DCE9F8",
-                customer_event_color: "#FFF0C5",
+                customer_event_color: "#DCE9F8",
                 version: 0,
             });
             const saved = await rpc(first, "save_my_calendar_color_preferences", [
@@ -63,15 +63,15 @@ await withTestDatabase("calendar_colors_test", async ({sql, actor}) => {
                 saved,
             );
             assert.deepEqual(await rpc(second, "get_my_calendar_color_preferences"), {
-                personal_event_color: "#E1EDDA",
+                personal_event_color: "#DCE9F8",
                 assignment_event_color: "#DCE9F8",
-                customer_event_color: "#FFF0C5",
+                customer_event_color: "#DCE9F8",
                 version: 0,
             });
             assert.deepEqual(await rpc(admin, "get_my_calendar_color_preferences"), {
-                personal_event_color: "#E1EDDA",
+                personal_event_color: "#DCE9F8",
                 assignment_event_color: "#DCE9F8",
-                customer_event_color: "#FFF0C5",
+                customer_event_color: "#DCE9F8",
                 version: 0,
             });
             await assert.rejects(

@@ -93,9 +93,9 @@ vi.mock("../../lib/supabase", () => ({
       if (args[0] === "get_my_calendar_color_preferences")
         return Promise.resolve({
           data: {
-            personal_event_color: "#E1EDDA",
+            personal_event_color: "#DCE9F8",
             assignment_event_color: "#DCE9F8",
-            customer_event_color: "#FFF0C5",
+            customer_event_color: "#DCE9F8",
             version: 0,
           },
           error: null,
@@ -545,7 +545,12 @@ it("filters loaded private, assignment, global and course titles without extra q
   await user.selectOptions(screen.getByLabelText("Terminart"), "assignment");
   expect(screen.queryByText("Private planning")).not.toBeInTheDocument();
   expect(screen.getByText("Teaching assignment")).toBeInTheDocument();
-  await user.click(screen.getByRole("button", { name: "Globale Termine" }));
+  await user.click(
+    screen.getByText("Kalenderfunktionen", { selector: "summary" }),
+  );
+  await user.click(
+    await screen.findByRole("button", { name: "Kurskalender öffnen" }),
+  );
   expect(await screen.findByText("Global seminar")).toBeInTheDocument();
   expect(await screen.findByText("Published course")).toBeInTheDocument();
   const count = calendarCalls().length;
@@ -586,7 +591,10 @@ it("global published session links open the precise authorised course detail rat
   );
   const user = userEvent.setup();
   await user.click(
-    await screen.findByRole("button", { name: "Globale Termine" }),
+    screen.getByText("Kalenderfunktionen", { selector: "summary" }),
+  );
+  await user.click(
+    await screen.findByRole("button", { name: "Kurskalender öffnen" }),
   );
   const course = await screen.findByRole("link", { name: "Published course" });
   expect(course).toHaveAttribute("href", "/courses?run=specific-course");
@@ -780,7 +788,10 @@ it("queries only the visible global range on navigation, without remounting or c
   });
   expect(calendarCalls()).toHaveLength(0);
   await user.click(
-    await screen.findByRole("button", { name: "Globale Termine" }),
+    screen.getByText("Kalenderfunktionen", { selector: "summary" }),
+  );
+  await user.click(
+    await screen.findByRole("button", { name: "Kurskalender öffnen" }),
   );
   await screen.findByText("0 Termine geladen");
   expect(calendarCalls()).toHaveLength(1);
@@ -837,7 +848,10 @@ it("preserves the same global-event dialog/link across locale and equal-range si
   );
   const user = userEvent.setup();
   await user.click(
-    await screen.findByRole("button", { name: "Globale Termine" }),
+    screen.getByText("Kalenderfunktionen", { selector: "summary" }),
+  );
+  await user.click(
+    await screen.findByRole("button", { name: "Kurskalender öffnen" }),
   );
   await user.click(await screen.findByText(event.title));
   const dialog = screen.getByRole("dialog");
@@ -1565,7 +1579,10 @@ it("filters confirmed course sessions by customer and any selected topic while r
   ).not.toBeInTheDocument();
   expect(screen.queryByText("Private planning")).not.toBeInTheDocument();
   await user.click(
-    screen.getByRole("button", { name: "Dein privater Kalender" }),
+    screen.getByText("Kalenderfilter", { exact: false, selector: "summary" }),
+  );
+  await user.click(
+    screen.getByText("Kalenderfilter", { exact: false, selector: "summary" }),
   );
   expect(screen.getByLabelText("Unternehmen")).toHaveValue(customerA);
 
@@ -1793,7 +1810,9 @@ it("uses the clicked clock time in the display zone and leaves the read-only glo
   expect(dialog.getByLabelText("Ende")).toHaveValue("2030-03-30T09:30");
   expect(dialog.getByLabelText("Zeitzone")).toHaveValue("Australia/Brisbane");
   await user.keyboard("{Escape}");
-  await user.click(screen.getByRole("button", { name: "Globale Termine" }));
+  await user.click(
+    await screen.findByRole("button", { name: "Kurskalender öffnen" }),
+  );
   expect(
     screen.getByRole("button", { name: "Select date range" }),
   ).toBeDisabled();
@@ -1871,7 +1890,10 @@ it("opens the existing unpublished global event editor with the selected period 
     </QueryClientProvider>,
   );
   await user.click(
-    await screen.findByRole("button", { name: "Globale Termine" }),
+    screen.getByText("Kalenderfunktionen", { selector: "summary" }),
+  );
+  await user.click(
+    await screen.findByRole("button", { name: "Kurskalender öffnen" }),
   );
   await user.click(screen.getByRole("button", { name: "Select date range" }));
   const editor = within(

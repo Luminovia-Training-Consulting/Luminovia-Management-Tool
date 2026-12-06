@@ -1,5 +1,5 @@
 /**
- * Browser workflows for personal activity previews without exposing other actors' private events.
+ * Browser workflows for the simplified dashboard and its scope-safe calendar destination.
  * Rendered workflows are checked in isolation; this does not replace manual device/platform acceptance.
  */
 import {expect, test} from "@playwright/test";
@@ -24,7 +24,7 @@ function appointment(user: string, title: string) {
     };
 }
 
-test("dashboard previews show actual own activity, validated files and private appointments in both languages", async ({
+test("dashboard keeps assignments and income prominent in both languages without duplicate private previews", async ({
                                                                                                                          page,
                                                                                                                      }, testInfo) => {
     test.setTimeout(90000);
@@ -62,6 +62,7 @@ test("dashboard previews show actual own activity, validated files and private a
     const financialRequests: string[] = [];
     const financeRpcNames = new Set([
         "dashboard_financial_summary",
+        "analytics_report",
         "commission_access",
         "commercial_access",
         "finance_earnings",
@@ -82,36 +83,14 @@ test("dashboard previews show actual own activity, validated files and private a
     const totals = await financialResponse;
     expect(totals.ok()).toBe(true);
     expect(await totals.json()).toEqual([]);
-    const calendar = page.getByRole("region", {
-        name: "Mein Kalender im Blick",
-        exact: true,
-    });
-    const activity = page.getByRole("region", {
-        name: "Nachrichten & Meldungen",
-        exact: true,
-    });
-    await expect(calendar.getByText(ownTitle, {exact: true})).toBeVisible();
+    await expect(page.getByRole("region", {name: "Meine nächsten Einsätze"})).toBeVisible();
+    await expect(page.getByRole("heading", {name: "Einnahmen diesen Monat"})).toBeVisible();
+    for (const regionalTitle of ["Mein Kalender im Blick", "Nachrichten & Meldungen", "Meine offenen Vertragsbestätigungen", "Verwaltung: nächste Schritte"]) {
+        await expect(page.getByRole("region", {name: regionalTitle, exact: true})).toHaveCount(0);
+    }
+    await expect(page.getByText(ownTitle, {exact: true})).toHaveCount(0);
     await expect(page.getByText(foreignTitle, {exact: true})).toHaveCount(0);
-    await expect(
-        activity.getByText("1 ungelesene Nachricht", {exact: true}),
-    ).toBeVisible();
-    await expect(
-        activity.getByText("1 ungelesene Meldung", {exact: true}),
-    ).toBeVisible();
-    await expect(
-        page.getByRole("region", {
-            name: "Meine offenen Vertragsbestätigungen",
-            exact: true,
-        }),
-    ).toBeVisible();
-    await expect(
-        page.getByRole("region", {
-            name: "Verwaltung: nächste Schritte",
-            exact: true,
-        }),
-    ).toHaveCount(0);
-
-    await expect.poll(() => financialRequests).toEqual(["dashboard_financial_summary"]);
+    await expect.poll(() => [...financialRequests].sort()).toEqual(["analytics_report", "dashboard_financial_summary"]);
 
     await page.goto("/files");
     const filename = `Dashboard-${token}.txt`;
@@ -135,37 +114,18 @@ test("dashboard previews show actual own activity, validated files and private a
             .getByText("Format geprüft", {exact: true}),
     ).toBeVisible();
     await page.goto("/");
-    const files = page.getByRole("region", {
-        name: "Zuletzt hinzugefügte Dateien",
-        exact: true,
-    });
-    await expect(
-        files.getByRole("link", {name: filename, exact: true}),
-    ).toBeVisible();
-    const documentLink = files.getByRole("link", {name: filename, exact: true});
-    const documentHref = await documentLink.getAttribute("href");
-    expect(documentHref).toMatch(/^\/files#document=[0-9a-f-]{36}$/);
-    const documentId = documentHref!.slice("/files#document=".length);
-    await documentLink.click();
-    await expect(page).toHaveURL(new RegExp(`/files#document=${documentId}$`));
-    await expect(page.getByText(filename, {exact: true})).toBeVisible();
-    await page.goto("/");
+    await expect(page.getByRole("region", {name: "Zuletzt hinzugefügte Dateien", exact: true})).toHaveCount(0);
+    await expect(page.getByText(filename, {exact: true})).toHaveCount(0);
+    await page.goto("/calendar");
     await expect(page.getByText(ownTitle, {exact: true})).toBeVisible();
-    // Use the actual reduced-motion preference for a stable accessibility
-    // snapshot without waiting on unrelated or offscreen UI animations.
+    await expect(page.getByText(foreignTitle, {exact: true})).toHaveCount(0);
+
+    await page.goto("/");
     await page.emulateMedia({reducedMotion: "reduce"});
     await page.getByLabel("Sprache", {exact: true}).selectOption("en");
     await page.getByLabel("Theme", {exact: true}).selectOption("dark");
-    await expect(
-        page
-            .getByRole("region", {name: "My calendar at a glance", exact: true})
-            .getByText(ownTitle, {exact: true}),
-    ).toBeVisible();
-    await expect(
-        page
-            .getByRole("region", {name: "Recently added files", exact: true})
-            .getByRole("link", {name: filename, exact: true}),
-    ).toBeVisible();
+    await expect(page.getByRole("region", {name: "My next assignments"})).toBeVisible();
+    await expect(page.getByRole("heading", {name: "Income received this month"})).toBeVisible();
     await page.evaluate(() => document.fonts.ready);
     expect(
         await page.evaluate(
@@ -212,11 +172,9 @@ test("password-only authentication management follow-ups never include another l
             exact: true,
         }),
     ).toBeVisible();
-    await expect(
-        page
-            .getByRole("region", {name: "Mein Kalender im Blick", exact: true})
-            .getByText(ownTitle, {exact: true}),
-    ).toBeVisible();
+    await expect(page.getByText(ownTitle, {exact: true})).toHaveCount(0);
+    await page.goto("/calendar");
+    await expect(page.getByText(ownTitle, {exact: true})).toBeVisible();
     await expect(page.getByText(foreignTitle, {exact: true})).toHaveCount(0);
     await expect(
         page.getByRole("region", {

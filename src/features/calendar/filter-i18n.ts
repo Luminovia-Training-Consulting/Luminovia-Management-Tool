@@ -42,6 +42,9 @@ const values = {
     "Wähle einen Unterrichtstag oder einen Zeitraum im Kalender. Bei einer ganztägigen Auswahl startet der Entwurf am ersten Tag.",
     "Choose a teaching date or time range on the calendar. An all-day selection starts the draft on the first day.",
   ],
+  courseCalendar: ["Kurskalender", "Course calendar"],
+  showCourseCalendar: ["Kurskalender öffnen", "Open course calendar"],
+  showPrivateCalendar: ["Privaten Kalender öffnen", "Open private calendar"],
   filters: ["Kalenderfilter", "Calendar filters"],
   activeFilters: ["{{count}} aktiv", "{{count}} active"],
   customer: ["Unternehmen", "Company"],
@@ -61,8 +64,8 @@ const values = {
   ],
   personalColor: ["Eigene private Termine", "Private appointments"],
   assignmentColor: [
-    "Bestätigte Aufträge ohne Unternehmen",
-    "Confirmed assignments without a company",
+    "Kurse und bestätigte Aufträge ohne Unternehmen",
+    "Courses and confirmed assignments without a company",
   ],
   customerColor: [
     "Von Unternehmen erstellte Kurse und Aufträge",

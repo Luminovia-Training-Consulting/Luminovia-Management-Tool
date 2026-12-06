@@ -46,9 +46,8 @@ test("a calendar invitation reaches its recipient, supports a reply and disappea
     );
     await adminLogin(page, manager);
     await page.goto("/calendar");
-    await page
-      .getByRole("button", { name: "Globale Termine", exact: true })
-      .click();
+    await page.locator("summary").getByText(/^(Kalenderfunktionen|Calendar tools)$/).click();
+    await page.getByRole("button", {name: /^(Kurskalender öffnen|Open course calendar)$/}).click();
     const management = page.getByRole("region", {
       name: "Globale Termine verwalten",
     });
@@ -96,9 +95,8 @@ test("a calendar invitation reaches its recipient, supports a reply and disappea
     ).toBe(true);
 
     await page.reload();
-    await page
-      .getByRole("button", { name: "Globale Termine", exact: true })
-      .click();
+    await page.locator("summary").getByText(/^(Kalenderfunktionen|Calendar tools)$/).click();
+    await page.getByRole("button", {name: /^(Kurskalender öffnen|Open course calendar)$/}).click();
     await card.getByRole("button", { name: "Einladungen verwalten" }).click();
     await expect(dialog.getByText("Zugesagt", { exact: true })).toBeVisible();
     await dialog

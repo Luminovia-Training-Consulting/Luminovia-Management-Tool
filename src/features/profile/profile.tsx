@@ -334,8 +334,10 @@ export function ProfilePage() {
           </div>
         </div>
         {participantOnly && (
-          <Link className="text-link" to="/api/docs">
-            {t("apiDocumentation")}
+          <Link className="text-link" to="/api">
+            {i18n.language.startsWith("de")
+              ? "API & Integrationen"
+              : "API & integrations"}
           </Link>
         )}
       </>

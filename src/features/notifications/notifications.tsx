@@ -36,14 +36,9 @@ import {
   Notice,
   PageHeading,
 } from "../../components/common";
-import {
-  permissionsQuery,
-  profileQuery,
-  userRolesQuery,
-} from "../../lib/queries";
+import { profileQuery, userRolesQuery } from "../../lib/queries";
 import { Preferences } from "../../components/preferences";
 import { saveUiPreferences } from "../../lib/ui-preferences-api";
-import { WelcomeGuideEntry } from "../onboarding/welcome";
 import { canRetryNextPage } from "../../lib/paged-read";
 import { requireOnline, useOnline } from "../../lib/online";
 import {
@@ -341,17 +336,12 @@ export function SettingsPage() {
   const { t, i18n } = useTranslation("inbox");
   const de = i18n.language.startsWith("de");
   const actor = useAuth().session!.user.id;
-  const [showGuide, setShowGuide] = useState(false);
   const [deliveryOpened, setDeliveryOpened] = useState(false);
   const roles = useQuery(userRolesQuery(actor));
   const guestOnly = isGuestOnly(roles.data);
   const operational = !roles.isPending && !roles.isError && !guestOnly;
   const preferences = useQuery({
     ...notificationPreferencesQuery(actor),
-    enabled: operational,
-  });
-  const permissions = useQuery({
-    ...permissionsQuery(actor),
     enabled: operational,
   });
   const preferenceData = usePreferenceEditorData(preferences);
@@ -377,9 +367,6 @@ export function SettingsPage() {
   return (
     <>
       <PageHeading title={t("settings")} description={t("settingsHelp")} />
-      <Link className="text-link" to="/api/docs">
-        {de ? "API-Dokumentation" : "API documentation"}
-      </Link>
       <section className="panel settings-section section-stack">
         <h2>{de ? "Darstellung & Sprache" : "Appearance & language"}</h2>
         <Preferences onSave={saveUiPreferences} />
@@ -439,34 +426,6 @@ export function SettingsPage() {
           </div>
         )}
       </details>
-      <details
-        className="panel settings-section"
-        onToggle={(event) => setShowGuide(event.currentTarget.open)}
-      >
-        <summary>{de ? "Erste Schritte" : "Getting started"}</summary>
-        {showGuide && <WelcomeGuideEntry placement="/settings" />}
-      </details>
-      {permissions.data?.includes("jobs.manage") && (
-        <section className="panel settings-section">
-          <h2>{de ? "Organisation & Betrieb" : "Organisation & operations"}</h2>
-          <div className="settings-links">
-            <Link to="/control-center">
-              {de ? "Betriebsübersicht" : "Operations overview"}
-            </Link>
-            <Link to="/topics">{de ? "Themen & Tools" : "Topics & tools"}</Link>
-            {permissions.data.includes("users.manage") && (
-              <Link to="/admin/accounts">
-                {de ? "Benutzer & Rollen" : "Users & roles"}
-              </Link>
-            )}
-            {permissions.data.includes("organisations.manage") && (
-              <Link to="/enquiries">
-                {de ? "Neue Unternehmensanfragen" : "New company enquiries"}
-              </Link>
-            )}
-          </div>
-        </section>
-      )}
     </>
   );
 }
