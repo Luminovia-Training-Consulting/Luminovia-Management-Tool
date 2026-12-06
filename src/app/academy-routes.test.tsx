@@ -634,6 +634,12 @@ it("opens the branded register deep link and reloads the exact server-confirmed 
       p_expected_version: 0,
     }),
   );
+  expect(
+    screen.getByLabelText("Choose validated PDF evidence"),
+  ).not.toBeVisible();
+  await userEvent.click(
+    screen.getByText("Import, export or attach attendance evidence"),
+  );
   expect(screen.getByLabelText("Choose validated PDF evidence")).toBeVisible();
   expect(screen.getByText("Import attendance from CSV or XLSX")).toBeVisible();
 });
@@ -643,8 +649,9 @@ it("previews the exact branded session's CSV and imports it only on confirmation
   open(`/courses/${id}/workspace#course-register`);
   const user = userEvent.setup();
   await user.click(
-    await screen.findByText("Import attendance from CSV or XLSX"),
+    await screen.findByText("Import, export or attach attendance evidence"),
   );
+  await user.click(screen.getByText("Import attendance from CSV or XLSX"));
   const bytes = new TextEncoder().encode(
     `user_id,name,status,arrival_at,departure_at,note,reason\n${learnerId},File name,present,,,Fictional import note,\n`,
   );
