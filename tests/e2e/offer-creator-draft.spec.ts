@@ -142,7 +142,7 @@ test("recovers a lost offer save receipt, restores newer edits and confirms once
     await page.getByRole("button", { name: "Weiter", exact: true }).click();
     await expect(page.getByRole("heading", { name: "Besetzung und Vergütung" }))
       .toBeVisible();
-    await page.getByLabel("Voller Auftragspreis gesamt", { exact: true }).fill("2000");
+    await page.getByLabel("Gesamtvergütung", { exact: true }).fill("2000");
     await page.getByRole("button", { name: "Weiter", exact: true }).click();
     await page
       .getByRole("button", { name: "Auftrag privat anlegen", exact: true })
