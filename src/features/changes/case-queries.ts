@@ -1,0 +1,107 @@
+/** Read source records for the request desk under the existing assignment and withdrawal access rules. */
+import { queryOptions } from "@tanstack/react-query";
+import { z } from "zod";
+import { db } from "../../lib/supabase";
+
+const uuid = z.uuid();
+const instant = z.iso.datetime({ offset: true });
+const withdrawalItem = z.object({
+  id: uuid,
+  claim_id: uuid,
+  job_id: uuid,
+  job_title: z.string(),
+  lecturer_name: z.string(),
+  status: z.enum([
+    "pending",
+    "approved",
+    "rejected",
+    "withdrawn",
+    "superseded",
+  ]),
+  created_at: instant,
+  resolved_at: instant.nullable(),
+  can_review: z.boolean(),
+});
+const lifecycleTypes = [
+  "cancelled",
+  "substituted_out",
+  "emergency_day_released",
+] as const;
+const lifecycleEvent = z.object({
+  id: uuid,
+  claim_id: uuid,
+  event_type: z.enum(lifecycleTypes),
+  created_at: instant,
+  job_claims: z.object({
+    job_id: uuid,
+    jobs: z.object({ title: z.string(), time_zone: z.string() }),
+  }),
+});
+const upcomingAssignment = z.object({
+  job_id: uuid,
+  jobs: z.object({ title: z.string(), time_zone: z.string() }),
+});
+
+/** The same RPC as the per-job panel, requesting its bounded cross-job projection. */
+export const withdrawalCasesQuery = (actor: string) =>
+  queryOptions({
+    queryKey: ["assignment-withdrawals", actor, "cases"],
+    queryFn: async ({ signal }) => {
+      const { data, error } = await db()
+        .rpc("assignment_withdrawals", { p_job_id: null })
+        .abortSignal(signal);
+      if (error) throw error;
+      return z.object({ items: z.array(withdrawalItem) }).parse(data).items;
+    },
+    staleTime: 15000,
+    retry: false,
+  });
+
+/** Read only event metadata. Existing claim and job RLS control readership. */
+export const assignmentCaseHistoryQuery = (actor: string, page: number) =>
+  queryOptions({
+    queryKey: ["job-lifecycle", actor, "case-history", page],
+    queryFn: async ({ signal }) => {
+      const size = 25;
+      const start = page * size;
+      const { data, error } = await db()
+        .from("claim_events")
+        .select(
+          "id,claim_id,event_type,created_at,job_claims!inner(job_id,jobs!inner(title,time_zone))",
+        )
+        .in("event_type", [...lifecycleTypes])
+        .order("created_at", { ascending: false })
+        .order("id", { ascending: false })
+        .range(start, start + size)
+        .abortSignal(signal);
+      if (error) throw error;
+      const rows = z.array(lifecycleEvent).parse(data);
+      return { events: rows.slice(0, size), hasMore: rows.length > size };
+    },
+    staleTime: 15000,
+    retry: false,
+  });
+
+/** Keep the sickness picker to the actor's still-confirmed work with future unreleased sessions. */
+export const upcomingAssignmentCasesQuery = (actor: string) =>
+  queryOptions({
+    queryKey: ["claims", actor, "upcoming-change-cases"],
+    queryFn: async ({ signal }) => {
+      const { data, error } = await db()
+        .from("job_claims")
+        .select(
+          "job_id,jobs!inner(title,time_zone),assignment_sessions!inner(id)",
+        )
+        .eq("lecturer_id", actor)
+        .eq("status", "confirmed")
+        .gt("assignment_sessions.starts_at", new Date().toISOString())
+        .is("assignment_sessions.released_at", null)
+        .order("created_at", { ascending: false })
+        .limit(100)
+        .abortSignal(signal);
+      if (error) throw error;
+      return z.array(upcomingAssignment).parse(data);
+    },
+    staleTime: 15000,
+    retry: false,
+  });

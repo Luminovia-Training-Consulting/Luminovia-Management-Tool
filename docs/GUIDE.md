@@ -1606,6 +1606,8 @@ confirmed, first-come, first-served; this adds no claim approval queue.
 
 ## Lecturer and management flow
 
+Open **Änderungsanträge / Change requests** to see open cases and their source assignments. Use **Stornierung beantragen / Request cancellation** to open the existing cancellation amendment. Lecturers can choose their confirmed assignment to report a sick teaching day or request a withdrawal. Management can select an assignment and open its staffing panel for a handover or replacement. Pending withdrawal requests link directly to the assignment review. **Verlauf / History** shows closed amendments, withdrawal decisions and authorized cancellation, sickness and whole-assignment handover events. The Control Center links to the desk; current unscheduled or unstaffed work stays visible in the Control Center.
+
 Open the confirmed job, expand **My assignment** and then **Withdraw from assignment**.
 Choose the available withdrawal action. The displayed
 window comes from PostgreSQL. At least seven days (168 elapsed hours) before the

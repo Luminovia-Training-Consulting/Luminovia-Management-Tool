@@ -16,6 +16,9 @@ import { useTranslation } from "react-i18next";
 import { DateTime } from "luxon";
 import { ArrowLeft, GitCompareArrows, Plus, RefreshCw } from "lucide-react";
 import { useAuth } from "../auth/auth-context";
+import { hasTeachingRole } from "../auth/internal-capabilities";
+import { permissionsQuery, userRolesQuery } from "../../lib/queries";
+import { AssignmentCaseActions, AssignmentCaseLog } from "./assignment-cases";
 import { dateTime, zonedInstant } from "../../lib/dates";
 import { useOnline } from "../../lib/online";
 import { Button } from "../../components/ui/button";
@@ -99,6 +102,7 @@ export function ChangeForm({
   candidates,
   original,
   initialClaim,
+  initialCancel = false,
   rangeEditor = false,
   onSavingChange,
   onDone,
@@ -106,6 +110,7 @@ export function ChangeForm({
   candidates: ChangeCandidate[];
   original?: AssignmentChange;
   initialClaim?: string;
+  initialCancel?: boolean;
   rangeEditor?: boolean;
   onSavingChange: (saving: boolean) => void;
   onDone: (id?: string) => void;
@@ -181,7 +186,7 @@ export function ChangeForm({
     amount: String(s?.amount ?? ""),
     total_amount: String(s?.total_amount ?? ""),
     rate_unit: s?.rate_unit ?? ("per_day" as const),
-    cancel: s?.cancel ?? false,
+    cancel: original ? (s?.cancel ?? false) : initialCancel,
     sessions: (s?.sessions ?? []).map((session, sourceIndex) => ({
       sourceIndex,
       starts_at: DateTime.fromISO(session.starts_at)
@@ -773,6 +778,8 @@ function DetailActions({ change }: { change: AssignmentChange }) {
     </section>
   );
 }
+const finishedChanges = new Set(["rejected", "withdrawn", "applied"]);
+
 /** Route owner for scoped list/detail and modal drafts. Any failed permission
  * refresh hides retained records; query state remains actor-scoped and online. */
 export function ChangeRequestsPage() {
@@ -782,38 +789,61 @@ export function ChangeRequestsPage() {
     [params, setParams] = useSearchParams(),
     navigate = useNavigate(),
     online = useOnline();
-  const changes = useQuery(changesQuery(session!.user.id, id)),
-    candidates = useQuery(changeCandidatesQuery(session!.user.id));
+  const actor = session!.user.id;
+  const history = params.get("view") === "history";
+  const changes = useQuery(changesQuery(actor, id));
+  const candidates = useQuery({
+    ...changeCandidatesQuery(actor),
+    enabled: !history || Boolean(id),
+  });
+  const roles = useQuery({
+    ...userRolesQuery(actor),
+    enabled: !id && !history,
+  });
+  const permissions = useQuery({
+    ...permissionsQuery(actor),
+    enabled: !id && !history,
+  });
   const [edit, setEdit] = useState<AssignmentChange | null | undefined>();
   const [savingDraft, setSavingDraft] = useState(false);
-  if (changes.isError || candidates.isError)
+  const [startingCancellation, setStartingCancellation] = useState(false);
+  if (changes.isError || (candidates.isEnabled && candidates.isError))
     return (
       <ErrorState
         retry={() => {
           void changes.refetch();
-          void candidates.refetch();
+          if (candidates.isEnabled) void candidates.refetch();
         }}
       />
     );
-  if (changes.isPending || candidates.isPending) return <Loading />;
+  if (changes.isPending || (candidates.isEnabled && candidates.isPending))
+    return <Loading />;
   const selected = id ? changes.data[0] : undefined;
   if (id && !selected) return <ErrorState />;
+  const options = candidates.data ?? [];
+  const cancellable = options.filter(
+    (item) => !item.customer_view && !item.shared_schedule_only,
+  );
   const lecturerNames = new Map(
-    candidates.data.map((candidate) => [
-      candidate.claim_id,
-      candidate.lecturer_name,
-    ]),
+    options.map((candidate) => [candidate.claim_id, candidate.lecturer_name]),
   );
   const selectedLecturer = selected && lecturerNames.get(selected.claim_id);
+  const visibleChanges = changes.data.filter(
+    (change) => finishedChanges.has(change.status) === history,
+  );
+  function selectView(showHistory: boolean) {
+    setParams(showHistory ? { view: "history" } : {});
+  }
   const initialClaim = params.get("claim") ?? undefined;
   const requestedDraft =
     !id && params.get("new") === "1" && Boolean(initialClaim);
-  const matchingCandidate = candidates.data.some(
+  const matchingCandidate = options.some(
     (candidate) => candidate.claim_id === initialClaim,
   );
   const draftOpen = edit !== undefined || (requestedDraft && matchingCandidate);
   function closeDraft() {
     setEdit(undefined);
+    setStartingCancellation(false);
     if (params.has("new")) {
       const next = new URLSearchParams(params);
       next.delete("new");
@@ -824,7 +854,7 @@ export function ChangeRequestsPage() {
     <>
       <PageHeading
         title={selected?.original.title ?? t("title")}
-        description={t("intro")}
+        description={t(selected ? "intro" : "deskIntro")}
         action={
           <div className="changes-controls">
             <Button
@@ -832,16 +862,19 @@ export function ChangeRequestsPage() {
               disabled={!online || changes.isFetching}
               onClick={() => {
                 void changes.refetch();
-                void candidates.refetch();
+                if (candidates.isEnabled) void candidates.refetch();
               }}
             >
               <RefreshCw size={17} aria-hidden="true" />
               {t("refresh")}
             </Button>
-            {!id && (
+            {!id && !history && (
               <Button
-                disabled={!online || !candidates.data.length}
-                onClick={() => setEdit(null)}
+                disabled={!online || !options.length}
+                onClick={() => {
+                  setStartingCancellation(false);
+                  setEdit(null);
+                }}
               >
                 <Plus size={17} aria-hidden="true" />
                 {t("new")}
@@ -850,15 +883,44 @@ export function ChangeRequestsPage() {
           </div>
         }
       />
-      <p className="muted">{t("scopeHint")}</p>
+      {selected && <p className="muted">{t("scopeHint")}</p>}
       <div className="page-actions">
-        {selected && (
+        {selected ? (
           <Button asChild variant="ghost">
-            <Link to="/changes">
+            <Link
+              to={
+                finishedChanges.has(selected.status)
+                  ? "/changes?view=history"
+                  : "/changes"
+              }
+            >
               <ArrowLeft size={16} aria-hidden="true" />
               {t("overview")}
             </Link>
           </Button>
+        ) : (
+          <div
+            className="changes-controls"
+            role="group"
+            aria-label={t("caseViews")}
+          >
+            <Button
+              type="button"
+              variant={history ? "ghost" : "default"}
+              aria-pressed={!history}
+              onClick={() => selectView(false)}
+            >
+              {t("openCases")}
+            </Button>
+            <Button
+              type="button"
+              variant={history ? "default" : "ghost"}
+              aria-pressed={history}
+              onClick={() => selectView(true)}
+            >
+              {t("caseHistory")}
+            </Button>
+          </div>
         )}
         <Button asChild variant="secondary">
           <Link to="/delivery">{t("deliveryEvidence")}</Link>
@@ -992,50 +1054,86 @@ export function ChangeRequestsPage() {
         </div>
       ) : (
         <>
-          <div className="changes-cards">
-            {changes.data.map((change) => (
-              <article className="panel" key={change.id}>
-                <div className="section-heading">
-                  <GitCompareArrows className="blue" aria-hidden="true" />
-                  <span className={`badge changes-status-${change.status}`}>
-                    {t(
-                      change.awaiting_coordination
-                        ? "coordinationStatus"
-                        : change.status,
+          {!history && (
+            <AssignmentCaseActions
+              actor={actor}
+              canTeach={roles.isSuccess && hasTeachingRole(roles.data)}
+              canManage={
+                permissions.isSuccess &&
+                permissions.data.includes("jobs.manage")
+              }
+              candidates={options}
+              startCancellation={
+                online && cancellable.length
+                  ? () => {
+                      setStartingCancellation(true);
+                      setEdit(null);
+                    }
+                  : undefined
+              }
+            />
+          )}
+          {visibleChanges.length > 0 && (
+            <div className="changes-cards">
+              {visibleChanges.map((change) => (
+                <article className="panel" key={change.id}>
+                  <div className="section-heading">
+                    <GitCompareArrows className="blue" aria-hidden="true" />
+                    {change.proposed.cancel && (
+                      <small>{t("cancellationType")}</small>
                     )}
-                  </span>
-                </div>
-                <h2>
-                  <Link to={`/changes/${change.id}`}>
-                    {change.original.title}
-                  </Link>
-                </h2>
-                {change.shared_schedule_only &&
-                  lecturerNames.get(change.claim_id) && (
+                    <span className={`badge changes-status-${change.status}`}>
+                      {t(
+                        change.awaiting_coordination
+                          ? "coordinationStatus"
+                          : change.status,
+                      )}
+                    </span>
+                  </div>
+                  <h2>
+                    <Link to={`/changes/${change.id}`}>
+                      {change.original.title}
+                    </Link>
+                  </h2>
+                  {change.shared_schedule_only &&
+                    lecturerNames.get(change.claim_id) && (
+                      <p className="muted">
+                        {t("sharedLecturer", {
+                          name: lecturerNames.get(change.claim_id),
+                        })}
+                      </p>
+                    )}
+                  {change.shared_schedule && (
                     <p className="muted">
-                      {t("sharedLecturer", {
-                        name: lecturerNames.get(change.claim_id),
-                      })}
+                      {t("sharedProgress", change.shared_schedule)}
                     </p>
                   )}
-                {change.shared_schedule && (
-                  <p className="muted">
-                    {t("sharedProgress", change.shared_schedule)}
-                  </p>
-                )}
-                <p className="changes-authored">{change.reason}</p>
-                <TextLink to={`/changes/${change.id}`}>{t("open")}</TextLink>
-              </article>
-            ))}
-          </div>
-          {!changes.data.length && (
+                  <p className="changes-authored">{change.reason}</p>
+                  <div className="changes-controls">
+                    <TextLink to={`/changes/${change.id}`}>
+                      {t("open")}
+                    </TextLink>
+                    <TextLink to={`/jobs/${change.original.job_id}`}>
+                      {t("source")}
+                    </TextLink>
+                  </div>
+                </article>
+              ))}
+            </div>
+          )}
+          {!visibleChanges.length && (
             <section className="panel">
-              <p>{t("empty")}</p>
-              {!candidates.data.length && (
+              <p>{t(history ? "noPastAmendments" : "empty")}</p>
+              {!history && !options.length && (
                 <p className="muted">{t("noAssignments")}</p>
               )}
             </section>
           )}
+          <AssignmentCaseLog
+            actor={actor}
+            history={history}
+            changes={changes.data}
+          />
         </>
       )}
       <Dialog
@@ -1044,18 +1142,22 @@ export function ChangeRequestsPage() {
         onOpenChange={(open) => {
           if (!open) closeDraft();
         }}
-        title={t(edit ? "edit" : "new")}
+        title={t(
+          edit ? "edit" : startingCancellation ? "startCancellation" : "new",
+        )}
         description={t("intro")}
       >
         {draftOpen && (
           <ChangeForm
-            candidates={candidates.data}
+            candidates={startingCancellation ? cancellable : options}
             original={edit ?? undefined}
             initialClaim={initialClaim}
+            initialCancel={startingCancellation}
             onSavingChange={setSavingDraft}
             onDone={(change) => {
               if (change) {
                 setEdit(undefined);
+                setStartingCancellation(false);
                 void navigate(`/changes/${change}`);
               } else closeDraft();
             }}

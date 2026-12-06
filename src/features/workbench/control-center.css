@@ -57,7 +57,7 @@
 
 .control-overview {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 0.75rem;
 }
 
@@ -83,10 +83,6 @@
 
 .control-metric--missing-documents {
   --metric-accent: var(--accent-amber);
-}
-
-.control-metric--cancellations {
-  --metric-accent: var(--accent-violet);
 }
 
 .control-metric > svg {

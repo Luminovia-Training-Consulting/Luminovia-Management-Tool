@@ -21,8 +21,10 @@ import type {
   AssignmentSnapshot,
   ChangeCandidate,
 } from "./api";
-const state = vi.hoisted(() => ({ rpc: vi.fn(), online: true }));
-vi.mock("../../lib/supabase", () => ({ db: () => ({ rpc: state.rpc }) }));
+const state = vi.hoisted(() => ({ rpc: vi.fn(), from: vi.fn(), online: true }));
+vi.mock("../../lib/supabase", () => ({
+  db: () => ({ rpc: state.rpc, from: state.from }),
+}));
 vi.mock("../auth/auth-context", () => ({
   useAuth: () => ({
     session: { user: { id: "ed000000-0000-4000-8000-000000000002" } },
@@ -94,6 +96,7 @@ const request = (): AssignmentChange => ({
   ],
 });
 let data: AssignmentChange[], candidates: ChangeCandidate[];
+let withdrawalRows: unknown[], caseEvents: unknown[];
 const clients: QueryClient[] = [];
 function response(value: unknown, error: unknown = null) {
   return Object.assign(Promise.resolve({ data: value, error }), {
@@ -138,6 +141,30 @@ beforeEach(async () => {
     },
   ];
   state.online = true;
+  withdrawalRows = [];
+  caseEvents = [];
+  state.from.mockReset().mockImplementation((table: string) => {
+    const value =
+      table === "user_roles"
+        ? [{ role: "lecturer" }]
+        : table === "claim_events"
+          ? caseEvents
+          : table === "profiles"
+            ? { time_zone: "Europe/Berlin" }
+            : [];
+    const result = Object.assign(response(value), {
+      select: () => result,
+      eq: () => result,
+      in: () => result,
+      order: () => result,
+      range: () => result,
+      maybeSingle: () => result,
+      limit: () => result,
+      gt: () => result,
+      is: () => result,
+    });
+    return result;
+  });
   state.rpc.mockReset();
   state.rpc.mockImplementation((name) =>
     response(
@@ -145,7 +172,11 @@ beforeEach(async () => {
         ? structuredClone(data)
         : name === "changeable_assignments"
           ? structuredClone(candidates)
-          : id,
+          : name === "assignment_withdrawals"
+            ? { items: withdrawalRows }
+            : name === "get_my_permissions"
+              ? ["jobs.manage"]
+              : id,
     ),
   );
   await i18n.changeLanguage("de");
@@ -947,4 +978,102 @@ it("requires reviewed-version confirmation before coordinating a company request
     p_note: "",
     p_request_id: expect.any(String),
   });
+});
+
+it("shows pending withdrawals, then separates completed amendments and the exact job-linked history", async () => {
+  const pending = {
+    id: crypto.randomUUID(),
+    claim_id: claim,
+    job_id: job,
+    job_title: "Fictional withdrawal job",
+    lecturer_name: "Fictional lecturer",
+    status: "pending",
+    created_at: "2026-11-17T01:00:00Z",
+    resolved_at: null,
+    can_review: true,
+  };
+  withdrawalRows = [
+    pending,
+    {
+      ...pending,
+      id: crypto.randomUUID(),
+      status: "approved",
+      can_review: false,
+      job_title: "Fictional closed withdrawal",
+    },
+  ];
+  data.push({
+    ...request(),
+    id: crypto.randomUUID(),
+    status: "applied",
+    original: { ...source(), title: "Fictional applied amendment" },
+  });
+  caseEvents = [
+    {
+      id: crypto.randomUUID(),
+      claim_id: claim,
+      event_type: "cancelled",
+      created_at: "2026-11-17T01:00:00Z",
+      job_claims: {
+        job_id: job,
+        jobs: {
+          title: "Fictional duplicate cancellation",
+          time_zone: "Europe/Berlin",
+        },
+      },
+    },
+    {
+      id: crypto.randomUUID(),
+      claim_id: claim,
+      event_type: "emergency_day_released",
+      created_at: "2026-11-17T01:00:00Z",
+      job_claims: {
+        job_id: job,
+        jobs: { title: "Fictional teaching cover", time_zone: "Europe/Berlin" },
+      },
+    },
+  ];
+  mount("/changes");
+  expect(
+    await screen.findByRole("link", { name: "Rücktritt am Auftrag prüfen" }),
+  ).toHaveAttribute("href", `/jobs/${job}`);
+  expect(
+    screen.queryByText("Fictional closed withdrawal"),
+  ).not.toBeInTheDocument();
+  expect(
+    screen.queryByText("Fictional applied amendment"),
+  ).not.toBeInTheDocument();
+  expect(state.from).not.toHaveBeenCalledWith("claim_events");
+  await userEvent.click(screen.getByRole("button", { name: "Verlauf" }));
+  expect(
+    await screen.findByRole("link", { name: "Fictional teaching cover" }),
+  ).toHaveAttribute("href", `/jobs/${job}`);
+  expect(
+    screen.getByRole("link", { name: "Fictional closed withdrawal" }),
+  ).toBeVisible();
+  expect(
+    screen.getByRole("link", { name: "Fictional applied amendment" }),
+  ).toBeVisible();
+  expect(
+    screen.queryByText("Fictional duplicate cancellation"),
+  ).not.toBeInTheDocument();
+  expect(
+    screen.queryByText("Fictional withdrawal job"),
+  ).not.toBeInTheDocument();
+});
+
+it("opens an explicit cancellation draft from the same request desk", async () => {
+  mount("/changes");
+  await userEvent.click(
+    await screen.findByRole("button", { name: "Stornierung beantragen" }),
+  );
+  const dialog = screen.getByRole("dialog", { name: "Stornierung beantragen" });
+  expect(
+    within(dialog).getByRole("checkbox", {
+      name: "Vollständigen Auftrag stornieren",
+    }),
+  ).toBeChecked();
+  expect(
+    state.rpc.mock.calls.some(([name]) => name === "save_assignment_change"),
+  ).toBe(false);
 });

@@ -3,7 +3,6 @@ import {
   ArrowDownRight,
   ClipboardList,
   FileWarning,
-  History,
   UsersRound,
 } from "lucide-react";
 import { DateTime } from "luxon";
@@ -213,12 +212,6 @@ function OperationalLinks({ info }: { info: ControlCenter }) {
       Icon: FileWarning,
     },
     {
-      id: "cancellations",
-      label: t("cancellations"),
-      count: info.cancellations.length,
-      Icon: History,
-    },
-    {
       id: "requests",
       label: t("requests"),
       count: info.requests.length,
@@ -301,6 +294,7 @@ export function ControlCenterPage() {
             >
               {t("refresh")}
             </Button>
+            <Link to="/changes">{t("translation:assignmentChanges")}</Link>
             {permissions.data?.some((permission) =>
               ["audit.read", "audit.activity.read"].includes(permission),
             ) && <Link to="/admin/audit">{t("openHistory")}</Link>}
@@ -364,26 +358,6 @@ export function ControlCenterPage() {
                     {info.missing_documents.map((item) => (
                       <li key={item.id}>
                         <Link to={`/jobs/${item.id}`}>{item.title}</Link>
-                      </li>
-                    ))}
-                  </ul>
-                </Section>
-                <Section
-                  id="control-cancellations"
-                  title={t("cancellations")}
-                  count={info.cancellations.length}
-                >
-                  <ul>
-                    {info.cancellations.map((item, index) => (
-                      <li key={`${item.id}:${index}`}>
-                        <Link to={`/jobs/${item.job_id}`}>{item.title}</Link>
-                        <p>
-                          {dateTime(
-                            item.created_at,
-                            i18n.language,
-                            info.time_zone,
-                          )}
-                        </p>
                       </li>
                     ))}
                   </ul>

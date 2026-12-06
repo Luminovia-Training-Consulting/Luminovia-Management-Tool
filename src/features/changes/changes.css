@@ -114,3 +114,28 @@
     white-space: normal;
   }
 }
+
+/* Keep request actions and their linked orders readable on both narrow and wide layouts. */
+.changes-case-picker {
+  display: grid;
+  gap: 0.75rem;
+  margin-block: 0.75rem;
+  justify-items: start;
+}
+
+.changes-case-rows {
+  list-style: none;
+  padding: 0;
+  margin: 0 0 0.75rem;
+}
+
+.changes-case-rows > li {
+  display: grid;
+  gap: 0.3rem;
+  padding-block: 0.65rem;
+  overflow-wrap: anywhere;
+}
+
+.changes-case-rows > li + li {
+  border-block-start: 1px solid var(--line);
+}

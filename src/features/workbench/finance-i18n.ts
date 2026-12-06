@@ -9,7 +9,7 @@ const de = {
   operationalOverview: "Operative Übersicht",
   monitoring: "Fristen, Vorbereitung und Qualität",
   controlHelp:
-    "Verfolge offene Besetzungen, fehlende Unterlagen, Stornierungen, Aufgaben und Kursvorbereitung im gewählten Zeitraum.",
+    "Verfolge offene Besetzungen, fehlende Unterlagen, Aufgaben und Kursvorbereitung im gewählten Zeitraum.",
   from: "Zeitraum von",
   until: "Zeitraum bis (ausschließlich)",
   apply: "Zeitraum anzeigen",
@@ -82,7 +82,6 @@ const de = {
     "Für diese Ansicht ist eine aktuelle Managementberechtigung mit Zwei-Faktor-Anmeldung erforderlich.",
   unstaffed: "Noch zu besetzen",
   missing_documents: "Fehlende Kursunterlagen",
-  cancellations: "Stornierungen und Übergaben",
   overdue_tasks: "Überfällige Aufgaben",
   requests: "Unternehmensanfragen",
   searchRequests: "Anfragen nach Titel oder Unternehmen suchen",
@@ -153,7 +152,7 @@ const en: Record<keyof typeof de, string> = {
   operationalOverview: "Operations overview",
   monitoring: "Deadlines, preparation and quality",
   controlHelp:
-    "Track unstaffed courses, missing materials, cancellations, tasks and preparation within the selected period.",
+    "Track unstaffed courses, missing materials, tasks and preparation within the selected period.",
   from: "Period from",
   until: "Period until (exclusive)",
   apply: "Show period",
@@ -222,7 +221,6 @@ const en: Record<keyof typeof de, string> = {
   denied: "This view requires current management permission.",
   unstaffed: "Unstaffed courses",
   missing_documents: "Missing course materials",
-  cancellations: "Cancellations and handovers",
   overdue_tasks: "Overdue tasks",
   requests: "Company requests",
   searchRequests: "Search requests by title or company",
