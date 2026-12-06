@@ -718,14 +718,6 @@
   align-items: end;
 }
 
-.course-offer-filters {
-  display: grid;
-  inline-size: min(100%, 34rem);
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr));
-  gap: 12px;
-  align-items: end;
-}
-
 .course-search-row .field,
 .course-toolbar-filters .field {
   min-width: 0;

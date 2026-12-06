@@ -3493,7 +3493,9 @@ it("groups by linked offer and never shows a published assignment for a bare run
   ).toBeNull();
 
   const user = userEvent.setup();
-  expect(screen.queryByRole("combobox", { name: "Auftragsstatus" })).toBeNull();
+  expect(
+    screen.getByRole("combobox", { name: "Auftragsstatus" }),
+  ).not.toBeVisible();
   await user.click(screen.getByText("Filter", { selector: "summary" }));
   const filter = screen.getByRole("combobox", { name: "Auftragsstatus" });
   await user.selectOptions(filter, "filledOffer");
