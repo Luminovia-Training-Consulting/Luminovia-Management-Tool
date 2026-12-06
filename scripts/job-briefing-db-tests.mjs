@@ -449,6 +449,15 @@ await withTestDatabase("job_briefing", async ({sql, actor}) => {
         "A real confirmed claim releases its own contact; cancellation removes it without repricing accepted history",
         async () => {
             const job = await create();
+            const company = randomUUID();
+            const template = randomUUID();
+            const run = randomUUID();
+            await sql(`
+                insert into public.organisations(id,name) values(${q(company)},'Fictional scoped company');
+                insert into public.course_templates(id,title) values(${q(template)},'Fictional scoped course');
+                insert into public.course_runs(id,template_id,organisation_id) values(${q(run)},${q(template)},${q(company)});
+                update public.jobs set course_run_id=${q(run)} where id=${q(job)};
+            `);
             await save(job, payload);
             const quote = await actor(
                 teacher,
@@ -465,6 +474,18 @@ await withTestDatabase("job_briefing", async ({sql, actor}) => {
             assert.equal(claim.status, "confirmed");
             assert.equal((await get(job, teacher, "aal1")).contact_email, "");
             await actor(admin, "select public.save_assignment_customer_settings('on_confirmation',168,0)");
+            const visibilityCall = (mode, revision) =>
+                `select public.save_organisation_assignment_customer_settings(${q(company)},${q(mode)},168,${revision})`;
+            const defaultPolicy = JSON.parse(await actor(admin,
+                `select public.organisation_assignment_customer_settings(${q(company)})`));
+            assert.equal(defaultPolicy.mode, "inherit");
+            assert.equal(defaultPolicy.revision, 0);
+            await assert.rejects(() => actor(teacher, visibilityCall("on_confirmation", 0)), /42501/);
+            await actor(admin, visibilityCall("management_only", 0));
+            assert.equal((await get(job, teacher, "aal1")).contact_email, "");
+            await assert.rejects(() => actor(admin, visibilityCall("inherit", 0)), /40001/);
+            await actor(admin, visibilityCall("inherit", 1));
+
             assert.equal(
                 (await get(job, teacher, "aal1")).contact_email,
                 payload.contact_email,
