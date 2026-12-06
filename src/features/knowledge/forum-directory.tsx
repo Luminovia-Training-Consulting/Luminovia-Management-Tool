@@ -139,6 +139,31 @@ export function ForumDirectory({ actor }: { actor: string }) {
     if (next.toString() !== params.toString()) setParams(next);
   };
   const german = i18n.language.startsWith("de");
+  const activeFilters = [
+    ...(kind === "discussion" || kind === "article"
+      ? [
+          {
+            key: "type",
+            label: t(kind === "article" ? "articleType" : "threadType"),
+          },
+        ]
+      : []),
+    ...(chosenCategory
+      ? [
+          {
+            key: "category",
+            label: german ? chosenCategory.label_de : chosenCategory.label_en,
+          },
+        ]
+      : []),
+    ...(showArticles && (locale === "de" || locale === "en")
+      ? [{ key: "language", label: locale === "de" ? "Deutsch" : "English" }]
+      : []),
+    ...(archived &&
+    (access.data?.can_publish_wiki || access.data?.can_moderate_forum)
+      ? [{ key: "archived", label: t("archived") }]
+      : []),
+  ];
   return (
     <aside className="knowledge-directory panel">
       <KnowledgeListSearch
@@ -148,7 +173,10 @@ export function ForumDirectory({ actor }: { actor: string }) {
         onSearch={(value) => updateFilter("q", value)}
       />
       <details className="knowledge-directory-filters">
-        <summary>{t("knowledgeFilters")}</summary>
+        <summary>
+          {t("knowledgeFilters")}
+          {activeFilters.length > 0 && ` (${activeFilters.length})`}
+        </summary>
         <Field id="knowledge-entry-type" label={t("entryType")}>
           <select
             value={kind === "article" || kind === "discussion" ? kind : ""}
@@ -205,6 +233,26 @@ export function ForumDirectory({ actor }: { actor: string }) {
           </label>
         )}
       </details>
+      {activeFilters.length > 0 && (
+        <ul
+          className="knowledge-active-filters"
+          aria-label={t("knowledgeFilters")}
+        >
+          {activeFilters.map(({ key, label }) => (
+            <li key={key}>
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                aria-label={t("removeKnowledgeFilter", { label })}
+                onClick={() => updateFilter(key, "")}
+              >
+                {label} <span aria-hidden="true">×</span>
+              </Button>
+            </li>
+          ))}
+        </ul>
+      )}
       {pending && <Loading />}
       {categoryFailed && (
         <ErrorState
@@ -257,6 +305,15 @@ export function ForumDirectory({ actor }: { actor: string }) {
                     <small>
                       {t(isArticle ? "articleType" : "threadType")} ·{" "}
                       {german ? category_label_de : category_label_en}
+                      {entry.kind === "discussion" && (
+                        <>
+                          {" "}
+                          ·{" "}
+                          {t("replies", {
+                            count: Number(entry.record.post_count),
+                          })}
+                        </>
+                      )}
                     </small>
                   </span>
                   {entry.kind === "article" ? (

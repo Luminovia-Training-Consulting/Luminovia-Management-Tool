@@ -43,7 +43,7 @@ test("Chats and legacy articles reach the same Forum and outsiders cannot open a
         await expect(page).toHaveURL(/\/chats\/forum\?view=articles$/);
         await expect(page.getByRole("heading", {name: "Forum", exact: true})).toBeVisible();
         await expect(page.getByRole("searchbox", {name: "Beiträge durchsuchen"})).toHaveCount(1);
-        await page.getByRole("link", {name: "Thema eröffnen", exact: true}).click();
+        await page.getByRole("link", {name: "Diskussion starten", exact: true}).click();
         await expect(page).toHaveURL(/\/chats\/forum\?compose=1$/);
         await expect(
             page.getByRole("heading", {name: "Forum", exact: true}),

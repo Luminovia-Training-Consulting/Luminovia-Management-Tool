@@ -26,6 +26,10 @@ const pairs: Record<string, [string, string]> = {
   ],
   clearCategoryFilter: ["Kategoriefilter entfernen", "Clear category filter"],
   knowledgeFilters: ["Filter", "Filters"],
+  removeKnowledgeFilter: [
+    "Filter „{{label}}“ entfernen",
+    "Remove “{{label}}” filter",
+  ],
   noKnowledgeResults: [
     "Keine passenden Beiträge gefunden.",
     "No matching posts found.",
@@ -46,7 +50,7 @@ const pairs: Record<string, [string, string]> = {
   draft: ["Entwurf", "Draft"],
   published: ["Veröffentlicht", "Published"],
   newArticle: ["Artikel schreiben", "Write an article"],
-  newThread: ["Thema eröffnen", "Start a thread"],
+  newThread: ["Diskussion starten", "Start a discussion"],
   noPages: ["Wissen wächst mit dir.", "Knowledge grows with you."],
   noPagesHint: [
     "Noch kein passender Artikel. Erstelle den ersten Beitrag oder passe deine Suche an.",

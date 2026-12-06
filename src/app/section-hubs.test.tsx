@@ -147,7 +147,7 @@ it("opens an old article link in the shared directory and can start a discussion
   expect(screen.queryByText("Discussion content")).not.toBeInTheDocument();
   expect(await screen.findByText("Shared directory")).toBeVisible();
   await userEvent.click(
-    screen.getByRole("link", { name: /Thema eröffnen|Start a thread/ }),
+    screen.getByRole("link", { name: /Diskussion starten|Start a discussion/ }),
   );
   expect(await screen.findByText("Discussion content")).toBeVisible();
   expect(screen.getByText("/chats/forum?compose=1")).toBeVisible();

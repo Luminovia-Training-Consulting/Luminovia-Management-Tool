@@ -988,22 +988,28 @@ export function ForumPage({
               onDraftChange={setInput}
               onSearch={setSearch}
             />
-            <KnowledgeCategoryFilter
-              kind="forum"
-              categories={categories.data}
-              value={category}
-              onChange={setCategory}
-            />
-            {access.data.can_moderate_forum && (
-              <label className="checkbox-label">
-                <input
-                  type="checkbox"
-                  checked={archived}
-                  onChange={(event) => setArchived(event.target.checked)}
-                />
-                {t("includeArchived")}
-              </label>
-            )}
+            <details className="knowledge-directory-filters">
+              <summary>
+                {t("knowledgeFilters")}
+                {(category || archived) && " •"}
+              </summary>
+              <KnowledgeCategoryFilter
+                kind="forum"
+                categories={categories.data}
+                value={category}
+                onChange={setCategory}
+              />
+              {access.data.can_moderate_forum && (
+                <label className="checkbox-label">
+                  <input
+                    type="checkbox"
+                    checked={archived}
+                    onChange={(event) => setArchived(event.target.checked)}
+                  />
+                  {t("includeArchived")}
+                </label>
+              )}
+            </details>
             {threads.isPending ? (
               <Loading />
             ) : threads.isError ? (

@@ -307,7 +307,7 @@ test("forum supports real rich-text discussion, accepted answers, reports and ro
     await login(page, owner);
     await page.goto("/forum");
     await page
-        .getByRole("button", {name: "Thema eröffnen", exact: true})
+        .getByRole("button", {name: "Diskussion starten", exact: true})
         .click();
     const title = `Linux Frage ${randomUUID().slice(0, 8)}`;
     await page.getByLabel("Titel", {exact: true}).fill(title);
@@ -316,7 +316,7 @@ test("forum supports real rich-text discussion, accepted answers, reports and ro
         .fill("Wie helfen Dateirechte im Unterricht?");
     await page
         .locator(".knowledge-write")
-        .getByRole("button", {name: "Thema eröffnen", exact: true})
+        .getByRole("button", {name: "Diskussion starten", exact: true})
         .click();
     await expect(
         page.getByRole("heading", {name: title, exact: true}),
