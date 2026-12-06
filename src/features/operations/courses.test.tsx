@@ -601,6 +601,9 @@ it("keeps lecturer courses and their details usable while supplemental directori
   await user.click(screen.getByRole("button", { name: "Kurs ansehen" }));
 
   const details = await screen.findByRole("dialog", { name: source.title });
+  await user.click(
+    within(details).getByText("Kursbeschreibung", { selector: "summary" }),
+  );
   expect(within(details).getByText(source.syllabus)).toBeVisible();
   expect(
     within(details).queryByRole("button", { name: "Bearbeiten" }),
@@ -1062,11 +1065,11 @@ it("resumes an unpublished company draft started from an authorised company temp
     templateId,
   );
   expect(within(dialog).getByLabelText("Organisation")).toHaveValue(companyId);
-  const exam = within(dialog).getByRole("checkbox", {
-    name: "Klausur erforderlich",
-  });
-  expect(exam).toBeChecked();
-  await userEvent.click(exam);
+  expect(
+    within(dialog).queryByRole("checkbox", {
+      name: "Klausur erforderlich",
+    }),
+  ).toBeNull();
   expect(
     within(dialog).queryByRole("button", { name: "Im Kurskatalog anzeigen" }),
   ).toBeNull();
@@ -1094,9 +1097,7 @@ it("resumes an unpublished company draft started from an authorised company temp
   expect(await within(dialog).findByLabelText("Beginn 1")).toHaveValue(
     "2030-04-01T09:00",
   );
-  expect(
-    within(dialog).getByLabelText("Klausur erforderlich"),
-  ).not.toBeChecked();
+  expect(within(dialog).queryByLabelText("Klausur erforderlich")).toBeNull();
   await courseStep(within(dialog), "Prüfen und speichern");
   await userEvent.click(
     within(dialog).getByRole("button", { name: "Entwurf speichern" }),
@@ -1117,7 +1118,6 @@ it("resumes an unpublished company draft started from an authorised company temp
       run: expect.objectContaining({
         template_id: templateId,
         organisation_id: companyId,
-        exam_required: false,
         sessions: [
           {
             starts_at: "2030-04-01T07:00:00.000Z",
@@ -1155,8 +1155,13 @@ it("opens the company library directly and saves new and existing company templa
     within(dialog).getByLabelText("Titel", { exact: true }),
     "Linux practice day",
   );
-  await userEvent.click(
-    within(dialog).getByRole("checkbox", { name: "Klausur erforderlich" }),
+  await userEvent.type(
+    within(dialog).getByLabelText("Geplanter Gesamtbetrag"),
+    "1250,45",
+  );
+  await userEvent.selectOptions(
+    within(dialog).getByLabelText("Währung"),
+    "AUD",
   );
   await userEvent.click(
     within(dialog).getByRole("button", { name: "Speichern" }),
@@ -1167,7 +1172,7 @@ it("opens the company library directly and saves new and existing company templa
     p_payload: expect.objectContaining({
       owner_organisation_id: companyId,
       title: "Linux practice day",
-      exam_required: true,
+      planning_budget: { amount: 1250.45, currency: "AUD" },
     }),
   });
 
@@ -1176,11 +1181,9 @@ it("opens the company library directly and saves new and existing company templa
   expect(
     await within(dialog).findByLabelText("Unternehmen der Vorlage"),
   ).toBeDisabled();
-  const examRequirement = within(dialog).getByRole("checkbox", {
-    name: "Klausur erforderlich",
-  });
-  expect(examRequirement).toBeChecked();
-  await userEvent.click(examRequirement);
+  expect(
+    within(dialog).queryByRole("checkbox", { name: "Klausur erforderlich" }),
+  ).toBeNull();
   const title = within(dialog).getByLabelText("Titel", { exact: true });
   await userEvent.clear(title);
   await userEvent.type(title, "Revised Linux practice day");
@@ -1193,7 +1196,6 @@ it("opens the company library directly and saves new and existing company templa
     p_payload: expect.objectContaining({
       owner_organisation_id: companyId,
       title: "Revised Linux practice day",
-      exam_required: false,
     }),
   });
 });
@@ -1408,7 +1410,7 @@ it("keeps the course offer dialog and entered fee visible until the server confi
 
   await act(() => finishCommit());
   expect(
-    await dialog.findByRole("link", { name: "Kursplanung öffnen" }),
+    await dialog.findByRole("link", { name: "Zurück zum Auftrag" }),
   ).toHaveAttribute("href", `/courses?run=${runId}`);
   expect(close).toBeEnabled();
   await userEvent.click(close);
@@ -1630,7 +1632,7 @@ it("updates the offer and course phase when an open catalogue crosses time bound
   }
 });
 
-it("saves the run before opening the separate marketplace offer form", async () => {
+it("saves the schedule as a draft before opening its assignment", async () => {
   renderCourses({
     permissions: ["courses.manage", "jobs.manage"],
     organisations: [organisation],
@@ -1641,12 +1643,12 @@ it("saves the run before opening the separate marketplace offer form", async () 
   await courseStep(within(dialog), "Prüfen und speichern");
   await userEvent.click(
     within(dialog).getByRole("button", {
-      name: "Speichern und zum Auftrag",
+      name: "Entwurf speichern",
     }),
   );
   await waitFor(() =>
     expect(screen.getByTestId("course-route")).toHaveTextContent(
-      `/courses?offer=${runId}`,
+      `/courses?run=${runId}`,
     ),
   );
   expect(state.rpc).toHaveBeenCalledWith("save_course_run", {

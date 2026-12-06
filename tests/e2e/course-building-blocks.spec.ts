@@ -141,7 +141,7 @@ test("Course source template plans ten real sessions and one linked net-only tea
         fullPage: true,
     });
     await sourceDialog
-        .getByRole("button", {name: "Durchführung und Auftrag vorbereiten", exact: true})
+        .getByRole("button", {name: "Aus Vorlage erstellen", exact: true})
         .click();
     const runDialog = page.getByRole("dialog", {
         name: "Kurs- und Auftragsassistent starten",
@@ -182,11 +182,10 @@ test("Course source template plans ten real sessions and one linked net-only tea
     expect(run.template_id).toBe(block.default_template_id);
     expect(run.course_sessions).toHaveLength(10);
     expect(run.organisation_id).toBeNull();
-    await page.getByRole("searchbox", {name: "Suchen", exact: true}).fill(venue);
-    const courseRow = page.getByRole("row").filter({
-        has: page.getByRole("heading", {name: /LPC3/}),
+    const assignment = page.getByRole("dialog").filter({
+        has: page.getByRole("button", {name: "Unternehmen für Ausschreibung zuordnen", exact: true}),
     });
-    await courseRow.getByRole("button", {name: "Unternehmen für Ausschreibung zuordnen", exact: true}).click();
+    await assignment.getByRole("button", {name: "Unternehmen für Ausschreibung zuordnen", exact: true}).click();
     const companyDialog = page.getByRole("dialog", {name: "Bearbeiten", exact: true});
     await expect(companyDialog.getByLabel("Organisation", {exact: true})).toBeFocused();
     await companyDialog.getByLabel("Organisation", {exact: true}).selectOption(org);

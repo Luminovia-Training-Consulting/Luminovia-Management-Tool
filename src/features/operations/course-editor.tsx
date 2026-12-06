@@ -386,7 +386,6 @@ function TemplateFormFields({
     },
   });
   const selectedTopicIds = useWatch({ control, name: "topic_ids" }) ?? [];
-  const examRequired = useWatch({ control, name: "exam_required" });
   const save = useMutation({
     mutationFn: (values: z.infer<typeof templateSchema>) =>
       saveCourseTemplate(
@@ -483,18 +482,6 @@ function TemplateFormFields({
           <Notice kind="error">{t("courseTemplateBudgetInvalid")}</Notice>
         )}
       </fieldset>
-      <label className="checkbox-label">
-        <input
-          type="checkbox"
-          checked={examRequired ?? original?.exam_required ?? false}
-          onChange={(event) =>
-            setValue("exam_required", event.currentTarget.checked, {
-              shouldDirty: true,
-            })
-          }
-        />
-        {t("examRequired")}
-      </label>
       <label className="checkbox-label">
         <input type="checkbox" {...register("archived")} />
         {t("archive")}
@@ -740,7 +727,6 @@ export function RunForm({
   const selectedOrganisationId = useWatch({ control, name: "organisation_id" });
   const adoptedPreset = useWatch({ control, name: "operational_preset" });
   const legacyDelivery = useWatch({ control, name: "delivery_type" });
-  const examRequirementOverride = useWatch({ control, name: "exam_required" });
   const matchingPreset =
     adoptedPreset?.organisation_id === selectedOrganisationId
       ? adoptedPreset
@@ -1423,24 +1409,7 @@ export function RunForm({
                 }
               />
             ))}
-          {!original && !academy && (
-            <label className="checkbox-label">
-              <input
-                type="checkbox"
-                checked={
-                  examRequirementOverride ??
-                  selectedTemplate?.exam_required ??
-                  false
-                }
-                onChange={(event) =>
-                  setValue("exam_required", event.currentTarget.checked, {
-                    shouldDirty: true,
-                  })
-                }
-              />
-              {t("examRequired")}
-            </label>
-          )}
+
           {canReadBlockPlanning &&
             selectedTemplate?.building_block_id &&
             blockPlanning.isError && (
@@ -1758,10 +1727,7 @@ export function RunForm({
               onClick={content.handleSubmit((values) =>
                 save.mutate({
                   kind: "template",
-                  content: {
-                    ...values,
-                    exam_required: examRequirementOverride,
-                  },
+                  content: values,
                   owner: selectedOrganisationId,
                 }),
               )}

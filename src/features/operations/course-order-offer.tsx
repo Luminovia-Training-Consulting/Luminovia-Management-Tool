@@ -55,8 +55,10 @@ export function CourseOrderOffer({
       : 0;
   const ownTerms =
     claim.isSuccess && claim.data?.status === "confirmed" ? claim.data : null;
-  const lecturers = offer.job_claims?.flatMap(({ profiles }) =>
-    profiles?.display_name ? [profiles.display_name] : [],
+  const lecturers = offer.job_claims?.flatMap(({ status, profiles }) =>
+    status === "confirmed" && profiles?.display_name
+      ? [profiles.display_name]
+      : [],
   );
 
   if (!canManage && !ownTerms) return null;

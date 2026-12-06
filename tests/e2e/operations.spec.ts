@@ -196,7 +196,7 @@ test("admin persists private customer/contact, course template/run and safe unpu
     });
     await expect(templateCard).toBeVisible();
     await templateCard
-        .getByRole("button", {name: "Durchführung und Auftrag vorbereiten", exact: true})
+        .getByRole("button", {name: "Aus Vorlage erstellen", exact: true})
         .click();
     dialog = page.getByRole("dialog", {name: "Kurs- und Auftragsassistent starten", exact: true});
     await expect(
@@ -233,15 +233,12 @@ test("admin persists private customer/contact, course template/run and safe unpu
     await expect(dialog.getByRole("group", {name: "Prüfen und speichern"})).toBeVisible();
     await dialog.getByRole("button", {name: "Entwurf speichern", exact: true}).click();
     await expect(dialog).toBeHidden();
-    await page.getByLabel("Suchen", {exact: true}).fill(title);
+    dialog = page.getByRole("dialog", {name: title, exact: true});
+    await dialog.locator("summary").getByText("Kursbeschreibung", {exact: true}).click();
     let card = page
         .locator(".course-offer-table tr[data-course-run]")
         .filter({has: page.getByRole("heading", {name: title, exact: true})});
     await expect(card).toHaveCount(1);
-    const viewAction = card.getByRole("button", {name: "Kurs ansehen", exact: true});
-    await assertPointerReady(viewAction, "saved course view");
-    await viewAction.click();
-    dialog = page.getByRole("dialog");
     await expect(
         dialog.getByText("Shell, Rechte und Prozesse. <script>alert(1)</script>", {
             exact: true,
@@ -454,7 +451,7 @@ test("shows pricing inline after creating a course and saves the linked offer dr
     const source = page.getByRole("article").filter({
         has: page.getByRole("heading", {name: title, exact: true}),
     });
-    await source.getByRole("button", {name: "Durchführung und Auftrag vorbereiten"}).click();
+    await source.getByRole("button", {name: "Aus Vorlage erstellen"}).click();
     const wizard = page.getByRole("dialog", {name: "Kurs- und Auftragsassistent starten"});
     const steps = wizard.getByRole("navigation", {name: "Schritte der Kursplanung"});
     await expect(steps.getByRole("button")).toHaveCount(4);
@@ -473,7 +470,8 @@ test("shows pricing inline after creating a course and saves the linked offer dr
     await wizard.getByLabel("Ende 1").fill(start.plus({hours: 2}).toFormat("yyyy-MM-dd'T'HH:mm"));
     await wizard.getByRole("button", {name: "Termin ergänzen"}).click();
     await wizard.getByRole("button", {name: "Weiter", exact: true}).click();
-    await wizard.getByRole("button", {name: "Speichern und zum Auftrag"}).click();
+    await wizard.getByRole("button", {name: "Entwurf speichern"}).click();
+    await page.getByRole("dialog", {name: title, exact: true}).getByRole("link", {name: "Auftrag erstellen", exact: true}).click();
     await expect(page).toHaveURL(/\/courses\?offer=[0-9a-f-]+$/);
     const runId = new URL(page.url()).searchParams.get("offer")!;
     const offer = page.getByRole("dialog");
@@ -503,7 +501,7 @@ test("shows pricing inline after creating a course and saves the linked offer dr
         await page.keyboard.press("Escape");
         await expect(total).toHaveValue("420");
         release();
-        await expect(offer.getByRole("link", {name: "Entwurf öffnen"})).toBeVisible();
+        await expect(offer.getByRole("link", {name: "Zurück zum Auftrag"})).toBeVisible();
     } finally {
         release();
     }

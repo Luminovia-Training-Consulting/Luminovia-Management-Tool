@@ -1192,7 +1192,7 @@ function JobForm({
                   : `/jobs/${createdId}`
               }
             >
-              {courseText(courseRun ? "plan" : "openJob")}
+              {courseText(courseRun ? "returnToCourse" : "openJob")}
             </Link>
           </Button>
           <Button asChild variant="secondary">
