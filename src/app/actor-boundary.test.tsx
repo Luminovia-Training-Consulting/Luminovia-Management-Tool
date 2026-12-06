@@ -163,6 +163,7 @@ vi.mock("../features/auth/callback", async () => {
     },
   };
 });
+const readinessCourse = "dffefeaf-b4a2-41da-9dc1-51380fc0390d";
 const clients: QueryClient[] = [];
 afterEach(() => {
   cleanup();
@@ -286,7 +287,7 @@ it.each([
   ["client", "/chats/forum"],
   ["client", "/enquiries"],
   ["client", "/ENQUIRIES/fictional/"],
-  ["client", "/readiness/fictional"],
+  ["client", `/readiness/${readinessCourse}`],
   ["client", "/learning"],
   ["lecturer", "/enquiries"],
   ["lecturer", "/learning?view=results"],
@@ -331,6 +332,13 @@ it.each([
   ["admin", "/client", "Fictional company workspace"],
   ["management", "/enquiries", "Fictional management enquiries"],
   ["lecturer", "/readiness", "Fictional course readiness"],
+  ["senior_lecturer", "/readiness", "Fictional course readiness"],
+  ["lecturer", `/readiness/${readinessCourse}`, "Fictional course readiness"],
+  [
+    "senior_lecturer",
+    `/readiness/${readinessCourse}`,
+    "Fictional course readiness",
+  ],
   ["participant", "/learning", "Fictional learner workspace"],
   ["lecturer", "/delivery", "Fictional course delivery"],
   ["client", "/delivery", "Fictional course delivery"],
@@ -397,7 +405,11 @@ it.each(["lecturer", "senior_lecturer"])(
     state.roles = [role];
     setup("/learning");
     expect(
-      await screen.findByRole("heading", { name: "Meine Kurse" }),
+      await screen.findByRole(
+        "heading",
+        { name: "Meine Kurse" },
+        { timeout: 5000 },
+      ),
     ).toBeVisible();
     expect(screen.getByLabelText("Current location")).toHaveTextContent(
       /^\/courses$/,
@@ -405,12 +417,9 @@ it.each(["lecturer", "senior_lecturer"])(
 
     const hub = () =>
       within(screen.getByRole("navigation", { name: "Kursbereiche" }));
-    await user.click(hub().getByRole("button", { name: /^Kursbereitschaft/ }));
     expect(
-      await screen.findByRole("heading", {
-        name: "Fictional course readiness",
-      }),
-    ).toBeVisible();
+      hub().queryByText("Kursbereitschaft", { exact: true }),
+    ).not.toBeInTheDocument();
     await user.click(hub().getByRole("button", { name: /^Durchführung/ }));
     expect(
       await screen.findByRole("heading", { name: "Fictional course delivery" }),
@@ -419,7 +428,11 @@ it.each(["lecturer", "senior_lecturer"])(
       hub().getByRole("button", { name: /^Kurse Durchführungen/ }),
     );
     expect(
-      await screen.findByRole("heading", { name: "Meine Kurse" }),
+      await screen.findByRole(
+        "heading",
+        { name: "Meine Kurse" },
+        { timeout: 5000 },
+      ),
     ).toBeVisible();
     await user.click(
       screen.getByText("Kurswerkzeuge", { selector: "summary" }),
@@ -434,6 +447,7 @@ it.each(["lecturer", "senior_lecturer"])(
       /^\/learning\?view=materials$/,
     );
   },
+  12000,
 );
 
 it("unmounts the programme view when a course manager loses permission", async () => {

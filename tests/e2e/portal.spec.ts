@@ -160,7 +160,7 @@ test("section cards remain visible and file search clears its icon on desktop an
 
     await page.goto("/courses");
     const courseSections = page.getByRole("navigation", {name: "Kursbereiche"});
-    await expect(courseSections.getByRole("button", {name: /^Kursbereitschaft(?: |$)/})).toHaveAccessibleName(/Kursstart/);
+    await expect(courseSections.getByText("Kursbereitschaft", {exact: true})).toHaveCount(0);
     await courseSections.getByRole("button", {name: /^Durchführung(?: |$)/}).click();
     await expect(courseSections.getByRole("button", {name: /^Durchführung(?: |$)/})).toHaveAttribute("aria-current", "page");
 

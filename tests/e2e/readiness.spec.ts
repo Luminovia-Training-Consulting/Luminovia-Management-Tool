@@ -192,13 +192,22 @@ test("management preparation and assigned lecturer acknowledgements update actua
                 exact: true,
             }),
         ).toHaveCount(0);
-        const materialPreparation = lecturer.getByRole("checkbox", {
+        await lecturer.goto(`/courses?run=${run}#course-preparation`);
+        const inlinePreparation = lecturer.getByRole("region", {name: "Vorbereitungscheckliste"});
+        await expect(inlinePreparation.getByRole("heading", {name: "Schritte vor dem Kursstart"})).toBeVisible();
+        const materialPreparation = inlinePreparation.getByRole("checkbox", {
             name: /Material ist bereit –/,
         });
         await expect(materialPreparation).toHaveCount(2);
-        await materialPreparation.first().check();
-        await materialPreparation.last().check();
-        await lecturer.getByRole("checkbox", {name: "Zugang geprüft"}).check();
+        // Keep the completion checked only after the backend confirms the receipt.
+        await materialPreparation.first().click();
+        await expect(materialPreparation.first()).toBeChecked();
+        await materialPreparation.last().click();
+        await expect(materialPreparation.last()).toBeChecked();
+        const access = inlinePreparation.getByRole("checkbox", {name: "Zugang geprüft"});
+        await access.click();
+        await expect(access).toBeChecked();
+        await lecturer.goto(`/readiness/${run}`);
         await lecturer
             .getByRole("button", {name: "Als erledigt bestätigen", exact: true})
             .click();
@@ -262,6 +271,7 @@ test("management preparation and assigned lecturer acknowledgements update actua
             outsider.getByRole("heading", {name: title, exact: true}),
         ).toHaveCount(0);
         await page.goto("/readiness");
+        await page.getByText("Filters", {exact: true, selector: "summary"}).click();
         await page
             .getByLabel("Search courses or organisations", {exact: true})
             .fill(title);
