@@ -197,6 +197,27 @@ The materials/link/contact checkbox list below is **your private preparation**, 
 
 Management follow-ups identify draft offers, expired deadlines and soon-starting unfilled blocks. Job totals come from authorised server counts. Client-only and participant-only accounts receive suitable client or course links. See [Dashboard](GUIDE.md#section-dashboard).
 
+## Review course drafts against independently confirmed bookings
+
+A complete reconciliation needs an authorized portal inventory and a reviewed calendar period. Use the existing **Kurse und Aufträge / Courses and assignments** and **Unternehmen / Companies** views or equivalent authorized reads. Include existing booked records in the same scope as the drafts. Record only the company ID and name, record ID, title, observed state, linked course ID and scheduled intervals. Leave out contacts, personal calendar events, attendee lists, descriptions, credentials and payment details.
+
+Prepare a private JSON file with four fields:
+
+| Field | Format |
+| --- | --- |
+| `calendar_window` | `starts_at` and `ends_at` covering the reviewed calendar range, as ISO timestamps with offsets. |
+| `organisations` | Objects with `id` and `name` for the companies in the authorized inventory. |
+| `portal` | Objects with `id`, `kind` (`course` or `assignment`), `state` (`draft`, `booked` or `other`), `organisation_id`, `title`, `sessions` and `course_id`. Use `course_id` on assignments linked to a course and `null` otherwise. Use `null` for an unknown company. |
+| `bookings` | Objects with `id`, `organisation_id`, `title`, `sessions` and `state` (`confirmed`, `unverified` or `cancelled`). Group each reviewed booking by its full set of sessions. Calendar invites can be unverified even when they are marked accepted. |
+
+Each `sessions` item contains just `starts_at` and `ends_at` with explicit UTC offsets. Use the company ID from the portal for calendar bookings whose company you verified. Keep the same precise course title in both lists where it has been confirmed. A different or uncertain name, a partial block or a date outside the review window leaves the record for manual review.
+
+```sh
+node scripts/course-draft-inventory.mjs .local/private-inventory.json .local/new-review.json
+```
+
+The script works offline and creates a new owner-readable report. It lists every input draft, exact candidate bookings and portal rows, and confirmed bookings without an exact portal entry. Linked course and assignment records are considered one group for duplicate detection. A missing match is a review result. Confirm the underlying booking and all dependencies before any record changes. Keep both files out of Git and public tickets.
+
 <a id="section-user-guide-find-and-claim-teaching-jobs"></a>
 
 ## Find and claim teaching jobs
