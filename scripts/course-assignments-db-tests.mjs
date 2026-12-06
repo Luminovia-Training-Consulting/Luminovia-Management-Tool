@@ -161,13 +161,13 @@ await withTestDatabase("course_assignments", async ({ sql, actor }) => {
         .map((value) => (value === null ? "null" : q(value)))
         .join(",")});commit;`,
     );
-  const promote = async (version, verdict) => {
+  const promote = async (version, verdict, scanner = "Luminovia file format validation v1") => {
     const lease = await scan(version, "begin", null, digest, null);
-    await scan(version, verdict, lease, digest, "Luminovia file format validation v1");
+    await scan(version, verdict, lease, digest, scanner);
     await scan(version, "end", lease, null, null);
   };
   const rejected = await reserve(learner);
-  await promote(rejected, "rejected");
+  await promote(rejected, "rejected", "ClamAV 1.5.5/28196/Sun Nov 29 06:25:42 2026");
   await assert.rejects(
     action(learner, "submit", { file_version_id: rejected.version_id }, 1),
     /42501/,

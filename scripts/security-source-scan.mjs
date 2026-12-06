@@ -154,16 +154,37 @@ function main() {
     process.env.GITHUB_SHA !== undefined
   ) {
     assert(
-      !localBase && target === process.env.GITHUB_SHA,
+      target === process.env.GITHUB_SHA,
       "Secret scan requires the exact GitHub checkout",
     );
     const event = process.env.GITHUB_EVENT_NAME;
-    const payload = JSON.parse(
-      readFileSync(process.env.GITHUB_EVENT_PATH, "utf8"),
-    );
-    base = compareFrom(event, payload);
+    if (localBase) {
+      assert(
+        event === "workflow_dispatch",
+        "Only a manual workflow run can provide a base commit",
+      );
+    } else {
+      const payload = JSON.parse(
+        readFileSync(process.env.GITHUB_EVENT_PATH, "utf8"),
+      );
+      base = compareFrom(event, payload);
+    }
   }
   assert(base === null || sha.test(base ?? ""), "Invalid security scan base");
+  if (localBase) {
+    const ancestor = spawnSync(
+      "git",
+      ["merge-base", "--is-ancestor", localBase, target],
+      {
+        cwd: root,
+        stdio: "ignore",
+      },
+    );
+    assert(
+      ancestor.status === 0,
+      "The selected base is not an ancestor of the scanned commit",
+    );
+  }
   const fixtureList = JSON.parse(
     git(["show", `${target}:.github/security/secret-fixtures.json`]),
   );

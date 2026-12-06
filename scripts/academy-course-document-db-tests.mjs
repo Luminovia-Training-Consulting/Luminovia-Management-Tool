@@ -482,12 +482,16 @@ for (const edition of ["customer-self-hosted", "customer-managed"]) {
     );
     const rejected = await reserve(teacher, randomUUID());
     const rejectedLease = await worker(rejected, "begin", null, digest);
+    await assert.rejects(
+      worker(rejected, "rejected", rejectedLease, digest, "Luminovia file format validation v1"),
+      /42501/,
+    );
     await worker(
       rejected,
       "rejected",
       rejectedLease,
       digest,
-      "Luminovia file format validation v1",
+      "ClamAV 1.5.5/28196/Sun Nov 29 06:25:42 2026",
     );
     await worker(rejected, "end", rejectedLease);
     assert.equal(
