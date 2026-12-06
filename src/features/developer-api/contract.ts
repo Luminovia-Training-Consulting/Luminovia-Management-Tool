@@ -60,6 +60,7 @@ import {
   analyticsScopes,
 } from "../analytics/schema.ts";
 import { accountingPaths } from "./accounting-contract.ts";
+import { courseTemplatePlanningBudgetSchema } from "../operations/course-building-block-schema.ts";
 import {
   assignmentCustomerMode,
   assignmentCustomerSettingsSchema,
@@ -1855,6 +1856,14 @@ const nativePaths = {
       p_expected_revision: version,
     },
     z.toJSONSchema(assignmentCustomerSettingsSchema),
+  ),
+  "/rest/v1/rpc/course_template_planning_budget": rpc(
+    "native_course_template_planning_budget",
+    "Courses",
+    "Read the optional planning budget for a course template",
+    "Requires finance pricing authority for this template or the authorised company role for its own template. Returns null when the template has no planning budget. The amount is an editable default and does not change accepted fees.",
+    { p_template_id: uuid },
+    z.toJSONSchema(courseTemplatePlanningBudgetSchema.nullable()),
   ),
   "/rest/v1/rpc/organisation_assignment_customer_settings": rpc(
     "native_organisation_assignment_customer_settings",
