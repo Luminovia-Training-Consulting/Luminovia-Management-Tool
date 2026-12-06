@@ -27,7 +27,15 @@ export function ResultFilter({
         if (event.currentTarget.open) onExpand?.();
       }}
       onKeyDown={(event) => {
-        if (event.key === "Escape" && event.currentTarget.open) {
+        // Editors in a portal handle their own Escape and restore focus to
+        // the action that opened them, which is still inside this panel.
+        if (
+          event.key === "Escape" &&
+          !event.defaultPrevented &&
+          event.currentTarget.open &&
+          event.target instanceof Node &&
+          event.currentTarget.contains(event.target)
+        ) {
           event.preventDefault();
           event.currentTarget.open = false;
           trigger.current?.focus();
