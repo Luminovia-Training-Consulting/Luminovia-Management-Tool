@@ -133,7 +133,7 @@ test("bounded server discovery, saved-view persistence and private actor boundar
             page.getByText("Ansicht gespeichert.", {exact: true}),
         ).toBeVisible();
         await page.reload();
-        await page.getByText("Filter & Ansichten", {exact: true}).click();
+        await filterToggle.click();
         await page
             .getByLabel("Ansicht auswählen", {exact: true})
             .selectOption({label: name});
@@ -160,7 +160,7 @@ test("bounded server discovery, saved-view persistence and private actor boundar
         const reader = await other.newPage();
         await login(reader, peer.email);
         await reader.goto("/jobs");
-        await reader.getByText("Filter & Ansichten", {exact: true}).click();
+        await reader.locator(".result-filter > summary").click();
         await expect(
             reader.getByLabel("Ansicht auswählen", {exact: true}),
         ).toBeVisible();
@@ -197,7 +197,7 @@ test("bounded server discovery, saved-view persistence and private actor boundar
             .click();
         await expect(dialog).not.toBeVisible();
         await page.reload();
-        await page.getByText(/^(Filter & Ansichten|Filters & views)$/).click();
+        await filterToggle.click();
         await expect(
             page.getByLabel("Choose a view", {exact: true}),
         ).toBeVisible();

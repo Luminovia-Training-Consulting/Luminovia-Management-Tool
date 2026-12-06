@@ -44,7 +44,7 @@ export function ResultFilter({
     >
       <summary ref={trigger} aria-controls={panelId}>
         <SlidersHorizontal size={17} aria-hidden="true" />
-        <span>{label}</span>
+        {label}
         {activeCount > 0 && (
           <span className="result-filter-count">{activeCount}</span>
         )}
