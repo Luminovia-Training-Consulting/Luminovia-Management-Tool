@@ -1,3 +1,5 @@
+/** Shared chronological view of course sessions and permitted history. */
+import type { ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useOnline } from "../lib/online";
 import { dateTime } from "../lib/dates";
@@ -6,6 +8,7 @@ import { SessionScroll } from "./session-scroll";
 type Session = { id: string; starts_at: string; ends_at: string };
 type Milestone = { id: string; at: string; label: string };
 
+/** Attach current session facts without adding separate events to the history. */
 export function CourseTimeline({
   sessions,
   milestones = [],
@@ -14,6 +17,7 @@ export function CourseTimeline({
   language,
   zone,
   className,
+  sessionDetails,
 }: {
   sessions: readonly Session[];
   milestones?: readonly Milestone[];
@@ -22,6 +26,7 @@ export function CourseTimeline({
   language: string;
   zone: string;
   className: string;
+  sessionDetails?: (sessionId: string) => ReactNode;
 }) {
   const online = useOnline();
   const { data: events } = useQuery({
@@ -46,13 +51,19 @@ export function CourseTimeline({
       at: starts_at,
       endsAt: ends_at,
       label: undefined,
+      sessionId: id,
     })),
-    ...milestones.map((item) => ({ ...item, endsAt: undefined })),
+    ...milestones.map((item) => ({
+      ...item,
+      endsAt: undefined,
+      sessionId: undefined,
+    })),
     ...(online && events ? events : []).map(({ id, at, labels }) => ({
       id,
       at,
       endsAt: undefined,
       label: labels[languageIndex],
+      sessionId: undefined,
     })),
   ].sort(
     (a, b) => Date.parse(a.at) - Date.parse(b.at) || a.id.localeCompare(b.id),
@@ -61,7 +72,7 @@ export function CourseTimeline({
   return (
     <SessionScroll label={label}>
       <ol className={className}>
-        {entries.map(({ id, at, endsAt, label: entryLabel }) => (
+        {entries.map(({ id, at, endsAt, label: entryLabel, sessionId }) => (
           <li key={id}>
             <div>
               <strong>{entryLabel ?? dateTime(at, language, zone)}</strong>
@@ -73,6 +84,7 @@ export function CourseTimeline({
                   {dateTime(endsAt, language, zone)}
                 </time>
               )}
+              {sessionId && sessionDetails?.(sessionId)}
             </div>
           </li>
         ))}

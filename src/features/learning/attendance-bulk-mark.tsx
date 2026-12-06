@@ -23,13 +23,13 @@ export function AttendanceBulkMark({
   register,
   visibleRows,
   refreshRegister,
-  statusControl,
+  returnFocusTo,
 }: {
   run: string;
   register: Pick<AttendanceRegister, "session_id" | "starts_at" | "time_zone">;
   visibleRows: AttendanceRow[];
   refreshRegister: () => Promise<unknown>;
-  statusControl: HTMLSelectElement | null;
+  returnFocusTo: HTMLSelectElement | null;
 }) {
   const { t, i18n } = useTranslation("learning");
   const online = useOnline();
@@ -117,7 +117,7 @@ export function AttendanceBulkMark({
             ),
             status: t(`attendance${review.status}`),
           })}
-          returnFocusTo={statusControl}
+          returnFocusTo={returnFocusTo}
           onOpenChange={(open) => {
             if (!open && !save.isPending) setReview(undefined);
           }}

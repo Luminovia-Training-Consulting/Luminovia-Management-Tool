@@ -10,6 +10,12 @@
   margin-block-start: 1rem;
 }
 
+.training-session-facts {
+  display: grid;
+  gap: 0.125rem;
+  overflow-wrap: anywhere;
+}
+
 .training-delivery-grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr));

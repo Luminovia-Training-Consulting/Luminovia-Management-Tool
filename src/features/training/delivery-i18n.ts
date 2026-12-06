@@ -3,6 +3,10 @@ import i18n from "../../lib/i18n";
 
 const text = {
   delivery: ["Durchführung und Lernorte", "Delivery and venues"],
+  editScheduleDelivery: [
+    "Lernorte und Meeting-Links bearbeiten",
+    "Edit venues and meeting links",
+  ],
   courseDefault: ["Standard für den Kurs", "Course default"],
   online: ["Online", "Online"],
   onsite: ["Vor Ort", "On-site"],

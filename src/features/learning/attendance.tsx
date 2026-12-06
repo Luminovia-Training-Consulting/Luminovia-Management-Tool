@@ -565,6 +565,21 @@ function AttendanceEvidence({
   );
 }
 
+/** Prefer the current session, then the next session, then the last session of a finished course. */
+function initialAttendanceSession(sessions: CourseWorkspace["sessions"]) {
+  const sorted = [...sessions].sort(
+    (first, second) =>
+      Date.parse(first.starts_at) - Date.parse(second.starts_at),
+  );
+  const now = Date.now();
+  return (
+    sorted.find(({ ends_at }) => Date.parse(ends_at) >= now)?.id ??
+    sorted.at(-1)?.id ??
+    ""
+  );
+}
+
+/** Present exactly one roster and keep the import, evidence and correction tools folded away. */
 export function AttendancePanel({
   course,
   actor,
@@ -577,18 +592,16 @@ export function AttendancePanel({
   const { t, i18n } = useTranslation("learning");
   const online = useOnline();
   const client = useQueryClient();
-  const [selection, setSession] = useState(() => {
-    const now = Date.now();
-    const live = course.sessions.find(
-      ({ starts_at, ends_at }) =>
-        Date.parse(starts_at) <= now && now <= Date.parse(ends_at),
-    );
-    return live?.id ?? course.sessions[0]?.id ?? "";
-  });
+  const [selection, setSession] = useState(() =>
+    initialAttendanceSession(course.sessions),
+  );
   const session = course.sessions.some(({ id }) => id === selection)
     ? selection
-    : (course.sessions[0]?.id ?? "");
+    : initialAttendanceSession(course.sessions);
   const filterId = useId();
+  const [sessionControl, setSessionControl] =
+    useState<HTMLSelectElement | null>(null);
+  const [filtersOpen, setFiltersOpen] = useState(false);
   const [statusControl, setStatusControl] = useState<HTMLSelectElement | null>(
     null,
   );
@@ -645,11 +658,10 @@ export function AttendancePanel({
       aria-label={t("sessionRegister")}
     >
       <h2>{t("sessionRegister")}</h2>
-      <AttendanceSummary actor={actor} run={course.id} />
-      <p>{t("sessionRegisterHelp")}</p>
       <Field id="attendance-session" label={t("attendanceSession")}>
         <select
           id="attendance-session"
+          ref={setSessionControl}
           value={session}
           onChange={(event) => {
             setSession(event.target.value);
@@ -668,11 +680,6 @@ export function AttendancePanel({
       {query.isSuccess && online && (
         <>
           <p>{t("attendanceZone", { zone: course.time_zone })}</p>
-          <AttendanceExport
-            key={query.data.session_id}
-            register={query.data}
-            academy={Boolean(academy)}
-          />
           {rows.length ? (
             <>
               <ul
@@ -685,41 +692,51 @@ export function AttendancePanel({
                   </li>
                 ))}
               </ul>
-              <div className="attendance-register-filters">
-                <Field
-                  id={`${filterId}-name`}
-                  label={t("attendanceFilterName")}
-                >
-                  <input
+              <details
+                className="attendance-filters"
+                onToggle={(event) => setFiltersOpen(event.currentTarget.open)}
+              >
+                <summary>
+                  {t("attendanceFilters")}
+                  {(name.trim() || status !== "all") &&
+                    ` · ${visibleRows.length}/${rows.length}`}
+                </summary>
+                <div className="attendance-register-filters">
+                  <Field
                     id={`${filterId}-name`}
-                    type="search"
-                    value={name}
-                    onChange={(event) => setName(event.currentTarget.value)}
-                  />
-                </Field>
-                <Field
-                  id={`${filterId}-status`}
-                  label={t("attendanceFilterStatus")}
-                >
-                  <select
-                    id={`${filterId}-status`}
-                    ref={setStatusControl}
-                    value={status}
-                    onChange={(event) =>
-                      setStatus(event.currentTarget.value as typeof status)
-                    }
+                    label={t("attendanceFilterName")}
                   >
-                    <option value="all">{t("attendanceAllStatuses")}</option>
-                    {(["unmarked", ...attendanceStatuses] as const).map(
-                      (key) => (
-                        <option key={key} value={key}>
-                          {t(`attendance${key}`)}
-                        </option>
-                      ),
-                    )}
-                  </select>
-                </Field>
-              </div>
+                    <input
+                      id={`${filterId}-name`}
+                      type="search"
+                      value={name}
+                      onChange={(event) => setName(event.currentTarget.value)}
+                    />
+                  </Field>
+                  <Field
+                    id={`${filterId}-status`}
+                    label={t("attendanceFilterStatus")}
+                  >
+                    <select
+                      id={`${filterId}-status`}
+                      ref={setStatusControl}
+                      value={status}
+                      onChange={(event) =>
+                        setStatus(event.currentTarget.value as typeof status)
+                      }
+                    >
+                      <option value="all">{t("attendanceAllStatuses")}</option>
+                      {(["unmarked", ...attendanceStatuses] as const).map(
+                        (key) => (
+                          <option key={key} value={key}>
+                            {t(`attendance${key}`)}
+                          </option>
+                        ),
+                      )}
+                    </select>
+                  </Field>
+                </div>
+              </details>
               {!visibleRows.length && <p>{t("attendanceNoMatches")}</p>}
               {canEdit && (
                 <AttendanceBulkMark
@@ -728,7 +745,7 @@ export function AttendancePanel({
                   register={query.data}
                   visibleRows={visibleRows}
                   refreshRegister={refreshRegister}
-                  statusControl={statusControl}
+                  returnFocusTo={filtersOpen ? statusControl : sessionControl}
                 />
               )}
             </>
@@ -795,34 +812,47 @@ export function AttendancePanel({
               ),
             )}
           </ul>
-          {canEdit && query.data.rows.length > 0 && (
-            <AttendanceImportPanel
-              key={`${actor}:${course.id}:${session}:${query.data.starts_at}:${query.data.ends_at}`}
-              run={course.id}
+          <AttendanceSummary actor={actor} run={course.id} />
+          <details key={query.data.session_id}>
+            <summary>{t("attendanceSessionTools")}</summary>
+            <AttendanceExport
               register={query.data}
-              refreshRegister={refreshRegister}
+              academy={Boolean(academy)}
             />
+            {canEdit && query.data.rows.length > 0 && (
+              <AttendanceImportPanel
+                key={`${actor}:${course.id}:${session}:${query.data.starts_at}:${query.data.ends_at}`}
+                run={course.id}
+                register={query.data}
+                refreshRegister={refreshRegister}
+              />
+            )}
+            <AttendanceEvidence
+              key={`${actor}:${course.id}:${session}`}
+              data={query.data}
+              courseId={course.id}
+              academy={Boolean(academy)}
+              canUpload={academy !== "grace"}
+              refresh={refreshRegister}
+            />
+          </details>
+          {query.data.history.length > 0 && (
+            <details>
+              <summary>{t("attendanceCorrections")}</summary>
+              <ul>
+                {query.data.history.map((item) => (
+                  <li key={item.id}>
+                    {query.data?.rows
+                      .find((row) => row.user_id === item.user_id)
+                      ?.name.trim() || t("attendanceUnnamedParticipant")}{" "}
+                    ·{" "}
+                    {dateTime(item.created_at, i18n.language, course.time_zone)}{" "}
+                    · {item.reason}
+                  </li>
+                ))}
+              </ul>
+            </details>
           )}
-          <AttendanceEvidence
-            key={`${actor}:${course.id}:${session}`}
-            data={query.data}
-            courseId={course.id}
-            academy={Boolean(academy)}
-            canUpload={academy !== "grace"}
-            refresh={refreshRegister}
-          />
-          <h3>{t("attendanceCorrections")}</h3>
-          <ul>
-            {query.data.history.map((item) => (
-              <li key={item.id}>
-                {query.data?.rows
-                  .find((row) => row.user_id === item.user_id)
-                  ?.name.trim() || t("attendanceUnnamedParticipant")}{" "}
-                · {dateTime(item.created_at, i18n.language, course.time_zone)} ·{" "}
-                {item.reason}
-              </li>
-            ))}
-          </ul>
         </>
       )}
     </section>

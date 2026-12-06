@@ -136,10 +136,12 @@ test("the assigned lecturer can scan, share, describe and withdraw their own cou
         await login(page, f.teacher.email);
         await page.goto(path);
         const staffFile = courseFile(page, staffName);
+        await staffFile.getByText("Dateidetails", {exact: true}).click();
         await expect(staffFile.getByText("Verwaltung", {exact: false})).toBeVisible();
         await expect(staffFile.getByRole("button", {name: withdrawName, exact: true})).toHaveCount(0);
         await upload(page, participantName, participantBytes, "participants");
         const ownFile = courseFile(page, participantName);
+        await ownFile.getByText("Dateidetails", {exact: true}).click();
         await expect(ownFile.getByText("Lehrkraft", {exact: false})).toBeVisible();
 
         const document = await checked(f.service.from("documents").select("id,owner_id,scope,current_version_id")
@@ -267,6 +269,7 @@ test("the assigned lecturer can scan, share, describe and withdraw their own cou
         expect(await readFile(await (await companyDownload).path())).toEqual(sharedCompanyBytes);
         const managerView = await checked(f.admin.rpc("course_workspace", {p_run_id: f.run}), {requireData: true});
         const companyResource = managerView.resources.find((entry: {name: string}) => entry.name === sharedCompanyName);
+        await companyFile.getByText("Dateidetails", {exact: true}).click();
         await companyFile.getByRole("button", {name: withdrawName, exact: true}).click();
         const companyConfirmation = companyPage.getByRole("dialog", {name: `„${sharedCompanyName}“ aus dem Kurs entfernen?`, exact: true});
         await companyConfirmation.getByRole("button", {name: withdrawName, exact: true}).click();

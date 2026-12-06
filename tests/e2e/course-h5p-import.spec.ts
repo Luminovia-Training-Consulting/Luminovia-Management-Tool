@@ -57,7 +57,7 @@ test("a staff member imports licensed H5P text and the learner sees attribution 
     },
   );
 
-  const workspace = `/courses/${run}/workspace#course-learning`;
+  const workspace = `/courses/${run}/workspace?legacy=learning#course-learning`;
   await login(page, manager.email);
   await page.goto(workspace);
   const quiz = page.getByRole("region", { name: "Mini-Quiz" });
@@ -219,7 +219,7 @@ for (const library of ["H5P.SingleChoiceSet", "H5P.QuestionSet"]) {
             ],
           },
     );
-    const workspace = `/courses/${run}/workspace#course-learning`;
+    const workspace = `/courses/${run}/workspace?legacy=learning#course-learning`;
     await login(page, manager.email);
     await page.goto(workspace);
     const quiz = page.getByRole("region", { name: "Mini-Quiz" });

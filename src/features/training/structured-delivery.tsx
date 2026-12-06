@@ -1,5 +1,5 @@
 /** Edit course defaults and per-session changes under the existing workspace authority. */
-import { useId, useState, type FormEvent } from "react";
+import { useId, useState, type FormEvent, type ReactNode } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { z } from "zod";
@@ -320,124 +320,111 @@ function DeliveryEditor({
   );
 }
 
-function DeliveryFacts({ data, zone }: { data: DeliveryView; zone: string }) {
-  const { t, i18n } = useTranslation("trainingDelivery");
+/** Render the authorised location and join information inside the existing session timeline. */
+function DeliveryFacts({ effective }: { effective: DeliveryConfig }) {
+  const { t } = useTranslation("trainingDelivery");
+  const venue = effective.venue;
+  const room =
+    venue &&
+    [venue.name, venue.building, venue.floor, venue.room]
+      .filter(Boolean)
+      .join(" · ");
+  const address = [
+    venue?.street &&
+      [venue.street, venue.house_number].filter(Boolean).join(" "),
+    venue?.address_line,
+    [venue?.postal_code, venue?.city].filter(Boolean).join(" "),
+    venue?.region,
+    venue?.country,
+  ]
+    .filter(Boolean)
+    .join(", ");
   return (
-    <div>
-      <p>
-        <strong>{t(data.mode)}</strong>
-      </p>
-      <ul className="training-venue-list">
-        {data.sessions.map(({ id, starts_at, effective }) => {
-          if (!effective?.mode) return null;
-          const venue = effective.venue;
-          const address = [
-            venue?.street &&
-              [venue.street, venue.house_number].filter(Boolean).join(" "),
-            venue?.address_line,
-            [venue?.postal_code, venue?.city].filter(Boolean).join(" "),
-            venue?.region,
-            venue?.country,
-          ].filter(Boolean);
-          return (
-            <li key={id}>
-              <div>
-                <strong>
-                  {dateTime(starts_at, i18n.language, zone)} ·{" "}
-                  {t(effective.mode)}
-                </strong>
-                {venue && (
-                  <>
-                    <p>
-                      {[venue.name, venue.building, venue.floor, venue.room]
-                        .filter(Boolean)
-                        .join(" · ")}
-                    </p>
-                    {address.length > 0 && (
-                      <p>
-                        {address.join(", ")}{" "}
-                        <a
-                          href={`https://www.openstreetmap.org/search?query=${encodeURIComponent(address.join(", "))}`}
-                          target="_blank"
-                          rel="noreferrer"
-                        >
-                          {t("map")}
-                        </a>
-                      </p>
-                    )}
-                    {(
-                      [
-                        "reception",
-                        "access",
-                        "parking",
-                        "transport",
-                        "accessibility",
-                        "equipment",
-                      ] as const
-                    ).map(
-                      (key) =>
-                        venue[key] && (
-                          <p key={key}>
-                            <strong>{t(key)}</strong> · {venue[key]}
-                          </p>
-                        ),
-                    )}
-                  </>
-                )}
-                {effective.meeting_platform === "company" && (
-                  <p>{t("companyPlatform")}</p>
-                )}
-                {effective.meeting_url?.startsWith("https://") && (
-                  <p>
-                    <a
-                      href={effective.meeting_url}
-                      target="_blank"
-                      rel="noreferrer"
-                    >
-                      {effective.meeting_platform
-                        ? platforms[effective.meeting_platform]
-                        : t("meeting_url")}
-                    </a>
-                  </p>
-                )}
-                {effective.meeting_id && (
-                  <p>
-                    {t("meeting_id")} · {effective.meeting_id}
-                  </p>
-                )}
-                {effective.meeting_access && <p>{effective.meeting_access}</p>}
-                {effective.teaching_instructions && (
-                  <p>{effective.teaching_instructions}</p>
-                )}
-              </div>
-            </li>
-          );
-        })}
-      </ul>
+    <div className="training-session-facts">
+      {effective.mode && <span>{t(effective.mode)}</span>}
+      {room && <span>{room}</span>}
+      {address && (
+        <a
+          href={`https://www.openstreetmap.org/search?query=${encodeURIComponent(address)}`}
+          target="_blank"
+          rel="noreferrer"
+        >
+          {address}
+        </a>
+      )}
+      {effective.meeting_platform === "company" && (
+        <span>{t("companyPlatform")}</span>
+      )}
+      {effective.meeting_url?.startsWith("https://") && (
+        <a href={effective.meeting_url} target="_blank" rel="noreferrer">
+          {effective.meeting_platform &&
+          effective.meeting_platform !== "company"
+            ? platforms[effective.meeting_platform]
+            : t("meeting_url")}
+        </a>
+      )}
+      {effective.meeting_id && (
+        <span>
+          {t("meeting_id")} · {effective.meeting_id}
+        </span>
+      )}
+      {effective.meeting_access && <span>{effective.meeting_access}</span>}
+      {effective.teaching_instructions && (
+        <span>{effective.teaching_instructions}</span>
+      )}
+      {venue &&
+        (
+          [
+            "reception",
+            "access",
+            "parking",
+            "transport",
+            "accessibility",
+            "equipment",
+          ] as const
+        ).map(
+          (key) =>
+            venue[key] && (
+              <span key={key}>
+                {t(key)} · {venue[key]}
+              </span>
+            ),
+        )}
     </div>
   );
 }
 
-export default function StructuredDelivery(props: CourseProps) {
+/** Combine read-only delivery facts with the schedule and load editing on demand. */
+export default function StructuredDelivery({
+  renderSchedule,
+  ...props
+}: CourseProps & {
+  renderSchedule: (sessionDetails?: (id: string) => ReactNode) => ReactNode;
+}) {
   const { actor, course, zone, allowEdit } = props;
   const { t } = useTranslation("trainingDelivery");
+  const [editing, setEditing] = useState(false);
   const [saved, setSaved] = useState(false);
+  const online = useOnline();
 
   const query = useQuery({
     queryKey: ["training-delivery", actor, course],
+    enabled: online,
     retry: false,
     queryFn: async ({ signal }) => {
       const { data, error } = await db()
         .rpc("training_delivery_view", { p_course_run_id: course })
         .abortSignal(signal);
       if (error) throw error;
-      return deliveryView.nullable().parse(data);
+      return deliveryView.nullable().parse(data ?? null);
     },
   });
-  const organisation = query.data?.organisation_id;
+  const data = online && query.isSuccess ? query.data : null;
+  const organisation = data?.organisation_id;
+  const canEdit = allowEdit && data?.can_edit === true;
   const directory = useQuery({
     queryKey: ["training-venues", actor, organisation],
-    enabled: Boolean(allowEdit && organisation),
+    enabled: Boolean(canEdit && editing && organisation),
     retry: false,
     queryFn: async ({ signal }) => {
       const { data, error } = await db()
@@ -447,47 +434,54 @@ export default function StructuredDelivery(props: CourseProps) {
       return z.array(venueSchema).parse(data);
     },
   });
-  if (query.isPending) return <Loading />;
-  if (query.isError) return <ErrorState retry={() => void query.refetch()} />;
-  if (!query.data) return <p>{t("unsupported")}</p>;
-
+  const effective = new Map(
+    data?.sessions.map((session) => [session.id, session.effective]),
+  );
   const venues = directory.data ?? [];
-  const canEdit = allowEdit && query.data.can_edit;
   return (
-    <div className="stack">
+    <>
+      {renderSchedule((id) => {
+        const session = effective.get(id);
+        return session ? <DeliveryFacts effective={session} /> : null;
+      })}
+      {query.isError && <ErrorState retry={() => void query.refetch()} />}
       {saved && <Notice kind="success">{t("saved")}</Notice>}
-      {canEdit ? (
-        organisation && directory.isPending ? (
-          <Loading />
-        ) : (
-          <DeliveryEditor
-            {...props}
-            key={query.data.revision}
-            data={query.data}
-            venues={venues}
-            onSaved={() => setSaved(true)}
-          />
-        )
-      ) : (
-        <>
-          {allowEdit && <p className="muted">{t("locked")}</p>}
-          <DeliveryFacts data={query.data} zone={zone} />
-        </>
+      {canEdit && data && (
+        <details
+          className="training-delivery-disclosure"
+          onToggle={(event) => setEditing(event.currentTarget.open)}
+        >
+          <summary>{t("editScheduleDelivery")}</summary>
+          {editing && (
+            <div className="stack">
+              {organisation && directory.isPending ? (
+                <Loading />
+              ) : (
+                <DeliveryEditor
+                  {...props}
+                  key={data.revision}
+                  data={data}
+                  venues={venues}
+                  onSaved={() => setSaved(true)}
+                />
+              )}
+              {organisation &&
+                (directory.isError ? (
+                  <ErrorState retry={() => void directory.refetch()} />
+                ) : (
+                  directory.isSuccess && (
+                    <VenueDirectory
+                      actor={actor}
+                      organisation={organisation}
+                      zone={zone}
+                      venues={venues}
+                    />
+                  )
+                ))}
+            </div>
+          )}
+        </details>
       )}
-      {allowEdit &&
-        organisation &&
-        (directory.isPending ? (
-          <Loading />
-        ) : directory.isError ? (
-          <ErrorState retry={() => void directory.refetch()} />
-        ) : (
-          <VenueDirectory
-            actor={actor}
-            organisation={organisation}
-            zone={zone}
-            venues={venues}
-          />
-        ))}
-    </div>
+    </>
   );
 }

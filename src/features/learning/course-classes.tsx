@@ -159,15 +159,18 @@ export function CourseClasses({
               </ul>
             )}
           {editor && current.can_edit && (
-            <CompanyClassEditor
-              key={current.version}
-              selected={current.current?.id ?? ""}
-              options={current.classes}
-              saving={save.isPending}
-              confirm={(id, name) =>
-                save.mutate({ id, name, version: current.version })
-              }
-            />
+            <details>
+              <summary>{t("courseClassEdit")}</summary>
+              <CompanyClassEditor
+                key={current.version}
+                selected={current.current?.id ?? ""}
+                options={current.classes}
+                saving={save.isPending}
+                confirm={(id, name) =>
+                  save.mutate({ id, name, version: current.version })
+                }
+              />
+            </details>
           )}
         </>
       )}

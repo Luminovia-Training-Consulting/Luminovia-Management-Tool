@@ -108,17 +108,22 @@ function ResourceShareFields({
           ))}
         </select>
       </Field>
-      <Field id={categoryId} label={t("category")}>
-        <select
-          id={categoryId}
-          value={category}
-          disabled={disabled}
-          onChange={(event) => onCategory(event.target.value)}
-        >
-          <option value="material">{t("material")}</option>
-          {!standard && <option value="report">{t("report")}</option>}
-        </select>
-      </Field>
+      {!standard && (
+        <details className="course-resource-options">
+          <summary>{t(`courseFileOptions_${category}`)}</summary>
+          <Field id={categoryId} label={t("category")}>
+            <select
+              id={categoryId}
+              value={category}
+              disabled={disabled}
+              onChange={(event) => onCategory(event.target.value)}
+            >
+              <option value="material">{t("material")}</option>
+              <option value="report">{t("report")}</option>
+            </select>
+          </Field>
+        </details>
+      )}
     </>
   );
 }
@@ -250,16 +255,14 @@ export function Resources({
       {showLibrary && (
         <Link to="/learning?view=materials">{t("materialLibrary")}</Link>
       )}
-      {!readOnly && <p>{t("resourceHelp")}</p>}
       {!course.resources.length && <p>{t("noResources")}</p>}
       <ul className="learning-resources">
         {course.resources.map((resource) => (
           <li key={resource.id}>
-            <strong>{resource.name}</strong>
-            <small>
-              {t("version", { version: resource.version })} ·{" "}
-              {t(resource.category)} · {t(`owner_${resource.ownership_kind}`)}
-            </small>
+            <div className="course-resource-heading">
+              <strong>{resource.name}</strong>
+              <span className="badge">{t(resource.audience)}</span>
+            </div>
             <div className="form-actions">
               <DownloadButton
                 kind="resource"
@@ -280,6 +283,13 @@ export function Resources({
                   {t(resource.acknowledged ? "acknowledged" : "acknowledge")}
                 </Button>
               )}
+            </div>
+            <details className="course-resource-options">
+              <summary>{t("courseFileDetails")}</summary>
+              <small>
+                {t("version", { version: resource.version })} ·{" "}
+                {t(resource.category)} · {t(`owner_${resource.ownership_kind}`)}
+              </small>
               {(!readOnly || academyCanUpload) && resource.can_remove && (
                 <Button
                   type="button"
@@ -293,12 +303,13 @@ export function Resources({
                   {t("unshare")}
                 </Button>
               )}
-            </div>
+            </details>
           </li>
         ))}
       </ul>
       {canUpload && (
         <form
+          className="course-resource-upload"
           onSubmit={(event) => {
             event.preventDefault();
             if (online && file && !upload.isPending && !save.isPending)
@@ -306,8 +317,11 @@ export function Resources({
           }}
         >
           <h3>{t("uploadCourseFile")}</h3>
-          <p>{t("uploadCourseFileHelp")}</p>
-          <Field id="course-file" label={t("chooseCourseFile")}>
+          <Field
+            id="course-file"
+            label={t("chooseCourseFile")}
+            hint={t("uploadCourseFileHelp")}
+          >
             <input
               key={fileInputKey}
               id="course-file"

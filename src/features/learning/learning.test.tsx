@@ -110,6 +110,8 @@ beforeEach(async () => {
         return {
           abortSignal: async () => ({ data: fake.series, error: null }),
         };
+      if (name === "training_delivery_view")
+        return { abortSignal: async () => ({ data: null, error: null }) };
       if (name === "get_my_permissions")
         return Promise.resolve({ data: [], error: null });
       const request = {
@@ -850,8 +852,8 @@ describe("connected course workspace", () => {
       screen.getByRole("link", { name: "Kurs verwalten" }),
     ).toHaveAttribute("href", "/courses?run=course-a");
     expect(
-      screen.getByRole("link", { name: "Kursbereitschaft" }),
-    ).toHaveAttribute("href", "/readiness/course-a");
+      screen.queryByRole("link", { name: "Kursbereitschaft" }),
+    ).not.toBeInTheDocument();
     expect(
       screen.queryByLabelText("Persönliche Kursnotizen"),
     ).not.toBeInTheDocument();
@@ -1135,13 +1137,16 @@ describe("connected course workspace", () => {
     ];
     setup();
     expect(
-      await screen.findByRole("button", { name: "Modul hinzufügen" }),
+      await screen.findByRole("heading", { name: "Fictional course" }),
     ).toBeVisible();
     expect(
-      screen.getByRole("heading", { name: "Fictional course" }),
-    ).toBeVisible();
+      screen.queryByRole("button", { name: "Modul hinzufügen" }),
+    ).toBeNull();
+    expect(screen.queryByText("SCORM-Kursinhalte")).toBeNull();
     expect(screen.getByText("Shared safe description")).toBeVisible();
     expect(screen.getByText("Linux practice")).toBeVisible();
+    expect(screen.getByText("Fictional published material")).not.toBeVisible();
+    await userEvent.click(screen.getByRole("link", { name: "Materialien" }));
     expect(screen.getByText("Fictional published material")).toBeVisible();
     expect(
       screen.queryByText("Fictional retained checklist"),
@@ -1337,7 +1342,7 @@ it.each([false, true])(
     try {
       fake.workspace.lms_enabled = false;
       fake.workspace.access.lms_enabled = false;
-      const client = setup();
+      const client = setup("#course-curriculum");
       fireEvent.click(
         await screen.findByRole("button", { name: "Modul hinzufügen" }),
       );

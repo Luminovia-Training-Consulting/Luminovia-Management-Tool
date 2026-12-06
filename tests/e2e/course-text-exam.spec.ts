@@ -58,7 +58,7 @@ test("a learner recovers private text, submits once and sees only the released g
   test.setTimeout(120_000);
   const { manager, learner, run, suffix } =
     await createAssessmentCourse("text exam");
-  const workspace = `/courses/${run}/workspace#course-learning`;
+  const workspace = `/courses/${run}/workspace?legacy=learning#course-learning`;
   const readExam = () =>
     checked(learner.client.rpc("course_text_exam", { p_run_id: run }), {
       requireData: true,

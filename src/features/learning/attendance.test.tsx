@@ -249,6 +249,7 @@ it("reviews and commits only the visible unmarked rows which have no existing at
   });
   view();
   const user = userEvent.setup();
+  await user.click(await screen.findByText("attendanceFilters"));
   await user.type(
     await screen.findByLabelText("attendanceFilterName"),
     "learner",
@@ -357,6 +358,7 @@ it("allows only confirmed manual academy edits and blocks repeat submissions aft
   fake.save.mockRejectedValue({ code: "PT409", message: "Attendance changed" });
   view(course, "active");
   expect(await screen.findByText("Fictional Learner")).toBeVisible();
+  await userEvent.click(screen.getByText("attendanceSessionTools"));
   expect(screen.getByLabelText("attendancePdfLabel")).toBeVisible();
   expect(screen.getByText("attendanceImport")).toBeVisible();
   await userEvent.click(
@@ -612,6 +614,7 @@ it("retries attaching the scanner-confirmed academy PDF to its exact session wit
   const pdf = new File(["%PDF-1.7 fictional"], "Fictional roll call.pdf", {
     type: "application/pdf",
   });
+  await user.click(await screen.findByText("attendanceSessionTools"));
   await user.upload(await screen.findByLabelText("attendancePdfLabel"), pdf);
   await user.click(screen.getByRole("button", { name: "attendanceAttachPdf" }));
   expect(await screen.findByText("attendancePdfFailed")).toBeVisible();
@@ -642,6 +645,7 @@ it("reads exact academy evidence in grace without offering file writes", async (
     },
   ];
   view(course, "grace");
+  await user.click(await screen.findByText("attendanceSessionTools"));
   expect(await screen.findByText(/Scanned roll call.pdf/)).toBeVisible();
   expect(screen.queryByLabelText("attendancePdfLabel")).toBeNull();
   await user.click(screen.getByRole("button", { name: "download" }));
@@ -729,7 +733,7 @@ it("loads the scoped class totals on demand and hides unauthorised continuation 
     .mockResolvedValueOnce({ data: null, error: { code: "42501" } });
   view();
   expect(fake.summary).not.toHaveBeenCalled();
-  const summary = screen.getByText("attendanceSummary");
+  const summary = await screen.findByText("attendanceSummary");
   const details = summary.closest("details")!;
   details.open = true;
   fireEvent(details, new Event("toggle"));

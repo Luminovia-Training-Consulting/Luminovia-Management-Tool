@@ -1455,6 +1455,7 @@ test("consented participant enrolment and reviewed XLSX attendance use the nativ
     const attendance = page.getByRole("region", {name: "Anwesenheitsliste je Termin", exact: true});
     await expect(attendance.getByText("Keine eingeschriebenen Teilnehmenden.", {exact: true})).toBeVisible();
     await page.goto(`/courses/${f.run}/workspace#course-enrolments`);
+    await page.getByText("Teilnehmende hinzufügen", {exact: true}).click();
     await page.getByLabel("Teilnehmende Person",{exact:true}).selectOption(f.learner.id);
     await page.getByRole("button",{name:"Zum Kurs anmelden",exact:true}).click();
     await page.getByRole("dialog").getByRole("button",{name:"Bestätigen",exact:true}).click();
@@ -1463,6 +1464,8 @@ test("consented participant enrolment and reviewed XLSX attendance use the nativ
     // Switch back to the mounted session register without a full document reload.
     await page.goto(`/courses/${f.run}/workspace#course-register`);
     await expect(attendance.getByText("Keine eingeschriebenen Teilnehmenden.", {exact: true})).toHaveCount(0);
+    await attendance.getByLabel("Kurstermin", {exact: true}).selectOption(f.session);
+    await attendance.getByText("Anwesenheit importieren, exportieren oder belegen", {exact: true}).click();
     await attendance.getByText("Anwesenheit aus CSV oder XLSX übernehmen",{exact:true}).click();
     const csvTemplate = attendance.getByRole("link", {name: "CSV-Vorlage laden", exact: true});
     const workbookTemplate = attendance.getByRole("button", {name: "XLSX-Vorlage laden", exact: true});
@@ -1502,6 +1505,7 @@ test("consented participant enrolment and reviewed XLSX attendance use the nativ
     await attendance.getByLabel("Kurstermin", {exact: true}).selectOption(secondSession);
     const totals = attendance.getByRole("list", {name: "Statusübersicht für diesen Termin"});
     await expect(totals.getByText("Noch offen: 1", {exact: true})).toBeVisible();
+    await attendance.getByText("Teilnehmende filtern", {exact: true}).click();
     await attendance.getByRole("searchbox", {name: "Nach Namen filtern"}).fill("unmatched");
     await expect(attendance.getByText("Keine Teilnehmenden passen zu den Filtern.")).toBeVisible();
     await expect(attendance.getByRole("button", {name: "Sammelmarkierung prüfen"})).toHaveCount(0);
@@ -1520,6 +1524,7 @@ test("consented participant enrolment and reviewed XLSX attendance use the nativ
     expect((await secondRegister()).rows[0]).toMatchObject({
         user_id: f.learner.id, status: "excused", version: 1,
     });
+    await attendance.getByText("Anwesenheit importieren, exportieren oder belegen", {exact: true}).click();
     const [csv] = await Promise.all([
         page.waitForEvent("download"),
         attendance.getByRole("button", {name: "Anwesenheit als CSV herunterladen"}).click(),
@@ -1686,7 +1691,7 @@ test("course staff can review a SCORM 1.2 ZIP locally without launching or uploa
     const language = info.project.name.startsWith("mobile") ? "en" : "de";
     const english = language === "en";
     const regionName = english ? "SCORM 1.2 package review" : "SCORM-1.2-Paketprüfung";
-    const workspace = "/courses/" + f.run + "/workspace#course-materials";
+    const workspace = "/courses/" + f.run + "/workspace?legacy=learning#course-materials";
     await login(page, f.manager.email);
     await page.goto(workspace);
     await page.getByLabel(/^Sprache$|^Language$/).selectOption(language);
@@ -1770,7 +1775,7 @@ for (const premium of [true, false]) {
         await checked(f.adminClient.rpc("manage_course_enrolment", {
             p_course_run_id: f.run, p_user_id: f.learner.id, p_status: "enrolled",
         }));
-        const workspace = `/courses/${f.run}/workspace#course-materials`;
+        const workspace = `/courses/${f.run}/workspace?legacy=learning#course-materials`;
         const openStandardScorm = async (target: Page) => {
             if (!premium) await target.getByText("SCORM-Kursinhalte", {exact: true}).click();
         };
@@ -1858,7 +1863,7 @@ test.describe("separate HTTPS H5P player", () => {
                 await checked(f.adminClient.rpc("manage_course_enrolment", {
                     p_course_run_id: f.run, p_user_id: f.learner.id, p_status: "enrolled",
                 }));
-                const workspace = `/courses/${f.run}/workspace#course-materials`;
+                const workspace = `/courses/${f.run}/workspace?legacy=learning#course-materials`;
                 const player = (target: Page) =>
                     target.getByRole("region", {name: "Interaktive H5P-Aktivitäten"});
                 const openPractice = async (target: Page) => {
@@ -1924,11 +1929,9 @@ test("Standard LTI offers a scoped basic tool without grade or roster configurat
     }));
     const workspace = `/courses/${f.run}/workspace#course-lti`;
     const panel = (target: Page) => target.getByRole("region", {name: "Externe Lernwerkzeuge"});
-    const openTools = (target: Page) =>
-        target.locator("summary").filter({hasText: /^Externe Lernwerkzeuge$/}).click();
     await adminLogin(page, f.manager);
     await page.goto(workspace);
-    await openTools(page);
+    await panel(page).getByText("Lernwerkzeuge verwalten", {exact: true}).click();
     await panel(page).getByRole("button", {name: "Lernwerkzeug registrieren"}).press("Enter");
     const title = "Fictional Standard LTI worksheet";
     for (const [label, value] of [
@@ -1940,7 +1943,7 @@ test("Standard LTI offers a scoped basic tool without grade or roster configurat
     ]) await panel(page).getByLabel(label).fill(value);
     await panel(page).getByLabel("Für diesen Kurs freigeben").check();
     await panel(page).getByRole("button", {name: "Registrierung speichern"}).press("Enter");
-    await expect(panel(page).getByRole("heading", {name: title})).toBeVisible();
+    await expect(panel(page).getByText(`Einstellungen für ${title}`, {exact: true})).toBeVisible();
     await expect(panel(page).getByText("LTI-Advantage-Dienste", {exact: true})).toHaveCount(0);
     await expect(panel(page).getByText("Externe Bewertungen (AGS)", {exact: true})).toHaveCount(0);
 
@@ -1952,9 +1955,7 @@ test("Standard LTI offers a scoped basic tool without grade or roster configurat
         const learnerPage = await learnerContext.newPage();
         await login(learnerPage, f.learner.email, /\/learning$/);
         await learnerPage.goto(workspace);
-        await openTools(learnerPage);
-        await expect(panel(learnerPage).getByRole("heading", {name: title})).toBeVisible();
-        await expect(panel(learnerPage).getByRole("button", {name: "Externes Lernwerkzeug öffnen"})).toBeEnabled();
+        await expect(panel(learnerPage).getByRole("button", {name: `${title} öffnen`})).toBeEnabled();
         await expect(panel(learnerPage).getByRole("button", {name: "Registrierung bearbeiten"})).toHaveCount(0);
     } finally {
         await learnerContext.close();

@@ -55,10 +55,19 @@ it.each(["confirmed", "failed"] as const)(
           course="fictional-course"
           zone="UTC"
           allowEdit
+          renderSchedule={(sessionDetails) => (
+            <section aria-label="Course schedule">
+              <span>1 February 2030</span>
+              {sessionDetails?.(session.id)}
+            </section>
+          )}
         />
       </QueryClientProvider>,
     );
     try {
+      expect(await screen.findByText("Online")).toBeVisible();
+      expect(screen.queryByLabelText("Teaching instructions")).toBeNull();
+      await user.click(screen.getByText("Edit venues and meeting links"));
       const [courseNotes, sessionNotes] = await screen.findAllByLabelText(
         "Teaching instructions",
       );

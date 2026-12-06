@@ -202,9 +202,13 @@ test("opens the standard course workspace from an assignment when Premium is off
         await expect(page).toHaveURL(new RegExp(`/courses/${run}/workspace$`));
         await expect(page.getByRole("heading", {name: title, exact: true})).toBeVisible();
         await expect(page.getByText(description, {exact: true})).toBeVisible();
-        await expect(page.getByRole("button", {name: "Modul hinzufügen"})).toBeVisible();
+        await expect(page.getByRole("button", {name: "Modul hinzufügen"})).toHaveCount(0);
         await expect(page.locator(".course-workspace-sessions li")).toHaveCount(1);
+        const courseNavigation = page.getByRole("navigation", {name: "Bereiche im Kursraum"});
+        await courseNavigation.getByRole("link", {name: "Materialien", exact: true}).click();
         await expect(page.locator("#course-materials")).toBeVisible();
+        await expect(page.locator("#course-enrolments")).toBeHidden();
+        await courseNavigation.getByRole("link", {name: "Teilnehmende", exact: true}).click();
         await expect(page.locator("#course-enrolments")).toBeVisible();
         await expect(page.locator("#course-exam")).toHaveCount(0);
     } finally {

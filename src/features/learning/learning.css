@@ -88,6 +88,35 @@
   color: var(--muted);
 }
 
+.course-resource-heading {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.learning-panel .course-resource-options {
+  border: 0;
+  padding-block: 0;
+}
+
+.course-resource-upload {
+  border-block-start: 1px solid var(--line);
+  padding-block-start: 1rem;
+}
+
+.course-external-links {
+  list-style: none;
+  padding-inline-start: 0;
+}
+
+.course-external-links .button {
+  justify-content: flex-start;
+  color: var(--brand);
+  text-align: start;
+  text-decoration: underline;
+}
+
 .material-metadata-form {
   margin-block-start: 0.75rem;
   max-inline-size: 38rem;

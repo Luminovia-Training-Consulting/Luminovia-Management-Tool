@@ -36,6 +36,7 @@ In beiden Academy-Editionen besetzen lokale Lehrteams die Kurse direkt. Luminovi
 
 ## Kurse, Klassen und Premium LMS
 
+- Im internen Kursarbeitsbereich stehen Durchführungsdetails am jeweiligen Termin, Kursdateien mit Sichtbarkeit in der Materialliste und Anmeldungen im Bereich „Teilnehmende“. Dort lassen sich neue Teilnehmende bei Bedarf hinzufügen. Die Anwesenheitsliste lädt jeweils einen Termin. Import, Export und Nachweise sind einklappbar. Externe Lernwerkzeuge zeigen freigegebene Titel, während Berechtigte die Registrierungen unter „Lernwerkzeuge verwalten“ bearbeiten.
 - Kursvorlagen, wiederverwendbare Bausteine und konkrete Kursdurchläufe mit Titel, Lerninhalten, Themen, Unternehmen, Ort bzw. Durchführungstyp, Zeitzone und mehreren Terminen. Kursinformationen und Termine als Entwurf erfassen, prüfen und veröffentlichen. Das interne Portal kann Durchläufe mit Lehraufträgen und Unternehmensanfragen verbinden.
 - Terminplanung mit Vorschau in internen und bearbeitbaren Academy-Kursentwürfen. Unterrichtstage lassen sich nach Anzahl, Zeitraum oder Einzelterminen erzeugen. Uhrzeiten können je Wochentag variieren. Beide Kursformulare bieten Sammeländerungen von Datum und Uhrzeit für ausgewählte Termine.
 - Kursserien aus einer Vorlage anlegen. Die Terminvorschau berücksichtigt Zeitzone, Unterrichtstage und freie Tage und prüft Räume, Klassen und Überschneidungen. Sie zeigt Unterrichtsstunden, offene Lehrkraftzuordnungen und den Bedarf bei parallelen Terminen. Jeder erzeugte Durchlauf bleibt ein eigener Entwurf.

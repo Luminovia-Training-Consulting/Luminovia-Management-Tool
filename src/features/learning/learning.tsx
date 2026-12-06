@@ -9,6 +9,7 @@ import {
   useEffect,
   useMemo,
   useState,
+  type ReactNode,
 } from "react";
 import { useDeadlineClock } from "../../lib/deadline-clock";
 import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
@@ -26,7 +27,7 @@ import { DateTime } from "luxon";
 import { useAuth } from "../auth/auth-context";
 import { isParticipantOnly } from "../auth/guest-navigation";
 import { useOnline } from "../../lib/online";
-import { permissionsQuery, userRolesQuery } from "../../lib/queries";
+import { userRolesQuery } from "../../lib/queries";
 import { dateTime, zonedInstant } from "../../lib/dates";
 import { Button } from "../../components/ui/button";
 import { Dialog } from "../../components/ui/dialog";
@@ -153,14 +154,6 @@ const CourseCompletionPolicyEditor = lazy(() =>
 const CourseLtiTools = lazy(() =>
   import("./lti-course").then((module) => ({ default: module.CourseLtiTools })),
 );
-const CourseOfferForm = __PORTAL_INTERNAL_EDITION__
-  ? lazy(() =>
-      import("../admin/admin").then((module) => ({
-        default: module.CourseOfferForm,
-      })),
-    )
-  : null;
-
 type WorkProps = { course: CourseWorkspace; actor: string };
 type ActivityProps = WorkProps & { academy?: "active" | "grace" };
 
@@ -576,7 +569,12 @@ function Feedback({ course, actor, academy }: ActivityProps) {
   );
 }
 /** Publishes immutable quiz revisions rather than editing already accepted learner attempts. */
-function QuizEditor({ course, actor, academy }: ActivityProps) {
+function QuizEditor({
+  course,
+  actor,
+  academy,
+  legacyLearning,
+}: ActivityProps & { legacyLearning: boolean }) {
   const { t } = useTranslation("learning");
   const online = useOnline();
   const save = useAction(course.id, actor, Boolean(academy));
@@ -637,6 +635,7 @@ function QuizEditor({ course, actor, academy }: ActivityProps) {
         <QuestionBank
           actor={actor}
           courseId={course.id}
+          allowPackageImport={legacyLearning}
           selected={selected}
           canSelect={!pending && questions.length < 20}
           onSelect={(question) => {
@@ -882,7 +881,12 @@ function QuizEditor({ course, actor, academy }: ActivityProps) {
   );
 }
 /** Chooses authoring or attempt controls from the authorized course DTO. */
-function Quiz({ course, actor, academy }: ActivityProps) {
+function Quiz({
+  course,
+  actor,
+  academy,
+  legacyLearning,
+}: ActivityProps & { legacyLearning: boolean }) {
   const { t } = useTranslation("learning");
   return (
     <section className="panel learning-panel" aria-label={t("quiz")}>
@@ -913,6 +917,7 @@ function Quiz({ course, actor, academy }: ActivityProps) {
           course={course}
           actor={actor}
           academy={academy}
+          legacyLearning={legacyLearning}
         />
       ) : course.quiz?.published && course.access.learner ? (
         course.quiz.pool && !course.quiz.pool.request_id ? (
@@ -1172,8 +1177,8 @@ function RepeatBooking({ course }: WorkProps) {
   );
 }
 
-const TrainingDeliveryDisclosure = lazy(
-  () => import("../training/delivery-disclosure"),
+const StructuredDelivery = lazy(
+  () => import("../training/structured-delivery"),
 );
 
 /** Keep non-Premium course facts separate from learning files and interactions. */
@@ -1186,6 +1191,18 @@ function CourseBasics({
 }) {
   const { t, i18n } = useTranslation("learning");
   const { session } = useAuth();
+  const actor = session!.user.id;
+  const schedule = (sessionDetails?: (id: string) => ReactNode) => (
+    <CourseTimeline
+      sessions={course.sessions}
+      history={course.access.staff ? { actor, courseId: course.id } : undefined}
+      label={t("courseTimeline")}
+      language={i18n.language}
+      zone={course.time_zone}
+      className="course-workspace-sessions"
+      sessionDetails={sessionDetails}
+    />
+  );
   return (
     <section className="panel learning-panel">
       <h2>{t("courseOverview")}</h2>
@@ -1195,24 +1212,13 @@ function CourseBasics({
         <p>{course.venue}</p>
       )}
       <h3>{t("courseTimeline")}</h3>
-      <CourseTimeline
-        sessions={course.sessions}
-        history={
-          course.access.staff
-            ? { actor: session!.user.id, courseId: course.id }
-            : undefined
-        }
-        label={t("courseTimeline")}
-        language={i18n.language}
-        zone={course.time_zone}
-        className="course-workspace-sessions"
-      />
-      <Suspense fallback={null}>
-        <TrainingDeliveryDisclosure
+      <Suspense fallback={schedule()}>
+        <StructuredDelivery
           course={course.id}
           zone={course.time_zone}
-          actor={session!.user.id}
+          actor={actor}
           allowEdit={writable && course.access.manager}
+          renderSchedule={schedule}
         />
       </Suspense>
     </section>
@@ -1239,25 +1245,20 @@ function CourseWorkspaceLayout({
   const learner = course.access.learner;
   const editor = course.access.staff || course.access.client;
   const canEdit = academy !== "grace";
-  const offerPermissions = useQuery({
-    ...permissionsQuery(actor),
-    enabled: __PORTAL_INTERNAL_EDITION__ && !academy && course.access.manager,
-  });
-  const canPrepareOffer =
-    __PORTAL_INTERNAL_EDITION__ &&
-    !academy &&
-    course.access.manager &&
-    offerPermissions.data?.includes("jobs.manage") &&
-    offerPermissions.data.includes("courses.manage");
-  const [offerOpen, setOfferOpen] = useState(false);
-  const [offerTrigger, setOfferTrigger] = useState<HTMLButtonElement | null>(
-    null,
-  );
   const queryClient = useQueryClient();
   const online = useOnline();
+  // The internal Portal retires legacy authoring from day-to-day navigation.
+  // Existing exam and curriculum links retain the same permission checks.
+  const legacyLearning =
+    Boolean(academy) ||
+    new URLSearchParams(location.search).get("legacy") === "learning";
+  const examAccess =
+    legacyLearning ||
+    location.hash === "#course-exam" ||
+    location.hash === "#course-evaluations";
   const examState = useQuery({
     ...timedExamQuery(actor, course.id),
-    enabled: course.lms_enabled && online,
+    enabled: course.lms_enabled && online && examAccess,
   });
   const exam = examState.isError ? null : examState.data;
   const examWindow = exam?.open;
@@ -1269,6 +1270,7 @@ function CourseWorkspaceLayout({
     }
   }, [actor, course.id, examWindow, learner, online, queryClient]);
   const examVisible = Boolean(
+    examAccess &&
     course.exams &&
     (exam ||
       course.exams.required ||
@@ -1292,7 +1294,9 @@ function CourseWorkspaceLayout({
   const canManageEnrolments =
     canEdit && (course.access.manager || course.access.client);
   const hasCurriculum =
-    course.lms_enabled && (learner || (canEdit && course.access.staff));
+    course.lms_enabled &&
+    (legacyLearning || location.hash === "#course-curriculum") &&
+    (learner || (canEdit && course.access.staff));
   const hasGradebook = course.lms_enabled && (learner || course.access.staff);
   const hasPortfolioShares = course.lms_enabled && course.access.teacher;
   const hasLti = course.lms_enabled && (course.access.staff || learner);
@@ -1301,7 +1305,7 @@ function CourseWorkspaceLayout({
       label: t("workspaceCourseGroup"),
       sections: [
         ["course-overview", t("courseOverview"), true],
-        ["course-curriculum", t("curriculum"), hasCurriculum],
+        ["course-curriculum", t("curriculum"), hasCurriculum && legacyLearning],
         ["course-materials", t("workspaceMaterials"), true],
         ["course-chat", t("courseChat"), true],
         ["course-lti", t("ltiTools"), hasLti],
@@ -1312,7 +1316,7 @@ function CourseWorkspaceLayout({
       sections: [
         ["course-learning", t("workspaceActivities"), hasActivities],
         ["course-submissions", t("submissions"), hasSubmissions],
-        ["course-exam", t("workspaceExam"), examVisible],
+        ["course-exam", t("workspaceExam"), examVisible && legacyLearning],
         ["course-gradebook", t("gradebookTitle"), hasGradebook],
         ["course-weighted-gradebook", t("weightedTab"), hasGradebook],
         ["course-portfolio", t("portfolioShared"), hasPortfolioShares],
@@ -1341,7 +1345,11 @@ function CourseWorkspaceLayout({
   );
   const currentSection =
     activeGroup?.sections.find(({ id }) => location.hash === "#" + id)?.id ??
-    "course-overview";
+    (hasCurriculum && location.hash === "#course-curriculum"
+      ? "course-curriculum"
+      : examVisible && location.hash === "#course-exam"
+        ? "course-exam"
+        : "course-overview");
   const sectionClass = (id: string) =>
     id === currentSection
       ? "course-room-section"
@@ -1373,11 +1381,7 @@ function CourseWorkspaceLayout({
   const classroom = courseClassroom(course);
   const pageTarget = academy || learner ? "/learning" : "/courses";
   const showManagementActions =
-    __PORTAL_INTERNAL_EDITION__ && !academy && !learner;
-  const showReadiness =
-    __PORTAL_INTERNAL_EDITION__ &&
-    !academy &&
-    (course.access.manager || course.access.teacher);
+    __PORTAL_INTERNAL_EDITION__ && !academy && !learner && editor;
 
   // React Router may resolve a deep link before the scoped course data
   // loads. Apply that hash when its destination first becomes available.
@@ -1450,43 +1454,12 @@ function CourseWorkspaceLayout({
           </Button>
         )}
       </header>
-      {((showManagementActions && (canPrepareOffer || editor)) ||
-        showReadiness) && (
+      {showManagementActions && (
         <div className="page-actions course-room-actions">
-          {showManagementActions && canPrepareOffer && (
-            <Button
-              onClick={(event) => {
-                setOfferTrigger(event.currentTarget);
-                setOfferOpen(true);
-              }}
-            >
-              {t("prepareOffer")}
-            </Button>
-          )}
-          {showManagementActions && editor && (
-            <Button asChild variant="secondary">
-              <Link to={`/courses?run=${course.id}`}>{t("manageCourse")}</Link>
-            </Button>
-          )}
-          {showReadiness && (
-            <Button asChild variant="secondary">
-              <Link to={`/readiness/${course.id}`}>{t("courseReadiness")}</Link>
-            </Button>
-          )}
+          <Button asChild variant="secondary">
+            <Link to={`/courses?run=${course.id}`}>{t("manageCourse")}</Link>
+          </Button>
         </div>
-      )}
-      {CourseOfferForm && canPrepareOffer && (
-        <Dialog
-          open={offerOpen}
-          onOpenChange={setOfferOpen}
-          returnFocusTo={offerTrigger}
-          title={t("prepareOffer")}
-          description={t("prepareOfferHint")}
-        >
-          <Suspense fallback={<Loading />}>
-            <CourseOfferForm runId={course.id} />
-          </Suspense>
-        </Dialog>
       )}
       <div className="course-room-layout">
         <nav
@@ -1501,7 +1474,7 @@ function CourseWorkspaceLayout({
             >
               <select
                 id="course-room-section-select"
-                value={currentSection}
+                value={activeGroup ? currentSection : "course-overview"}
                 onChange={(event) =>
                   void navigate({
                     pathname: location.pathname,
@@ -1676,6 +1649,7 @@ function CourseWorkspaceLayout({
                   key={course.id}
                   actor={actor}
                   course={course.id}
+                  readOnly={!canEdit}
                 />
               </Suspense>
             </div>
@@ -1727,6 +1701,7 @@ function CourseWorkspaceLayout({
               }
             />
             {currentSection === "course-materials" &&
+              legacyLearning &&
               course.lms_enabled &&
               (course.access.staff || learner) &&
               (online ? (
@@ -1893,7 +1868,12 @@ function CourseWorkspaceLayout({
                 />
               </details>
               {(course.access.staff || (learner && course.quiz?.published)) && (
-                <Quiz course={course} actor={actor} academy={academy} />
+                <Quiz
+                  course={course}
+                  actor={actor}
+                  academy={academy}
+                  legacyLearning={legacyLearning}
+                />
               )}
               {(course.access.staff || learner) &&
                 currentSection === "course-learning" &&
@@ -1908,7 +1888,8 @@ function CourseWorkspaceLayout({
                 ) : (
                   <Notice>{t("competencyOffline")}</Notice>
                 ))}
-              {course.lms_enabled &&
+              {legacyLearning &&
+                course.lms_enabled &&
                 (course.access.staff || learner) &&
                 currentSection === "course-learning" && (
                   <Suspense fallback={<Loading />}>
@@ -2082,7 +2063,32 @@ function StandardCourseWorkspace({
   academy?: "active" | "grace";
 }) {
   const { t } = useTranslation("learning");
+  const { hash, search, pathname } = useLocation();
   const writable = academy !== "grace";
+  const legacyLearning =
+    Boolean(academy) ||
+    new URLSearchParams(search).get("legacy") === "learning";
+  const canManageEnrolments =
+    writable && (course.access.manager || course.access.client);
+  const hasRegister =
+    course.sessions.length > 0 && (course.access.staff || course.access.client);
+  const hasLti = course.access.staff || course.access.learner;
+  const sections = [
+    ["course-overview", "courseOverview", true],
+    ["course-materials", "workspaceMaterials", true],
+    ["course-enrolments", "workspaceParticipants", canManageEnrolments],
+    ["course-register", "workspaceRegister", hasRegister],
+    ["course-lti", "ltiTools", hasLti],
+  ] as const;
+  const currentSection =
+    sections.find(([id, , available]) => available && hash === "#" + id)?.[0] ??
+    "course-overview";
+  // Keep the installed Academy's existing stacked route and honor old internal
+  // curriculum bookmarks independently of the visible Standard section links.
+  const sectionClass = (id: string) =>
+    internal && id !== currentSection
+      ? "course-room-section-inactive"
+      : undefined;
   const [scormOpen, setScormOpen] = useState(false);
   const [h5pOpen, setH5pOpen] = useState(false);
   const [ltiOpen, setLtiOpen] = useState(false);
@@ -2093,13 +2099,6 @@ function StandardCourseWorkspace({
         description={course.time_zone}
         action={
           <div className="page-actions course-room-actions">
-            {internal && (course.access.manager || course.access.teacher) && (
-              <Button asChild>
-                <Link to={`/readiness/${course.id}`}>
-                  {t("courseReadiness")}
-                </Link>
-              </Button>
-            )}
             <Button asChild variant="secondary">
               <Link
                 to={
@@ -2125,8 +2124,47 @@ function StandardCourseWorkspace({
           )}
         </Notice>
       )}
-      <div id="course-overview">
+      {internal && (
+        <nav
+          className="learning-action-row"
+          aria-label={t("workspaceNavigation")}
+        >
+          {sections.map(
+            ([id, label, available]) =>
+              available && (
+                <Button
+                  key={id}
+                  asChild
+                  variant={currentSection === id ? "default" : "secondary"}
+                >
+                  <Link
+                    to={{ pathname, search, hash: "#" + id }}
+                    aria-current={
+                      currentSection === id ? "location" : undefined
+                    }
+                  >
+                    {t(label)}
+                  </Link>
+                </Button>
+              ),
+          )}
+        </nav>
+      )}
+      <div id="course-overview" className={sectionClass("course-overview")}>
         <CourseBasics course={course} writable={writable} />
+        {internal &&
+          (course.contact ||
+            course.meeting_link ||
+            courseClassroom(course)) && (
+            <CourseContact
+              course={course}
+              actor={actor}
+              url={courseClassroom(course)}
+              canEditMeeting={
+                writable && course.meeting_link?.can_edit === true
+              }
+            />
+          )}
         {(course.access.manager ||
           course.access.client ||
           course.access.teacher) && (
@@ -2144,7 +2182,7 @@ function StandardCourseWorkspace({
           />
         )}
       </div>
-      <div id="course-materials">
+      <div id="course-materials" className={sectionClass("course-materials")}>
         <Resources
           course={course}
           actor={actor}
@@ -2157,7 +2195,7 @@ function StandardCourseWorkspace({
               course.access.client)
           }
         />
-        {(course.access.staff || course.access.learner) && (
+        {legacyLearning && (course.access.staff || course.access.learner) && (
           <details onToggle={(event) => setScormOpen(event.currentTarget.open)}>
             <summary>{t("standardScormMaterials")}</summary>
             {scormOpen && (
@@ -2172,7 +2210,7 @@ function StandardCourseWorkspace({
             )}
           </details>
         )}
-        {(course.access.staff || course.access.learner) && (
+        {legacyLearning && (course.access.staff || course.access.learner) && (
           <details onToggle={(event) => setH5pOpen(event.currentTarget.open)}>
             <summary>{t("standardH5pMaterials")}</summary>
             {h5pOpen && (
@@ -2188,37 +2226,57 @@ function StandardCourseWorkspace({
           </details>
         )}
       </div>
-      {(course.access.staff || course.access.learner) && (
-        <details
-          id="course-lti"
-          onToggle={(event) => setLtiOpen(event.currentTarget.open)}
-        >
-          <summary>{t("ltiTools")}</summary>
-          {ltiOpen && (
-            <Suspense fallback={<Loading />}>
-              <CourseLtiTools
-                key={course.id}
-                actor={actor}
-                course={course.id}
-                allowAdvantage={false}
-              />
-            </Suspense>
+      {hasLti && (
+        <div id="course-lti" className={sectionClass("course-lti")}>
+          {internal ? (
+            currentSection === "course-lti" && (
+              <Suspense fallback={<Loading />}>
+                <CourseLtiTools
+                  key={course.id}
+                  actor={actor}
+                  course={course.id}
+                  allowAdvantage={false}
+                  readOnly={!writable}
+                />
+              </Suspense>
+            )
+          ) : (
+            <details onToggle={(event) => setLtiOpen(event.currentTarget.open)}>
+              <summary>{t("ltiTools")}</summary>
+              {ltiOpen && (
+                <Suspense fallback={<Loading />}>
+                  <CourseLtiTools
+                    key={course.id}
+                    actor={actor}
+                    course={course.id}
+                    allowAdvantage={false}
+                    readOnly={!writable}
+                  />
+                </Suspense>
+              )}
+            </details>
           )}
-        </details>
+        </div>
       )}
-      {(course.access.staff || course.access.learner) && (
-        <CourseAuthoring
-          actor={actor}
-          courseId={course.id}
-          editable={writable && course.access.staff}
-          manager={course.access.manager}
-          roster={course.roster}
-          resources={course.resources}
-          zone={course.time_zone}
-        />
-      )}
-      {writable && (course.access.manager || course.access.client) && (
-        <div id="course-enrolments">
+      {(legacyLearning || hash === "#course-curriculum") &&
+        (course.access.staff || course.access.learner) && (
+          <div id="course-curriculum">
+            <CourseAuthoring
+              actor={actor}
+              courseId={course.id}
+              editable={writable && course.access.staff}
+              manager={course.access.manager}
+              roster={course.roster}
+              resources={course.resources}
+              zone={course.time_zone}
+            />
+          </div>
+        )}
+      {canManageEnrolments && (
+        <div
+          id="course-enrolments"
+          className={sectionClass("course-enrolments")}
+        >
           {academy === "active" && course.access.client && (
             <AcademyCompanyInvitation
               key={actor + ":" + course.id}
@@ -2235,8 +2293,10 @@ function StandardCourseWorkspace({
       {course.access.learner && (
         <CourseWithdrawal course={course} actor={actor} academy={academy} />
       )}
-      {(course.access.staff || course.access.client) && (
-        <AttendancePanel course={course} actor={actor} academy={academy} />
+      {hasRegister && (
+        <div id="course-register" className={sectionClass("course-register")}>
+          <AttendancePanel course={course} actor={actor} academy={academy} />
+        </div>
       )}
     </div>
   );

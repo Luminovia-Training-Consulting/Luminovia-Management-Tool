@@ -502,14 +502,17 @@ function ToolDeepLinkSetup({ tool, saved }: { tool: Tool; saved: () => void }) {
 }
 
 /** Current staff configure tool metadata; only current learners or instructors can launch. */
+/** Keep published launch actions separate from tool registrations and capabilities. */
 export function CourseLtiTools({
   actor,
   course,
   allowAdvantage = true,
+  readOnly = false,
 }: {
   actor: string;
   course: string;
   allowAdvantage?: boolean;
+  readOnly?: boolean;
 }) {
   const { t } = useTranslation("learning");
   const online = useOnline();
@@ -526,6 +529,12 @@ export function CourseLtiTools({
     mutationFn: (id: string) => reviewSelection(id, "withdraw"),
     onSuccess: () => void tools.refetch(),
   });
+  const canManage = Boolean(tools.data?.can_manage) && !readOnly;
+  const launchable = tools.data?.can_launch
+    ? tools.data.tools.filter((tool) => tool.active)
+    : [];
+  const refresh = () => void tools.refetch();
+
   return (
     <section
       className="panel learning-panel space-y-2"
@@ -535,164 +544,162 @@ export function CourseLtiTools({
       {!online ? (
         <p>{t("workspaceOffline")}</p>
       ) : tools.isError ? (
-        <ErrorState retry={() => void tools.refetch()} />
+        <ErrorState retry={refresh} />
       ) : !tools.data ? (
         <Loading />
       ) : (
         <>
-          {tools.data.can_manage && (
-            <Button
-              type="button"
-              variant="secondary"
-              onClick={() => setEditing(null)}
-            >
-              {t("ltiAdd")}
-            </Button>
-          )}
-          {tools.data.can_manage && allowAdvantage && (
-            <DynamicToolRegistration
-              course={course}
-              refresh={() => void tools.refetch()}
-            />
-          )}
-          {editing !== undefined && tools.data.can_manage && (
-            <ToolForm
-              key={editing?.id ?? "new"}
-              course={course}
-              tool={editing}
-              close={() => setEditing(undefined)}
-              saved={() => {
-                setEditing(undefined);
-                void tools.refetch();
-              }}
-            />
-          )}
-          {!tools.data.tools.length && <p>{t("ltiEmpty")}</p>}
-          <ul className="learning-resources">
-            {tools.data.tools.map((tool) => (
+          {!launchable.length && <p>{t("ltiEmpty")}</p>}
+          <ul className="course-external-links">
+            {launchable.map((tool) => (
               <li key={tool.id}>
-                <h3>{tool.title}</h3>
-                {((tools.data?.can_launch && tool.active) ||
-                  tool.can_select) && (
-                  <div className="form-actions">
-                    {tools.data?.can_launch && tool.active && (
-                      <Button
-                        type="button"
-                        disabled={launch.isPending}
-                        onClick={() => launch.mutate({ registration: tool.id })}
-                      >
-                        {t("ltiLaunch")}
-                      </Button>
-                    )}
-                    {tool.can_select && (
-                      <Button
-                        type="button"
-                        variant="secondary"
-                        disabled={launch.isPending}
-                        onClick={() =>
-                          launch.mutate({
-                            registration: tool.id,
-                            mode: "select",
-                          })
-                        }
-                      >
-                        {t("ltiSelectResource")}
-                      </Button>
-                    )}
-                  </div>
-                )}
-                {tool.active && !!tool.links?.length && (
-                  <ul className="learning-resources">
-                    {tool.links.map((link) => (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  aria-label={t("ltiLaunchResource", { title: tool.title })}
+                  disabled={launch.isPending}
+                  onClick={() => launch.mutate({ registration: tool.id })}
+                >
+                  {tool.title}
+                </Button>
+                {Boolean(tool.links?.length) && (
+                  <ul>
+                    {tool.links?.map((link) => (
                       <li key={link.id}>
-                        <strong>{link.title}</strong>
-                        <div className="form-actions">
-                          {tools.data?.can_launch && (
-                            <Button
-                              type="button"
-                              variant="secondary"
-                              aria-label={t("ltiLaunchResource", {
-                                title: link.title,
-                              })}
-                              disabled={launch.isPending}
-                              onClick={() =>
-                                launch.mutate({
-                                  registration: tool.id,
-                                  resource: link.id,
-                                })
-                              }
-                            >
-                              {t("ltiLaunch")}
-                            </Button>
-                          )}
-                          {tool.can_withdraw && (
-                            <Button
-                              type="button"
-                              variant="ghost"
-                              aria-label={t("ltiWithdrawResource", {
-                                title: link.title,
-                              })}
-                              disabled={withdraw.isPending}
-                              onClick={() => withdraw.mutate(link.id)}
-                            >
-                              {t("ltiWithdrawLink")}
-                            </Button>
-                          )}
-                        </div>
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          aria-label={t("ltiLaunchResource", {
+                            title: link.title,
+                          })}
+                          disabled={launch.isPending}
+                          onClick={() =>
+                            launch.mutate({
+                              registration: tool.id,
+                              resource: link.id,
+                            })
+                          }
+                        >
+                          {link.title}
+                        </Button>
                       </li>
                     ))}
                   </ul>
                 )}
-                {tools.data?.can_manage && (
-                  <>
-                    <dl>
-                      <dt>{t("ltiDeploymentId")}</dt>
-                      <dd>
-                        <code className="break-all">{tool.id}</code>
-                      </dd>
-                    </dl>
-                    <Button
-                      type="button"
-                      variant="secondary"
-                      onClick={() => setEditing(tool)}
-                    >
-                      {t("ltiEdit")}
-                    </Button>
-                    {allowAdvantage && (
-                      <ToolAdvantageForm
-                        key={tool.version}
-                        tool={tool}
-                        saved={() => void tools.refetch()}
-                      />
-                    )}
-                    {allowAdvantage && tool.tool_public_key && (
-                      <ToolDeepLinkSetup
-                        key={`selector-${tool.version}`}
-                        tool={tool}
-                        saved={() => void tools.refetch()}
-                      />
-                    )}
-                  </>
-                )}
-                {allowAdvantage &&
-                  (tool.view_grades ||
-                    (tools.data?.can_manage && tool.tool_public_key)) && (
-                    <LtiGrades
-                      key={`ags-${tool.version}`}
-                      deployment={tool.id}
-                      version={tool.version}
-                      enabled={tool.ags_enabled === true}
-                      canConfigure={
-                        tools.data?.can_manage === true &&
-                        Boolean(tool.tool_public_key)
-                      }
-                      actor={actor}
-                      saved={() => void tools.refetch()}
-                    />
-                  )}
               </li>
             ))}
           </ul>
+          {canManage && (
+            <details>
+              <summary>{t("ltiManage")}</summary>
+              <Button
+                type="button"
+                variant="secondary"
+                onClick={() => setEditing(null)}
+              >
+                {t("ltiAdd")}
+              </Button>
+              {allowAdvantage && (
+                <DynamicToolRegistration course={course} refresh={refresh} />
+              )}
+              {editing !== undefined && (
+                <ToolForm
+                  key={editing?.id ?? "new"}
+                  course={course}
+                  tool={editing}
+                  close={() => setEditing(undefined)}
+                  saved={() => {
+                    setEditing(undefined);
+                    refresh();
+                  }}
+                />
+              )}
+              {tools.data.tools.map((tool) => (
+                <details key={tool.id}>
+                  <summary>
+                    {t("ltiToolSettings", { title: tool.title })}
+                  </summary>
+                  <dl>
+                    <dt>{t("ltiDeploymentId")}</dt>
+                    <dd>
+                      <code className="break-all">{tool.id}</code>
+                    </dd>
+                  </dl>
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    onClick={() => setEditing(tool)}
+                  >
+                    {t("ltiEdit")}
+                  </Button>
+                  {tool.can_select && (
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      disabled={launch.isPending}
+                      onClick={() =>
+                        launch.mutate({ registration: tool.id, mode: "select" })
+                      }
+                    >
+                      {t("ltiSelectResource")}
+                    </Button>
+                  )}
+                  {tool.can_withdraw && Boolean(tool.links?.length) && (
+                    <ul>
+                      {tool.links?.map((link) => (
+                        <li key={link.id}>
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            disabled={withdraw.isPending}
+                            onClick={() => withdraw.mutate(link.id)}
+                          >
+                            {t("ltiWithdrawResource", { title: link.title })}
+                          </Button>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                  {allowAdvantage && (
+                    <ToolAdvantageForm
+                      key={tool.version}
+                      tool={tool}
+                      saved={refresh}
+                    />
+                  )}
+                  {allowAdvantage && tool.tool_public_key && (
+                    <ToolDeepLinkSetup
+                      key={tool.version}
+                      tool={tool}
+                      saved={refresh}
+                    />
+                  )}
+                </details>
+              ))}
+            </details>
+          )}
+          {allowAdvantage &&
+            tools.data.tools
+              .filter(
+                (tool) =>
+                  tool.view_grades || (canManage && tool.tool_public_key),
+              )
+              .map((tool) => (
+                <details key={tool.id}>
+                  <summary>
+                    {tool.title} · {t("ltiGrades")}
+                  </summary>
+                  <LtiGrades
+                    key={tool.version}
+                    deployment={tool.id}
+                    version={tool.version}
+                    enabled={tool.ags_enabled === true}
+                    canConfigure={canManage && Boolean(tool.tool_public_key)}
+                    actor={actor}
+                    saved={refresh}
+                  />
+                </details>
+              ))}
         </>
       )}
       {(launch.isError || withdraw.isError) && (

@@ -123,6 +123,10 @@ describe("Premium course enrolment management", () => {
     const management = within(
       screen.getByRole("region", { name: "Manage course enrolments" }),
     );
+    expect(
+      rpc.mock.calls.some(([name]) => name === "course_enrolment_candidates"),
+    ).toBe(false);
+    await user.click(management.getByText("Add participants"));
     await user.type(management.getByRole("searchbox"), "Fictional");
     await user.click(management.getByRole("button", { name: "Search" }));
     expect(rpc).toHaveBeenCalledWith("course_enrolment_candidates", {
@@ -144,6 +148,9 @@ describe("Premium course enrolment management", () => {
     );
     await user.click(within(dialog).getByRole("button", { name: "Confirm" }));
     expect(await screen.findByText("Enrolled")).toBeVisible();
+    await user.click(
+      await screen.findByText("Import, export or attach attendance evidence"),
+    );
     expect(
       await screen.findByText("Import attendance from CSV or XLSX"),
     ).toBeVisible();

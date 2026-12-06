@@ -512,6 +512,7 @@ const pairs: Record<string, [string, string]> = {
   workspaceManagementGroup: ["Organisation", "Administration"],
   workspaceMaterials: ["Materialien", "Materials"],
   courseClassHeading: ["Schulklasse", "Class"],
+  courseClassEdit: ["Schulklasse zuordnen", "Assign a class"],
   courseClassSelect: ["Schulklasse auswählen", "Select class"],
   courseClassNone: ["Keine Klasse zugeordnet", "No class assigned"],
   courseClassNew: ["Neue Schulklasse anlegen", "Create a new class"],
@@ -1065,6 +1066,15 @@ const pairs: Record<string, [string, string]> = {
     "The file is checked for format and content and becomes visible only after confirmed sharing. No malware scan. Maximum 10 MiB.",
   ],
   chooseCourseFile: ["Datei auswählen", "Choose file"],
+  courseFileDetails: ["Dateidetails", "File details"],
+  courseFileOptions_material: [
+    "Dokumentart · Kursmaterial",
+    "Document category · Course material",
+  ],
+  courseFileOptions_report: [
+    "Dokumentart · Bericht",
+    "Document category · Report",
+  ],
   uploadAndShare: ["Datei prüfen und freigeben", "Validate and share file"],
   uploadProgress: [
     "Datei wird auf Format geprüft: {{progress}} %",
@@ -1190,6 +1200,11 @@ const pairs: Record<string, [string, string]> = {
     "Only authorised teaching staff, course management and company contacts can see this register. Every change is versioned and recorded.",
   ],
   attendanceSession: ["Kurstermin", "Course session"],
+  attendanceFilters: ["Teilnehmende filtern", "Filter participants"],
+  attendanceSessionTools: [
+    "Anwesenheit importieren, exportieren oder belegen",
+    "Import, export or attach attendance evidence",
+  ],
   attendanceUnnamedParticipant: ["Teilnehmende Person", "Participant"],
   attendanceCurrent: ["Aktueller Status", "Current status"],
   attendanceCounts: [

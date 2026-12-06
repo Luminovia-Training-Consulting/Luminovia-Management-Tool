@@ -3,6 +3,8 @@ import { registerLearningTranslations } from "./register-learning-translations";
 registerLearningTranslations({
   ltiAuthorize: ["Lernwerkzeug wird geöffnet", "Opening learning tool"],
   ltiAdd: ["Lernwerkzeug registrieren", "Register learning tool"],
+  ltiManage: ["Lernwerkzeuge verwalten", "Manage learning tools"],
+  ltiToolSettings: ["Einstellungen für {{title}}", "Settings for {{title}}"],
   ltiEdit: ["Registrierung bearbeiten", "Edit registration"],
   ltiField_title: ["Name des Lernwerkzeugs", "Learning tool name"],
   ltiField_client_id: ["LTI-Client-ID", "LTI client ID"],

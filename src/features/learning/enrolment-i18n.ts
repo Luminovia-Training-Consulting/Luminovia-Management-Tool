@@ -5,6 +5,7 @@ const strings = {
   de: {
     enrolmentAdmin: "Kursanmeldungen verwalten",
     enrolmentCurrent: "Anmeldungen",
+    enrolmentAddParticipants: "Teilnehmende hinzufügen",
     enrolmentEmpty: "Für diesen Kurs liegen keine Anmeldungen vor.",
     enrolmentSearch: "Nach Name oder Luminovia User ID suchen",
     academyEnrolmentSearch: "Nach Name oder Benutzer-ID suchen",
@@ -53,6 +54,7 @@ const strings = {
   en: {
     enrolmentAdmin: "Manage course enrolments",
     enrolmentCurrent: "Enrolments",
+    enrolmentAddParticipants: "Add participants",
     enrolmentEmpty: "This course has no enrolments.",
     enrolmentSearch: "Search by name or Luminovia User ID",
     academyEnrolmentSearch: "Search by name or user ID",

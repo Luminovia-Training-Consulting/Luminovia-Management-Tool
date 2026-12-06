@@ -53,6 +53,7 @@ export function CourseEnrolmentsPanel({
   const queryClient = useQueryClient();
   const online = useOnline();
   const fieldId = useId();
+  const [adding, setAdding] = useState(false);
   const [search, setSearch] = useState("");
   const [searchInput, setSearchInput] = useState("");
   const [selection, setSelection] = useState("");
@@ -77,7 +78,7 @@ export function CourseEnrolmentsPanel({
   });
   const candidates = useQuery({
     queryKey: [...candidatesKey, search],
-    enabled: online && allowed,
+    enabled: online && allowed && adding,
     queryFn: async ({ signal }) => {
       const { data, error } = await db()
         .rpc("course_enrolment_candidates", {
@@ -150,107 +151,12 @@ export function CourseEnrolmentsPanel({
         <Notice>{t("enrolmentOffline")}</Notice>
       ) : (
         <>
-          <form
-            onSubmit={(event) => {
-              event.preventDefault();
-              setSelection("");
-              setSearch(searchInput.trim());
-            }}
-          >
-            <Field
-              id={`${fieldId}-search`}
-              label={t(academy ? "academyEnrolmentSearch" : "enrolmentSearch")}
-            >
-              <input
-                id={`${fieldId}-search`}
-                type="search"
-                value={searchInput}
-                maxLength={120}
-                onChange={(event) => setSearchInput(event.currentTarget.value)}
-              />
-            </Field>
-            <Button type="submit" variant="secondary">
-              {t("enrolmentSearchButton")}
-            </Button>
-          </form>
-          {candidates.isError || enrolments.isError ? (
+          {enrolments.isPending && <Loading />}
+          {enrolments.isError && (
             <Notice kind="error">{t("enrolmentReadError")}</Notice>
-          ) : null}
-          {candidates.isPending || enrolments.isPending ? <Loading /> : null}
-          {candidates.isSuccess &&
-            (candidates.data.length === 0 ? (
-              <p className="muted">
-                {t(
-                  academy
-                    ? "academyEnrolmentNoCandidates"
-                    : "enrolmentNoCandidates",
-                )}
-              </p>
-            ) : (
-              <div className="course-enrolment-actions">
-                <Field
-                  id={`${fieldId}-candidate`}
-                  label={t("enrolmentCandidate")}
-                  hint={
-                    candidates.data.length === 100
-                      ? t("enrolmentSearchMore")
-                      : undefined
-                  }
-                >
-                  <select
-                    id={`${fieldId}-candidate`}
-                    value={selection}
-                    onChange={(event) =>
-                      setSelection(event.currentTarget.value)
-                    }
-                  >
-                    <option value="">
-                      {t("enrolmentCandidatePlaceholder")}
-                    </option>
-                    {candidates.data.map((candidate) => (
-                      <option key={candidate.user_id} value={candidate.user_id}>
-                        {candidate.display_name} · {candidate.luminovia_user_id}
-                      </option>
-                    ))}
-                  </select>
-                </Field>
-                <Button
-                  type="button"
-                  disabled={!participant || save.isPending}
-                  onClick={() =>
-                    participant && review({ participant, status: "enrolled" })
-                  }
-                >
-                  {t("enrolmentEnrol")}
-                </Button>
-              </div>
-            ))}
-          {candidates.isSuccess && enrolments.isSuccess && (
-            <TableImport
-              key={course.id}
-              label={
-                i18n.language.startsWith("de")
-                  ? "Teilnehmende für diesen Kurs importieren"
-                  : "Import participants into this course"
-              }
-              filename="course-participants"
-              columns={["luminovia_user_id"]}
-              example={["LV-0000-0000-0000-0000-0001"]}
-              parse={({ luminovia_user_id }) => {
-                const id = luminovia_user_id.trim().toUpperCase();
-                if (!/^LV(?:-[0-9A-F]{4}){5}$/.test(id))
-                  throw new Error("invalid participant ID");
-                return id;
-              }}
-              save={(id, key) =>
-                importTableRow(key, "enrolment", { id }, course.id)
-              }
-              refresh={refreshEnrolments}
-            />
           )}
           {enrolments.isSuccess && (
             <>
-              <h3>{t("enrolmentCurrent")}</h3>
               {enrolments.data.length === 0 ? (
                 <p className="muted">{t("enrolmentEmpty")}</p>
               ) : (
@@ -301,6 +207,115 @@ export function CourseEnrolmentsPanel({
               )}
             </>
           )}
+          <details onToggle={(event) => setAdding(event.currentTarget.open)}>
+            <summary>{t("enrolmentAddParticipants")}</summary>
+            <form
+              onSubmit={(event) => {
+                event.preventDefault();
+                setSelection("");
+                setSearch(searchInput.trim());
+              }}
+            >
+              <Field
+                id={`${fieldId}-search`}
+                label={t(
+                  academy ? "academyEnrolmentSearch" : "enrolmentSearch",
+                )}
+              >
+                <input
+                  id={`${fieldId}-search`}
+                  type="search"
+                  value={searchInput}
+                  maxLength={120}
+                  onChange={(event) =>
+                    setSearchInput(event.currentTarget.value)
+                  }
+                />
+              </Field>
+              <Button type="submit" variant="secondary">
+                {t("enrolmentSearchButton")}
+              </Button>
+            </form>
+            {candidates.isError ? (
+              <Notice kind="error">{t("enrolmentReadError")}</Notice>
+            ) : null}
+            {candidates.isPending && <Loading />}
+            {candidates.isSuccess &&
+              (candidates.data.length === 0 ? (
+                <p className="muted">
+                  {t(
+                    academy
+                      ? "academyEnrolmentNoCandidates"
+                      : "enrolmentNoCandidates",
+                  )}
+                </p>
+              ) : (
+                <div className="course-enrolment-actions">
+                  <Field
+                    id={`${fieldId}-candidate`}
+                    label={t("enrolmentCandidate")}
+                    hint={
+                      candidates.data.length === 100
+                        ? t("enrolmentSearchMore")
+                        : undefined
+                    }
+                  >
+                    <select
+                      id={`${fieldId}-candidate`}
+                      value={selection}
+                      onChange={(event) =>
+                        setSelection(event.currentTarget.value)
+                      }
+                    >
+                      <option value="">
+                        {t("enrolmentCandidatePlaceholder")}
+                      </option>
+                      {candidates.data.map((candidate) => (
+                        <option
+                          key={candidate.user_id}
+                          value={candidate.user_id}
+                        >
+                          {candidate.display_name} ·{" "}
+                          {candidate.luminovia_user_id}
+                        </option>
+                      ))}
+                    </select>
+                  </Field>
+                  <Button
+                    type="button"
+                    disabled={!participant || save.isPending}
+                    onClick={() =>
+                      participant && review({ participant, status: "enrolled" })
+                    }
+                  >
+                    {t("enrolmentEnrol")}
+                  </Button>
+                </div>
+              ))}
+            {enrolments.isSuccess && (
+              <TableImport
+                key={course.id}
+                label={
+                  i18n.language.startsWith("de")
+                    ? "Teilnehmende für diesen Kurs importieren"
+                    : "Import participants into this course"
+                }
+                filename="course-participants"
+                columns={["luminovia_user_id"]}
+                example={["LV-0000-0000-0000-0000-0001"]}
+                parse={({ luminovia_user_id }) => {
+                  const id = luminovia_user_id.trim().toUpperCase();
+                  if (!/^LV(?:-[0-9A-F]{4}){5}$/.test(id))
+                    throw new Error("invalid participant ID");
+                  return id;
+                }}
+                save={(id, key) =>
+                  importTableRow(key, "enrolment", { id }, course.id)
+                }
+                refresh={refreshEnrolments}
+              />
+            )}
+          </details>
           {save.isSuccess && <Notice>{t("enrolmentSaved")}</Notice>}
         </>
       )}

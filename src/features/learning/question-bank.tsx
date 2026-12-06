@@ -56,12 +56,14 @@ export function QuestionBank({
   courseId,
   selected,
   canSelect,
+  allowPackageImport = false,
   onSelect,
 }: {
   actor: string;
   courseId: string;
   selected: ReadonlySet<string>;
   canSelect: boolean;
+  allowPackageImport?: boolean;
   onSelect: (question: BankQuestion) => void;
 }) {
   const { t } = useTranslation("learning");
@@ -80,6 +82,7 @@ export function QuestionBank({
             courseId={courseId}
             selected={selected}
             canSelect={canSelect}
+            allowPackageImport={allowPackageImport}
             onSelect={onSelect}
           />
         ) : (
@@ -95,12 +98,14 @@ function OpenQuestionBank({
   courseId,
   selected,
   canSelect,
+  allowPackageImport,
   onSelect,
 }: {
   actor: string;
   courseId: string;
   selected: ReadonlySet<string>;
   canSelect: boolean;
+  allowPackageImport: boolean;
   onSelect: (question: BankQuestion) => void;
 }) {
   const { t } = useTranslation("learning");
@@ -190,15 +195,17 @@ function OpenQuestionBank({
       >
         {t("questionBankAdd")}
       </Button>
-      <Suspense fallback={null}>
-        <H5pQuestionImportPanel
-          actor={actor}
-          courseId={courseId}
-          selected={selected}
-          canSelect={canSelect}
-          onSelect={onSelect}
-        />
-      </Suspense>
+      {allowPackageImport && (
+        <Suspense fallback={null}>
+          <H5pQuestionImportPanel
+            actor={actor}
+            courseId={courseId}
+            selected={selected}
+            canSelect={canSelect}
+            onSelect={onSelect}
+          />
+        </Suspense>
+      )}
       {draft && (
         <form className="learning-quiz-editor" onSubmit={submit}>
           <fieldset disabled={save.isPending || conflict}>
