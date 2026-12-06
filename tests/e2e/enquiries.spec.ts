@@ -199,14 +199,18 @@ test("private incoming enquiry triage, explicit customer creation and course pla
                 await form.getByRole("button", {name: "Weiter", exact: true}).click();
                 const draftRoute = page.url();
                 await form
-                    .getByRole("button", {name: "Speichern und zum Auftrag", exact: true})
+                    .getByRole("button", {name: "Entwurf speichern", exact: true})
                     .click();
-                await expect(page.getByRole("heading", {name:"Auftrag aus diesem Kurs",exact:true})).toBeVisible();
+                const assignment = page.getByRole("dialog", {name: payload.topic, exact: true});
+                await expect(assignment.getByRole("status").filter({hasText: "Durchführung als Entwurf gespeichert."})).toBeVisible();
                 const runId = await sql(
                     `select course_run_id from private.website_enquiries where id='${id}'`,
                 );
                 expect(page.url()).not.toBe(draftRoute);
-                await expect(page).toHaveURL(new RegExp(`/courses\\?offer=${runId}$`));
+                await expect(page).toHaveURL(`/courses?run=${runId}`);
+                await assignment.getByRole("link", {name: "Auftrag erstellen", exact: true}).click();
+                await expect(page.getByRole("heading", {name:"Auftrag aus diesem Kurs",exact:true})).toBeVisible();
+                await expect(page).toHaveURL(`/courses?offer=${runId}`);
                 await page.goto(`/enquiries/${id}`);
                 await expect(page.getByRole("link", {name:"Lehrauftrag vorbereiten",exact:true}))
                     .toHaveAttribute("href", `/courses?offer=${runId}`);

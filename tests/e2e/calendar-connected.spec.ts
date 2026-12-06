@@ -182,8 +182,8 @@ test("calendar secret links and explicit minimal offline schedule survive reload
                 name: language === "de" ? "Kalenderadresse erstellen" : "Create calendar address",
                 exact: true,
             });
-            const privateButton = page.getByRole("button", {
-                name: language === "de" ? "Dein privater Kalender" : "Your private calendar",
+            const courseButton = tools.getByRole("button", {
+                name: language === "de" ? "Kurskalender öffnen" : "Open course calendar",
                 exact: true,
             });
             const exportButton = page.getByRole("button", {
@@ -217,12 +217,28 @@ test("calendar secret links and explicit minimal offline schedule survive reload
                             expect(panels[index - 1]!.bottom).toBeLessThanOrEqual(panel.y + 1);
                     }
                     await subscriptionButton.click({trial: true});
-                    await privateButton.click({trial: true});
+                    await courseButton.click({trial: true});
                     await exportButton.click({trial: true});
                     await offlineButton.click({trial: true});
                 }
             }
         }
+        // The secondary action opens the other calendar and becomes the return action.
+        await tools
+            .getByRole("button", {name: "Kurskalender öffnen", exact: true})
+            .click();
+        await expect(
+            page.getByRole("heading", {name: "Kurskalender", exact: true}),
+        ).toBeVisible();
+        await tools
+            .getByRole("button", {name: "Privaten Kalender öffnen", exact: true})
+            .click();
+        await expect(
+            page.getByRole("heading", {name: "Kalender", exact: true}),
+        ).toBeVisible();
+        await expect(
+            page.locator(".fc-event").filter({hasText: "PRIVATE APPOINTMENT"}),
+        ).toBeVisible();
         await page
             .getByRole("button", {name: "Kalenderadresse erstellen", exact: true})
             .click();

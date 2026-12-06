@@ -53,6 +53,8 @@ export function CourseOrderOffer({
           assignment.claims.filter(({ status }) => status === "confirmed")
             .length)
       : 0;
+  const canAssign =
+    offer.status === "published" || assignment?.can_assign_unpublished;
   const ownTerms =
     claim.isSuccess && claim.data?.status === "confirmed" ? claim.data : null;
   const lecturers = offer.job_claims?.flatMap(({ status, profiles }) =>
@@ -83,13 +85,16 @@ export function CourseOrderOffer({
         </span>
       )}
       <div className="operations-actions">
-        {assignment?.can_manage && job && remainingCapacity > 0 && (
-          <ManualAssignment
-            jobId={job.id}
-            version={assignment.version}
-            published
-          />
-        )}
+        {assignment?.can_manage &&
+          job &&
+          canAssign &&
+          remainingCapacity > 0 && (
+            <ManualAssignment
+              jobId={job.id}
+              version={assignment.version}
+              published
+            />
+          )}
         {canManage && !archived && offer.status === "draft" && (
           <PublishOfferDraft
             jobId={offer.id}

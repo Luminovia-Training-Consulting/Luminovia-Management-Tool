@@ -1606,7 +1606,7 @@ export function CoursesPage() {
       {manage && tab === "templates" && blockPlanning.isError && (
         <ErrorState retry={() => void blockPlanning.refetch()} />
       )}
-      {feedback}
+      {(!detail || savedRun !== detail.id) && feedback}
       {archiveRun.isError && (
         <Notice kind="error">
           {t(archiveRun.error.message === "course_locked" ? "locked" : "error")}
@@ -2307,6 +2307,9 @@ export function CoursesPage() {
       >
         {detail && (
           <>
+            {message && savedRun === detail.id && (
+              <Notice kind="success">{message}</Notice>
+            )}
             <div className="tags" aria-label={t("courseOrderStatus")}>
               <span className="badge">
                 {t(

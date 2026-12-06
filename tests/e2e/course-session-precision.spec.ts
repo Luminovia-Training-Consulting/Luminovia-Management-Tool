@@ -151,7 +151,9 @@ test("retained course editing preserves exact timestamps and reviewed schedule c
             p_payload: {time_zone: "Europe/Berlin", venue: changedVenue, sessions},
         });
         await expect(dialog).toBeHidden();
-        await expect(page.getByRole("status").filter({hasText: "Gespeichert."})).toBeVisible();
+        const updatedCourse = page.getByRole("dialog", {name: title, exact: true});
+        await expect(updatedCourse.getByRole("status").filter({hasText: "Gespeichert."})).toBeVisible();
+        await updatedCourse.getByRole("button", {name: "Schließen", exact: true}).click();
 
         const stored = await checked(
             client
@@ -237,12 +239,12 @@ test("retained course editing preserves exact timestamps and reviewed schedule c
 
 
         await page.goto(`/courses/${runId}/workspace`);
-        await page.getByText("Delivery and venues", {exact: true}).press("Enter");
+        await page.getByText("Edit venues and meeting links", {exact: true}).press("Enter");
         const delivery = page.locator(".training-delivery-disclosure");
         await delivery.getByLabel("Delivery format", {exact: true}).selectOption("online");
         await delivery.getByLabel("Joining link", {exact: true}).fill("https://training.example.invalid/live");
         await delivery.getByRole("button", {name: "Save delivery", exact: true}).click();
-        await expect(delivery.getByRole("status")).toHaveText("Delivery saved.");
+        await expect(page.getByRole("status").filter({hasText: "Delivery saved."})).toBeVisible();
         await expect.poll(() => delivery.evaluate((element) => element.scrollWidth <= element.clientWidth + 1)).toBe(true);
         const deliveryAudit = await new AxeBuilder({page})
             .include(".training-delivery-disclosure")

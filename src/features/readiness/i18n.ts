@@ -137,7 +137,7 @@ const de = {
   awaiting: "Bestätigung fehlt",
   acknowledgeHint:
     "Die Bestätigung bezieht sich auf diese Hinweise. Sie ist keine Vertragsunterzeichnung.",
-  confirmSessions: "Aktuellen Unterrichtsplan bestätigen",
+  confirmSessions: "Termine und Besetzung bestätigen",
   sessionsHint:
     "Die Bestätigung gilt für die aktuellen Kurstermine. Geänderte Termine erfordern eine neue Bestätigung.",
   tasks: "Vorbereitungsaufgaben",
@@ -301,7 +301,7 @@ const en = {
   awaiting: "Acknowledgement missing",
   acknowledgeHint:
     "This receipt refers to these instructions. It does not sign a contract.",
-  confirmSessions: "Confirm current teaching schedule",
+  confirmSessions: "Confirm dates and staffing",
   sessionsHint:
     "Confirmation applies to the current course sessions. Changed sessions need a new confirmation.",
   tasks: "Preparation tasks",

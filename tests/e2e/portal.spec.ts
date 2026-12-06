@@ -190,6 +190,37 @@ test("section cards remain visible and file search clears its icon on desktop an
 });
 
 test("staff analytics filters and forecast charts work across viewport sizes", async ({page}) => {
+    const worksheetLecturer = await bookableLecturer("Fictional forecast lecturer");
+    const fixture = randomUUID();
+    const starts = Date.now() + 7 * 86_400_000;
+    await checked(service().from("jobs").insert({
+        id: fixture,
+        title: `Fictional confirmed forecast ${fixture.slice(0, 8)}`,
+        description: "Fictional analytics fixture.",
+        customer_name: "Fictional customer",
+        delivery_type: "online",
+        location: "Online",
+        time_zone: "Europe/Berlin",
+        status: "published",
+        amount: 125,
+        currency: "EUR",
+        rate_unit: "fixed_total",
+        total_amount: 125,
+        terms: "Fictional lecturer terms.",
+        requires_contract: false,
+    }));
+    await checked(service().from("job_sessions").insert({
+        job_id: fixture,
+        starts_at: new Date(starts).toISOString(),
+        ends_at: new Date(starts + 3_600_000).toISOString(),
+    }));
+    const lecturerApi = await signInApi(worksheetLecturer.email);
+    expect(await checked(lecturerApi.client.rpc("claim_job", {
+        p_job_id: fixture,
+        p_idempotency_key: randomUUID(),
+        p_terms_version: 1,
+    }))).toMatchObject({status: "confirmed"});
+
     await login(page, process.env.E2E_ADMIN_EMAIL!);
     await page.goto("/admin/finance/analytics");
     await expect(page.getByRole("heading", {name: "Analysen", exact: true})).toBeVisible();
@@ -203,7 +234,11 @@ test("staff analytics filters and forecast charts work across viewport sizes", a
     await expect(learning).toHaveAttribute("aria-current", "page");
     await expect(general).not.toHaveAttribute("aria-current");
     await general.click();
+    const reportOptions = page.locator("summary").filter({hasText: "Auswertung filtern"});
+    await expect(page.getByLabel("Zeitraum", {exact: true})).toBeHidden();
+    await reportOptions.press("Enter");
     await page.getByLabel("Zeitraum", {exact: true}).selectOption("previousQuarter");
+    await reportOptions.press("Enter");
     const timeline = page.locator("section").filter({has: page.getByRole("heading", {name: "Bestätigte Aufträge", exact: true})});
     await timeline.getByLabel("Zeige im Auftragsdiagramm").selectOption("past");
     await expect(timeline.locator(".analytics-key").getByText("Vergangen", {exact: true})).toBeVisible();
@@ -211,36 +246,41 @@ test("staff analytics filters and forecast charts work across viewport sizes", a
     const financial = page.locator("section").filter({has: page.getByRole("heading", {name: "Finanzverlauf", exact: true})});
     await financial.getByLabel("Darstellung").selectOption("cumulative");
     await expect(financial.getByText("Kumulierte Werte als Tabelle")).toBeVisible();
-    const forecast = page.locator("section").filter({has: page.getByRole("heading", {name: "Vorschau für offene Aufträge", exact: true})});
+    const forecast = page.locator("section").filter({has: page.getByRole("heading", {name: "Vorschau bestätigter Aufträge", exact: true})});
+    const forecastOptions = forecast.locator("summary").filter({hasText: "Zeitraum und Währung"});
+    await forecastOptions.press("Enter");
     await forecast.getByLabel("Vorschauzeitraum").selectOption("30");
-    await expect(forecast.getByRole("heading", {name: "Erwarteter Umsatz", exact: true})).toBeVisible();
-    await expect(forecast.getByRole("heading", {name: "Dozentenkosten im Monatsverlauf", exact: true})).toBeVisible();
-    const revenue = forecast.getByRole("heading", {name: "Erwarteter Umsatz", exact: true}).locator("..");
-    await expect(revenue.getByText("Monatswerte als Tabelle")).toBeVisible();
-    await expect(revenue.locator("canvas")).toBeVisible();
+    await forecastOptions.press("Enter");
+    await expect(forecast.getByLabel("Annahmewahrscheinlichkeit")).toHaveCount(0);
+    await expect(forecast.locator(".analytics-bar[title*='Bestätigte Dozentenkosten']").first()).toBeVisible();
+    await forecast.getByText("Monatswerte als Tabelle", {exact: true}).click();
+    await expect(forecast.getByRole("columnheader", {name: "Bestätigter bekannter Umsatz"})).toBeVisible();
+    await expect(forecast.getByRole("columnheader", {name: "Bestätigte Dozentenkosten"})).toBeVisible();
     await expect(page.getByRole("heading", {name: "Erfasste Zahlungen im Monatsverlauf"})).toBeVisible();
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
         await page.evaluate(() => document.documentElement.clientWidth + 1),
     );
+    await reportOptions.press("Enter");
     await page.getByRole("button", {name: "Filter zurücksetzen", exact: true}).click();
     await expect(page.getByLabel("Zeitraum", {exact: true})).toHaveValue("around");
     await page.goto("/admin/finance");
-    await expect(page.getByRole("heading", {name: "Erwarteter Umsatz", exact: true})).toBeVisible();
     const compact = page.locator(".finance-forecast-overview");
-    await expect(compact.getByText("Erwarteter bekannter Umsatz", {exact: true})).toBeVisible();
+    await expect(compact.getByRole("heading", {name: "Vorschau bestätigter Aufträge", exact: true})).toBeVisible();
+    await expect(compact.getByText("Bestätigter bekannter Umsatz", {exact: true})).toBeVisible();
     await expect(compact.getByLabel("Vorschauzeitraum")).toBeHidden();
-    const options = compact.locator("summary").filter({hasText: "Prognose anpassen"});
-    await expect(options).toContainText("Nächste 90 Tage");
+    const options = compact.locator("summary").filter({hasText: "Zeitraum und Währung"});
     await options.press("Enter");
-    const forecastChange = page.waitForRequest((request) =>
-        new URL(request.url()).pathname.endsWith("/rpc/finance_forecast")
-        && request.postDataJSON()?.p_pipeline_probability === 0.75,
-    );
-    await compact.getByLabel("Annahmewahrscheinlichkeit").selectOption("0.75");
+    const forecastChange = page.waitForRequest((request) => {
+        if (!new URL(request.url()).pathname.endsWith("/rpc/finance_forecast")) return false;
+        const body = request.postDataJSON();
+        return body?.p_pipeline_probability === 0 && Date.parse(body.p_until) - Date.parse(body.p_from) === 60 * 86_400_000;
+    });
+    await compact.getByLabel("Vorschauzeitraum").selectOption("60");
     await forecastChange;
-    await expect(options).toContainText("75");
+    await expect(compact.locator(".result-filter-context")).toHaveText(/Nächste 60 Tage/);
+    await expect(compact.getByLabel("Annahmewahrscheinlichkeit")).toHaveCount(0);
     await options.press("Enter");
-    await expect(compact.getByLabel("Annahmewahrscheinlichkeit")).toBeHidden();
+    await expect(compact.getByLabel("Vorschauzeitraum")).toBeHidden();
     const sections = page.getByRole("main").getByRole("navigation", {name: "Plattformfinanzen", exact: true});
     await expect(sections.getByRole("link", {name: "Analysen", exact: true})).toHaveAttribute("href", "/admin/finance/analytics");
 });

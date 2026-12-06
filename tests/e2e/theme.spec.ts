@@ -69,7 +69,8 @@ test("section colours stay distinct and readable across the workspace in both th
         await themeControl.selectOption(theme);
         await expect(page.locator("html")).toHaveAttribute("data-theme", theme);
         const shortcuts = page.getByRole("navigation", { name: "Quick links", exact: true });
-        const shortcutStripes = await navigationStripes(shortcuts.getByRole("link"), 4);
+        await expect(shortcuts.getByRole("link")).toHaveCount(3);
+        const shortcutStripes = await navigationStripes(shortcuts.getByRole("link"), 3);
         await expectAccessible(page, "Dashboard", theme);
         await page.screenshot({ path: `.local/screenshots/${testInfo.project.name}-theme-dashboard-${theme}.png` });
 
@@ -93,7 +94,8 @@ test("section colours stay distinct and readable across the workspace in both th
 
         await page.goto("/courses");
         const courses = page.getByRole("navigation", { name: "Course sections", exact: true });
-        const courseStripes = await navigationStripes(courses.locator("a, button"), 4);
+        await expect(courses.getByRole("button", { name: /^Readiness/ })).toHaveCount(0);
+        const courseStripes = await navigationStripes(courses.locator("a, button"), 3);
         await expect(courses.getByRole("button", { name: /^Courses/ })).toHaveAttribute("aria-current", "page");
 
         await page.goto("/assistance");

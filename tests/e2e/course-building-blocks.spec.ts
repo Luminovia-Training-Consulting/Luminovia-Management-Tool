@@ -212,9 +212,9 @@ test("Course source template plans ten real sessions and one linked net-only tea
     const offerReview = page.getByRole("dialog", {name: "Ausschreibung prüfen"});
     await expect(offerReview.getByText("Lehrauftrag mit Abrechnung", {exact: true})).toBeVisible();
     await offerReview.getByRole("button", {name: "In der Stellenbörse veröffentlichen", exact: true}).click();
-    await expect(
-        page.getByRole("link", {name: "Erstellten Auftrag öffnen", exact: true}),
-    ).toBeVisible();
+    await expect(offerReview).toBeHidden();
+    const returnToAssignment = page.getByRole("link", {name: "Zurück zum Auftrag", exact: true});
+    await expect(returnToAssignment).toHaveAttribute("href", `/courses?run=${run.id}`);
     const created = await checked(
         service
             .from("jobs")
@@ -232,9 +232,13 @@ test("Course source template plans ten real sessions and one linked net-only tea
             .map((row: { course_session_id: string }) => row.course_session_id)
             .sort(),
     ).toEqual(run.course_sessions.map((row: { id: string }) => row.id).sort());
-    await page
-        .getByRole("link", {name: "Erstellten Auftrag öffnen", exact: true})
-        .click();
+    await returnToAssignment.click();
+    const course = page.getByRole("dialog").filter({
+        has: page.getByRole("link", {name: "Ausschreibung und Verlauf", exact: true}),
+    });
+    const details = course.getByRole("link", {name: "Ausschreibung und Verlauf", exact: true});
+    await expect(details).toHaveAttribute("href", `/jobs/${created.id}`);
+    await details.click();
     await expect(page).toHaveURL(`/jobs/${created.id}`);
     await expect(
         page.getByText("Bausteinbeschreibung-LPIC3.pdf", {exact: true}),

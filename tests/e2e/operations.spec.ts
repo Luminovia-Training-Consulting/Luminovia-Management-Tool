@@ -393,7 +393,9 @@ test("course workspace reviews and publishes a nonbillable company-only offer", 
     await page.goto("/courses");
     await page.getByRole("searchbox", {name: "Suchen", exact: true}).fill(title);
     const card = page.getByRole("row").filter({has: page.getByRole("heading", {name: title, exact: true})});
-    await card.getByRole("link", {name: "Auftrag erstellen", exact: true}).click();
+    await card.getByRole("button", {name: "Kurs ansehen", exact: true}).click();
+    const details = page.getByRole("dialog", {name: title, exact: true});
+    await details.getByRole("link", {name: "Auftrag erstellen", exact: true}).click();
     const form = page.getByRole("dialog", {name: "Auftrag erstellen"});
     await form.getByRole("checkbox", {name: "Nur für eigene Dozierende ausschreiben"}).check();
     await expect(form.getByLabel("Voller Auftragspreis gesamt")).toHaveCount(0);
@@ -409,9 +411,9 @@ test("course workspace reviews and publishes a nonbillable company-only offer", 
     expect(saved.error).toBeNull();
     expect(saved.data).toMatchObject({status: "published", company_internal: true});
     const job = saved.data!.id;
-    await form.getByRole("button", {name: "Schließen", exact: true}).click();
-    const details = page.getByRole("dialog", {name: title, exact: true});
-    await expect(details.getByRole("link", {name: `Interne Ausschreibung öffnen: ${title}`})).toBeVisible();
+    await form.getByRole("link", {name: "Zurück zum Auftrag", exact: true}).click();
+    await expect(details.getByText("Veröffentlicht", {exact: true})).toBeVisible();
+    await expect(details.getByRole("link", {name: "Ausschreibung und Verlauf", exact: true})).toHaveAttribute("href", `/jobs/${job}`);
     await details.getByRole("button", {name: "Schließen", exact: true}).click();
     await expect(card.getByText("Intern ausgeschrieben", {exact: true})).toBeVisible();
 

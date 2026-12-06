@@ -46,7 +46,8 @@ test("management prices its own offer and edits it before acceptance", async ({p
     await page.goto(`/jobs/${id}`);
     const price = page.locator("#job-pricing");
     await expect(price).toBeVisible();
-    await expect(price).not.toHaveAttribute("open");
+    await expect(price).toHaveAttribute("open", "");
+    await expect(price.getByRole("button", {name: "Preisaufteilung bearbeiten", exact: true})).toBeVisible();
     await page.getByRole("button", {name: "Auftrag bearbeiten", exact: true}).click();
     await page.getByRole("dialog", {name: "Auftrag bearbeiten", exact: true})
         .getByRole("link", {name: "Preisaufteilung", exact: true}).click();

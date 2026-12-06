@@ -1500,6 +1500,33 @@ it("opens a saved offer draft for editing and publication review", async () => {
   ).not.toBeInTheDocument();
 });
 
+it.each([true, false])(
+  "offers draft staffing only when the server allows it (%s)",
+  async (canAssign) => {
+    const draft = { ...job, status: "draft", capacity: 1 };
+    const client = renderCourses({
+      permissions: ["courses.manage", "jobs.manage"],
+      runs: [{ ...run, jobs: [draft] }],
+      lifecycle: {
+        ...protectedLifecycle,
+        can_assign_unpublished: canAssign,
+        confirmed_count: 0,
+      },
+    });
+    client.setQueryData(["jobs", "detail", actor, job.id], draft);
+    await userEvent.click(screen.getByRole("button", { name: "Kurs ansehen" }));
+    const order = within(
+      await screen.findByRole("dialog", { name: template.title }),
+    );
+    const assign = { name: "Dozent:in zuweisen" };
+    if (canAssign) {
+      expect(order.getByRole("button", assign)).toBeEnabled();
+    } else {
+      expect(order.queryByRole("button", assign)).not.toBeInTheDocument();
+    }
+  },
+);
+
 it("distinguishes a published course from a missing marketplace offer", async () => {
   renderCourses({ runs: [{ ...run, published: true }] });
   expect(

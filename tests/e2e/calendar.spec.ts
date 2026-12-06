@@ -448,6 +448,7 @@ test("global calendar reveals published events and opens the precise published c
     await expect(page).toHaveURL(new RegExp(`/courses\\?run=${run}`));
     const dialog = page.getByRole("dialog", {name: courseTitle, exact: true});
     await expect(dialog).toBeVisible();
+    await dialog.locator("summary").filter({hasText: /^Kursbeschreibung$/}).click();
     await expect(
         dialog.getByText("Fictional published course detail", {exact: true}),
     ).toBeVisible();

@@ -443,13 +443,11 @@ test("executed PDF receipt, original-currency earnings, invoice review and recor
     const eur = await acceptedJob(lecturer, "EUR", 123.45, 2);
     const aud = await acceptedJob(lecturer, "AUD", 456.78, 3);
     await page.goto("/finance");
-    // The trend chart uses its own currency headings below the summary cards.
-    await expect(
-        page.getByRole("heading", {name: "EUR", level: 2, exact: true}),
-    ).toBeVisible();
-    await expect(
-        page.getByRole("heading", {name: "AUD", level: 2, exact: true}),
-    ).toBeVisible();
+    const financeTotals = page.getByRole("region", {name: "Honorare und Zahlungen im Überblick", exact: true});
+    const eurTotals = financeTotals.locator("section").filter({has: page.getByRole("heading", {name: "EUR", level: 3, exact: true})});
+    const audTotals = financeTotals.locator("section").filter({has: page.getByRole("heading", {name: "AUD", level: 3, exact: true})});
+    await expect(eurTotals.getByText(/^123,45\s*€$/)).toBeVisible();
+    await expect(audTotals.getByText(/^456,78\s*AU\$$/)).toBeVisible();
     await page
         .getByRole("button", {name: "Rechnung einreichen", exact: true})
         .click();
@@ -1670,7 +1668,8 @@ test("coordinated commercial amendment preserves the agreement through corrected
             .click();
         await expect(form).not.toBeVisible();
         await review.goto("/admin/finance");
-        // A paid invoice can move out of the first unfiltered batch after settlement.
+        // Follow the same invoice through settlement using the scoped list filter.
+        await review.locator("summary").filter({hasText: "Rechnungen filtern"}).click();
         await review.getByRole("searchbox", {name: "Rechnungen durchsuchen", exact: true}).fill(invoiceNumber);
         const bill = review.locator("article").filter({
             has: review.getByRole("heading", {

@@ -136,7 +136,14 @@ test("management preparation and assigned lecturer acknowledgements update actua
         const checklist = page.getByRole("region", {name: "Vorbereitungscheckliste"});
         await expect(checklist).toContainText("Meeting-Link oder Unterrichtsort hinterlegt");
         await expect(checklist).not.toContainText("Unterrichtstermine besetzen");
-        await expect(checklist).toContainText("Termine und Besetzung bestätigen");
+        const staffing = checklist.getByRole("listitem").filter({
+            hasText: "Termine und Besetzung bestätigt",
+        });
+        await expect(staffing).toContainText("Fehlt");
+        const confirmStaffing = staffing.getByRole("button", {
+            name: "Termine und Besetzung bestätigen", exact: true,
+        });
+        await expect(confirmStaffing).toBeEnabled();
         const [startBounds, checklistBounds] = await Promise.all([
             start.boundingBox(),
             checklist.boundingBox(),
@@ -158,8 +165,9 @@ test("management preparation and assigned lecturer acknowledgements update actua
         await expect(page.locator(".readiness-status")).toHaveText(
             "Handlungsbedarf",
         );
-        await checklist.getByRole("button", {name: "Termine und Besetzung bestätigen"}).click();
-        await expect(checklist.getByRole("button", {name: "Termine und Besetzung bestätigen"})).not.toBeVisible();
+        await confirmStaffing.click();
+        await expect(staffing).toContainText("Erfüllt");
+        await expect(confirmStaffing).toHaveCount(0);
         await page
             .getByRole("button", {name: "Aufgabe hinzufügen", exact: true})
             .click();

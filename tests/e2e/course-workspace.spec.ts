@@ -277,7 +277,10 @@ test("lecturer course navigation opens the scoped list, materials and standard c
     await expect(page).toHaveURL(/\/courses$/);
 
     await course.getByRole("button", {name: "Kurs ansehen", exact: true}).click();
-    await page.getByRole("dialog").getByRole("link", {name: "Kurs öffnen", exact: true}).click();
+    await page.getByRole("dialog").getByRole("link", {
+        name: "Kursmaterial und Zusammenarbeit",
+        exact: true,
+    }).click();
     await expect(page.getByRole("heading", {name: f.title, exact: true})).toBeVisible();
     await page.getByRole("link", {name: "Alle Kurse", exact: true}).click();
     await expect(page).toHaveURL(/\/courses$/);
@@ -657,10 +660,11 @@ test("Premium exam switching and scanned bytes follow real access across two com
         expect((await register(company)).error).toBeNull();
         await companyPage.reload();
         await expect(companyPage.getByRole("heading", {name: f.title, exact: true})).toBeVisible();
+        await expect(examRegion(companyPage)).toHaveCount(0);
+        await companyPage.goto(workspace + "#course-register");
         await expect(companyAttendance).toBeVisible();
         await companyAttendance.getByLabel("Kurstermin", {exact: true}).selectOption(f.session);
         await expect(companyAttendance.getByText("Anwesend: 1", {exact: true})).toBeVisible();
-        await expect(examRegion(companyPage)).toHaveCount(0);
 
         await page.goto("/learning");
         await expect(page.getByRole("heading", {name: other.title, exact: true})).toBeVisible();
@@ -1549,6 +1553,13 @@ test("consented participant enrolment and reviewed XLSX attendance use the nativ
     });
 });
 
+/** Locate the report filter independently of the changing active count. */
+function learningFilters(page: Page, english = false) {
+    return page.locator(".result-filter > summary").filter({
+        hasText: english ? /^Filter report/ : /^Auswertung filtern/,
+    });
+}
+
 test("company filters live Premium LMS analytics without exposing learners", async ({ page }, info) => {
     test.setTimeout(90_000);
     const f = await fixture();
@@ -1586,6 +1597,8 @@ test("company filters live Premium LMS analytics without exposing learners", asy
     if (english) {
         expect(await breakdown.evaluate((element) => element.scrollWidth > element.clientWidth)).toBe(true);
     }
+    const filters = learningFilters(page, english);
+    await filters.click();
     await page.getByLabel(english ? "Course status" : "Kursstatus").selectOption("upcoming");
     await expect(page.getByText(english
         ? "No courses match this selection."
@@ -1597,6 +1610,7 @@ test("company filters live Premium LMS analytics without exposing learners", asy
         exact: true,
     }).fill("does not match any course");
     await page.getByRole("button", { name: english ? "Search" : "Suchen", exact: true }).click();
+    await filters.click();
     await expect(row).toHaveCount(0);
 });
 
@@ -1616,11 +1630,14 @@ test("scoped LMS assessment exports protect small cohorts and company views", as
     await chooseLanguage(page);
     // The staff report spans all companies. Select this fixture explicitly
     // before exporting, even when earlier journeys have filled its first page.
+    const filters = learningFilters(page, english);
+    await filters.click();
     await page.getByRole("searchbox", {
         name: english ? "Search course or class" : "Kurs oder Klasse suchen",
         exact: true,
     }).fill(f.title);
     await page.getByRole("button", { name: english ? "Search" : "Suchen", exact: true }).click();
+    await filters.click();
     const assessmentName = english ? "Assessments and submissions by course" : "Bewertungen und Abgaben je Kurs";
     const assessment = page.getByRole("region", { name: assessmentName });
     const row = assessment.getByRole("row").filter({ hasText: f.title });
@@ -2183,8 +2200,11 @@ test("LMS lifecycle links curriculum, assignments, competency, completion and re
         expect(await dispatchFixtureArchive(f.run, f.manager.email)).toEqual(archive.statements);
         await expect(learnerPage.getByRole("region", {name: "Lernaktivitäten exportieren"})).toHaveCount(0);
         await page.goto("/admin/finance/analytics/learning");
+        const filters = learningFilters(page);
+        await filters.click();
         await page.getByRole("searchbox", {name: "Kurs oder Klasse suchen"}).fill(f.title);
         await page.getByRole("button", {name: "Suchen", exact: true}).click();
+        await filters.click();
         const report = page.getByRole("region", {name: "Bewertungen und Abgaben je Kurs"});
         const row = report.getByRole("row").filter({hasText: f.title});
         await expect(row).toBeVisible();

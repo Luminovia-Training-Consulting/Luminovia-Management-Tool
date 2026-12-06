@@ -286,6 +286,10 @@ test("the assigned lecturer can scan, share, describe and withdraw their own cou
             await unavailable(excludedPage, (await signIn(excluded.email)).accessToken, participantResource.id);
         }
 
+        const ownDetails = ownFile.locator("details");
+        if ((await ownDetails.getAttribute("open")) === null) {
+            await ownDetails.getByText("Dateidetails", {exact: true}).click();
+        }
         await ownFile.getByRole("button", {name: withdrawName, exact: true}).click();
         const confirmation = page.getByRole("dialog", {name: `„${participantName}“ aus dem Kurs entfernen?`, exact: true});
         await confirmation.getByRole("button", {name: withdrawName, exact: true}).click();

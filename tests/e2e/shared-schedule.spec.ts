@@ -392,11 +392,16 @@ async function sharedSchedule(
       if (message.type() === "error" && message.text().includes("same key"))
         reconciliationErrors.push(message.text());
     });
-    await page.goto("/finance");
+    await page.goto("/admin/finance");
     const revenue = page.locator(".platform-revenue");
+    const revenueFilters = revenue.getByText(/^(Umsätze filtern|Filter revenue)$/, {
+      selector: "summary",
+    });
+    await revenueFilters.click();
     await revenue.getByRole("searchbox", {
       name: /^(Aufträge, Unternehmen oder Dozierende suchen|Search assignments, companies or lecturers)$/,
     }).fill(title);
+    await revenueFilters.click();
     const positionRows = revenue.getByRole("row").filter({
       has: page.locator(`a[href="/jobs/${offer}"]`),
     });
