@@ -152,13 +152,13 @@ declare
   definition text;
   subject_guard constant text := 'not private.job_subject_matches(p_job, p_user)';
   requirement_gate constant text := 'private.takeover_requirements(j.id,p_user,starts,ends)';
-  profile_return constant text := 'select coalesce((';
+  profile_return constant text := 'select private.teaching_language_matches((';
 begin
   definition := pg_get_functiondef('private.job_required_profile_matches(uuid,uuid)'::regprocedure);
   if cardinality(string_to_array(definition, profile_return)) <> 2 then
     raise exception 'Expected the qualification match projection';
   end if;
-  execute replace(definition, profile_return, 'select private.lecturer_takeover_exempt(p_lecturer) or coalesce((');
+  execute replace(definition, profile_return, 'select private.lecturer_takeover_exempt(p_lecturer) or private.teaching_language_matches((');
   definition := pg_get_functiondef('private.job_subject_matches(uuid,uuid)'::regprocedure);
   if cardinality(string_to_array(definition, 'select private.teaching_subject_matches(')) <> 2 then
     raise exception 'Expected the teaching subject match projection';
