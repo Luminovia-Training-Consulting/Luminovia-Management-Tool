@@ -6,7 +6,6 @@ import {
   chatMessagesQuery,
   chatRoomPreferencesQuery,
   chatRoomsQuery,
-  chatUnreadCountQuery,
   decorateChatRooms,
 } from "./api";
 
@@ -65,36 +64,6 @@ test("room invalidations reuse personal preferences and omit a revoked room even
       client.getQueryData(preferences.queryKey),
     ),
   ).toMatchObject([{ id: "remaining", personal_archived: true }]);
-});
-
-test("reuses a fresh room directory for the dashboard count without a duplicate RPC", async () => {
-  rpc.mockResolvedValue({
-    data: [
-      { id: "a", unread_count: 3 },
-      { id: "b", unread_count: 4 },
-    ],
-    error: null,
-  });
-  await client.fetchQuery(chatRoomsQuery("actor-a"));
-  expect(await client.fetchQuery(chatUnreadCountQuery("actor-a"))).toBe(7);
-  expect(rpc).toHaveBeenCalledExactlyOnceWith("chat_rooms_with_manual_unread");
-});
-
-test("rechecks invalidated and older directories and keeps dashboard-only counts scalar", async () => {
-  const cachedRoom = [{ id: "old", unread_count: 12 }];
-  client.setQueryData(chatKeys.rooms("old-actor"), cachedRoom, {
-    updatedAt: Date.now() - 5000,
-  });
-  client.setQueryData(chatKeys.rooms("invalidated-actor"), cachedRoom);
-  await client.invalidateQueries({
-    queryKey: chatKeys.rooms("invalidated-actor"),
-  });
-  rpc.mockResolvedValue({ data: [], error: null });
-  for (const actor of ["old-actor", "invalidated-actor", "dashboard-only"]) {
-    expect(await client.fetchQuery(chatUnreadCountQuery(actor))).toBe(0);
-  }
-  expect(rpc).toHaveBeenCalledTimes(3);
-  expect(client.getQueryData(chatKeys.rooms("dashboard-only"))).toBeUndefined();
 });
 
 test.each([false, true])(

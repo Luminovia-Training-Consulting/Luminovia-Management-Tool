@@ -14,7 +14,6 @@ import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import i18n from "../../lib/i18n";
 import { CourseReadinessPage } from "./readiness";
-import { DashboardReadinessWidget } from "./widget";
 import type { CourseReadiness } from "./api";
 
 const state = vi.hoisted(() => ({ rpc: vi.fn(), online: true }));
@@ -114,7 +113,7 @@ function response(value: unknown, error: unknown = null) {
   });
 }
 
-function mount(path = `/readiness/${run}`, widget = false) {
+function mount(path = `/readiness/${run}`) {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
   });
@@ -122,14 +121,10 @@ function mount(path = `/readiness/${run}`, widget = false) {
   return render(
     <QueryClientProvider client={client}>
       <MemoryRouter initialEntries={[path]}>
-        {widget ? (
-          <DashboardReadinessWidget actor={teacher} />
-        ) : (
-          <Routes>
-            <Route path="/readiness" element={<CourseReadinessPage />} />
-            <Route path="/readiness/:id" element={<CourseReadinessPage />} />
-          </Routes>
-        )}
+        <Routes>
+          <Route path="/readiness" element={<CourseReadinessPage />} />
+          <Route path="/readiness/:id" element={<CourseReadinessPage />} />
+        </Routes>
       </MemoryRouter>
     </QueryClientProvider>,
   );
@@ -659,43 +654,6 @@ it("rejects invalid destinations and unsafe meeting links returned by malformed 
     ).not.toBeInTheDocument(),
   );
 });
-it("the dashboard shares the live readiness projection and links to actual detail routes", async () => {
-  mount("/readiness", true);
-  expect(await screen.findByText("1 Kurs braucht Vorbereitung")).toBeVisible();
-  expect(screen.getByRole("link", { name: data[0].title })).toHaveAttribute(
-    "href",
-    `/readiness/${run}`,
-  );
-  expect(state.rpc).toHaveBeenCalledWith("course_readiness", {
-    p_course_run_id: null,
-  });
-});
-
-it("removes ended courses from readiness on the open dashboard without refetching", async () => {
-  vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
-  try {
-    data[0].starts_at = new Date(Date.now() - 3_600_000).toISOString();
-    data[0].ends_at = new Date(Date.now() + 2_000).toISOString();
-    mount("/readiness", true);
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(100);
-    });
-    expect(screen.getByText("1 Kurs braucht Vorbereitung")).toBeVisible();
-    expect(screen.getByRole("link", { name: data[0].title })).toBeVisible();
-
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(1_900);
-    });
-    expect(screen.getByText("0 Kurse brauchen Vorbereitung")).toBeVisible();
-    expect(screen.queryByRole("link", { name: data[0].title })).toBeNull();
-    expect(
-      state.rpc.mock.calls.filter(([name]) => name === "course_readiness"),
-    ).toHaveLength(1);
-  } finally {
-    vi.useRealTimers();
-  }
-});
-
 it("keeps the exact preparation deadline when editing instructions during a repeated Berlin hour", async () => {
   const saved = "2026-10-25T01:30:59.123456Z";
   data[0].settings.preparation_deadline = saved;

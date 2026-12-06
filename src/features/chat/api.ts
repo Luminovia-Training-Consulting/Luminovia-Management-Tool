@@ -80,27 +80,6 @@ export function decorateChatRooms(
   }));
 }
 
-/** Reuse a fresh room read on navigation without populating the room cache on the dashboard. */
-export const chatUnreadCountQuery = (actor: string) =>
-  queryOptions({
-    queryKey: [...chatKeys.rooms(actor), "unread-count"],
-    queryFn: async ({ client }) => {
-      const directory = client.getQueryState<ChatRoom[]>(chatKeys.rooms(actor));
-      const rooms =
-        directory?.status === "success" &&
-        directory.fetchStatus === "idle" &&
-        directory.data &&
-        !directory.isInvalidated &&
-        Date.now() - directory.dataUpdatedAt < roomFreshnessMs
-          ? directory.data
-          : await readChatRooms();
-      return rooms.reduce(
-        (count, room) => count + Number(room.unread_count),
-        0,
-      );
-    },
-    staleTime: 15000,
-  });
 const chatFacet = z.object({
   room_id: z.uuid(),
   category: z.enum(["company", "staff", "course", "lecturer"]),

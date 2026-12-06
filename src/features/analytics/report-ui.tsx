@@ -114,27 +114,3 @@ export function ReportingPeriodSelect({
     </Field>
   );
 }
-
-export function ScenarioProbability({
-  value,
-  onChange,
-}: {
-  value: number;
-  onChange: (value: number) => void;
-}) {
-  const { t } = useTranslation("analytics");
-  return (
-    <Field id="analytics-probability" label={t("probability")}>
-      <select
-        value={value}
-        onChange={(event) => onChange(Number(event.target.value))}
-      >
-        {[0, 0.25, 0.5, 0.75, 1].map((choice) => (
-          <option key={choice} value={choice}>
-            {choice * 100} %
-          </option>
-        ))}
-      </select>
-    </Field>
-  );
-}

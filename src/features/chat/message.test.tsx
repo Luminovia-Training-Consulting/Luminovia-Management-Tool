@@ -20,7 +20,7 @@ import {
 } from "@tanstack/react-query";
 import { MessageBubble, MessageText } from "./message";
 import { orderedCursorRows } from "../../lib/cursor-rows";
-import { chatMessagesQuery, chatRoomsQuery, chatUnreadCountQuery } from "./api";
+import { chatMessagesQuery, chatRoomsQuery } from "./api";
 import type { ChatMessage } from "./types";
 
 const { rpc } = vi.hoisted(() => ({ rpc: vi.fn() }));
@@ -209,7 +209,6 @@ it("refreshes the authorised transcript after a reaction without refetching eith
   });
   function Conversation() {
     useQuery({ ...chatRoomsQuery(actor), refetchInterval: false });
-    useQuery(chatUnreadCountQuery(actor));
     const history = useInfiniteQuery({
       ...chatMessagesQuery(actor, message.room_id, ""),
       refetchInterval: false,

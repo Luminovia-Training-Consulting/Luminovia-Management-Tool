@@ -4,7 +4,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import i18n from "../../lib/i18n";
-import { WelcomeGuideEntry, WelcomeGuidePage } from "./welcome";
+import { WelcomeGuidePage } from "./welcome";
 import { welcomeKey, type WelcomeProgress } from "./api";
 import { welcomeSteps } from "./steps";
 
@@ -34,7 +34,6 @@ function mount({
   state = initial,
   roles = ["lecturer"],
   permissions = [] as string[],
-  compact = false,
   path = "/",
   client = new QueryClient({
     defaultOptions: {
@@ -49,7 +48,7 @@ function mount({
   const view = render(
     <MemoryRouter initialEntries={[path]}>
       <QueryClientProvider client={client}>
-        {compact ? <WelcomeGuideEntry /> : <WelcomeGuidePage />}
+        <WelcomeGuidePage />
       </QueryClientProvider>
     </MemoryRouter>,
   );
@@ -227,25 +226,6 @@ describe("server-confirmed personal welcome guide", () => {
       screen.getByRole("button", { name: "Einführung überspringen" }),
     ).toBeDisabled();
     expect(rpc).not.toHaveBeenCalled();
-  });
-  it("shows automatic introduction only on the dashboard until completed or skipped", () => {
-    const view = mount({ compact: true, path: "/profile" });
-    expect(
-      screen.queryByRole("heading", { name: "Willkommen bei Luminovia" }),
-    ).not.toBeInTheDocument();
-    view.unmount();
-    const complete = mount({
-      compact: true,
-      state: { step: "finish", status: "completed", version: 2 },
-    });
-    expect(
-      screen.queryByRole("heading", { name: "Willkommen bei Luminovia" }),
-    ).not.toBeInTheDocument();
-    complete.unmount();
-    mount({ compact: true });
-    expect(
-      screen.getByRole("heading", { name: "Willkommen bei Luminovia" }),
-    ).toBeVisible();
   });
   it("uses current roles and permissions and removes a revoked teaching step", async () => {
     const { client } = mount({

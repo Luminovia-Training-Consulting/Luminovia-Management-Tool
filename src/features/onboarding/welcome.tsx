@@ -1,6 +1,6 @@
 import { useId } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Link, useLocation } from "react-router-dom";
+import { Link } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import { Compass } from "lucide-react";
 import { Button } from "../../components/ui/button";
@@ -20,16 +20,8 @@ import { welcomeSteps } from "./steps";
 import "./i18n";
 import "./welcome.css";
 
-export function WelcomeGuideEntry({ placement = "/" }: { placement?: string }) {
-  const { pathname } = useLocation();
-  return pathname === placement ? <WelcomeGuide compact /> : null;
-}
-
+/** Render the on-demand onboarding guide without an embedded profile or dashboard card. */
 export function WelcomeGuidePage() {
-  return <WelcomeGuide />;
-}
-
-function WelcomeGuide({ compact = false }: { compact?: boolean }) {
   const { session } = useAuth();
   const actor = session!.user.id;
   const { t } = useTranslation("welcome");
@@ -52,7 +44,7 @@ function WelcomeGuide({ compact = false }: { compact?: boolean }) {
     onSuccess: (saved) => client.setQueryData(welcomeKey(actor), saved),
   });
   if (progress.isPending || roles.isPending || permissions.isPending)
-    return compact ? null : <Loading />;
+    return <Loading />;
   if (progress.isError || roles.isError || permissions.isError)
     return (
       <section className="welcome-guide welcome-error" aria-label={t("nav")}>
@@ -78,8 +70,6 @@ function WelcomeGuide({ compact = false }: { compact?: boolean }) {
   )
     return null;
   const state = current.data;
-  if (compact && (state.status === "completed" || state.status === "skipped"))
-    return null;
   const steps = welcomeSteps(roles.data, permissions.data);
   const index = Math.max(
     0,
@@ -94,18 +84,11 @@ function WelcomeGuide({ compact = false }: { compact?: boolean }) {
   const active = state.status === "active";
   const finished = state.status === "completed" || state.status === "skipped";
   return (
-    <section
-      className={`welcome-guide ${compact ? "welcome-guide-inline" : ""}`}
-      aria-labelledby={headingId}
-    >
+    <section className="welcome-guide" aria-labelledby={headingId}>
       <div className="welcome-heading">
         <Compass aria-hidden="true" size={28} />
         <div>
-          {compact ? (
-            <h2 id={headingId}>{t("title")}</h2>
-          ) : (
-            <h1 id={headingId}>{t("title")}</h1>
-          )}
+          <h1 id={headingId}>{t("title")}</h1>
           <p>{t("subtitle")}</p>
         </div>
       </div>
@@ -140,11 +123,7 @@ function WelcomeGuide({ compact = false }: { compact?: boolean }) {
             })}
           />
           <div className="welcome-step">
-            {compact ? (
-              <h3>{t(`${step.id}Title`)}</h3>
-            ) : (
-              <h2>{t(`${step.id}Title`)}</h2>
-            )}
+            <h2>{t(`${step.id}Title`)}</h2>
             <p>{t(`${step.id}Body`)}</p>
             {step.path && (
               <Button asChild variant="secondary">
@@ -205,11 +184,9 @@ function WelcomeGuide({ compact = false }: { compact?: boolean }) {
           </Button>
         </div>
       )}
-      {!compact && (
-        <Link className="welcome-home" to="/">
-          {t("home")}
-        </Link>
-      )}
+      <Link className="welcome-home" to="/">
+        {t("home")}
+      </Link>
     </section>
   );
 }
