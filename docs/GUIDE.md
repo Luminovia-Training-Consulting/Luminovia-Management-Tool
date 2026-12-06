@@ -341,6 +341,12 @@ the current authorized price split and the lecturer's own accepted compensation.
 Use the offer detail link for historical assignment actions and the materials
 and collaboration entry for the workspace.
 
+The contact backfill assigns a reachable company contact to existing courses
+with an ongoing or future session and no prior contact selection. It uses the
+company's saved default or the sole reachable contact when the company has no
+saved choice. Courses with ambiguous contacts or a deliberately cleared contact
+still need a manual selection where that control is available.
+
 A reusable template can include an optional planning total and currency. Finance
 editors opening a new course offer can use that value as an editable fixed-total
 starting point. Template amounts are private to authorized staff and the owning
