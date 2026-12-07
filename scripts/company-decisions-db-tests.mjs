@@ -291,14 +291,26 @@ await withTestDatabase("company_decision", async ({sql, actor}) => {
     console.log(
         "Invoiced rejection remains pending in the password-only finance list; invoice, allocation and claim preserved, audit is idempotent.",
     );
+    // The pending financial review keeps the original position occupied.
+    // The invoice/refusal race needs its own future single-lecturer assignment.
+    const raceRun = randomUUID(), raceJob = randomUUID();
+    await sql(`
+      insert into public.course_runs(id,template_id,organisation_id)
+      values ('${raceRun}','${template}','${org}');
+      insert into public.jobs(id,course_run_id,title,customer_name,delivery_type,status,amount,currency,rate_unit,total_amount,terms)
+      values ('${raceJob}','${raceRun}','Concurrent invoice course','Fictional firm','online','published',100,'EUR','fixed_total',100,'Example terms');
+      insert into public.job_sessions(job_id,starts_at,ends_at)
+      values ('${raceJob}',now()+interval '30 days',now()+interval '30 days 1 hour');
+    `);
     const token4 = await actor(
         teacher4,
-        `select item->>'terms_version' from jsonb_array_elements(public.job_offers()) item where item->>'id'='${job}'`,
+        `select item->>'terms_version' from jsonb_array_elements(public.job_offers()) item where item->>'id'='${raceJob}'`,
     );
+    assert.match(token4, /^[1-9][0-9]*$/);
     const raceClaim = JSON.parse(
         await actor(
             teacher4,
-            `select public.claim_job('${job}','${randomUUID()}',${token4})`,
+            `select public.claim_job('${raceJob}','${randomUUID()}',${token4})`,
         ),
     );
     assert.equal(raceClaim.status, "confirmed");
@@ -309,7 +321,7 @@ await withTestDatabase("company_decision", async ({sql, actor}) => {
    insert into public.document_versions(id,document_id,uploaded_by,client_id,version,object_path,original_name,mime_type,size_bytes,sha256,status) values('${raceVersion}','${raceDocument}','${teacher4}','${raceKey}',1,'${teacher4}/${raceDocument}/${raceVersion}','Fictional.pdf','application/pdf',100,'${"2".repeat(64)}','clean');
    update public.documents set current_version_id='${raceVersion}' where id='${raceDocument}';
    update public.job_sessions set starts_at=now()-interval '2 hours',ends_at=now()-interval '1 hour'
-     where job_id='${job}';
+     where job_id='${raceJob}';
    update public.assignment_sessions set starts_at=now()-interval '2 hours',ends_at=now()-interval '1 hour'
      where claim_id='${raceClaim.claim_id}';`);
     // Hold the same actor lock the company decision uses before its claim row lock.
@@ -483,7 +495,7 @@ await withTestDatabase("company_decision", async ({sql, actor}) => {
         "Company releases future draft and archived assignments without publishing the offer.",
     );
     console.log(
-        "Company decision: organisation isolation, effective timeout, explicit acceptance/rejection, idempotency, multi-slot release, immutable amount start boundary and concurrent accept/reject pass.",
+        "Company decision: organisation isolation, effective timeout, explicit acceptance/rejection, idempotency, retained colleague, immutable amount start boundary and concurrent accept/reject pass.",
     );
 });
 
