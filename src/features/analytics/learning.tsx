@@ -16,6 +16,7 @@ import {
 } from "../../components/common";
 import { useOnline } from "../../lib/online";
 import { useAuth } from "../auth/auth-context";
+import { companyLmsMemberContextQuery } from "../operations/company-lms-member-context";
 import {
   analyticsPreset,
   reportDateLabel,
@@ -412,10 +413,33 @@ function LearningAnalyticsView({
   const [page, setPage] = useState(1);
 
   const companies = access.organisations.filter(({ company }) => company);
+  const resolveMemberContext =
+    portalInternalEdition &&
+    !access.staff &&
+    (fixedScope === "company" ||
+      (fixedScope === undefined && companies.length > 0));
+  const memberContext = useQuery({
+    ...companyLmsMemberContextQuery(actor),
+    enabled: resolveMemberContext,
+  });
+  const currentMember =
+    memberContext.isSuccess && memberContext.isFetchedAfterMount
+      ? memberContext.data
+      : undefined;
+  const memberCompanyId =
+    currentMember?.state === "company" ? currentMember.company.id : undefined;
+  const ownCompany = resolveMemberContext
+    ? companies.find(({ id }) => id === memberCompanyId)
+    : companies.length === 1
+      ? companies[0]
+      : undefined;
+  const companyScopeAvailable = access.staff
+    ? companies.length > 0
+    : Boolean(ownCompany);
   const scopes = analyticsScopes.filter(
     (scope) =>
       (!fixedScope || scope === fixedScope) &&
-      (scope === "company" ? companies.length > 0 : access[scope]),
+      (scope === "company" ? companyScopeAvailable : access[scope]),
   );
   const scope =
     selectedScope && scopes.includes(selectedScope)
@@ -425,8 +449,10 @@ function LearningAnalyticsView({
         : scopes[0];
   const organisations = scope === "company" ? companies : access.organisations;
   const organisation =
-    organisations.find(({ id }) => id === organisationId) ??
-    (scope === "company" ? companies[0] : undefined);
+    scope === "company" && !access.staff
+      ? ownCompany
+      : (organisations.find(({ id }) => id === organisationId) ??
+        (scope === "company" ? companies[0] : undefined));
   const zone = access.time_zone ?? "UTC";
   const period =
     periodOverride ?? analyticsPreset(preset, DateTime.now().setZone(zone));
@@ -446,7 +472,23 @@ function LearningAnalyticsView({
     setPage(lastPage);
     return <Loading />;
   }
-  if (!scope) return <p className="panel">{t("unavailable")}</p>;
+  if (!scope) {
+    if (resolveMemberContext && memberContext.isError)
+      return <ErrorState retry={() => void memberContext.refetch()} />;
+    if (resolveMemberContext && !currentMember) return <Loading />;
+    const companyScopeAmbiguous = resolveMemberContext
+      ? currentMember?.state === "ambiguous"
+      : companies.length > 1;
+    return (
+      <p className="panel">
+        {t(
+          !access.staff && companyScopeAmbiguous && fixedScope !== "personal"
+            ? "companyScopeAmbiguous"
+            : "unavailable",
+        )}
+      </p>
+    );
+  }
   const reportScope =
     scope === "personal"
       ? t("personal")
@@ -511,26 +553,28 @@ function LearningAnalyticsView({
                 </select>
               </Field>
             )}
-            {scope !== "personal" && organisations.length > 0 && (
-              <Field id="learning-company" label={t("organisation")}>
-                <select
-                  value={organisation?.id ?? ""}
-                  onChange={(event) => {
-                    setOrganisation(event.target.value);
-                    setPage(1);
-                  }}
-                >
-                  {scope === "staff" && (
-                    <option value="">{t("allOrganisations")}</option>
-                  )}
-                  {organisations.map(({ id, name }) => (
-                    <option key={id} value={id}>
-                      {name}
-                    </option>
-                  ))}
-                </select>
-              </Field>
-            )}
+            {access.staff &&
+              scope !== "personal" &&
+              organisations.length > 0 && (
+                <Field id="learning-company" label={t("organisation")}>
+                  <select
+                    value={organisation?.id ?? ""}
+                    onChange={(event) => {
+                      setOrganisation(event.target.value);
+                      setPage(1);
+                    }}
+                  >
+                    {scope === "staff" && (
+                      <option value="">{t("allOrganisations")}</option>
+                    )}
+                    {organisations.map(({ id, name }) => (
+                      <option key={id} value={id}>
+                        {name}
+                      </option>
+                    ))}
+                  </select>
+                </Field>
+              )}
             <Field id="learning-period" label={t("period")}>
               <select
                 value={periodOverride ? "custom" : preset}
@@ -636,17 +680,19 @@ export function LearningAnalyticsPage({
   const access = useQuery({
     ...learningAnalyticsAccessQuery(actor),
     enabled: Boolean(actor && online),
+    refetchOnMount: "always",
   });
   return (
     <div className="portal-analytics">
       <PageHeading title={t("title")} description={t("description")} />
       {!online ? (
         <Notice>{t("offline")}</Notice>
-      ) : access.isPending ? (
-        <Loading />
       ) : access.isError ? (
         <ErrorState retry={() => void access.refetch()} />
-      ) : hasLearningAnalytics(access.data) ? (
+      ) : access.isPending || !access.isFetchedAfterMount ? (
+        <Loading />
+      ) : hasLearningAnalytics(access.data) ||
+        (portalInternalEdition && scope === "company") ? (
         <LearningAnalyticsView
           actor={actor}
           access={access.data}

@@ -172,7 +172,7 @@ function ConnectedLearningHub({ academy }: { academy?: "active" | "grace" }) {
   const programmes = params.get("view") === "programmes";
   const roles = useQuery({
     ...userRolesQuery(actor),
-    enabled: !academy || materials,
+    enabled: !academy || materials || programmes,
   });
   const permissions = useQuery({
     ...permissionsQuery(actor),
@@ -304,7 +304,28 @@ function ConnectedLearningHub({ academy }: { academy?: "active" | "grace" }) {
       {!premium && (portfolio || results) ? (
         <Notice>{t("premiumOff")}</Notice>
       ) : programmes ? (
-        <LearningPrograms actor={actor} allowCourseTemplates={!academy} />
+        roles.isError || permissions.isError ? (
+          <ErrorState
+            retry={() =>
+              void Promise.all([roles.refetch(), permissions.refetch()])
+            }
+          />
+        ) : roles.isPending || permissions.isPending ? (
+          <Loading />
+        ) : (
+          <LearningPrograms
+            actor={actor}
+            academy={Boolean(academy)}
+            audience={
+              permissions.data.includes("courses.manage")
+                ? "staff"
+                : roles.data.includes("client")
+                  ? "company"
+                  : "participant"
+            }
+            allowCourseTemplates={!academy}
+          />
+        )
       ) : portfolio ? (
         <Suspense fallback={<Loading />}>
           <PersonalPortfolio actor={actor} readOnly={academy === "grace"} />

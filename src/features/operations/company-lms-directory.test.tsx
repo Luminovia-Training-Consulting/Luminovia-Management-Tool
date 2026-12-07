@@ -9,9 +9,13 @@ import {
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { MemoryRouter, useSearchParams } from "react-router-dom";
+import { MemoryRouter, useLocation, useSearchParams } from "react-router-dom";
 import i18n from "../../lib/i18n";
 import { CompanyLmsDirectory } from "./company-lms-directory";
+import {
+  companyLmsMemberContextQuery,
+  type CompanyLmsMemberContext,
+} from "./company-lms-member-context";
 
 const fake = vi.hoisted(() => ({
   rpc: vi.fn(),
@@ -38,31 +42,94 @@ afterEach(() => {
 });
 
 /** Match the portal's view switch while keeping a class or filter change in the same view. */
-function DirectoryRoute() {
+function DirectoryRoute({ staff }: { staff: boolean }) {
+  const { pathname, search, hash } = useLocation();
   const [params] = useSearchParams();
+  const requested = params.get("view");
   const view =
-    params.get("view") === "participants" ? "participants" : "classes";
+    requested === "participants"
+      ? "participants"
+      : requested === "instructorRatings"
+        ? "ratings"
+        : "classes";
   return (
-    <CompanyLmsDirectory
-      key={view}
-      actor="actor"
-      view={view}
-      manageOrganisations={false}
-    />
+    <>
+      <output data-testid="directory-location">
+        {pathname + search + hash}
+      </output>
+      <CompanyLmsDirectory
+        key={view}
+        actor="actor"
+        view={view}
+        manageOrganisations={staff}
+      />
+    </>
   );
 }
 
-async function setup(path: string) {
+async function setup(
+  path: string,
+  {
+    staff = false,
+    memberships = [org],
+    projected = [{ id: org, name: "Fiktiver Betrieb" }],
+    waitForProjection,
+    cachedCompany,
+    onScopedRead,
+  }: {
+    staff?: boolean;
+    memberships?: string[];
+    projected?: { id: string; name: string }[];
+    waitForProjection?: Promise<void>;
+    cachedCompany?: { id: string; name: string };
+    onScopedRead?: (name: string, company: string) => void;
+  } = {},
+) {
   await i18n.changeLanguage("de");
   const user = userEvent.setup();
   client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  fake.from.mockImplementation(() => ({
-    select: () => ({
-      eq: () => ({
-        is: async () => ({ data: [{ organisation_id: org }], error: null }),
+  if (cachedCompany) {
+    const cachedContext: CompanyLmsMemberContext = {
+      state: "company",
+      company: cachedCompany,
+    };
+    client.setQueryData<CompanyLmsMemberContext>(
+      companyLmsMemberContextQuery("actor").queryKey,
+      () => cachedContext,
+    );
+  }
+  fake.from.mockImplementation((table: string) => {
+    if (staff) {
+      expect(table).toBe("organisations");
+      const staffCollection = {
+        select: () => staffCollection,
+        is: () => staffCollection,
+        order: () => staffCollection,
+        range: () => staffCollection,
+        abortSignal: async () => ({ data: projected, error: null }),
+      };
+      return staffCollection;
+    }
+    expect(table).toBe("client_organisation_memberships");
+    return {
+      select: () => ({
+        eq: (column: string, value: string) => {
+          expect([column, value]).toEqual(["user_id", "actor"]);
+          return {
+            is: async (column: string, value: null) => {
+              expect([column, value]).toEqual(["removed_at", null]);
+              return {
+                data: memberships.map((organisation_id) => ({
+                  organisation_id,
+                })),
+                error: null,
+              };
+            },
+          };
+        },
       }),
-    }),
-  }));
+    };
+  });
   let memberClass: string | null = null;
   let revision = 2;
   const classRows = [
@@ -79,14 +146,21 @@ async function setup(path: string) {
       return {
         in: (column: string, ids: string[]) => {
           expect(column).toBe("id");
-          expect(ids).toEqual([org]);
+          expect(ids).toEqual(memberships);
           return {
-            abortSignal: async () =>
-              response([{ id: org, name: "Fiktiver Betrieb" }]),
+            abortSignal: async () => {
+              await waitForProjection;
+              return response(projected);
+            },
           };
         },
       };
-    expect(args.p_organisation_id).toBe(org);
+    const company = args.p_organisation_id as string;
+    onScopedRead?.(name, company);
+    expect(projected.some(({ id }) => id === company)).toBe(true);
+    if (!staff) expect(memberships).toContain(company);
+    if (name === "course_instructor_rating_overview")
+      return { abortSignal: async () => response([]) };
     if (name === "company_lms_activation")
       return Promise.resolve(
         response({
@@ -132,7 +206,7 @@ async function setup(path: string) {
       };
     if (name === "company_participant_access")
       return Promise.resolve(
-        response({ organisation_id: org, standard_enabled: true }),
+        response({ organisation_id: company, standard_enabled: true }),
       );
     if (name === "set_company_participant_class") {
       expect(args.p_expected_version).toBe(revision);
@@ -169,7 +243,7 @@ async function setup(path: string) {
   render(
     <QueryClientProvider client={client}>
       <MemoryRouter initialEntries={[path]}>
-        <DirectoryRoute />
+        <DirectoryRoute staff={staff} />
       </MemoryRouter>
     </QueryClientProvider>,
   );
@@ -179,8 +253,9 @@ async function setup(path: string) {
 it("opens only a current company and adds and removes an existing active member of the selected class", async () => {
   const user = await setup("/lms?view=classes");
   expect(
-    await screen.findByRole("combobox", { name: "Unternehmen" }),
-  ).toHaveValue(org);
+    await screen.findByText("Unternehmen: Fiktiver Betrieb"),
+  ).toBeVisible();
+  expect(screen.queryByRole("combobox", { name: "Unternehmen" })).toBeNull();
   await user.selectOptions(
     await screen.findByRole("combobox", { name: "Teilnehmende einer Klasse" }),
     room,
@@ -191,7 +266,7 @@ it("opens only a current company and adds and removes an existing active member 
     }),
   ).toHaveAttribute(
     "href",
-    `/lms?view=participants&company=${org}&class=${room}&action=invite`,
+    `/lms?view=participants&class=${room}&action=invite`,
   );
   const candidates = screen.getByRole("searchbox", {
     name: /Für Klassenwechsel/,
@@ -240,20 +315,144 @@ it("opens only a current company and adds and removes an existing active member 
     await screen.findByRole("searchbox", { name: /Für Klassenwechsel/ }),
   ).toHaveValue("");
 });
-it("never loads a class or roster for a company outside the actor's current memberships", async () => {
-  const user = await setup("/lms?view=classes&company=" + other);
-  const company = await screen.findByRole("combobox", { name: "Unternehmen" });
-  expect(company).toHaveValue("");
+it("repairs a foreign company URL before loading the pinned company and clears its dependent class and action", async () => {
+  const scopedReads = vi.fn((_name: string, company: string) => {
+    expect(company).toBe(org);
+    expect(screen.getByTestId("directory-location")).toHaveTextContent(
+      "/lms?view=participants",
+    );
+    expect(screen.getByTestId("directory-location")).not.toHaveTextContent(
+      "&company=",
+    );
+    expect(screen.getByTestId("directory-location")).not.toHaveTextContent(
+      "&class=",
+    );
+    expect(screen.getByTestId("directory-location")).not.toHaveTextContent(
+      "&action=",
+    );
+  });
+  await setup(
+    `/lms?view=participants&company=${other}&class=${room}&action=invite#company-class-roster`,
+    {
+      onScopedRead: scopedReads,
+    },
+  );
   expect(
-    screen.queryByRole("combobox", { name: "Teilnehmende einer Klasse" }),
-  ).toBeNull();
+    await screen.findByText("Unternehmen: Fiktiver Betrieb"),
+  ).toBeVisible();
+  expect(screen.queryByRole("combobox", { name: "Unternehmen" })).toBeNull();
+  expect(
+    await screen.findByRole("combobox", { name: "Nach Klasse filtern" }),
+  ).toHaveValue("");
+  expect(await screen.findByRole("combobox", { name: "Klasse" })).toHaveValue(
+    "",
+  );
+  expect(
+    screen.getByRole("textbox", { name: "Anzeigename" }),
+  ).not.toHaveFocus();
+  expect(scopedReads).toHaveBeenCalledWith("company_participants", org);
+  expect(scopedReads.mock.calls.every(([, company]) => company === org)).toBe(
+    true,
+  );
+});
+
+it.each(["classes", "participants", "instructorRatings"])(
+  "fails closed in %s for multiple active memberships even with a valid company URL",
+  async (view) => {
+    await setup(`/lms?view=${view}&company=${org}&class=${room}`, {
+      memberships: [org, other],
+      projected: [
+        { id: org, name: "Erster Betrieb" },
+        { id: other, name: "Zweiter Betrieb" },
+      ],
+    });
+    expect(
+      await screen.findByText(/mehreren aktiven Unternehmen/),
+    ).toBeVisible();
+    expect(screen.queryByRole("combobox", { name: "Unternehmen" })).toBeNull();
+    expect(screen.getByTestId("directory-location").textContent).toBe(
+      `/lms?view=${view}`,
+    );
+    expect(fake.rpc.mock.calls.map(([name]) => name)).toEqual([
+      "client_organisations",
+    ]);
+  },
+);
+
+it("keeps all company controls unavailable when the current account has no membership", async () => {
+  await setup(`/lms?view=classes&company=${org}`, { memberships: [] });
+  expect(
+    await screen.findByText("Für dieses Konto ist kein Unternehmen verfügbar."),
+  ).toBeVisible();
+  expect(screen.queryByRole("combobox", { name: "Unternehmen" })).toBeNull();
+  expect(fake.rpc).not.toHaveBeenCalled();
+});
+
+it("uses the only current membership for ratings and drops extra company projection rows", async () => {
+  await setup(`/lms?view=instructorRatings&company=${other}`, {
+    projected: [
+      { id: org, name: "Fiktiver Betrieb" },
+      { id: other, name: "Nicht zugeordnet" },
+    ],
+  });
+  expect(
+    await screen.findByText("Unternehmen: Fiktiver Betrieb"),
+  ).toBeVisible();
+  expect(screen.queryByText("Nicht zugeordnet")).toBeNull();
+  await waitFor(() =>
+    expect(fake.rpc).toHaveBeenCalledWith("course_instructor_rating_overview", {
+      p_organisation_id: org,
+    }),
+  );
+});
+
+it("waits for the current membership projection and never mounts cached company data", async () => {
+  let finishProjection!: () => void;
+  const waitForProjection = new Promise<void>((resolve) => {
+    finishProjection = resolve;
+  });
+  await setup("/lms?view=classes", {
+    memberships: [org, other],
+    cachedCompany: { id: other, name: "Alte Zuordnung" },
+    waitForProjection,
+  });
+  await waitFor(() =>
+    expect(fake.rpc).toHaveBeenCalledWith("client_organisations"),
+  );
+  expect(screen.queryByText("Unternehmen: Alte Zuordnung")).toBeNull();
   expect(fake.rpc.mock.calls.map(([name]) => name)).toEqual([
     "client_organisations",
   ]);
-  await user.selectOptions(company, org);
+  finishProjection();
   expect(
-    await screen.findByRole("combobox", { name: "Teilnehmende einer Klasse" }),
+    await screen.findByText("Unternehmen: Fiktiver Betrieb"),
   ).toBeVisible();
+  await waitFor(() =>
+    expect(fake.rpc).toHaveBeenCalledWith("company_class_directory", {
+      p_organisation_id: org,
+    }),
+  );
+});
+
+it("preserves staff company switching and scopes its generated links", async () => {
+  const user = await setup(`/lms?view=classes&company=${org}`, {
+    staff: true,
+    projected: [
+      { id: org, name: "Erster Betrieb" },
+      { id: other, name: "Zweiter Betrieb" },
+    ],
+  });
+  const choice = await screen.findByRole("combobox", { name: "Unternehmen" });
+  expect(choice).toHaveValue(org);
+  await user.selectOptions(choice, other);
+  expect(choice).toHaveValue(other);
+  expect(
+    await screen.findByRole("link", { name: "Zu den Teilnehmenden" }),
+  ).toHaveAttribute("href", `/lms?view=participants&company=${other}`);
+  expect(fake.rpc).toHaveBeenCalledWith("company_class_directory", {
+    p_organisation_id: other,
+  });
+  expect(fake.rpc).not.toHaveBeenCalledWith("client_organisations");
 });
 
 it("preselects the invited class only after the current company's directory verifies it", async () => {
@@ -381,7 +580,7 @@ it("opens a class roster from the class card and keeps that class when moving to
   });
   expect(openRoster).toHaveAttribute(
     "href",
-    `/lms?view=classes&company=${org}&class=${room}#company-class-roster`,
+    `/lms?view=classes&class=${room}#company-class-roster`,
   );
   expect(fake.rpc).not.toHaveBeenCalledWith(
     "company_participants",
@@ -418,7 +617,7 @@ it("opens a class roster from the class card and keeps that class when moving to
   expect(screen.getByText("1 von 2 Teilnehmenden")).toBeVisible();
   expect(screen.getByRole("link", { name: "Zu den Klassen" })).toHaveAttribute(
     "href",
-    `/lms?view=classes&company=${org}&class=${room}`,
+    `/lms?view=classes&class=${room}`,
   );
 });
 

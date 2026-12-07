@@ -16,13 +16,13 @@ const lmsHelpGuides: GuideModule[] = [
     steps: {
       de: [
         "Öffne LMS → Kurse in der Seitenleiste. Bestätige eine offene Unternehmenseinladung mit dem Konto, an das sie gerichtet ist.",
-        "Öffne einen eingeschriebenen Kurs. Die Übersicht zeigt die Begrüßung, die Termine und einen freigegebenen Meetinglink.",
+        "Unter Kurse findest du deine Einschreibungen. In der Kursübersicht siehst du die Begrüßung, Termine und einen freigegebenen Meetinglink. Unter Lernprogramme findest du die Programme, denen du zugeordnet bist.",
         "Lade unter Kursmaterialien die freigegebene Fassung herunter. Nutze den Kurschat für Nachrichten und Anhänge.",
         "Unter Kursinhalte findest du veröffentlichte Module und Lektionen. Öffne Klausuren für Freitextprüfungen, PDF-Aufgabenblätter und freigegebene Ergebnisse. Übungen und Mini-Quiz findest du unter Lernaktivitäten.",
       ],
       en: [
         "Open LMS → Courses in the sidebar. Accept a pending company invitation with the account it was addressed to.",
-        "Open a course you are enrolled in. The overview shows the welcome, sessions and a published meeting link.",
+        "Courses lists your enrolments. The course overview shows the welcome, sessions and a published meeting link. Learning programmes lists programmes assigned to you.",
         "Download the shared version in Course materials. Use Course chat for messages and attachments.",
         "Find published modules and lessons under Course content. Open Exams for text exams, PDF papers and released results. Find practice tasks and mini quizzes in Learning activities.",
       ],
@@ -103,7 +103,7 @@ const lmsHelpGuides: GuideModule[] = [
   },
   {
     id: "lms-enrolment",
-    path: "/lms?view=participants",
+    path: "/lms",
     area: "courses",
     title: {
       de: "Teilnehmende einladen und einschreiben",
@@ -115,12 +115,14 @@ const lmsHelpGuides: GuideModule[] = [
     },
     steps: {
       de: [
-        "Öffne LMS → Teilnehmende und wähle dein Unternehmen. Lade eine Person per E-Mail ein oder frage die Verknüpfung per User-ID an.",
+        "Öffne LMS → Teilnehmende. Das Portal wählt das Unternehmen für dein Firmenkonto automatisch. Lade eine Person per E-Mail ein oder frage die Verknüpfung per User-ID an.",
+        "Schulklassen, Lernprogramme, Lernanalysen und Dozierendenbewertungen öffnen sich für dasselbe Unternehmen.",
         "Warte auf die Annahme. Öffne anschließend den Personeneintrag und wähle die vorgesehenen veröffentlichten Kurse.",
         "Bestätige die Einschreibung und prüfe die Kursliste und den Verlauf im Personeneintrag.",
       ],
       en: [
-        "Open LMS → Participants and select your company. Invite someone by email or request an association using their user ID.",
+        "Open LMS → Participants. The portal selects the company for your company account automatically. Invite someone by email or request an association using their user ID.",
+        "Classes, learning programmes, learning analytics, and instructor ratings use the same company.",
         "Wait for them to accept. Then open their participant record and choose the intended published courses.",
         "Confirm enrolment and verify the resulting course list and history in the participant record.",
       ],
@@ -131,10 +133,12 @@ const lmsHelpGuides: GuideModule[] = [
     },
     resolution: {
       de: [
+        "Wenn dein Firmenkonto nicht eindeutig einem Unternehmen zugeordnet ist, bitte die Verwaltung, die Zuordnung zu prüfen.",
         "Prüfe, ob die Person die Verknüpfung zu diesem Unternehmen bestätigt hat.",
         "Kontrolliere die Kursfreigabe und die Gruppengröße. Aktualisiere bei einem Konflikt die Auswahl und bestätige erneut.",
       ],
       en: [
+        "If your company account has no unique company assignment, ask administration to check the assignment.",
         "Check whether the person has accepted the association with this company.",
         "Check that the course is published and has room. After a conflict, refresh the selection and confirm again.",
       ],

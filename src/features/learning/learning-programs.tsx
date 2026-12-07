@@ -19,6 +19,7 @@ import {
   type LearningProgramDetail,
 } from "./learning-program-schema";
 import { ProgrammePrerequisites } from "./programme-prerequisites";
+import { companyLmsMemberContextQuery } from "../operations/company-lms-member-context";
 import "./learning-program-i18n";
 import "./learning-programs.css";
 
@@ -62,6 +63,7 @@ function useProgrammeSearch(search: string) {
 function ProgramEditor({
   actor,
   organisations,
+  fixedCompany,
   program,
   allowCourseTemplates = false,
   saved,
@@ -69,6 +71,7 @@ function ProgramEditor({
 }: {
   actor: string;
   organisations: PickerOption[];
+  fixedCompany?: PickerOption;
   program?: LearningProgramDetail;
   allowCourseTemplates?: boolean;
   saved: (id: string) => void;
@@ -76,10 +79,11 @@ function ProgramEditor({
 }) {
   const { t, i18n } = useTranslation("learningPrograms");
   const [id] = useState(() => program?.id ?? crypto.randomUUID());
-  const [organisation, setOrganisation] = useState(
+  const [chosenOrganisation, setOrganisation] = useState(
     program?.organisation_id ??
       (organisations.length === 1 ? organisations[0].id : ""),
   );
+  const organisation = fixedCompany?.id ?? chosenOrganisation;
   const [revision] = useState(program?.version ?? 0);
   const stale = Boolean(program && revision !== program.version);
   const cache = useQueryClient();
@@ -163,7 +167,12 @@ function ProgramEditor({
             </Button>
           </Notice>
         )}
-        {!program && (
+        {!program && fixedCompany && (
+          <p>
+            <strong>{t("organisation")}</strong> · {fixedCompany.name}
+          </p>
+        )}
+        {!program && !fixedCompany && (
           <Field id="programme-company" label={t("organisation")}>
             <select
               id="programme-company"
@@ -1022,13 +1031,78 @@ function LearnerProgram({
   );
 }
 
-export function LearningPrograms({
-  actor,
-  allowCourseTemplates = false,
-}: {
+type ProgrammeAudience = "company" | "participant" | "staff";
+type ProgrammeViewProps = {
+  academy?: boolean;
   actor: string;
+  audience: ProgrammeAudience;
   allowCourseTemplates?: boolean;
-}) {
+};
+
+export function LearningPrograms(props: ProgrammeViewProps) {
+  if (props.audience === "company" && props.academy)
+    return <AcademyCompanyPrograms key={props.actor} {...props} />;
+  return props.audience === "company" ? (
+    <CompanyLearningPrograms key={props.actor} {...props} />
+  ) : (
+    <ProgrammeWorkspace key={`${props.actor}-${props.audience}`} {...props} />
+  );
+}
+
+function AcademyCompanyPrograms(props: ProgrammeViewProps) {
+  const { t } = useTranslation("learningPrograms");
+  // Academy exposes its own authorised catalogue through the learning RPC.
+  const scope = useQuery({
+    ...learningProgramsQuery(props.actor, { p_search: "" }),
+    refetchOnMount: "always",
+  });
+  if (scope.isError) return <ErrorState retry={() => void scope.refetch()} />;
+  if (!scope.isSuccess || !scope.isFetchedAfterMount) return <Loading />;
+  const companies = scope.data.organisations;
+  if (companies.length !== 1)
+    return (
+      <Notice>
+        {t(companies.length ? "ambiguousCompany" : "missingCompany")}
+      </Notice>
+    );
+  return (
+    <ProgrammeWorkspace
+      key={companies[0].id}
+      {...props}
+      fixedCompany={companies[0]}
+    />
+  );
+}
+
+function CompanyLearningPrograms(props: ProgrammeViewProps) {
+  const { t } = useTranslation("learningPrograms");
+  const context = useQuery(companyLmsMemberContextQuery(props.actor));
+  if (context.isError)
+    return <ErrorState retry={() => void context.refetch()} />;
+  if (!context.isSuccess || !context.isFetchedAfterMount) return <Loading />;
+  if (context.data.state !== "company")
+    return (
+      <Notice>
+        {t(
+          context.data.state === "none" ? "missingCompany" : "ambiguousCompany",
+        )}
+      </Notice>
+    );
+  return (
+    <ProgrammeWorkspace
+      key={context.data.company.id}
+      {...props}
+      fixedCompany={context.data.company}
+    />
+  );
+}
+
+function ProgrammeWorkspace({
+  actor,
+  audience,
+  allowCourseTemplates = false,
+  fixedCompany,
+}: ProgrammeViewProps & { fixedCompany?: PickerOption }) {
   const { t } = useTranslation("learningPrograms");
   const cache = useQueryClient();
   const [params, setParams] = useSearchParams();
@@ -1038,6 +1112,7 @@ export function LearningPrograms({
   const query = useQuery({
     ...learningProgramsQuery(actor, {
       p_program_id: id,
+      ...(fixedCompany ? { p_organisation_id: fixedCompany.id } : {}),
       p_search: "",
     }),
     refetchOnMount: "always",
@@ -1049,7 +1124,18 @@ export function LearningPrograms({
   if (query.isPending || !query.isFetchedAfterMount) return <Loading />;
   if (query.isError) return <ErrorState retry={() => void query.refetch()} />;
 
-  const { programs, organisations, detail, candidates, writable } = query.data;
+  const { programs, detail, candidates, writable } = query.data;
+  const organisations = fixedCompany
+    ? query.data.organisations.filter(
+        (company) => company.id === fixedCompany.id,
+      )
+    : query.data.organisations;
+  if (
+    detail &&
+    ((fixedCompany && detail.organisation_id !== fixedCompany.id) ||
+      (audience === "participant" && !detail.progress))
+  )
+    return <Notice>{t("empty")}</Notice>;
   if (detail) {
     return (
       <section className="programme-layout">
@@ -1070,7 +1156,7 @@ export function LearningPrograms({
             <p className="programme-description">{detail.description}</p>
           )}
         </div>
-        {detail.manage && (
+        {audience !== "participant" && detail.manage && (
           <ProgramManager
             key={detail.id}
             actor={actor}
@@ -1109,7 +1195,8 @@ export function LearningPrograms({
         <h2>{t("title")}</h2>
         <p>{t("intro")}</p>
       </div>
-      {writable &&
+      {audience !== "participant" &&
+        writable &&
         organisations.length > 0 &&
         (creating ? (
           <>
@@ -1125,6 +1212,7 @@ export function LearningPrograms({
               allowCourseTemplates={allowCourseTemplates}
               actor={actor}
               organisations={organisations}
+              fixedCompany={fixedCompany}
               saved={(createdId) => {
                 refresh();
                 setParams({ view: "programmes", program: createdId });

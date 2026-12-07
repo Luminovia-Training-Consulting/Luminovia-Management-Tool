@@ -10,6 +10,10 @@ const labels = {
     "Für deine Rolle sind derzeit keine LMS-Analysen verfügbar.",
     "LMS analytics are currently unavailable for your role.",
   ],
+  companyScopeAmbiguous: [
+    "Deinem Konto sind mehrere Unternehmen zugeordnet. Die Unternehmensauswertung erfordert eine eindeutige Zuordnung.",
+    "Your account belongs to several companies. Company analytics requires a single confirmed company.",
+  ],
   offline: [
     "Stelle eine Verbindung her, um die aktuellen Kurszahlen zu laden.",
     "Connect to load current course figures.",

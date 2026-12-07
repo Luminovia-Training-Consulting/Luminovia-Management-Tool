@@ -2,6 +2,10 @@ import i18n from "../../lib/i18n";
 
 i18n.addResourceBundle("de", "learningPrograms", {
   title: "Lernprogramme",
+  missingCompany:
+    "Dein Konto ist keinem aktiven Unternehmen zugeordnet. Bitte das Management um die Zuordnung.",
+  ambiguousCompany:
+    "Dein Konto ist mehreren Unternehmen zugeordnet. Bitte das Management, die Zuordnung für deinen Unternehmenszugang zu klären.",
   intro:
     "Mehrere Kursdurchläufe als gemeinsames Programm anbieten und den Fortschritt verfolgen.",
   empty: "Für dieses Konto sind keine Lernprogramme verfügbar.",
@@ -179,6 +183,10 @@ i18n.addResourceBundle("de", "learningPrograms", {
   programmeGradePolicy: "Fassung der Bewertungsrichtlinie",
 });
 i18n.addResourceBundle("en", "learningPrograms", {
+  missingCompany:
+    "Your account has no active company. Ask management to assign your company.",
+  ambiguousCompany:
+    "Your account is linked to several companies. Ask management to resolve your company assignment.",
   title: "Learning programmes",
   intro:
     "Offer several course runs as one programme and track overall progress.",

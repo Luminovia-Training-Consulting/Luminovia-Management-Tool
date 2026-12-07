@@ -20,10 +20,11 @@ import type {
   LearningAnalyticsReport,
 } from "./learning-schema";
 
-const { rpc, getSession, saveBlob } = vi.hoisted(() => ({
+const { rpc, getSession, saveBlob, resolveMemberContext } = vi.hoisted(() => ({
   rpc: vi.fn(),
   getSession: vi.fn(),
   saveBlob: vi.fn(),
+  resolveMemberContext: vi.fn(),
 }));
 vi.mock("../../lib/supabase", () => ({
   db: () => ({ rpc, auth: { getSession } }),
@@ -32,8 +33,16 @@ vi.mock("../../lib/blob-download", () => ({ saveBlob }));
 vi.mock("../auth/auth-context", () => ({
   useAuth: () => ({ session: { user: { id: "fictional-course-admin" } } }),
 }));
+vi.mock("../operations/company-lms-member-context", () => ({
+  companyLmsMemberContextQuery: (actor: string) => ({
+    queryKey: ["company-lms-member-context", actor],
+    queryFn: resolveMemberContext,
+    refetchOnMount: "always",
+  }),
+}));
 
 const organisation = "9b542f92-ed1d-43a0-a51f-28ab7042f8a1";
+const otherOrganisation = "99a2cb48-1a92-40be-aa77-2b47afbc9554";
 const course = "5e2056b6-6849-4691-a329-1b06ca552378";
 const access: LearningAnalyticsAccess = {
   staff: true,
@@ -81,18 +90,22 @@ const report: LearningAnalyticsReport = {
 };
 
 function open(
-  capabilities: LearningAnalyticsAccess,
+  capabilities: LearningAnalyticsAccess | Promise<LearningAnalyticsAccess>,
   pageReport: (
     page: number,
     signal: AbortSignal,
   ) => LearningAnalyticsReport | Promise<LearningAnalyticsReport> = () =>
     report,
+  {
+    entry = "/",
+    cachedAccess,
+  }: { entry?: string; cachedAccess?: LearningAnalyticsAccess } = {},
 ) {
   rpc.mockImplementation((name: string, args?: { p_page: number }) => ({
     abortSignal: async (signal: AbortSignal) => ({
       data:
         name === "learning_analytics_access"
-          ? capabilities
+          ? await capabilities
           : await pageReport(args?.p_page ?? 1, signal),
       error: null,
     }),
@@ -100,8 +113,13 @@ function open(
   const cache = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
+  if (cachedAccess)
+    cache.setQueryData(
+      ["learning-analytics", "fictional-course-admin", "access"],
+      cachedAccess,
+    );
   render(
-    <MemoryRouter>
+    <MemoryRouter initialEntries={[entry]}>
       <QueryClientProvider client={cache}>
         <LearningAnalyticsPage />
       </QueryClientProvider>
@@ -113,6 +131,10 @@ function open(
 beforeEach(async () => {
   rpc.mockReset();
   saveBlob.mockReset();
+  resolveMemberContext.mockReset().mockResolvedValue({
+    state: "company",
+    company: access.organisations[0],
+  });
   getSession.mockResolvedValue({
     data: { session: { user: { id: "fictional-course-admin" } } },
   });
@@ -161,6 +183,7 @@ it("shows scoped metrics and queries the chosen company, date, status, search an
     expect.objectContaining({ p_scope: "staff", p_organisation_id: null }),
   );
   await user.click(screen.getByText("Filter report", { selector: "summary" }));
+  expect(screen.getByLabelText("Select company")).toHaveValue("");
   await user.selectOptions(screen.getByLabelText("Report scope"), "personal");
   expect(context).toHaveTextContent("My courses");
   const personalTable = await screen.findByRole("region", {
@@ -252,6 +275,82 @@ it("does not request a course report when the account has no reporting scope", a
     "LMS analytics are currently unavailable for your role.",
   );
   expect(rpc).toHaveBeenCalledExactlyOnceWith("learning_analytics_access");
+});
+
+const companyAccess = { ...access, staff: false, personal: false };
+
+it("uses the only confirmed company and ignores a different company in the URL", async () => {
+  const user = userEvent.setup();
+  open(companyAccess, undefined, { entry: `/?company=${otherOrganisation}` });
+  await screen.findByRole("region", { name: "Metrics by course" });
+  expect(
+    screen.getByText("Fictional Academy", { selector: "strong" }),
+  ).toBeVisible();
+  await user.click(screen.getByText("Filter report", { selector: "summary" }));
+  expect(screen.queryByLabelText("Select company")).toBeNull();
+  expect(screen.queryByLabelText("Report scope")).toBeNull();
+  expect(rpc.mock.calls).toEqual([
+    ["learning_analytics_access"],
+    [
+      "learning_analytics_report",
+      expect.objectContaining({
+        p_scope: "company",
+        p_organisation_id: organisation,
+      }),
+    ],
+  ]);
+});
+
+it("waits for current company access and opens no report when it is ambiguous", async () => {
+  let resolveAccess!: (value: LearningAnalyticsAccess) => void;
+  const freshAccess = new Promise<LearningAnalyticsAccess>((resolve) => {
+    resolveAccess = resolve;
+  });
+  resolveMemberContext.mockResolvedValueOnce({ state: "ambiguous" });
+  open(freshAccess, undefined, { cachedAccess: companyAccess });
+  expect(rpc).toHaveBeenCalledExactlyOnceWith("learning_analytics_access");
+  await act(async () =>
+    resolveAccess({
+      ...companyAccess,
+      organisations: portalInternalEdition
+        ? companyAccess.organisations
+        : [
+            ...companyAccess.organisations,
+            {
+              id: otherOrganisation,
+              name: "Fictional Other Company",
+              company: true,
+            },
+          ],
+    }),
+  );
+  expect(
+    await screen.findByText(
+      /Company analytics requires a single confirmed company/,
+    ),
+  ).toBeVisible();
+  expect(
+    screen.queryByRole("heading", { name: "Metrics for the full selection" }),
+  ).toBeNull();
+  expect(rpc).toHaveBeenCalledExactlyOnceWith("learning_analytics_access");
+});
+
+it("keeps a lecturer's personal report when the company context is ambiguous", async () => {
+  resolveMemberContext.mockResolvedValueOnce({ state: "ambiguous" });
+  open({
+    ...companyAccess,
+    personal: true,
+    organisations: [
+      ...companyAccess.organisations,
+      { id: otherOrganisation, name: "Fictional Other Company", company: true },
+    ],
+  });
+  await screen.findByText("My courses", { selector: "strong" });
+  expect(rpc).toHaveBeenLastCalledWith(
+    "learning_analytics_report",
+    expect.objectContaining({ p_scope: "personal", p_organisation_id: null }),
+  );
+  expect(screen.queryByLabelText("Select company")).toBeNull();
 });
 
 it("returns to a valid page if the course count drops while changing pages", async () => {

@@ -321,11 +321,13 @@ const guideModules: GuideModule[] = [
     },
     steps: {
       de: [
+        "Öffne für deine Dateien Mein Konto → Meine Dateien. Berechtigte Mitarbeitende finden die Dateizentrale unter Verwaltung → Dateien.",
         "Wähle den richtigen Dokumentkontext und prüfe die Freigabe.",
         "Lade eine Datei im erlaubten Format und Größenlimit hoch. Format und Inhalt werden geprüft. Bei aktiviertem Malware-Schutz erfolgt eine zusätzliche Prüfung vor der Freigabe.",
         "Öffne die freigegebene Version oder ersetze sie über die Versionsfunktion.",
       ],
       en: [
+        "Open My account → My files for your files. Authorised staff can find the file centre under Administration → Files.",
         "Choose the correct document context and review its visibility.",
         "Upload a permitted format within the size limit. Format and content are checked. Malware scanning also applies if enabled for this installation.",
         "Open the released version or replace it through the version workflow.",

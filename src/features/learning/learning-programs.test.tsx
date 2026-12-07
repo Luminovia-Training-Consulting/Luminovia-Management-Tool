@@ -24,17 +24,27 @@ const fixture = vi.hoisted(() => ({
   detail: undefined as LearningProgramDetail | undefined,
   detailRead: undefined as Promise<void> | undefined,
   searches: [] as string[],
+  context: vi.fn(),
+  reads: vi.fn(),
   configure: vi.fn(),
   start: vi.fn(),
   save: vi.fn(),
   gate: vi.fn(),
   place: vi.fn(),
 }));
+vi.mock("../operations/company-lms-member-context", () => ({
+  companyLmsMemberContextQuery: (actor: string) => ({
+    queryKey: ["company-lms-member-context", actor],
+    queryFn: fixture.context,
+    retry: false,
+  }),
+}));
 vi.mock("./learning-program-api", () => ({
   learningProgramsKey: (actor: string) => ["programmes", actor],
   learningProgramsQuery: (actor: string, args: { p_search?: string }) => ({
     queryKey: ["programmes", actor, args],
     queryFn: async () => {
+      fixture.reads(args);
       if (args.p_search) fixture.searches.push(args.p_search);
       await fixture.detailRead;
       return {
@@ -83,15 +93,26 @@ vi.mock("./learning-program-api", () => ({
   enrolLearningProgram: vi.fn(),
 }));
 
-function mount(program?: string, create = false) {
+function mount(
+  program?: string,
+  create = false,
+  audience: "company" | "participant" | "staff" = "staff",
+  extra = "",
+  academy = false,
+) {
   render(
     <QueryClientProvider client={new QueryClient()}>
       <MemoryRouter
         initialEntries={[
-          `/learning?view=programmes${create ? "&action=create" : ""}${program ? `&program=${program}` : ""}`,
+          `/learning?view=programmes${create ? "&action=create" : ""}${program ? `&program=${program}` : ""}${extra}`,
         ]}
       >
-        <LearningPrograms actor={id} allowCourseTemplates />
+        <LearningPrograms
+          academy={academy}
+          audience={audience}
+          actor={id}
+          allowCourseTemplates
+        />
       </MemoryRouter>
     </QueryClientProvider>,
   );
@@ -543,4 +564,85 @@ it("opens programme authoring directly and keeps the editor open when selecting 
   expect(
     await screen.findByRole("button", { name: "Programm anlegen" }),
   ).toBeVisible();
+});
+
+it("uses only the freshly resolved company for authorship even with a foreign company URL", async () => {
+  fixture.context.mockResolvedValue({
+    state: "company",
+    company: { id: organisation, name: "Fictional Academy" },
+  });
+  mount(
+    undefined,
+    true,
+    "company",
+    `&company=${second}&organisation=${second}`,
+  );
+  expect(await screen.findByText(/Fictional Academy/)).toBeVisible();
+  expect(document.querySelector("#programme-company")).toBeNull();
+  expect(fixture.reads).toHaveBeenCalled();
+  for (const [args] of fixture.reads.mock.calls)
+    expect(args.p_organisation_id).toBe(organisation);
+});
+
+it.each([
+  ["ambiguous", "ambiguousCompany"],
+  ["none", "missingCompany"],
+])(
+  "keeps programme requests dormant for %s membership",
+  async (state, message) => {
+    fixture.context.mockResolvedValue({ state });
+    mount(id, false, "company", `&company=${second}`);
+    expect(
+      await screen.findByText(i18n.t(message, { ns: "learningPrograms" })),
+    ).toBeVisible();
+    expect(fixture.reads).not.toHaveBeenCalled();
+  },
+);
+
+it("keeps a foreign detail out of all child reports and editors", async () => {
+  fixture.context.mockResolvedValue({
+    state: "company",
+    company: { id: organisation, name: "Fictional Academy" },
+  });
+  fixture.detail = { ...learner(), organisation_id: second, manage: true };
+  mount(id, false, "company");
+  await screen.findByText(i18n.t("empty", { ns: "learningPrograms" }));
+  expect(screen.queryByText("Fictional programme")).not.toBeInTheDocument();
+});
+
+it("never exposes the programme editor or company context to a participant creator link", async () => {
+  mount(undefined, true, "participant");
+  await screen.findByText(i18n.t("empty", { ns: "learningPrograms" }));
+  expect(document.querySelector("#programme-title")).toBeNull();
+  expect(fixture.context).not.toHaveBeenCalled();
+});
+
+it("resolves Academy authorship with the Academy programme projection", async () => {
+  mount(undefined, true, "company", `&company=${second}`, true);
+  expect(await screen.findByText(/Fictional Academy/)).toBeVisible();
+  expect(fixture.context).not.toHaveBeenCalled();
+  expect(fixture.reads.mock.calls[0][0]).toEqual({ p_search: "" });
+  expect(
+    fixture.reads.mock.calls
+      .slice(1)
+      .every(([args]) => args.p_organisation_id === organisation),
+  ).toBe(true);
+});
+
+it("waits for verified membership and offers recovery if that read fails", async () => {
+  let reject!: (reason: Error) => void;
+  fixture.context.mockImplementationOnce(
+    () =>
+      new Promise((_resolve, fail) => {
+        reject = fail;
+      }),
+  );
+  mount(id, false, "company");
+  await waitFor(() => expect(fixture.context).toHaveBeenCalledOnce());
+  expect(screen.getByRole("status")).toHaveTextContent(i18n.t("loading"));
+  expect(fixture.reads).not.toHaveBeenCalled();
+  await act(async () => reject(new Error("Membership offline")));
+  expect(await screen.findByRole("alert")).toBeVisible();
+  expect(screen.getByRole("button", { name: i18n.t("retry") })).toBeVisible();
+  expect(fixture.reads).not.toHaveBeenCalled();
 });

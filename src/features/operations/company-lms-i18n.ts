@@ -12,6 +12,11 @@ const texts = {
     "Für dieses Konto ist kein Unternehmen verfügbar.",
     "This account has no available companies.",
   ],
+  companyContext: ["Unternehmen: {{name}}", "Company: {{name}}"],
+  ambiguousCompany: [
+    "Dein Konto ist mehreren aktiven Unternehmen zugeordnet. Wende dich an die Verwaltung, damit sie den Unternehmenszugang klärt.",
+    "Your account belongs to more than one active company. Contact administration to resolve your company access.",
+  ],
   companyPrompt: [
     "Wähle ein Unternehmen, um seine Klassen und Teilnehmenden zu verwalten.",
     "Choose a company to manage its classes and participants.",

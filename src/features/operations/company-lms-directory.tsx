@@ -2,18 +2,23 @@
 import { lazy, Suspense, useEffect, useId, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
-import { Link, useLocation, useSearchParams } from "react-router-dom";
+import {
+  Link,
+  useLocation,
+  useNavigate,
+  useSearchParams,
+} from "react-router-dom";
 import { ErrorState, Field, Loading, Notice } from "../../components/common";
 import { Button } from "../../components/ui/button";
 import { useOnline } from "../../lib/online";
-import { accountMemberships, accountOrganisationsQuery } from "../accounts/api";
-import { clientOrganisationsQuery } from "../commercial/commission-api";
+import { accountOrganisationsQuery } from "../accounts/api";
 import {
   companyClassDirectoryQuery,
   unassignedClassFilter,
 } from "./company-class-directory-api";
 import { CompanyDispatchEditor } from "./company-dispatch-settings";
 import { CompanyLmsActivation } from "./company-lms-activation";
+import { companyLmsMemberContextQuery } from "./company-lms-member-context";
 import { CompanyParticipantsPanel } from "./company-participants";
 import {
   companyParticipantAccessQuery,
@@ -31,13 +36,14 @@ const InstructorRatings = lazy(() =>
 
 const rosterAnchor = "#company-class-roster";
 
-/** Keep deep links scoped to one company and, when selected, one class. */
+/** Staff links carry an explicit company. Members recover their company from live access. */
 function companyLmsLink(
   view: "classes" | "participants",
-  company: string,
+  company: string | undefined,
   classId?: string | null,
 ) {
-  const params = new URLSearchParams({ view, company });
+  const params = new URLSearchParams({ view });
+  if (company) params.set("company", company);
   if (classId) params.set("class", classId);
   return `/lms?${params}`;
 }
@@ -58,45 +64,91 @@ export function CompanyLmsDirectory({
   const online = useOnline();
   const field = useId();
   const [params, setParams] = useSearchParams();
-  const { hash } = useLocation();
+  const { hash, pathname, search, state } = useLocation();
+  const navigate = useNavigate();
   const classId = params.get("class");
-  const memberships = useQuery({
-    queryKey: ["profile-company-memberships", actor],
-    queryFn: () => accountMemberships(actor),
+  const memberContext = useQuery({
+    ...companyLmsMemberContextQuery(actor),
     enabled: online && !manageOrganisations,
-    staleTime: 0,
-    refetchOnMount: "always",
-  });
-  const memberCompanies = useQuery({
-    ...clientOrganisationsQuery(
-      actor,
-      memberships.data?.map(({ organisation_id }) => organisation_id) ?? [],
-    ),
-    enabled: online && !manageOrganisations && memberships.isSuccess,
   });
   const staffCompanies = useQuery({
     ...accountOrganisationsQuery(actor),
     enabled: online && manageOrganisations,
   });
-  const directory = manageOrganisations ? staffCompanies : memberCompanies;
+  const staffDirectory = staffCompanies.data ?? [];
+  const memberCompany =
+    memberContext.data?.state === "company"
+      ? memberContext.data.company
+      : undefined;
+  const memberReady =
+    !manageOrganisations &&
+    online &&
+    memberContext.isSuccess &&
+    memberContext.isFetchedAfterMount;
+  const legacyCompanyIds = params.getAll("company");
+  const needsCanonicalUrl = memberReady && legacyCompanyIds.length > 0;
+  const staleCompanyLink =
+    needsCanonicalUrl &&
+    legacyCompanyIds.some((id) => id !== memberCompany?.id);
+
+  // The client's company comes exclusively from current server access. Resolve
+  // old links before mounting any company/class widgets. A foreign company on a
+  // bookmark also invalidates the dependent class and invitation context.
+  useEffect(() => {
+    if (!needsCanonicalUrl) return;
+    const canonical = new URLSearchParams(search);
+    canonical.delete("company");
+    if (staleCompanyLink) {
+      canonical.delete("class");
+      canonical.delete("action");
+    }
+    void navigate(
+      {
+        pathname,
+        search: canonical.toString(),
+        hash: staleCompanyLink && hash === rosterAnchor ? "" : hash,
+      },
+      { replace: true, state, preventScrollReset: true },
+    );
+  }, [
+    hash,
+    navigate,
+    needsCanonicalUrl,
+    pathname,
+    search,
+    staleCompanyLink,
+    state,
+  ]);
+
   if (!online) return <Notice>{t("offline")}</Notice>;
-  if (!manageOrganisations && memberships.isError)
-    return <ErrorState retry={() => void memberships.refetch()} />;
+  const directory = manageOrganisations ? staffCompanies : memberContext;
   if (directory.isError)
     return <ErrorState retry={() => void directory.refetch()} />;
   if (
     directory.isPending ||
-    (!manageOrganisations &&
-      (!memberships.isFetchedAfterMount || memberships.isPending))
+    (!manageOrganisations && (!memberReady || needsCanonicalUrl))
   )
     return <Loading />;
-  const organisations = directory.data;
-  if (!organisations.length) return <Notice>{t("noCompanies")}</Notice>;
+  if (!manageOrganisations && !memberCompany)
+    return (
+      <Notice>
+        {t(
+          memberContext.data?.state === "ambiguous"
+            ? "ambiguousCompany"
+            : "noCompanies",
+        )}
+      </Notice>
+    );
+  if (manageOrganisations && !staffDirectory.length)
+    return <Notice>{t("noCompanies")}</Notice>;
   const requested = params.get("company");
-  const selected =
-    requested === null && organisations.length === 1
-      ? organisations[0]
-      : organisations.find(({ id }) => id === requested);
+  const selected = manageOrganisations
+    ? requested === null && staffDirectory.length === 1
+      ? staffDirectory[0]
+      : staffDirectory.find(({ id }) => id === requested)
+    : memberCompany;
+  const staffCompanyId = manageOrganisations ? selected?.id : undefined;
+
   function chooseOrganisation(value: string) {
     setParams((previous) => {
       const next = new URLSearchParams(previous);
@@ -122,20 +174,27 @@ export function CompanyLmsDirectory({
       aria-labelledby={field + "-heading"}
     >
       <h2 id={field + "-heading"}>{t(view)}</h2>
-      <Field id={field} label={t("company")}>
-        <select
-          id={field}
-          value={selected?.id ?? ""}
-          onChange={(event) => chooseOrganisation(event.target.value)}
-        >
-          <option value="">{t("chooseCompany")}</option>
-          {organisations.map((company) => (
-            <option key={company.id} value={company.id}>
-              {company.name}
-            </option>
-          ))}
-        </select>
-      </Field>
+      {manageOrganisations ? (
+        <Field id={field} label={t("company")}>
+          <select
+            value={selected?.id ?? ""}
+            onChange={(event) => chooseOrganisation(event.currentTarget.value)}
+          >
+            <option value="">{t("chooseCompany")}</option>
+            {staffDirectory.map((company) => (
+              <option key={company.id} value={company.id}>
+                {company.name}
+              </option>
+            ))}
+          </select>
+        </Field>
+      ) : (
+        selected && (
+          <p className="muted">
+            {t("companyContext", { name: selected.name })}
+          </p>
+        )
+      )}
       {selected ? (
         <div key={actor + selected.id} className="section-stack">
           <CompanyLmsActivation
@@ -151,7 +210,7 @@ export function CompanyLmsDirectory({
                 <Link
                   to={companyLmsLink(
                     view === "classes" ? "participants" : "classes",
-                    selected.id,
+                    staffCompanyId,
                     classId !== unassignedClassFilter ? classId : null,
                   )}
                 >
@@ -168,6 +227,7 @@ export function CompanyLmsDirectory({
             <CompanyLmsParticipants
               actor={actor}
               organisation={selected.id}
+              staffCompanyId={staffCompanyId}
               classId={classId}
               chooseClass={chooseClass}
               focusInvitation={params.get("action") === "invite"}
@@ -181,7 +241,7 @@ export function CompanyLmsDirectory({
                 rosterLink={
                   canManageParticipants
                     ? (entry) =>
-                        companyLmsLink("classes", selected.id, entry) +
+                        companyLmsLink("classes", staffCompanyId, entry) +
                         rosterAnchor
                     : undefined
                 }
@@ -190,6 +250,7 @@ export function CompanyLmsDirectory({
                 <CompanyClassRoster
                   actor={actor}
                   organisation={selected.id}
+                  staffCompanyId={staffCompanyId}
                   classId={classId}
                   chooseClass={chooseClass}
                   focusHeading={hash === rosterAnchor}
@@ -208,12 +269,14 @@ export function CompanyLmsDirectory({
 function CompanyLmsParticipants({
   actor,
   organisation,
+  staffCompanyId,
   classId,
   chooseClass,
   focusInvitation,
 }: {
   actor: string;
   organisation: string;
+  staffCompanyId?: string;
   classId: string | null;
   chooseClass: (classId: string) => void;
   focusInvitation: boolean;
@@ -231,7 +294,7 @@ function CompanyLmsParticipants({
           {t("classUnavailable")}{" "}
           <Link
             className="text-link"
-            to={companyLmsLink("participants", organisation)}
+            to={companyLmsLink("participants", staffCompanyId)}
           >
             {t("openParticipants")}
           </Link>
@@ -258,12 +321,14 @@ function CompanyLmsParticipants({
 function CompanyClassRoster({
   actor,
   organisation,
+  staffCompanyId,
   classId,
   chooseClass,
   focusHeading,
 }: {
   actor: string;
   organisation: string;
+  staffCompanyId?: string;
   classId: string | null;
   chooseClass: (classId: string) => void;
   focusHeading: boolean;
@@ -485,14 +550,14 @@ function CompanyClassRoster({
             <div className="company-lms-links">
               <Link
                 className="text-link"
-                to={companyLmsLink("participants", organisation, active.id)}
+                to={companyLmsLink("participants", staffCompanyId, active.id)}
               >
                 {t("manageClassParticipants")}
               </Link>
               <Link
                 className="text-link"
                 to={
-                  companyLmsLink("participants", organisation, active.id) +
+                  companyLmsLink("participants", staffCompanyId, active.id) +
                   "&action=invite"
                 }
               >

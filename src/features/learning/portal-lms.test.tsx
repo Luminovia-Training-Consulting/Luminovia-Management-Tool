@@ -149,6 +149,14 @@ it("lists company courses and retains the company-scoped programme catalogue", a
   expect(await screen.findByText("Company classes for fixture")).toBeVisible();
 });
 
+it("links company contacts to the scoped material library from course documents", async () => {
+  await i18n.changeLanguage("en");
+  mount("/lms?view=materials&course=course-one");
+  expect(
+    await screen.findByRole("link", { name: "Material library" }),
+  ).toHaveAttribute("href", "/learning?view=materials");
+});
+
 it("opens a bookmarked class only for the selected authorised course", async () => {
   await i18n.changeLanguage("en");
   roles.value = ["lecturer", "participant"];
@@ -261,16 +269,34 @@ it.each([
   },
 );
 
-it("does not load management tools for a participant-only account", async () => {
+it.each(["/lms?view=participants", "/lms?view=participants&course=course-one"])(
+  "does not load participant management from %s for a participant-only account",
+  async (path) => {
+    await i18n.changeLanguage("en");
+    roles.value = ["participant"];
+    mount(path);
+    expect(
+      await screen.findByRole("heading", {
+        name: /This page could not be found/,
+      }),
+    ).toBeVisible();
+    expect(navigationRead).not.toHaveBeenCalled();
+  },
+);
+
+it("keeps own learning programmes available without the participant directory", async () => {
   await i18n.changeLanguage("en");
   roles.value = ["participant"];
-  mount("/lms?view=participants");
+  mount();
+  const navigation = within(
+    await screen.findByRole("navigation", { name: "LMS sections" }),
+  );
   expect(
-    await screen.findByRole("heading", {
-      name: /This page could not be found/,
-    }),
+    navigation.getByRole("link", { name: "Learning programmes" }),
   ).toBeVisible();
-  expect(navigationRead).not.toHaveBeenCalled();
+  expect(
+    navigation.queryByRole("link", { name: "Participants" }),
+  ).not.toBeInTheDocument();
 });
 
 it("opens a course group chat only for an accessible Premium workspace", async () => {
@@ -392,10 +418,7 @@ it("shows the company-wide instructor report to company contacts without grantin
   const user = userEvent.setup();
   mount("/lms?company=company-fixture");
   const link = await screen.findByRole("link", { name: "Instructor ratings" });
-  expect(link).toHaveAttribute(
-    "href",
-    "/lms?view=instructorRatings&company=company-fixture",
-  );
+  expect(link).toHaveAttribute("href", "/lms?view=instructorRatings");
   await user.click(link);
   expect(await screen.findByText("Company ratings for fixture")).toBeVisible();
   cleanup();

@@ -604,7 +604,7 @@ export function PortalLms({ legacy }: { legacy?: "classLog" | "reviews" }) {
       <LmsNavigation
         active={tool}
         visible={visible}
-        company={params.get("company")}
+        company={access.manageOrganisations ? params.get("company") : null}
       />
       {!online ? (
         <Notice>{t("offline")}</Notice>
@@ -658,6 +658,13 @@ export function PortalLms({ legacy }: { legacy?: "classLog" | "reviews" }) {
           {tool === "programmes" && (
             <Programmes
               actor={actor}
+              audience={
+                permissions.data?.includes("courses.manage")
+                  ? "staff"
+                  : roles.data?.includes("client")
+                    ? "company"
+                    : "participant"
+              }
               allowCourseTemplates={
                 roles.data?.includes("client") ||
                 permissions.data?.includes("courses.manage")

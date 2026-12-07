@@ -280,6 +280,44 @@ for (const edition of [
     if (edition === "internal") await assert.rejects(access(learner), denied);
     else assert.equal((await access(learner)).staff, false);
     if (edition === "internal") {
+      // The portal's company identity is pinned by current SQL membership,
+      // including when a caller skips the UI and supplies both linked org IDs.
+      const workspaces = (who) => rpc(who, "my_course_workspaces");
+      const workspace = (who, course) => rpc(who, "course_workspace", course);
+      const participants = (who, companyId) => rpc(who, "company_participants", companyId);
+      const ratings = (who, companyId) => rpc(who, "course_instructor_rating_overview", companyId);
+      const programmes = (who, companyId) =>
+        rpc(who, "learning_programs", null, companyId, "");
+      const courseIds = (rows) => new Set(rows.map(({id}) => id));
+      const ownCourses = new Set([finished, upcoming]);
+      assert.deepEqual(courseIds(await workspaces(company)), ownCourses);
+      assert.deepEqual(courseIds(await workspaces(learner)), ownCourses);
+      assert.equal((await workspace(company, finished)).access.client, true);
+      assert.deepEqual(new Set((await participants(company, org)).map(({user_id}) => user_id)), new Set([learner, second, withdrawn]));
+      assert.equal((await programmes(company, org)).organisations[0].id, org);
+      await assert.rejects(workspace(company, unrelated), denied);
+      await assert.rejects(participants(learner, org), denied);
+      await assert.rejects(ratings(company, other), denied);
+      await sql(`insert into public.client_organisation_memberships(user_id, organisation_id)
+        values (${q(company)},${q(other)})`);
+      assert.deepEqual(await workspaces(company), []);
+      assert.deepEqual((await access(company)).organisations, []);
+      assert.deepEqual((await programmes(company, null)).organisations, []);
+      for (const [companyId, course] of [[org, finished], [other, unrelated]]) {
+        await assert.rejects(workspace(company, course), denied);
+        await assert.rejects(participants(company, companyId), denied);
+        await assert.rejects(ratings(company, companyId), denied);
+        await assert.rejects(report(company, "company", companyId), denied);
+        await assert.rejects(programmes(company, companyId), denied);
+        await assert.rejects(rpc(company, "company_class_directory", companyId), denied);
+      }
+      assert.equal((await workspace(manager, finished)).access.manager, true);
+      assert.deepEqual(courseIds(await workspaces(learner)), ownCourses);
+      await sql(`update public.client_organisation_memberships set removed_at=now()
+        where user_id=${q(company)} and organisation_id=${q(other)}`);
+      assert.deepEqual(courseIds(await workspaces(company)), ownCourses);
+      assert.equal((await report(company, "company", org)).totals.courses, 2);
+
       const privateClass = randomUUID();
       await sql(`insert into private.course_classes(id,organisation_id,name)
         values (${q(privateClass)},${q(org)},'Hidden analytics cohort');
