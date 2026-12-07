@@ -251,7 +251,7 @@ test("admin persists private customer/contact, course template/run and safe unpu
     dialog = page.getByRole("dialog", {name: title, exact: true});
     await expect(dialog.locator(".course-description-panel")).toHaveJSProperty("open", true);
     let card = page
-        .locator(".course-offer-table tr[data-course-run]")
+        .locator("article[data-course-run]")
         .filter({has: page.getByRole("heading", {name: title, exact: true})});
     await expect(
         dialog.getByText("Shell, Rechte und Prozesse. <script>alert(1)</script>", {
@@ -322,7 +322,7 @@ test("admin persists private customer/contact, course template/run and safe unpu
     await page.reload();
     await page.getByLabel("Suchen", {exact: true}).fill(title);
     card = page
-        .locator(".course-offer-table tr[data-course-run]")
+        .locator("article[data-course-run]")
         .filter({has: page.getByRole("heading", {name: title, exact: true})});
     await expect(card).toHaveCount(2);
     await expect(card.filter({hasText: "Entwurf"})).toHaveCount(2);
@@ -354,7 +354,7 @@ test("course editor publishes and withdraws the linked marketplace offer", async
     const openEditor = async (status: string) => {
         await page.goto("/courses");
         await page.getByLabel("Suchen", {exact: true}).fill(title);
-        const card = page.locator(".course-offer-table tr[data-course-run]").filter({
+        const card = page.locator("article[data-course-run]").filter({
             has: page.getByRole("heading", {name: title, exact: true}),
         });
         await expect(card.getByText(status, {exact: true})).toBeVisible();
@@ -408,7 +408,7 @@ test("course workspace reviews and publishes a nonbillable company-only offer", 
     await login(page, admin.email);
     await page.goto("/courses");
     await page.getByRole("searchbox", {name: "Suchen", exact: true}).fill(title);
-    const card = page.getByRole("row").filter({has: page.getByRole("heading", {name: title, exact: true})});
+    const card = page.getByRole("article").filter({has: page.getByRole("heading", {name: title, exact: true})});
     await card.getByRole("button", {name: "Kurs ansehen", exact: true}).click();
     const details = page.getByRole("dialog", {name: title, exact: true});
     await details.getByRole("link", {name: "Auftrag erstellen", exact: true}).click();

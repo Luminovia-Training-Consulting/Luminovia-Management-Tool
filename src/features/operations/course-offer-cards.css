@@ -1,0 +1,98 @@
+.management-course-grid {
+  display: grid;
+  grid-template-columns: repeat(
+    auto-fill,
+    minmax(min(100%, max(17rem, 40%)), 1fr)
+  );
+  gap: 1rem;
+  padding: 0;
+  margin: 0;
+  list-style: none;
+}
+
+.management-course-grid > li {
+  display: grid;
+  min-inline-size: 0;
+}
+
+.management-course-card {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 0.875rem;
+  padding: clamp(0.875rem, 2vw, 1.25rem);
+}
+
+.management-course-card:has(.management-course-identity input:checked) {
+  outline: 2px solid var(--brand);
+  outline-offset: -2px;
+}
+
+.management-course-identity,
+.management-course-status {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.5rem;
+}
+
+.management-course-identity .checkbox-label {
+  flex: none;
+  margin: 0;
+}
+
+.management-course-identity :is(h3, h4) {
+  margin: 0;
+  font-size: 1.0625rem;
+}
+
+.management-course-identity p,
+.management-course-facts dd {
+  margin: 0;
+}
+
+.management-course-card small,
+.management-course-facts dt {
+  color: var(--muted);
+  font-size: 0.8125rem;
+}
+
+.management-course-status {
+  flex-wrap: wrap;
+  align-items: center;
+}
+
+.management-course-facts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 8.5rem), 1fr));
+  gap: 0.625rem 1rem;
+  margin: 0;
+}
+
+.management-course-facts dt {
+  margin-block-end: 0.2rem;
+  font-weight: 600;
+}
+
+.management-course-facts dd > :is(span, small) {
+  display: block;
+}
+
+.management-course-facts time {
+  font-variant-numeric: tabular-nums;
+}
+
+.management-course-actions {
+  margin-block-start: auto;
+  padding-block-start: 0.75rem;
+  border-block-start: 1px solid var(--line);
+}
+
+.management-course-actions .course-card-more {
+  margin-inline-start: auto;
+}
+
+@media (max-width: 650px) {
+  .management-course-grid {
+    grid-template-columns: 1fr;
+  }
+}

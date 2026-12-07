@@ -1313,7 +1313,7 @@ it("opens the organisation field from the marketplace section and continues afte
     runs: [run],
   });
   const row = within(
-    await screen.findByRole("row", { name: new RegExp(template.title) }),
+    await screen.findByRole("article", { name: new RegExp(template.title) }),
   );
   await userEvent.click(row.getByRole("button", { name: "Kurs ansehen" }));
   await userEvent.click(
@@ -1468,13 +1468,13 @@ it("keeps the course offer dialog and entered fee visible until the server confi
   expect(screen.queryByRole("dialog", { name: template.title })).toBeNull();
 });
 
-it("starts a linked assignment directly from the course row", async () => {
+it("starts a linked assignment directly from the course card", async () => {
   renderCourses({
     permissions: ["courses.manage", "jobs.manage"],
     organisations: [organisation],
     runs: [{ ...run, organisation_id: companyId }],
   });
-  const row = screen.getByRole("row", { name: new RegExp(template.title) });
+  const row = screen.getByRole("article", { name: new RegExp(template.title) });
   expect(row.querySelector(".course-card-more")).not.toHaveAttribute("open");
   await userEvent.click(
     within(row).getByRole("button", { name: "Kurs ansehen" }),
@@ -1496,7 +1496,7 @@ it("offers scheduling instead of creating an assignment when the course has no d
     runs: [{ ...run, organisation_id: companyId, course_sessions: [] }],
   });
   const row = within(
-    screen.getByRole("row", { name: new RegExp(template.title) }),
+    screen.getByRole("article", { name: new RegExp(template.title) }),
   );
   expect(row.getByText("Keine Termine geplant")).toBeVisible();
   await userEvent.click(row.getByRole("button", { name: "Kurs ansehen" }));
@@ -1572,7 +1572,7 @@ it("publishes a staffed draft from its row and shows the filled assignment", asy
     runs: [currentRun],
   });
   const row = within(
-    screen.getByRole("row", { name: new RegExp(template.title) }),
+    screen.getByRole("article", { name: new RegExp(template.title) }),
   );
   await userEvent.click(
     row.getByRole("button", { name: "Veröffentlichung prüfen" }),
@@ -1606,7 +1606,7 @@ it("publishes a staffed draft from its row and shows the filled assignment", asy
     screen.getByText(`Auftrag veröffentlicht · ${job.title}`),
   ).toBeVisible();
   const published = within(
-    await screen.findByRole("table", {
+    await screen.findByRole("list", {
       name: "Aktive und abgeschlossene Aufträge",
     }),
   );
@@ -1673,7 +1673,7 @@ it.each([
       runs: [{ ...run, jobs: [{ ...job, status }] }],
       lifecycle: { ...protectedLifecycle, confirmed_count: 0 },
     });
-    const row = await screen.findByRole("row", {
+    const row = await screen.findByRole("article", {
       name: new RegExp(template.title),
     });
     expect(within(row).getByText(badge, { exact: true })).toBeVisible();
@@ -3208,6 +3208,33 @@ it("clears a zero-result course search and the active company and status filters
   expect(screen.getAllByRole("article")).toHaveLength(2);
 });
 
+it("gives templates with the same title separate accents and retains them during search", async () => {
+  const title = "Fictional cloud workshop";
+  renderCourses({
+    templates: [
+      { ...template, title, description: "Foundation" },
+      { ...template, id: "another-template", title, description: "Extension" },
+    ],
+    path: "/courses?tab=templates",
+  });
+  const accents = () =>
+    screen
+      .getAllByRole("article")
+      .map((card) => card.style.getPropertyValue("--course-hue"));
+  expect(await screen.findAllByRole("heading", { name: title })).toHaveLength(
+    2,
+  );
+  const initial = accents();
+  expect(initial.every(Boolean)).toBe(true);
+  expect(new Set(initial).size).toBe(2);
+  const extension = screen
+    .getByText("Extension")
+    .closest("article")!
+    .style.getPropertyValue("--course-hue");
+  await userEvent.type(screen.getByRole("searchbox"), "Extension");
+  expect(accents()).toEqual([extension]);
+});
+
 it("keeps the company library scope when clearing an English template search", async () => {
   await i18n.changeLanguage("en");
   renderCourses({
@@ -3422,7 +3449,7 @@ it("shows confirmed lecturers and filters course runs by current staffing", asyn
     ],
   });
 
-  const staffedCourse = screen.getByRole("row", {
+  const staffedCourse = screen.getByRole("article", {
     name: new RegExp(template.title),
   });
   expect(
@@ -3581,9 +3608,9 @@ it("groups by linked offer and never shows a published assignment for a bare run
     })),
   });
 
-  const group = (name: string) => within(screen.getByRole("table", { name }));
+  const group = (name: string) => within(screen.getByRole("list", { name }));
   const row = (index: number) =>
-    within(screen.getByRole("row", { name: new RegExp(titles[index]) }));
+    within(screen.getByRole("article", { name: new RegExp(titles[index]) }));
   expect(
     group("Entwürfe").getByRole("heading", { name: titles[0] }),
   ).toBeVisible();
@@ -3598,7 +3625,7 @@ it("groups by linked offer and never shows a published assignment for a bare run
     ).toBeVisible();
   }
   expect(
-    screen.queryByRole("table", { name: "Archivierte Durchführungen" }),
+    screen.queryByRole("list", { name: "Archivierte Durchführungen" }),
   ).toBeNull();
   expect(row(0).getByText("Entwurf", { exact: true })).toBeVisible();
   expect(row(0).getByText(organisation.name, { exact: true })).toBeVisible();
@@ -3624,8 +3651,8 @@ it("groups by linked offer and never shows a published assignment for a bare run
   await user.selectOptions(filter, "filledOffer");
   expect(row(3).getByText("Besetzt", { exact: true })).toBeVisible();
   expect(
-    screen.getByRole("row", { name: new RegExp(titles[3]) }),
-  ).toHaveAttribute("data-tone", "mint");
+    screen.getByRole("article", { name: new RegExp(titles[3]) }),
+  ).toHaveAttribute("data-course-tone", "mint");
   expect(screen.queryByRole("heading", { name: titles[2] })).toBeNull();
   await user.selectOptions(filter, "openOffer");
   expect(row(2).getByText("Offen", { exact: true })).toBeVisible();
@@ -3634,7 +3661,7 @@ it("groups by linked offer and never shows a published assignment for a bare run
   expect(row(0).getByRole("heading", { name: titles[0] })).toBeVisible();
   expect(row(1).getByRole("heading", { name: titles[1] })).toBeVisible();
   expect(
-    screen.queryByRole("table", { name: "Aktive und abgeschlossene Aufträge" }),
+    screen.queryByRole("list", { name: "Aktive und abgeschlossene Aufträge" }),
   ).toBeNull();
   await user.selectOptions(filter, "archivedRun");
   expect(row(5).getByText("Archiviert", { exact: true })).toBeVisible();
@@ -3644,7 +3671,7 @@ it("groups by linked offer and never shows a published assignment for a bare run
       name: titles[5],
     }),
   ).toBeVisible();
-  expect(screen.queryByRole("table", { name: "Entwürfe" })).toBeNull();
+  expect(screen.queryByRole("list", { name: "Entwürfe" })).toBeNull();
 });
 
 it("paginates long offer groups without hiding the other groups", async () => {
@@ -3669,12 +3696,12 @@ it("paginates long offer groups without hiding the other groups", async () => {
   });
 
   const published = within(
-    screen.getByRole("table", { name: "Aktive und abgeschlossene Aufträge" }),
+    screen.getByRole("list", { name: "Aktive und abgeschlossene Aufträge" }),
   );
   const initialCount = published.getAllByRole("heading").length;
   expect(initialCount).toBeGreaterThan(0);
   expect(initialCount).toBeLessThan(publishedTemplates.length);
-  const unpublished = within(screen.getByRole("table", { name: "Entwürfe" }));
+  const unpublished = within(screen.getByRole("list", { name: "Entwürfe" }));
   expect(
     unpublished.getByRole("heading", { name: template.title }),
   ).toBeVisible();

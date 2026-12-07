@@ -1,19 +1,31 @@
 /* Keep catalogue, assignment and learning cards on the existing portal palette. */
 .panel.course-card-surface {
+  --course-pigment: oklch(66% 0.15 var(--course-hue));
+  --course-ink: oklch(41% 0.115 var(--course-hue));
   min-inline-size: 0;
   border: 1px solid var(--line);
-  border-block-start: 4px solid var(--section-pigment);
+  border-block-start: 4px solid var(--course-pigment);
   border-radius: 1.25rem;
   background: linear-gradient(
     155deg,
     color-mix(
       in srgb,
-      var(--section-pigment) var(--accent-wash),
+      var(--course-pigment) var(--accent-wash),
       var(--surface)
     ),
     var(--surface) 48%
   );
   overflow-wrap: anywhere;
+}
+
+[data-theme="dark"] .panel.course-card-surface {
+  --course-pigment: oklch(74% 0.13 var(--course-hue));
+  --course-ink: oklch(82% 0.105 var(--course-hue));
+}
+
+.panel.course-card-surface .course-card-symbol {
+  color: var(--course-ink);
+  background: color-mix(in srgb, var(--course-pigment) 18%, var(--surface));
 }
 
 /* Foreground tokens remain readable on this subtle wash in both themes. */

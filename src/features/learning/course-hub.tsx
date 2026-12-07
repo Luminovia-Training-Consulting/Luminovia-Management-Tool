@@ -1,7 +1,14 @@
 import { hasTeachingRole } from "../auth/internal-capabilities";
 /** Lists current courses using only the signed-in actor's live access projection. */
 import { PublishedExamResults } from "./timed-exam";
-import { useContext, lazy, Suspense, useMemo, useState } from "react";
+import {
+  useContext,
+  lazy,
+  Suspense,
+  useMemo,
+  useState,
+  type CSSProperties,
+} from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
@@ -41,6 +48,7 @@ import { AcademyCourseDraft } from "./academy-draft";
 import { LearningPrograms } from "./learning-programs";
 import "./i18n";
 import "../../components/course-card.css";
+import { courseCardAccents } from "../../components/course-card-accent";
 import "./learning.css";
 
 const AcademyCourseArchive = lazy(() =>
@@ -65,9 +73,11 @@ const PersonalPortfolio = lazy(() =>
 function CourseCard({
   course,
   phase,
+  accentStyle,
 }: {
   course: CourseOverview;
   phase: CoursePhase;
+  accentStyle: CSSProperties | undefined;
 }) {
   const { t, i18n } = useTranslation("learning");
   const start = course.next_start_at ?? course.starts_at;
@@ -75,6 +85,7 @@ function CourseCard({
   return (
     <article
       className="panel learning-card course-card-surface"
+      style={accentStyle}
       data-tone={coursePhaseTone[phase]}
     >
       <header className="learning-course-card-header">
@@ -190,6 +201,10 @@ function ConnectedLearningHub({ academy }: { academy?: "active" | "grace" }) {
   const { data: courses, dataUpdatedAt } = query;
   const [phaseClock, setPhaseClock] = useState(Date.now);
   const now = Math.max(phaseClock, dataUpdatedAt);
+  const accents = useMemo(
+    () => courseCardAccents(query.data ?? []),
+    [query.data],
+  );
   const { phaseGroups, nextBoundary } = useMemo(() => {
     const phaseGroups: Record<CoursePhase, CourseOverview[]> = {
       current: [],
@@ -342,6 +357,7 @@ function ConnectedLearningHub({ academy }: { academy?: "active" | "grace" }) {
                       <CourseCard
                         key={course.id}
                         course={course}
+                        accentStyle={accents.get(course.id)}
                         phase={group}
                       />
                     ))}

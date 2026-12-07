@@ -1,6 +1,7 @@
-/** Present the management-only offer workflow using labelled native tables. */
+/** Present the management-only offer workflow using responsive, labelled course cards. */
 import "../../components/course-card.css";
-import type { ReactNode } from "react";
+import { useId, type CSSProperties, type ReactNode } from "react";
+import "./course-offer-cards.css";
 import { useTranslation } from "react-i18next";
 import { dateTimeOrNull, validZone } from "../../lib/dates";
 import type { CourseRun } from "./data";
@@ -29,6 +30,7 @@ type CourseOfferRow = {
     | "marketplaceStarted"
     | null;
   lecturers: string[];
+  accentStyle: CSSProperties | undefined;
   selection: ReactNode;
   actions: ReactNode;
 };
@@ -44,130 +46,98 @@ export function CourseOfferTable({
   rows: CourseOfferRow[];
 }) {
   const { t, i18n } = useTranslation("operations");
+  const id = useId();
   const CourseHeading = showHeading ? "h4" : "h3";
   return (
     <div className="course-offer-group">
       {showHeading && <h3>{heading}</h3>}
-      <div className="course-offer-table-frame">
-        <table className="course-offer-table" role="table" aria-label={heading}>
-          <thead role="rowgroup">
-            <tr role="row">
-              <th role="columnheader" scope="col">
-                {t("courseTableCourse")}
-              </th>
-              <th role="columnheader" scope="col">
-                {t("courseTableSchedule")}
-              </th>
-              <th role="columnheader" scope="col">
-                {t("courseOfferStatusFilter")}
-              </th>
-              <th role="columnheader" scope="col">
-                {t("courseLecturerFilter")}
-              </th>
-              <th role="columnheader" scope="col">
-                {t("courseTableActions")}
-              </th>
-            </tr>
-          </thead>
-          <tbody role="rowgroup">
-            {rows.map(
-              ({
-                run,
-                name,
-                company,
-                first,
-                group,
-                statusDetail,
-                lecturers,
-                selection,
-                actions,
-              }) => {
-                const zone = validZone(run.time_zone) ? run.time_zone : "UTC";
-                const dateLabel = first
-                  ? dateTimeOrNull(first.instant, i18n.language, zone, "short")
-                  : null;
-                const state = offerGroupPresentation[group];
-                return (
-                  <tr
-                    key={run.id}
-                    role="row"
-                    data-course-run={run.id}
-                    className="operations-course-row"
-                    data-tone={state.tone}
-                  >
-                    <th
-                      role="rowheader"
-                      scope="row"
-                      className="course-offer-course"
-                    >
-                      <div className="course-offer-identity">
-                        {selection}
-                        <div>
-                          <CourseHeading>{name}</CourseHeading>
-                          <small>{company}</small>
-                          {run.creation_origin && (
-                            <small>
-                              {t(`courseCreationOrigin.${run.creation_origin}`)}
-                            </small>
-                          )}
-                        </div>
-                      </div>
-                    </th>
-                    <td role="cell" className="course-offer-schedule">
-                      <span
-                        className="course-offer-cell-label"
-                        aria-hidden="true"
-                      >
-                        {t("courseTableSchedule")}
-                      </span>
-                      {first && dateLabel ? (
-                        <>
-                          <time dateTime={first.iso}>{dateLabel}</time>
-                          <small>
-                            {t("courseSessionCount", {
-                              count: run.course_sessions.length,
-                            })}{" "}
-                            · {zone}
-                          </small>
-                        </>
-                      ) : (
-                        t("courseDatesMissing")
+      <ul className="management-course-grid" aria-label={heading} role="list">
+        {rows.map(
+          ({
+            run,
+            name,
+            company,
+            first,
+            group,
+            statusDetail,
+            lecturers,
+            accentStyle,
+            selection,
+            actions,
+          }) => {
+            const zone = validZone(run.time_zone) ? run.time_zone : "UTC";
+            const dateLabel = first
+              ? dateTimeOrNull(first.instant, i18n.language, zone, "short")
+              : null;
+            const state = offerGroupPresentation[group];
+            const titleId = `${id}-${run.id}`;
+            return (
+              <li key={run.id}>
+                <article
+                  className="panel course-card-surface management-course-card"
+                  aria-labelledby={titleId}
+                  data-course-run={run.id}
+                  data-course-tone={state.tone}
+                  style={accentStyle}
+                >
+                  <div className="management-course-identity">
+                    {selection}
+                    <div>
+                      <CourseHeading id={titleId}>{name}</CourseHeading>
+                      <p>{company}</p>
+                      {run.creation_origin && (
+                        <small>
+                          {t(`courseCreationOrigin.${run.creation_origin}`)}
+                        </small>
                       )}
-                    </td>
-                    <td role="cell" className="course-offer-state">
-                      <span
-                        className="course-offer-cell-label"
-                        aria-hidden="true"
-                      >
-                        {t("courseOfferStatusFilter")}
-                      </span>
-                      <strong className="badge course-state-chip">
-                        {t(state.label)}
-                      </strong>
-                      {statusDetail && <small>{t(statusDetail)}</small>}
-                    </td>
-                    <td role="cell" className="course-offer-lecturers">
-                      <span
-                        className="course-offer-cell-label"
-                        aria-hidden="true"
-                      >
-                        {t("courseLecturerFilter")}
-                      </span>
-                      {lecturers.map((lecturer) => (
-                        <div key={lecturer}>{lecturer}</div>
-                      ))}
-                      {!lecturers.length && "—"}
-                    </td>
-                    <td role="cell" className="course-offer-actions">
-                      {actions}
-                    </td>
-                  </tr>
-                );
-              },
-            )}
-          </tbody>
-        </table>
-      </div>
+                    </div>
+                  </div>
+                  <div className="management-course-status">
+                    <strong
+                      className="badge course-state-chip"
+                      data-tone={state.tone}
+                    >
+                      {t(state.label)}
+                    </strong>
+                    {statusDetail && <small>{t(statusDetail)}</small>}
+                  </div>
+                  <dl className="management-course-facts">
+                    <div>
+                      <dt>{t("courseTableSchedule")}</dt>
+                      <dd>
+                        {first && dateLabel ? (
+                          <>
+                            <time dateTime={first.iso}>{dateLabel}</time>
+                            <small>
+                              {t("courseSessionCount", {
+                                count: run.course_sessions.length,
+                              })}{" "}
+                              · {zone}
+                            </small>
+                          </>
+                        ) : (
+                          t("courseDatesMissing")
+                        )}
+                      </dd>
+                    </div>
+                    <div>
+                      <dt>{t("courseLecturerFilter")}</dt>
+                      <dd>
+                        {lecturers.length
+                          ? lecturers.map((lecturer) => (
+                              <span key={lecturer}>{lecturer}</span>
+                            ))
+                          : "—"}
+                      </dd>
+                    </div>
+                  </dl>
+                  <div className="management-course-actions">{actions}</div>
+                </article>
+              </li>
+            );
+          },
+        )}
+      </ul>
     </div>
   );
 }

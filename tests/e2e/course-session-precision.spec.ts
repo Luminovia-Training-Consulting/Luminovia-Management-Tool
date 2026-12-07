@@ -113,7 +113,7 @@ test("retained course editing preserves exact timestamps and reviewed schedule c
         await expect(calendarDraft).toBeHidden();
         await expect(page).toHaveURL(/\/courses$/);
         await page.getByLabel("Suchen", {exact: true}).fill(title);
-        const card = page.locator(".course-offer-table tr[data-course-run]").filter({
+        const card = page.locator("article[data-course-run]").filter({
             has: page.getByRole("heading", {name: title, exact: true}),
         });
         await expect(card).toHaveCount(1);

@@ -1,4 +1,4 @@
-/** Verify first-visit language and pointer/keyboard selection of a course in the staff table. */
+/** Verify first-visit language and pointer/keyboard selection of a course on staff course cards. */
 import { selectPortalPreference } from "./helpers/preferences";
 import {expect, test} from "@playwright/test";
 import {randomUUID} from "node:crypto";
@@ -18,7 +18,7 @@ test.describe("first visit", () => {
     });
 });
 
-test("selects a course row with its checkbox and opens the course separately", async ({page}) => {
+test("selects a course card with its checkbox and opens the course separately", async ({page}) => {
     const admin = await actor("Fictional course selection administrator", "admin");
     const service = api(process.env.SUPABASE_SERVICE_ROLE_KEY!);
     const template = randomUUID(), run = randomUUID();
@@ -28,7 +28,7 @@ test("selects a course row with its checkbox and opens the course separately", a
     await login(page, admin.email);
     await page.goto("/courses");
     await page.getByRole("searchbox", {name: "Suchen", exact: true}).fill(title);
-    const row = page.getByRole("row").filter({has: page.getByRole("heading", {name: title, exact: true})});
+    const row = page.getByRole("article").filter({has: page.getByRole("heading", {name: title, exact: true})});
     await expect(row.getByText("Entwurf", {exact: true})).toBeVisible();
     await expect(row.getByRole("link", {name: "Auftrag ansehen", exact: true})).toHaveCount(0);
     const check = row.getByRole("checkbox");

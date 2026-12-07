@@ -55,6 +55,7 @@ import {
 } from "lucide-react";
 import "./i18n";
 import "../../components/course-card.css";
+import { courseCardAccents } from "../../components/course-card-accent";
 import "./styles.css";
 import { useAuth } from "../auth/auth-context";
 import { clientOrganisationsQuery } from "../commercial/commission-api";
@@ -487,6 +488,10 @@ export function CoursesPage() {
     }
     return visible;
   }, [companyOnlyCatalogue, runs.data, templates.data]);
+  const runAccents = useMemo(
+    () => courseCardAccents(runs.data ?? []),
+    [runs.data],
+  );
   const findTemplate = useCallback(
     (run: CourseRun) =>
       companyOnlyCatalogue
@@ -859,6 +864,10 @@ export function CoursesPage() {
     () => new Map(blockPlanning.data?.map((block) => [block.id, block.code])),
     [blockPlanning.data],
   );
+  const templateAccents = useMemo(
+    () => courseCardAccents(visibleTemplates),
+    [visibleTemplates],
+  );
   const filteredTemplates = useMemo(
     () =>
       tab === "templates" && needle
@@ -1108,6 +1117,7 @@ export function CoursesPage() {
       run,
       first,
       group: offerGroup,
+      accentStyle: runAccents.get(run.id),
       name: item.title,
       company: item.organisation_name,
       statusDetail,
@@ -1771,6 +1781,7 @@ export function CoursesPage() {
             return (
               <article
                 className="panel operations-course course-card-surface"
+                style={runAccents.get(run.id)}
                 data-tone={cardTone}
                 key={run.id}
                 onClick={manage ? toggleCourseTileSelection : undefined}
@@ -1915,6 +1926,7 @@ export function CoursesPage() {
           {filteredTemplates.slice(0, shownCount).map((template) => (
             <article
               className="panel operations-course course-card-surface"
+              style={templateAccents.get(template.id)}
               data-tone={template.archived_at ? "coral" : "violet"}
               key={template.id}
             >

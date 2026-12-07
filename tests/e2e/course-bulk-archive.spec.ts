@@ -75,7 +75,7 @@ test("course managers can review, archive and recover multiple courses", async (
     name: courses[0].title,
     exact: true,
   });
-  const row = page.getByRole("row").filter({ has: title });
+  const row = page.getByRole("article").filter({ has: title });
   const firstSelection = row.getByRole("checkbox", {
     name: `${courses[0].title} (${marker}) auswählen`,
     exact: true,
