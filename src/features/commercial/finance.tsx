@@ -12,6 +12,7 @@ import {
   Suspense,
   useDeferredValue,
   useMemo,
+  useRef,
   useState,
 } from "react";
 import { useForm, useWatch } from "react-hook-form";
@@ -1214,11 +1215,12 @@ export function FinancePage({
   const [invoiceStatus, setInvoiceStatus] = useState("");
   const [invoiceCurrency, setInvoiceCurrency] = useState("");
   const [invoiceLabel, setInvoiceLabel] = useState("");
+  const invoiceSearchField = useRef<HTMLInputElement>(null);
   const zone = profile.data?.time_zone ?? "Europe/Berlin";
   const now = DateTime.now();
   const today = now.setZone(zone).toISODate()!;
   const language = i18n.language;
-  const normalizedSearch = invoiceSearch.toLocaleLowerCase(language);
+  const normalizedSearch = invoiceSearch.trim().toLocaleLowerCase(language);
   const needle = useDeferredValue(normalizedSearch);
   const invoiceLabels = useMemo(() => {
     const labels = new Set<string>();
@@ -1287,16 +1289,19 @@ export function FinancePage({
   const trendSource = manager || canSubmit ? "earnings" : "invoices";
   const trendQuery = trendSource === "earnings" ? earnings : invoices;
   const invoiceFilterCount = [
-    invoiceSearch,
     invoiceStatus,
     invoiceLabel,
     invoiceCurrency,
   ].filter(Boolean).length;
+  const hasInvoiceFilters = Boolean(normalizedSearch || invoiceFilterCount);
+
+  /** Return keyboard focus to the search when the now-redundant reset action disappears. */
   function resetInvoiceFilters() {
     setInvoiceSearch("");
     setInvoiceStatus("");
     setInvoiceLabel("");
     setInvoiceCurrency("");
+    invoiceSearchField.current?.focus();
   }
   return (
     <>
@@ -1575,26 +1580,21 @@ export function FinancePage({
                 {t("exportInvoices")}
               </Button>
             </div>
-            <div className="result-tools">
-              <p className="result-filter-context">
-                {t("invoiceMatches", { count: visibleInvoices.length })}
-              </p>
+            <div className="result-tools finance-invoice-tools">
+              <Field id="invoice-search" label={platformText("invoiceSearch")}>
+                <input
+                  ref={invoiceSearchField}
+                  id="invoice-search"
+                  type="search"
+                  value={invoiceSearch}
+                  onChange={(event) => setInvoiceSearch(event.target.value)}
+                />
+              </Field>
               <ResultFilter
                 label={t("invoiceFilters")}
                 activeCount={invoiceFilterCount}
               >
                 <div className="platform-filters">
-                  <Field
-                    id="invoice-search"
-                    label={platformText("invoiceSearch")}
-                  >
-                    <input
-                      id="invoice-search"
-                      type="search"
-                      value={invoiceSearch}
-                      onChange={(event) => setInvoiceSearch(event.target.value)}
-                    />
-                  </Field>
                   <Field
                     id="invoice-status-filter"
                     label={platformText("invoiceStatus")}
@@ -1654,17 +1654,22 @@ export function FinancePage({
                       ))}
                     </select>
                   </Field>
-                  {invoiceFilterCount > 0 && (
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      onClick={resetInvoiceFilters}
-                    >
-                      {t("resetInvoiceFilters")}
-                    </Button>
-                  )}
                 </div>
               </ResultFilter>
+            </div>
+            <div className="finance-invoice-list-meta">
+              <p role="status" className="result-filter-context">
+                {t("invoiceMatches", { count: visibleInvoices.length })}
+              </p>
+              {hasInvoiceFilters && (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  onClick={resetInvoiceFilters}
+                >
+                  {t("resetInvoiceFilters")}
+                </Button>
+              )}
             </div>
             {visibleInvoices.length ? (
               <FinanceRows
@@ -1696,17 +1701,10 @@ export function FinancePage({
               </FinanceRows>
             ) : (
               <div className="panel commercial-empty">
-                <Receipt size={34} />
-                <p>{t("noInvoices")}</p>
-                {invoiceFilterCount > 0 && (
-                  <Button
-                    type="button"
-                    variant="secondary"
-                    onClick={resetInvoiceFilters}
-                  >
-                    {t("resetInvoiceFilters")}
-                  </Button>
-                )}
+                <Receipt size={34} aria-hidden="true" />
+                <p>
+                  {t(hasInvoiceFilters ? "noMatchingInvoices" : "noInvoices")}
+                </p>
               </div>
             )}
           </section>

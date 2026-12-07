@@ -380,23 +380,17 @@ export function ForumDirectory({
             const { id, title, category_label_de, category_label_en } =
               entry.record;
             const selected = params.get(isArticle ? "page" : "thread") === id;
-            const titleId = `${headingId}-title-${id}`;
-            const metadataId = `${headingId}-metadata-${id}`;
             return (
               <li key={`${entry.kind}:${id}`}>
                 <button
                   type="button"
                   className={selected ? "is-selected" : ""}
                   aria-pressed={selected}
-                  aria-labelledby={discussionsOnly ? titleId : undefined}
-                  aria-describedby={discussionsOnly ? metadataId : undefined}
                   onClick={() => openEntry(isArticle, id)}
                 >
                   <span className="discussion-card-copy">
-                    <strong id={discussionsOnly ? titleId : undefined}>
-                      {title}
-                    </strong>
-                    <span id={discussionsOnly ? metadataId : undefined}>
+                    <strong>{title}</strong>{" "}
+                    <span>
                       <small>
                         {!discussionsOnly &&
                           `${t(isArticle ? "articleType" : "threadType")} · `}

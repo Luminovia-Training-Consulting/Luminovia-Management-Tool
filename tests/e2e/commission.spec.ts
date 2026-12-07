@@ -505,9 +505,9 @@ test("client full-fee request becomes a net-only lecturer assignment with immuta
             invoice.getByText("Commission", {exact: true}),
         ).toBeVisible();
         await teacherPage.locator("summary").filter({hasText: "Rechnungen filtern"}).click();
-        await teacherPage
-            .getByLabel("Rechnungslabels", {exact: true})
-            .selectOption("Commission");
+        const labelFilter = teacherPage.getByLabel("Rechnungslabels", {exact: true});
+        await labelFilter.selectOption("Commission");
+        await labelFilter.press("Escape");
         await teacherPage
             .getByLabel("Rechnungen durchsuchen", {exact: true})
             .fill(number);
@@ -536,7 +536,6 @@ test("client full-fee request becomes a net-only lecturer assignment with immuta
         });
         await ownerPage.goto("/admin/finance");
         // Follow the same invoice when payment changes its position in the list.
-        await ownerPage.locator("summary").filter({hasText: "Rechnungen filtern"}).click();
         await ownerPage.getByRole("searchbox", {name: "Rechnungen durchsuchen", exact: true}).fill(number);
         const ownerInvoice = ownerPage.locator("article").filter({
             has: ownerPage.getByRole("heading", {name: number, exact: true}),

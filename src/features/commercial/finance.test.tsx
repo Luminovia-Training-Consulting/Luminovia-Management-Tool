@@ -364,9 +364,6 @@ it("limits mounted invoices while searches and exports span the REST response ca
     region().getByRole("button", { name: "Weitere Einträge laden" }),
   );
   expect(region().getAllByRole("article")).toHaveLength(24);
-  await userEvent.click(
-    screen.getByText("Rechnungen filtern", { selector: "summary" }),
-  );
   const search = screen.getByRole("searchbox", {
     name: "Rechnungen durchsuchen",
   });
@@ -392,6 +389,61 @@ it("limits mounted invoices while searches and exports span the REST response ca
       p_before_id: "batch-invoice-1000",
     },
   ]);
+});
+
+it("keeps invoice search and recovery visible when advanced filters are closed", async () => {
+  invoices = [
+    invoice(),
+    {
+      ...invoice(),
+      id: "invoice-b",
+      number: "FICTIONAL-002",
+      status: "submitted",
+    },
+  ];
+  view();
+  const search = await screen.findByRole("searchbox", {
+    name: "Rechnungen durchsuchen",
+  });
+  const filters = screen.getByText("Rechnungen filtern", {
+    selector: "summary",
+    exact: true,
+  });
+  expect(filters.closest("details")).not.toHaveAttribute("open");
+  expect(search).toBeVisible();
+
+  const user = userEvent.setup();
+  await user.type(search, "  fictional-001  ");
+  expect(
+    await screen.findByText("1 Rechnung", { selector: "p[role=status]" }),
+  ).toBeVisible();
+  expect(
+    screen.queryByRole("heading", { name: "FICTIONAL-002" }),
+  ).not.toBeInTheDocument();
+
+  await user.click(filters);
+  const status = screen.getByRole("combobox", { name: "Rechnungsstatus" });
+  await user.selectOptions(status, "submitted");
+  await user.keyboard("{Escape}");
+  expect(filters.closest("details")).not.toHaveAttribute("open");
+  expect(filters).toHaveFocus();
+  expect(
+    await screen.findByText(
+      "Keine Rechnung passt zu deiner Suche oder den gewählten Filtern.",
+    ),
+  ).toBeVisible();
+  expect(
+    screen.getByRole("button", { name: "Rechnungen als CSV" }),
+  ).toBeDisabled();
+
+  await user.click(
+    screen.getByRole("button", { name: "Rechnungsfilter zurücksetzen" }),
+  );
+  expect(search).toHaveFocus();
+  expect(search).toHaveValue("");
+  expect(
+    await screen.findByText("2 Rechnungen", { selector: "p[role=status]" }),
+  ).toBeVisible();
 });
 
 it("hides cached monthly earnings when the server no longer permits the read", async () => {

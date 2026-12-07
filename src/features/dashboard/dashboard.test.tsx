@@ -691,9 +691,25 @@ describe("role-aware dashboard previews", () => {
 
   it("shows received amounts in the own profile month without including forecast amounts", async () => {
     setup();
-    expect(await screen.findByText(/30,00/)).toBeVisible();
-    expect(screen.queryByText(/120,00/)).not.toBeInTheDocument();
+    const paid = (
+      await screen.findByRole("heading", { name: "Einnahmen diesen Monat" })
+    ).parentElement!;
+    expect(await within(paid).findByText(/30,00/)).toBeVisible();
+    expect(within(paid).queryByText(/120,00/)).not.toBeInTheDocument();
+    const forecast = await screen.findByRole("link", {
+      name: /^Monatsausblick/,
+    });
+    expect(forecast).toHaveAttribute("href", "/finance");
+    expect(forecast).toHaveTextContent("Honorar für neu beginnende Aufträge");
+    expect(within(forecast).getByText(/2\s*Std\./)).toBeVisible();
+    expect(within(forecast).getAllByText(/120,00/)).toHaveLength(2);
+    expect(within(forecast).getByText(/AU\$|AUD/)).toBeVisible();
+    expect(within(forecast).queryByText(/30,00/)).toBeNull();
+    expect(within(forecast.parentElement!).getAllByRole("link")).toHaveLength(
+      4,
+    );
     const month = DateTime.now().setZone("Australia/Brisbane").startOf("month");
+    expect(rpcCalls("analytics_report")).toHaveLength(1);
     expect(rpcCalls("analytics_report")[0].args[0]).toEqual({
       p_scope: "personal",
       p_organisation_id: null,

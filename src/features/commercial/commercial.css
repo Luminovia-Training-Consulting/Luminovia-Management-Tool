@@ -451,6 +451,46 @@
   font-size: 1.2rem;
 }
 
+/* Show the primary invoice lookup at the list and keep optional filters to its right. */
+.finance-invoice-tools {
+  align-items: end;
+  max-inline-size: 46rem;
+  margin-block-end: 0.5rem;
+}
+
+.finance-invoice-tools > .field {
+  flex: 1 1 min(100%, 14rem);
+  min-inline-size: 0;
+  max-inline-size: 32rem;
+  margin: 0 auto 0 0;
+}
+
+.finance-invoice-tools > .field input {
+  min-block-size: 44px;
+}
+
+.finance-invoice-list-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.25rem 0.75rem;
+  min-block-size: 2rem;
+  max-inline-size: 46rem;
+  margin-block-end: 0.5rem;
+}
+
+@media (max-width: 640px) {
+  .finance-invoice-tools > .field {
+    flex-basis: 100%;
+  }
+
+  /* The same target stays under search as the panel opens on narrow screens. */
+  .finance-invoice-tools .result-filter[open] > summary {
+    margin-inline-start: 0;
+  }
+}
+
 .commercial-table-scroll {
   overflow-x: auto;
   margin-top: 1rem;

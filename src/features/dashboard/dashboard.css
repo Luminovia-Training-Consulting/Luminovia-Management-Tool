@@ -39,6 +39,7 @@
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
+  align-content: start;
   gap: 8px 12px;
   min-height: 104px;
   padding: 16px 18px;
@@ -63,10 +64,46 @@
   font-weight: 600;
 }
 
-.dashboard-metric > strong {
+.dashboard-metric > strong,
+.dashboard-forecast-hours strong {
   font-family: "Space Grotesk", sans-serif;
   font-size: 1.75rem;
   line-height: 1;
+}
+
+.dashboard-forecast-hours,
+.dashboard-forecast-money {
+  display: grid;
+  min-width: 0;
+  gap: 4px;
+  overflow-wrap: anywhere;
+}
+
+.dashboard-metric-forecast > p,
+.dashboard-forecast-money {
+  grid-column: 1 / -1;
+  margin: 0;
+}
+
+.dashboard-metric-forecast small {
+  color: var(--muted);
+  font-size: 0.78rem;
+  line-height: 1.35;
+}
+
+.dashboard-forecast-money ul {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 8px;
+  padding: 0;
+  margin: 0;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+}
+
+.dashboard-forecast-money {
+  padding-block-start: 6px;
+  border-block-start: 1px solid var(--line);
 }
 
 .dashboard-metric > svg {
@@ -319,7 +356,7 @@
   grid-template-columns: auto minmax(0, 1fr) auto;
   align-items: center;
   gap: 10px;
-  min-height: 26px;
+  min-height: 44px;
   border-radius: 6px;
   cursor: pointer;
   font-size: clamp(1.15rem, 1.6vw, 1.35rem);

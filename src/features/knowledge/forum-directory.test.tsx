@@ -148,9 +148,8 @@ it("labels the available moderation, answer and subscription state on a discussi
   const entry = await screen.findByRole("button", {
     name: /A discussion worth keeping/,
   });
-  expect(entry).toHaveAccessibleName("A discussion worth keeping");
-  expect(entry).toHaveAccessibleDescription(
-    /Questions · 7 posts Pinned Accepted answer Archived Locked Subscribed/,
+  expect(entry).toHaveAccessibleName(
+    /A discussion worth keeping Questions · 7 posts Pinned Accepted answer Archived Locked Subscribed/,
   );
 });
 

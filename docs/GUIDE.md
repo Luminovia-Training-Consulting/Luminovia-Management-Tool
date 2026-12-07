@@ -186,6 +186,8 @@ Participants open their enrolled courses from the learning area and see their ow
 
 **Direkt weiter / Quick links** sits immediately below the dashboard metrics. In the account menu, open **Persönliche Einstellungen / Personal settings**. Under **Darstellung & Sprache / Appearance & language**, choose **Dashboard anpassen / Customize dashboard** to show or hide and reorder preview cards, then save online. Choices belong to your current account and persist across devices. A concurrent change requires loading the latest saved layout. Hiding a card changes presentation, not resource permissions. The visible layout options are Teaching Day and management follow-ups. Earlier saved layouts are accepted.
 
+For teaching accounts, **Monatsausblick / Monthly outlook** is the fourth metric. It shows scheduled teaching hours within the current profile month and agreed fees for confirmed assignments whose first active session has yet to start in that month. Fees stay grouped by their original currencies. **Einnahmen diesen Monat / Income received this month** shows recorded payments separately. The outlook opens **Meine Finanzen / My finances**. **Mein Unterrichtstag / My teaching day** starts open above the longer assignment and finance lists and follows saved dashboard visibility settings.
+
 **Mein Unterrichtstag / My teaching day** lists your own current confirmed, unreleased sessions overlapping today in your saved profile zone. It offers the safe teaching link or venue, the effective contact of the course company and safe email and phone actions. An explicit course contact takes precedence over the company's current course contact.
 
 For a linked active course, the same card shows shared preparation done/total, up to ten permitted exact agreed file versions and a link to the full course workspace. Additional resources are counted explicitly. Original assignment-file previews remain separate and link to the job when more files are available. Course links/downloads check current access again; a later private replacement file does not silently replace an agreed version. Cancellation, transfer, lecturer-role withdrawal or
@@ -732,6 +734,8 @@ Staff with the required permissions can open **Unternehmensverträge / Company c
 <a id="section-user-guide-earnings-invoices-and-recorded-payments"></a>
 
 ## Earnings, invoices and recorded payments
+
+In **Meine Finanzen / My finances**, search directly above the invoice list. Use **Filter / Filters** for status, currency and available labels. The list shows the number of matching invoices. Clear the filters beside the results to return to the whole permitted list.
 
 At `/finance`, lecturers review only their own accepted compensation by **Erwartet / Expected**, **Prüfung erforderlich / Review required**, **Abgeschlossen / Completed**, **In Rechnung gestellt / Invoiced** and **Bezahlt / Paid**. EUR, AUD, USD and CHF remain separate original-currency totals. Amounts represent the accepted assignment compensation; the portal does not calculate tax or convert currencies.
 

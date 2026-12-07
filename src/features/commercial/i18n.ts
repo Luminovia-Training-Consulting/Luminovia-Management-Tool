@@ -211,6 +211,10 @@ const pairs: Record<string, [string, string]> = {
     "No confirmed teaching assignments yet.",
   ],
   noInvoices: ["Noch keine Rechnungen vorhanden.", "No invoices yet."],
+  noMatchingInvoices: [
+    "Keine Rechnung passt zu deiner Suche oder den gewählten Filtern.",
+    "No invoices match your search or selected filters.",
+  ],
   exportEarnings: ["Honorare als CSV", "Export earnings CSV"],
   exportInvoices: ["Rechnungen als CSV", "Export invoices CSV"],
   review: ["Rechnung prüfen", "Review invoice"],

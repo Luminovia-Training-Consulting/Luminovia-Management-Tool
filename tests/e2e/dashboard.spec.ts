@@ -86,6 +86,13 @@ test("dashboard keeps assignments and income prominent in both languages without
     expect(await totals.json()).toEqual([]);
     await expect(page.getByRole("region", {name: "Meine nächsten Einsätze"})).toBeVisible();
     await expect(page.getByRole("heading", {name: "Einnahmen diesen Monat"})).toBeVisible();
+    const outlook = page.getByRole("link", {name: /^Monatsausblick/});
+    await expect(outlook).toHaveAttribute("href", "/finance");
+    await expect(outlook).toContainText("Geplanter Unterricht");
+    await expect(page.locator(".dashboard-metrics > a")).toHaveCount(4);
+    const teachingDay = page.locator(".dashboard-teaching-details");
+    await expect(teachingDay).toHaveAttribute("open", "");
+    await expect.poll(() => teachingDay.locator("summary").evaluate((summary) => summary.getBoundingClientRect().height)).toBeGreaterThanOrEqual(44);
     for (const regionalTitle of ["Mein Kalender im Blick", "Nachrichten & Meldungen", "Meine offenen Vertragsbestätigungen", "Verwaltung: nächste Schritte"]) {
         await expect(page.getByRole("region", {name: regionalTitle, exact: true})).toHaveCount(0);
     }

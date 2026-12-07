@@ -1668,8 +1668,7 @@ test("coordinated commercial amendment preserves the agreement through corrected
             .click();
         await expect(form).not.toBeVisible();
         await review.goto("/admin/finance");
-        // Follow the same invoice through settlement using the scoped list filter.
-        await review.locator("summary").filter({hasText: "Rechnungen filtern"}).click();
+        // Follow the same invoice through settlement using the visible list search.
         await review.getByRole("searchbox", {name: "Rechnungen durchsuchen", exact: true}).fill(invoiceNumber);
         const bill = review.locator("article").filter({
             has: review.getByRole("heading", {

@@ -15,6 +15,24 @@ const pairs: Record<string, [string, string]> = {
     "Preparation for your next assignment",
   ],
   paidThisMonth: ["Einnahmen diesen Monat", "Income received this month"],
+  monthlyForecast: ["Monatsausblick", "Monthly outlook"],
+  scheduledHoursInMonth: [
+    "Geplanter Unterricht · {{month}}",
+    "Scheduled teaching · {{month}}",
+  ],
+  confirmedNewAssignmentFees: [
+    "Honorar für neu beginnende Aufträge",
+    "Fees for assignments yet to start",
+  ],
+  noNewAssignmentFees: [
+    "Kein Betrag im Portal erfasst",
+    "No amount recorded in the portal",
+  ],
+  forecastLoading: ["Monatsausblick wird geladen…", "Loading monthly outlook…"],
+  forecastUnavailable: [
+    "Monatsausblick nicht verfügbar",
+    "Monthly outlook unavailable",
+  ],
   noMonthlyPayments: [
     "Bisher keine Zahlungseingänge erfasst.",
     "No payments recorded so far.",

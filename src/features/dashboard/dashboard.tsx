@@ -25,7 +25,11 @@ import { ErrorState, Loading, Notice, TextLink } from "../../components/common";
 import { validZone } from "../../lib/dates";
 import { DashboardShortcuts, DashboardWidgets } from "./widgets";
 import { NextAssignments } from "./next-assignments";
-import { PaidThisMonth } from "./paid-this-month";
+import {
+  DashboardMonthForecast,
+  PaidThisMonth,
+  useDashboardMonth,
+} from "./monthly-outlook";
 import { notificationPreviewQuery } from "../notifications/api";
 import "../jobs/removal-appeals-i18n";
 import "./i18n";
@@ -47,6 +51,17 @@ export function Dashboard() {
   const staff = hasJobStaffRole(roles.data);
   const teaching = hasTeachingRole(roles.data);
   const clientAccount = Boolean(roles.data?.includes("client"));
+  const zone =
+    profile.data?.time_zone && validZone(profile.data.time_zone)
+      ? profile.data.time_zone
+      : "Europe/Berlin";
+  const canShowPersonalFinance =
+    roles.isSuccess && teaching && profile.isSuccess;
+  const monthOverview = useDashboardMonth(
+    session!.user.id,
+    zone,
+    canShowPersonalFinance,
+  );
   const jobs = useQuery({
     ...jobDashboardQuery(session!.user.id),
     enabled: roles.isSuccess && staff,
@@ -72,10 +87,6 @@ export function Dashboard() {
   const suggested = jobSummary?.suggestions ?? [];
   const matching = teaching && jobSummary?.matching;
   const next = jobSummary?.next_assignments ?? [];
-  const zone =
-    profile.data?.time_zone && validZone(profile.data.time_zone)
-      ? profile.data.time_zone
-      : "Europe/Berlin";
   return (
     <section className="dashboard-page" aria-label={t("workspace")}>
       <header className="dashboard-welcome section-banner" data-tone="violet">
@@ -150,13 +161,26 @@ export function Dashboard() {
                 />
               </Link>
             ))}
+          {canShowPersonalFinance && (
+            <DashboardMonthForecast overview={monthOverview} />
+          )}
         </div>
       )}
+      <DashboardShortcuts
+        staff={staff}
+        teaching={teaching}
+        clientAccount={clientAccount}
+      />
+      <DashboardWidgets
+        actor={session!.user.id}
+        teaching={teaching}
+        jobCounts={jobSummary?.management ?? undefined}
+      />
       <div className="dashboard-overview">
         <FinancialSummaryCards
           paidThisMonth={
-            teaching && profile.isSuccess ? (
-              <PaidThisMonth actor={session!.user.id} zone={zone} />
+            canShowPersonalFinance ? (
+              <PaidThisMonth overview={monthOverview} />
             ) : undefined
           }
         />
@@ -169,11 +193,6 @@ export function Dashboard() {
           />
         )}
       </div>
-      <DashboardShortcuts
-        staff={staff}
-        teaching={teaching}
-        clientAccount={clientAccount}
-      />
       {(!staff || clientAccount) && (
         <section className="panel dashboard-account-destination">
           <h2>{t(clientAccount ? "clientPortal" : "myCourses")}</h2>
@@ -189,11 +208,6 @@ export function Dashboard() {
           </div>
         </section>
       )}
-      <DashboardWidgets
-        actor={session!.user.id}
-        teaching={teaching}
-        jobCounts={jobSummary?.management ?? undefined}
-      />
       {staff && (
         <section
           className={
