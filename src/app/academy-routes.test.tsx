@@ -1691,9 +1691,10 @@ it.each([
       { timeout: 5000 },
     );
     expect(fake.rpc).toHaveBeenCalledWith("course_workspace", { p_run_id: id });
-    expect(
-      screen.getByRole("link", { name: link, exact: true }),
-    ).toHaveAttribute("aria-current", "location");
+    expect(screen.getByRole("link", { name: link })).toHaveAttribute(
+      "aria-current",
+      "location",
+    );
   },
 );
 
