@@ -158,13 +158,12 @@ test("Course source template plans ten real sessions and one linked net-only tea
         .getByLabel("Ort / Zugangslink", {exact: true})
         .fill(venue);
     await runDialog.getByRole("button", {name: "Weiter", exact: true}).click();
-    await runDialog
-        .getByLabel("Erster Unterrichtstag", {exact: true})
-        .fill("2037-07-06");
-    await runDialog
-        .getByRole("button", {name: "Terminvorschau erstellen", exact: true})
-        .click();
-    await runDialog.getByRole("button", {name: "Termine übernehmen", exact: true}).click();
+    for (const [index, day] of [6, 7, 8, 9, 10, 13, 14, 15, 16, 17].entries()) {
+        if (index) await runDialog.getByRole("button", {name: "Termin ergänzen", exact: true}).click();
+        const date = `2037-07-${String(day).padStart(2, "0")}`;
+        await runDialog.getByLabel(`Beginn ${index + 1}`, {exact: true}).fill(`${date}T09:00`);
+        await runDialog.getByLabel(`Ende ${index + 1}`, {exact: true}).fill(`${date}T17:00`);
+    }
     await expect(runDialog.getByLabel(/^Beginn \d+$/)).toHaveCount(10);
     await expect(runDialog.getByLabel(/^Ende \d+$/)).toHaveCount(10);
     await runDialog.getByRole("button", {name: "Weiter", exact: true}).click();
@@ -212,12 +211,12 @@ test("Course source template plans ten real sessions and one linked net-only tea
         .getByLabel("Voller Auftragspreis gesamt", {exact: true})
         .fill("1000");
     await page.getByRole("button", {name: "Weiter", exact: true}).click();
-    await page.getByRole("button", {name: "Zur Veröffentlichung prüfen", exact: true}).click();
+    await page.getByRole("button", {name: "Veröffentlichung prüfen", exact: true}).click();
     const offerReview = page.getByRole("dialog", {name: "Ausschreibung prüfen"});
     await expect(offerReview.getByText("Lehrauftrag mit Abrechnung", {exact: true})).toBeVisible();
     await offerReview.getByRole("button", {name: "In der Stellenbörse veröffentlichen", exact: true}).click();
     await expect(offerReview).toBeHidden();
-    const returnToAssignment = page.getByRole("link", {name: "Zurück zum Auftrag", exact: true});
+    const returnToAssignment = page.getByRole("link", {name: "Zurück zum Kurs", exact: true});
     await expect(returnToAssignment).toHaveAttribute("href", `/courses?run=${run.id}`);
     const created = await checked(
         service

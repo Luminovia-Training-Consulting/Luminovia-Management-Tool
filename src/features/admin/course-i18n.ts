@@ -10,7 +10,7 @@ const en = {
   detailsStep: "Assignment details",
   compensationStep: "Staffing and compensation",
   reviewStep: "Review and save",
-  reviewPublication: "Review for publication",
+  reviewPublication: "Review publication",
   guidedSourceHelp:
     "The company and sessions come from the course. You can edit the marketplace listing below.",
   agreedTotal: "Enter the agreed total for all scheduled sessions.",
@@ -32,7 +32,7 @@ const en = {
   returnToCourse: "Back to the assignment",
   openJob: "Open created teaching offer",
   publishOffer: "Publish in the marketplace",
-  saveOfferDraft: "Create private assignment",
+  saveOfferDraft: "Save assignment draft",
   publishedOffer: "Offer published in the marketplace.",
   savedOfferDraft:
     "Saved as a draft. Open the saved offer or review it for publication.",
@@ -96,7 +96,7 @@ const de: typeof en = {
   detailsStep: "Auftragsdaten",
   compensationStep: "Besetzung und Vergütung",
   reviewStep: "Prüfen und speichern",
-  reviewPublication: "Zur Veröffentlichung prüfen",
+  reviewPublication: "Veröffentlichung prüfen",
   guidedSourceHelp:
     "Unternehmen und Termine stammen aus dem Kurs. Den Anzeigentext für die Stellenbörse kannst du hier bearbeiten.",
   agreedTotal:
@@ -116,10 +116,10 @@ const de: typeof en = {
   listingTitle: "Titel der Stellenanzeige",
   listingDescription: "Beschreibung der Stellenanzeige",
   plan: "Kursplanung öffnen",
-  returnToCourse: "Zurück zum Auftrag",
+  returnToCourse: "Zurück zum Kurs",
   openJob: "Erstellten Auftrag öffnen",
   publishOffer: "In der Stellenbörse veröffentlichen",
-  saveOfferDraft: "Auftrag privat anlegen",
+  saveOfferDraft: "Auftragsentwurf speichern",
   publishedOffer: "Auftrag in der Stellenbörse veröffentlicht.",
   savedOfferDraft:
     "Als Entwurf gespeichert. Du kannst den gespeicherten Auftrag jetzt öffnen oder zur Veröffentlichung prüfen.",

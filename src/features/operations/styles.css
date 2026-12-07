@@ -421,26 +421,6 @@
   justify-self: start;
 }
 
-.course-session-tools > details {
-  min-inline-size: 0;
-  padding: 0;
-  border: 0;
-  border-block-start: 1px solid var(--line);
-  border-radius: 0;
-}
-
-.course-session-tools > details > summary {
-  min-block-size: 44px;
-  align-content: center;
-  cursor: pointer;
-  font-weight: 650;
-}
-
-.course-session-repeats .schedule-recurrence {
-  padding: 0 0 0.75rem;
-  border: 0;
-}
-
 @container (max-width: 28rem) {
   .course-session-fields .session-form-row {
     grid-template-columns: minmax(0, 1fr) 44px;
@@ -670,14 +650,6 @@
 .course-run-retained-sessions li {
   padding-block: 0.25rem;
   overflow-wrap: anywhere;
-}
-
-.course-run-archive {
-  min-width: 0;
-  margin: 0;
-  padding: 12px;
-  border: 1px solid var(--line);
-  border-radius: 12px;
 }
 
 .course-marketplace-state {

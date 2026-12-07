@@ -1303,7 +1303,25 @@ function JobForm({
               {draftText("previousStep")}
             </Button>
           )}
-          {step !== "reviewStep" && (
+          {step === "reviewStep" ? (
+            <>
+              <Button type="submit" variant="secondary" disabled={!canSave}>
+                {courseText("saveOfferDraft")}
+              </Button>
+              <Button
+                type="button"
+                disabled={!canSave}
+                onClick={(event) => {
+                  void handleSubmit(
+                    (values) => saveOffer(values, true),
+                    showInvalidStep,
+                  )(event);
+                }}
+              >
+                {courseText("reviewPublication")}
+              </Button>
+            </>
+          ) : (
             <Button
               type="button"
               disabled={create.isPending}
@@ -1312,25 +1330,6 @@ function JobForm({
               {draftText("nextStep")}
             </Button>
           )}
-        </div>
-      )}
-      {!done && step === "reviewStep" && (
-        <div className="form-actions">
-          <Button
-            type="button"
-            disabled={!canSave}
-            onClick={(event) => {
-              void handleSubmit(
-                (values) => saveOffer(values, true),
-                showInvalidStep,
-              )(event);
-            }}
-          >
-            {courseText("reviewPublication")}
-          </Button>
-          <Button type="submit" variant="secondary" disabled={!canSave}>
-            {courseText("saveOfferDraft")}
-          </Button>
         </div>
       )}
       {draft && !done && (

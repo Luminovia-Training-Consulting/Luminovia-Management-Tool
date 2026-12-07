@@ -47,16 +47,12 @@ import {
   OfferPublicationAction,
   refreshJobState,
 } from "@edition-course-offers";
-import { CourseSessionRecurrence } from "../learning/course-session-recurrence";
 import {
-  buildingBlockPlanningQuery,
   type CourseRun,
   type Organisation,
   templatePlanningBudgetQuery,
   type Template,
 } from "./data";
-import { CourseSessionBulkEdit } from "./course-session-bulk-edit";
-import { CourseSchedulePlanner } from "./course-schedule-planner";
 import {
   useCourseCreatorDraftSaver,
   type CourseCreatorDraft,
@@ -522,7 +518,6 @@ export function RunForm({
   companyOnly,
   focusTarget,
   canPrepareOffer,
-  canReadBlockPlanning,
   onDone,
   onBusy,
   onDraftPendingChange,
@@ -553,7 +548,6 @@ export function RunForm({
   companyOnly: boolean;
   focusTarget?: "schedule" | "organisation" | "delivery";
   canPrepareOffer: boolean;
-  canReadBlockPlanning: boolean;
   onDone: (
     result: "template" | "run",
     offerRun?: string,
@@ -714,13 +708,9 @@ export function RunForm({
     });
     return () => cancelAnimationFrame(frame);
   }, [focusTarget, setFocus]);
-  const { fields, append, remove, replace } = useFieldArray({
+  const { fields, append, remove } = useFieldArray({
     control,
     name: "sessions",
-  });
-  const lastSession = useWatch({
-    control,
-    name: `sessions.${Math.max(fields.length - 1, 0)}`,
   });
   const selectedTemplateId = useWatch({ control, name: "template_id" });
   const zone = useWatch({ control, name: "time_zone" });
@@ -740,16 +730,6 @@ export function RunForm({
   const currentOrganisation = organisations.find(
     (item) => item.id === original?.organisation_id,
   );
-  const blockPlanning = useQuery({
-    ...buildingBlockPlanningQuery(actor),
-    enabled:
-      canReadBlockPlanning && Boolean(selectedTemplate?.building_block_id),
-  });
-  const selectedBlock = canReadBlockPlanning
-    ? blockPlanning.data?.find(
-        (item) => item.id === selectedTemplate?.building_block_id,
-      )
-    : undefined;
   const needsContent = !original && !selectedTemplateId;
   const linkedJobs = academy ? [] : (original?.jobs ?? []);
   const canContinueToOffer =
@@ -793,9 +773,6 @@ export function RunForm({
   }, [linkedDetails]);
   const linkedRequest = useRef<{ payloadKey: string; id: string }>(undefined);
 
-  const hasActiveJob = linkedJobs.some(
-    ({ status }) => status === "published" || status === "filled",
-  );
   const withdrawableJobId =
     linkedJob?.status === "published" &&
     linkedDetails?.can_manage &&
@@ -1417,12 +1394,6 @@ export function RunForm({
                 }
               />
             ))}
-
-          {canReadBlockPlanning &&
-            selectedTemplate?.building_block_id &&
-            blockPlanning.isError && (
-              <ErrorState retry={() => void blockPlanning.refetch()} />
-            )}
         </div>
       </div>
       <div
@@ -1576,77 +1547,6 @@ export function RunForm({
               >
                 {t("addSession")}
               </Button>
-              <div className="course-session-tools">
-                <CourseSchedulePlanner
-                  zone={zone}
-                  suggestedDays={selectedBlock?.duration_days}
-                  suggestedStart={matchingPreset?.starts_at ?? undefined}
-                  suggestedEnd={matchingPreset?.ends_at ?? undefined}
-                  editedSessionCount={editedSessionCount}
-                  disabled={!online || save.isPending}
-                  onApply={replace}
-                />
-                {editedSessionCount > 1 && (
-                  <CourseSessionBulkEdit
-                    entries={fields.flatMap(({ id }, index) =>
-                      editedSessions[index]
-                        ? [{ id, row: editedSessions[index] }]
-                        : [],
-                    )}
-                    zone={zone}
-                    disabled={!online || save.isPending}
-                    canApply={(rows) =>
-                      Boolean(
-                        resolveCourseSessions(
-                          rows.filter(
-                            ({ starts_at, ends_at }) => starts_at || ends_at,
-                          ),
-                          zone,
-                          sessionOrigins,
-                        ),
-                      )
-                    }
-                    onApply={(changes) => {
-                      const byId = new Map(
-                        changes.map((entry) => [entry.id, entry.row]),
-                      );
-                      fields.forEach(({ id }, index) => {
-                        const adjusted = byId.get(id);
-                        if (!adjusted) return;
-                        setValue(
-                          `sessions.${index}.starts_at`,
-                          adjusted.starts_at,
-                          { shouldDirty: true, shouldValidate: true },
-                        );
-                        setValue(
-                          `sessions.${index}.ends_at`,
-                          adjusted.ends_at,
-                          {
-                            shouldDirty: true,
-                            shouldValidate: true,
-                          },
-                        );
-                      });
-                    }}
-                  />
-                )}
-                {lastSession && fields.length < 60 && (
-                  <details className="course-session-repeats">
-                    <summary>{creatorText("repeatLastSession")}</summary>
-                    <CourseSessionRecurrence
-                      anchor={lastSession}
-                      zone={zone}
-                      sessionCount={fields.length}
-                      disabled={!online || save.isPending}
-                      onAppend={(entries) =>
-                        append(entries, {
-                          focusName: `sessions.${fields.length}.starts_at`,
-                        })
-                      }
-                    />
-                  </details>
-                )}
-              </div>
             </>
           ) : (
             <>
@@ -1691,19 +1591,6 @@ export function RunForm({
           )}
         </fieldset>
       </div>
-      {original && (
-        <fieldset className="course-run-archive">
-          <legend>{t("courseArchive")}</legend>
-          <label className="checkbox-label">
-            <input
-              type="checkbox"
-              disabled={hasActiveJob}
-              {...register("archived")}
-            />
-            {t("archive")}
-          </label>
-        </fieldset>
-      )}
       {creator && (
         <Suspense fallback={<Loading />}>
           <CourseCreatorDraftSaveBar

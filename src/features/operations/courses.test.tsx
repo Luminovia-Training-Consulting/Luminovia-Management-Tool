@@ -1404,7 +1404,7 @@ it("keeps the course offer dialog and entered fee visible until the server confi
   await userEvent.click(
     await dialog.findByRole(
       "button",
-      { name: "Auftrag privat anlegen" },
+      { name: "Auftragsentwurf speichern" },
       { timeout: 5000 },
     ),
   );
@@ -1434,15 +1434,15 @@ it("keeps the course offer dialog and entered fee visible until the server confi
 
   await act(() => finishCommit());
   expect(
-    await dialog.findByRole("link", { name: "Zurück zum Auftrag" }),
+    await dialog.findByRole("link", { name: "Zurück zum Kurs" }),
   ).toHaveAttribute("href", `/courses?run=${runId}`);
   await waitFor(() => expect(close).toBeEnabled(), { timeout: 5000 });
   await userEvent.click(close);
   await waitFor(() =>
-    expect(screen.getByTestId("course-route")).toHaveTextContent(
-      `/courses?run=${runId}`,
-    ),
+    expect(dialog.queryByText(/Dozierendenhonorar/)).toBeNull(),
   );
+  expect(screen.getByTestId("course-route")).toHaveTextContent(/^\/courses$/);
+  expect(screen.queryByRole("dialog", { name: template.title })).toBeNull();
 });
 
 it("starts a linked assignment directly from the course row", async () => {
@@ -1914,7 +1914,7 @@ it("saves a new run as a draft and retries a failed run without duplicating the 
   });
 });
 
-it("appends an editable series to the last course session and preserves the local time over DST", async () => {
+it("adds editable session rows by hand and preserves the local time over DST", async () => {
   renderCourses();
   const user = userEvent.setup();
   const dialog = await newRun();
@@ -1924,16 +1924,12 @@ it("appends an editable series to the last course session and preserves the loca
   interval(dialog, "2030-03-17T09:00", "2030-03-17T10:00");
   await user.click(form.getByRole("button", { name: "Termin ergänzen" }));
   interval(dialog, "2030-03-24T09:00", "2030-03-24T10:00", 2);
-  const repeats = form.getByText("Letzten Termin wiederholen", { exact: true });
-  expect(repeats.closest("details")).not.toHaveAttribute("open");
-  await user.click(repeats);
-  await user.selectOptions(form.getByLabelText("Wiederholung"), "weekly");
-  fireEvent.change(form.getByLabelText("Anzahl der Termine"), {
-    target: { value: "2" },
-  });
-  await user.click(
-    form.getByRole("button", { name: "Wiederholungen ergänzen" }),
-  );
+  expect(form.queryByText("Letzten Termin wiederholen")).toBeNull();
+  expect(form.queryByText("Mehrere Termine bearbeiten")).toBeNull();
+  expect(form.queryByText("Termine planen")).toBeNull();
+  await user.click(form.getByRole("button", { name: "Termin ergänzen" }));
+  expect(form.getByLabelText("Beginn 3")).toHaveFocus();
+  interval(dialog, "2030-03-31T09:00", "2030-03-31T10:00", 3);
   expect(form.getByLabelText("Beginn 1")).toHaveValue("2030-03-17T09:00");
   expect(form.getByLabelText("Beginn 2")).toHaveValue("2030-03-24T09:00");
   expect(form.getByLabelText("Beginn 3")).toHaveValue("2030-03-31T09:00");
@@ -2867,10 +2863,8 @@ describe("course form failure and confirmation boundaries", () => {
     },
   );
 
-  it("treats regenerated planning rows as new minutes without inheriting the replaced session's hidden precision", async () => {
-    const blockId = "c4000000-0000-4000-8000-000000000001";
+  it("keeps stored start precision when a single session end is edited", async () => {
     renderCourses({
-      templates: [{ ...template, building_block_id: blockId }],
       runs: [
         {
           ...run,
@@ -2883,39 +2877,15 @@ describe("course form failure and confirmation boundaries", () => {
           ],
         },
       ],
-      blocks: [
-        {
-          id: blockId,
-          code: "DEMO",
-          duration_days: 1,
-          duration_hours: 1,
-          notes: "",
-          building_block_sources: [],
-        },
-      ],
     });
     await openRunEditor();
     const dialog = screen.getByRole("dialog", { name: "Bearbeiten" });
-    fireEvent.change(within(dialog).getByLabelText("Erster Unterrichtstag"), {
-      target: { value: "2030-04-01" },
+    fireEvent.change(within(dialog).getByLabelText("Ende 1"), {
+      target: { value: "2030-04-01T10:15" },
     });
-    fireEvent.change(within(dialog).getByLabelText("Tägliches Ende"), {
-      target: { value: "10:00" },
-    });
-    await userEvent.click(
-      within(dialog).getByRole("button", { name: "Terminvorschau erstellen" }),
-    );
     expect(state.rpc).not.toHaveBeenCalledWith(
       "save_course_run",
       expect.anything(),
-    );
-    expect(within(dialog).getByLabelText("Ende 1")).toHaveValue(
-      "2030-04-01T10:00",
-    );
-    await userEvent.click(
-      within(dialog).getByRole("button", {
-        name: "Termine im Formular ersetzen",
-      }),
     );
     await userEvent.click(
       within(dialog).getByRole("button", {
@@ -2928,8 +2898,8 @@ describe("course form failure and confirmation boundaries", () => {
       p_payload: expect.objectContaining({
         sessions: [
           {
-            starts_at: "2030-04-01T07:00:00.000Z",
-            ends_at: "2030-04-01T08:00:00.000Z",
+            starts_at: "2030-04-01T07:00:37.123Z",
+            ends_at: "2030-04-01T08:15:00.000Z",
           },
         ],
       }),

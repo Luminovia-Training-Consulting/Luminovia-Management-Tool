@@ -37,7 +37,7 @@ test("management prices its own offer and edits it before acceptance", async ({p
             new URL(response.url()).pathname.endsWith("/rest/v1/rpc/training_offer_creator_draft_action") &&
             response.request().postDataJSON()?.p_action === "commit",
     );
-    await page.getByRole("button", {name: "Auftrag privat anlegen", exact: true}).click();
+    await page.getByRole("button", {name: "Auftragsentwurf speichern", exact: true}).click();
     const created = await create;
     expect(created.ok()).toBe(true);
     const {job_id: id} = await created.json();

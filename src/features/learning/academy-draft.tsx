@@ -309,7 +309,6 @@ function AcademyCreatorFields({
       organisations={visible.organisations}
       companyOnly={false}
       canPrepareOffer={false}
-      canReadBlockPlanning={false}
       reloadCreator={reload}
       sourceSearch={
         <div className="form-row">

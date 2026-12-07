@@ -600,12 +600,7 @@ export function CoursesPage() {
   function closeOffer() {
     if (!offerRunId) return;
     setOfferToClose(undefined);
-    setCourseView(
-      seriesTemplate !== undefined && seriesResults.length
-        ? {}
-        : { run: offerRunId },
-      true,
-    );
+    setCourseView({}, true);
   }
   const unavailableRunLink =
     !offerRunId &&
@@ -2032,7 +2027,7 @@ export function CoursesPage() {
           if (!open) setTemplateEdit(undefined);
         }}
         title={t(templateEdit ? "edit" : "newTemplate")}
-        description={t("template")}
+        description={t("templateEditorDescription")}
       >
         <Suspense fallback={<Loading />}>
           <TemplateForm
@@ -2115,7 +2110,6 @@ export function CoursesPage() {
                 }
                 companyOnly={!manage}
                 canPrepareOffer={canPrepareOffer}
-                canReadBlockPlanning={manage}
                 onDraftPendingChange={setCreatorPending}
                 onBusy={setRunSaving}
                 onDone={(_result, offer, run) => {
@@ -2186,7 +2180,6 @@ export function CoursesPage() {
                 : focusTarget
             }
             canPrepareOffer={canPrepareOffer}
-            canReadBlockPlanning={manage}
             onBusy={setRunSaving}
             onDone={(result, offerRun, savedId) => {
               setRunEdit(undefined);

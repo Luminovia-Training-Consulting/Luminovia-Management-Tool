@@ -349,7 +349,7 @@ it("keeps an edited template budget through the assignment steps and saves only 
   await user.click(screen.getByRole("button", { name: "Weiter" }));
   expect(screen.getByText("Fictional guided assignment")).toBeVisible();
   await user.click(
-    screen.getByRole("button", { name: "Auftrag privat anlegen" }),
+    screen.getByRole("button", { name: "Auftragsentwurf speichern" }),
   );
   await waitFor(() =>
     expect(mock.rpc).toHaveBeenCalledWith(
@@ -399,7 +399,7 @@ it("asks for the price of a new course assignment and keeps its fixed total inde
 
   await user.click(screen.getByRole("button", { name: "Weiter" }));
   await user.click(
-    await screen.findByRole("button", { name: "Auftrag privat anlegen" }),
+    await screen.findByRole("button", { name: "Auftragsentwurf speichern" }),
   );
   await waitFor(() =>
     expect(mock.rpc).toHaveBeenCalledWith(
@@ -481,7 +481,7 @@ it("creates two per-position allocations sharing the trusted schedule and a sing
     .mockReturnValue(refresh);
   try {
     await user.click(
-      screen.getByRole("button", { name: "Auftrag privat anlegen" }),
+      screen.getByRole("button", { name: "Auftragsentwurf speichern" }),
     );
     expect(
       await screen.findByText(/Als Entwurf gespeichert\. Du kannst/),
@@ -519,7 +519,7 @@ it("creates two per-position allocations sharing the trusted schedule and a sing
   expect(calls[0][1]).not.toHaveProperty("p_platform_percent");
   expect(calls[0][1].p_payload).not.toHaveProperty("customer_name");
   expect(
-    screen.queryByRole("button", { name: "Auftrag privat anlegen" }),
+    screen.queryByRole("button", { name: "Auftragsentwurf speichern" }),
   ).not.toBeInTheDocument();
 });
 
@@ -547,7 +547,7 @@ it("retains the reviewed source during background changes and shows a stale-prev
   expect(screen.getByRole("heading", { name: source.title })).toBeVisible();
   await nextStep(user);
   await user.click(
-    screen.getByRole("button", { name: "Auftrag privat anlegen" }),
+    screen.getByRole("button", { name: "Auftragsentwurf speichern" }),
   );
   await screen.findByText(
     "Der Kurs wurde seit dieser Vorschau geändert. Prüfe den aktuellen Kurs und öffne sein Auftragsformular erneut.",
@@ -596,7 +596,7 @@ it("keeps fixed-total net offers consistent for management without submitting gr
   ).not.toBeInTheDocument();
   await nextStep(user);
   await user.click(
-    screen.getByRole("button", { name: "Auftrag privat anlegen" }),
+    screen.getByRole("button", { name: "Auftragsentwurf speichern" }),
   );
   await waitFor(() =>
     expect(
@@ -643,7 +643,7 @@ it("saves a scoped management override and previews the lecturer fee and platfor
   expect(screen.queryByText(/Standardanteil/)).not.toBeInTheDocument();
   await nextStep(user);
   await user.click(
-    screen.getByRole("button", { name: "Auftrag privat anlegen" }),
+    screen.getByRole("button", { name: "Auftragsentwurf speichern" }),
   );
   await screen.findByText(/Als Entwurf gespeichert\. Du kannst/);
   expect(mock.rpc).toHaveBeenCalledWith(
@@ -665,7 +665,7 @@ it("reviews a saved offer before publication and uses a fresh save key for a sec
     await completeCourseDetails(user);
     await user.click(
       await screen.findByRole("button", {
-        name: "Zur Veröffentlichung prüfen",
+        name: "Veröffentlichung prüfen",
       }),
     );
     await screen.findByRole("dialog", { name: "Ausschreibung prüfen" });
@@ -710,7 +710,7 @@ it("guides a jobs-only manager through standalone schedule validation and explic
     screen.queryByRole("spinbutton", { name: "Dozierendenplätze" }),
   ).not.toBeInTheDocument();
   expect(
-    screen.queryByRole("button", { name: "Auftrag privat anlegen" }),
+    screen.queryByRole("button", { name: "Auftragsentwurf speichern" }),
   ).not.toBeInTheDocument();
 
   fireEvent.change(screen.getByLabelText("Titel der Stellenanzeige"), {
@@ -777,7 +777,7 @@ it("guides a jobs-only manager through standalone schedule validation and explic
   );
 
   await user.click(
-    screen.getByRole("button", { name: "Zur Veröffentlichung prüfen" }),
+    screen.getByRole("button", { name: "Veröffentlichung prüfen" }),
   );
   const dialog = within(
     await screen.findByRole("dialog", { name: "Ausschreibung prüfen" }),
@@ -853,7 +853,7 @@ it("links a standalone offer to the selected company and uses its zone for the d
     }),
   ).not.toBeInTheDocument();
   await user.click(
-    screen.getByRole("button", { name: "Auftrag privat anlegen" }),
+    screen.getByRole("button", { name: "Auftragsentwurf speichern" }),
   );
   await waitFor(() =>
     expect(mock.rpc).toHaveBeenCalledWith(
@@ -896,10 +896,10 @@ it("blocks a course configured for internal staffing when its roster is empty", 
     }),
   ).not.toBeInTheDocument();
   expect(
-    screen.queryByRole("button", { name: "Auftrag privat anlegen" }),
+    screen.queryByRole("button", { name: "Auftragsentwurf speichern" }),
   ).not.toBeInTheDocument();
   expect(
-    screen.queryByRole("button", { name: "Zur Veröffentlichung prüfen" }),
+    screen.queryByRole("button", { name: "Veröffentlichung prüfen" }),
   ).not.toBeInTheDocument();
 });
 
@@ -913,7 +913,7 @@ it("uses the linked company zone for the default and sends that deadline as an i
   await waitFor(() => expect(deadline).toHaveValue("2038-05-31T23:59"));
   expect(deadline).toHaveAccessibleDescription(/Australia\/Brisbane/);
   await user.click(
-    screen.getByRole("button", { name: "Auftrag privat anlegen" }),
+    screen.getByRole("button", { name: "Auftragsentwurf speichern" }),
   );
   await waitFor(() =>
     expect(mock.rpc).toHaveBeenCalledWith(
@@ -1007,7 +1007,7 @@ it("saves a roster-only draft without prices and requires reviewing its eligibil
   ).not.toBeInTheDocument();
   await nextStep(user);
   await user.click(
-    screen.getByRole("button", { name: "Zur Veröffentlichung prüfen" }),
+    screen.getByRole("button", { name: "Veröffentlichung prüfen" }),
   );
   await screen.findByText(/Aktuell erfüllt keine Lehrkraft/);
   expect(
@@ -1058,7 +1058,7 @@ it("opens the existing draft when another tab saved it first", async () => {
   setup();
   await completeCourseDetails(user);
   await user.click(
-    await screen.findByRole("button", { name: "Auftrag privat anlegen" }),
+    await screen.findByRole("button", { name: "Auftragsentwurf speichern" }),
   );
   expect(
     await screen.findByRole("link", { name: "Entwurf öffnen" }),
@@ -1070,7 +1070,7 @@ it("publishes the saved draft using its ID and version without creating another 
   setup();
   await completeCourseDetails(user);
   await user.click(
-    await screen.findByRole("button", { name: "Auftrag privat anlegen" }),
+    await screen.findByRole("button", { name: "Auftragsentwurf speichern" }),
   );
   await user.click(
     await screen.findByRole("button", { name: "Ausschreibung prüfen" }),
@@ -1110,7 +1110,7 @@ it("keeps a company course offer in draft when the publication preview lacks tea
   setup();
   await completeCourseDetails(user);
   await user.click(
-    await screen.findByRole("button", { name: "Auftrag privat anlegen" }),
+    await screen.findByRole("button", { name: "Auftragsentwurf speichern" }),
   );
   await user.click(
     await screen.findByRole("button", { name: "Ausschreibung prüfen" }),
@@ -1175,7 +1175,7 @@ it("copies customer pricing only on explicit application and submits the exact p
   expect(screen.getByLabelText("Einheit")).toHaveValue("per_teaching_unit");
   await nextStep(user);
   await user.click(
-    screen.getByRole("button", { name: "Auftrag privat anlegen" }),
+    screen.getByRole("button", { name: "Auftragsentwurf speichern" }),
   );
   await waitFor(() =>
     expect(mock.rpc).toHaveBeenCalledWith(

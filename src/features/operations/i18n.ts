@@ -723,6 +723,10 @@ const pairs: Record<string, [string, string]> = {
   ],
   empty: ["Noch keine Einträge.", "No entries yet."],
   template: ["Kursvorlage", "Course template"],
+  templateEditorDescription: [
+    "Speichere wiederverwendbare Kursinhalte und eine optionale Preisvorgabe. Die Termine legst du später im Kursentwurf fest.",
+    "Save reusable course content and an optional price. Set the dates later in the course draft.",
+  ],
   examRequired: ["Klausur erforderlich", "Exam required"],
   teachingLanguage: ["Unterrichtssprache", "Teaching language"],
   teachingLanguageUnset: ["Nicht festgelegt", "Unspecified"],
@@ -850,8 +854,8 @@ const pairs: Record<string, [string, string]> = {
     "Open internal offer: {{title}}",
   ],
   offerEditorDescription: [
-    "Lege die Zielgruppe fest und speichere den Auftrag zur Vorschau.",
-    "Choose the audience and save the teaching offer for publication review.",
+    "Lege Zielgruppe und Vergütung fest. Der Entwurf bleibt intern, bis du die Veröffentlichung bestätigst.",
+    "Set the audience and compensation. The draft stays internal until you confirm publication.",
   ],
   offerPermissionRequired: [
     "Für das Anlegen und Veröffentlichen von Ausschreibungen brauchst du die Berechtigung zur Auftragsverwaltung.",

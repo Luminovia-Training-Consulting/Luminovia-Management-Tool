@@ -145,7 +145,7 @@ test("recovers a lost offer save receipt, restores newer edits and confirms once
     await page.getByLabel("Gesamtvergütung", { exact: true }).fill("2000");
     await page.getByRole("button", { name: "Weiter", exact: true }).click();
     await page
-      .getByRole("button", { name: "Auftrag privat anlegen", exact: true })
+      .getByRole("button", { name: "Auftragsentwurf speichern", exact: true })
       .click();
     await expect(page.getByText(/Als Entwurf gespeichert\. Du kannst/)).toBeVisible();
     const jobs = await checked(

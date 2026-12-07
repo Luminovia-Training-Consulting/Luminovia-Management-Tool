@@ -417,7 +417,7 @@ test("course workspace reviews and publishes a nonbillable company-only offer", 
     await form.getByRole("checkbox", {name: "Nur für eigene Dozierende ausschreiben"}).check();
     await expect(form.getByLabel("Voller Auftragspreis gesamt")).toHaveCount(0);
     await form.getByRole("button", {name: "Weiter", exact: true}).click();
-    await form.getByRole("button", {name: "Zur Veröffentlichung prüfen", exact: true}).click();
+    await form.getByRole("button", {name: "Veröffentlichung prüfen", exact: true}).click();
     const review = page.getByRole("dialog", {name: "Ausschreibung prüfen"});
     await expect(review.getByText("Eigene Dozierende des Unternehmens", {exact: true})).toBeVisible();
     await expect(review.getByText("Kein Honorar und keine Rechnung im Portal", {exact: true})).toBeVisible();
@@ -429,7 +429,7 @@ test("course workspace reviews and publishes a nonbillable company-only offer", 
     expect(saved.error).toBeNull();
     expect(saved.data).toMatchObject({status: "published", company_internal: true});
     const job = saved.data!.id;
-    await form.getByRole("link", {name: "Zurück zum Auftrag", exact: true}).click();
+    await form.getByRole("link", {name: "Zurück zum Kurs", exact: true}).click();
     await expect(details.getByText("Veröffentlicht", {exact: true})).toBeVisible();
     await expect(details.getByRole("link", {name: "Ausschreibung und Verlauf", exact: true})).toHaveAttribute("href", `/jobs/${job}`);
     await details.getByRole("button", {name: "Schließen", exact: true}).click();
@@ -513,14 +513,14 @@ test("continues from a course template to pricing and saves the linked offer dra
             candidate.url().endsWith("/training_offer_creator_draft_action")
             && candidate.postDataJSON()?.p_action === "commit",
         );
-        await offer.getByRole("button", {name: "Auftrag privat anlegen", exact: true}).click();
+        await offer.getByRole("button", {name: "Auftragsentwurf speichern", exact: true}).click();
         await request;
         await expect(offer.getByRole("button", {name: "Schließen", exact: true})).toBeDisabled();
         await expect(offer.getByRole("button", {name: "Zurück", exact: true})).toBeDisabled();
         await page.keyboard.press("Escape");
         await expect(offer.getByText("Voller Auftragspreis gesamt · 420,00 €", {exact: true})).toBeVisible();
         release();
-        await expect(offer.getByRole("link", {name: "Zurück zum Auftrag"})).toBeVisible();
+        await expect(offer.getByRole("link", {name: "Zurück zum Kurs"})).toBeVisible();
     } finally {
         release();
     }

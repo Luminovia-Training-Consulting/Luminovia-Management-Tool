@@ -59,7 +59,7 @@ test("per-position creation, authorized keyboard/pointer board and partial accep
     ).toBeVisible();
     await page.getByRole("button", {name: "Weiter", exact: true}).click();
     await page
-        .getByRole("button", {name: "Auftrag privat anlegen", exact: true})
+        .getByRole("button", {name: "Auftragsentwurf speichern", exact: true})
         .click();
     await expect(page.getByText(/Als Entwurf gespeichert\. Du kannst/)).toBeVisible();
     const created = await checked(

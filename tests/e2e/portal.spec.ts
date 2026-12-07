@@ -752,7 +752,7 @@ test("admin uses password-only access and publishes a five-session job through t
                 response.request().postDataJSON()?.p_action === "commit",
             {timeout: 25_000},
         ),
-        page.getByRole("button", {name: "Zur Veröffentlichung prüfen", exact: true}).click(),
+        page.getByRole("button", {name: "Veröffentlichung prüfen", exact: true}).click(),
     ]);
     expect(savedDraft.ok(), "The server confirms the private draft").toBe(true);
     const {job_id: publishedId} = await savedDraft.json();
