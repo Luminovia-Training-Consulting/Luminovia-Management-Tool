@@ -688,8 +688,8 @@ const pairs: Record<string, [string, string]> = {
   courseOverview: ["Kursübersicht", "Course overview"],
   courseTimeline: ["Kurszeitleiste", "Course timeline"],
   premiumOff: [
-    "Das Lernmodul dieses Unternehmens ist derzeit deaktiviert. Kursstammdaten und Termine bleiben verfügbar; Lerninhalte, Teilnehmendenfunktionen und Materialien sind gesperrt.",
-    "This company's learning module is currently OFF. Base course details and sessions remain available; learning content, participant features and materials are blocked.",
+    "Premium-LMS ist für dieses Unternehmen deaktiviert. Kursübersicht, Termine und freigegebene Standard-Materialien findest du im Kurs.",
+    "Premium LMS is disabled for this company. Open the course for its overview, sessions and shared Standard materials.",
   ],
   standardCourseCompleted: ["Kurs abgeschlossen", "Course completed"],
   standardH5pMaterials: ["Unbenotete H5P-Übungen", "Ungraded H5P activities"],
@@ -1144,6 +1144,14 @@ const pairs: Record<string, [string, string]> = {
   courseFileShared: [
     "Geprüfte Dateifassung für den Kurs freigegeben.",
     "Reviewed file version shared with the course.",
+  ],
+  courseFileAccountChanged: [
+    "Das angemeldete Konto hat gewechselt. Öffne den Kurs mit dem gewünschten Konto erneut.",
+    "The signed-in account changed. Reopen this course with the intended account.",
+  ],
+  courseFileSizeError: [
+    "Wähle eine Datei mit Inhalt und höchstens 10 MiB.",
+    "Select a non-empty file of up to 10 MiB.",
   ],
   courseFileUploadError: [
     "Die Format- und Inhaltsprüfung wurde nicht bestätigt. Prüfe Dateityp, Größe und Verbindung.",

@@ -119,3 +119,9 @@ The scoped Chromium review rendered seven combinations of German or English, lig
 The course workspace uses visible, colour-accented groups on desktop and a labelled section selector on mobile. Course-specific links focus the selected section after loading. The schedule, enrolments, participants, classes, course materials, teaching team, class log, exam setup and grading have distinct destinations.
 
 Chromium rendered eight combinations of role, language, light or dark theme, and widths of 320, 390 and 1440 pixels using fictional course responses. Every checked section opened in the viewport with keyboard focus. The examined views fit their containers and passed scoped axe checks. PostgreSQL separately verified course-scoped class log pagination and lecturer, management and company permissions. Academy route tests verified that links to schedule and materials are restored after sign-in.
+
+## 2026-12-07 — LMS role and layout review
+
+The internal LMS uses coloured navigation cards for the course directory, enrolment and assessment tools, course chat and preparation. The active course workspace has a single current item in the shared sidebar. Courses in the same row align their actions. On smaller screens the course navigation wraps and the focused heading stays visible below the sticky controls.
+
+A scoped Chromium sweep used fictional management, admin, lecturer, participant and company projections in German and English, with light and dark themes and widths of 320, 390, 960 and 1440 pixels. It checked course navigation, visible keyboard focus, active-state contrast, horizontal overflow, card alignment and accessibility rules. Business permissions, upload/version states and grade release are checked separately in the component and PostgreSQL suites.

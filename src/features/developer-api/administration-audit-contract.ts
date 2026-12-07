@@ -43,7 +43,7 @@ export const administrationAuditPaths = {
       tags: ["Administrative audit"],
       summary: "Read the 30-day administration audit trail",
       description:
-        "Requires current administration or management audit authority. The requested half-open date range and cursor query only events retained within the last 30 days. Payments show amounts and currency only with the corresponding current finance authority. Use both fields of next_cursor.",
+        "Requires current administration or management audit authority. The requested half-open date range and cursor query only events retained within the last 30 days. Payments show amounts and currency only with the corresponding current finance authority. Course file shares and preparation changes expose the action, actor and course ID. Private file names, access details and teaching content are omitted. Use both fields of next_cursor.",
       requestBody: {
         required: false,
         content: { "application/json": { schema: z.toJSONSchema(query) } },

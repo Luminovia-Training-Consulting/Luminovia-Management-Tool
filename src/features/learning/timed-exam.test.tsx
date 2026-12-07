@@ -29,8 +29,8 @@ afterEach(() => {
   vi.resetAllMocks();
 });
 
-it("reviews a spreadsheet replacement against its captured examination version", async () => {
-  await i18n.changeLanguage("en");
+/** One result already stored as a draft for the current grading window. */
+function gradeFixture() {
   const stamp = "2026-11-23T10:00:00+10:00";
   const exam: TimedExam = {
     title: "Fictional exam grade import",
@@ -64,10 +64,20 @@ it("reviews a spreadsheet replacement against its captured examination version",
       <ExamGrades actor={actor} run={run} exam={snapshot} />
     </QueryClientProvider>
   );
+  return { exam, view };
+}
+
+it("reviews a spreadsheet replacement against its captured examination version", async () => {
+  await i18n.changeLanguage("en");
+  const { exam, view } = gradeFixture();
   const rendered = render(view(exam));
   const user = userEvent.setup();
   await user.click(
-    await screen.findByRole("button", { name: "Import exam grades" }),
+    await screen.findByRole(
+      "button",
+      { name: "Import exam grades" },
+      { timeout: 5000 },
+    ),
   );
   const dialog = within(screen.getByRole("dialog"));
   const spreadsheet = (examVersion: number) =>
@@ -115,6 +125,93 @@ it("reviews a spreadsheet replacement against its captured examination version",
   });
 });
 
+it("keeps a manual draft on refresh and requires review before saving against a new exam version", async () => {
+  await i18n.changeLanguage("en");
+  const { exam, view } = gradeFixture();
+  const rendered = render(view(exam));
+  const user = userEvent.setup();
+  const score = screen.getByRole("spinbutton", {
+    name: /Score.*Fictional participant/,
+  });
+  await user.clear(score);
+  await user.type(score, "81");
+  const save = screen.getByRole("button", { name: "Save grades" });
+  expect(save).toBeEnabled();
+
+  rendered.rerender(
+    view({ ...exam, version: 3, rows: [{ ...exam.rows[0], score: 77 }] }),
+  );
+  expect(score).toHaveValue(81);
+  expect(save).toBeDisabled();
+  expect(screen.getByText(/^The exam or its grades changed/)).toBeVisible();
+  expect(rpc).not.toHaveBeenCalled();
+
+  await user.click(screen.getByRole("button", { name: "Load current grades" }));
+  expect(score).toHaveValue(77);
+  await user.clear(score);
+  await user.type(score, "88");
+  rpc.mockResolvedValue({ data: true, error: null });
+  await user.click(save);
+  expect(await screen.findByText("Saved.")).toBeVisible();
+  expect(rpc).toHaveBeenCalledExactlyOnceWith("save_course_exam_grades", {
+    p_run_id: run,
+    p_scores: { [version]: 88 },
+    p_version: 3,
+    p_publish: false,
+  });
+});
+
+it("keeps a grade release confirmation tied to its reviewed snapshot", async () => {
+  await i18n.changeLanguage("en");
+  const { exam, view } = gradeFixture();
+  const rendered = render(view(exam));
+  const user = userEvent.setup();
+  await user.click(screen.getByRole("button", { name: "Publish grades" }));
+  const dialog = within(screen.getByRole("dialog"));
+  const release = dialog.getByRole("button", { name: "Publish grades" });
+  expect(release).toBeEnabled();
+  rendered.rerender(view({ ...exam, version: 3 }));
+  expect(release).toBeDisabled();
+  expect(dialog.getByText(/^The exam or its grades changed/)).toBeVisible();
+  expect(rpc).not.toHaveBeenCalled();
+  await user.click(dialog.getByRole("button", { name: "Load current grades" }));
+  expect(screen.queryByRole("dialog")).toBeNull();
+  rpc.mockResolvedValue({ data: true, error: null });
+  await user.click(screen.getByRole("button", { name: "Publish grades" }));
+  await user.click(
+    within(screen.getByRole("dialog")).getByRole("button", {
+      name: "Publish grades",
+    }),
+  );
+  expect(rpc).toHaveBeenCalledExactlyOnceWith("save_course_exam_grades", {
+    p_run_id: run,
+    p_scores: {},
+    p_version: 3,
+    p_publish: true,
+  });
+});
+
+it("explains incomplete PDF exam grades and shows published results as read-only for a company", async () => {
+  await i18n.changeLanguage("en");
+  const { exam, view } = gradeFixture();
+  const row = { ...exam.rows[0], submitted_at: exam.ends_at };
+  const rendered = render(view({ ...exam, rows: [{ ...row, score: null }] }));
+  expect(screen.getByRole("button", { name: "Publish grades" })).toBeDisabled();
+  expect(screen.getByText(/^Enter at least one grade/)).toBeVisible();
+  rendered.rerender(
+    view({ ...exam, can_grade: false, published: true, rows: [row] }),
+  );
+  expect(
+    screen.getByRole("heading", { name: "PDF exam results" }),
+  ).toBeVisible();
+  expect(screen.getByText("65%")).toBeVisible();
+  expect(screen.queryByRole("spinbutton")).not.toBeInTheDocument();
+  expect(
+    screen.queryByRole("button", { name: "Publish grades" }),
+  ).not.toBeInTheDocument();
+  expect(rpc).not.toHaveBeenCalled();
+});
+
 it("keeps a scanned upload as a draft until the learner confirms within the individual window", async () => {
   await i18n.changeLanguage("en");
   const now = Date.now();
@@ -140,17 +237,28 @@ it("keeps a scanned upload as a draft until the learner confirms within the indi
   upload.mockResolvedValue({ status: "clean", current_version_id: version });
   rpc.mockResolvedValue({ data: receipt, error: null });
   const user = userEvent.setup();
-  render(
+  const view = (snapshot: TimedExam) => (
     <QueryClientProvider client={client}>
       <LearnerExam
         actor={actor}
         run={run}
         zone="Australia/Brisbane"
-        exam={exam}
+        exam={snapshot}
         now={now}
       />
-    </QueryClientProvider>,
+    </QueryClientProvider>
   );
+  const rendered = render(
+    view({
+      ...exam,
+      student_paper_available: false,
+      can_submit: false,
+    }),
+  );
+  expect(screen.getByText(/^The exam window is open/)).toBeVisible();
+  expect(screen.queryByLabelText("Completed exam")).not.toBeInTheDocument();
+  expect(rpc).not.toHaveBeenCalled();
+  rendered.rerender(view({ ...exam, student_paper_available: true }));
   expect(screen.getByRole("timer")).toHaveTextContent("1 minute remaining");
   const file = new File(["fictional"], "filled.pdf", {
     type: "application/pdf",

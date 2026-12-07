@@ -65,9 +65,19 @@ export function CompanyPremiumControl({
       setRequested(null);
       setConfirmationStep(1);
       requestId.current = null;
-      await cache.invalidateQueries({
-        queryKey: ["operations", "company-premium", actor],
-      });
+      await Promise.all([
+        cache.invalidateQueries({
+          queryKey: ["operations", "company-premium", actor],
+        }),
+        cache.invalidateQueries({
+          queryKey: [
+            "operations",
+            "company-lms-activation",
+            actor,
+            setting.organisation_id,
+          ],
+        }),
+      ]);
     },
     onError: () => {
       setNotice("failed");

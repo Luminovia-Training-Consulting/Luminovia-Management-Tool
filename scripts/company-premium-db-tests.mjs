@@ -141,9 +141,19 @@ await withTestDatabase("company_premium_test", async ({sql, actor}) => {
                 `select count(*) from private.company_premium_audit where organisation_id in ('${companyA}','${companyB}')`,
             );
             assert.equal(audit, "4");
-            roomA = await rpc(admin, "create_chat_group", [
-                "Fictional company A room", [admin], "participant_course", jobA,
+            await assert.rejects(rpc(client, "academy_ensure_course_chat", [runA]), /42501/);
+            await assert.rejects(rpc(participant, "academy_ensure_course_chat", [runA]), /42501/);
+            await assert.rejects(rpc(lecturer, "academy_ensure_course_chat", [runA]), /42501/);
+            const firstPosts = await Promise.all([
+                rpc(admin, "academy_ensure_course_chat", [runA]),
+                rpc(admin, "academy_ensure_course_chat", [runA]),
             ]);
+            roomA = firstPosts[0];
+            assert.equal(firstPosts[1], roomA);
+            await assert.rejects(rpc(secondAdmin, "academy_ensure_course_chat", [runA]), /42501/);
+            await assert.rejects(rpc(admin, "create_chat_group", [
+                "Duplicate participant room", [], "participant_course", jobA,
+            ]), /23505/);
             assert.equal(await sql(`select count(*) from public.chat_members where room_id=${q(roomA)} and user_id in (${q(participant)},${q(lecturer)}) and removed_at is null`), "2");
         },
     );
@@ -311,7 +321,7 @@ await withTestDatabase("company_premium_test", async ({sql, actor}) => {
             await sql(`delete from public.chat_members where room_id=${q(roomA)} and user_id=${q(participant)}`);
             await rpc(admin, "manage_course_enrolment", [runA, participant, "enrolled"]);
             assert.equal(await sql(`select count(*) from public.chat_members where room_id=${q(roomA)} and user_id=${q(participant)} and removed_at is null`), "1");
-            assert.deepEqual(await rpc(participant, "course_chat_rooms", [runA]), [{id: roomA, title: "Fictional company A room", can_post: true}]);
+            assert.deepEqual(await rpc(participant, "course_chat_rooms", [runA]), [{id: roomA, title: "Fictional retained LMS course", can_post: true}]);
             await assert.rejects(rpc(lecturer, "course_chat_messages", [roomB, null, null, 50]), /42501/);
             await assert.rejects(rpc(participant, "course_chat_messages", [randomUUID(), null, null, 50]), /42501/);
             await assert.rejects(actor(participant,
@@ -335,7 +345,7 @@ await withTestDatabase("company_premium_test", async ({sql, actor}) => {
                 /Invalid message/,
             );
             assert.equal("document_id" in messages[0], false);
-            assert.deepEqual(await rpc(client, "course_chat_rooms", [runA]), [{id: roomA, title: "Fictional company A room", can_post: false}]);
+            assert.deepEqual(await rpc(client, "course_chat_rooms", [runA]), [{id: roomA, title: "Fictional retained LMS course", can_post: false}]);
             assert.deepEqual(await rpc(client, "course_chat_messages", [roomA, null, null, 50]), messages);
             await assert.rejects(rpc(client, "course_chat_messages", [roomB, null, null, 50]), /42501/);
             await assert.rejects(rpc(client, "send_course_chat_message", [roomA, "Rejected company post", randomUUID()]), /42501/);
@@ -509,6 +519,7 @@ await withTestDatabase("company_premium_test", async ({sql, actor}) => {
             await assert.rejects(rpc(admin, "create_chat_group", [
                 "Blocked OFF course", [admin], "participant_course", jobA,
             ]), /42501/);
+            await assert.rejects(rpc(admin, "academy_ensure_course_chat", [runA]), /42501/);
             assert.deepEqual(await rpc(participant, "course_chat_rooms", [runB]), [{id: roomB, title: "Fictional company B room", can_post: true}]);
             assert.equal((await rpc(participant, "course_chat_messages", [roomB, null, null, 50])).length, 1);
             const visibleChats = await rpc(participant, "unified_search", [

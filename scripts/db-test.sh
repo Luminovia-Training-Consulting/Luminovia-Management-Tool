@@ -28,6 +28,8 @@ node scripts/training-course-reuse-db-tests.mjs
 node scripts/jobs-capacity-db-tests.mjs
 node scripts/partial-replacement-db-tests.mjs
 node scripts/company-lecturer-access-db-tests.mjs
+node scripts/company-employee-accounts-db-tests.mjs
+node scripts/company-lms-activation-db-tests.mjs
 node scripts/sales-pipeline-retirement-db-tests.mjs
 node scripts/course-authoring-db-tests.mjs
 node scripts/academy-course-authoring-db-tests.mjs

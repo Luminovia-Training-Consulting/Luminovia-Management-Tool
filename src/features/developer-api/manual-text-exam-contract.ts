@@ -98,7 +98,10 @@ export function manualTextExamPaths(academy: boolean) {
         operationId: "updateCourseTextExam",
         summary: "Save, submit, publish or assess a text exam",
         description:
-          "Managers save and publish versioned papers and may set an individual time allowance of 0 to 480 minutes for a published sitting before it opens. Candidates save or submit their own answers during their effective window. Current staff draft or release a grade for submitted work after the assessment closes. The import_reviews command saves up to 25 submitted attempts as draft question marks in one batch, using each expected review revision. Supply the current paper, answer or review revision as applicable to each command.",
+          (academy
+            ? "Course managers save and publish versioned papers in an active Premium Academy. "
+            : "Course managers and currently assigned lecturers can save and publish versioned papers in the internal Premium course. ") +
+          "A current course manager may set 0–480 extra minutes for a published sitting before it opens. Candidates save and submit only their own answers during their effective window. Current course staff draft or release grades for submitted work after all applicable deadlines. The import_reviews command saves up to 25 draft reviews using their reviewed revisions. Supply the current paper, answer or review revision for each command.",
         tags: ["Text exams"],
         security,
         ...(academy ? { "x-portal-licence": "active" } : {}),

@@ -84,12 +84,7 @@ export function CourseChat({
     rooms.data?.find((candidate) => candidate.id === selected) ??
     rooms.data?.[0];
   return (
-    <section
-      id="course-chat"
-      tabIndex={-1}
-      className="panel learning-panel"
-      aria-label={t("title")}
-    >
+    <section className="panel learning-panel" aria-label={t("title")}>
       <h2>{t("title")}</h2>
       {showProtection && (
         <CourseChatProtection key={`${actor}:${run}`} actor={actor} run={run} />

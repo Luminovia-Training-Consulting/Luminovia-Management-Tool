@@ -17,6 +17,7 @@ import i18n from "../../lib/i18n";
 
 const fake = vi.hoisted(() => ({
   rpc: vi.fn(),
+  signingActor: "learner-a",
   upload: vi.fn(),
   academyUpload: vi.fn(),
   workspace: {} as CourseWorkspace,
@@ -34,6 +35,11 @@ vi.mock("../auth/auth-context", () => ({
 vi.mock("../../lib/supabase", () => ({
   db: () => ({
     ...fake,
+    auth: {
+      getSession: async () => ({
+        data: { session: { user: { id: fake.signingActor } } },
+      }),
+    },
     from: () => ({
       select: () => ({
         eq: async () => ({
@@ -224,7 +230,13 @@ beforeEach(async () => {
                               resolve,
                             )
                           : Promise.resolve(
-                              fake.pending ?? { id: null, saved: true },
+                              fake.pending ?? {
+                                id:
+                                  args?.p_action === "resource_share"
+                                    ? "shared-version"
+                                    : null,
+                                saved: true,
+                              },
                             ).then((data) =>
                               resolve({
                                 data,
@@ -237,6 +249,7 @@ beforeEach(async () => {
       };
       return request;
     });
+  fake.signingActor = "learner-a";
   fake.upload.mockReset();
   fake.academyUpload.mockReset();
 });
@@ -595,6 +608,7 @@ describe("connected course workspace", () => {
       "course-a",
       expect.any(String),
       expect.any(Function),
+      "learner-a",
     );
     expect(fake.upload).not.toHaveBeenCalled();
     const shares = fake.rpc.mock.calls.filter(
@@ -890,7 +904,7 @@ describe("connected course workspace", () => {
     expect(document.getElementById("course-chat")).toBeInTheDocument();
     await user.selectOptions(mobileSelect, "course-overview");
     expect(mobileSelect).toHaveValue("course-overview");
-    expect(document.getElementById("course-chat")?.parentElement).toHaveClass(
+    expect(document.getElementById("course-chat")).toHaveClass(
       "course-room-section-inactive",
     );
   });
@@ -1185,6 +1199,65 @@ describe("connected course workspace", () => {
     );
   });
 
+  it("names the company view Exam results and keeps the separate evaluation anchor unique", async () => {
+    fake.workspace.access = {
+      manager: false,
+      teacher: false,
+      learner: false,
+      client: true,
+      staff: false,
+      lms_enabled: true,
+    };
+    fake.workspace.exams = {
+      required: true,
+      version: 1,
+      can_edit: true,
+      documents: [],
+    };
+    const stamp = "2026-03-10T10:00:00Z";
+    fake.learningReads.course_exam_state = {
+      title: "Fictional published exam",
+      visible_from: stamp,
+      starts_at: stamp,
+      ends_at: stamp,
+      pass_percent: 60,
+      version: 1,
+      required: true,
+      published: true,
+      open: false,
+      grading_open: true,
+      can_submit: false,
+      can_grade: false,
+      submitted_at: null,
+      draft: null,
+      rows: [],
+    };
+    fake.learningReads.course_evaluations = {
+      completed: true,
+      writable: true,
+      targets: [],
+      summaries: [],
+      mine: [],
+    };
+    setup("#course-exam-results");
+    const nav = await screen.findByRole("navigation", {
+      name: "Bereiche im Kursraum",
+    });
+    const results = await within(nav).findByRole("link", {
+      name: "Klausurergebnisse",
+    });
+    expect(results).toHaveAttribute("aria-current", "location");
+    expect(
+      within(nav).queryByRole("link", { name: "Klausuren korrigieren" }),
+    ).toBeNull();
+    await userEvent.click(
+      within(nav).getByRole("link", { name: "Kursbewertungen" }),
+    );
+    const target = document.querySelectorAll("#course-evaluations");
+    expect(target).toHaveLength(1);
+    await waitFor(() => expect(target[0]).toHaveFocus());
+  });
+
   it("opens a learner's published text exam without authoring or PDF controls", async () => {
     fake.workspace.access = {
       manager: false,
@@ -1462,7 +1535,12 @@ describe("connected course workspace", () => {
     await waitFor(() =>
       expect(fake.upload).toHaveBeenCalledWith(
         expect.objectContaining({ name: "Fictional-course.pdf" }),
-        { scope: "personal", kind: "material", clientId: expect.any(String) },
+        {
+          scope: "personal",
+          kind: "material",
+          clientId: expect.any(String),
+          expectedActor: "learner-a",
+        },
         expect.any(Function),
       ),
     );
@@ -1480,6 +1558,77 @@ describe("connected course workspace", () => {
       ),
     );
   });
+  it("rejects an empty course file before upload", async () => {
+    const user = userEvent.setup();
+    setup("#course-materials");
+    const file = await screen.findByLabelText("Datei auswählen");
+    await user.upload(
+      file,
+      new File([], "empty.pdf", { type: "application/pdf" }),
+    );
+    expect(file).toHaveAttribute("aria-invalid", "true");
+    expect(
+      screen.getByText("Wähle eine Datei mit Inhalt und höchstens 10 MiB."),
+    ).toBeVisible();
+    expect(
+      screen.getByRole("button", { name: "Datei prüfen und freigeben" }),
+    ).toBeDisabled();
+    expect(fake.upload).not.toHaveBeenCalled();
+  });
+
+  it("does not publish an uploaded version when the signed-in actor changes", async () => {
+    fake.upload.mockImplementation(async () => {
+      fake.signingActor = "other-actor";
+      return { status: "clean", current_version_id: "new-clean-version" };
+    });
+    const user = userEvent.setup();
+    setup("#course-materials");
+    const input = (await screen.findByLabelText(
+      "Datei auswählen",
+    )) as HTMLInputElement;
+    await user.upload(
+      input,
+      new File(["Fictional PDF"], "review.pdf", { type: "application/pdf" }),
+    );
+    fireEvent.submit(input.form!);
+    expect(
+      await screen.findByText(/Das angemeldete Konto hat gewechselt/),
+    ).toBeVisible();
+    expect(fake.rpc).not.toHaveBeenCalledWith(
+      "course_workspace_action",
+      expect.objectContaining({ p_action: "resource_share" }),
+    );
+  });
+
+  it("requires a real resource receipt before showing a successful course share", async () => {
+    fake.upload.mockResolvedValue({
+      status: "clean",
+      current_version_id: "checked-file-version",
+    });
+    fake.pending = Promise.resolve({ id: null, saved: true });
+    setup("#course-materials");
+    const input = (await screen.findByLabelText(
+      "Datei auswählen",
+    )) as HTMLInputElement;
+    await userEvent.upload(
+      input,
+      new File(["Fictional PDF"], "review.pdf", { type: "application/pdf" }),
+    );
+    fireEvent.submit(input.form!);
+    expect(await screen.findByText(/Dateiprüfung ist bestätigt/)).toBeVisible();
+    expect(
+      screen.queryByText("Geprüfte Dateifassung für den Kurs freigegeben."),
+    ).toBeNull();
+    fake.pending = Promise.resolve({ id: "confirmed-resource", saved: true });
+    fireEvent.submit(input.form!);
+    expect(
+      await screen.findByText(
+        "Geprüfte Dateifassung für den Kurs freigegeben.",
+      ),
+    ).toBeVisible();
+    expect(fake.upload).toHaveBeenCalledTimes(1);
+  });
+
   it("retries an unconfirmed lecturer share with the same audience and checked version", async () => {
     fake.upload.mockResolvedValue({
       status: "clean",

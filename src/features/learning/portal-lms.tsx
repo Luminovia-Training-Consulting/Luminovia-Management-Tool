@@ -6,9 +6,11 @@ import {
   ArrowRight,
   BookOpen,
   ClipboardCheck,
+  ListTodo,
   FileText,
   GraduationCap,
   ListChecks,
+  MessagesSquare,
   NotebookPen,
   Star,
   Users,
@@ -46,6 +48,11 @@ const CompanyDirectory = lazy(() =>
     default: module.CompanyLmsDirectory,
   })),
 );
+const Readiness = lazy(() =>
+  import("../readiness/readiness").then((module) => ({
+    default: module.CourseReadinessPage,
+  })),
+);
 const Delivery = lazy(() =>
   import("../changes/delivery").then((module) => ({
     default: module.DeliveryPage,
@@ -75,6 +82,8 @@ const tools = [
   ["programmes", ListChecks, "violet"],
   ["exams", ClipboardCheck, "amber"],
   ["materials", FileText, "blue"],
+  ["courseChat", MessagesSquare, "coral"],
+  ["readiness", ListTodo, "amber"],
   ["classLog", NotebookPen, "mint"],
   ["reviews", Star, "violet"],
 ] as const;
@@ -82,7 +91,7 @@ const tools = [
 type Tool = (typeof tools)[number][0];
 type CourseTool = Exclude<
   Tool,
-  "courses" | "classLog" | "reviews" | "programmes"
+  "courses" | "classLog" | "reviews" | "programmes" | "readiness"
 >;
 type Action = { label: string; anchor: string };
 
@@ -92,6 +101,7 @@ const courseActions = {
   curriculum: { label: "openCurriculum", anchor: "course-curriculum" },
   exams: { label: "openExams", anchor: "course-exam" },
   materials: { label: "openMaterials", anchor: "course-materials" },
+  courseChat: { label: "openCourseChat", anchor: "course-chat" },
 } satisfies Record<CourseTool, Action>;
 
 /** Derive available actions once the selected course has returned its current audience. */
@@ -115,6 +125,8 @@ function actionsFor(tool: CourseTool, course: CourseWorkspace): Action[] {
       return course.lms_enabled && (staff || learner)
         ? [courseActions.curriculum]
         : [];
+    case "courseChat":
+      return course.lms_enabled ? [courseActions.courseChat] : [];
     case "exams": {
       if (!course.lms_enabled) return [];
       const actions: Action[] = [];
@@ -395,6 +407,7 @@ export function PortalLms({ legacy }: { legacy?: "classLog" | "reviews" }) {
       return access.courseStaff || access.organisationParticipants;
     if (tool === "programmes") return access.programmes;
     if (tool === "classLog") return access.classLog;
+    if (tool === "readiness") return access.readiness;
     if (tool === "reviews") return access.review;
     return access.workspace;
   });
@@ -411,10 +424,11 @@ export function PortalLms({ legacy }: { legacy?: "classLog" | "reviews" }) {
     tool !== "courses" &&
     tool !== "reviews" &&
     tool !== "classLog" &&
-    tool !== "programmes";
+    tool !== "programmes" &&
+    tool !== "readiness";
   return (
     <div className="portal-lms">
-      {tool !== "classLog" && tool !== "reviews" && (
+      {tool !== "classLog" && tool !== "reviews" && tool !== "readiness" && (
         <PageHeading
           title={t("title")}
           description={tool === "courses" ? t("description") : undefined}
@@ -444,6 +458,7 @@ export function PortalLms({ legacy }: { legacy?: "classLog" | "reviews" }) {
             <Invitations actor={actor} />
           )}
           {tool === "courses" && <CourseDirectory actor={actor} />}
+          {tool === "readiness" && <Readiness />}
           {((tool === "classes" && access.organisationClasses) ||
             (tool === "participants" && access.organisationParticipants)) && (
             <CompanyDirectory

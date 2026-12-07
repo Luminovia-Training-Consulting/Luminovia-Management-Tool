@@ -35,6 +35,14 @@ const copy = {
     "The exam has not opened yet.",
   ],
   ended: ["Das Zeitfenster ist beendet.", "The exam window has closed."],
+  waitForPaper: [
+    "Das Zeitfenster läuft. Die Kursleitung muss das Aufgabenblatt noch freigeben, bevor du abgeben kannst.",
+    "The exam window is open. The course team must publish the paper before you can submit.",
+  ],
+  submissionUnavailable: [
+    "Die Abgabe ist derzeit nicht verfügbar.",
+    "Submission is currently unavailable.",
+  ],
   file: ["Ausgefüllte Klausur", "Completed exam"],
   stage: ["Datei hochladen", "Upload file"],
   scanReady: [
@@ -53,6 +61,27 @@ const copy = {
   grade: ["Erreicht (%)", "Score (%)"],
   saveDraft: ["Bewertungen speichern", "Save grades"],
   publish: ["Bewertungen veröffentlichen", "Publish grades"],
+  gradingWait: [
+    "Die Korrektur beginnt nach Ablauf aller individuellen Abgabefristen.",
+    "Grading opens after all individual submission deadlines have passed.",
+  ],
+  noGradeParticipants: [
+    "Noch keine Teilnehmenden für diese Klausur.",
+    "There are no participants for this exam yet.",
+  ],
+  gradeConflict: [
+    "Die Klausur oder ihre Bewertungen wurden geändert. Lade die aktuellen Bewertungen, bevor du weiterarbeitest. Lokale Eingaben werden dabei verworfen.",
+    "The exam or its grades changed. Load the current grades before continuing. This discards unsaved edits.",
+  ],
+  reviewCurrentGrades: ["Aktuelle Bewertungen laden", "Load current grades"],
+  invalidGrade: [
+    "Gib einen ganzen Prozentwert zwischen 0 und 100 ein.",
+    "Enter a whole percentage from 0 to 100.",
+  ],
+  publishIncomplete: [
+    "Vergib mindestens eine Bewertung und korrigiere alle eingereichten Klausuren, bevor du die Ergebnisse veröffentlichst.",
+    "Enter at least one grade and mark every submitted exam before publishing.",
+  ],
   publishHint: [
     "Veröffentlichte Bewertungen sind für die jeweiligen Teilnehmenden und berechtigte Unternehmen sichtbar.",
     "Published grades are visible to each participant and authorised company viewers.",
@@ -61,6 +90,7 @@ const copy = {
   notSubmitted: ["Keine Abgabe", "No submission"],
   downloadSubmission: ["Abgabe herunterladen", "Download submission"],
   results: ["Klausurergebnisse", "Exam results"],
+  pdfResults: ["Ergebnisse der PDF-Klausur", "PDF exam results"],
   average: ["Durchschnitt {{score}}", "Average {{score}}"],
   scoped: [
     "Durchschnitt der für dich freigegebenen Kurse.",

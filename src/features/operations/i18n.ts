@@ -512,6 +512,39 @@ const pairs: Record<string, [string, string]> = {
   premiumEnabled: ["Premium LMS EIN", "Premium LMS ON"],
   premiumDisabled: ["Premium LMS AUS", "Premium LMS OFF"],
   premiumVersion: ["Version {{version}}", "Version {{version}}"],
+  lmsActivationTitle: ["LMS für {{name}}", "LMS for {{name}}"],
+  lmsActivationStandard: [
+    "Standard umfasst Klassen, Teilnehmende, Materialien und Anwesenheit.",
+    "Standard includes classes, participants, materials and attendance.",
+  ],
+  lmsActivationDelegate: [
+    "Unternehmen darf sein freigegebenes Premium-LMS selbst aktivieren und pausieren",
+    "Allow the company to activate and pause its granted Premium LMS",
+  ],
+  lmsActivationOn: [
+    "Premium-Funktionen sind aktiv.",
+    "Premium features are active.",
+  ],
+  lmsActivationOff: [
+    "Premium-Funktionen sind pausiert. Gespeicherte Inhalte bleiben erhalten.",
+    "Premium features are paused. Saved content is retained.",
+  ],
+  lmsActivationPause: [
+    "Premium-Funktionen pausieren",
+    "Pause Premium features",
+  ],
+  lmsActivationStart: [
+    "Premium-Funktionen aktivieren",
+    "Activate Premium features",
+  ],
+  lmsActivationNoEntitlement: [
+    "Für Premium-Funktionen ist eine Freigabe durch die Administration erforderlich.",
+    "Premium features require an administrator to grant access.",
+  ],
+  lmsActivationError: [
+    "Die Änderung wurde nicht bestätigt. Bitte prüfe den aktuellen Stand.",
+    "The change was not confirmed. Please review the current status.",
+  ],
   premiumSwitch: ["Premium LMS", "Premium LMS"],
   premiumOnCreateHelp: [
     "Das Unternehmen erhält Premium LMS beim Speichern.",

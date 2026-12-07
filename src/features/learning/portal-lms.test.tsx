@@ -241,3 +241,33 @@ it("does not load management tools for a participant-only account", async () => 
   ).toBeVisible();
   expect(workspace).not.toHaveBeenCalled();
 });
+
+it("opens a course group chat only for an accessible Premium workspace", async () => {
+  await i18n.changeLanguage("en");
+  roles.value = ["client"];
+  workspace.mockImplementation(async (id: string) => ({
+    access: { client: true },
+    lms_enabled: id === "course-one",
+  }));
+  const user = userEvent.setup();
+  mount("/lms?view=courseChat");
+  const picker = await screen.findByRole("combobox", {
+    name: "Choose a course",
+  });
+  await user.selectOptions(picker, "course-one");
+  expect(
+    await screen.findByRole("link", { name: "Open course chat" }),
+  ).toHaveAttribute("href", "/courses/course-one/workspace#course-chat");
+  await user.selectOptions(picker, "course-two");
+  expect(await screen.findByText(/This section is unavailable/)).toBeVisible();
+  expect(screen.queryByRole("link", { name: "Open course chat" })).toBeNull();
+});
+
+it("shows the preparation checklist shortcut only to teaching staff", async () => {
+  await i18n.changeLanguage("en");
+  roles.value = ["lecturer"];
+  mount();
+  expect(
+    await screen.findByRole("link", { name: "Course readiness" }),
+  ).toHaveAttribute("href", "/lms?view=readiness");
+});

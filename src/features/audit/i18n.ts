@@ -57,6 +57,13 @@ const de = {
   actions: {
     course_preparation_instructions_acknowledged: "Kurshinweise bestätigt",
     course_preparation_sessions_confirmed: "Kurstermine bestätigt",
+    course_preparation_day_confirmed: "Tagesmaterial bestätigt",
+    course_preparation_access_confirmed: "Unterrichtszugang bestätigt",
+    course_preparation_access_reopened:
+      "Prüfung des Unterrichtszugangs wieder geöffnet",
+    course_teaching_outline_saved: "Unterrichtsablauf hinterlegt",
+    course_no_exam_confirmed: "Kurs ohne Klausur bestätigt",
+    course_resources_changed: "Kursdateifreigabe geändert",
     account_created: "Konto erstellt",
     account_profile_updated: "Profil geändert",
     account_roles_changed: "Kontorollen geändert",
@@ -275,6 +282,12 @@ const en = {
     course_preparation_instructions_acknowledged:
       "Course instructions acknowledged",
     course_preparation_sessions_confirmed: "Course sessions confirmed",
+    course_preparation_day_confirmed: "Daily teaching material confirmed",
+    course_preparation_access_confirmed: "Teaching access confirmed",
+    course_preparation_access_reopened: "Teaching access check reopened",
+    course_teaching_outline_saved: "Teaching outline attached",
+    course_no_exam_confirmed: "Course without exam confirmed",
+    course_resources_changed: "Course file sharing changed",
     account_created: "Account created",
     account_profile_updated: "Profile updated",
     account_roles_changed: "Account roles changed",

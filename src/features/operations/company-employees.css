@@ -1,0 +1,45 @@
+/* One compact row per distinct employee account, including on a narrow company detail page. */
+.company-employees {
+  display: grid;
+  gap: 0.75rem;
+}
+
+.company-employees > p {
+  margin: 0;
+}
+
+.company-employee-list {
+  display: grid;
+  gap: 0.55rem;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.company-employee {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) max-content;
+  align-items: start;
+  gap: 0.55rem 1rem;
+  padding: 0.85rem;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.company-employee p {
+  margin: 0.2rem 0 0;
+}
+
+.company-employee-actions {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+@media (max-width: 480px) {
+  .company-employee {
+    grid-template-columns: minmax(0, 1fr);
+    justify-items: start;
+  }
+}

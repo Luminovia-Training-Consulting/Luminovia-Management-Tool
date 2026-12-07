@@ -42,6 +42,13 @@ const copy = {
   ],
   instructors: ["Dozierende", "Instructors"],
   noInstructor: ["Dozent:in noch offen", "No instructor assigned yet"],
+  courseChat: ["Kurschat", "Course chat"],
+  courseChatDescription: [
+    "Wähle einen Premiumkurs für seinen Gruppenchat.",
+    "Choose a Premium course to open its group chat.",
+  ],
+  openCourseChat: ["Kurschat öffnen", "Open course chat"],
+  readiness: ["Kursbereitschaft", "Course readiness"],
   classLog: ["Klassenbuch", "Class log"],
   reviews: ["Dozent:innen bewerten", "Review lecturers"],
   course: ["Kurs auswählen", "Choose a course"],

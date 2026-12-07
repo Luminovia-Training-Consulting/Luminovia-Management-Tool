@@ -141,6 +141,16 @@ await withTestDatabase("course_preparation", async ({ sql, actor }) => {
   );
   assert.equal(check(await readiness(staff), "access").complete, false);
 
+  // Reconfirmed identical decisions remain idempotent in the management Log.
+  await confirmAccess(admin, reviewedAccess.access_key, false);
+  const preparationLog = await call(staff, "admin_audit_events()");
+  const logForCourse = preparationLog.items.filter((item) => item.resource_id === run);
+  assert.equal(logForCourse.filter((item) => item.action === "course.preparation.day_confirmed").length, 3);
+  assert.equal(logForCourse.filter((item) => item.action === "course.preparation.access_confirmed").length, 2);
+  assert.equal(logForCourse.filter((item) => item.action === "course.preparation.access_reopened").length, 1);
+  assert.ok(!JSON.stringify(logForCourse).includes(reviewedAccess.access_key));
+  await assert.rejects(call(client, "admin_audit_events()"), /42501/);
+
   const settings = {
     materials_required: false,
     customer_required: true,

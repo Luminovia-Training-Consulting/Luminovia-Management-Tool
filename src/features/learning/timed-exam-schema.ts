@@ -32,6 +32,7 @@ export const timedExamSchema = z.object({
   open: z.boolean(),
   grading_open: z.boolean(),
   can_submit: z.boolean(),
+  student_paper_available: z.boolean().nullable().optional(),
   can_grade: z.boolean(),
   can_set_extra_time: z.boolean().optional(),
   learner_ends_at: examInstant.nullable().optional(),

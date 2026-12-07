@@ -1434,6 +1434,13 @@ function CourseWorkspaceLayout({
     exam?.required && (exam.can_grade || exam.published || exam.rows.length),
   );
   const hasExamResults = hasExamGrades || hasTextExam;
+  const canMarkExams = course.access.staff && !learner && canEdit;
+  const examResultsLabel = t(
+    canMarkExams ? "workspaceExamReview" : "workspaceResults",
+  );
+  const examResultsLink = t(
+    canMarkExams ? "workspaceExamMarking" : "workspaceExamResults",
+  );
   const hasRegister =
     (course.access.manager || course.access.teacher || course.access.client) &&
     course.sessions.length > 0;
@@ -1485,11 +1492,7 @@ function CourseWorkspaceLayout({
         ["course-gradebook", t("gradebookTitle"), hasGradebook],
         ["course-weighted-gradebook", t("weightedTab"), hasGradebook],
         ["course-portfolio", t("portfolioShared"), hasPortfolioShares],
-        [
-          "course-exam-results",
-          t(learner ? "workspaceResults" : "workspaceExamReview"),
-          hasExamResults,
-        ],
+        ["course-exam-results", examResultsLabel, hasExamResults],
         ["course-evaluations", t("evaluations"), hasEvaluations],
       ],
     },
@@ -1614,7 +1617,7 @@ function CourseWorkspaceLayout({
               <Link
                 to={{ search: location.search, hash: "#course-exam-results" }}
               >
-                {t(learner ? "workspaceExamResults" : "workspaceExamMarking")}
+                {examResultsLink}
               </Link>
             </Button>
           )}
@@ -2158,14 +2161,22 @@ function CourseWorkspaceLayout({
               />
             </div>
           )}
-          <div className={sectionClass("course-chat")}>
-            <CourseChat
-              run={course.id}
-              actor={actor}
-              canCreate={academy === "active" && course.access.manager}
-              showProtection={course.access.client || course.access.manager}
-              readOnly={!canEdit}
-            />
+          <div
+            className={sectionClass("course-chat")}
+            id="course-chat"
+            tabIndex={-1}
+          >
+            {(!internal || currentSection === "course-chat") && (
+              <CourseChat
+                run={course.id}
+                actor={actor}
+                canCreate={
+                  (internal || academy === "active") && course.access.manager
+                }
+                showProtection={course.access.client || course.access.manager}
+                readOnly={!canEdit}
+              />
+            )}
           </div>
           {hasActivities && (
             <div
@@ -2296,9 +2307,7 @@ function CourseWorkspaceLayout({
               hidden={currentSection !== "course-exam-results"}
               tabIndex={-1}
             >
-              <h2 className="course-exam-heading">
-                {t(learner ? "workspaceResults" : "workspaceExamReview")}
-              </h2>
+              <h2 className="course-exam-heading">{examResultsLabel}</h2>
               {hasTextExam && (
                 <Suspense fallback={<Loading />}>
                   <CourseTextExam
@@ -2340,9 +2349,7 @@ function CourseWorkspaceLayout({
                       hash: "#course-exam-results",
                     }}
                   >
-                    {t(
-                      learner ? "workspaceExamResults" : "workspaceExamMarking",
-                    )}
+                    {examResultsLink}
                   </Link>
                 </Button>
               ) : null}

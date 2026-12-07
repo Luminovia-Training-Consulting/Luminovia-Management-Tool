@@ -189,6 +189,7 @@ export function CourseEvaluations({
   const online = useOnline();
   const cache = useQueryClient();
   const targetId = useId();
+  const headingId = useId();
   const [selected, setSelected] = useState("");
   const [expanded, setExpanded] = useState<string | null>(null);
   const key = ["course-evaluations", actor, courseId];
@@ -272,11 +273,10 @@ export function CourseEvaluations({
 
   return (
     <section
-      className="panel learning-panel course-room-section min-w-0"
-      id="course-evaluations"
-      aria-labelledby="course-evaluations-title"
+      className="panel learning-panel min-w-0"
+      aria-labelledby={headingId}
     >
-      <h2 id="course-evaluations-title">{t("evaluations")}</h2>
+      <h2 id={headingId}>{t("evaluations")}</h2>
       {online && mutation.isSuccess && <Notice>{t("evaluationSaved")}</Notice>}
       {!online ? (
         <Notice>{t("workspaceOffline")}</Notice>

@@ -26,6 +26,7 @@ publication and formal assessments.
 | Attendance and basic progress | Standard | Course register and learning workspace | `save_course_session_attendance`, attendance import, redacted single-session export and scoped learner workspace | Current register authority, verified attendance separate from self-report. Basic enrolment completion is not a formal receipt. |
 | Programme structure and progress | Standard | Learning → Programmes | `learning_programs`, `configure_learning_program_curriculum`, `start_learning_program_course` | Same-company course and membership only. Preserve required/elective rules, sequence, exceptions and progress. |
 | Quiz, exams and question bank | Premium | Course learning activities for native quizzes and the question bank. Internal course exams group native text and timed PDF exams. Academy provides the licensed assessment views. | `course_question_bank`, `course_question_bank_action`, `course_text_exam`, `course_text_exam_action`, `course_exam_state`, `save_course_exam_schedule`, `set_course_exam_extra_time`, `submit_course_exam` and `start_course_quiz_pool` | Current role and course authority. Keep immutable versions and protect answers and marks. |
+| Course group chat | Premium | LMS → Course chat, or the course workspace | `course_chat_rooms`, `course_chat_messages`, `send_course_chat_message`, `academy_ensure_course_chat` | Course managers open the room. Eligible participants and confirmed assigned lecturers can post as members. Linked company contacts can read within their organisation. |
 | Graded assignments and results | Premium | Learning → Assignments, Ratings, Gradebook | `course_assignments`, `course_assignment_action`, `course_gradebook`, `course_weighted_gradebook`, `save_course_exam_grades`, `import_course_exam_grades` and `course_gradebook_export` | Staff editor and own released learner results. Retain existing releases and revision history. |
 | Competencies, portfolio and formal receipts | Premium | Course results, portfolio, receipt download | `course_competencies`, `course_competency_action`, `learning_portfolio`, `learning_portfolio_command`, `course_completion_status` and `completion_issue` through the edition’s workspace action RPC | Retain scoped evidence and revocation history. No new formal receipt on Standard. |
 | SCORM | Standard static content. Premium interactive runtime and formal evidence. | Academy package review and publication. Existing published packages appear in CMS course materials. | `course_scorm_packages`, `course_scorm_download` and `course_scorm_action` use the Standard course context for static versions. `read_course_scorm_runtime` and `save_course_scorm_runtime` retain Premium. | Academy staff publish an exact package version. Learners receive course-scoped packages and their own runtime state. Static content keeps exact-version validation and inert playback. Progress first recorded in Standard stays out of xAPI even after an upgrade. |
@@ -54,3 +55,19 @@ still withdraws the corresponding credit.
 The series creation form accepts a per-run teaching-day count and daily
 start/end override in the shared time zone. Saved patterns can be edited for selected eligible future drafts after a new preview. Legacy schedules keep their exact dates until a rule is entered and confirmed. Course detail combines visible sessions with
 the recorded creation and archive dates. Current staff also see committed series changes, publication and class events in the same timeline in the internal portal and Academy via `course_timeline`. Recorded archive and restore transitions remain visible after restoration. Managers with assignment authority see confirmation and release on the exact linked course. The timeline provides only the event category and time. The same archive and restore transaction serves the internal course list and the Academy archive. A reviewed copy opens the saved draft in the portal course editor. Saved series link to the relevant run and its shared pattern editor.
+
+## Company activation in the internal CMS
+
+An administrator grants the Premium entitlement in company management. Under
+**LMS for this company**, administration or management can let the company's
+active, linked business accounts activate or pause its Premium features.
+The company uses its own organisation panel under Companies. Managers can also
+pause or resume Premium there on the company's behalf. Turning delegation off
+preserves the current activation and returns control to staff. Removing the
+entitlement always disables Premium. Pausing keeps existing content and
+Standard access. These controls do not change Academy licence terms.
+
+The organisation-scoped RPC `company_lms_activation` returns the entitlement,
+activation, delegation, revision and staff capability. Writes through
+`set_company_lms_activation` require the observed revision and record the actor,
+organisation and change in the audit log.

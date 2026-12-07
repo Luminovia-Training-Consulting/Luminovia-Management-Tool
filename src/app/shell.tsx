@@ -252,6 +252,7 @@ export function Shell() {
           { to: "/calendar", icon: CalendarDays, label: "calendar" },
           {
             to: "/courses",
+            end: true,
             icon: GraduationCap,
             label: permissions.data?.includes("courses.manage")
               ? "coursesManage"

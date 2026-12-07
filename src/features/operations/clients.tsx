@@ -1,3 +1,4 @@
+import { CompanyLmsActivation } from "./company-lms-activation";
 import { PermanentDeleteAction } from "../deletions/deletions";
 /**
  * Customer directory with authorized contacts, internal notes and organization settings. Shared
@@ -49,6 +50,7 @@ import { CompanyLecturerBlocks } from "./company-lecturer-blocks";
 import { CompanyIntegrations } from "./company-integrations";
 import { CompanyParticipantsPanel } from "./company-participants";
 import { CompanyContracts } from "./company-contract-trigger";
+import { CompanyEmployees } from "./company-employees";
 
 /** Validate form input locally; the server independently enforces permissions, references and business-state constraints. */
 const orgSchema = z.object({
@@ -485,15 +487,6 @@ function ClientWorkspace({
                   {t("editClient")}
                 </Button>
               </div>
-              {canCreateCompanyAccounts && !organisation.archived_at && (
-                <div className="form-actions">
-                  <Button asChild variant="secondary">
-                    <Link to={`/admin/accounts?company=${organisation.id}`}>
-                      {accounts("addOrganisationAccount")}
-                    </Link>
-                  </Button>
-                </div>
-              )}
               {(organisation.tags.length > 0 ||
                 canManageCourses ||
                 canManageContracts) && (
@@ -539,6 +532,15 @@ function ClientWorkspace({
                   />
                 </Suspense>
               )}
+            {canCreateCompanyAccounts && (
+              <CompanyEmployees
+                key={organisation.id}
+                actor={actor}
+                company={organisation.id}
+                companyName={organisation.name}
+                archived={Boolean(organisation.archived_at)}
+              />
+            )}
             <section className="company-detail-group company-contacts">
               <div className="section-heading">
                 <h3>{t("contacts")}</h3>
@@ -671,6 +673,14 @@ function ClientWorkspace({
                   setting={premiumSetting}
                   isAdmin={isAdmin}
                   archived={Boolean(organisation.archived_at)}
+                />
+              )}
+              {!organisation.archived_at && canManageIntegrations && (
+                <CompanyLmsActivation
+                  key={organisation.id}
+                  actor={actor}
+                  organisationId={organisation.id}
+                  name={organisation.name}
                 />
               )}
               {!organisation.archived_at && canManageVisibility && (

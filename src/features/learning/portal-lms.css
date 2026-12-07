@@ -11,7 +11,7 @@
 }
 
 .portal-lms-navigation.section-navigation {
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 10.5rem), 1fr));
   margin: 0;
 }
 
@@ -40,6 +40,11 @@
     font-size: 0.875rem;
     line-height: 1.3;
   }
+}
+
+nav.portal-lms-navigation.section-navigation > a[aria-current="page"] {
+  background: color-mix(in srgb, var(--section-accent) 12%, var(--surface));
+  border-color: var(--section-accent);
 }
 
 .portal-lms-navigation svg {
@@ -101,13 +106,18 @@
   list-style: none;
 }
 
+/* Cards in the same row keep their actions aligned when headings wrap. */
 .portal-lms-course {
-  display: grid;
-  align-content: start;
-  justify-items: start;
-  gap: 0.55rem;
-  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.65rem;
+  min-inline-size: 0;
   overflow-wrap: anywhere;
+}
+
+.portal-lms-course > .button {
+  margin-block-start: auto;
 }
 
 .portal-lms-course > :is(h3, p) {

@@ -21,11 +21,10 @@ import { requireOnline, useOnline } from "../../lib/online";
 import { canRetryNextPage, throwPagedReadError } from "../../lib/paged-read";
 import { db } from "../../lib/supabase";
 import {
-  courseAction,
   courseMaterialLibraryKey,
   courseWorkspaceKey,
   readPortalDocument,
-  shareAcademyCourseMaterial,
+  publishCourseMaterial,
   type CourseOverview,
   type CourseResource,
 } from "./api";
@@ -565,30 +564,23 @@ async function copyCourseMaterial({
   const version = document.current_version_id;
   if (document.status !== "clean" || !version)
     throw new Error("missing_clean_version");
-  const session = (await db().auth.getSession()).data.session;
-  if (session?.user.id !== actor) throw new Error("account_changed");
-  const share = academy
-    ? await shareAcademyCourseMaterial(
-        target,
-        version,
-        material.audience,
-        "material",
-      )
-    : await courseAction(target, "resource_share", {
-        version_id: version,
-        audience: material.audience,
-        category: "material",
-      });
-  if (!share.id) throw new Error("unconfirmed");
+  const shareId = await publishCourseMaterial(
+    actor,
+    target,
+    version,
+    material.audience,
+    "material",
+    academy,
+  );
   if (copyMetadata && material.metadata) {
     const metadata = { ...material.metadata };
     delete metadata.library_archived;
     delete metadata.library_master;
     // A new destination may pin a different competency framework.
     delete metadata.competencies;
-    await saveMaterialMetadata({ ...material, id: share.id }, metadata, 0);
+    await saveMaterialMetadata({ ...material, id: shareId }, metadata, 0);
   }
-  return share.id;
+  return shareId;
 }
 
 /** Reuse the exact existing share in another scoped course with independent metadata. */

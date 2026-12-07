@@ -5,6 +5,14 @@ const uuid = z.uuid();
 const instant = z.iso.datetime({ offset: true });
 const count = z.number().int().nonnegative();
 
+export const companyLmsActivationSchema = z.strictObject({
+  entitled: z.boolean(),
+  active: z.boolean(),
+  delegated: z.boolean(),
+  can_delegate: z.boolean(),
+  version: z.number().int().nonnegative(),
+});
+
 export const companyPremiumSettingsSchema = z.array(
   z.strictObject({
     organisation_id: uuid,

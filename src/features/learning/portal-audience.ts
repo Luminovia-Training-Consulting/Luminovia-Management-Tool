@@ -38,6 +38,7 @@ export function portalLmsAccess(
     workspace: learner || teacher || company || manager,
     courseStaff: manager || teacher || company,
     programmes: manager || learner || company,
+    readiness: manager || teacher,
     classLog: manager || teacher || company,
     review,
     archive: permissions?.includes("finance.manage") === true,

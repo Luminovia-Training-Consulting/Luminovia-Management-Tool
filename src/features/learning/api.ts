@@ -426,7 +426,7 @@ export async function courseAction(
 }
 
 /** Publish the exact server-validated version through the dedicated teaching permission. */
-export async function shareAcademyCourseMaterial(
+async function shareAcademyCourseMaterial(
   run: string,
   version: string,
   audience: string,
@@ -442,6 +442,30 @@ export async function shareAcademyCourseMaterial(
   });
   if (error || !data?.id) throw error ?? new Error("unconfirmed");
   return data as { id: string };
+}
+
+/** Publish the reviewed exact version for the actor who selected its audience. */
+export async function publishCourseMaterial(
+  actor: string,
+  run: string,
+  version: string,
+  audience: string,
+  category: string,
+  academy: boolean,
+) {
+  requireOnline();
+  const { data, error } = await db().auth.getSession();
+  if (error || data.session?.user.id !== actor)
+    throw new Error("account_changed");
+  const share = academy
+    ? await shareAcademyCourseMaterial(run, version, audience, category)
+    : await courseAction(run, "resource_share", {
+        version_id: version,
+        audience,
+        category,
+      });
+  if (!share?.id) throw new Error("unconfirmed");
+  return share.id;
 }
 
 /** Only the current author can withdraw their exact course share. */

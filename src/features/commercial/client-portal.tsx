@@ -1,3 +1,4 @@
+import { CompanyLmsActivation } from "../operations/company-lms-activation";
 import { ResultFilter } from "../../components/result-filter";
 import { SessionScroll } from "../../components/session-scroll";
 import { currencyCodes } from "../../lib/currencies.ts";
@@ -1142,6 +1143,18 @@ export function ClientPortalPage() {
                   showOrganisationName={orgs.data.length > 1}
                 />
               ))}
+            {access.data.can_request &&
+              !access.data.can_manage_gross &&
+              orgs.data
+                .filter((org) => !organisation || org.id === organisation)
+                .map((org) => (
+                  <CompanyLmsActivation
+                    key={org.id}
+                    actor={actor}
+                    organisationId={org.id}
+                    name={org.name}
+                  />
+                ))}
             <CompanyDispatchSettings actor={actor} organisations={orgs.data} />
             <CompanyLecturerBlocks actor={actor} organisations={orgs.data} />
             <CompanyLecturers actor={actor} organisations={orgs.data} />

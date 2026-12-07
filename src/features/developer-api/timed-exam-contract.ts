@@ -56,14 +56,14 @@ export function timedExamPaths(academy: boolean) {
     "/rest/v1/rpc/course_exam_state": post(
       "course_exam_state",
       "Read the current examination state",
-      "Shows timed exam metadata only within the caller’s scope. Draft grades and submission files appear only to authorised graders.",
+      "Shows timed exam metadata within the caller’s scope. For a learner in an open window, student_paper_available confirms whether their current published paper passed the file checks. can_submit also requires current enrolment and write authority. It is false until a paper is available. Participant draft grades and submitted files appear only to authorised graders.",
       z.strictObject(run),
       timedExamSchema.nullable(),
     ),
     "/rest/v1/rpc/save_course_exam_schedule": post(
       "save_course_exam_schedule",
       "Schedule the course examination",
-      "Set the announcement time, exclusive deadline, title and pass threshold. Start and end must fall within the course dates in its saved time zone. Use the currently reviewed version or zero to create.",
+      "Current course managers, assigned lecturers or authorised contacts of the course company can set the announcement time, exclusive deadline, title and pass threshold. Start and end must fall within the course dates in its saved time zone. Use the currently reviewed version or zero to create.",
       z.strictObject({
         ...run,
         p_title: z.string().min(1).max(160),
@@ -100,7 +100,7 @@ export function timedExamPaths(academy: boolean) {
     "/rest/v1/rpc/save_course_exam_grades": post(
       "save_course_exam_grades",
       "Save or publish examination grades",
-      "Requires assigned teaching or course-management authority after the deadline. Scores map enrolled participant IDs to integer percentages. Publication is atomic and requires grades for all current submissions.",
+      "Requires current assigned teaching or course-management authority after all applicable deadlines. Scores map currently enrolled participant IDs to whole percentages. Publication is atomic and requires at least one current participant's score and grades for all current submissions. A retained score for a removed enrolment does not count towards release. Send the reviewed examination version. A version conflict returns 409 and preserves stored grades.",
       z.strictObject({
         ...run,
         p_scores: z.record(z.uuid(), examScore),

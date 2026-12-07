@@ -129,7 +129,7 @@ it("opens a dedicated participant channel through the course-specific action", a
   const user = userEvent.setup();
   show(true);
   await user.click(
-    await screen.findByRole("button", { name: "Open course chat" }),
+    await screen.findByRole("button", { name: "Set up group chat" }),
   );
   expect(fake.rpc).toHaveBeenCalledWith("academy_ensure_course_chat", {
     p_run_id: "course-a",

@@ -22,7 +22,7 @@ import {
   courseWorkspaceKey,
   courseMaterialLibraryKey,
   downloadCourseDocument,
-  shareAcademyCourseMaterial,
+  publishCourseMaterial,
   removeAcademyCourseMaterial,
 } from "./api";
 import "./i18n";
@@ -159,6 +159,9 @@ export function Resources({
   const [file, setFile] = useState<{ bytes: File; uploadId: string } | null>(
     null,
   );
+  const invalidFileSize = Boolean(
+    file && (file.bytes.size < 1 || file.bytes.size > 10 * 1024 * 1024),
+  );
   const [cleanVersion, setCleanVersion] = useState<string | null>(null);
   const [removing, setRemoving] = useState<{ id: string; name: string } | null>(
     null,
@@ -178,18 +181,29 @@ export function Resources({
       client.invalidateQueries({ queryKey: courseMaterialLibraryKey(actor) }),
     ]);
   const save = useMutation({
-    mutationFn: ({
+    mutationFn: async ({
       action,
       payload,
-    }: {
-      action: string;
-      payload: Record<string, unknown>;
-    }) => {
-      if (
-        academy &&
-        action === "resource_remove" &&
-        typeof payload.id === "string"
-      )
+    }:
+      | {
+          action: "resource_share";
+          payload: { version_id: string; audience: string; category: string };
+        }
+      | {
+          action: "resource_remove" | "resource_acknowledge";
+          payload: { id: string };
+        }) => {
+      if (action === "resource_share") {
+        return publishCourseMaterial(
+          actor,
+          course.id,
+          payload.version_id,
+          payload.audience,
+          payload.category,
+          academy,
+        );
+      }
+      if (academy && action === "resource_remove")
         return removeAcademyCourseMaterial(course.id, payload.id);
       return academy
         ? courseAction(course.id, action, payload, 0, true)
@@ -204,8 +218,7 @@ export function Resources({
     mutationFn: async () => {
       let versionId = cleanVersion;
       if (!versionId) {
-        if (!file || file.bytes.size < 1 || file.bytes.size > 10 * 1024 * 1024)
-          throw new Error("file_size");
+        if (!file || invalidFileSize) throw new Error("file_size");
         setProgress(0);
         const document = academyCanUpload
           ? await uploadAcademyCourseMaterial(
@@ -213,10 +226,16 @@ export function Resources({
               course.id,
               file.uploadId,
               setProgress,
+              actor,
             )
           : await uploadDocument(
               file.bytes,
-              { scope: "personal", kind: "material", clientId: file.uploadId },
+              {
+                scope: "personal",
+                kind: "material",
+                clientId: file.uploadId,
+                expectedActor: actor,
+              },
               setProgress,
             );
         if (document.status !== "clean" || !document.current_version_id)
@@ -224,18 +243,14 @@ export function Resources({
         versionId = document.current_version_id;
         setCleanVersion(versionId);
       }
-      if (academyCanUpload)
-        return shareAcademyCourseMaterial(
-          course.id,
-          versionId,
-          audience,
-          category,
-        );
-      return courseAction(course.id, "resource_share", {
-        version_id: versionId,
+      return publishCourseMaterial(
+        actor,
+        course.id,
+        versionId,
         audience,
         category,
-      });
+        academyCanUpload,
+      );
     },
     onSuccess: () => {
       setFile(null);
@@ -312,7 +327,13 @@ export function Resources({
           className="course-resource-upload"
           onSubmit={(event) => {
             event.preventDefault();
-            if (online && file && !upload.isPending && !save.isPending)
+            if (
+              online &&
+              file &&
+              !invalidFileSize &&
+              !upload.isPending &&
+              !save.isPending
+            )
               upload.mutate();
           }}
         >
@@ -321,12 +342,14 @@ export function Resources({
             id="course-file"
             label={t("chooseCourseFile")}
             hint={t("uploadCourseFileHelp")}
+            error={invalidFileSize}
           >
             <input
               key={fileInputKey}
               id="course-file"
               type="file"
               accept={acceptedFiles}
+              aria-invalid={invalidFileSize || undefined}
               required
               disabled={upload.isPending}
               onChange={(event) => {
@@ -339,6 +362,9 @@ export function Resources({
               }}
             />
           </Field>
+          {invalidFileSize && (
+            <Notice kind="error">{t("courseFileSizeError")}</Notice>
+          )}
           <ResourceShareFields
             standard={standard}
             idPrefix="upload-resource"
@@ -357,7 +383,13 @@ export function Resources({
           )}
           <Button
             type="submit"
-            disabled={!online || !file || upload.isPending || save.isPending}
+            disabled={
+              !online ||
+              !file ||
+              invalidFileSize ||
+              upload.isPending ||
+              save.isPending
+            }
           >
             {t(cleanVersion ? "courseFileRetryShare" : "uploadAndShare")}
           </Button>
@@ -365,7 +397,12 @@ export function Resources({
           {upload.isError && (
             <Notice kind="error">
               {t(
-                cleanVersion ? "courseFileShareError" : "courseFileUploadError",
+                upload.error instanceof Error &&
+                  upload.error.message === "account_changed"
+                  ? "courseFileAccountChanged"
+                  : cleanVersion
+                    ? "courseFileShareError"
+                    : "courseFileUploadError",
               )}
             </Notice>
           )}

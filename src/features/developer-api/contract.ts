@@ -325,6 +325,7 @@ import {
   trainingIssueCode,
 } from "../workbench/training-control-schema.ts";
 import {
+  companyLmsActivationSchema,
   companyPremiumCommandSchema,
   companyPremiumSettingsSchema,
   retainedCompanyLmsSchema,
@@ -5290,6 +5291,14 @@ const nativePaths = {
       },
     }),
   ),
+  "/rest/v1/rpc/academy_ensure_course_chat": rpc(
+    "ensureCourseGroupChat",
+    "Premium LMS",
+    "Open the participant group chat for a course",
+    "Course management can open one participant room for an active Premium course. Eligible enrolments and confirmed lecturers are linked automatically. An existing room ID is returned only to an authorized room member.",
+    course,
+    uuid,
+  ),
   "/rest/v1/rpc/course_chat_rooms": rpc(
     "courseChatRooms",
     "Premium LMS",
@@ -5979,6 +5988,34 @@ const nativePaths = {
       }),
     },
   ),
+  "/rest/v1/rpc/company_employee_accounts": rpc(
+    "companyEmployeeAccounts",
+    "Accounts",
+    "List distinct employee accounts linked to one company",
+    "Requires current organisation and account administration. Returns current company memberships in newest-first order and indicates whether staff can manage the target account. The selected company does not delegate account administration. Send both cursor fields for the next page.",
+    {
+      p_organisation_id: uuid,
+      p_before_at: nullableDateTime,
+      p_before_id: nullableUuid,
+      p_limit: { type: "integer", minimum: 1, maximum: 50, default: 25 },
+    },
+    object({
+      items: {
+        type: "array",
+        maxItems: 50,
+        items: object({
+          id: uuid,
+          display_name: text,
+          email: { type: ["string", "null"] },
+          active: boolean,
+          added_at: { type: "string", format: "date-time" },
+          can_manage: boolean,
+        }),
+      },
+      has_more: boolean,
+    }),
+    ["p_before_at", "p_before_id", "p_limit"],
+  ),
   "/rest/v1/rpc/company_participant_access": rpc(
     "companyParticipantAccess",
     "Standard LMS",
@@ -6146,6 +6183,27 @@ const nativePaths = {
       ...idempotency,
     },
     object({ status: { const: "request_submitted" } }),
+  ),
+  "/rest/v1/rpc/company_lms_activation": rpc(
+    "companyLmsActivation",
+    "Administration",
+    "Read company LMS activation",
+    "Active company members and scoped management can read the entitlement, delegated activation and current revision for this organisation in the internal CMS.",
+    organisation,
+    z.toJSONSchema(companyLmsActivationSchema),
+  ),
+  "/rest/v1/rpc/set_company_lms_activation": rpc(
+    "setCompanyLmsActivation",
+    "Administration",
+    "Update company LMS activation",
+    "Administration and management can delegate activation for the organisation. An active linked company account may pause or resume a granted Premium entitlement while delegation is enabled. Requires the current revision.",
+    {
+      ...organisation,
+      p_field: { type: "string", enum: ["activation", "delegation"] },
+      p_enabled: boolean,
+      p_expected_version: version,
+    },
+    z.toJSONSchema(companyLmsActivationSchema),
   ),
   "/rest/v1/rpc/company_premium_settings": rpc(
     "companyPremiumSettings",

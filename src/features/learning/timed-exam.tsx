@@ -11,7 +11,11 @@ import { db } from "../../lib/supabase";
 import { acceptedFiles, uploadCourseSubmission } from "../files/api";
 import { courseWorkspaceKey, downloadPortalDocument } from "./api";
 import { publishedExamResultsQuery, timedExamKey } from "./timed-exam-api";
-import { examExtraMinutes, type TimedExam } from "./timed-exam-schema";
+import {
+  examExtraMinutes,
+  examScore,
+  type TimedExam,
+} from "./timed-exam-schema";
 import { ExamTimeRemaining } from "./exam-time-remaining";
 import "./timed-exam-i18n";
 
@@ -357,7 +361,15 @@ export function LearnerExam({
   const submitted = receipt ?? exam.submitted_at;
   const busy = upload.isPending || submit.isPending;
   const deadline = exam.learner_ends_at ?? exam.ends_at;
-  const available = online && exam.can_submit && now < Date.parse(deadline);
+  const expired = now >= Date.parse(deadline);
+  const available = online && exam.can_submit && !expired;
+  const waiting = expired
+    ? "ended"
+    : !exam.open
+      ? "upcoming"
+      : exam.student_paper_available === false
+        ? "waitForPaper"
+        : "submissionUnavailable";
   const reviewed =
     confirmation && confirmation === ready && available && !submitted;
   if (confirmation && !reviewed && !submit.isPending) setConfirmation(null);
@@ -376,7 +388,7 @@ export function LearnerExam({
           {t("submitted", { date: dateTime(submitted, i18n.language, zone) })}
         </Notice>
       ) : !available ? (
-        <p>{t(now >= Date.parse(deadline) ? "ended" : "upcoming")}</p>
+        <p>{t(waiting)}</p>
       ) : (
         <>
           <form
@@ -452,28 +464,44 @@ export function ExamGrades({
   const { t } = useTranslation("timedExam");
   const online = useOnline();
   const client = useQueryClient();
-  const [changes, setChanges] = useState<Record<string, string>>({});
+  const [draft, setDraft] = useState<{
+    version: number;
+    scores: Record<string, string>;
+  }>();
   const [profile, setProfile] = useState<{ id: string; name: string }>();
-  const [confirm, setConfirm] = useState(false);
+  const [confirmVersion, setConfirmVersion] = useState<number>();
+  const changes = draft?.scores ?? {};
+  const scores = Object.fromEntries(
+    Object.entries(changes).map(([id, value]) => [id, Number(value)]),
+  );
+  const invalidScores = Object.values(changes).some(
+    (value) => !value || !examScore.safeParse(Number(value)).success,
+  );
+  const refresh = () =>
+    client.invalidateQueries(
+      { queryKey: timedExamKey(actor, run) },
+      { throwOnError: true },
+    );
   const save = useMutation({
-    mutationFn: async (publish: boolean) => {
+    mutationFn: async ({
+      publish,
+      version,
+    }: {
+      publish: boolean;
+      version: number;
+    }) => {
       requireOnline();
-      const scores = Object.fromEntries(
-        Object.entries(changes)
-          .filter(([, value]) => value !== "")
-          .map(([id, value]) => [id, Number(value)]),
-      );
       const { data, error } = await db().rpc("save_course_exam_grades", {
         p_run_id: run,
         p_scores: scores,
-        p_version: exam.version,
+        p_version: version,
         p_publish: publish,
       });
       if (error || data !== true) throw error ?? new Error("unconfirmed");
     },
     onSuccess: async () => {
-      setConfirm(false);
-      setChanges({});
+      setConfirmVersion(undefined);
+      setDraft(undefined);
       await Promise.all([
         client.invalidateQueries({ queryKey: timedExamKey(actor, run) }),
         client.invalidateQueries({
@@ -482,6 +510,21 @@ export function ExamGrades({
       ]);
     },
   });
+  const review = useMutation({
+    mutationFn: refresh,
+    onSuccess: () => {
+      setConfirmVersion(undefined);
+      setDraft(undefined);
+      save.reset();
+    },
+  });
+  const conflict =
+    (draft !== undefined && draft.version !== exam.version) ||
+    (confirmVersion !== undefined && confirmVersion !== exam.version) ||
+    (typeof save.error === "object" &&
+      save.error !== null &&
+      "code" in save.error &&
+      save.error.code === "PT409");
   const download = useMutation({
     mutationFn: ({ id, name }: { id: string; name: string }) =>
       downloadPortalDocument(
@@ -491,17 +534,48 @@ export function ExamGrades({
   });
   const writable =
     exam.can_grade && exam.grading_open && !exam.published && online;
+  const busy = save.isPending || review.isPending;
+  const canSave = writable && !busy && !conflict && !!draft && !invalidScores;
+  const effectiveScores = exam.rows.map((row) => ({
+    submitted: Boolean(row.submitted_at),
+    score: scores[row.participant_id] ?? row.score,
+  }));
+  const hasCompleteGrades =
+    effectiveScores.some(({ score }) => score !== null) &&
+    effectiveScores.every(
+      ({ submitted, score }) => !submitted || score !== null,
+    );
+  const canPublish =
+    writable && !busy && !conflict && !invalidScores && hasCompleteGrades;
+  const conflictNotice = (
+    <Notice kind="error">
+      <p>{t("gradeConflict")}</p>
+      <Button
+        type="button"
+        variant="secondary"
+        disabled={!online || busy}
+        onClick={() => review.mutate()}
+      >
+        {t("reviewCurrentGrades")}
+      </Button>
+    </Notice>
+  );
   const importRoster = exam.rows.filter(
     (row) => row.grade_import_eligible === true,
   );
   return (
     <section className="panel learning-panel">
-      <h2>{t("grading")}</h2>
+      <h3>{t(exam.can_grade ? "grading" : "pdfResults")}</h3>
       {exam.published && <Notice>{t("published")}</Notice>}
+      {exam.can_grade && !exam.grading_open && <p>{t("gradingWait")}</p>}
+      {!exam.rows.length && (
+        <p>{t(exam.can_grade ? "noGradeParticipants" : "empty")}</p>
+      )}
+      {conflict && confirmVersion === undefined && conflictNotice}
       <form
         onSubmit={(event: FormEvent<HTMLFormElement>) => {
           event.preventDefault();
-          if (writable) save.mutate(false);
+          if (canSave) save.mutate({ publish: false, version: draft.version });
         }}
       >
         <ul className="learning-resources">
@@ -513,7 +587,7 @@ export function ExamGrades({
                 onClick={() =>
                   setProfile({
                     id: row.participant_id,
-                    name: `${row.name} - ${row.file_name ?? "submission"}`,
+                    name: row.name,
                   })
                 }
               >
@@ -525,7 +599,10 @@ export function ExamGrades({
                   variant="secondary"
                   disabled={!online || download.isPending}
                   onClick={() =>
-                    download.mutate({ id: row.version_id!, name: row.name })
+                    download.mutate({
+                      id: row.version_id!,
+                      name: row.file_name ?? row.name,
+                    })
                   }
                 >
                   {t("downloadSubmission")}
@@ -543,13 +620,23 @@ export function ExamGrades({
                     min={0}
                     max={100}
                     step={1}
+                    disabled={busy || conflict}
                     value={changes[row.participant_id] ?? row.score ?? ""}
                     onChange={(event) => {
                       const value = event.target.value;
-                      setChanges((current) => ({
-                        ...current,
-                        [row.participant_id]: value,
-                      }));
+                      if (!save.isIdle) save.reset();
+                      setDraft((current) => {
+                        const next = { ...current?.scores };
+                        if (value === String(row.score ?? ""))
+                          delete next[row.participant_id];
+                        else next[row.participant_id] = value;
+                        return Object.keys(next).length
+                          ? {
+                              version: current?.version ?? exam.version,
+                              scores: next,
+                            }
+                          : undefined;
+                      });
                     }}
                   />
                 </Field>
@@ -561,16 +648,13 @@ export function ExamGrades({
         </ul>
         {writable && (
           <div className="form-actions">
-            <Button
-              variant="secondary"
-              disabled={save.isPending || !Object.keys(changes).length}
-            >
+            <Button variant="secondary" disabled={!canSave}>
               {t("saveDraft")}
             </Button>
             <Button
               type="button"
-              disabled={save.isPending}
-              onClick={() => setConfirm(true)}
+              disabled={!canPublish}
+              onClick={() => setConfirmVersion(draft?.version ?? exam.version)}
             >
               {t("publish")}
             </Button>
@@ -581,30 +665,41 @@ export function ExamGrades({
                   run={run}
                   version={exam.version}
                   roster={importRoster}
-                  disabled={save.isPending || Object.keys(changes).length > 0}
+                  disabled={busy || conflict || Boolean(draft)}
                 />
               </Suspense>
             )}
           </div>
         )}
       </form>
-      {(save.isError || download.isError) && (
+      {writable && !conflict && (invalidScores || !hasCompleteGrades) && (
+        <p>{t(invalidScores ? "invalidGrade" : "publishIncomplete")}</p>
+      )}
+      {((save.isError && !conflict) || review.isError || download.isError) && (
         <Notice kind="error">{t("failed")}</Notice>
       )}
       {save.isSuccess && <Notice>{t("saved")}</Notice>}
       <Dialog
-        open={confirm}
-        onOpenChange={setConfirm}
+        open={confirmVersion !== undefined}
+        onOpenChange={(open) => {
+          if (!open && !busy) setConfirmVersion(undefined);
+        }}
         title={t("publish")}
         description={t("publishHint")}
       >
         <Button
-          disabled={!writable || save.isPending}
-          onClick={() => save.mutate(true)}
+          disabled={!canPublish}
+          onClick={() => {
+            if (confirmVersion !== undefined)
+              save.mutate({ publish: true, version: confirmVersion });
+          }}
         >
           {t("publish")}
         </Button>
-        {save.isError && <Notice kind="error">{t("failed")}</Notice>}
+        {conflict && conflictNotice}
+        {((save.isError && !conflict) || review.isError) && (
+          <Notice kind="error">{t("failed")}</Notice>
+        )}
       </Dialog>
       {profile && (
         <Dialog
@@ -649,7 +744,7 @@ export function PublishedExamResults({
   if (!online || result.isPending) return null;
   return (
     <section className="panel learning-panel">
-      <h3>{t("results")}</h3>
+      <h3>{t(run ? "pdfResults" : "results")}</h3>
       {result.isError ? (
         <Notice kind="error">{t("failed")}</Notice>
       ) : !rows.length ? (

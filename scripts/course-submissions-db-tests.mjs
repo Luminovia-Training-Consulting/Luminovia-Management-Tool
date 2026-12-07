@@ -190,6 +190,21 @@ await withTestDatabase("course_submissions_test", async ({sql, actor}) => {
     await assert.rejects(schedule(learner, "10 minutes", "20 minutes", "40 minutes", 0), denied);
     await assert.rejects(rpc(teacher, "share_course_exam_pdf", run, paperVersion, "students"), denied);
     assert.equal(await schedule(teacher, "10 minutes", "20 minutes", "40 minutes", 0), true);
+    const scheduledExam = await state(teacher);
+    await sql(`update private.course_timed_exams set visible_from=now()-interval '10 minutes',
+      starts_at=now()-interval '5 minutes',ends_at=now()+interval '30 minutes'
+      where run_id=${q(run)}`);
+    const missingPaper = await state(learner);
+    assert.equal(missingPaper.open, true);
+    assert.equal(missingPaper.student_paper_available, false);
+    assert.equal(missingPaper.can_submit, false);
+    assert.equal(missingPaper.draft, null);
+    await assert.rejects(examReserve(learner), denied);
+    assert.equal((await state(teacher)).student_paper_available, null);
+    assert.equal((await state(client)).student_paper_available, null);
+    await sql(`update private.course_timed_exams set visible_from=${q(scheduledExam.visible_from)},
+      starts_at=${q(scheduledExam.starts_at)},ends_at=${q(scheduledExam.ends_at)}
+      where run_id=${q(run)}`);
     paperShare = await rpc(teacher, "share_course_exam_pdf", run, paperVersion, "students");
     assert.ok(paperShare);
     await actor(learner, "set local request.method='POST';set local request.path='/rpc/course_exam_state';select public.require_portal_access()");
@@ -221,8 +236,16 @@ await withTestDatabase("course_submissions_test", async ({sql, actor}) => {
     assert.equal(peerWindow.learner_ends_at, peerWindow.ends_at);
 
     assert.equal(await schedule(teacher, "-10 minutes", "-5 minutes", "30 minutes", 2), true);
-    assert.equal((await state(learner)).can_submit, true);
+    const availablePaper = await state(learner);
+    assert.equal(availablePaper.student_paper_available, true);
+    assert.equal(availablePaper.can_submit, true);
     assert.ok(await paperAccess(learner));
+    await rpc(teacher, "remove_course_exam_pdf", run, paperShare);
+    assert.equal((await state(learner)).student_paper_available, false);
+    assert.equal((await state(learner)).can_submit, false);
+    await assert.rejects(examReserve(learner), denied);
+    assert.equal(await rpc(teacher, "share_course_exam_pdf", run, paperVersion, "students"), paperShare);
+    assert.equal((await state(learner)).student_paper_available, true);
     await assert.rejects(setTime(admin, learner, 20, 2), /PT409/);
     // The base window closes, while the paper, scanner and final submit must
     // still admit the extended learner and deny a participant without extra time.
@@ -266,6 +289,18 @@ await withTestDatabase("course_submissions_test", async ({sql, actor}) => {
     await assert.rejects(grades(teacher, {[learner]: 101}, 3, false), /22023/);
     await assert.rejects(grades(teacher, {}, 3, true), /22023/);
     assert.equal(await grades(teacher, {[learner]: 82}, 3, false), true);
+    // A withdrawn candidate's previously saved score is retained, but
+    // must not count toward releasing an otherwise empty grade report.
+    await sql(`update public.course_enrolments set status='removed'
+      where course_run_id=${q(run)} and user_id=${q(learner)}`);
+    await assert.rejects(grades(teacher, {}, 4, true), /22023/);
+    const afterEmptyRelease = await state(teacher);
+    assert.equal(afterEmptyRelease.published, false);
+    assert.equal(afterEmptyRelease.version, 4);
+    assert.equal(await sql(`select score from private.course_exam_results
+      where run_id=${q(run)} and participant_id=${q(learner)}`), "82");
+    await sql(`update public.course_enrolments set status='enrolled'
+      where course_run_id=${q(run)} and user_id=${q(learner)}`);
     await assert.rejects(importGrades(client, [reviewedGrade(learner, 82, 86)], 4), denied);
     await assert.rejects(importGrades(learner, [reviewedGrade(learner, 82, 86)], 4), denied);
     await assert.rejects(importGrades(teacher, [reviewedGrade(learner, 82, 86)], 4, otherRun), denied);
