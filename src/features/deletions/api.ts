@@ -2,7 +2,9 @@
 import { type QueryClient, queryOptions } from "@tanstack/react-query";
 import { z } from "zod";
 import { accountRequest } from "../accounts/api";
+import { isDatabasePermissionDenied } from "../../lib/database-errors";
 import { requireOnline } from "../../lib/online";
+import { db } from "../../lib/supabase";
 
 const deletionAccessSchema = z.object({
   can_admin: z.boolean(),
@@ -19,6 +21,10 @@ const deletionResourcesSchema = z.object({
   items: z.array(deletionTargetSchema),
   next_cursor: z.string().nullable(),
 });
+const contactReassignmentCounts = z.object({
+  course_count: z.number().int().nonnegative(),
+  company_default_count: z.number().int().nonnegative(),
+});
 const deletionPreviewSchema = z.object({
   plan_id: z.string(),
   kind: z.string(),
@@ -34,6 +40,12 @@ const deletionPreviewSchema = z.object({
   ),
   can_confirm: z.boolean(),
   expires_at: z.string().datetime({ offset: true }),
+  contact_reassignment: contactReassignmentCounts
+    .extend({
+      replacements: z.array(z.object({ id: z.uuid(), name: z.string() })),
+      has_more: z.boolean(),
+    })
+    .optional(),
 });
 export type DeletionPreview = z.infer<typeof deletionPreviewSchema>;
 const deletionOperationSchema = z.object({
@@ -133,6 +145,36 @@ export const deletionPreviewQuery = (actor: string, kind: string, id: string) =>
     refetchOnWindowFocus: false,
     refetchOnReconnect: false,
   });
+
+/** Change only the references reviewed in this contact plan. Deletion needs fresh consent. */
+export async function reassignOrganisationContact(
+  plan: DeletionPreview,
+  replacementId: string | null,
+) {
+  requireOnline();
+  if (
+    plan.kind !== "organisation_contact" ||
+    !plan.contact_reassignment ||
+    (replacementId !== null &&
+      !plan.contact_reassignment.replacements.some(
+        ({ id }) => id === replacementId,
+      ))
+  )
+    throw new Error("invalid_request");
+  const { data, error } = await db().rpc("reassign_organisation_contact", {
+    p_plan_id: plan.plan_id,
+    p_replacement_id: replacementId,
+  });
+  if (error) {
+    if (isDatabasePermissionDenied(error))
+      throw new Error("permission_required");
+    if (["23503", "40001", "40P01", "55000"].includes(error.code))
+      throw new Error("deletion_conflict");
+    if (error.code === "22023") throw new Error("invalid_request");
+    throw new Error("deletion_unavailable");
+  }
+  return contactReassignmentCounts.parse(data);
+}
 
 /** A retry of an uncertain confirmation retains the exact plan and request identity. */
 export async function confirmDeletion(plan: DeletionPreview, request: string) {

@@ -120,6 +120,62 @@ await withTestDatabase("permanent_deletion", async ({sql, actor}) => {
         assert.equal(await sql(`select contact_id from private.company_dispatch_settings where organisation_id=${q(company)}`), assigned);
         assert.equal(await sql(`select contact_id from private.course_workspace_settings where run_id=${q(run)}`), assigned);
     });
+    await check("A reviewed contact can transfer all 61 course links and the company default before deletion", async () => {
+        const [company, foreignCompany, source, replacement, archived, foreign, template, spare] = Array.from({length: 8}, randomUUID);
+        const runs = Array.from({length: 61}, randomUUID);
+        await sql(`insert into public.organisations(id,name) values
+            (${q(company)},'Fictional contacts company'),(${q(foreignCompany)},'Fictional other company');
+          insert into public.organisation_contacts(id,organisation_id,name,archived_at) values
+            (${q(source)},${q(company)},'Fictional source',null),
+            (${q(replacement)},${q(company)},'Fictional replacement',null),
+            (${q(archived)},${q(company)},'Fictional archived',now()),
+            (${q(foreign)},${q(foreignCompany)},'Fictional foreign',null);
+          insert into public.course_templates(id,title) values(${q(template)},'Fictional contact transfer');
+          insert into public.course_runs(id,template_id,organisation_id) values
+            ${[...runs, spare].map((id) => `(${q(id)},${q(template)},${q(company)})`).join(",")};
+          insert into private.course_workspace_settings(run_id,contact_id,version) values
+            ${runs.map((id) => `(${q(id)},${q(source)},3)`).join(",")};
+          insert into private.company_dispatch_settings(organisation_id,contact_id) values
+            (${q(company)},${q(source)}),(${q(foreignCompany)},${q(foreign)});`);
+        const transfer = (preview, contact, who = manager) => call(
+            who, "reassign_organisation_contact", `${q(preview.plan_id)},${contact === null ? "null" : q(contact)}`,
+        );
+        const initial = await plan("organisation_contact", source, manager);
+        assert.deepEqual(initial.contact_reassignment, {
+            course_count: 61, company_default_count: 1,
+            replacements: [{id: replacement, name: "Fictional replacement"}], has_more: false,
+        });
+        await expectCode(transfer(initial, replacement, owner), "22023");
+        for (const invalid of [source, archived, foreign]) await expectCode(transfer(initial, invalid), "22023");
+        await sql(`delete from private.course_workspace_settings where run_id=${q(runs[0])};
+            insert into private.course_workspace_settings(run_id,contact_id,version) values(${q(spare)},${q(source)},3);`);
+        await expectCode(transfer(initial, replacement), "40001");
+        assert.equal(await sql(`select count(*) from private.course_workspace_settings where contact_id=${q(source)}`), "61");
+
+        const fresh = await plan("organisation_contact", source, manager);
+        assert.deepEqual(await transfer(fresh, replacement), {course_count: 61, company_default_count: 1});
+        await expectCode(transfer(fresh, replacement), "22023");
+        assert.equal(await sql(`select count(*) from private.course_workspace_settings where contact_id=${q(replacement)} and version=4`), "61");
+        assert.equal(await sql(`select contact_id from private.company_dispatch_settings where organisation_id=${q(company)}`), replacement);
+        assert.equal(await sql(`select contact_id from private.company_dispatch_settings where organisation_id=${q(foreignCompany)}`), foreign);
+        assert.equal(await sql(`select count(*) from public.audit_events where resource_id=${q(source)} and action='organisation.contact.reassigned'`), "1");
+        assert.equal(await sql(`select count(*) from public.organisation_contacts where id=${q(source)}`), "1");
+
+        const removable = await plan("organisation_contact", source, manager);
+        assert.equal(removable.can_confirm, true);
+        const operation = await confirm(removable, manager);
+        const execution = await permit(operation, manager);
+        await worker("apply", key(operation, execution));
+        assert.equal((await worker("complete", `${key(operation, execution)},true,true`)).status, "completed");
+        assert.equal(await sql(`select count(*) from public.organisation_contacts where id=${q(source)}`), "0");
+        const clear = await plan("organisation_contact", replacement, manager);
+        assert.deepEqual(clear.contact_reassignment.replacements, []);
+        assert.deepEqual(await transfer(clear, null), {course_count: 61, company_default_count: 1});
+        assert.equal(await sql(`select count(*) from private.course_workspace_settings where contact_id is null and version=5 and run_id in (${[...runs, spare].map(q).join(",")})`), "61");
+        assert.equal(await sql(`select contact_id is null from private.company_dispatch_settings where organisation_id=${q(company)}`), "t");
+        assert.equal((await plan("organisation_contact", replacement, manager)).can_confirm, true);
+        assert.equal(await sql(`select count(*) from public.course_runs where organisation_id=${q(company)}`), "62");
+    });
     await check("Course management can delete an unused draft with dates without touching its template or another run", async () => {
         const template = randomUUID(), run = randomUUID(), sibling = randomUUID();
         const session = randomUUID(), siblingSession = randomUUID();

@@ -27,11 +27,16 @@ import {
   deletionReceiptsQuery,
 } from "./api";
 
-const state = vi.hoisted(() => ({ actor: "actor-a", request: vi.fn() }));
+const state = vi.hoisted(() => ({
+  actor: "actor-a",
+  request: vi.fn(),
+  rpc: vi.fn(),
+}));
 vi.mock("../auth/auth-context", () => ({
   useAuth: () => ({ session: { user: { id: state.actor } } }),
 }));
 vi.mock("../accounts/api", () => ({ accountRequest: state.request }));
+vi.mock("../../lib/supabase", () => ({ db: () => ({ rpc: state.rpc }) }));
 const preview = {
   plan_id: "plan-a",
   kind: "job",
@@ -58,6 +63,7 @@ beforeEach(async () => {
     configurable: true,
   });
   await i18n.changeLanguage("de");
+  state.rpc.mockReset();
   state.request.mockReset().mockImplementation(async (path: string) => {
     if (path === "deletions/access") return access;
     if (path === "deletions/operations") return { items: [] };
@@ -112,6 +118,289 @@ async function acknowledge() {
     "DELETE",
   );
 }
+
+const contactId = "e8f97bd5-454a-41f0-8d48-975546a899a1";
+const oneReplacement = {
+  id: "11414c7f-7c75-4af0-9940-ba628dbad638",
+  name: "Fictional replacement",
+};
+const otherReplacement = {
+  id: "2931a54d-e6eb-435f-8384-0bdb67d0664a",
+  name: "Fictional alternate",
+};
+const contactCounts = { course_count: 2, company_default_count: 1 };
+const blockedContact = {
+  ...preview,
+  plan_id: "8a123e5e-2b89-4125-9460-12a11af8d679",
+  kind: "organisation_contact",
+  id: contactId,
+  label: "Fictional contact",
+  counts: { "public.organisation_contacts": 1 },
+  blockers: [
+    { code: "referenced", kind: "private.course_workspace_settings", count: 2 },
+    { code: "referenced", kind: "private.company_dispatch_settings", count: 1 },
+  ],
+  can_confirm: false,
+  contact_reassignment: {
+    ...contactCounts,
+    replacements: [oneReplacement],
+    has_more: false,
+  },
+};
+const eligibleContact = {
+  ...blockedContact,
+  plan_id: "ce7ddcec-bc86-4a46-9791-5064bb6501a3",
+  can_confirm: true,
+  blockers: [],
+  contact_reassignment: undefined,
+};
+
+/** The exact same dialog target receives both reviewed previews through the real API adapter. */
+async function setupContact(read: () => unknown) {
+  access = { can_admin: true, kinds: ["organisation_contact"] };
+  const initial = state.request.getMockImplementation()!;
+  const readPreview = vi.fn(async () => read());
+  state.request.mockImplementation((...args) =>
+    args[0] === "deletions/preview"
+      ? readPreview()
+      : args[0] === "deletions/confirm"
+        ? Promise.resolve({
+            ...operation,
+            kind: "organisation_contact",
+            id: contactId,
+          })
+        : initial(...args),
+  );
+  const view = setup(
+    <PermanentDeleteAction
+      kind="organisation_contact"
+      id={contactId}
+      label={blockedContact.label}
+    />,
+  );
+  const user = userEvent.setup();
+  await user.click(
+    await screen.findByRole("button", {
+      name: /(?:Endgültig löschen|Delete permanently): Fictional contact/,
+    }),
+  );
+  const dialog = within(screen.getByRole("dialog"));
+  return { ...view, dialog, readPreview, user };
+}
+
+describe("reassigning a referenced organisation contact", () => {
+  it("suggests the sole replacement, applies reviewed assignments and waits for fresh deletion consent", async () => {
+    let current = blockedContact as
+      typeof blockedContact | typeof eligibleContact;
+    const { dialog, user, readPreview } = await setupContact(() => current);
+    const choice = await dialog.findByRole("combobox", {
+      name: "Ersatzkontakt",
+    });
+    expect(choice).toHaveValue(oneReplacement.id);
+    expect(
+      dialog.getByText(
+        "Betroffene Zuordnungen · Kurse 2 · Standardkontakt für Aufträge 1",
+      ),
+    ).toBeVisible();
+    expect(dialog.getByText("Kurskontakt-Zuordnungen: 2")).toBeVisible();
+    expect(dialog.getByText("Standardkontakt für Aufträge: 1")).toBeVisible();
+    expect(dialog.queryByRole("checkbox")).toBeNull();
+    expect(state.rpc).not.toHaveBeenCalled();
+    state.rpc.mockImplementation(async () => {
+      current = eligibleContact;
+      return { data: contactCounts, error: null };
+    });
+    await user.click(
+      dialog.getByRole("button", { name: "Zuordnungen übertragen" }),
+    );
+    expect(state.rpc).toHaveBeenCalledExactlyOnceWith(
+      "reassign_organisation_contact",
+      {
+        p_plan_id: blockedContact.plan_id,
+        p_replacement_id: oneReplacement.id,
+      },
+    );
+    expect(
+      await dialog.findByText(
+        /Kontaktzuordnungen aktualisiert · Kurse 2 · Standardkontakt für Aufträge 1/,
+      ),
+    ).toBeVisible();
+    expect(readPreview).toHaveBeenCalledTimes(2);
+    expect(dialog.getByRole("checkbox")).not.toBeChecked();
+    expect(
+      dialog.getByRole("textbox", { name: "Zur Bestätigung DELETE eingeben" }),
+    ).toHaveValue("");
+    const confirm = dialog.getByRole("button", {
+      name: "Jetzt unwiderruflich löschen",
+    });
+    expect(confirm).toBeDisabled();
+    expect(state.request).not.toHaveBeenCalledWith(
+      "deletions/confirm",
+      "POST",
+      expect.anything(),
+    );
+    await acknowledge();
+    await user.click(confirm);
+    expect(state.request).toHaveBeenCalledWith("deletions/confirm", "POST", {
+      plan_id: eligibleContact.plan_id,
+      request_id: expect.any(String),
+      confirmation: "DELETE",
+    });
+  });
+
+  it.each([
+    { replacements: [oneReplacement, otherReplacement], has_more: false },
+    { replacements: [oneReplacement], has_more: true },
+    { replacements: [], has_more: false },
+  ])(
+    "requires an explicit choice when the candidate data is %j",
+    async (candidates) => {
+      await i18n.changeLanguage("en");
+      let resolved = false;
+      const { dialog, user } = await setupContact(() =>
+        resolved
+          ? eligibleContact
+          : {
+              ...blockedContact,
+              contact_reassignment: { ...contactCounts, ...candidates },
+            },
+      );
+      const choice = await dialog.findByRole("combobox", {
+        name: "Replacement contact",
+      });
+      expect(choice).toHaveValue("");
+      expect(
+        dialog.getByRole("button", { name: "Transfer assignments" }),
+      ).toBeDisabled();
+      if (candidates.has_more)
+        expect(
+          dialog.getByText(
+            "Additional active contacts are available in company administration.",
+          ),
+        ).toBeVisible();
+      state.rpc.mockImplementation(async () => {
+        resolved = true;
+        return { data: contactCounts, error: null };
+      });
+      await user.selectOptions(
+        choice,
+        dialog.getByRole("option", {
+          name: "Clear assignments without replacement",
+        }),
+      );
+      await user.click(
+        dialog.getByRole("button", { name: "Clear assignments" }),
+      );
+      expect(state.rpc).toHaveBeenCalledExactlyOnceWith(
+        "reassign_organisation_contact",
+        {
+          p_plan_id: blockedContact.plan_id,
+          p_replacement_id: null,
+        },
+      );
+      expect(
+        await dialog.findByRole("heading", { name: "Deletion impact" }),
+      ).toBeVisible();
+      expect(dialog.getByRole("checkbox")).not.toBeChecked();
+    },
+  );
+
+  it("disables stale choices until a new preview is reviewed", async () => {
+    let selected = blockedContact;
+    const { dialog, user } = await setupContact(() => selected);
+    await dialog.findByRole("combobox", { name: "Ersatzkontakt" });
+    state.rpc.mockResolvedValue({ data: null, error: { code: "40001" } });
+    await user.click(
+      dialog.getByRole("button", { name: "Zuordnungen übertragen" }),
+    );
+    expect(
+      await dialog.findByText(
+        /Die Zuordnungen oder der Ersatzkontakt haben sich geändert/,
+      ),
+    ).toBeVisible();
+    expect(
+      dialog.getByRole("button", { name: "Zuordnungen übertragen" }),
+    ).toBeDisabled();
+    expect(dialog.queryByRole("checkbox")).toBeNull();
+    selected = {
+      ...selected,
+      plan_id: "4f7ed823-8cec-4f20-a2a5-0819d8b8b559",
+      contact_reassignment: {
+        ...selected.contact_reassignment,
+        replacements: [otherReplacement],
+      },
+    };
+    await user.click(
+      dialog.getByRole("button", { name: "Neue Vorschau laden" }),
+    );
+    expect(
+      await dialog.findByRole("combobox", { name: "Ersatzkontakt" }),
+    ).toHaveValue(otherReplacement.id);
+  });
+
+  it("never exposes saved or stale confirmation UI while fetching or after failed refresh", async () => {
+    let finish!: (value: { data: typeof contactCounts; error: null }) => void;
+    const pending = new Promise((resolve) => {
+      finish = resolve;
+    });
+    let outcome = "blocked";
+    const { dialog, user } = await setupContact(() => {
+      if (outcome === "refresh-failed") throw new Error("connection_lost");
+      return outcome === "ready" ? eligibleContact : blockedContact;
+    });
+    state.rpc.mockReturnValue(pending);
+    await dialog.findByRole("combobox", { name: "Ersatzkontakt" });
+    await user.click(
+      dialog.getByRole("button", { name: "Zuordnungen übertragen" }),
+    );
+    const apply = dialog.getByRole("button", {
+      name: "Zuordnungen übertragen",
+    });
+    expect(apply).toBeDisabled();
+    for (const close of dialog.getAllByRole("button", { name: "Schließen" }))
+      expect(close).toBeDisabled();
+    await user.click(apply);
+    expect(state.rpc).toHaveBeenCalledOnce();
+    await user.keyboard("{Escape}");
+    expect(screen.getByRole("dialog")).toBeVisible();
+    outcome = "refresh-failed";
+    await act(async () => finish({ data: contactCounts, error: null }));
+    expect(
+      await dialog.findByRole("button", { name: "Erneut versuchen" }),
+    ).toBeVisible();
+    expect(dialog.queryByText(/Kontaktzuordnungen aktualisiert/)).toBeNull();
+    expect(dialog.queryByRole("checkbox")).toBeNull();
+    expect(dialog.queryByRole("combobox")).toBeNull();
+    outcome = "ready";
+    await user.click(dialog.getByRole("button", { name: "Erneut versuchen" }));
+    expect(
+      await dialog.findByRole("heading", { name: "Umfang der Löschung" }),
+    ).toBeVisible();
+    expect(dialog.getByRole("checkbox")).not.toBeChecked();
+  });
+
+  it("discards a late reassignment receipt after the signed-in actor changes", async () => {
+    let finish!: (value: { data: typeof contactCounts; error: null }) => void;
+    state.rpc.mockReturnValue(
+      new Promise((resolve) => {
+        finish = resolve;
+      }),
+    );
+    const { dialog, user, rerenderActor, readPreview } = await setupContact(
+      () => blockedContact,
+    );
+    await dialog.findByRole("combobox", { name: "Ersatzkontakt" });
+    await user.click(
+      dialog.getByRole("button", { name: "Zuordnungen übertragen" }),
+    );
+    state.actor = "actor-b";
+    rerenderActor();
+    expect(screen.queryByRole("dialog")).toBeNull();
+    await act(async () => finish({ data: contactCounts, error: null }));
+    expect(readPreview).toHaveBeenCalledOnce();
+    expect(screen.queryByText(/Kontaktzuordnungen aktualisiert/)).toBeNull();
+  });
+});
 
 describe("permanent deletion confirmation", () => {
   it("loads operation receipts only after the server grants a deletion scope", async () => {

@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import { z } from "zod";
 import { accountOpenApi } from "../../../supabase/functions/accounts/openapi";
 import {
   type InstallationBrand,
@@ -64,6 +65,55 @@ describe("API explorer public document and session boundary", () => {
     expect(spec.paths).not.toHaveProperty(
       "/rest/v1/rpc/claim_company_participant_invitation",
     );
+  });
+
+  it("keeps contact reassignment optional and closed in the published deletion preview", () => {
+    const operation = accountOpenApi.paths["/v1/deletions/preview"].post;
+    const preview = z.fromJSONSchema(
+      operation.responses["200"].content["application/json"]
+        .schema as Parameters<typeof z.fromJSONSchema>[0],
+    );
+    const id = "90000000-0000-4000-8000-000000000001";
+    const base = {
+      id,
+      kind: "organisation_contact",
+      label: "Fictional contact",
+      plan_id: "90000000-0000-4000-8000-000000000002",
+      counts: {},
+      blockers: [],
+      can_confirm: false,
+      expires_at: "2026-12-07T10:00:00Z",
+    };
+    const candidate = {
+      id: "90000000-0000-4000-8000-000000000003",
+      name: "Fictional replacement",
+    };
+    const scoped = {
+      ...base,
+      contact_reassignment: {
+        course_count: 2,
+        company_default_count: 1,
+        replacements: [candidate],
+        has_more: false,
+      },
+    };
+    expect(preview.parse(base)).toEqual(base);
+    expect(preview.parse(scoped)).toEqual(scoped);
+    expect(() =>
+      preview.parse({ ...base, contact_reassignment: null }),
+    ).toThrow();
+    expect(() =>
+      preview.parse({ ...scoped, another_contact: candidate }),
+    ).toThrow();
+    expect(() =>
+      preview.parse({
+        ...scoped,
+        contact_reassignment: {
+          ...scoped.contact_reassignment,
+          replacements: [{ ...candidate, email: "private@example.invalid" }],
+        },
+      }),
+    ).toThrow();
   });
 
   it("documents the company key for servers without offering it in the session explorer", () => {

@@ -4,6 +4,7 @@ import {
   type ReactNode,
   useContext,
   useEffect,
+  useId,
   useRef,
   useState,
 } from "react";
@@ -11,6 +12,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import { useAuth } from "../auth/auth-context";
+import { refreshCourseContactViews } from "../operations/course-contact-cache";
 import { Button } from "../../components/ui/button";
 import { Dialog } from "../../components/ui/dialog";
 import {
@@ -33,6 +35,7 @@ import {
   deletionReceiptsQuery,
   deletionResourcesQuery,
   refreshAfterDeletion,
+  reassignOrganisationContact,
   resumeDeletion,
 } from "./api";
 import "./i18n";
@@ -71,7 +74,15 @@ export function PermanentDeletionProvider({
           key={`${actor}:${target.kind}:${target.id}`}
           actor={actor}
           target={target}
-          close={() => setTarget(null)}
+          close={() =>
+            setTarget((current) =>
+              current?.actor === actor &&
+              current.kind === target.kind &&
+              current.id === target.id
+                ? null
+                : current,
+            )
+          }
         />
       )}
     </DialogContext.Provider>
@@ -172,7 +183,9 @@ export function PermanentDeleteAction({
           key={`${actor}:${kind}:${id}`}
           actor={actor}
           target={target}
-          close={() => setLocal(null)}
+          close={() =>
+            setLocal((current) => (current === actor ? null : current))
+          }
         />
       )}
     </>
@@ -365,6 +378,7 @@ function DeletionBlockers({ plan }: { plan: DeletionPreview }) {
           ))}
         </ul>
         {plan.kind === "organisation_contact" &&
+          !plan.contact_reassignment &&
           plan.blockers.some(({ kind }) =>
             ["course_workspace_settings", "company_dispatch_settings"].includes(
               kind.split(".").at(-1) ?? kind,
@@ -403,6 +417,78 @@ function targetLabel(
   return target.label === `${target.kind} ${target.id}`
     ? `${resourceLabel(target.kind, t)} ${target.id}`
     : target.label;
+}
+
+type ContactAssignmentImpact = NonNullable<
+  DeletionPreview["contact_reassignment"]
+>;
+const clearContactChoice = "clear";
+
+/** Present the exact assignments and the candidates included with the reviewed plan. */
+function ContactReassignment({
+  impact,
+  disabled,
+  apply,
+}: {
+  impact: ContactAssignmentImpact;
+  disabled: boolean;
+  apply: (replacementId: string | null) => void;
+}) {
+  const { t } = useTranslation("deletions");
+  const field = useId();
+  const [choice, setChoice] = useState(
+    !impact.has_more && impact.replacements.length === 1
+      ? impact.replacements[0].id
+      : "",
+  );
+  const replacement = impact.replacements.find(({ id }) => id === choice);
+  const clearing = choice === clearContactChoice;
+  const counts = {
+    courses: impact.course_count,
+    defaults: impact.company_default_count,
+  };
+  return (
+    <section
+      className="deletion-contact-reassignment"
+      aria-labelledby={field + "-heading"}
+    >
+      <h4 id={field + "-heading"}>{t("contactReassignmentTitle")}</h4>
+      <p>{t("contactReassignmentImpact", counts)}</p>
+      <Field
+        id={field}
+        label={t("contactReplacement")}
+        hint={t("contactReplacementHelp")}
+      >
+        <select
+          value={choice}
+          onChange={(event) => setChoice(event.currentTarget.value)}
+          disabled={disabled}
+        >
+          <option value="">{t("contactSelectReplacement")}</option>
+          {impact.replacements.map(({ id, name }) => (
+            <option key={id} value={id}>
+              {name}
+            </option>
+          ))}
+          <option value={clearContactChoice}>{t("contactClearOption")}</option>
+        </select>
+      </Field>
+      {impact.has_more && (
+        <p className="muted">{t("contactReplacementsLimited")}</p>
+      )}
+      <Button
+        type="button"
+        variant="secondary"
+        disabled={disabled || (!clearing && !replacement)}
+        onClick={() => {
+          if (clearing) apply(null);
+          else if (replacement) apply(replacement.id);
+        }}
+      >
+        {t(clearing ? "contactConfirmClear" : "contactConfirmReplacement")}
+      </Button>
+    </section>
+  );
 }
 
 /** Freeze each confirmation to its reviewed plan; retries never generate another request ID. */
@@ -541,10 +627,6 @@ function DeletionDialog({
       }
     },
   });
-  useEffect(() => {
-    if (preview.isError && deletionDenied(preview.error)) close();
-  }, [preview.isError, preview.error, close]);
-  if (denied) return null;
   const reload = async () => {
     setText("");
     setChecked(false);
@@ -553,11 +635,64 @@ function DeletionDialog({
     change.reset();
     await preview.refetch();
   };
+  const stillOpen = useRef(false);
+  useEffect(() => {
+    stillOpen.current = true;
+    return () => {
+      stillOpen.current = false;
+    };
+  }, []);
+  const reassignment = useMutation({
+    mutationFn: ({
+      plan,
+      replacementId,
+    }: {
+      plan: DeletionPreview;
+      replacementId: string | null;
+    }) => reassignOrganisationContact(plan, replacementId),
+    onSuccess: async () => {
+      if (!stillOpen.current) return;
+      // The reassignment receipt cannot confirm deletion. The same target needs
+      // an entirely fresh preview before the final acknowledgement can be entered.
+      await Promise.all([
+        reload(),
+        refreshCourseContactViews(client, actor),
+        client.invalidateQueries({
+          queryKey: ["company-class-directory", actor],
+        }),
+      ]);
+    },
+    onError: (error) => {
+      if (stillOpen.current && deletionDenied(error)) {
+        setDenied(true);
+        close();
+        void client.invalidateQueries({
+          queryKey: deletionAccessQuery(actor).queryKey,
+        });
+      }
+    },
+  });
+  const result = reassignment.data;
+  const busy = change.isPending || reassignment.isPending;
+  const impactHeading = useRef<HTMLHeadingElement>(null);
+  useEffect(() => {
+    if (result && preview.isSuccess && !preview.isFetching && !busy)
+      impactHeading.current?.focus();
+  }, [busy, preview.isFetching, preview.isSuccess, result]);
+  useEffect(() => {
+    if (preview.isError && deletionDenied(preview.error)) close();
+  }, [preview.isError, preview.error, close]);
+  if (denied) return null;
+  const refreshReview = () => {
+    if (reassignment.isError) reassignment.reset();
+    return reload();
+  };
   return (
     <Dialog
       open
+      closeDisabled={busy}
       onOpenChange={(value) => {
-        if (!value && !change.isPending) close();
+        if (!value && !busy) close();
       }}
       title={t(target.kind === "job" ? "jobTitle" : "title")}
       description={t("irreversible")}
@@ -582,7 +717,7 @@ function DeletionDialog({
             {operation.status !== "completed" && (
               <Button
                 type="button"
-                disabled={!online || change.isPending}
+                disabled={!online || busy}
                 onClick={() => change.mutate()}
               >
                 {t("resume")}
@@ -594,7 +729,7 @@ function DeletionDialog({
             <p role="status">{t("uncertain")}</p>
             <Button
               type="button"
-              disabled={!online || change.isPending}
+              disabled={!online || busy}
               onClick={() => change.mutate()}
             >
               {t("resume")}
@@ -603,12 +738,37 @@ function DeletionDialog({
         ) : preview.isPending || preview.isFetching ? (
           <Loading />
         ) : preview.isError ? (
-          <ErrorState retry={() => void reload()} />
+          <ErrorState retry={() => void refreshReview()} />
         ) : (
           <>
             <h3>{targetLabel(preview.data, t)}</h3>
             <DeletionBlockers plan={preview.data} />
-            <h4>
+            {result && (
+              <Notice>
+                {t("contactReassignmentSaved", {
+                  courses: result.course_count,
+                  defaults: result.company_default_count,
+                })}
+              </Notice>
+            )}
+            {reassignment.isPending && (
+              <p role="status" className="deletion-pending">
+                {t("contactReassignmentSaving")}
+              </p>
+            )}
+            {reassignment.isError && (
+              <Notice kind="error">
+                {t(
+                  reassignment.error instanceof Error &&
+                    ["deletion_conflict", "invalid_request"].includes(
+                      reassignment.error.message,
+                    )
+                    ? "contactReassignmentStale"
+                    : "contactReassignmentFailed",
+                )}
+              </Notice>
+            )}
+            <h4 ref={impactHeading} tabIndex={result ? -1 : undefined}>
               {t(
                 preview.data.can_confirm && !preview.data.blockers.length
                   ? "impact"
@@ -625,6 +785,25 @@ function DeletionDialog({
                   </div>
                 ))}
             </dl>
+            {preview.data.kind === "organisation_contact" &&
+              preview.data.blockers.length > 0 &&
+              preview.data.contact_reassignment && (
+                <ContactReassignment
+                  key={preview.data.plan_id}
+                  impact={preview.data.contact_reassignment}
+                  disabled={!online || busy || expired || reassignment.isError}
+                  apply={(replacementId) => {
+                    const plan = preview.data;
+                    if (!online || busy || expired || reassignment.isError)
+                      return;
+                    if (Date.parse(plan.expires_at) <= Date.now()) {
+                      setExpired(true);
+                      return;
+                    }
+                    reassignment.mutate({ plan, replacementId });
+                  }}
+                />
+              )}
             {target.kind === "course_run" &&
               preview.data.can_confirm &&
               (preview.data.counts["public.job_claims"] > 0 ||
@@ -693,7 +872,7 @@ function DeletionDialog({
                   <input
                     type="checkbox"
                     checked={checked}
-                    disabled={change.isPending}
+                    disabled={busy}
                     onChange={(event) => setChecked(event.target.checked)}
                   />
                   {t(target.kind === "job" ? "acknowledgeJob" : "acknowledge")}
@@ -706,7 +885,7 @@ function DeletionDialog({
                     id="permanent-deletion-confirmation"
                     autoComplete="off"
                     value={text}
-                    disabled={change.isPending}
+                    disabled={busy}
                     onChange={(event) => setText(event.target.value)}
                   />
                 </Field>
@@ -717,7 +896,7 @@ function DeletionDialog({
                     !online ||
                     !checked ||
                     text !== "DELETE" ||
-                    change.isPending ||
+                    busy ||
                     expired ||
                     rejected
                   }
@@ -738,8 +917,8 @@ function DeletionDialog({
               <Button
                 type="button"
                 variant="secondary"
-                disabled={!online || change.isPending}
-                onClick={() => void reload()}
+                disabled={!online || busy}
+                onClick={() => void refreshReview()}
               >
                 {t("reload")}
               </Button>
@@ -752,7 +931,7 @@ function DeletionDialog({
         <Button
           type="button"
           variant="secondary"
-          disabled={change.isPending}
+          disabled={busy}
           onClick={close}
         >
           {t("cancel")}

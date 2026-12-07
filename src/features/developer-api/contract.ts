@@ -1772,6 +1772,14 @@ const nativePaths = {
     },
     uuid,
   ),
+  "/rest/v1/rpc/reassign_organisation_contact": rpc(
+    "native_reassign_organisation_contact",
+    "Organisations",
+    "Replace or clear a reviewed organisation contact's direct links",
+    "Requires current organisations.manage authority in the internal portal and the caller's own unexpired organisation_contact deletion preview offering contact reassignment. Provide a different active contact from the same organisation, or explicitly send null to clear the affected direct course and company default contact settings. This updates the reviewed links, increments affected course settings revisions and consumes the preview. Changed dependencies require a fresh preview. To remove the contact record, start a separate deletion preview and confirm it.",
+    { p_plan_id: uuid, p_replacement_id: nullableUuid },
+    object({ course_count: version, company_default_count: version }),
+  ),
   ...administrationAuditPaths,
   "/rest/v1/rpc/unified_search": rpc(
     "native_unified_search",

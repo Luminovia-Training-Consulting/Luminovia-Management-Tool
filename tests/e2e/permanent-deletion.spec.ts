@@ -146,7 +146,7 @@ test("permanent account deletion requires reviewed confirmation and removes nati
             await checked(service.auth.admin.deleteUser(id, false));
     }
 });
-test("company management deletes only the selected organisation contact", async ({page}) => {
+test("company management transfers the default before deleting the selected organisation contact", async ({page}) => {
     const suffix = randomUUID().slice(0, 8);
     const manager = await actor(`Fictional company manager ${suffix}`, "management");
     const service = api(process.env.SUPABASE_SERVICE_ROLE_KEY!);
@@ -157,6 +157,11 @@ test("company management deletes only the selected organisation contact", async 
     await checked(service.from("organisation_contacts").insert(
         [contact, retained].map((item) => ({...item, organisation_id: company.id})),
     ));
+    const companyManager = api(process.env.SUPABASE_ANON_KEY!);
+    await checked(companyManager.auth.signInWithPassword({email: manager.email, password: process.env.E2E_PASSWORD!}));
+    await checked(companyManager.rpc("save_company_dispatch_settings", {
+        p_organisation_id: company.id, p_contact_id: contact.id,
+    }));
 
     await login(page, manager.email);
     await page.goto("/clients");
@@ -165,6 +170,13 @@ test("company management deletes only the selected organisation contact", async 
     await action.click();
     const confirmation = page.getByRole("dialog", {name: "Endgültig löschen", exact: true});
     await expect(confirmation.getByRole("heading", {name: contact.name, exact: true})).toBeVisible();
+    await expect(confirmation.getByLabel("Ersatzkontakt", {exact: true})).toHaveValue(retained.id);
+    await confirmation.getByRole("button", {name: "Zuordnungen übertragen", exact: true}).click();
+    await expect(confirmation.getByText(/^Kontaktzuordnungen aktualisiert/)).toBeVisible();
+    await expect(confirmation.getByLabel("Ersatzkontakt", {exact: true})).toHaveCount(0);
+    expect(await checked(companyManager.rpc("company_class_directory", {p_organisation_id: company.id})))
+        .toMatchObject({contact_id: retained.id});
+    expect(await checked(service.from("organisation_contacts").select("id").eq("id", contact.id))).toEqual([{id: contact.id}]);
     await expect(confirmation.getByRole("button", {name: "Jetzt unwiderruflich löschen", exact: true})).toBeDisabled();
     await confirmation.getByLabel("Ich habe den angezeigten Umfang geprüft und möchte diese Daten endgültig löschen.", {exact: true}).check();
     await confirmation.getByLabel("Zur Bestätigung DELETE eingeben", {exact: true}).fill("DELETE");

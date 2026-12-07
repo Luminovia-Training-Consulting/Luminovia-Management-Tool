@@ -60,6 +60,54 @@ describe("downloadable domain contracts", () => {
     }
   });
 
+  it("documents reviewed internal contact reassignment and requires explicit clearance", () => {
+    const route = "/rest/v1/rpc/reassign_organisation_contact";
+    const command = z.fromJSONSchema(
+      requestSchema(route) as Parameters<typeof z.fromJSONSchema>[0],
+    );
+    const plan = "90000000-0000-4000-8000-000000000001";
+    const contact = "90000000-0000-4000-8000-000000000002";
+    expect(command.safeParse({ p_plan_id: plan }).success).toBe(false);
+    expect(
+      command.safeParse({ p_plan_id: plan, p_replacement_id: null }).success,
+    ).toBe(true);
+    expect(
+      command.safeParse({ p_plan_id: plan, p_replacement_id: contact }).success,
+    ).toBe(true);
+    expect(
+      command.safeParse({ p_plan_id: plan, p_replacement_id: "invalid" })
+        .success,
+    ).toBe(false);
+    expect(portalOpenApi(backend, true).paths[route]).toMatchObject({
+      post: {
+        description: expect.stringContaining("organisations.manage"),
+        responses: {
+          "200": {
+            content: {
+              "application/json": {
+                schema: {
+                  required: ["course_count", "company_default_count"],
+                  properties: {
+                    course_count: { type: "integer", minimum: 0 },
+                    company_default_count: { type: "integer", minimum: 0 },
+                  },
+                  additionalProperties: false,
+                },
+              },
+            },
+          },
+        },
+      },
+    });
+    expect(
+      portalOpenApi(backend, true, {
+        ...internalInstallationBrand,
+        edition: "customer-managed",
+        installationId: "90000000-0000-4000-8000-000000000003",
+      }).paths,
+    ).not.toHaveProperty(route);
+  });
+
   it("documents company account organisation creation only in the internal portal", () => {
     const path = "/rest/v1/rpc/create_account_organisation";
     for (const includeNonInteractive of [false, true]) {

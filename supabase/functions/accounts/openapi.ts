@@ -67,14 +67,27 @@ const deletionResources = record({
     },
     next_cursor: {type: ["string", "null"], format: "uuid"},
 });
-const deletionPreview = record({
+const deletionPreviewFields = {
     ...deletionTarget,
     plan_id: uuid,
     counts: {type: "object", additionalProperties: count},
     blockers: list(record({code: text, kind: text, count})),
     can_confirm: boolean,
     expires_at: instant,
-});
+};
+const deletionPreview = record({
+    ...deletionPreviewFields,
+    contact_reassignment: {
+        ...record({
+            course_count: count,
+            company_default_count: count,
+            replacements: {...list(record({id: uuid, name: text})), maxItems: 100},
+            has_more: boolean,
+        }),
+        description:
+            "An eligible organisation_contact preview includes the affected direct links and up to 100 active replacement contacts from the same company. has_more indicates additional eligible contacts.",
+    },
+}, Object.keys(deletionPreviewFields));
 const deletionReceipt = {operation_id: uuid, kind: deletionKind, id: uuid};
 const deletionOperation = record({
     ...deletionReceipt,
@@ -264,6 +277,8 @@ export const accountOpenApi = {
                 operationId: "deletionPreview",
                 summary:
                     "Review exact target, dependency counts and blockers before irreversible confirmation",
+                description:
+                    "For eligible organisation contacts, use contact_reassignment to review replacement options. Apply the choice through the native reassign_organisation_contact RPC, then request a fresh deletion preview.",
                 requestBody: jsonBody({
                     type: "object",
                     additionalProperties: false,

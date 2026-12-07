@@ -479,6 +479,46 @@ const pairs: Record<string, [string, string]> = {
     "Entferne oder ersetze zuerst die Kontaktzuordnung im Kurs-Workspace oder unter „Klassen und Auftragskontakt“ beim Unternehmen.",
     "Remove or replace the contact assignment in the course workspace or the company's assignment defaults first.",
   ],
+  contactReassignmentTitle: [
+    "Kontaktzuordnungen ändern",
+    "Change contact assignments",
+  ],
+  contactReassignmentImpact: [
+    "Betroffene Zuordnungen · Kurse {{courses}} · Standardkontakt für Aufträge {{defaults}}",
+    "Affected assignments · Courses {{courses}} · Company default {{defaults}}",
+  ],
+  contactReplacement: ["Ersatzkontakt", "Replacement contact"],
+  contactSelectReplacement: ["Auswahl treffen", "Choose an option"],
+  contactClearOption: [
+    "Zuordnungen ohne Ersatz entfernen",
+    "Clear assignments without replacement",
+  ],
+  contactReplacementHelp: [
+    "Aktive Kontakte dieses Unternehmens stehen als Ersatz zur Auswahl. Die Änderung der Zuordnungen und die Löschung werden getrennt bestätigt.",
+    "You can choose an active contact from this company. Changing assignments and deleting the contact require separate confirmations.",
+  ],
+  contactConfirmReplacement: ["Zuordnungen übertragen", "Transfer assignments"],
+  contactConfirmClear: ["Zuordnungen entfernen", "Clear assignments"],
+  contactReplacementsLimited: [
+    "Weitere aktive Kontakte sind in der Unternehmensverwaltung verfügbar.",
+    "Additional active contacts are available in company administration.",
+  ],
+  contactReassignmentSaving: [
+    "Kontaktzuordnungen werden aktualisiert …",
+    "Updating contact assignments…",
+  ],
+  contactReassignmentSaved: [
+    "Kontaktzuordnungen aktualisiert · Kurse {{courses}} · Standardkontakt für Aufträge {{defaults}}. Prüfe den neuen Löschumfang.",
+    "Contact assignments updated · Courses {{courses}} · Company default {{defaults}}. Review the new deletion impact.",
+  ],
+  contactReassignmentStale: [
+    "Die Zuordnungen oder der Ersatzkontakt haben sich geändert. Lade eine neue Vorschau und prüfe sie.",
+    "The assignments or replacement contact changed. Load and review a new preview.",
+  ],
+  contactReassignmentFailed: [
+    "Die Änderung konnte nicht bestätigt werden. Lade eine neue Vorschau und prüfe den aktuellen Stand.",
+    "The change could not be confirmed. Load a new preview and check the current status.",
+  ],
   course_template: ["Kursvorlagen", "Course templates"],
   course_run: ["Kursdurchläufe", "Course runs"],
   course_session: ["Kurstermine", "Course sessions"],

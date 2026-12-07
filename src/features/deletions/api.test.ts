@@ -4,13 +4,18 @@ import {
   confirmDeletion,
   deletionPreviewQuery,
   deletionResourcesQuery,
+  reassignOrganisationContact,
   refreshAfterDeletion,
   resumeDeletion,
 } from "./api";
 
-const { request } = vi.hoisted(() => ({ request: vi.fn() }));
+const { request, rpc } = vi.hoisted(() => ({ request: vi.fn(), rpc: vi.fn() }));
 vi.mock("../accounts/api", () => ({ accountRequest: request }));
-afterEach(() => request.mockReset());
+vi.mock("../../lib/supabase", () => ({ db: () => ({ rpc }) }));
+afterEach(() => {
+  request.mockReset();
+  rpc.mockReset();
+});
 const plan = {
   plan_id: "plan-a",
   kind: "job",
@@ -20,6 +25,18 @@ const plan = {
   blockers: [],
   can_confirm: true,
   expires_at: "2099-01-01T00:00:00Z",
+};
+const replacement = "40000000-0000-4000-8000-000000000001";
+const contactPlan = {
+  ...plan,
+  kind: "organisation_contact",
+  can_confirm: false,
+  contact_reassignment: {
+    course_count: 61,
+    company_default_count: 1,
+    replacements: [{ id: replacement, name: "Fictional replacement" }],
+    has_more: false,
+  },
 };
 describe("deletion HTTP adapter", () => {
   it("rejects a preview or operation belonging to another target", async () => {
@@ -104,5 +121,43 @@ describe("deletion HTTP adapter", () => {
       "POST",
       {},
     );
+  });
+  it("retains replacement choices on the reviewed contact preview", async () => {
+    request.mockResolvedValue(contactPlan);
+    const data = await new QueryClient().fetchQuery(
+      deletionPreviewQuery("actor", contactPlan.kind, contactPlan.id),
+    );
+    expect(data.contact_reassignment).toEqual(contactPlan.contact_reassignment);
+  });
+  it.each([replacement, null])(
+    "sends the reviewed plan and explicit replacement %s",
+    async (replacementId) => {
+      rpc.mockResolvedValue({
+        data: { course_count: 61, company_default_count: 1 },
+        error: null,
+      });
+      expect(
+        await reassignOrganisationContact(contactPlan, replacementId),
+      ).toEqual({ course_count: 61, company_default_count: 1 });
+      expect(rpc).toHaveBeenCalledWith("reassign_organisation_contact", {
+        p_plan_id: contactPlan.plan_id,
+        p_replacement_id: replacementId,
+      });
+      expect(request).not.toHaveBeenCalled();
+    },
+  );
+  it("rejects an unreviewed replacement and reports conflicts on the same plan", async () => {
+    await expect(
+      reassignOrganisationContact(contactPlan, "unreviewed"),
+    ).rejects.toThrow("invalid_request");
+    expect(rpc).not.toHaveBeenCalled();
+    rpc.mockResolvedValue({ error: { code: "40001" } });
+    await expect(
+      reassignOrganisationContact(contactPlan, replacement),
+    ).rejects.toThrow("deletion_conflict");
+    rpc.mockResolvedValue({ error: { code: "42501" } });
+    await expect(
+      reassignOrganisationContact(contactPlan, replacement),
+    ).rejects.toThrow("permission_required");
   });
 });

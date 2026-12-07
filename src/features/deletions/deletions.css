@@ -167,3 +167,20 @@
   box-shadow: 0 4px 20px #0003;
   overflow-wrap: anywhere;
 }
+
+/* Assignment review stays visually distinct from the irreversible consent. */
+.deletion-contact-reassignment {
+  padding: clamp(0.75rem, 3vw, 1rem);
+  border: 1px solid var(--line);
+  border-radius: 0.75rem;
+  background: var(--surface-muted);
+}
+
+.deletion-contact-reassignment > .field {
+  min-inline-size: 0;
+  margin-block: 0;
+}
+
+.deletion-contact-reassignment select {
+  max-inline-size: 100%;
+}
