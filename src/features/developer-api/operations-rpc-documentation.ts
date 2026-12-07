@@ -219,25 +219,6 @@ export const operationsRpcDocumentation = {
       "403": "The assignment is outside the caller's current authority.",
     },
   },
-  set_job_capacity: {
-    summary: "Change the position count of a per-position offer",
-    description:
-      "Requires jobs.manage. Adjust positions on a per-position offer with no claim history. Supply the latest lifecycle version. The change keeps per-position pricing and is audited. Repeating the same request ID and parameters returns the job ID without another change.",
-    parameters: {
-      p_job_id: id,
-      p_capacity: { type: "integer", minimum: 1, maximum: 20 },
-      p_expected_version: { type: "integer" },
-      p_request_id: requestId,
-    },
-    result: id,
-    errors: {
-      "400":
-        "SQLSTATE 22023 for invalid capacity, a conflicting retry or a legacy or already claimed offer.",
-      "403": "The active caller lacks job-management authority.",
-      "500":
-        "SQLSTATE 40001 if the lifecycle version changed. Reload current capacity before retrying.",
-    },
-  },
   set_account_roles: {
     summary: "Replace a managed account's roles",
     description:

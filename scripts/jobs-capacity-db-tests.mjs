@@ -50,9 +50,9 @@ await withTestDatabase("job_capacity", async ({sql, actor}) => {
     };
     const jobResponse = rpcResponse("create_capacity_job");
     const boardResponse = rpcResponse("job_board");
-    /** Creates the complete multi-position offer through create_capacity_job with controlled capacity, pricing and retry identity. */
+    /** Creates the complete single-lecturer offer through create_capacity_job with controlled capacity, pricing and retry identity. */
     const create = async (
-        capacity = 3,
+        capacity = 1,
         gross = false,
         key = randomUUID(),
         payload = body(gross),
@@ -89,33 +89,33 @@ await withTestDatabase("job_capacity", async ({sql, actor}) => {
         console.log("PASS " + name);
     };
     await check(
-        "New explicitly per-position creation is atomic/idempotent and rejects invalid capacity or missing permission",
+        "Single-lecturer creation is atomic/idempotent and rejects invalid capacity or missing permission",
         async () => {
-            for (const capacity of [0, 21])
+            for (const capacity of [0, 2, 21])
                 await assert.rejects(create(capacity), /22023/);
             await assert.rejects(
                 actor(
                     teachers[0],
-                    `select public.create_capacity_job('${JSON.stringify(body())}'::jsonb,3,'${randomUUID()}')`,
+                    `select public.create_capacity_job('${JSON.stringify(body())}'::jsonb,1,'${randomUUID()}')`,
                 ),
                 /42501/,
             );
             const payload = body(),
                 key = randomUUID(),
-                job = await create(3, false, key, payload);
-            assert.equal(await create(3, false, key, payload), job);
+                job = await create(1, false, key, payload);
+            assert.equal(await create(1, false, key, payload), job);
             await assert.rejects(
                 create(2, false, key, payload),
-                /idempotency conflict/,
+                /22023/,
             );
             const state = await meta(job);
-            assert.equal(state.capacity, 3);
+            assert.equal(state.capacity, 1);
             assert.equal(state.confirmed_count, 0);
-            assert.equal(state.open_positions, 3);
+            assert.equal(state.open_positions, 1);
         },
     );
     await check(
-        "Legacy and customer-originated totals retain single-position meaning",
+        "Job creation and legacy totals retain single-position meaning",
         async () => {
             const payload = body(),
                 job = await actor(
@@ -126,23 +126,15 @@ await withTestDatabase("job_capacity", async ({sql, actor}) => {
             assert.equal((await meta(job)).capacity, 1);
             assert.equal((await meta(job)).capacity_basis, "single_position");
             await assert.rejects(
-                actor(
-                    manager,
-                    `select public.set_job_capacity('${job}',3,${(await meta(job)).version},'${randomUUID()}')`,
-                    "aal1",
-                ),
-                /Only new explicitly/,
-            );
-            await assert.rejects(
                 sql(`update public.jobs
                      set capacity=3
                      where id = '${job}'`),
-                /jobs_capacity_basis_matches/,
+                /22023/,
             );
         },
     );
     await check(
-        "Fifty calls fill exactly three positions with three different lecturers and complete allocations",
+        "Fifty concurrent claims confirm one lecturer for every session",
         async () => {
             const job = await create();
             const results = await Promise.all(
@@ -150,7 +142,7 @@ await withTestDatabase("job_capacity", async ({sql, actor}) => {
                     claim(job, teachers[i % teachers.length]),
                 ),
             );
-            assert.equal(results.filter((r) => r.status === "confirmed").length, 3);
+            assert.equal(results.filter((r) => r.status === "confirmed").length, 1);
             assert.ok(
                 results.every((r) =>
                     ["confirmed", "filled", "already_assigned"].includes(r.status),
@@ -163,7 +155,7 @@ await withTestDatabase("job_capacity", async ({sql, actor}) => {
                      where job_id = '${job}'
                        and status = 'confirmed'`,
                 ),
-                "3",
+                "1",
             );
             assert.equal(
                 await sql(
@@ -173,7 +165,7 @@ await withTestDatabase("job_capacity", async ({sql, actor}) => {
                      where c.job_id = '${job}'
                        and a.released_at is null`,
                 ),
-                "6",
+                "2",
             );
             assert.equal(
                 await sql(`select status
@@ -185,20 +177,9 @@ await withTestDatabase("job_capacity", async ({sql, actor}) => {
         },
     );
     await check(
-        "One lecturer cannot consume two positions; exclusion checks retain all-or-nothing conflicts",
+        "An overlapping interval prevents the full claim",
         async () => {
             const job = await create();
-            assert.equal((await claim(job, teachers[0])).status, "confirmed");
-            assert.equal((await claim(job, teachers[0])).status, "already_assigned");
-            const state = await meta(job);
-            assert.equal(state.confirmed_count, 1);
-            assert.equal(state.open_positions, 2);
-            assert.equal(
-                await sql(`select status
-                           from public.jobs
-                           where id = '${job}'`),
-                "published",
-            );
             const [startsAt, endsAt] = JSON.parse(
                 await sql(`select json_build_array(starts_at, ends_at)::text
                            from public.job_sessions
@@ -220,38 +201,24 @@ await withTestDatabase("job_capacity", async ({sql, actor}) => {
                 "The lecturer's private conflict event must be persisted before claiming",
             );
             assert.equal((await claim(job, teachers[1])).status, "conflict");
-            assert.equal((await meta(job)).confirmed_count, 1);
+            assert.equal((await meta(job)).confirmed_count, 0);
+            const key = randomUUID();
+            const winner = await claim(job, teachers[0], key);
+            assert.equal(winner.status, "confirmed");
+            assert.deepEqual(await claim(job, teachers[0], key), winner);
+            assert.equal((await claim(job, teachers[2])).status, "filled");
         },
     );
     await check(
-        "Versioned capacity edits work only before acceptance and preserve monetary quotes",
+        "Capacity remains one and accepted monetary quotes are preserved",
         async () => {
-            const job = await create(2);
+            const job = await create();
             const initial = await meta(job);
-            await actor(
-                manager,
-                `select public.set_job_capacity('${job}',3,${initial.version},'${randomUUID()}')`,
-                "aal1",
-            );
-            assert.equal((await meta(job)).capacity, 3);
-            await assert.rejects(
-                actor(
-                    manager,
-                    `select public.set_job_capacity('${job}',4,${initial.version},'${randomUUID()}')`,
-                    "aal1",
-                ),
-                /40001/,
-            );
+            assert.equal(initial.can_set_capacity, false);
+            assert.equal(await sql(`select to_regprocedure('public.set_job_capacity(uuid,integer,integer,uuid)') is null`), "t");
             const c = await claim(job, teachers[2]);
             assert.equal(c.status, "confirmed");
-            await assert.rejects(
-                actor(
-                    manager,
-                    `select public.set_job_capacity('${job}',4,${(await meta(job)).version},'${randomUUID()}')`,
-                    "aal1",
-                ),
-                /Only new explicitly/,
-            );
+            assert.equal((await meta(job)).capacity, 1);
             assert.equal(
                 await sql(
                     `select total_amount
@@ -263,9 +230,9 @@ await withTestDatabase("job_capacity", async ({sql, actor}) => {
         },
     );
     await check(
-        "Gross budgets multiply positions once; accepted revenue and client course counts remain exact",
+        "The company budget stays exact, with successful release and full reassignment",
         async () => {
-            const job = await create(3, true);
+            const job = await create(1, true);
             const org = await sql(
                 `select organisation_id
                  from private.job_commission_offers
@@ -276,11 +243,9 @@ await withTestDatabase("job_capacity", async ({sql, actor}) => {
                 `select public.manage_client_organisation('${client}','${org}')`,
                 "aal1",
             );
-            const claimed = [];
-            for (const who of teachers.slice(0, 3))
-                claimed.push(await claim(job, who));
-            assert.ok(claimed.every((x) => x.status === "confirmed"));
-            assert.equal(Number((await meta(job)).gross_budget), 300.03);
+            const confirmed = await claim(job, teachers[0]);
+            assert.equal(confirmed.status, "confirmed");
+            assert.equal(Number((await meta(job)).gross_budget), 100.01);
             assert.equal((await meta(job, teachers[0], "aal1")).gross_budget, null);
             /** Captures actual retained state before and after a concurrent or rejected action. */
             const summary = async () =>
@@ -295,9 +260,9 @@ await withTestDatabase("job_capacity", async ({sql, actor}) => {
             let total = await summary();
             assert.equal(Number(total.request_count), 1);
             assert.equal(Number(total.assigned_count), 1);
-            assert.equal(Number(total.gross_total_amount), 300.03);
-            assert.equal(Number(total.gross_assigned_amount), 300.03);
-            assert.equal(total.teachers.length, 3);
+            assert.equal(Number(total.gross_total_amount), 100.01);
+            assert.equal(Number(total.gross_assigned_amount), 100.01);
+            assert.equal(total.teachers.length, 1);
             let requests = JSON.parse(
                 await actor(
                     client,
@@ -306,23 +271,23 @@ await withTestDatabase("job_capacity", async ({sql, actor}) => {
                 ),
             );
             assert.equal(requests.length, 1);
-            assert.equal(requests[0].assigned_lecturers.length, 3);
-            assert.equal(Number(requests[0].gross_total_amount), 300.03);
+            assert.equal(requests[0].assigned_lecturers.length, 1);
+            assert.equal(Number(requests[0].gross_total_amount), 100.01);
             const snapshot = await sql(
                 `select to_jsonb(l)
                  from private.claim_revenue_ledger l
-                 where claim_id = '${claimed[0].claim_id}'`,
+                 where claim_id = '${confirmed.claim_id}'`,
             );
-            await cancel(claimed[0].claim_id, teachers[0]);
+            await cancel(confirmed.claim_id, teachers[0]);
             assert.equal(
                 await sql(
                     `select to_jsonb(l)
                      from private.claim_revenue_ledger l
-                     where claim_id = '${claimed[0].claim_id}'`,
+                     where claim_id = '${confirmed.claim_id}'`,
                 ),
                 snapshot,
             );
-            assert.equal((await meta(job)).confirmed_count, 2);
+            assert.equal((await meta(job)).confirmed_count, 0);
             // A future release with eligible lecturers reopens immediately.
             assert.equal((await meta(job)).open_positions, 1);
             assert.equal(await sql(`select status from public.jobs where id='${job}'`), "published");
@@ -331,13 +296,13 @@ await withTestDatabase("job_capacity", async ({sql, actor}) => {
                 "1",
             );
             total = await summary();
-            assert.equal(Number(total.gross_assigned_amount), 200.02);
+            assert.equal(Number(total.gross_assigned_amount), 0);
             assert.equal(Number(total.request_count), 1);
             assert.equal((await claim(job, teachers[4])).status, "confirmed");
-            assert.equal((await meta(job)).confirmed_count, 3);
+            assert.equal((await meta(job)).confirmed_count, 1);
             total = await summary();
-            assert.equal(Number(total.gross_assigned_amount), 300.03);
-            assert.equal(total.teachers.length, 3);
+            assert.equal(Number(total.gross_assigned_amount), 100.01);
+            assert.equal(total.teachers.length, 1);
             assert.ok(!total.teachers.some((t) => t.id === teachers[0]));
             requests = JSON.parse(
                 await actor(
@@ -347,77 +312,14 @@ await withTestDatabase("job_capacity", async ({sql, actor}) => {
                 ),
             );
             assert.equal(requests.length, 1);
-            assert.equal(requests[0].assigned_lecturers.length, 3);
+            assert.equal(requests[0].assigned_lecturers.length, 1);
         },
     );
     await check(
-        "Cancelled owners transfer only to usable confirmed members; explicit management owners and future ownership stay usable",
+        "Explicit management owners and future lecturer ownership stay usable",
         async () => {
-            const job = await create(3),
-                accepted = [];
-            for (const who of teachers.slice(0, 3))
-                accepted.push(await claim(job, who));
-            const room = await sql(
-                `select id
-                 from public.chat_rooms
-                 where job_id = '${job}'
-                   and kind = 'lecturer_course'`,
-            );
-            assert.equal(
-                await sql(`select owner_id
-                           from public.chat_rooms
-                           where id = '${room}'`),
-                teachers[0],
-            );
-            // A confirmed lecturer's chat membership may have been explicitly removed.
-            // Their accepted allocation must not silently restore that access on election.
-            await actor(
-                teachers[0],
-                `select public.manage_chat_member('${room}','${teachers[1]}',true)`,
-            );
-            await cancel(accepted[0].claim_id, teachers[0]);
-            assert.equal(
-                await sql(`select owner_id
-                           from public.chat_rooms
-                           where id = '${room}'`),
-                teachers[2],
-            );
-            await actor(
-                teachers[2],
-                `select public.manage_chat_member('${room}','${teachers[6]}',false)`,
-            );
-            assert.ok(
-                await actor(
-                    teachers[2],
-                    `select public.send_message('${room}','Fictional usable replacement owner','${randomUUID()}')`,
-                ),
-            );
-            for (const excluded of teachers.slice(0, 2)) {
-                await assert.rejects(
-                    actor(excluded, `select *
-                                     from public.chat_messages('${room}')`),
-                    /access denied/i,
-                );
-                await assert.rejects(
-                    actor(
-                        excluded,
-                        `select public.manage_chat_member('${room}','${teachers[7]}',false)`,
-                    ),
-                    /management denied/i,
-                );
-            }
-            assert.equal(
-                await sql(
-                    `select count(*)
-                     from public.job_claims
-                     where job_id = '${job}'
-                       and status = 'confirmed'`,
-                ),
-                "2",
-            );
-            const managed = await create(3),
+            const managed = await create(),
                 first = await claim(managed, teachers[3]);
-            await claim(managed, teachers[4]);
             const managedRoom = await sql(
                 `select id
                  from public.chat_rooms
@@ -449,7 +351,7 @@ await withTestDatabase("job_capacity", async ({sql, actor}) => {
                 `select public.manage_chat_member('${managedRoom}','${teachers[8]}',false)`,
                 "aal1",
             );
-            const lastJob = await create(3),
+            const lastJob = await create(),
                 last = await claim(lastJob, teachers[5]);
             const lastRoom = await sql(
                 `select id
@@ -467,7 +369,7 @@ await withTestDatabase("job_capacity", async ({sql, actor}) => {
                 "t",
             );
             assert.equal(await sql(`select status from public.jobs where id='${lastJob}'`), "published");
-            assert.equal((await meta(lastJob)).open_positions, 3);
+            assert.equal((await meta(lastJob)).open_positions, 1);
             assert.equal(
                 await sql(`select count(*) from public.audit_events where action='job.reopened_after_assignment_release' and resource_id='${lastJob}'`),
                 "1",
@@ -491,6 +393,42 @@ await withTestDatabase("job_capacity", async ({sql, actor}) => {
                     `select public.send_message('${lastRoom}','Fictional reopened owner','${randomUUID()}')`,
                 ),
             );
+        },
+    );
+    await check(
+        "Whole replacement releases the original only when the complete job can be confirmed",
+        async () => {
+            const job = await create();
+            const original = await claim(job, teachers[0]);
+            assert.equal(original.status, "confirmed");
+            const candidate = JSON.parse(await actor(manager,
+                `select public.job_replacement_candidates('${original.claim_id}','')`))
+                .find(({id}) => id === teachers[1]);
+            assert.equal(candidate.eligibility, "eligible");
+            const version = (await meta(job)).version;
+            const replace = (key = randomUUID()) => actor(manager,
+                `select public.replace_job_lecturer('${original.claim_id}','${teachers[1]}',
+                    ${candidate.terms_version},${version},'${key}','Fictional whole assignment handover')`)
+                .then(JSON.parse);
+            const event = randomUUID();
+            await sql(`insert into public.personal_events(id,user_id,title,starts_at,ends_at)
+                select '${event}','${teachers[1]}','Fictional overlapping lesson',starts_at,ends_at
+                from public.job_sessions where job_id='${job}' order by starts_at desc limit 1`);
+            assert.equal((await replace()).status, "conflict");
+            assert.equal(await sql(`select status from public.job_claims where id='${original.claim_id}'`), "confirmed");
+            await sql(`delete from public.personal_events where id='${event}'`);
+            const key = randomUUID();
+            const replacement = await replace(key);
+            assert.equal(replacement.status, "confirmed");
+            assert.deepEqual(await replace(key), replacement);
+            assert.equal(await sql(`select status from public.job_claims where id='${original.claim_id}'`), "cancelled");
+            assert.equal(await sql(`select count(*) from public.assignment_sessions
+                where claim_id='${replacement.claim_id}' and released_at is null`), "2");
+            assert.equal((await meta(job)).confirmed_count, 1);
+            await assert.rejects(actor(manager,
+                `select public.save_assignment_change(null,'${replacement.claim_id}',
+                    '{"reason":"Fictional new fee request","changes":{"amount":55,"total_amount":55}}',0,'${randomUUID()}')`),
+                /22023/);
         },
     );
     await check(

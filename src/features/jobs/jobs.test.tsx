@@ -113,7 +113,6 @@ function setup(
   client.setQueryData(["user-roles", "lecturer-a"], roles);
   client.setQueryData(["saved-job-views", "lecturer-a"], []);
   client.setQueryData(["job-substitutions", "lecturer-a", "inbox"], []);
-  client.setQueryData(["my-job-waitlist", "lecturer-a"], []);
   if (list) {
     const parsed = filtersFromParams(
       new URL(route, "https://example.invalid").searchParams,
@@ -161,7 +160,7 @@ function setup(
   return client;
 }
 
-it("opens description and coordinated course dates from the course action row", async () => {
+it("opens description and keeps a filled course schedule with its allocation", async () => {
   const courseId = "ee000000-0000-4000-8000-000000000010";
   const claimId = "ee000000-0000-4000-8000-000000000011";
   rpc.mockImplementation((name) => ({
@@ -229,8 +228,10 @@ it("opens description and coordinated course dates from the course action row", 
   expect(
     dialog.getByRole("textbox", { name: "Auftragsbeschreibung" }),
   ).toHaveValue("Example");
-  expect(await dialog.findByLabelText("Erster Tag")).toHaveValue("2027-01-01");
-  expect(dialog.getByLabelText("Letzter Tag")).toHaveValue("2027-01-10");
+  expect(dialog.queryByLabelText("Beginn 1")).not.toBeInTheDocument();
+  expect(
+    dialog.getByText(/Termine sind bereits mit einem Kursplan/),
+  ).toBeVisible();
   await userEvent.click(
     dialog.getByRole("link", { name: "Klasse und Dozentenzuweisung" }),
   );
@@ -661,42 +662,19 @@ describe("safe marketplace interactions", () => {
   });
 });
 
-// A filled offer may deny the general detail RPC while an independent reduced
-// waitlist projection still permits registering interest. Exercise both actual
-// query errors and retained cached detail, never a fabricated null-success DTO.
+// Access denial must hide previously authorized detail without trying a
+// secondary offer projection. Transport and token failures still allow retry.
 const filledJobId = "302ef67e-03ec-44fb-ad3a-f2397e7b81fd";
 
-async function setupFailedDetail(
-  error: unknown,
-  cached = false,
-  waitlistDenied = false,
-) {
+async function setupFailedDetail(error: unknown, cached = false) {
   const client = new QueryClient({
     defaultOptions: {
       queries: { retry: false, retryOnMount: false, staleTime: Infinity },
     },
   });
   failedDetailClients.push(client);
-  const waitlist = {
-    job_id: filledJobId,
-    title: "Fictional reduced filled offer",
-    joined: false,
-    can_join: true,
-    available: false,
-  };
-  rpc.mockImplementation((name: string) => {
-    const result =
-      name === "job_detail"
-        ? { data: null, error }
-        : name === "job_waitlist"
-          ? {
-              data: waitlistDenied ? null : waitlist,
-              error: waitlistDenied ? { code: "42501" } : null,
-            }
-          : {
-              data: { ...waitlist, joined: true, can_join: false },
-              error: null,
-            };
+  rpc.mockImplementation(() => {
+    const result = { data: null, error };
     const request = {
       abortSignal: () => request,
       then: (resolve: (value: unknown) => unknown) =>
@@ -735,59 +713,31 @@ async function setupFailedDetail(
   return client;
 }
 
-describe("independent waitlist after a denied job detail", () => {
+describe("denied or unavailable job details", () => {
   it.each([false, true])(
-    "offers the reduced filled-job waitlist after42501 without rendering private cached detail: cached=%s",
+    "shows one generic notice after access denial without a waitlist or prior private detail: cached=%s",
     async (cached) => {
       await setupFailedDetail(
         { code: "42501", message: "Job access denied" },
         cached,
       );
-      const join = await screen.findByRole("button", {
-        name: "Auf Warteliste setzen",
-      });
-      expect(screen.getByText("Fictional reduced filled offer")).toBeVisible();
-      expect(screen.queryByText(/PRIVATE retained/)).not.toBeInTheDocument();
+      expect(
+        screen.getByText("Dieser Auftrag ist derzeit nicht verfügbar."),
+      ).toBeVisible();
+      expect(
+        screen.queryByText(/PRIVATE retained|Warteliste/),
+      ).not.toBeInTheDocument();
       expect(
         screen.queryByRole("button", { name: "Auftrag übernehmen" }),
       ).not.toBeInTheDocument();
       expect(
         screen.queryByRole("button", { name: "Erneut versuchen" }),
       ).not.toBeInTheDocument();
-      await userEvent.click(join);
-      expect(
-        await screen.findByText("Du stehst auf der Warteliste."),
-      ).toBeVisible();
-      expect(
-        rpc.mock.calls.filter(([name]) => name === "set_job_waitlist"),
-      ).toEqual([
-        ["set_job_waitlist", { p_job_id: filledJobId, p_join: true }],
-      ]);
+      expect(new Set(rpc.mock.calls.map(([name]) => name))).toEqual(
+        new Set(["job_detail"]),
+      );
     },
   );
-
-  it("keeps private or unknown waitlist denials generic after the detail is denied", async () => {
-    const client = await setupFailedDetail({ code: "42501" }, true, true);
-    await waitFor(() =>
-      expect(
-        client.getQueryState(["job-waitlist", "lecturer-a", filledJobId])
-          ?.status,
-      ).toBe("error"),
-    );
-    expect(screen.queryByText(/PRIVATE retained/)).not.toBeInTheDocument();
-    expect(
-      screen.queryByText("Fictional reduced filled offer"),
-    ).not.toBeInTheDocument();
-    expect(
-      screen.queryByRole("button", { name: "Auf Warteliste setzen" }),
-    ).not.toBeInTheDocument();
-    expect(
-      screen.queryByRole("button", { name: "Auftrag übernehmen" }),
-    ).not.toBeInTheDocument();
-    expect(
-      rpc.mock.calls.filter(([name]) => name === "set_job_waitlist"),
-    ).toHaveLength(0);
-  });
 
   it.each([
     ["transport failure", new TypeError("Failed to fetch")],
@@ -803,9 +753,9 @@ describe("independent waitlist after a denied job detail", () => {
       const retry = screen.getByRole("button", { name: "Erneut versuchen" });
       expect(retry).toBeVisible();
       expect(screen.queryByText(/PRIVATE retained/)).not.toBeInTheDocument();
-      expect(
-        rpc.mock.calls.filter(([name]) => name === "job_waitlist"),
-      ).toHaveLength(0);
+      expect(new Set(rpc.mock.calls.map(([name]) => name))).toEqual(
+        new Set(["job_detail"]),
+      );
       const reads = rpc.mock.calls.filter(
         ([name]) => name === "job_detail",
       ).length;
@@ -895,6 +845,48 @@ it("reads at most one own claim and only active assignment intervals in the offe
   );
   expect(window.gt).toHaveBeenCalledWith("ends_at", "2027-01-01T08:00:00.000Z");
   expect(window.range).toHaveBeenCalledWith(0, 249);
+});
+
+it("shows the accepted total once with any agreed line items beside it", async () => {
+  const client = setup();
+  const retained: Claim = {
+    id: "retained-claim",
+    job_id: job.id,
+    lecturer_id: "lecturer-a",
+    status: "confirmed",
+    amount: 2715.44,
+    currency: "EUR",
+    rate_unit: "fixed_total",
+    total_amount: 2715.44,
+    terms: "Accepted fictional terms",
+    terms_version: 1,
+    created_at: job.created_at,
+    assignment_sessions: [],
+  };
+  await act(async () => {
+    client.setQueryData(
+      ["training-assignment-compensation", "lecturer-a", retained.id],
+      {
+        currency: retained.currency,
+        base_amount: 2480.44,
+        total_amount: retained.total_amount,
+        components: [
+          { kind: "material", label: "Fiktiver Zuschlag", amount: 235 },
+        ],
+      },
+    );
+    client.setQueryData(
+      ownJobClaimQuery("lecturer-a", job.id).queryKey,
+      retained,
+    );
+  });
+  const sidebar = within(screen.getByRole("complementary"));
+  const acceptedTotal = /2\.715,44\s*€/;
+  expect(await sidebar.findByText(acceptedTotal)).toBeVisible();
+  expect(await sidebar.findByText("Fiktiver Zuschlag")).not.toBeVisible();
+  await userEvent.click(await sidebar.findByText("Vergütungsbausteine"));
+  expect(sidebar.getByText("Fiktiver Zuschlag")).toBeVisible();
+  expect(screen.getAllByText(acceptedTotal)).toHaveLength(1);
 });
 
 it("shows current assigned times without displaying released offer dates as personal sessions", async () => {

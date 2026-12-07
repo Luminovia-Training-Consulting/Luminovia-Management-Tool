@@ -69,7 +69,7 @@ insert into public.user_roles(user_id,role)values(${q(admin)},'admin'),(${q(wait
         checks++;
         console.log(`PASS ${name}`);
     };
-    /** A filled future offer is a waitlist target, never a reserved replacement. */
+    /** Create a filled offer to represent one that previously allowed interest. */
     const make = async () => {
         const job = randomUUID();
         await sql(`insert into public.jobs(id,title,customer_name,delivery_type,status,amount,total_amount,currency,rate_unit,terms,requires_contract)
@@ -90,6 +90,9 @@ insert into public.job_sessions(job_id,starts_at,ends_at)values(${q(job)},'2055-
         assert.equal(receipt.status, "confirmed");
         return job;
     };
+    /** Represent data saved before retirement without calling the disabled write. */
+    const retainInterest = (job, who = waiter) =>
+        sql(`insert into private.job_waitlist(job_id,user_id) values(${q(job)},${q(who)})`);
     /** Reads only the exact fixture interest and notice that a denied call must retain. */
     const snapshot = (job) =>
         sql(`select jsonb_build_object('waitlist',(select to_jsonb(w)from private.job_waitlist w where w.job_id=${q(job)} and w.user_id=${q(waiter)}),
@@ -139,7 +142,7 @@ insert into public.job_sessions(job_id,starts_at,ends_at)values(${q(job)},'2055-
         "A queued leave observes committed suspension and retains its exact waitlist/notification",
         async () => {
             const job = await make();
-            await actor(waiter, `select public.set_job_waitlist(${q(job)},true)`);
+            await retainInterest(job);
             await sql(
                 `insert into public.notifications(user_id,kind,resource_id)values(${q(waiter)},'job_waitlist_available',${q(job)})`,
             );
@@ -211,7 +214,7 @@ insert into public.job_sessions(job_id,starts_at,ends_at)values(${q(job)},'2055-
         "Removing every operational role revokes portal waitlist access",
         async () => {
             const job = await make();
-            await actor(waiter, `select public.set_job_waitlist(${q(job)},true)`);
+            await retainInterest(job);
             const result = await race(
                 job,
                 false,
@@ -253,6 +256,80 @@ insert into public.job_sessions(job_id,starts_at,ends_at)values(${q(job)},'2055-
     );
     await sql(`insert into auth.users(id,email)values${[uninterestedLecturer, privateLecturer].map((id) => `(${q(id)},${q(id + "@example.invalid")})`).join(",")};
 insert into public.user_roles(user_id,role)values(${q(uninterestedLecturer)},'lecturer'),(${q(privateLecturer)},'lecturer');`);
+    await check(
+        "Retirement rejects new joins, keeps past notices and preserves an ordinary reopened claim",
+        async () => {
+            const job = await make();
+            await retainInterest(job);
+            await sql(
+                `insert into public.notifications(user_id,kind,resource_id)values(${q(waiter)},'job_waitlist_available',${q(job)})`,
+            );
+            const before = await snapshot(job);
+            for (const who of [waiter, uninterestedLecturer]) {
+                for (const target of [job, randomUUID()]) {
+                    await assert.rejects(
+                        actor(who, `select public.set_job_waitlist(${q(target)},true)`),
+                        /0A000/,
+                    );
+                }
+            }
+            assert.deepEqual(
+                JSON.parse(await actor(waiter, `select public.job_waitlist(${q(job)})`)),
+                {
+                    job_id: job,
+                    title: "Fictional waitlist authority",
+                    joined: true,
+                    can_join: false,
+                    available: false,
+                },
+            );
+            assert.equal(
+                JSON.parse(await actor(uninterestedLecturer, "select public.my_job_waitlist()")).length,
+                0,
+            );
+            await assert.rejects(
+                actor(uninterestedLecturer, `select public.job_waitlist(${q(job)})`),
+                /42501/,
+            );
+
+            // Keep a second real historic interest with enabled job updates.
+            // Reopening must preserve the first notice and send nothing to the peer.
+            await retainInterest(job, uninterestedLecturer);
+            const {claim, lecturer} = JSON.parse(
+                await sql(`select jsonb_build_object('claim',id,'lecturer',lecturer_id) from public.job_claims where job_id=${q(job)}`),
+            );
+            await actor(
+                lecturer,
+                `select public.cancel_job_assignment(${q(claim)},'Fictional cancellation for reopening',${q(randomUUID())})`,
+            );
+            // Cancellation can publish an available position by itself. Use
+            // an explicit draft as well to exercise the normal reopen command.
+            await sql(`update public.jobs set status='draft' where id=${q(job)}`);
+            const lifecycleVersion = await sql(`select lifecycle_version from public.jobs where id=${q(job)}`);
+            await actor(
+                admin,
+                `select public.manage_job_offer(${q(job)},'reopen',${lifecycleVersion},${q(randomUUID())},'{"reason":"Fictional offer reopened"}')`,
+                "aal1",
+            );
+            assert.equal(await snapshot(job), before);
+            assert.equal(
+                await sql(`select count(*) from public.notifications where kind='job_waitlist_available' and resource_id=${q(job)}`),
+                "1",
+            );
+            assert.equal(
+                await sql(`select count(*) from private.job_waitlist where job_id=${q(job)}`),
+                "2",
+            );
+            await takeoverLecturerFixtures(sql, [uninterestedLecturer]);
+            const receipt = JSON.parse(
+                await actor(
+                    uninterestedLecturer,
+                    `select public.claim_job(${q(job)},${q(randomUUID())},1)`,
+                ),
+            );
+            assert.equal(receipt.status, "confirmed");
+        },
+    );
     /** Private test jobs have no actual accepted assignments or customer records. */
     const privateJob = async (status) => {
         const job = randomUUID();
@@ -361,10 +438,7 @@ values(${q(job)},'Fictional confidential private title','Fictional private acade
                 await sql(
                     `insert into public.job_sessions(job_id,starts_at,ends_at)values(${q(job)},'2056-01-01T08:00:00Z','2056-01-01T09:00:00Z')`,
                 );
-                await actor(
-                    privateLecturer,
-                    `select public.set_job_waitlist(${q(job)},true)`,
-                );
+                await retainInterest(job, privateLecturer);
                 await sql(
                     `update public.jobs set status=${q(status)},title='Fictional newly private changed title'where id=${q(job)}`,
                 );

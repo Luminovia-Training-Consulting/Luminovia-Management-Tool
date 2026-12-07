@@ -3,7 +3,6 @@ import assert from "node:assert/strict";
 import {randomUUID} from "node:crypto";
 import {withApiFixture} from "./testing/api.mjs";
 import {quoteSql as q} from "./testing/database.mjs";
-import {documentedRpc} from "./testing/openapi-contract.mjs";
 
 await withApiFixture(
     async ({service, actor, passwordOnly, sql, defer, checked, suffix, seedActiveContract, seedCleanCv}) => {
@@ -109,7 +108,7 @@ await withApiFixture(
                 })),
             requestPayload = (offset = 0) => ({
                 title: `Fictional actual capacity ${suffix} ${offset}`,
-                description: "One complete two-day block for each lecturer position.",
+                description: "One complete two-day block for the lecturer.",
                 delivery_type: "online",
                 location: "",
                 time_zone: "Europe/Berlin",
@@ -128,7 +127,7 @@ await withApiFixture(
             },
             createArgs = {
                 p_payload: offerPayload,
-                p_capacity: 3,
+                p_capacity: 1,
                 p_request_id: randomUUID(),
             },
             metadata = (job) =>
@@ -153,7 +152,7 @@ await withApiFixture(
             "The permissioned password-only admin reaches validation; gross pricing requires an organisation",
         );
         assert.ok(Array.isArray((await admin.client.rpc("job_board")).data));
-        for (const capacity of [0, 21])
+        for (const capacity of [0, 2, 21])
             assert.equal(
                 (
                     await admin.client.rpc("create_capacity_job", {
@@ -192,7 +191,7 @@ await withApiFixture(
         const job = track(
             await checked(
                 admin.client.rpc("create_capacity_job", createArgs),
-                "Create three independently priced positions atomically",
+                "Create one priced lecturer assignment atomically",
             ),
         );
         assert.equal(
@@ -212,45 +211,21 @@ await withApiFixture(
             "22023",
             "The same request key cannot change its position count",
         );
-        const before = await metadata(job),
-            capacityChange = {
-                p_job_id: job,
-                p_capacity: 2,
-                p_expected_version: before.version,
-                p_request_id: randomUUID(),
-            };
-        assert.equal(before.capacity, 3);
+        const before = await metadata(job);
+        assert.equal(before.capacity, 1);
         assert.equal(before.confirmed_count, 0);
-        assert.equal(before.open_positions, 3);
+        assert.equal(before.open_positions, 1);
         assert.equal(before.capacity_basis, "per_position");
-        assert.equal(
-            await documentedRpc(admin.client, "set_job_capacity", capacityChange),
-            job,
-        );
-        assert.equal(
-            await documentedRpc(admin.client, "set_job_capacity", capacityChange),
-            job,
-        );
-        // PostgREST keeps PostgreSQL serialization failures on HTTP 500.
-        await documentedRpc(admin.client, "set_job_capacity", {
-            ...capacityChange,
-            p_capacity: 4,
+        assert.equal(before.can_set_capacity, false);
+        assert.equal(Number(before.gross_budget), 100.01);
+        assert.equal((await admin.client.rpc("set_job_capacity", {
+            p_job_id: job,
+            p_capacity: 2,
+            p_expected_version: before.version,
             p_request_id: randomUUID(),
-        }, 500, "40001");
-        const changed = await metadata(job);
-        assert.equal(changed.capacity, 2);
-        assert.equal(Number(changed.gross_budget), 200.02);
-        await checked(
-            admin.client.rpc("set_job_capacity", {
-                ...capacityChange,
-                p_capacity: 3,
-                p_expected_version: changed.version,
-                p_request_id: randomUUID(),
-            }),
-            "Explicitly restore three available positions",
-        );
+        })).error?.code, "PGRST202");
         pass(
-            "real password-only authentication/role enforcement, bounded/idempotent creation and versioned capacity edits",
+            "real password-only authentication/role enforcement, idempotent creation and the fixed lecturer capacity",
         );
 
         const publishedPolicy = await checked(
@@ -276,7 +251,7 @@ await withApiFixture(
         );
         assert.equal(Number(offer.amount), expectedNet);
         assert.equal(Number(offer.total_amount), expectedNet);
-        assert.equal(offer.capacity, 3);
+        assert.equal(offer.capacity, 1);
         assert.ok(
             !Object.keys(offer).some((key) => /gross|platform|commission/.test(key)),
         );
@@ -308,8 +283,8 @@ await withApiFixture(
                 result.status === "confirmed" ? [{...attempts[index], result}] : [],
             ),
             winnerIds = winners.map(({who}) => who.id);
-        assert.equal(winners.length, 3);
-        assert.equal(new Set(winnerIds).size, 3);
+        assert.equal(winners.length, 1);
+        assert.equal(new Set(winnerIds).size, 1);
         assert.ok(
             results.every((result) =>
                 ["confirmed", "filled", "already_assigned"].includes(result.status),
@@ -317,9 +292,9 @@ await withApiFixture(
         );
         const claims = await checked(
             admin.client.from("job_claims").select("*").eq("job_id", job),
-            "Read all three committed snapshots through manager RLS",
+            "Read the committed snapshot through manager RLS",
         );
-        assert.equal(claims.length, 3);
+        assert.equal(claims.length, 1);
         assert.ok(claims.every((claim) => claim.status === "confirmed"));
         assert.deepEqual(
             new Set(claims.map((claim) => claim.lecturer_id)),
@@ -349,7 +324,7 @@ await withApiFixture(
                     .from("assignment_sessions")
                     .select("*")
                     .eq("claim_id", own[0].id),
-                "Each winner receives the complete two-day block",
+                "The confirmed lecturer receives the complete two-day block",
             );
             assert.equal(intervals.length, 2);
             assert.ok(intervals.every((interval) => interval.released_at === null));
@@ -385,17 +360,17 @@ await withApiFixture(
             );
             assert.equal(alerts.length, 1);
         }
-        assert.equal(allocationCount, 6);
+        assert.equal(allocationCount, 2);
         let state = await metadata(job);
-        assert.equal(state.confirmed_count, 3);
+        assert.equal(state.confirmed_count, 1);
         assert.equal(state.open_positions, 0);
-        assert.equal(Number(state.gross_budget), 300.03);
+        assert.equal(Number(state.gross_budget), 100.01);
         const boardRow = (
             await checked(admin.client.rpc("job_board"), "Actual board metadata")
         ).find((row) => row.id === job);
         assert.equal(boardRow.status, "filled");
-        assert.equal(boardRow.capacity, 3);
-        assert.equal(boardRow.confirmed_count, 3);
+        assert.equal(boardRow.capacity, 1);
+        assert.equal(boardRow.confirmed_count, 1);
         assert.equal(boardRow.can_transition, false);
         assert.equal(
             (
@@ -411,7 +386,7 @@ await withApiFixture(
             "42501",
         );
         pass(
-            "fifty concurrent HTTP calls commit exactly three distinct lecturers, six intervals and three deduplicated notifications",
+            "fifty concurrent HTTP calls confirm one lecturer for both intervals and send a single notification",
         );
 
         // Checks totals and client reports independently against confirmed positions and original currencies.
@@ -423,8 +398,8 @@ await withApiFixture(
                     row = rows.find((entry) => entry.organisation_id === organisation);
                 assert.ok(row);
                 assert.equal(Number(row.request_count), 1);
-                assert.equal(Number(row.assigned_count), 1);
-                assert.equal(Number(row.gross_total_amount), 300.03);
+                assert.equal(Number(row.assigned_count), expectedIds.length);
+                assert.equal(Number(row.gross_total_amount), 100.01);
                 assert.equal(
                     Math.round(Number(row.gross_assigned_amount) * 100),
                     expectedIds.length * 10001,
@@ -442,7 +417,7 @@ await withApiFixture(
                 );
                 assert.equal(requests.length, 1);
                 assert.equal(requests[0].job_id, job);
-                assert.equal(Number(requests[0].gross_total_amount), 300.03);
+                assert.equal(Number(requests[0].gross_total_amount), 100.01);
                 assert.deepEqual(
                     new Set(requests[0].assigned_lecturers.map((teacher) => teacher.id)),
                     new Set(expectedIds),
@@ -464,7 +439,7 @@ await withApiFixture(
                     new Set(expectedIds),
                 );
                 for (const row of rows) {
-                    assert.equal(row.capacity, 3);
+                    assert.equal(row.capacity, 1);
                     assert.equal(row.pricing_model, "commission");
                     assert.equal(Number(row.gross_total_amount), 100.01);
                     assert.equal(Number(row.platform_percent), expectedPlatformPercent);
@@ -487,19 +462,8 @@ await withApiFixture(
             ).error?.code,
             "22023",
         );
-        assert.equal(
-            (
-                await admin.client.rpc("set_job_capacity", {
-                    p_job_id: job,
-                    p_capacity: 4,
-                    p_expected_version: state.version,
-                    p_request_id: randomUUID(),
-                })
-            ).error?.code,
-            "22023",
-        );
         pass(
-            "capacity-three gross budget stays EUR 300.03, every accepted net follows the captured policy and the client counts one course",
+            "Gross budget stays EUR 100.01, lecturer net follows the captured policy and the client counts one order",
         );
 
         const cancelled = winners[0],
@@ -559,7 +523,7 @@ await withApiFixture(
             });
         }
         state = await metadata(job);
-        assert.equal(state.confirmed_count, 2);
+        assert.equal(state.confirmed_count, 0);
         assert.equal(
             state.open_positions,
             1,
@@ -654,23 +618,23 @@ await withApiFixture(
             admin.client.from("job_claims").select("*").eq("job_id", job),
             "All original and replacement history remains",
         );
-        assert.equal(finalClaims.length, 4);
+        assert.equal(finalClaims.length, 2);
         assert.equal(
             finalClaims.filter((claim) => claim.status === "confirmed").length,
-            3,
+            1,
         );
         assert.equal(
             finalClaims.filter((claim) => claim.status === "cancelled").length,
             1,
         );
         const finalState = await metadata(job);
-        assert.equal(finalState.confirmed_count, 3);
+        assert.equal(finalState.confirmed_count, 1);
         assert.equal(finalState.open_positions, 0);
         assert.equal(
             finalState.claims
                 .flatMap((claim) => claim.sessions)
                 .filter((interval) => !interval.released_at).length,
-            6,
+            2,
         );
         pass(
             "reasoned cancellation and automatic reopening preserve snapshots, avoid duplicate spending and require a new claim",
@@ -756,19 +720,19 @@ await withApiFixture(
             assert.equal(single.capacity, 1);
             assert.equal(single.capacity_basis, "single_position");
             assert.equal(single.open_positions, 1);
-            assert.equal(
-                (
-                    await admin.client.rpc("set_job_capacity", {
-                        p_job_id: singleJob,
-                        p_capacity: 3,
-                        p_expected_version: single.version,
-                        p_request_id: randomUUID(),
-                    })
-                ).error?.code,
-                "22023",
-                "Legacy total cannot silently become a per-position budget",
-            );
         }
+        assert.equal((await admin.client.rpc("create_course_run_job", {
+            p_course_run_id: run,
+            p_payload: {
+                source_revision: defaults.source_revision,
+                gross_amount: 100.01,
+                gross_total_amount: 100.01,
+                currency: "EUR",
+                rate_unit: "fixed_total",
+                capacity: 2,
+            },
+            p_client_id: randomUUID(),
+        })).error?.code, "22023");
         pass(
             "actual client and course building-block creation retain capacity one and reject retroactive budget multiplication",
         );

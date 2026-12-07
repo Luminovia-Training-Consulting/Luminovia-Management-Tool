@@ -56,7 +56,7 @@ await withTestDatabase("course_preparation", async ({ sql, actor }) => {
   const state = await readiness(staff);
   assert.deepEqual(
     state.checks.map(({ code }) => code),
-    ["delivery", "instructions", "sessions", "contact", "access"],
+    ["teaching_outline", "delivery", "instructions", "sessions", "contact", "access"],
   );
   assert.equal(check(state, "delivery").responsible, "company");
   assert.equal(check(state, "exam"), undefined);
@@ -69,6 +69,7 @@ await withTestDatabase("course_preparation", async ({ sql, actor }) => {
     ["delivery", "contact"],
   );
   assert.deepEqual(ownCompany.lecturers, []);
+  assert.equal(ownCompany.teaching_outlines, undefined);
   assert.equal(ownCompany.settings.instructions, "");
   await assert.rejects(readiness(foreignClient), /42501/);
   const companyContact = randomUUID();

@@ -35,7 +35,8 @@ await withTestDatabase("staffed_course_publication", async ({ sql, actor }) => {
   `);
   await takeoverLecturerFixtures(sql, [peer, observer]);
 
-  const createDraft = async (label, start, capacity, originActor = null) => {
+  /** Create a normal course offer with one lecturer position. */
+  const createDraft = async (label, start, originActor = null) => {
     const [run, job] = Array.from({ length: 2 }, randomUUID);
     await sql(`
       begin;
@@ -45,8 +46,8 @@ await withTestDatabase("staffed_course_publication", async ({ sql, actor }) => {
       insert into public.course_sessions(course_run_id,starts_at,ends_at) values
         (${q(run)},${q(start)}::timestamptz,${q(start)}::timestamptz + interval '1 hour'),
         (${q(run)},${q(start)}::timestamptz + interval '1 day',${q(start)}::timestamptz + interval '1 day 1 hour');
-      insert into public.jobs(id,course_run_id,title,customer_name,delivery_type,status,amount,currency,rate_unit,total_amount,terms,requires_contract,capacity,capacity_basis)
-      values (${q(job)},${q(run)},${q(label)},'Fictional customer','online','draft',100,'EUR','fixed_total',100,'Fictional terms',true,${capacity},'per_position');
+      insert into public.jobs(id,course_run_id,title,customer_name,delivery_type,status,amount,currency,rate_unit,total_amount,terms,requires_contract)
+      values (${q(job)},${q(run)},${q(label)},'Fictional customer','online','draft',100,'EUR','fixed_total',100,'Fictional terms',true);
       insert into public.job_sessions(job_id,course_session_id,starts_at,ends_at)
       select ${q(job)},id,starts_at,ends_at from public.course_sessions
       where course_run_id=${q(run)};
@@ -87,17 +88,14 @@ await withTestDatabase("staffed_course_publication", async ({ sql, actor }) => {
   const full = await createDraft(
     "Fictional fully staffed course",
     "2062-02-01T10:00Z",
-    1,
   );
-  const partial = await createDraft(
-    "Fictional partially staffed course",
+  const open = await createDraft(
+    "Fictional course needing a lecturer",
     "2062-03-01T10:00Z",
-    2,
   );
   const companyDraft = await createDraft(
     "Fictional company course needing content",
     "2062-04-01T10:00Z",
-    2,
     companyUser,
   );
   assert.equal(
@@ -108,31 +106,22 @@ await withTestDatabase("staffed_course_publication", async ({ sql, actor }) => {
   );
 
   const fullAssignment = await assign(full);
-  const partialAssignment = await assign(partial, admin);
   const companyAssignment = await assign(companyDraft);
-  for (const assignment of [
-    fullAssignment,
-    partialAssignment,
-    companyAssignment,
-  ]) {
+  for (const assignment of [fullAssignment, companyAssignment]) {
     assert.equal(assignment.status, "confirmed");
     assert.equal((await assignedCalendar(assignment.claim_id)).length, 2);
   }
   assert.deepEqual(await visibleOffers(), []);
   assert.equal(await state(full), "draft");
-  assert.equal(await state(partial), "draft");
+  assert.equal(await state(open), "draft");
   assert.equal((await preview(manager, full)).fully_staffed, true);
-  assert.equal((await preview(manager, partial)).fully_staffed, undefined);
+  assert.equal((await preview(manager, open)).fully_staffed, undefined);
   assert.equal((await preview(manager, companyDraft)).content_ready, false);
 
-  const snapshots = await Promise.all(
-    [fullAssignment, partialAssignment].map(async ({ claim_id }) => ({
-      claim: await claimSnapshot(claim_id),
-      calendar: await assignedCalendar(claim_id),
-    })),
-  );
+  const fullSnapshot = await claimSnapshot(fullAssignment.claim_id);
+  const fullCalendar = await assignedCalendar(fullAssignment.claim_id);
   const fullVersion = await version(full);
-  const partialVersion = await version(partial);
+  const openVersion = await version(open);
   const companyVersion = await version(companyDraft);
   await assert.rejects(publish(peer, full, fullVersion), /42501/);
   await assert.rejects(
@@ -141,23 +130,23 @@ await withTestDatabase("staffed_course_publication", async ({ sql, actor }) => {
   );
   assert.equal(await state(companyDraft), "draft");
   await assert.rejects(
-    publish(manager, partial, Number(partialVersion) - 1),
+    publish(manager, full, Number(fullVersion) - 1),
     /40001/,
   );
 
   const request = randomUUID();
   assert.equal(await publish(admin, full, fullVersion, request), full.job);
   assert.equal(await publish(admin, full, fullVersion, request), full.job);
-  assert.equal(await publish(manager, partial, partialVersion), partial.job);
+  assert.equal(await publish(manager, open, openVersion), open.job);
   assert.equal(await state(full), "filled");
-  assert.equal(await state(partial), "published");
+  assert.equal(await state(open), "published");
   assert.equal(
     await sql(
-      `select count(*) from public.course_runs where id in (${q(full.run)},${q(partial.run)}) and published`,
+      `select count(*) from public.course_runs where id in (${q(full.run)},${q(open.run)}) and published`,
     ),
     "0",
   );
-  assert.deepEqual(await visibleOffers(), [partial.job]);
+  assert.deepEqual(await visibleOffers(), [open.job]);
   await assert.rejects(rpc(peer, `job_detail(${q(full.job)})`), /42501/);
   assert.equal((await rpc(fixed, `job_detail(${q(full.job)})`)).id, full.job);
   assert.equal(
@@ -166,36 +155,24 @@ await withTestDatabase("staffed_course_publication", async ({ sql, actor }) => {
     ),
     "1",
   );
+  assert.deepEqual(await claimSnapshot(fullAssignment.claim_id), fullSnapshot);
+  assert.deepEqual(await assignedCalendar(fullAssignment.claim_id), fullCalendar);
 
-  for (const [index, { claim_id }] of [
-    fullAssignment,
-    partialAssignment,
-  ].entries()) {
-    assert.deepEqual(await claimSnapshot(claim_id), snapshots[index].claim);
-    assert.deepEqual(
-      await assignedCalendar(claim_id),
-      snapshots[index].calendar,
-    );
-  }
-  const peerDetails = await rpc(peer, `job_detail(${q(partial.job)})`);
-  assert.equal(peerDetails.confirmed_count, 1);
+  const peerDetails = await rpc(peer, `job_detail(${q(open.job)})`);
+  assert.equal(peerDetails.confirmed_count, 0);
+  assert.equal(peerDetails.open_positions, 1);
   const peerClaim = await rpc(
     peer,
-    `claim_job(${q(partial.job)},${q(randomUUID())},${peerDetails.terms_version})`,
+    `claim_job(${q(open.job)},${q(randomUUID())},${peerDetails.terms_version})`,
   );
   assert.equal(peerClaim.status, "confirmed");
-  assert.equal(await state(partial), "filled");
+  assert.equal((await assignedCalendar(peerClaim.claim_id)).length, 2);
+  assert.equal(await state(open), "filled");
   assert.deepEqual(await visibleOffers(observer), []);
-  await assert.rejects(rpc(observer, `job_detail(${q(partial.job)})`), /42501/);
-  assert.equal(
-    (await rpc(peer, `job_detail(${q(partial.job)})`)).id,
-    partial.job,
-  );
-  assert.deepEqual(
-    await assignedCalendar(partialAssignment.claim_id),
-    snapshots[1].calendar,
-  );
+  await assert.rejects(rpc(observer, `job_detail(${q(open.job)})`), /42501/);
+  assert.equal((await rpc(peer, `job_detail(${q(open.job)})`)).id, open.job);
+  assert.deepEqual(await assignedCalendar(fullAssignment.claim_id), fullCalendar);
   console.log(
-    "PASS staffed publication, staff scopes, retained calendars and exact remaining capacity",
+    "PASS staffed publication, staff scopes, retained calendars and single-lecturer claims",
   );
 });

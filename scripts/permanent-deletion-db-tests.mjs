@@ -1224,7 +1224,7 @@ await withTestDatabase("permanent_deletion", async ({sql, actor}) => {
         },
     );
     await check(
-        "Assignment purge revokes only the removed lecturer's room/files, preserves manual ownership and other accepted allocations",
+        "Legacy shared-room assignment purge preserves the other accepted deal and removes no unrelated room access",
         async () => {
             for (const manualOwner of [owner, admin]) {
                 const job = randomUUID(),
@@ -1232,13 +1232,23 @@ await withTestDatabase("permanent_deletion", async ({sql, actor}) => {
                     otherClaim = randomUUID(),
                     room = randomUUID(),
                     file = randomUUID();
-                await sql(`insert into public.jobs(id,title,customer_name,delivery_type,status,amount,total_amount,currency,rate_unit,terms,capacity,capacity_basis) values(${q(job)},'Fictional two-position job','Fictional organisation','online','published',50,50,'EUR','fixed_total','Accepted terms',2,'per_position');
+                // Recreate a two-lecturer agreement accepted before the one-lecturer
+                // rule. Only the two new-capacity guards are relaxed, and the same
+                // isolated transaction restores both before any deletion RPC runs.
+                await sql(`begin;
+          set constraints all immediate;
+          alter table public.jobs disable trigger keep_single_lecturer_capacity;
+          insert into public.jobs(id,title,customer_name,delivery_type,status,amount,total_amount,currency,rate_unit,terms,capacity,capacity_basis) values(${q(job)},'Fictional historic two-lecturer job','Fictional organisation','online','filled',50,50,'EUR','fixed_total','Accepted terms',2,'per_position');
+          alter table public.jobs enable trigger keep_single_lecturer_capacity;
+          alter table public.job_claims disable trigger claim_capacity_guard;
           insert into public.job_claims(id,job_id,lecturer_id,idempotency_key,status,amount,total_amount,currency,rate_unit,terms,terms_version) values
           (${q(claim)},${q(job)},${q(owner)},${q(randomUUID())},'confirmed',50,50,'EUR','fixed_total','Accepted first snapshot',1),
           (${q(otherClaim)},${q(job)},${q(other)},${q(randomUUID())},'confirmed',50,50,'EUR','fixed_total','Accepted second snapshot',1);
+          alter table public.job_claims enable trigger claim_capacity_guard;
           insert into public.chat_rooms(id,job_id,kind,owner_id) values(${q(room)},${q(job)},'lecturer_course',${q(manualOwner)});
           insert into public.chat_members(room_id,user_id) values(${q(room)},${q(owner)}),(${q(room)},${q(other)}),(${q(room)},${q(admin)});
-          insert into public.documents(id,owner_id,uploaded_by,scope,kind,room_id,original_name,mime_type,size_bytes,status,client_id) values(${q(file)},${q(owner)},${q(owner)},'room','chat',${q(room)},'Fictional restricted room file.txt','text/plain',100,'clean',${q(randomUUID())})`);
+          insert into public.documents(id,owner_id,uploaded_by,scope,kind,room_id,original_name,mime_type,size_bytes,status,client_id) values(${q(file)},${q(owner)},${q(owner)},'room','chat',${q(room)},'Fictional restricted room file.txt','text/plain',100,'clean',${q(randomUUID())});
+          commit;`);
                 assert.equal(
                     await actor(
                         owner,
@@ -1259,9 +1269,12 @@ await withTestDatabase("permanent_deletion", async ({sql, actor}) => {
                 await worker("apply", key(op, ex));
                 await worker("complete", `${key(op, ex)},true,true`);
                 assert.equal(
-                    await sql(`select status from public.jobs where id=${q(job)}`),
-                    "published",
+                    await sql(`select capacity from public.jobs where id=${q(job)}`),
+                    "1",
                 );
+                const staffing = await call(admin, "job_lifecycle", q(job));
+                assert.equal(staffing.confirmed_count, 1);
+                assert.equal(staffing.open_positions, 0);
                 assert.equal(
                     await sql(
                         `select count(*) from private.teaching_preparation where claim_id=${q(claim)}`,

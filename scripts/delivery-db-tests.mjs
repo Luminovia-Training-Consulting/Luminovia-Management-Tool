@@ -27,7 +27,7 @@ await withTestDatabase("delivery", async ({sql, actor}) => {
     insert into public.client_organisation_memberships(user_id,organisation_id) values(${q(client)},${q(org)}),(${q(otherClient)},${q(foreignOrg)});`);
     let day = 1;
 
-    async function assignment(who = teacher, organisation = org, future = false) {
+    async function assignment(who = teacher, organisation = org, future = false, retained = true) {
         const [template, run, job, claim, session] = Array.from(
             {length: 5},
             randomUUID,
@@ -41,6 +41,7 @@ await withTestDatabase("delivery", async ({sql, actor}) => {
       insert into public.jobs(id,course_run_id,title,customer_name,delivery_type,status,location,amount,currency,rate_unit,total_amount,terms) values(${q(job)},${q(run)},'Fictional delivery block','Fictional delivery customer','online','filled','https://example.invalid/class',100,'AUD','fixed_total',100,'Immutable fictional deal');
       insert into public.job_claims(id,job_id,lecturer_id,idempotency_key,amount,currency,rate_unit,total_amount,terms,terms_version) values(${q(claim)},${q(job)},${q(who)},${q(randomUUID())},100,'AUD','fixed_total',100,'Immutable fictional deal',1);
       insert into public.assignment_sessions(id,claim_id,lecturer_id,starts_at,ends_at) values(${q(session)},${q(claim)},${q(who)},${q(start)},${q(end)});`);
+        if (retained) await sql(`insert into private.delivery_records(session_id) values(${q(session)});`);
         return {job, claim, session, start, end};
     }
 
@@ -330,7 +331,7 @@ await withTestDatabase("delivery", async ({sql, actor}) => {
         },
     );
     await check(
-        "Concurrent first drafts, stale writes and pagination are deterministic",
+        "Concurrent archive draft edits, stale writes and pagination are deterministic",
         async () => {
             const f = await assignment();
             const writes = await Promise.allSettled([save(f), save(f)]);
@@ -423,7 +424,7 @@ await withTestDatabase("delivery", async ({sql, actor}) => {
             assert.equal(history.submissions[0].scheduled_start, item.scheduled_start);
             assert.equal(history.submissions[0].scheduled_end, item.scheduled_end);
             assert.equal(history.submissions[0].correction_reason, "Verified missing teaching minutes");
-            const unreported = await assignment();
+            const unreported = await assignment(teacher, org, false, false);
             await sql(`update public.assignment_sessions set released_at=now() where id=${q(unreported.session)}`);
             await assert.rejects(save(unreported), /42501/);
         },

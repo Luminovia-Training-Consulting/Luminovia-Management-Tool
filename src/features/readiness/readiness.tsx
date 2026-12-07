@@ -59,6 +59,7 @@ import {
 } from "./schema";
 import "./i18n";
 import { CourseStartPanel } from "./course-start";
+import { TeachingOutlinePreparation } from "./teaching-outline";
 import "./readiness.css";
 
 const settingsFormSchema = z.object({
@@ -815,6 +816,9 @@ function CourseDetail({
                     ))}
                   {check.code === "access" && (
                     <AccessPreparation course={course} actor={actor} />
+                  )}
+                  {check.code === "teaching_outline" && (
+                    <TeachingOutlinePreparation course={course} actor={actor} />
                   )}
                 </li>
               ))}

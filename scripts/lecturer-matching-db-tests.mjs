@@ -23,7 +23,7 @@ await withTestDatabase("lecturer_matching", async ({ sql, actor }) => {
         (${q(suitable)},${q(topic)},true,'2040-01-04 01:00Z'),
         (${q(wrongLanguage)},${q(topic)},true,null),(${q(unattested)},${q(topic)},true,null);
     insert into public.jobs(id,title,customer_name,delivery_type,status,amount,total_amount,currency,rate_unit,terms,capacity,capacity_basis)
-      values (${q(job)},'Fictional training block','Fictional College','online','draft',100,100,'EUR','fixed_total','Fictional allocation terms',2,'per_position');
+      values (${q(job)},'Fictional training block','Fictional College','online','draft',100,100,'EUR','fixed_total','Fictional allocation terms',1,'per_position');
     insert into public.job_sessions(job_id,starts_at,ends_at) values
       (${q(job)},'2040-01-02 23:00Z','2040-01-03 01:00Z'),(${q(job)},'2040-01-03 23:00Z','2040-01-04 01:00Z');
     insert into public.job_requirements(job_id,topic_id) values (${q(job)},${q(topic)});

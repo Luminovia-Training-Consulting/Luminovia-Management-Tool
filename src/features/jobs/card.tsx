@@ -82,11 +82,8 @@ export const JobCard = memo(function JobCard({
                 : money(job.total_amount, job.currency, i18n.language)}
           </strong>
           <small>
-            {!job.company_internal &&
-              `${priceText("lecturerShare")} · ${lifeText("perPosition")} · `}
+            {!job.company_internal && `${priceText("lecturerShare")} · `}
             {t("sessionCount", { count: job.job_sessions.length })}
-            {(job.capacity ?? 1) > 1 &&
-              ` · ${job.capacity} ${lifeText("positions")}`}
           </small>
         </div>
         <span className="round-link" aria-hidden="true">

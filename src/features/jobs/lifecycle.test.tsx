@@ -165,64 +165,24 @@ function setup(
   return client;
 }
 
-it("closes the confirmed job's inline schedule editor when the user cancels", async () => {
-  await i18n.changeLanguage("de");
+it("closes an awarded job editor and keeps assignment-specific changes out of the workflow", async () => {
   const target = document.createElement("div");
   document.body.append(target);
-  const claimId = "d1000000-0000-4000-8000-000000000001";
-  const jobId = "d1000000-0000-4000-8000-000000000002";
-  const lecturerId = "d1000000-0000-4000-8000-000000000003";
   try {
-    setup(
-      {
-        ...assigned,
-        can_edit_metadata: true,
-        claims: [
-          { ...assigned.claims[0], id: claimId, lecturer_id: lecturerId },
-        ],
-      },
-      (name) =>
-        name === "changeable_assignments"
-          ? {
-              data: [
-                {
-                  claim_id: claimId,
-                  title: job.title,
-                  lecturer_name: "Fictional lecturer",
-                  time_zone: job.time_zone,
-                  can_price: false,
-                  commissioned: false,
-                  schedule_editable: true,
-                  current: {
-                    ...job,
-                    claim_id: claimId,
-                    job_id: jobId,
-                    course_run_id: null,
-                    lecturer_id: lecturerId,
-                    scope: "",
-                    cancel: false,
-                    sessions: job.job_sessions,
-                  },
-                },
-              ],
-            }
-          : { data: "job" },
-      { ...job, id: jobId },
-      target,
-    );
+    setup({ ...assigned, can_edit_metadata: true }, undefined, job, target);
     const opener = await within(target).findByRole("button");
     const user = userEvent.setup();
     await user.click(opener);
     const dialog = await screen.findByRole("dialog");
-    await user.click(
-      await within(dialog).findByRole("button", {
-        name: "Abbrechen",
-      }),
-    );
+    expect(within(dialog).getByText(/Termine sind bereits/)).toBeVisible();
+    expect(
+      within(dialog).queryByRole("link", { name: /Honorar.*ändern/ }),
+    ).not.toBeInTheDocument();
+    await user.keyboard("{Escape}");
     expect(dialog).not.toBeInTheDocument();
     expect(opener).toHaveFocus();
     expect(state.rpc).not.toHaveBeenCalledWith(
-      "save_assignment_change",
+      "changeable_assignments",
       expect.anything(),
     );
   } finally {
@@ -230,18 +190,24 @@ it("closes the confirmed job's inline schedule editor when the user cancels", as
   }
 });
 
-it("shows the server maximum across lecturer tiers instead of multiplying the viewer's own quote", async () => {
-  setup({ ...empty, capacity: 3, max_net_budget: 219.03 });
+it("keeps legacy assignments readable without advertising slots, duplicate prices or individual dates", async () => {
+  setup({
+    ...assigned,
+    capacity: 3,
+    max_net_budget: 219.03,
+    gross_budget: 319,
+    partial_replaceable_claim_ids: ["claim"],
+  });
+  const panel = await screen.findByRole("region", {
+    name: "Zuweisung und Auftragsverlauf",
+  });
+  const view = within(panel);
+  expect(view.getByText("Bestätigt")).toBeVisible();
   expect(
-    await screen.findByText(/Maximale Dozierendenvergütung: 219,03/),
-  ).toBeVisible();
-  expect(screen.queryByText(/600,00/)).not.toBeInTheDocument();
-});
-it("honours an explicitly protected budget without falling back to a cached personal quote", async () => {
-  setup({ ...empty, capacity: 3, max_net_budget: null });
-  await screen.findByRole("heading", { name: "Zuweisung und Auftragsverlauf" });
+    view.queryByText(/Maximal|zur Übernahme offen|Termin anzeigen/),
+  ).not.toBeInTheDocument();
   expect(
-    screen.queryByText(/Maximale Dozierendenvergütung/),
+    view.queryByRole("button", { name: /Einzelne Termine vertreten/ }),
   ).not.toBeInTheDocument();
 });
 it("keeps assignment actions visible and removes unused publication options from staffing", async () => {
@@ -293,21 +259,35 @@ it("keeps optional publication planning beside the draft's offer actions", async
   ).toBeVisible();
 });
 it.each([
-  { status: "published", capacity: 2, draftAssignment: false, canAssign: true },
   {
     status: "published",
-    capacity: 1,
+    occupied: false,
+    draftAssignment: false,
+    canAssign: true,
+  },
+  {
+    status: "published",
+    occupied: true,
     draftAssignment: false,
     canAssign: false,
   },
-  { status: "draft", capacity: 2, draftAssignment: false, canAssign: false },
-  { status: "draft", capacity: 2, draftAssignment: true, canAssign: true },
+  {
+    status: "draft",
+    occupied: false,
+    draftAssignment: false,
+    canAssign: false,
+  },
+  { status: "draft", occupied: false, draftAssignment: true, canAssign: true },
 ] as const)(
-  "shows direct lecturer allocation when the offer and available positions allow it ($status, $capacity, draft assignment $draftAssignment)",
-  async ({ status, capacity, draftAssignment, canAssign }) => {
+  "offers whole-job allocation only for vacant eligible jobs ($status, occupied $occupied, draft allocation $draftAssignment)",
+  async ({ status, occupied, draftAssignment, canAssign }) => {
     await i18n.changeLanguage("en");
     setup(
-      { ...assigned, capacity, can_assign_unpublished: draftAssignment },
+      {
+        ...(occupied ? assigned : empty),
+        capacity: 2,
+        can_assign_unpublished: draftAssignment,
+      },
       undefined,
       { ...job, status },
     );
@@ -362,9 +342,6 @@ it("requires an explicit reason and server confirmation before releasing another
   );
   finishRefresh();
   expect(await screen.findByText("Storniert", { exact: true })).toBeVisible();
-  expect(screen.getByText("Termine freigegeben")).not.toBeVisible();
-  await user.click(screen.getByText("1 Termin anzeigen", { exact: true }));
-  expect(screen.getByText("Termine freigegeben")).toBeVisible();
   expect(state.rpc).toHaveBeenCalledWith(
     "cancel_job_assignment",
     expect.objectContaining({
@@ -652,12 +629,20 @@ it("submits exact per-day times and the edited required labels through the versi
   await user.click(
     await screen.findByRole("button", { name: /Edit unaccepted offer/i }),
   );
-  fireEvent.change(screen.getByLabelText("Last day"), {
-    target: { value: "2039-01-03" },
-  });
-  await user.click(screen.getByRole("button", { name: "Apply date range" }));
+  expect(screen.queryByLabelText("Last day")).not.toBeInTheDocument();
+  await user.click(screen.getByRole("button", { name: "Add session" }));
   fireEvent.change(screen.getByLabelText("Start 2"), {
     target: { value: "2039-01-02T10:30" },
+  });
+  fireEvent.change(screen.getByLabelText("End 2"), {
+    target: { value: "2039-01-02T15:00" },
+  });
+  await user.click(screen.getByRole("button", { name: "Add session" }));
+  fireEvent.change(screen.getByLabelText("Start 3"), {
+    target: { value: "2039-01-03T09:00" },
+  });
+  fireEvent.change(screen.getByLabelText("End 3"), {
+    target: { value: "2039-01-03T15:00" },
   });
   const topic = screen.getByLabelText("Networking");
   expect(topic.closest("details")).not.toHaveAttribute("open");

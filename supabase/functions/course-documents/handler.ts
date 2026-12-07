@@ -76,6 +76,7 @@ export function createCourseDocumentHandler(dependencies: Dependencies) {
             if (typeof kind !== "string") return json(400, "invalid_request");
             const submission = kind === "participant_submission";
             const portfolioEvidence = kind === "portfolio_evidence";
+            const teachingOutline = kind === "teaching_outline";
             const attendance = kind === "attendance" || kind === "attendance_session";
             const retained = kind === "retained_course_file";
             let name: string, args: Record<string, unknown>;
@@ -176,6 +177,12 @@ export function createCourseDocumentHandler(dependencies: Dependencies) {
                 name = "learning_portfolio_evidence_access";
                 args = {p_id: body.id, p_version_id: body.version_id, p_revision: body.revision, p_shared: body.shared};
             } else if (
+                teachingOutline && uuid(body.id) && uuid(body.version_id) &&
+                Object.keys(body).every((key) => ["kind", "id", "version_id"].includes(key))
+            ) {
+                name = "course_teaching_outline_access";
+                args = {p_run_id: body.id, p_version_id: body.version_id};
+            } else if (
                 kind === "assignment_confirmation" &&
                 uuid(body.id) &&
                 (body.locale === undefined || body.locale === "de" || body.locale === "en") &&
@@ -218,11 +225,11 @@ export function createCourseDocumentHandler(dependencies: Dependencies) {
                 kind === "exam" ||
                 kind === "request_resource" ||
                 kind === "wiki_resource" ||
-                kind === "course_chat_attachment" || retained || submission || portfolioEvidence
+                kind === "course_chat_attachment" || retained || submission || portfolioEvidence || teachingOutline
             ) {
                 const fileId = body.id;
                 if (!uuid(fileId)) return json(403, "document_unavailable");
-                const exactProtectedVersion = retained || submission || portfolioEvidence;
+                const exactProtectedVersion = retained || submission || portfolioEvidence || teachingOutline;
                 if ((kind === "course_chat_attachment" || exactProtectedVersion) &&
                     (!Number.isSafeInteger(first.data.size_bytes) ||
                         Number(first.data.size_bytes) < 1 ||

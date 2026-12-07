@@ -8,6 +8,12 @@ import {
   deliveryScopes,
   deliverySessionSchema,
 } from "../changes/delivery-schema.ts";
+import {
+  lessonLogItemSchema,
+  lessonLogPageSchema,
+  lessonLogScopes,
+  signedLessonSchema,
+} from "../changes/course-lesson-log-schema.ts";
 import { nativeExplorerPaths } from "./native-contract.ts";
 
 const session = { p_session_id: z.uuid() };
@@ -50,6 +56,7 @@ function operation(
   description: string,
   input: z.ZodType,
   output: z.ZodType,
+  tag = "Delivery evidence",
 ) {
   const path = `/rest/v1/rpc/${name}` as const;
   const native = nativeExplorerPaths[path]?.post;
@@ -65,7 +72,7 @@ function operation(
         operationId: `native_${name}`,
         summary: name.replaceAll("_", " "),
         description,
-        tags: ["Delivery evidence"],
+        tags: [tag],
         requestBody: {
           required: name !== "delivery_sessions",
           content: json(input, "input"),
@@ -94,14 +101,68 @@ function operation(
 
 export const deliveryEvidencePaths = Object.fromEntries([
   operation(
+    "course_lesson_log_list",
+    "List completed teaching sessions that the current lecturer can record, or signed entries in the current management or own-company scope. Send both cursor values to advance.",
+    z.union([
+      z.strictObject({
+        p_scope: z.enum(lessonLogScopes),
+        p_limit: z
+          .number()
+          .int()
+          .min(1)
+          .max(50)
+          .optional()
+          .meta({ default: 25 }),
+        p_before_at: z.null().optional(),
+        p_before_id: z.null().optional(),
+      }),
+      z.strictObject({
+        p_scope: z.enum(lessonLogScopes),
+        p_limit: z
+          .number()
+          .int()
+          .min(1)
+          .max(50)
+          .optional()
+          .meta({ default: 25 }),
+        p_before_at: z.iso.datetime({ offset: true }),
+        p_before_id: z.uuid(),
+      }),
+    ]),
+    lessonLogPageSchema,
+    "Class log",
+  ),
+  operation(
+    "course_lesson_log_detail",
+    "Read a scheduled class-log entry and up to 24 earlier permitted signatures. Current company members receive only entries signed for their own course and company.",
+    z.strictObject(session),
+    lessonLogItemSchema,
+    "Class log",
+  ),
+  operation(
+    "sign_course_lesson_log",
+    "Explicitly sign the reviewed lesson topic and description with the current assigned lecturer's account. The server stores the exact scheduled interval, revision, signer and time. Repeat only identical input with the same request ID.",
+    z.strictObject({
+      ...session,
+      p_expected_revision: z.number().int().min(0).max(2147483647),
+      p_expected_start: z.iso.datetime({ offset: true }),
+      p_expected_end: z.iso.datetime({ offset: true }),
+      p_topic: z.string().min(1).max(200),
+      p_description: z.string().min(1).max(4000),
+      p_request_id: z.uuid(),
+    }),
+    signedLessonSchema,
+    "Class log",
+  ),
+  operation(
     "delivery_sessions",
-    "Find teaching evidence in the current own, management or customer scope. Send both cursor values to advance a page.",
+    "Find retained teaching evidence in the current own, management or customer scope. Send both cursor values to advance a page.",
     listInput,
     deliveryPageSchema,
   ),
   operation(
     "delivery_session",
-    "Read the exact session and current evidence. Customer views contain only confirmed evidence with protected notes removed.",
+    "Read the exact session and existing retained evidence. Customer views contain only confirmed evidence with protected notes removed.",
     z.strictObject(session),
     deliverySessionSchema,
   ),
@@ -113,7 +174,7 @@ export const deliveryEvidencePaths = Object.fromEntries([
   ),
   operation(
     "save_delivery_draft",
-    "Record actual teaching or correct an independently reopened submission. Submitted revisions and agreed teaching times remain immutable.",
+    "Edit a retained evidence draft or correct an independently reopened submission. Submitted revisions and agreed teaching times remain immutable.",
     z.strictObject({
       ...mutation,
       p_payload: deliveryDraftSchema,

@@ -199,6 +199,12 @@ it("groups current, next and past courses and preserves a direct scoped chat des
     screen.getByRole("link", { name: "Hilfe & Anleitungen" }),
   ).toHaveAttribute("href", "/help?topic=lms-learning");
   expect(within(current).getByText("Fictional company A")).toBeVisible();
+  // Phase colors stay paired with text, independently of access to course chat.
+  expect(within(current).getByRole("article")).toHaveAttribute(
+    "data-tone",
+    "mint",
+  );
+  expect(within(current).getByText("Läuft", { exact: true })).toBeVisible();
   expect(
     within(current).getByRole("link", { name: "Kurs-Chat" }),
   ).toHaveAttribute("href", "/courses/now/workspace#course-chat");
@@ -212,6 +218,11 @@ it("groups current, next and past courses and preserves a direct scoped chat des
     name: "Vergangene Kurse",
   });
   expect(within(completed).getByText("Standard-LMS")).toBeVisible();
+  expect(within(completed).getByRole("article")).toHaveAttribute(
+    "data-tone",
+    "violet",
+  );
+  expect(within(completed).getByText("Termine vergangen")).toBeVisible();
   expect(
     within(completed).getByRole("link", { name: "Kurs öffnen" }),
   ).toHaveAttribute("href", "/courses/finished/workspace");

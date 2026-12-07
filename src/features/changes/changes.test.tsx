@@ -350,6 +350,7 @@ it("reject/withdraw require a meaningful explanation and use online server actio
   );
 });
 it("creates a draft with named-zone instants and preserves its authored draft through DE/EN", async () => {
+  candidates[0].customer_view = true;
   mount("/changes");
   const user = userEvent.setup();
   await user.click(
@@ -583,6 +584,7 @@ it("displays group progress and waits for every required approval before offerin
 it.each([false, true])(
   "uses the selected assignment's exact instants after switching (refresh: %s)",
   async (refresh) => {
+    candidates[0].customer_view = true;
     const secondClaim = "ed000000-0000-4000-8000-000000000013";
     const sessions = [
       {
@@ -669,6 +671,7 @@ it("retains precise times of the remaining row after removing an earlier session
     starts_at: "2045-01-02T08:00:11.123Z",
     ends_at: "2045-01-02T09:00:22.456Z",
   };
+  candidates[0].customer_view = true;
   candidates[0].current.sessions.push(remaining);
   mount("/changes");
   const user = userEvent.setup();
@@ -789,39 +792,41 @@ it("retains the same request UUID when an unchanged draft submission has an unce
   );
   expect(writes[0][1].p_request_id).toBe(writes[1][1].p_request_id);
 });
-it("an authorised own commissioned net proposal keeps customer pricing fixed and review explicit", async () => {
+it("keeps dates, terms and fees fixed in a new individual proposal", async () => {
   candidates[0].commissioned = true;
+  const user = userEvent.setup();
   mount("/changes");
-  await userEvent.click(
+  await user.click(
     await screen.findByRole("button", { name: "Änderungsantrag erstellen" }),
   );
-  expect(screen.getByLabelText("Vergütung pro Einheit")).toBeVisible();
-  expect(screen.getByLabelText("Vergütungseinheit")).toHaveAttribute(
-    "aria-readonly",
-    "true",
-  );
   expect(
-    screen.getByLabelText("Vergütungseinheit").querySelectorAll("option"),
-  ).toHaveLength(1);
+    screen.queryByLabelText("Vergütung pro Einheit"),
+  ).not.toBeInTheDocument();
   expect(
-    screen.getByText(/Der vereinbarte Auftragspreis bleibt unverändert/),
-  ).toBeVisible();
-  await userEvent.type(
+    screen.queryByLabelText("Auftragsbedingungen"),
+  ).not.toBeInTheDocument();
+  expect(screen.queryByLabelText("Beginn 1")).not.toBeInTheDocument();
+  await user.type(
     screen.getByLabelText("Begründung"),
-    "Fictional commissioned amendment reason",
+    "Fictional updated scope request",
   );
-  await userEvent.click(
+  await user.click(
     screen.getByRole("button", { name: "Entwurf online speichern" }),
   );
   await waitFor(() =>
-    expect(
-      state.rpc.mock.calls.some(([name]) => name === "save_assignment_change"),
-    ).toBe(true),
+    expect(state.rpc).toHaveBeenCalledWith(
+      "save_assignment_change",
+      expect.objectContaining({
+        p_payload: expect.objectContaining({
+          changes: {
+            scope: source().scope,
+            location: source().location,
+            cancel: false,
+          },
+        }),
+      }),
+    ),
   );
-  expect(
-    state.rpc.mock.calls.find(([name]) => name === "save_assignment_change")![1]
-      .p_payload.changes.rate_unit,
-  ).toBe("per_day");
 });
 it("customer proposals expose and submit only operational values without invented private terms", async () => {
   candidates[0] = {

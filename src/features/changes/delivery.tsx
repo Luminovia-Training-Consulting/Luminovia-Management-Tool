@@ -33,6 +33,7 @@ import {
 } from "./delivery-schema";
 import { useRequest } from "./use-request";
 import { DeliveryProgressList } from "./delivery-progress";
+import { CourseLessonLog } from "./course-lesson-log";
 import { notificationKeys } from "../notifications/api";
 import "./delivery-i18n";
 import "./changes.css";
@@ -453,6 +454,8 @@ function DeliveryDetail({
   if (query.isError) return <ErrorState retry={() => void query.refetch()} />;
   if (query.isPending) return <Loading />;
   const { item, history } = query.data;
+  if (item.status === "missing")
+    return <Notice kind="error">{t("unavailable")}</Notice>;
   const eventsBySubmission = new Map<
     string,
     (typeof history.events)[number][]
@@ -578,7 +581,14 @@ function DeliveryDetail({
 
 export function DeliveryPage() {
   const actor = useAuth().session!.user.id;
-  return <DeliveryWorkspace key={actor} actor={actor} />;
+  const [params] = useSearchParams();
+  // Existing submission and notification links keep their original record.
+  // Normal course navigation opens the separately shareable class log.
+  return params.has("session") || params.get("view") === "evidence" ? (
+    <DeliveryWorkspace key={actor} actor={actor} />
+  ) : (
+    <CourseLessonLog key={actor} actor={actor} selected={params.get("log")} />
+  );
 }
 
 function DeliveryWorkspace({ actor }: { actor: string }) {
@@ -612,7 +622,9 @@ function DeliveryWorkspace({ actor }: { actor: string }) {
   return (
     <div className="delivery-stack">
       <PageHeading title={t("title")} description={t("description")} />
-      {hasSession && <TextLink to="/delivery">{t("overview")}</TextLink>}
+      {hasSession && (
+        <TextLink to="/delivery?view=evidence">{t("overview")}</TextLink>
+      )}
       {hasSession ? (
         selected ? (
           <DeliveryDetail key={selected} actor={actor} session={selected} />

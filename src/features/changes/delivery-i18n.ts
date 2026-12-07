@@ -2,8 +2,7 @@ import i18n from "../../lib/i18n";
 
 const de = {
   title: "Leistungsnachweise",
-  description:
-    "Tatsächliche Unterrichtszeiten dokumentieren und Korrekturen nachvollziehen.",
+  description: "Frühere Leistungsnachweise und ihre Korrekturen einsehen.",
   overview: "Übersicht der Leistungsnachweise",
   unavailable: "Dieser Leistungsnachweis ist nicht verfügbar.",
   scope: "Ansicht",
@@ -72,8 +71,7 @@ const de = {
 
 const en: Record<keyof typeof de, string> = {
   title: "Delivery evidence",
-  description:
-    "Record actual teaching times and review the history of corrections.",
+  description: "View earlier delivery records and their corrections.",
   overview: "Delivery evidence overview",
   unavailable: "This delivery record is unavailable.",
   scope: "View",

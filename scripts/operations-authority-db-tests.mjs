@@ -402,6 +402,7 @@ await withTestDatabase("operations_authority", async (fixture) => {
                     `select id from public.assignment_sessions where claim_id=${q(receipt.claim_id)} limit 1`,
                 ),
                 request = randomUUID();
+            await sql(`insert into private.delivery_records(session_id) values(${q(allocation)});`);
             const draft = q(
                 JSON.stringify({
                     outcome: "cancelled",

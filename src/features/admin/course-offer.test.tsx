@@ -512,12 +512,9 @@ it("creates two per-position allocations sharing the trusted schedule and a sing
   ).toHaveAttribute("id", "job-total");
   expect(screen.queryByText(/Als Entwurf gespeichert/)).not.toBeInTheDocument();
 
-  fireEvent.change(
-    screen.getByRole("spinbutton", { name: "Dozierendenplätze" }),
-    {
-      target: { value: "2" },
-    },
-  );
+  expect(
+    screen.queryByRole("spinbutton", { name: "Dozierendenplätze" }),
+  ).not.toBeInTheDocument();
   await user.selectOptions(screen.getByLabelText("Einheit"), "fixed_total");
   await user.selectOptions(screen.getByLabelText("Währung"), "CHF");
   const total = screen.getByLabelText("Voller Auftragspreis gesamt");
@@ -563,10 +560,10 @@ it("creates two per-position allocations sharing the trusted schedule and a sing
       gross_amount: 1000,
       gross_total_amount: 1000,
       currency: "CHF",
-      capacity: 2,
     },
   });
   expect(calls[0][1].p_payload).not.toHaveProperty("sessions");
+  expect(calls[0][1].p_payload).not.toHaveProperty("capacity");
   expect(calls[0][1]).not.toHaveProperty("p_platform_percent");
   expect(calls[0][1].p_payload).not.toHaveProperty("customer_name");
   expect(
@@ -925,10 +922,9 @@ it("hides internal staffing for a company without a roster", async () => {
   const user = userEvent.setup();
   setup();
   await nextStep(user);
-  const config = await screen.findByRole("group", {
-    name: "Auftrag konfigurieren",
-  });
-  expect(within(config).queryByRole("checkbox")).not.toBeInTheDocument();
+  expect(
+    screen.queryByRole("group", { name: "Auftrag konfigurieren" }),
+  ).not.toBeInTheDocument();
   expect(
     screen.queryByText(/Ordne dem Unternehmen mindestens/),
   ).not.toBeInTheDocument();

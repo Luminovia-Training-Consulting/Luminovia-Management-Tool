@@ -5,17 +5,10 @@
 import i18n from "../../lib/i18n";
 
 const en = {
-  rangeFrom: "First day",
-  rangeThrough: "Last day",
-  rangeHelp:
-    "Applying the period keeps existing times within these dates and replaces sessions outside them. Adjust the times for each day below.",
-  applyRange: "Apply date range",
-  invalidRange: "Choose a period with 1 to 60 sessions.",
-  rangeCountMismatch: "Choose a range with exactly {{count}} sessions.",
   deliveryPeriod: "Delivery period",
   manageAttachments: "Manage job attachments",
   scheduleLocked:
-    "These dates belong to a shared course plan or existing course activity. Use the course or assignment change workflow.",
+    "These dates are already linked to a course plan or a confirmed assignment.",
   invalidSchedule:
     "Check that all sessions are in the future and their times are valid and do not overlap.",
   board: "Offer board",
@@ -35,31 +28,11 @@ const en = {
     "Press Space to pick up an offer, Right or Down for the next editable column, Left or Up for the previous one, Space to drop and Escape to cancel. You can also use the status control on the card.",
   readOnly: "Accepted history: manage this offer in its detail view.",
 
-  positions: "Lecturer positions",
-  positionCount_one: "{{count}} lecturer position",
-  positionCount_other: "{{count}} lecturer positions",
-  perPosition: "per lecturer position",
-  perPositionHint:
-    "Each quoted fee covers the entire teaching block for one lecturer position. The maximum budget is the number of positions × that fee.",
-  maxGrossBudget: "Maximum company budget",
-  maxNetBudget: "Maximum lecturer compensation",
-  filledPositions_one: "{{count}} position confirmed",
-  filledPositions_other: "{{count}} positions confirmed",
-  openPositions_one: "{{count}} position open for claims",
-  openPositions_other: "{{count}} positions open for claims",
-  saveCapacity: "Save position count",
-  positionFeeHint:
-    "The fee covers the entire teaching block for one lecturer position.",
-  alreadyAssigned:
-    "You already hold a confirmed position in this teaching block.",
-  vacancyStatusHint:
-    "The vacancy status controls the remaining positions. Existing confirmed assignments remain confirmed.",
+  alreadyAssigned: "You have already accepted this job.",
   heading: "Assignment and offer history",
   staffingHeading: "Staffing",
   offerActionsHeading: "Offer actions",
   publishBeforeAssigning: "Publish the offer to assign a lecturer.",
-  assignmentSessions_one: "Show {{count}} session",
-  assignmentSessions_other: "Show {{count}} sessions",
   help: "Cancellation releases future availability and course-chat access. Accepted terms, fees and history remain stored. Invoiced or started work needs a separate financial review.",
   cancel: "Cancel assignment",
   cancelConfirm: "Confirm cancellation",
@@ -77,7 +50,6 @@ const en = {
   editPricing: "Price split",
   editReference: "Contact and job reference",
   manageAllocation: "Class and lecturer assignment",
-  adjustAssignment: "Propose dates or fee for {{name}}",
   edit: "Edit unaccepted offer",
   title: "Offer title",
   company: "Company assigned to this job",
@@ -122,24 +94,16 @@ const en = {
   publishMarketplace: "Publish in the marketplace",
   archived: "Archive",
   save: "Save offer",
-  released: "Availability released",
   frozen:
     "Accepted history is preserved. Create a new course plan to change dates or accepted terms.",
   restricted:
     "A cancelled assignment can only be reopened explicitly with a reason in its detail view.",
 };
 const de: typeof en = {
-  rangeFrom: "Erster Tag",
-  rangeThrough: "Letzter Tag",
-  rangeHelp:
-    "Beim Übernehmen bleiben die Uhrzeiten innerhalb des Zeitraums erhalten. Termine außerhalb entfallen. Die Uhrzeiten kannst du unten für jeden Tag ändern.",
-  applyRange: "Zeitraum übernehmen",
-  invalidRange: "Wähle einen Zeitraum mit 1 bis 60 Terminen.",
-  rangeCountMismatch: "Wähle einen Zeitraum mit genau {{count}} Terminen.",
   deliveryPeriod: "Durchführungszeitraum",
   manageAttachments: "Auftragsdateien verwalten",
   scheduleLocked:
-    "Diese Termine gehören zu einem gemeinsamen Kursplan oder zu bestehenden Kursaktivitäten. Nutze die Kursplanung oder die Terminänderung zum Lehrauftrag.",
+    "Diese Termine sind bereits mit einem Kursplan oder einer bestätigten Zuweisung verbunden.",
   invalidSchedule:
     "Prüfe, ob alle Termine in der Zukunft liegen, die Uhrzeiten gültig sind und sich die Termine nicht überschneiden.",
   board: "Auftragsboard",
@@ -160,32 +124,12 @@ const de: typeof en = {
     "Leertaste nimmt einen Auftrag auf, Rechts oder Unten wählt die nächste bearbeitbare Spalte, Links oder Oben die vorherige, Leertaste legt ab und Escape bricht ab. Alternativ nutze die Statusauswahl auf der Karte.",
   readOnly: "Angenommene Historie: Verwaltung in der Detailansicht.",
 
-  positions: "Dozierendenplätze",
-  positionCount_one: "{{count}} Dozierendenplatz",
-  positionCount_other: "{{count}} Dozierendenplätze",
-  perPosition: "je Dozierendenplatz",
-  perPositionHint:
-    "Das angegebene Honorar gilt je Dozierendenplatz für den gesamten Unterrichtsblock. Das maximale Budget ergibt sich aus der Anzahl der Plätze × Honorar.",
-  maxGrossBudget: "Maximales Unternehmensbudget",
-  maxNetBudget: "Maximale Dozierendenvergütung",
-  filledPositions_one: "{{count}} Platz bestätigt",
-  filledPositions_other: "{{count}} Plätze bestätigt",
-  openPositions_one: "{{count}} Platz zur Übernahme offen",
-  openPositions_other: "{{count}} Plätze zur Übernahme offen",
-  saveCapacity: "Platzzahl speichern",
-  positionFeeHint:
-    "Das Honorar gilt für den gesamten Unterrichtsblock für einen Dozierendenplatz.",
-  alreadyAssigned:
-    "Du hast bereits einen bestätigten Platz in diesem Unterrichtsblock.",
-  vacancyStatusHint:
-    "Der Veröffentlichungsstatus betrifft die verbleibenden Plätze. Bestehende Zuweisungen bleiben bestätigt.",
+  alreadyAssigned: "Du hast diesen Auftrag bereits übernommen.",
   heading: "Zuweisung und Auftragsverlauf",
   staffingHeading: "Besetzung",
   offerActionsHeading: "Auftragsaktionen",
   publishBeforeAssigning:
     "Veröffentliche das Angebot, um eine Lehrkraft zuzuweisen.",
-  assignmentSessions_one: "{{count}} Termin anzeigen",
-  assignmentSessions_other: "{{count}} Termine anzeigen",
   help: "Eine Stornierung gibt zukünftige Termine und den Kurschat frei. Angenommene Bedingungen, Honorare und Verlauf bleiben gespeichert. Bereits begonnene oder abgerechnete Arbeit benötigt eine gesonderte fachliche Prüfung.",
   cancel: "Zuweisung stornieren",
   cancelConfirm: "Stornierung bestätigen",
@@ -204,7 +148,6 @@ const de: typeof en = {
   editPricing: "Preisaufteilung",
   editReference: "Kontakt und Auftragsreferenz",
   manageAllocation: "Klasse und Dozentenzuweisung",
-  adjustAssignment: "Termine oder Honorar für {{name}} ändern",
   edit: "Unangenommenen Auftrag bearbeiten",
   title: "Auftragstitel",
   company: "Unternehmen für diesen Auftrag",
@@ -250,7 +193,6 @@ const de: typeof en = {
   publishMarketplace: "In der Stellenbörse veröffentlichen",
   archived: "Archivieren",
   save: "Auftrag speichern",
-  released: "Termine freigegeben",
   frozen:
     "Angenommene Historie bleibt erhalten. Lege für andere Termine oder angenommene Bedingungen eine neue Kursplanung an.",
   restricted:

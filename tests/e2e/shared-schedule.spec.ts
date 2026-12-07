@@ -9,7 +9,13 @@ import {
 } from "@playwright/test";
 import { randomUUID } from "node:crypto";
 import { DateTime } from "luxon";
-import { actor, api, bookableLecturer, checked, login } from "./helpers/accounts-support";
+import {
+  actor,
+  api,
+  bookableLecturer,
+  checked,
+  login,
+} from "./helpers/accounts-support";
 
 test.skip(
   process.env.PORTAL_TEST_MODE !== "1",
@@ -96,33 +102,34 @@ async function sharedSchedule(
     ]),
   );
   const managerApi = await signedIn(manager);
-  const defaults = await checked(
-    managerApi.rpc("course_run_job_defaults", { p_course_run_id: course }),
-    { requireData: true },
-  );
-  const offer = await checked(
-    managerApi.rpc("create_course_run_job", {
-      p_course_run_id: course,
-      p_platform_percent: null,
-      p_payload: {
-        source_revision: defaults.source_revision,
-        capacity: 2,
-        gross_amount: 300,
-        gross_total_amount: 300,
-        currency: "AUD",
-        rate_unit: "fixed_total",
-        status: "published",
-        terms: "Retained fictional terms",
-        requires_contract: false,
-      },
-      p_client_id: randomUUID(),
-    }),
-    { requireData: true },
-  );
+  async function createOffer() {
+    const defaults = await checked(
+      managerApi.rpc("course_run_job_defaults", { p_course_run_id: course }),
+      { requireData: true },
+    );
+    return await checked(
+      managerApi.rpc("create_course_run_job", {
+        p_course_run_id: course,
+        p_platform_percent: null,
+        p_payload: {
+          source_revision: defaults.source_revision,
+          gross_amount: 300,
+          gross_total_amount: 300,
+          currency: "AUD",
+          rate_unit: "fixed_total",
+          status: "published",
+          terms: "Retained fictional terms",
+          requires_contract: false,
+        },
+        p_client_id: randomUUID(),
+      }),
+      { requireData: true },
+    );
+  }
 
   const firstApi = await signedIn(first);
   const secondApi = await signedIn(second);
-  async function claim(client: typeof firstApi) {
+  async function claim(client: typeof firstApi, offer: string) {
     const quote = await checked(client.rpc("job_detail", { p_job_id: offer }), {
       requireData: true,
     });
@@ -137,8 +144,10 @@ async function sharedSchedule(
     expect(receipt.status).toBe("confirmed");
     return receipt.claim_id;
   }
-  const firstClaim = await claim(firstApi);
-  const secondClaim = await claim(secondApi);
+  const firstOffer = await createOffer();
+  const firstClaim = await claim(firstApi, firstOffer);
+  const secondOffer = await createOffer();
+  const secondClaim = await claim(secondApi, secondOffer);
   // Move the fixture clock boundary after the first real claimable session.
   const taught = firstStart.minus({ days: 62 });
   const historical = {
@@ -397,12 +406,16 @@ async function sharedSchedule(
     const revenue = page.locator(".platform-revenue");
     const revenueFilters = revenue.locator(".result-filter > summary");
     await revenueFilters.click();
-    await revenue.getByRole("searchbox", {
-      name: /^(Aufträge, Unternehmen oder Dozierende suchen|Search assignments, companies or lecturers)$/,
-    }).fill(title);
+    await revenue
+      .getByRole("searchbox", {
+        name: /^(Aufträge, Unternehmen oder Dozierende suchen|Search assignments, companies or lecturers)$/,
+      })
+      .fill(title);
     await revenueFilters.click();
     const positionRows = revenue.getByRole("row").filter({
-      has: page.locator(`a[href="/jobs/${offer}"]`),
+      has: page.locator(
+        `a[href="/jobs/${firstOffer}"], a[href="/jobs/${secondOffer}"]`,
+      ),
     });
     await expect(positionRows).toHaveCount(2);
     await expect(positionRows.filter({ hasText: first.name })).toHaveCount(1);

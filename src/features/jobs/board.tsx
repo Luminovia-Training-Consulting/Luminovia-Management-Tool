@@ -35,8 +35,6 @@ interface BoardOffer {
   title: string;
   status: Status;
   version: number;
-  capacity: number;
-  confirmed_count: number;
   can_transition: boolean;
 }
 
@@ -105,9 +103,6 @@ function CardContent({
           </Button>
         )}
       </div>
-      <p>
-        {lifecycle("positions")}: {offer.confirmed_count}/{offer.capacity}
-      </p>
       {offer.can_transition && mutableStatus(offer.status) ? (
         <select
           aria-label={`${t("status")}: ${offer.title}`}

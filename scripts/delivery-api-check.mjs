@@ -54,6 +54,14 @@ await withApiFixture(async ({actor, checked, sql, defer, service}) => {
         },
         p_request_id: randomUUID(),
     };
+    const newSession = await teacher.client.rpc("delivery_session", {p_session_id: session});
+    assert.equal(newSession.error?.code, "42501");
+    assert.equal(newSession.status, 403);
+    const newDraft = await teacher.client.rpc("save_delivery_draft", args);
+    assert.equal(newDraft.error?.code, "42501");
+    assert.equal(newDraft.status, 403);
+    assert.deepEqual((await call(teacher, "delivery_sessions", {p_scope: "own"})).items, []);
+    await sql(`insert into private.delivery_records(session_id) values(${q(session)});`);
     assert.equal(
         (await peer.client.rpc("delivery_session", {p_session_id: session})).error
             ?.code,

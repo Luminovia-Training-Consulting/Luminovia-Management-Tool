@@ -10,6 +10,7 @@ import {join, resolve} from "node:path";
 import {execFile} from "node:child_process";
 import {promisify} from "node:util";
 import {quoteSql as q, withTestDatabase} from "./testing/database.mjs";
+import {legacyAssignmentDraft} from "./testing/legacy-assignment-draft.mjs";
 
 const execute = promisify(execFile);
 
@@ -316,11 +317,14 @@ insert into public.organisations(id,name)values(${q(org)},'Fictional effective f
                     (await json(admin, `public.assignment_changes(${q(id)})`, "aal1"))[0];
                 /** Apply real independent manager/lecturer consent with server CAS versions. */
                 const amend = async (target, changes) => {
-                    const id = await call(
-                        admin,
-                        `public.save_assignment_change(null,${q(target.claim)},${q(JSON.stringify({reason: "Fictional explicitly agreed forecast change", changes}))},0,${q(randomUUID())})`,
-                        "aal1",
-                    );
+                    const reason = "Fictional explicitly agreed forecast change";
+                    const id = mode === "current_source"
+                        ? await legacyAssignmentDraft(sql, {claim: target.claim, requester: admin, reason, changes})
+                        : await call(
+                            admin,
+                            `public.save_assignment_change(null,${q(target.claim)},${q(JSON.stringify({reason, changes}))},0,${q(randomUUID())})`,
+                            "aal1",
+                        );
                     const action = async (kind, who = admin, aal = "aal1") =>
                         call(
                             who,

@@ -5,6 +5,7 @@ import { createClient } from "@supabase/supabase-js";
 import { withApiFixture } from "./testing/api.mjs";
 import { quoteSql as q } from "./testing/database.mjs";
 import { documentedRpc } from "./testing/openapi-contract.mjs";
+import { legacyAssignmentDraft } from "./testing/legacy-assignment-draft.mjs";
 
 await withApiFixture(async ({ actor, defer, sql, url }) => {
   const staff = await actor("amendment-admin", "admin");
@@ -249,18 +250,24 @@ await withApiFixture(async ({ actor, defer, sql, url }) => {
 
   const newTerms = "Fictional approved lecturer-specific terms";
   const commercialDates = move(await schedule(), 2);
-  const financeId = await save(staff, {
+  const commercialDraft = {
+    reason: "Fictional finance and schedule review",
+    changes: {
+      sessions: commercialDates,
+      amount: 175,
+      total_amount: 175,
+      terms: newTerms,
+    },
+  };
+  await save(staff, {
     ...proposal,
     p_request_id: randomUUID(),
-    p_payload: {
-      reason: "Fictional finance and schedule review",
-      changes: {
-        sessions: commercialDates,
-        amount: 175,
-        total_amount: 175,
-        terms: newTerms,
-      },
-    },
+    p_payload: commercialDraft,
+  }, 400, "22023");
+  const financeId = await legacyAssignmentDraft(sql, {
+    claim: claimA,
+    requester: staff.id,
+    ...commercialDraft,
   });
   await act(staff, financeId, "submit", 1);
   const financeSibling = await siblingOf(financeId);

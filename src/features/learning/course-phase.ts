@@ -8,6 +8,14 @@ export const coursePhases = [
 export type CoursePhase = (typeof coursePhases)[number];
 export type CoursePhaseSelection = "all" | CoursePhase;
 
+/** Share readable phase colours across independently scoped course lists. */
+export const coursePhaseTone = {
+  current: "mint",
+  upcoming: "blue",
+  completed: "violet",
+  unscheduled: "peach",
+} as const satisfies Record<CoursePhase, string>;
+
 /** Return the current phase and the next instant that can change it. */
 export function coursePhaseWindow(
   start: string | null,

@@ -175,4 +175,44 @@ describe("course readiness OpenAPI", () => {
       },
     });
   });
+
+  it("documents the versioned outline attachment and scoped metadata without a storage path", () => {
+    expect(operation("save_course_teaching_outline")).toMatchObject({
+      requestBody: {
+        required: true,
+        content: {
+          [json]: {
+            schema: {
+              required: ["p_run_id", "p_version_id", "p_expected_revision"],
+              additionalProperties: false,
+            },
+          },
+        },
+      },
+      responses: {
+        "200": { content: { [json]: { schema: { type: "integer" } } } },
+        "409": {},
+      },
+    });
+    expect(operation("course_teaching_outline_access")).toMatchObject({
+      responses: {
+        "200": {
+          content: {
+            [json]: {
+              schema: {
+                required: [
+                  "version_id",
+                  "name",
+                  "mime_type",
+                  "size_bytes",
+                  "sha256",
+                ],
+                additionalProperties: false,
+              },
+            },
+          },
+        },
+      },
+    });
+  });
 });

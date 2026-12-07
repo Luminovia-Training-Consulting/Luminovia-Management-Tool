@@ -11,7 +11,6 @@ import { JobWithdrawalPanel } from "./withdrawal";
 import { JobSickDay } from "./sick-day";
 import { JobBriefing } from "./briefing";
 import { JobRelatedNavigation } from "./related-navigation";
-import { JobWaitlist } from "./lifecycle-extra";
 import { lifecycleQuery, refreshJobState } from "./lifecycle-api";
 import { jobDetailQuery } from "./discovery-api";
 import { ResourceComments } from "../comments/comments";
@@ -227,10 +226,8 @@ export function JobDetail() {
     },
   });
   if (jobs.isPending) return <Loading />;
-  // Filled offers can deny general detail while the separate, reduced
-  // waitlist RPC still permits interest. Only the server's access-denied code
-  // takes this path; transport, validation and server faults retain retry UI.
-  // Check the denial even when Query retains previously authorised job data.
+  // A confirmed denial hides retained job data. Other failures keep the
+  // normal retry path, even if an earlier read succeeded.
   const detailDenied = jobs.isError && isDatabasePermissionDenied(jobs.error);
   if (jobs.isError && !detailDenied)
     return <ErrorState retry={() => void jobs.refetch()} />;
@@ -245,7 +242,6 @@ export function JobDetail() {
               : "claim_unavailable",
           )}
         </Notice>
-        {id && teaching && <JobWaitlist jobId={id} />}
       </>
     );
   const companyDispatchOnly = job.dispatch_only === true;
@@ -360,12 +356,6 @@ export function JobDetail() {
                   zone={job.time_zone}
                   compact
                 />
-                <Suspense fallback={null}>
-                  <TrainingAssignmentCompensation
-                    actor={session!.user.id}
-                    claimId={personalAssignment.id}
-                  />
-                </Suspense>
               </section>
             </details>
           )}
@@ -377,7 +367,6 @@ export function JobDetail() {
             zone={job.time_zone}
           />
         )}
-        {!companyDispatchOnly && teaching && <JobWaitlist jobId={job.id} />}
       </div>
       <div
         className={
@@ -526,15 +515,20 @@ export function JobDetail() {
                       )("privateCompensation")
                     : money(terms.total_amount, terms.currency, i18n.language)}
                 </div>
-                <p>
-                  {terms.amount !== null && (
-                    <>
-                      {money(terms.amount, terms.currency, i18n.language)}{" "}
-                      {t(terms.rate_unit)}
-                    </>
-                  )}
-                </p>
-                <small>{lifeText("positionFeeHint")}</small>
+                {terms.amount !== null && terms.rate_unit !== "fixed_total" && (
+                  <p>
+                    {money(terms.amount, terms.currency, i18n.language)}{" "}
+                    {t(terms.rate_unit)}
+                  </p>
+                )}
+                {personalAssignment && (
+                  <Suspense fallback={null}>
+                    <TrainingAssignmentCompensation
+                      actor={session!.user.id}
+                      claimId={personalAssignment.id}
+                    />
+                  </Suspense>
+                )}
               </>
             )}
             <hr />

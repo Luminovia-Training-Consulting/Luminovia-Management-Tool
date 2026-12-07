@@ -1,9 +1,9 @@
-/** Native operational navigation covers retained links and restored teaching evidence. */
+/** Native operational navigation covers retained links and the signed class log. */
 import {expect, test} from "@playwright/test";
 import {withApiFixture} from "../../scripts/testing/api.mjs";
 import {login} from "./helpers/accounts-support";
 
-test("legacy links redirect, teaching evidence opens directly, and collapsed header search works", async ({
+test("legacy links redirect, the class log opens directly, and collapsed header search works", async ({
                                                                                                                       page,
                                                                                                                   }) => {
     await withApiFixture(async ({actor}) => {
@@ -23,7 +23,7 @@ test("legacy links redirect, teaching evidence opens directly, and collapsed hea
         await page.goto("/delivery");
         await expect(page).toHaveURL(/\/delivery$/);
         await expect(page.getByRole("heading", {
-            name: /^(Leistungsnachweise|Delivery evidence)$/,
+            name: /^(Klassenbuch|Class log)$/,
             level: 1,
         })).toBeVisible();
         const collapse = page.getByRole("button", {

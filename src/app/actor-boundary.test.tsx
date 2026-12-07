@@ -424,10 +424,13 @@ it.each(["lecturer", "senior_lecturer"])(
     expect(
       hub().queryByText("Kursbereitschaft", { exact: true }),
     ).not.toBeInTheDocument();
-    await user.click(hub().getByRole("button", { name: /^Durchführung/ }));
+    await user.click(hub().getByRole("button", { name: /^Klassenbuch/ }));
     expect(
       await screen.findByRole("heading", { name: "Fictional course delivery" }),
     ).toBeVisible();
+    expect(screen.getByLabelText("Current location")).toHaveTextContent(
+      /^\/courses\?section=delivery$/,
+    );
     await user.click(
       hub().getByRole("button", { name: /^Kurse Durchführungen/ }),
     );
@@ -506,12 +509,16 @@ it("preserves course review access through an independently assigned learner rol
   ).toBeVisible();
 });
 
-it.each(["courses.manage", "finance.manage"])(
-  "unmounts course delivery when a delegated %s grant is removed",
-  async (permission) => {
+it.each([
+  ["courses.manage", "/delivery"],
+  ["courses.manage", "/delivery?view=evidence"],
+  ["finance.manage", "/delivery?view=evidence"],
+])(
+  "unmounts %s access to %s when the delegated grant is removed",
+  async (permission, url) => {
     state.roles = ["management"];
     state.permissions = [permission];
-    const client = setup("/delivery");
+    const client = setup(url);
     expect(
       await screen.findByRole("heading", { name: "Fictional course delivery" }),
     ).toBeVisible();
@@ -526,6 +533,18 @@ it.each(["courses.manage", "finance.manage"])(
     ).not.toBeInTheDocument();
   },
 );
+
+it("keeps the class log outside a finance-only delegated grant", async () => {
+  state.roles = ["management"];
+  state.permissions = ["finance.manage"];
+  setup("/delivery");
+  expect(
+    await screen.findByRole("heading", {
+      name: /Diese Seite wurde nicht gefunden|This page could not be found/,
+    }),
+  ).toBeVisible();
+  expect(deliveryPage).not.toHaveBeenCalled();
+});
 
 it("allows the authorized administration destination and unmounts it when its permission is lost", async () => {
   state.roles = ["management"];

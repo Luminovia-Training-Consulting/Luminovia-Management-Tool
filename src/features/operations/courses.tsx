@@ -33,6 +33,7 @@ import { ResourceComments } from "../comments/comments";
 import { CourseOrderOffer } from "./course-order-offer";
 import { CoursePhaseFilter } from "../learning/course-phase-filter";
 import {
+  coursePhaseTone,
   scheduledCourseSummary,
   type CoursePhaseSelection,
 } from "../learning/course-phase";
@@ -43,8 +44,17 @@ import {
   useQueryClient,
 } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
-import { BookOpen, CalendarDays, ChevronDown, Copy, Plus } from "lucide-react";
+import {
+  ArrowUpRight,
+  BookOpen,
+  CalendarDays,
+  ChevronDown,
+  Copy,
+  Layers,
+  Plus,
+} from "lucide-react";
 import "./i18n";
+import "../../components/course-card.css";
 import "./styles.css";
 import { useAuth } from "../auth/auth-context";
 import { clientOrganisationsQuery } from "../commercial/commission-api";
@@ -256,7 +266,11 @@ function toggleCourseTileSelection(event: MouseEvent<HTMLElement>) {
 
 /** Combine templates/runs with explicitly requested publication/copy actions. */
 export function CoursesPage() {
-  const { t, i18n } = useTranslation(["operations", "courseSeries"]);
+  const { t, i18n } = useTranslation([
+    "operations",
+    "courseSeries",
+    "learning",
+  ]);
   const { session } = useAuth();
   const actor = session!.user.id;
   const permissions = useQuery(permissionsQuery(actor));
@@ -513,10 +527,6 @@ export function CoursesPage() {
             return claims?.length
               ? [
                   {
-                    id: job.id,
-                    title: job.title,
-                    count: claims.length,
-                    capacity: job.capacity ?? claims.length,
                     lecturers: claims.flatMap(({ lecturer_id, profiles }) =>
                       profiles?.display_name
                         ? [{ id: lecturer_id, name: profiles.display_name }]
@@ -1722,7 +1732,8 @@ export function CoursesPage() {
         </div>
       ) : tab === "runs" ? (
         <div className="operations-courses-grid">
-          {filteredRuns.slice(0, shownCount).map(({ run, status, first }) => {
+          {filteredRuns.slice(0, shownCount).map((entry) => {
+            const { run, status, first, phase: runPhase } = entry;
             const template = findTemplate(run);
             const offers = courseOfferState(run, courseNow);
             const { liveOffers, closedReason } = offers;
@@ -1746,9 +1757,21 @@ export function CoursesPage() {
                     ? "courseOrganisationUnavailable"
                     : "noCustomer",
               );
+            const stateTone =
+              status === "archived"
+                ? "coral"
+                : status === "planning"
+                  ? "amber"
+                  : "mint";
+            const cardTone =
+              status === "published" ? coursePhaseTone[runPhase] : stateTone;
+            const companyListing = liveOffers.every(
+              (offer) => offer.company_internal || run.own_lecturers_only,
+            );
             return (
               <article
-                className="panel operations-course"
+                className="panel operations-course course-card-surface"
+                data-tone={cardTone}
                 key={run.id}
                 onClick={manage ? toggleCourseTileSelection : undefined}
               >
@@ -1760,85 +1783,100 @@ export function CoursesPage() {
                   />
                 )}
 
-                <div className="section-heading">
-                  <BookOpen className="blue" />
-                  <div className="tags course-run-badges">
-                    <span className="badge">
-                      {t(
-                        status === "archived"
-                          ? "archive"
-                          : status === "published"
-                            ? "published"
-                            : "draft",
-                      )}
-                    </span>
-                    {manage && (
-                      <>
-                        <span className="badge">{customer}</span>
-                        <span className="badge">
-                          {t(
-                            `courseCreationOrigin.${run.creation_origin ?? "unknown"}`,
-                          )}
-                        </span>
-                      </>
-                    )}
-                    {status !== "archived" && liveOffers.length > 0 && (
-                      <span className="badge">
+                <header className="course-card-header">
+                  <span className="course-card-symbol" aria-hidden="true">
+                    <BookOpen size={20} />
+                  </span>
+                  <div className="course-card-identity">
+                    <div className="tags course-run-badges">
+                      <span
+                        className="badge course-state-chip"
+                        data-tone={stateTone}
+                      >
                         {t(
-                          liveOffers.every(
-                            (offer) =>
-                              offer.company_internal || run.own_lecturers_only,
-                          )
-                            ? "listedCompany"
-                            : "listedMarketplace",
+                          status === "archived"
+                            ? "archive"
+                            : status === "published"
+                              ? "published"
+                              : "draft",
                         )}
                       </span>
-                    )}
-                    {!manage &&
-                      status === "published" &&
-                      closedReason === "marketplaceAssigned" && (
-                        <span className="badge">{t("courseRunAssigned")}</span>
+                      {status === "published" && (
+                        <span className="badge course-state-chip">
+                          {t(`learning:phaseLabel.${runPhase}`)}
+                        </span>
                       )}
-                    {status !== "archived" &&
-                      liveOffers.length === 0 &&
-                      (closedReason === "marketplaceExpired" ||
-                        closedReason === "marketplaceStarted" ||
-                        closedReason === "marketplaceClosed") && (
-                        <span className="badge">{t("closedCourseOffer")}</span>
+                      {status !== "archived" && liveOffers.length > 0 && (
+                        <span
+                          className="badge course-state-chip"
+                          data-tone={companyListing ? "violet" : "blue"}
+                        >
+                          {t(
+                            companyListing
+                              ? "listedCompany"
+                              : "listedMarketplace",
+                          )}
+                        </span>
                       )}
-                  </div>
-                </div>
-                <h2>{template?.title ?? t("template")}</h2>
-                {manage && offerStatus(run, offers)}
-                {canPrepareOffer &&
-                  assignmentsByRun
-                    .get(run.id)
-                    ?.filter(
-                      ({ count, capacity }) => capacity > 1 || count < capacity,
-                    )
-                    .map((assignment) => (
-                      <p key={assignment.id} className="muted">
-                        {assignment.title} ·{" "}
-                        {t("assignmentCoverage", assignment)}
+                      {!manage &&
+                        status === "published" &&
+                        closedReason === "marketplaceAssigned" && (
+                          <span
+                            className="badge course-state-chip"
+                            data-tone="mint"
+                          >
+                            {t("courseRunAssigned")}
+                          </span>
+                        )}
+                      {status !== "archived" &&
+                        liveOffers.length === 0 &&
+                        (closedReason === "marketplaceExpired" ||
+                          closedReason === "marketplaceStarted" ||
+                          closedReason === "marketplaceClosed") && (
+                          <span
+                            className="badge course-state-chip"
+                            data-tone="coral"
+                          >
+                            {t("closedCourseOffer")}
+                          </span>
+                        )}
+                    </div>
+                    <h2>{template?.title ?? t("template")}</h2>
+                    <p className="muted course-card-meta">
+                      {customer} · {t(run.delivery_type)}
+                    </p>
+                    {manage && (
+                      <p className="muted course-card-meta">
+                        {t(
+                          `courseCreationOrigin.${run.creation_origin ?? "unknown"}`,
+                        )}
                       </p>
-                    ))}
-                <p className="muted">
-                  {!manage && `${customer} · `}
-                  {t(run.delivery_type)}
-                </p>
-                <p>{template?.description}</p>
-                <div className="tags">
-                  {template?.course_template_topics.map((item) => {
-                    const topic = topicsById.get(item.topic_id);
-                    return topic ? (
-                      <span className="badge" key={topic.id}>
-                        {i18n.language.startsWith("de")
-                          ? topic.label_de
-                          : topic.label_en}
-                      </span>
-                    ) : null;
-                  })}
-                </div>
+                    )}
+                  </div>
+                </header>
+                {manage && offerStatus(run, offers)}
+                {template?.description && (
+                  <p className="course-card-description">
+                    {template.description}
+                  </p>
+                )}
+                {template && template.course_template_topics.length > 0 && (
+                  <div className="tags">
+                    {template.course_template_topics.map((item) => {
+                      const topic = topicsById.get(item.topic_id);
+                      return topic ? (
+                        <span
+                          className="badge course-topic-chip"
+                          key={topic.id}
+                        >
+                          {i18n.language.startsWith("de")
+                            ? topic.label_de
+                            : topic.label_en}
+                        </span>
+                      ) : null;
+                    })}
+                  </div>
+                )}
                 <p className="operations-session-summary">
                   <CalendarDays size={17} aria-hidden="true" />
                   <span>
@@ -1855,14 +1893,13 @@ export function CoursesPage() {
                   </span>
                 </p>
                 <div className="course-card-actions">
-                  <div className="operations-actions">
-                    <Button
-                      variant="secondary"
-                      onClick={() => setCourseView({ run: run.id })}
-                    >
-                      {t("viewCourseRun")}
-                    </Button>
-                  </div>
+                  <Button
+                    variant="secondary"
+                    onClick={() => setCourseView({ run: run.id })}
+                  >
+                    {t("viewCourseRun")}
+                    <ArrowUpRight size={16} aria-hidden="true" />
+                  </Button>
                   {manage && (
                     <CourseActionDisclosure>
                       {manageRunActions(run, template)}
@@ -1876,24 +1913,47 @@ export function CoursesPage() {
       ) : (
         <div className="operations-courses-grid">
           {filteredTemplates.slice(0, shownCount).map((template) => (
-            <article className="panel operations-course" key={template.id}>
-              <h2>{template.title}</h2>
-              {template.building_block_id &&
-                blockCodes.has(template.building_block_id) && (
-                  <span className="badge">
-                    {blockCodes.get(template.building_block_id)}
-                  </span>
-                )}
-              {template.archived_at && (
-                <span className="badge">{t("archive")}</span>
+            <article
+              className="panel operations-course course-card-surface"
+              data-tone={template.archived_at ? "coral" : "violet"}
+              key={template.id}
+            >
+              <header className="course-card-header">
+                <span className="course-card-symbol" aria-hidden="true">
+                  <Layers size={20} />
+                </span>
+                <div className="course-card-identity">
+                  <h2>{template.title}</h2>
+                  <p className="muted course-card-meta">
+                    {organisationName(template.owner_organisation_id) ??
+                      (template.owner_organisation_id
+                        ? t("templateOwner")
+                        : t("internalTemplate"))}
+                  </p>
+                  {(template.archived_at ||
+                    (template.building_block_id &&
+                      blockCodes.has(template.building_block_id))) && (
+                    <div className="tags">
+                      {template.archived_at && (
+                        <span className="badge course-state-chip">
+                          {t("archive")}
+                        </span>
+                      )}
+                      {template.building_block_id &&
+                        blockCodes.has(template.building_block_id) && (
+                          <span className="badge course-topic-chip">
+                            {blockCodes.get(template.building_block_id)}
+                          </span>
+                        )}
+                    </div>
+                  )}
+                </div>
+              </header>
+              {template.description && (
+                <p className="course-card-description">
+                  {template.description}
+                </p>
               )}
-              <p className="muted">
-                {organisationName(template.owner_organisation_id) ??
-                  (template.owner_organisation_id
-                    ? t("templateOwner")
-                    : t("internalTemplate"))}
-              </p>
-              <p>{template.description}</p>
               <div className="operations-actions">
                 <Button
                   variant="secondary"

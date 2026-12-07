@@ -29,6 +29,7 @@ import { academyPremiumContext } from "../auth/academy-lms-package";
 import { AcademyCompanyLecturerBlocks } from "../operations/company-lecturer-blocks";
 import { courseHubQuery, type CourseOverview } from "./api";
 import {
+  coursePhaseTone,
   coursePhaseWindow,
   coursePhases,
   type CoursePhase,
@@ -39,6 +40,7 @@ import { CompanyInvitations } from "./company-invitations";
 import { AcademyCourseDraft } from "./academy-draft";
 import { LearningPrograms } from "./learning-programs";
 import "./i18n";
+import "../../components/course-card.css";
 import "./learning.css";
 
 const AcademyCourseArchive = lazy(() =>
@@ -59,16 +61,31 @@ const PersonalPortfolio = lazy(() =>
   })),
 );
 
-function CourseCard({ course }: { course: CourseOverview }) {
+/** Open the authorised workspace from a card with its actual teaching phase. */
+function CourseCard({
+  course,
+  phase,
+}: {
+  course: CourseOverview;
+  phase: CoursePhase;
+}) {
   const { t, i18n } = useTranslation("learning");
   const start = course.next_start_at ?? course.starts_at;
   const workspace = `/courses/${course.id}/workspace`;
   return (
-    <article className="panel learning-card">
-      <div className="course-card-label">
-        <BookOpen size={18} aria-hidden="true" />
-        {course.organisation_name && <span>{course.organisation_name}</span>}
-      </div>
+    <article
+      className="panel learning-card course-card-surface"
+      data-tone={coursePhaseTone[phase]}
+    >
+      <header className="learning-course-card-header">
+        <div className="course-card-label">
+          <BookOpen size={18} aria-hidden="true" />
+          {course.organisation_name && <span>{course.organisation_name}</span>}
+        </div>
+        <span className="badge course-state-chip">
+          {t(`phaseLabel.${phase}`)}
+        </span>
+      </header>
       <h3>
         <Link to={workspace}>{course.title}</Link>
       </h3>
@@ -322,7 +339,11 @@ function ConnectedLearningHub({ academy }: { academy?: "active" | "grace" }) {
                   <h2 id={`course-phase-${group}`}>{t(`phase.${group}`)}</h2>
                   <div className="learning-grid">
                     {courses.map((course) => (
-                      <CourseCard key={course.id} course={course} />
+                      <CourseCard
+                        key={course.id}
+                        course={course}
+                        phase={group}
+                      />
                     ))}
                   </div>
                 </section>

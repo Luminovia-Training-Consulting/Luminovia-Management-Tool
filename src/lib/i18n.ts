@@ -28,7 +28,7 @@ const pairs: Record<string, [string, string]> = {
   assignmentChanges: ["Auftragsänderungen", "Assignment changes"],
   courseReadiness: ["Kursbereitschaft", "Course readiness"],
   helpSupport: ["Hilfe & Support", "Help & support"],
-  teachingDelivery: ["Leistungsnachweise", "Teaching delivery"],
+  teachingDelivery: ["Klassenbuch", "Class log"],
   supportDesk: ["Support", "Support desk"],
   websiteEnquiries: ["Website-Anfragen", "Website enquiries"],
   announcements: ["Ankündigungen", "Announcements"],

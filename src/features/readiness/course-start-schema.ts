@@ -34,6 +34,7 @@ export const courseStartResponse = z.object({
             "sessions",
             "instructions",
             "access",
+            "teaching_outline",
             "exam",
             "tasks",
           ]),

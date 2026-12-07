@@ -476,6 +476,7 @@ export type PortalDocumentRequest =
     }
   | { kind: "assignment_confirmation"; id: string; locale?: "de" | "en" }
   | { kind: "attendance_evidence"; id: string }
+  | { kind: "teaching_outline"; id: string; version_id: string }
   | { kind: "participant_submission"; id: string; version_id: string }
   | {
       kind: "portfolio_evidence";

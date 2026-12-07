@@ -997,10 +997,6 @@ const pairs: Record<string, [string, string]> = {
     "Keine Kurse mit bestätigter Zuweisung gefunden.",
     "No courses with a confirmed assignment found.",
   ],
-  assignmentCoverage: [
-    "{{count}} von {{capacity}} besetzt",
-    "{{count}} of {{capacity}} filled",
-  ],
   openMarketplaceDraft: ["Entwurf öffnen: {{title}}", "Open draft: {{title}}"],
   openListedOffer: ["Ausschreibung öffnen: {{title}}", "Open offer: {{title}}"],
   createRunDraftDescription: [

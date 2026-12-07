@@ -1,4 +1,4 @@
-/** Real Auth/REST: non-reserving waitlist and consented full-block substitution. */
+/** Real Auth/REST: retired waitlist compatibility and consented full-block substitution. */
 import assert from "node:assert/strict";
 import {randomUUID} from "node:crypto";
 import {withApiFixture} from "./testing/api.mjs";
@@ -161,9 +161,18 @@ await withApiFixture(async ({actor, service, checked, sql, defer, seedActiveCont
             }),
         ),
     );
-    assert.ok(joins.every((r) => !r.error && r.data.joined));
-    for (const {data} of joins) assertRpcResponse("set_job_waitlist", data);
-    assertRpcResponse("job_waitlist", await checked(replacement.client.rpc("job_waitlist", {p_job_id: job})));
+    assert.ok(joins.every((result) => result.error?.code === "0A000"));
+    assert.equal(
+        await sql(`select count(*) from private.job_waitlist where job_id=${q(job)}`),
+        "0",
+    );
+    // Model an entry carried into this release, rather than exercising a
+    // disabled enrolment path. Successful substitution used to clean it up.
+    await sql(`insert into private.job_waitlist(job_id,user_id) values(${q(job)},${q(replacement.id)})`);
+    const status = await checked(replacement.client.rpc("job_waitlist", {p_job_id: job}));
+    assertRpcResponse("job_waitlist", status);
+    assert.equal(status.can_join, false);
+    assert.equal(status.available, false);
     const interest = await checked(replacement.client.rpc("my_job_waitlist"));
     assertRpcResponse("my_job_waitlist", interest);
     assert.ok(interest.some((item) => item.job_id === job && item.joined));
@@ -364,6 +373,6 @@ await withApiFixture(async ({actor, service, checked, sql, defer, seedActiveCont
         "42501",
     );
     console.log(
-        "PASS actual Auth/REST waitlist private/unknown minimal receipts, dedup/no allocation, current candidate/password-only authentication/privacy scope, immutable concrete proposal, exact recipient consent, revalidated qualifications, concurrent whole-block transfer, retained net deal, old chat revocation and inactive-token denial.",
+        "PASS actual Auth/REST waitlist private/unknown minimal receipts, retired joins and retained own entries, current candidate/password-only authentication/privacy scope, immutable concrete proposal, exact recipient consent, revalidated qualifications, concurrent whole-block transfer, retained net deal, old chat revocation and inactive-token denial.",
     );
 });

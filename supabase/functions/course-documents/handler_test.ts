@@ -931,3 +931,44 @@ Deno.test("portfolio evidence binds the exact revision and never streams after r
     assert((await handler(request({...body, revision: 31}))).status === 400);
     assert(calls === 2);
 });
+
+Deno.test("teaching outlines retain exact integrity and current course authority", async () => {
+    const version = "22715826-28c1-458a-8975-05bf4b916cd2";
+    const bytes = new TextEncoder().encode("Fictional teaching outline");
+    const sha = new Uint8Array(await crypto.subtle.digest("SHA-256", bytes)).toHex();
+    let revoked = false;
+    let reads = 0;
+    let downloads = 0;
+    const handler = createCourseDocumentHandler({
+        origins: [origin],
+        authenticate: async () => true,
+        rpc: async (_token, name, args) => {
+            assert(name === "course_teaching_outline_access");
+            assert(args.p_run_id === id && args.p_version_id === version);
+            assert(Object.keys(args).length === 2);
+            reads++;
+            return {data: revoked && reads % 2 === 0 ? null : {
+                name: "outline.txt", version_id: version, mime_type: "text/plain",
+                size_bytes: bytes.length, sha256: sha,
+            }, error: null};
+        },
+        retainedPath: async (resolved, checksum) => {
+            assert(resolved === version && checksum === sha);
+            return "fictional-exact-path";
+        },
+        download: async (path) => {
+            assert(path === "fictional-exact-path");
+            downloads++;
+            return bytes;
+        },
+        render: async () => { throw new Error("unexpected_render"); },
+    });
+    const body = {kind: "teaching_outline", id, version_id: version};
+    const valid = await handler(request(body));
+    assert(valid.status === 200 && await valid.text() === "Fictional teaching outline");
+    revoked = true;
+    const denied = await handler(request(body));
+    assert(denied.status === 403 && !(await denied.text()).includes("Fictional teaching outline"));
+    assert((await handler(request({...body, object_path: "forged"}))).status === 400);
+    assert(Number(reads) === 4 && Number(downloads) === 2);
+});

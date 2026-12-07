@@ -105,6 +105,17 @@ const readinessSchema = z.object({
       }),
     )
     .optional(),
+  teaching_outlines: z
+    .array(
+      z.object({
+        lecturer_id: uuid,
+        display_name: z.string(),
+        revision: z.number().int().nonnegative(),
+        can_upload: z.boolean(),
+        document: z.object({ version_id: uuid, name: z.string() }).nullable(),
+      }),
+    )
+    .optional(),
   exam_preparation: z
     .object({
       version: z.number().int().nonnegative(),
@@ -127,6 +138,7 @@ const readinessSchema = z.object({
         "sessions",
         "instructions",
         "access",
+        "teaching_outline",
         "exam",
         "tasks",
       ]),
@@ -153,6 +165,9 @@ const readinessSchema = z.object({
   as_of: instant,
 });
 export type CourseReadiness = z.infer<typeof readinessSchema>;
+export type TeachingOutline = NonNullable<
+  CourseReadiness["teaching_outlines"]
+>[number];
 export type ReadinessTask = z.infer<typeof readinessTaskSchema>;
 export type ReadinessSettings = z.infer<typeof readinessSettingsSchema>;
 export const readinessListSchema = z.array(readinessSchema).max(250);
@@ -166,6 +181,7 @@ export function isCourseStartCheck(code: string) {
     code === "instructions" ||
     code === "sessions" ||
     code === "contact" ||
-    code === "access"
+    code === "access" ||
+    code === "teaching_outline"
   );
 }

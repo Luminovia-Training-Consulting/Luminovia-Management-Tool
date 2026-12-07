@@ -3,6 +3,7 @@ import { expect, test } from "@playwright/test";
 import { randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { actor, api, checked, login } from "./helpers/accounts-support";
+import { seedHistoricalDeliveryDraft } from "./helpers/historical-delivery";
 
 test.skip(
   process.env.PORTAL_TEST_MODE !== "1",
@@ -68,21 +69,7 @@ test("reviewer reopens exact evidence and lecturer submits a retained correction
     }),
     { requireData: true },
   );
-  await checked(
-    teacherApi.rpc("save_delivery_draft", {
-      p_session_id: session,
-      p_expected_version: 0,
-      p_request_id: randomUUID(),
-      p_payload: {
-        outcome: "completed",
-        actual_start: start,
-        actual_end: end,
-        time_zone: "Europe/Berlin",
-        notes: "Fictional original evidence",
-        correction_reason: "",
-      },
-    }),
-  );
+  seedHistoricalDeliveryDraft(session, start, end);
   await checked(
     teacherApi.rpc("submit_delivery", {
       p_session_id: session,
@@ -198,9 +185,11 @@ test("reviewer reopens exact evidence and lecturer submits a retained correction
       )?.submission_id,
     ).toBe(corrected.submissions[0].id);
 
-    await teaching.goto("/delivery");
+    await teaching.goto("/delivery?view=evidence");
     await expect(teaching.getByRole("link", { name: title })).toBeVisible();
-    const rings = teaching.getByRole("region", { name: title }).getByRole("progressbar");
+    const rings = teaching
+      .getByRole("region", { name: title })
+      .getByRole("progressbar");
     await expect(rings).toHaveCount(2);
     for (const ring of await rings.all()) {
       await expect(ring).toHaveAttribute("aria-valuenow", "74");
@@ -226,14 +215,19 @@ test("reviewer reopens exact evidence and lecturer submits a retained correction
     }));
     expect(viewport.scroll).toBeLessThanOrEqual(viewport.width + 1);
 
-    await teaching.goto("/delivery");
+    await teaching.goto("/delivery?view=evidence");
     const sessionTile = teaching.getByRole("link", { name: title });
     await expect(sessionTile).toBeVisible();
     await sessionTile.scrollIntoViewIfNeeded();
     const tile = await sessionTile.boundingBox();
     if (!tile) throw new Error("Expected the delivery tile to be visible");
-    await teaching.mouse.click(tile.x + tile.width - 10, tile.y + tile.height / 2);
-    await expect(teaching).toHaveURL(new RegExp(`/delivery\\?session=${session}$`));
+    await teaching.mouse.click(
+      tile.x + tile.width - 10,
+      tile.y + tile.height / 2,
+    );
+    await expect(teaching).toHaveURL(
+      new RegExp(`/delivery\\?session=${session}$`),
+    );
     await teaching.goto("/profile");
     const teachingTime = teaching.locator("p").filter({
       hasText:
@@ -248,10 +242,12 @@ test("reviewer reopens exact evidence and lecturer submits a retained correction
     await expect(
       other.getByText("Fictional original evidence", { exact: true }),
     ).toHaveCount(0);
-    await other.getByRole("link", {
-      name: /^(Übersicht der Leistungsnachweise|Delivery evidence overview)$/,
-    }).click();
-    await expect(other).toHaveURL(/\/delivery$/);
+    await other
+      .getByRole("link", {
+        name: /^(Übersicht der Leistungsnachweise|Delivery evidence overview)$/,
+      })
+      .click();
+    await expect(other).toHaveURL(/\/delivery\?view=evidence$/);
     await expect(
       other.getByText(
         /^(Für diese Ansicht liegen keine Termine vor|This view has no sessions)\.$/,

@@ -658,9 +658,24 @@ it("filters the visible course list by time without requiring administrative per
       ...run,
       id: `run-${index}`,
       template_id: `template-${index}`,
+      published: true,
       course_sessions: sessions,
     })),
   });
+
+  // The accent and text come from the same authorized course data and date phase.
+  for (const [index, [tone, label]] of [
+    ["mint", "Läuft"],
+    ["blue", "Bevorstehend"],
+    ["violet", "Termine vergangen"],
+  ].entries()) {
+    const card = screen
+      .getByRole("heading", { name: fixtures[index].title })
+      .closest("article")!;
+    expect(card).toHaveAttribute("data-tone", tone);
+    expect(within(card).getByText(label)).toBeVisible();
+    expect(within(card).queryByText("Herkunft unbekannt")).toBeNull();
+  }
 
   const filterTrigger = screen.getByText("Filter", { selector: "summary" });
   await user.click(filterTrigger);
@@ -3606,6 +3621,9 @@ it("groups by linked offer and never shows a published assignment for a bare run
   const filter = screen.getByRole("combobox", { name: "Auftragsstatus" });
   await user.selectOptions(filter, "filledOffer");
   expect(row(3).getByText("Besetzt", { exact: true })).toBeVisible();
+  expect(
+    screen.getByRole("row", { name: new RegExp(titles[3]) }),
+  ).toHaveAttribute("data-tone", "mint");
   expect(screen.queryByRole("heading", { name: titles[2] })).toBeNull();
   await user.selectOptions(filter, "openOffer");
   expect(row(2).getByText("Offen", { exact: true })).toBeVisible();

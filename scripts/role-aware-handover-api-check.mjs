@@ -63,7 +63,7 @@ commit;`);
         (await checked(who.client.rpc("job_offers"))).find((row) => row.id === job);
     // Publication and acceptance are separate fixtures: a forecast's open
     // positions cannot be inferred from the number of historical assignments.
-    const publish = async ({capacity = 2, knownNet = false} = {}) => {
+    const publish = async ({knownNet = false} = {}) => {
         const day = ++sequence * 5;
         const payload = {
             title: "Fictional HTTP personal replacement",
@@ -94,7 +94,7 @@ commit;`);
         const job = await checked(
             admin.client.rpc("create_capacity_job", {
                 p_payload: payload,
-                p_capacity: capacity,
+                p_capacity: 1,
                 p_request_id: randomUUID(),
                 p_organisation_id: knownNet ? null : org,
                 p_platform_percent: null,
@@ -109,7 +109,9 @@ commit;`);
     const cents = (amount) => Math.round(Number(amount) * 100);
     const make = async (source, target) => {
         const job = await publish();
-        const quote = await ownQuote(source, job);
+        const [quote, targetQuote] = await Promise.all([
+            ownQuote(source, job), ownQuote(target, job),
+        ]);
         const receipt = await checked(
             source.client.rpc("claim_job", {
                 p_job_id: job,
@@ -126,6 +128,7 @@ commit;`);
             job,
             source,
             target,
+            targetQuote,
             claim: receipt.claim_id,
             ledger,
             amount: quote.total_amount,
@@ -206,9 +209,8 @@ commit;`);
         [senior, regular],
     ]) {
         const fixture = await make(source, target),
-            offer = await propose(fixture),
-            expected = await ownQuote(target, fixture.job);
-        assert.equal(offer.quote.total_amount, expected.total_amount);
+            offer = await propose(fixture);
+        assert.equal(offer.quote.total_amount, fixture.targetQuote.total_amount);
         assert.doesNotMatch(
             JSON.stringify(offer),
             /"(?:gross\w*|\w*percent\w*|pricing_context|policy_version)"\s*:/,
@@ -382,7 +384,7 @@ commit;`);
     // Include genuine unclaimed inventory. EUR has captured role-split gross
     // but no determined future lecturer net; AUD is an independently known net
     // offer. Distinct currencies keep the two forecast cases independently testable.
-    const openRole = await publish({capacity: 3}),
+    const openRole = await publish(),
         openKnown = await publish({knownNet: true});
     const publishedJobs = await checked(
             service.from("jobs").select("id,status,capacity").in("id", jobs),
@@ -395,8 +397,8 @@ commit;`);
                 .eq("status", "confirmed"),
         );
     for (const [id, capacity] of [
-        [openRole, 3],
-        [openKnown, 2],
+        [openRole, 1],
+        [openKnown, 1],
     ]) {
         assert.deepEqual(
             publishedJobs.find((job) => job.id === id),
@@ -453,7 +455,7 @@ commit;`);
     );
     assert.equal(euro.accepted_lecturer_cost, acceptedCents / 100);
     assert.equal(australian.pipeline_cost_unknown_positions, 0);
-    assert.equal(australian.pipeline_lecturer_cost_known, 123.45);
+    assert.equal(australian.pipeline_lecturer_cost_known, 61.73);
     assert.equal(australian.accepted_lecturer_cost, 0);
     assert.equal(
         (

@@ -571,7 +571,7 @@ await withTestDatabase("company_job_deletion", async ({sql, actor}) => {
             // These deliberately fictional captured tiers differ from every global or
             // requesting user's quote. Personal compensation can reach the full gross
             // amount, so that is the current per-position maximum-net ceiling.
-            await sql(`update public.jobs set status='published',capacity=3,capacity_basis='per_position' where id in(${q(rolePriced)},${q(legacy)});
+            await sql(`update public.jobs set status='published',capacity_basis='per_position' where id in(${q(rolePriced)},${q(legacy)});
       update public.jobs set amount=91.37,total_amount=91.37 where id=${q(legacy)};
       update private.job_commission_offers set pricing_mode='role_split',gross_amount=100.01,gross_total_amount=100.01,
       regular_percent=37,senior_percent=73,policy_version=1 where job_id=${q(rolePriced)};`);
@@ -595,7 +595,6 @@ await withTestDatabase("company_job_deletion", async ({sql, actor}) => {
                 "can_edit_course_details",
                 "can_edit_metadata",
                 "replaceable_claim_ids",
-                "partial_replaceable_claim_ids",
                 "can_edit_dispatch",
                 "can_edit_schedule",
                 "can_reassign_company",
@@ -615,12 +614,11 @@ await withTestDatabase("company_job_deletion", async ({sql, actor}) => {
             ]) {
                 const current = await read(who, rolePriced, aal);
                 assert.deepEqual(Object.keys(current).sort(), fields);
-                assert.equal(current.capacity, 3);
+                assert.equal(current.capacity, 1);
                 assert.equal(current.can_assign_unpublished, false);
-                assert.equal(current.gross_budget, privileged ? 300.03 : null);
-                assert.equal(current.max_net_budget, privileged ? 300.03 : null);
+                assert.equal(current.gross_budget, privileged ? 100.01 : null);
+                assert.equal(current.max_net_budget, privileged ? 100.01 : null);
                 assert.deepEqual(current.claims, []);
-                assert.deepEqual(current.partial_replaceable_claim_ids, []);
                 assert.equal(current.organisation_id, [admin, owner, manager].includes(who) ? org : null);
                 for (const field of ["class_id", "class_name", "dispatch_contact", "meeting_url"])
                     assert.equal(current[field], null, field);
@@ -628,7 +626,7 @@ await withTestDatabase("company_job_deletion", async ({sql, actor}) => {
                 // commercial contract; adding company isolation must not reinterpret them.
                 const old = await read(who, legacy, aal);
                 assert.deepEqual(Object.keys(old).sort(), fields);
-                assert.equal(old.max_net_budget, 274.11);
+                assert.equal(old.max_net_budget, 91.37);
                 assert.equal(old.gross_budget, null);
             }
             // Keep the existing privileged claims and finance RPC authority without
@@ -665,7 +663,6 @@ await withTestDatabase("company_job_deletion", async ({sql, actor}) => {
             assert.equal(ownDispatch.gross_budget, null);
             assert.equal(ownDispatch.max_net_budget, null);
             assert.deepEqual(ownDispatch.claims, []);
-            assert.deepEqual(ownDispatch.partial_replaceable_claim_ids, []);
             await assert.rejects(read(otherCompany, rolePriced, "aal1"), /42501|denied/i);
             const publicRate = JSON.parse(
                 await sql(

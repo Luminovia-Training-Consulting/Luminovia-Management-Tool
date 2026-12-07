@@ -14,7 +14,6 @@ import {
   manageOffer,
   refreshJobState,
   saveJobDispatch,
-  setCapacity,
 } from "./lifecycle-api";
 
 // Only the transport is replaced; the real API functions, online guard and
@@ -46,17 +45,6 @@ describe("server-confirmed job lifecycle operations", () => {
   // Fictional targets share a reusable request identity, never an actor/role
   // authorization argument. The backend remains responsible for accepting them.
   const operations = [
-    {
-      name: "capacity change",
-      run: () => setCapacity("job-a", 3, 8, "request-a"),
-      endpoint: "set_job_capacity",
-      payload: {
-        p_job_id: "job-a",
-        p_capacity: 3,
-        p_expected_version: 8,
-        p_request_id: "request-a",
-      },
-    },
     {
       name: "offer reopening",
       run: () =>
@@ -297,8 +285,6 @@ describe("lifecycle reads and connected cache refresh", () => {
       ["chat-members", "actor-a", "room-a"],
       ["chat-messages", "actor-a", "room-a"],
       ["operations", "actor-a", "courses"],
-      ["job-waitlist", "actor-a", "job-a"],
-      ["my-job-waitlist", "actor-a"],
       ["teaching-day", "actor-a"],
     ];
     const unrelated = [

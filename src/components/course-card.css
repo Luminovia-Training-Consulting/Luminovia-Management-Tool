@@ -1,0 +1,36 @@
+/* Keep catalogue, assignment and learning cards on the existing portal palette. */
+.panel.course-card-surface {
+  min-inline-size: 0;
+  border: 1px solid var(--line);
+  border-block-start: 4px solid var(--section-pigment);
+  border-radius: 1.25rem;
+  background: linear-gradient(
+    155deg,
+    color-mix(
+      in srgb,
+      var(--section-pigment) var(--accent-wash),
+      var(--surface)
+    ),
+    var(--surface) 48%
+  );
+  overflow-wrap: anywhere;
+}
+
+/* Foreground tokens remain readable on this subtle wash in both themes. */
+.badge.course-state-chip {
+  max-inline-size: 100%;
+  border: 1px solid color-mix(in srgb, var(--section-accent) 22%, var(--line));
+  border-radius: 999px;
+  background: color-mix(
+    in srgb,
+    var(--section-accent) var(--accent-wash),
+    var(--surface)
+  );
+  color: var(--section-accent);
+  font-size: 0.75rem;
+  font-weight: 650;
+  letter-spacing: normal;
+  padding: 0.2rem 0.6rem;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}

@@ -1,4 +1,4 @@
-/** Check interactive waitlists and retained legacy handover contracts. */
+/** Check interactive sick-day reporting and retained legacy handover contracts. */
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
 import { portalOpenApi } from "./contract";
@@ -6,13 +6,11 @@ import { isDocumentedRequest } from "./test/internal-explorer";
 
 const backend = "https://portal.example.invalid";
 const prefix = "/rest/v1/rpc/";
-const operations = [
+const operations = ["report_assignment_sick_day"] as const;
+const legacy = [
   "job_waitlist",
   "my_job_waitlist",
   "set_job_waitlist",
-  "report_assignment_sick_day",
-] as const;
-const legacy = [
   "substitution_candidates",
   "propose_job_substitution",
   "job_substitutions",
@@ -44,7 +42,7 @@ const receipt = (operation: string) =>
     post(operation).responses["200"].content["application/json"].schema,
   );
 
-describe("waitlist and direct handover contracts", () => {
+describe("legacy waitlist and direct handover contracts", () => {
   it.each(operations)(
     "publishes the reviewed %s operation for internal callers",
     (operation) => {
@@ -112,7 +110,17 @@ describe("waitlist and direct handover contracts", () => {
     ).toBe(false);
   });
 
-  it("documents own leave receipts with redaction and bounds candidate searches", () => {
+  it("documents only legacy withdrawal with redaction and bounds candidate searches", () => {
+    expect(
+      request("set_job_waitlist").safeParse({
+        p_job_id: example,
+        p_join: false,
+      }).success,
+    ).toBe(true);
+    expect(
+      request("set_job_waitlist").safeParse({ p_job_id: example, p_join: true })
+        .success,
+    ).toBe(false);
     expect(
       receipt("set_job_waitlist").safeParse({
         job_id: example,

@@ -1,5 +1,6 @@
 /** Course preparation derives status from scoped server records; the browser edits requirements and receipts, never an authoritative readiness percentage. Actor-scoped memory queries validate server projections; online mutations carry reviewed versions and retry identities. */
 import { type QueryClient, queryOptions } from "@tanstack/react-query";
+import { z } from "zod";
 import { db } from "../../lib/supabase";
 import { requireOnline } from "../../lib/online";
 
@@ -154,6 +155,22 @@ export function setCourseAccessPrepared(
       p_prepared: prepared,
     }),
   );
+}
+
+/** Link the author's exact scanned upload to the reviewed outline revision. */
+export async function saveCourseTeachingOutline(
+  run: string,
+  version: string,
+  revision: number,
+) {
+  requireOnline();
+  const { data, error } = await db().rpc("save_course_teaching_outline", {
+    p_run_id: run,
+    p_version_id: version,
+    p_expected_revision: revision,
+  });
+  if (error) throw error;
+  return z.number().int().positive().parse(data);
 }
 
 /** Re-fetch derived readiness and associated course state after confirmed operations. */

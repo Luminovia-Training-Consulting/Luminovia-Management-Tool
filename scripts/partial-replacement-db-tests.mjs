@@ -1,7 +1,8 @@
-/** Real isolation and atomic selected-slot checks in a disposable database. */
+/** Historical cover and multi-lecturer rows remain readable after closing the old workflows. */
 import { takeoverLecturerFixtures } from "./testing/takeover-fixtures.mjs";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
+import { readFile } from "node:fs/promises";
 import { quoteSql as q, withTestDatabase } from "./testing/database.mjs";
 assert.equal(process.env.PORTAL_TEST_MODE, "1");
 assert.match(
@@ -232,7 +233,48 @@ await withTestDatabase("partial_replacement", async ({ sql, actor }) => {
     "select public.job_lifecycle(" + q(job) + ")",
   ).then(json);
   assert.ok(lifecycle.partial_replaceable_claim_ids.includes(claim));
-  console.log(
-    "PASS future-only allocation, conflict rollback, exact retained terms, notices and idempotent selected-session replacement",
-  );
-});
+  const legacy = randomUUID();
+  await sql(`insert into public.jobs(
+      id,title,customer_name,delivery_type,status,amount,currency,rate_unit,total_amount,terms,capacity,capacity_basis
+    ) values (${q(legacy)},'Fictional former order','Fictional customer','online','published',100,'EUR','fixed_total',100,
+      'Fictional historical agreement',3,'per_position');
+    insert into public.job_claims(job_id,lecturer_id,idempotency_key,amount,currency,rate_unit,total_amount,terms,terms_version)
+    values (${q(legacy)},${q(owner)},${q(randomUUID())},100,'EUR','fixed_total',100,'Fictional historical agreement',1),
+      (${q(legacy)},${q(target)},${q(randomUUID())},100,'EUR','fixed_total',100,'Fictional historical agreement',1);
+    insert into public.job_sessions(job_id,starts_at,ends_at)
+    values (${q(legacy)},clock_timestamp()+interval '20 days',clock_timestamp()+interval '20 days 3 hours');
+    insert into public.assignment_sessions(claim_id,lecturer_id,starts_at,ends_at)
+    select claim.id,claim.lecturer_id,slot.starts_at,slot.ends_at
+    from public.job_claims claim join public.job_sessions slot on slot.job_id=claim.job_id
+    where claim.job_id=${q(legacy)};`);
+  const oldRows = await sql(`select jsonb_agg(to_jsonb(claim) order by claim.id)
+    from public.job_claims claim where job_id=${q(legacy)}`);
+  await sql(await readFile(new URL(
+    "../supabase/migrations/20261207101200_single_lecturer_assignment.sql",
+    import.meta.url,
+  ), "utf8"));
+  assert.equal(await sql(`select jsonb_agg(to_jsonb(claim) order by claim.id)
+    from public.job_claims claim where job_id=${q(legacy)}`), oldRows);
+  const migrated = await actor(manager, `select public.job_lifecycle(${q(legacy)})`).then(json);
+  assert.equal(migrated.capacity, 2);
+  assert.equal(migrated.confirmed_count, 2);
+  assert.equal(migrated.open_positions, 0);
+  assert.equal(migrated.can_set_capacity, false);
+  await assert.rejects(sql(`insert into public.job_claims(
+      job_id,lecturer_id,idempotency_key,amount,currency,rate_unit,total_amount,terms,terms_version
+    ) values (${q(legacy)},${q(unrelated)},${q(randomUUID())},100,'EUR','fixed_total',100,'Fictional historical agreement',1)`),
+    sqlState("23514"));
+  const released = await sql(`select id from public.job_claims where job_id=${q(legacy)} and lecturer_id=${q(owner)}`);
+  assert.equal(await actor(manager, `select public.cancel_job_assignment(${q(released)},
+    'Fictional historical booking cancelled',${q(randomUUID())})`), released);
+  const afterRelease = await actor(manager, `select public.job_lifecycle(${q(legacy)})`).then(json);
+  assert.equal(afterRelease.capacity, 1);
+  assert.equal(afterRelease.confirmed_count, 1);
+  assert.equal(afterRelease.open_positions, 0);
+  assert.equal(await sql(`select status from public.jobs where id=${q(legacy)}`), "published");
+  assert.equal(await sql(`select count(*) from private.partial_teaching_replacements where source_claim_id=${q(claim)}`), "1");
+  assert.equal(await sql(`select total_amount::text from public.job_claims where id=${q(result.claim_id)}`), cover);
+  assert.equal(await sql(`select count(*) from public.assignment_sessions where claim_id=${q(claim)} and released_at is null`), kept);
+  await assert.rejects(replace(manager, [remaining]), sqlState("42883"));
+  console.log("PASS historical cover and multi-lecturer bookings survive single-lecturer migration with receipts and fees intact");
+}, { migrationsThrough: "20261207084557" });

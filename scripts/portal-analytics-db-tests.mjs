@@ -66,7 +66,8 @@ await withTestDatabase("portal_analytics", async ({ sql, actor }) => {
   });
   await sql(`with offer as (
     insert into public.jobs(course_run_id,title,customer_name,delivery_type,status,amount,currency,rate_unit,total_amount,terms,capacity,capacity_basis)
-    values(${q(run)},'Fictional open offer','Fictional school','online','published',100,'AUD','fixed_total',100,'Fictional terms',3,'per_position')
+    select ${q(run)}::uuid,'Fictional open offer ' || n,'Fictional school','online','published',100,'AUD','fixed_total',100,'Fictional terms',1,'per_position'
+    from generate_series(1,3) as offer_number(n)
     returning id
   )
   insert into public.job_sessions(job_id,starts_at,ends_at)

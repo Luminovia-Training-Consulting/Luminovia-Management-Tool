@@ -59,24 +59,6 @@ export interface JobLifecycle {
   claims: LifecycleClaim[];
 }
 
-/** Request a capacity change with expected offer version and reusable request identity. */
-export async function setCapacity(
-  job: string,
-  capacity: number,
-  version: number,
-  request: string,
-) {
-  requireOnline();
-  const { data, error } = await db().rpc("set_job_capacity", {
-    p_job_id: job,
-    p_capacity: capacity,
-    p_expected_version: version,
-    p_request_id: request,
-  });
-  if (error) throw error;
-  return data as string;
-}
-
 /** Read the job_lifecycle server projection, propagate RPC errors and scope cached data to the actor and requested resource. */
 export const lifecycleQuery = (actor: string, job: string) =>
   queryOptions({
@@ -212,8 +194,6 @@ const allocationQueryPrefixes = new Set<unknown>([
   "operations",
   "readiness",
   "delivery",
-  "job-waitlist",
-  "my-job-waitlist",
   "teaching-day",
 ]);
 

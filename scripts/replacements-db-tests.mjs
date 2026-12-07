@@ -16,7 +16,7 @@ await withTestDatabase("replacement_test", async ({sql, actor}) => {
     await takeoverLecturerFixtures(sql, [original, first, second]);
     let day = 0,
         checks = 0;
-    const create = async (capacity = 1) => {
+    const create = async () => {
         day += 4;
         const payload = {
             title: "Fictional complete replacement block",
@@ -37,9 +37,7 @@ await withTestDatabase("replacement_test", async ({sql, actor}) => {
         };
         const job = await actor(
             manager,
-            capacity === 1
-                ? `select public.create_job(${q(JSON.stringify(payload))}::jsonb)`
-                : `select public.create_capacity_job(${q(JSON.stringify(payload))}::jsonb,${capacity},'${randomUUID()}')`,
+            `select public.create_job(${q(JSON.stringify(payload))}::jsonb)`,
             "aal1",
         );
         const terms = await sql(
@@ -419,29 +417,19 @@ await withTestDatabase("replacement_test", async ({sql, actor}) => {
         },
     );
     await check(
-        "Replacing one position retains the independently reopened position after cancellation",
+        "Replacing the lecturer keeps the whole assignment fully staffed",
         async () => {
-            const c = await create(2),
-                other = JSON.parse(
-                    await actor(
-                        second,
-                        `select public.claim_job('${c.job}','${randomUUID()}',${c.terms})`,
-                    ),
-                );
-            assert.equal(other.status, "confirmed");
-            await actor(
+            const c = await create();
+            const other = JSON.parse(await actor(
                 second,
-                `select public.cancel_job_assignment('${other.claim_id}','Fictional cancellation of second position','${randomUUID()}')`,
-            );
-            assert.equal(
-                await sql(`select status from public.jobs where id='${c.job}'`),
-                "published",
-            );
+                `select public.claim_job('${c.job}','${randomUUID()}',${c.terms})`,
+            ));
+            assert.equal(other.status, "filled");
             const offer = await request(c.claim);
             assert.equal((await take(offer, c.terms)).status, "confirmed");
             assert.equal(
                 await sql(`select status from public.jobs where id='${c.job}'`),
-                "published",
+                "filled",
             );
             assert.equal(
                 await sql(

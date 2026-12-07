@@ -30,8 +30,10 @@ await withTestDatabase("shared_schedule_amendments", async (database) => {
     "PASS billable days follow the course zone and duration follows actual elapsed time",
   );
   await verifySchedule(database, false);
-  await verifySchedule(database, true);
 });
+await withTestDatabase("historical_shared_schedule", async (database) => {
+  await verifySchedule(database, true);
+}, { migrationsThrough: "20261207084557" });
 
 async function verifySchedule({ sql, actor }, positionsInOneOffer) {
   const [manager, first, second, learner, outsider, company, template, run,
@@ -337,7 +339,7 @@ async function verifySchedule({ sql, actor }, positionsInOneOffer) {
   );
   await assert.rejects(
     draft(first, firstClaim, { sessions: requested }),
-    /42501/,
+    positionsInOneOffer ? /42501/ : /22023/,
   );
   await assert.rejects(
     draft(manager, firstClaim, {
@@ -438,12 +440,16 @@ async function verifySchedule({ sql, actor }, positionsInOneOffer) {
   const nextCompensation = { amount: beforeEffective.amount + 1, total_amount: beforeEffective.total_amount + 2 };
   if (beforeEffective.rate_unit === "fixed_total") nextCompensation.total_amount = nextCompensation.amount;
   const privateTerms = "Fictional assignment-specific addendum";
-  const root = await draft(manager, firstClaim, {
-    sessions: requested, terms: privateTerms, ...nextCompensation,
-  });
+  const individualChange = { sessions: requested, terms: privateTerms, ...nextCompensation };
+  if (!positionsInOneOffer) {
+    await assert.rejects(draft(manager, firstClaim, individualChange), /22023/);
+  }
+  const root = await draft(manager, firstClaim,
+    positionsInOneOffer ? individualChange : { sessions: requested });
   await act(manager, root, "submit");
   const sibling = await siblingOf(root);
-  assert.equal((await read(root, first)).proposed.terms, privateTerms);
+  assert.equal((await read(root, first)).proposed.terms,
+    positionsInOneOffer ? privateTerms : beforeEffective.terms);
   assert.notEqual((await read(sibling, second)).proposed.terms, privateTerms);
   await assert.rejects(read(root, second), /42501/);
   await assert.rejects(read(root, customer), /42501/);
@@ -554,9 +560,9 @@ async function verifySchedule({ sql, actor }, positionsInOneOffer) {
   );
   assert.deepEqual(await originalClaims(), retained);
   const effective = JSON.parse(await sql(`select private.effective_assignment(${q(firstClaim)})`));
-  assert.equal(effective.terms, privateTerms);
-  assert.equal(Number(effective.amount), nextCompensation.amount);
-  assert.equal(Number(effective.total_amount), nextCompensation.total_amount);
+  assert.equal(effective.terms, positionsInOneOffer ? privateTerms : beforeEffective.terms);
+  assert.equal(Number(effective.amount), positionsInOneOffer ? nextCompensation.amount : beforeEffective.amount);
+  assert.equal(Number(effective.total_amount), positionsInOneOffer ? nextCompensation.total_amount : beforeEffective.total_amount);
   const siblingEffective = JSON.parse(await sql(`select private.effective_assignment(${q(secondClaim)})`));
   assert.notEqual(siblingEffective.terms, privateTerms);
   if (positionsInOneOffer) {
@@ -724,6 +730,7 @@ async function verifySchedule({ sql, actor }, positionsInOneOffer) {
     ({ claim_id }) => claim_id === firstClaim,
   );
   assert(historicalDelivery);
+  await sql(`insert into private.delivery_records(session_id) values(${q(historicalDelivery.id)});`);
   const evidence = {
     outcome: "completed",
     actual_start: new Date(
@@ -760,7 +767,7 @@ async function verifySchedule({ sql, actor }, positionsInOneOffer) {
       ],
       terms: "Forbidden retroactive fictional terms",
     }),
-    /require future delivery/,
+    positionsInOneOffer ? /require future delivery/ : /22023/,
   );
   await assert.rejects(
     draft(manager, firstClaim, {

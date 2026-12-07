@@ -3,38 +3,6 @@ import { resolveScheduleWindow } from "../../lib/dates";
 
 export type SessionWindow = { starts_at: string; ends_at: string };
 
-export function sessionsForDateRange(
-  from: string,
-  through: string,
-  current: SessionWindow[],
-) {
-  const first = DateTime.fromISO(from, { zone: "utc" });
-  const last = DateTime.fromISO(through, { zone: "utc" });
-  if (first.toISODate() !== from || last.toISODate() !== through) return null;
-  const days = last.diff(first, "days").days + 1;
-  if (days < 1 || days > 60) return null;
-
-  const sessions: SessionWindow[] = [];
-  for (let index = 0; index < days; index++) {
-    const day = first.plus({ days: index }).toISODate();
-    const retained = current.filter(
-      ({ starts_at }) => starts_at.slice(0, 10) === day,
-    );
-    sessions.push(
-      ...(retained.length
-        ? retained
-        : [
-            {
-              starts_at: `${day}T09:00`,
-              ends_at: `${day}T15:00`,
-            },
-          ]),
-    );
-    if (sessions.length > 60) return null;
-  }
-  return sessions;
-}
-
 export function resolveJobSessions(
   sessions: SessionWindow[],
   zone: string,

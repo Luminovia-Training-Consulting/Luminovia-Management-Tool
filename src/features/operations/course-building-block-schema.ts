@@ -119,14 +119,9 @@ const commonOfferFields = {
       "Marketplace description. Omit to use the course template description. An empty string clears the listing description.",
     ),
   capacity: z
-    .int()
-    .min(1)
-    .max(20)
+    .literal(1)
     .optional()
-    .meta({ default: 1 })
-    .describe(
-      "Number of lecturer positions. Each quoted amount covers one position for the complete shared schedule.",
-    ),
+    .describe("The offer covers the complete schedule for one lecturer."),
   terms: z.string().max(10000).optional(),
   status: z
     .enum(["draft", "published"])

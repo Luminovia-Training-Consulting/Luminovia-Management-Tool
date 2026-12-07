@@ -822,6 +822,7 @@ export function TrainingCompensationPanel({
   );
 }
 
+/** Adds the authorised line items to the existing accepted-fee summary. */
 export function TrainingAssignmentCompensation({
   actor,
   claimId,
@@ -835,11 +836,11 @@ export function TrainingAssignmentCompensation({
     queryFn: () => trainingAssignmentCompensation(claimId),
     retry: false,
   });
-  if (!receipt.data) return null;
-  const { currency, base_amount, total_amount, components } = receipt.data;
+  if (!receipt.data?.components.length) return null;
+  const { currency, base_amount, components } = receipt.data;
   return (
-    <details className="panel training-commercial-group">
-      <summary>{t("accepted")}</summary>
+    <details className="training-commercial-group">
+      <summary>{t("components")}</summary>
       <dl className="training-assignment-lines">
         <div>
           <dt>{t("base")}</dt>
@@ -851,12 +852,6 @@ export function TrainingAssignmentCompensation({
             <dd>{money(line.amount, currency, i18n.language)}</dd>
           </div>
         ))}
-        <div>
-          <dt>{t("total")}</dt>
-          <dd>
-            <strong>{money(total_amount, currency, i18n.language)}</strong>
-          </dd>
-        </div>
       </dl>
     </details>
   );

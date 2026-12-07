@@ -9,6 +9,7 @@ import {createHash, randomUUID} from "node:crypto";
 import {readFile} from "node:fs/promises";
 import {DateTime} from "luxon";
 import {login as signIn, seedLecturerBookingRequirements} from "./helpers/accounts-support";
+import {seedHistoricalDeliveryDraft} from "./helpers/historical-delivery";
 
 test.skip(
     process.env.PORTAL_TEST_MODE !== "1",
@@ -1216,7 +1217,7 @@ async function checkInvoiceSeries(page: Page, browser: Browser, testInfo: TestIn
     }
 }
 
-test("coordinated commercial amendment preserves the agreement through corrected delivery and settlement", async ({
+test("course-wide schedule change preserves the agreement through corrected historical delivery and settlement", async ({
     page,
     browser,
 }, testInfo) => {
@@ -1236,7 +1237,6 @@ test("coordinated commercial amendment preserves the agreement through corrected
     const pdf = fictionalPdf();
     const zone = "Europe/Berlin";
     const originalTerms = "Fictional original commissioned terms.";
-    const newTerms = "Fictional approved scope for the rescheduled course.";
     const correctReason = "Verified the actual shorter teaching duration.";
 
     try {
@@ -1359,6 +1359,7 @@ test("coordinated commercial amendment preserves the agreement through corrected
         const managerApi = await actor(manager);
         const teacherApi = await actor(lecturer);
         const otherApi = await actor(colleague);
+        async function createOffer() {
         const defaults = await managerApi.rpc("course_run_job_defaults", {
             p_course_run_id: course,
         });
@@ -1368,7 +1369,6 @@ test("coordinated commercial amendment preserves the agreement through corrected
             p_platform_percent: null,
             p_payload: {
                 source_revision: defaults.data.source_revision,
-                capacity: 2,
                 gross_amount: 400,
                 gross_total_amount: 400,
                 currency: "EUR",
@@ -1380,11 +1380,13 @@ test("coordinated commercial amendment preserves the agreement through corrected
             p_client_id: randomUUID(),
         });
         expect(offer.error).toBeNull();
-        async function claim(own: typeof teacherApi) {
-            const quote = await own.rpc("job_detail", {p_job_id: offer.data});
+            return offer.data;
+        }
+        async function claim(own: typeof teacherApi, offer: string) {
+            const quote = await own.rpc("job_detail", {p_job_id: offer});
             expect(quote.error).toBeNull();
             const receipt = await own.rpc("claim_job", {
-                p_job_id: offer.data,
+                p_job_id: offer,
                 p_idempotency_key: randomUUID(),
                 p_terms_version: quote.data.terms_version,
             });
@@ -1392,8 +1394,9 @@ test("coordinated commercial amendment preserves the agreement through corrected
             expect(receipt.data.status).toBe("confirmed");
             return receipt.data.claim_id as string;
         }
-        const primary = await claim(teacherApi);
-        const companion = await claim(otherApi);
+        const primaryOffer = await createOffer();
+        const primary = await claim(teacherApi, primaryOffer);
+        const companion = await claim(otherApi, await createOffer());
         const originals = () =>
             backend
                 .from("job_claims")
@@ -1407,9 +1410,8 @@ test("coordinated commercial amendment preserves the agreement through corrected
         const ownAccepted = original.data?.find(({id}) => id === primary);
         expect(ownAccepted?.contract_id).toBe(contract.data?.id);
         expect(ownAccepted?.terms).toBe(originalTerms);
-        // Lower the net by a known amount while preserving the original charge and unit.
-        const amendedAmount = Number(ownAccepted?.total_amount) - 12.5;
-        expect(amendedAmount).toBeGreaterThan(0);
+        const agreedAmount = Number(ownAccepted?.total_amount);
+        expect(agreedAmount).toBeGreaterThan(0);
 
         await review.goto("/changes");
         await review
@@ -1422,23 +1424,12 @@ test("coordinated commercial amendment preserves the agreement through corrected
         await proposal
             .getByLabel("Bestätigter Auftrag", {exact: true})
             .selectOption(primary);
-        await expect(
-            proposal.getByText(/Bedingungen und Vergütung gelten nur/),
-        ).toBeVisible();
+        await expect(proposal.getByLabel("Vergütung pro Einheit", {exact: true})).toHaveCount(0);
         await proposal
             .getByLabel("Begründung", {exact: true})
             .fill(
                 "Fictional staffing and compensation review for both allocations.",
             );
-        await proposal
-            .getByLabel("Auftragsbedingungen", {exact: true})
-            .fill(newTerms);
-        await proposal
-            .getByLabel("Vergütung pro Einheit", {exact: true})
-            .fill(amendedAmount.toFixed(2));
-        await proposal
-            .getByLabel("Gesamte Vergütung", {exact: true})
-            .fill(amendedAmount.toFixed(2));
         await proposal
             .getByLabel("Beginn 1", {exact: true})
             .fill(rescheduled.toFormat("yyyy-MM-dd'T'HH:mm"));
@@ -1494,7 +1485,6 @@ test("coordinated commercial amendment preserves the agreement through corrected
         await expect(
             page.getByText(originalTerms, {exact: true}),
         ).toBeVisible();
-        await expect(page.getByText(newTerms, {exact: true})).toBeVisible();
         await consent(page, 2);
         await review.goto(target);
         await expect(
@@ -1507,7 +1497,6 @@ test("coordinated commercial amendment preserves the agreement through corrected
         await expect(apply).toHaveCount(0);
         await login(other, colleague);
         await other.goto(companionUrl);
-        await expect(other.getByText(newTerms, {exact: true})).toHaveCount(0);
         await consent(other, 2);
         await review.reload();
         await expect(
@@ -1552,7 +1541,7 @@ test("coordinated commercial amendment preserves the agreement through corrected
                 await backend
                     .from("job_sessions")
                     .update(delivered)
-                    .eq("job_id", offer.data)
+                    .eq("job_id", primaryOffer)
             ).error,
         ).toBeNull();
         const active = await backend
@@ -1564,6 +1553,7 @@ test("coordinated commercial amendment preserves the agreement through corrected
             .single();
         expect(active.error).toBeNull();
         const session = active.data!.id;
+        seedHistoricalDeliveryDraft(session, deliveredAt.toISO()!, deliveredAt.plus({hours: 1}).toISO()!);
         const deliveryUrl = "/delivery?session=" + session;
         await page.goto(deliveryUrl);
         await page
@@ -1694,7 +1684,7 @@ test("coordinated commercial amendment preserves the agreement through corrected
             .click();
         await expect(
             decision.getByLabel("Zahlungsbetrag (EUR)", {exact: true}),
-        ).toHaveValue(amendedAmount.toFixed(2));
+        ).toHaveValue(agreedAmount.toFixed(2));
         await decision
             .getByRole("button", {name: "Zahlung speichern", exact: true})
             .click();
@@ -1711,8 +1701,8 @@ test("coordinated commercial amendment preserves the agreement through corrected
             claim_ids: [primary],
             currency: "EUR",
         });
-        expect(Number(settled.total_amount)).toBe(amendedAmount);
-        expect(Number(settled.paid_amount)).toBe(amendedAmount);
+        expect(Number(settled.total_amount)).toBe(agreedAmount);
+        expect(Number(settled.paid_amount)).toBe(agreedAmount);
         const invoiceItem = await teacherApi
             .from("invoice_items")
             .select("claim_id,amendment_id")

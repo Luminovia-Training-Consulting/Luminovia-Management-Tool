@@ -4,7 +4,6 @@ import { LoadMore } from "../../components/load-more";
 import { canRetryNextPage } from "../../lib/paged-read";
 import { currencyCodes } from "../../lib/currencies.ts";
 import { isDatabasePermissionDenied } from "../../lib/database-errors";
-import { MyJobWaitlist } from "./lifecycle-extra";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useLocation, useSearchParams } from "react-router-dom";
 import { useForm, useWatch } from "react-hook-form";
@@ -18,10 +17,7 @@ import {
 } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { useAuth } from "../auth/auth-context";
-import {
-  hasJobStaffRole,
-  hasTeachingRole,
-} from "../auth/internal-capabilities";
+import { hasJobStaffRole } from "../auth/internal-capabilities";
 import { topicsQuery, userRolesQuery } from "../../lib/queries";
 import { useOnline } from "../../lib/online";
 import { Button } from "../../components/ui/button";
@@ -575,7 +571,6 @@ export function JobDiscovery() {
     actor = useAuth().session!.user.id;
   const roles = useQuery(userRolesQuery(actor));
   const staff = roles.isSuccess && hasJobStaffRole(roles.data);
-  const teaching = roles.isSuccess && hasTeachingRole(roles.data);
   const [params, setParams] = useSearchParams();
   const search = params.toString();
   const [editorRevision, resetViewEditor] = useState(0);
@@ -641,7 +636,6 @@ export function JobDiscovery() {
     <>
       <PageHeading title={t("title")} description={t("help")} />
       {sickDayReleased && <Notice>{common("sickDay:released")}</Notice>}
-      {teaching && <MyJobWaitlist />}
       <div className="result-tools">
         <p className="result-filter-context" role="status">
           {filters && pages ? t("loaded", { count: items.length }) : ""}

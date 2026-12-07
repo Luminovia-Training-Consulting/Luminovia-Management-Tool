@@ -10,8 +10,8 @@ export const waitlistSchema = z.object({
   job_id: uuid,
   title: z.string(),
   joined: z.boolean(),
-  can_join: z.boolean(),
-  available: z.boolean(),
+  can_join: z.literal(false),
+  available: z.literal(false),
 });
 
 export const ownWaitlistSchema = z
@@ -109,8 +109,11 @@ export const substitutionReceiptSchema = z.discriminatedUnion("status", [
   }),
 ]);
 
-/** Reviewed integration operations superseded by ordinary urgent job discovery. */
+/** Legacy integration operations retained for history or cleanup compatibility. */
 export const legacyHandoverOperations = [
+  "job_waitlist",
+  "my_job_waitlist",
+  "set_job_waitlist",
   "replacement_marketplace",
   "replacement_assignments",
   "request_replacement",

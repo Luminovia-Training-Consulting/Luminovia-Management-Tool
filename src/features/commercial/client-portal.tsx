@@ -43,7 +43,6 @@ import { useAuth } from "../auth/auth-context";
 import { sessionCacheBoundary } from "../auth/session-cache-boundary";
 import { profileQuery, topicsQuery } from "../../lib/queries";
 import { db } from "../../lib/supabase";
-import { JobDateRange } from "../jobs/session-range";
 import { resolveJobSessions } from "../jobs/session-schedule";
 import { dateTime, money, validZone } from "../../lib/dates";
 import { requireOnline, useOnline } from "../../lib/online";
@@ -228,7 +227,7 @@ function RequestForm({
     !roster.isError && roster.data?.members.length,
   );
   const { t: operations } = useTranslation("operations");
-  const { fields, append, remove, replace } = useFieldArray({
+  const { fields, append, remove } = useFieldArray({
     control: form.control,
     name: "sessions",
   });
@@ -428,12 +427,7 @@ function RequestForm({
       </div>
       <fieldset className="platform-sessions">
         <legend>{common("sessions")}</legend>
-        <JobDateRange
-          prefix="request"
-          sessions={form.getValues("sessions")}
-          onApply={replace}
-          disabled={save.isPending}
-        />
+
         <SessionScroll label={common("sessions")}>
           {fields.map((field, index) => (
             <div className="session-form-row" key={field.id}>

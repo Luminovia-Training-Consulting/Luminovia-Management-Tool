@@ -1,3 +1,4 @@
+/** Verify company lecturer decisions and invoicing with scoped actor requests. */
 import assert from "node:assert/strict";
 import {randomUUID} from "node:crypto";
 import {readFile} from "node:fs/promises";
@@ -23,7 +24,11 @@ await withTestDatabase("company_decision", async ({sql, actor}) => {
         job = randomUUID(),
         claim = randomUUID(),
         claim2 = randomUUID();
-    await sql(`insert into auth.users(id, email)
+    // Seed a grandfathered two-lecturer assignment to test isolated rejection.
+    // The test transaction restores both booking guards before any actor call.
+    await sql(`begin;
+ set constraints all immediate;
+ insert into auth.users(id, email)
                values ('${manager}', 'manager@example.invalid'),
                       ('${company}', 'company@example.invalid'),
                       ('${other}', 'other@example.invalid'),
@@ -36,11 +41,15 @@ await withTestDatabase("company_decision", async ({sql, actor}) => {
  insert into public.client_organisation_memberships(user_id,organisation_id) values ('${company}','${org}'),('${other}','${foreign}');
  insert into public.course_templates(id,title) values ('${template}','Fictional');
  insert into public.course_runs(id,template_id,organisation_id) values ('${run}','${template}','${org}');
- insert into public.jobs(id,course_run_id,title,customer_name,delivery_type,status,capacity,capacity_basis,amount,currency,rate_unit,total_amount,terms) values ('${job}','${run}','Course','Fictional firm','online','filled',2,'per_position',100,'EUR','fixed_total',100,'Example terms');
- update public.jobs set claim_deadline=now()-interval '1 day' where id='${job}';
+ alter table public.jobs disable trigger keep_single_lecturer_capacity;
+ insert into public.jobs(id,course_run_id,title,customer_name,delivery_type,status,capacity,capacity_basis,amount,currency,rate_unit,total_amount,terms,claim_deadline) values ('${job}','${run}','Course','Fictional firm','online','filled',2,'per_position',100,'EUR','fixed_total',100,'Example terms',now()-interval '1 day');
+ alter table public.jobs enable trigger keep_single_lecturer_capacity;
  insert into public.job_sessions(job_id,starts_at,ends_at) values ('${job}',now()+interval '10 days',now()+interval '10 days 1 hour');
+ alter table public.job_claims disable trigger claim_capacity_guard;
  insert into public.job_claims(id,job_id,lecturer_id,idempotency_key,amount,currency,rate_unit,total_amount,terms,terms_version,created_at) values ('${claim}','${job}','${teacher}',gen_random_uuid(),100,'EUR','fixed_total',100,'Example terms',1,now()-interval '73 hours'),('${claim2}','${job}','${teacher2}',gen_random_uuid(),100,'EUR','fixed_total',100,'Example terms',1,now());
- insert into public.assignment_sessions(claim_id,lecturer_id,starts_at,ends_at) values ('${claim}','${teacher}',now()+interval '10 days',now()+interval '10 days 1 hour'),('${claim2}','${teacher2}',now()+interval '10 days',now()+interval '10 days 1 hour');`);
+ alter table public.job_claims enable trigger claim_capacity_guard;
+ insert into public.assignment_sessions(claim_id,lecturer_id,starts_at,ends_at) values ('${claim}','${teacher}',now()+interval '10 days',now()+interval '10 days 1 hour'),('${claim2}','${teacher2}',now()+interval '10 days',now()+interval '10 days 1 hour');
+ commit;`);
     const read = async (who) =>
         parseDecisions(
             await actor(who, `select public.company_lecturer_decisions('${job}')`),
@@ -123,8 +132,8 @@ await withTestDatabase("company_decision", async ({sql, actor}) => {
         "0",
     );
     assert.equal(
-        await sql(`select status from public.jobs where id='${job}'`),
-        "published",
+        await sql(`select capacity from public.jobs where id='${job}'`),
+        "1",
     );
     assert.equal(
         await sql(`select status from public.job_claims where id='${claim2}'`),

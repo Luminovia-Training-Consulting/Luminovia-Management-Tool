@@ -230,6 +230,11 @@ test("management preparation and assigned lecturer acknowledgements update actua
         const access = inlinePreparation.getByRole("checkbox", {name: "Zugang geprüft"});
         await access.click();
         await expect(access).toBeChecked();
+        const outline = {name: "Fictional teaching outline.txt", mimeType: "text/plain",
+            buffer: Buffer.from("Fictional run outline: introduction, practice, review.")};
+        await inlinePreparation.getByLabel("Unterrichtsablauf auswählen", {exact: true}).setInputFiles(outline);
+        await inlinePreparation.getByRole("button", {name: "Unterrichtsablauf hochladen", exact: true}).click();
+        await expect(inlinePreparation.getByRole("button", {name: outline.name, exact: true})).toBeVisible({timeout: 30000});
         await lecturer.goto(`/readiness/${run}`);
         await lecturer
             .getByRole("button", {name: "Als erledigt bestätigen", exact: true})

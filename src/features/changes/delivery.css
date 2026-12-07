@@ -131,3 +131,85 @@
 .delivery-session-card > svg {
   color: var(--brand);
 }
+
+/* Class-log reading and signing are independent of historical evidence controls. */
+.lesson-log-panel {
+  min-inline-size: 0;
+  padding: clamp(14px, 2vw, 24px);
+}
+
+.lesson-log-list {
+  display: grid;
+  gap: 12px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.lesson-log-list > li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+  padding: 14px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  min-inline-size: 0;
+}
+
+.lesson-log-list h2,
+.lesson-log-detail h2,
+.lesson-log-detail h3 {
+  overflow-wrap: anywhere;
+}
+
+.lesson-log-list h2 {
+  margin: 0;
+  font-size: 1.05rem;
+}
+
+.lesson-log-list p,
+.lesson-log-detail p {
+  margin: 0;
+}
+
+.lesson-log-row-actions,
+.lesson-log-receipt {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.lesson-log-list .badge[data-tone] {
+  background: color-mix(in srgb, var(--section-pigment) 17%, var(--surface));
+  color: var(--ink);
+  border-color: color-mix(in srgb, var(--section-accent) 33%, var(--line));
+}
+
+.lesson-log-detail > .button,
+.lesson-log-back {
+  justify-self: start;
+  align-self: start;
+}
+
+.lesson-log-signed {
+  border-inline-start: 3px solid var(--accent-mint);
+}
+
+.lesson-log-receipt {
+  color: var(--accent-mint);
+}
+
+.lesson-log-text {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.lesson-log-history > summary {
+  display: list-item;
+  min-block-size: 44px;
+  align-content: center;
+  cursor: pointer;
+}

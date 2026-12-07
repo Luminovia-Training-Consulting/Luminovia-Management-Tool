@@ -63,11 +63,11 @@ const input = (name: string) =>
   );
 
 describe("internal operation documentation", () => {
-  it("covers the 73 documented operations and keeps deprecated operations download-only", () => {
+  it("covers the 72 documented operations and keeps deprecated operations download-only", () => {
     expect(new Set(definitions.map(([name]) => name)).size).toBe(
       definitions.length,
     );
-    expect(definitions).toHaveLength(73);
+    expect(definitions).toHaveLength(72);
     for (const includeNonInteractive of [true, false]) {
       const document = portalOpenApi(backend, includeNonInteractive);
       const generic = Object.entries(document.paths).filter(([, methods]) =>
@@ -165,20 +165,7 @@ describe("internal operation documentation", () => {
   });
 
   it("keeps actual assignment constraints and response states visible", () => {
-    const capacity = {
-      p_job_id: id,
-      p_capacity: 2,
-      p_expected_version: 1,
-      p_request_id: id,
-    };
-    expect(input("set_job_capacity").safeParse(capacity).success).toBe(true);
-    expect(
-      input("set_job_capacity").safeParse({ ...capacity, p_capacity: 21 })
-        .success,
-    ).toBe(false);
-    expect(
-      operation("set_job_capacity").responses["500"].description,
-    ).toContain("40001");
+    expect(internal.paths).not.toHaveProperty(path("set_job_capacity"));
     expect(
       operation("cancel_client_request").responses["204"].content,
     ).toBeUndefined();
@@ -294,7 +281,6 @@ describe("internal operation documentation", () => {
       });
       for (const name of [
         "publish_client_request",
-        "set_job_capacity",
         "set_job_commission",
         "register_executed_contract",
         "organisation_contracts",

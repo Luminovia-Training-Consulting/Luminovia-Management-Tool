@@ -139,7 +139,7 @@ function setup({
               },
               error: null,
             })
-          : ["job_substitutions", "my_job_waitlist"].includes(name)
+          : name === "job_substitutions"
             ? Promise.resolve({ data: [], error: null })
             : name === "saved_job_views"
               ? (readViews?.() ?? Promise.resolve({ data: views, error: null }))

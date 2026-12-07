@@ -8,6 +8,7 @@ import { dateTime } from "../../lib/dates";
 import i18n from "../../lib/i18n";
 import { DeliveryPage } from "./delivery";
 import type { DeliverySession } from "./delivery-schema";
+import type { LessonLogItem } from "./course-lesson-log-schema";
 
 const state = vi.hoisted(() => ({
   rpc: vi.fn(),
@@ -121,6 +122,122 @@ afterEach(() => {
   client?.clear();
 });
 
+const lesson: LessonLogItem = {
+  session_id: session,
+  course_run_id: "ed000000-0000-4000-8000-000000000033",
+  title: "Fictional scheduled lesson",
+  lecturer_name: "Fictional lecturer",
+  scheduled_start: start,
+  scheduled_end: end,
+  time_zone: submission.time_zone,
+  can_sign: true,
+  expected_revision: 0,
+  signed: null,
+  history: [],
+};
+
+it("links from the default class log and signs the reviewed input against its server version", async () => {
+  let current = lesson;
+  state.rpc.mockImplementation((name: string) => {
+    if (name === "get_my_permissions") return response([]);
+    if (name === "course_lesson_log_list")
+      return response({ items: [current], has_more: false });
+    if (name === "course_lesson_log_detail") return response(current);
+    if (name === "sign_course_lesson_log") {
+      const signed = {
+        revision: 1,
+        lecturer_name: lesson.lecturer_name,
+        scheduled_start: start,
+        scheduled_end: end,
+        time_zone: lesson.time_zone,
+        topic: "File permissions",
+        description: "Short demonstration and a paired exercise",
+        signed_at: end,
+      };
+      current = { ...current, signed, expected_revision: 1 };
+      return response(signed);
+    }
+    throw new Error(`Unexpected legacy read or write: ${name}`);
+  });
+  mount("/delivery");
+  const user = userEvent.setup();
+  expect(
+    await screen.findByRole("heading", { name: "Class log" }),
+  ).toBeVisible();
+  await user.click(
+    await screen.findByRole("link", {
+      name: /Write entry.*Fictional scheduled lesson/,
+    }),
+  );
+  await user.type(
+    await screen.findByRole("textbox", { name: "Topic" }),
+    "File permissions",
+  );
+  await user.type(
+    screen.getByRole("textbox", { name: "What and how did you teach?" }),
+    "Short demonstration and a paired exercise",
+  );
+  await user.click(screen.getByRole("button", { name: "Sign entry" }));
+  const confirmation = await screen.findByRole("dialog", {
+    name: "Sign class log entry",
+  });
+  expect(confirmation).toHaveTextContent(
+    "Short demonstration and a paired exercise",
+  );
+  expect(state.rpc).not.toHaveBeenCalledWith(
+    "sign_course_lesson_log",
+    expect.anything(),
+  );
+  await user.click(screen.getByRole("button", { name: "Confirm signature" }));
+  expect(
+    await screen.findByText(/^Signed by Fictional lecturer on/),
+  ).toBeVisible();
+  expect(state.rpc).toHaveBeenCalledWith("sign_course_lesson_log", {
+    p_session_id: session,
+    p_expected_revision: 0,
+    p_expected_start: start,
+    p_expected_end: end,
+    p_request_id: expect.any(String),
+    p_topic: "File permissions",
+    p_description: "Short demonstration and a paired exercise",
+  });
+});
+
+it("shows a company's signed lesson as read-only without asking for private evidence", async () => {
+  state.roles = ["client"];
+  state.rpc.mockImplementation((name: string) => {
+    if (name === "get_my_permissions") return response([]);
+    if (name === "course_lesson_log_detail")
+      return response({
+        ...lesson,
+        can_sign: false,
+        expected_revision: null,
+        signed: {
+          revision: 1,
+          lecturer_name: lesson.lecturer_name,
+          scheduled_start: start,
+          scheduled_end: end,
+          time_zone: lesson.time_zone,
+          topic: "Fictional signed topic",
+          description: "Fictional signed lesson summary",
+          signed_at: end,
+        },
+      });
+    throw new Error(`Unexpected RPC: ${name}`);
+  });
+  mount(`/delivery?log=${session}`);
+  expect(
+    await screen.findByText("Fictional signed lesson summary"),
+  ).toBeVisible();
+  expect(
+    screen.queryByRole("button", { name: "Write new revision" }),
+  ).not.toBeInTheDocument();
+  expect(state.rpc).not.toHaveBeenCalledWith(
+    "delivery_history",
+    expect.anything(),
+  );
+});
+
 it("shows historical events in the time zone of their recorded revision", async () => {
   item = { ...item, time_zone: "Europe/Berlin" };
   const recorded = {
@@ -171,7 +288,7 @@ it("recovers from a session that became unavailable after the lecturer opened th
       return response(null, { code: "temporary_transport_error" });
     return response(null, { code: "42501" });
   });
-  mount("/delivery");
+  mount("/delivery?view=evidence");
   const user = userEvent.setup();
   const sessionLink = await screen.findByRole("link", { name: item.title });
   expect(sessionLink).toHaveAttribute("href", `/delivery?session=${session}`);
@@ -228,7 +345,7 @@ it("groups progress by course and local teaching day using confirmed minutes", a
       ? response({ items: [confirmed, later, other], has_more: true })
       : respond(name),
   );
-  mount("/delivery");
+  mount("/delivery?view=evidence");
 
   expect(
     await screen.findByRole("progressbar", {
@@ -271,7 +388,7 @@ it("retains the selected audience and page when returning from a delivery record
       return response(null, { code: "42501" });
     },
   );
-  mount("/delivery");
+  mount("/delivery?view=evidence");
   const user = userEvent.setup();
   const view = await screen.findByRole("combobox", { name: "View" });
   expect(view).toHaveValue("management");
@@ -303,7 +420,7 @@ it.each(["broken-link", ""])(
     ).toBeVisible();
     expect(
       screen.getByRole("link", { name: "Delivery evidence overview" }),
-    ).toHaveAttribute("href", "/delivery");
+    ).toHaveAttribute("href", "/delivery?view=evidence");
     expect(state.rpc).not.toHaveBeenCalled();
   },
 );
@@ -481,7 +598,7 @@ it("downloads a fresh authorized page with exact times, stable codes and escaped
       return response({ items: [firstPage], has_more: true });
     },
   );
-  mount("/delivery");
+  mount("/delivery?view=evidence");
   await user.selectOptions(
     await screen.findByRole("combobox", { name: "View" }),
     "customer",
@@ -528,7 +645,7 @@ it("discards the cached list if the current export read is denied", async () => 
       ? response(null, { code: "42501" })
       : response({ items: [item], has_more: false });
   });
-  mount("/delivery");
+  mount("/delivery?view=evidence");
   const download = await screen.findByRole("button", {
     name: "Download this page as CSV",
   });
@@ -564,7 +681,7 @@ it("does not download a delayed response after switching views", async () => {
       },
     };
   });
-  mount("/delivery");
+  mount("/delivery?view=evidence");
   const download = await screen.findByRole("button", {
     name: "Download this page as CSV",
   });
@@ -592,7 +709,7 @@ it("labels the export in German and disables it while offline", async () => {
       : respond(name),
   );
   state.online = false;
-  mount("/delivery");
+  mount("/delivery?view=evidence");
   expect(
     await screen.findByRole("button", {
       name: "Diese Seite als CSV herunterladen",

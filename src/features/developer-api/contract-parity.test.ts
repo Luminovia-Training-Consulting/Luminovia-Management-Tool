@@ -808,7 +808,7 @@ describe("finance and operations contracts", () => {
 });
 
 describe("offer allocation contracts", () => {
-  it("distinguishes capacity offer price models and permits legacy zero net amounts", () => {
+  it("accepts single-lecturer prices and rejects a second capacity slot", () => {
     const create = z.fromJSONSchema(
       requestSchema(
         "/rest/v1/rpc/create_capacity_job",
@@ -827,7 +827,7 @@ describe("offer allocation contracts", () => {
     };
     const args = {
       p_request_id: "c23c5015-398f-4d6a-9dd2-f7bb1d8b27ca",
-      p_capacity: 2,
+      p_capacity: 1,
     };
     expect(
       create.safeParse({
@@ -845,6 +845,13 @@ describe("offer allocation contracts", () => {
       create.safeParse({
         ...args,
         p_payload: { ...base, gross_amount: 10, total_amount: 10 },
+      }).success,
+    ).toBe(false);
+    expect(
+      create.safeParse({
+        ...args,
+        p_capacity: 2,
+        p_payload: { ...base, gross_amount: 10, gross_total_amount: 10 },
       }).success,
     ).toBe(false);
   });
@@ -1648,6 +1655,10 @@ describe("documented Premium course and spending operations", () => {
         },
         {
           properties: { kind: { const: "participant_submission" } },
+          required: ["kind", "id", "version_id"],
+        },
+        {
+          properties: { kind: { const: "teaching_outline" } },
           required: ["kind", "id", "version_id"],
         },
         {

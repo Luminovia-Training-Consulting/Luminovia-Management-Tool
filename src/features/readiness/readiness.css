@@ -367,6 +367,43 @@
   padding-block: 0.5rem;
 }
 
+.readiness-outline {
+  grid-column: 1 / -1;
+  min-inline-size: 0;
+}
+
+.readiness-outline > p {
+  margin: 0.3rem 0 0.5rem;
+}
+
+.readiness-outline > .readiness-preparation {
+  padding-inline-start: 0;
+}
+
+.readiness-outline-file,
+.readiness-outline-form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 0.5rem;
+  max-inline-size: 100%;
+}
+
+.readiness-outline-file .button {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.readiness-outline-form .field {
+  flex: 1 1 16rem;
+  min-inline-size: 0;
+  margin: 0;
+}
+
+.readiness-outline-form input {
+  max-inline-size: 100%;
+}
+
 .readiness-detail-summary {
   flex: 1 1 16rem;
   min-width: 0;

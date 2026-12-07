@@ -55,7 +55,7 @@ requirements.
 
 Open your assigned course to see **Schritte vor dem Kursstart / Steps before the course starts**. Each open check identifies what is missing and who can complete it. Use **Alle / All**, **Offen / Open** or **Erledigt / Completed** to switch between checklist views. Earlier course preparation links still open the detailed readiness view. Urgent teaching cover appears at the top of the normal assignment list. Old replacement links open that list. Support lives in Knowledge & Help. See [course readiness](GUIDE.md#section-course-readiness), [urgent teaching cover](GUIDE.md#section-replacement-marketplace) and [support](GUIDE.md#section-support-desk).
 
-This guide describes current source and dated feature history, including course workspaces, request briefs, personal teaching context, finance facts, waitlists, urgent teaching cover, calendar connections, Push settings and own qualification-passport export. Participant-only accounts use their own course list, notifications and account settings. Company membership and course enrolment govern Standard learning access. Premium enables assessments and formal evidence within those existing access scopes. Your current role and resource access determine which controls appear. Source availability does not prove that an installed hosted release includes each
+This guide describes current source and dated feature history, including course workspaces, request briefs, personal teaching context, finance facts, urgent teaching cover, calendar connections, Push settings and own qualification-passport export. Participant-only accounts use their own course list, notifications and account settings. Company membership and course enrolment govern Standard learning access. Premium enables assessments and formal evidence within those existing access scopes. Your current role and resource access determine which controls appear. Source availability does not prove that an installed hosted release includes each
 feature or that native/device/hosting acceptance has passed.
 
 Local development uses fictional accounts and records. `./portal start` prints the local address/account instructions; `./portal status` reports service state and `./portal stop` retains application data. `./portal test` creates an isolated complete test stack without using development records. `./portal github` and `./portal github test` operate the separate latest-main preview described in [GITHUB_LOCAL_PREVIEW](../CONTRIBUTING.md). A fixture result or captured local
@@ -240,9 +240,9 @@ Management can explicitly reopen remaining future positions with a reason and an
 
 <a id="section-user-guide-waitlists-and-explicit-substitutes"></a>
 
-## Waitlists and urgent teaching cover
+## Urgent teaching cover
 
-On an eligible full or closed offer, join or leave your own waitlist and review your entries from `/jobs`. A reopening/availability notice expresses an opportunity to make the normal current online claim; joining never reserves a place or gives priority over another valid complete claim.
+After management reopens a vacancy, eligible lecturers can claim it from the usual assignment list.
 
 For an assigned teaching day affected by illness, report the day directly in the assignment. The dialog checks which sessions are still upcoming when you open it and again before confirming. **Meine zugewiesenen Termine / My assigned sessions** shows the remaining sessions after a partial release. Other lecturers find [urgent teaching cover](GUIDE.md#section-replacement-marketplace) in the regular assignment list.
 
@@ -280,11 +280,9 @@ Authorised management uses `/admin` with current database permissions. Specify a
 percentage or daily-rate overrides. Without a personal override, each new role-split offer captures the matching role percentage; 50 percent is only the fallback when no policy has been configured. An individual setting overrides that person's future quotes; the editor marks whether the shown value is inherited or customized. The EUR 200/day value is a fixed-rate fallback or explicit individual choice. Select the customer organisation and enter its full fee per unit and in total. Management
 without gross-finance access cannot inspect or change these private compensation settings. A fixed-total rate and total stay synchronized. Later settings changes affect future quotes; accepted compensation remains unchanged.
 
-For a new standalone offer, enter **Dozierendenplätze / Lecturer positions** (1–20). Each quoted fee covers the complete teaching block for one lecturer position; the maximum customer budget is positions × full fee. Three positions at EUR 100.01 each mean at most EUR 300.03. Administration's creation preview shows the configured role fees and maximum budget. Existing prices for client-originated and course-linked offers are never multiplied retroactively; those offers retain one position. Save
-and wait for the complete confirmed transaction.
+Each new offer assigns one lecturer to the entire teaching block. Enter each date's start and end. The assistant shows the applicable rate and role-based fee preview, then lets you save a private draft or publish the reviewed offer. Earlier accepted bookings and agreed fees remain available in the history.
 
-The **Auftragsboard / Offer board** lists the latest 500 offers in draft, published, filled and archived columns. For never-accepted offers, use the status selector or the separate drag handle (pointer, or Space/arrow keys/Space; Escape cancels). A drop requests a server-checked publication change. It never assigns a lecturer. Filled and accepted-history cards have no drag/status shortcut. Open the detail view for history, safe duplication, metadata/deadline editing, allowed capacity changes,
-cancellation and reasoned reopening. New copies are unpublished and do not copy people, contracts, invoices, documents or chat membership. Dates of past work require a new course plan. Accepted fees/terms/dates cannot be silently edited.
+The **Auftragsboard / Offer board** lists the latest 500 offers in draft, published, filled and archived columns. For never-accepted offers, use the status selector or the separate drag handle (pointer, or Space/arrow keys/Space; Escape cancels). A drop requests a server-checked publication change. It never assigns a lecturer. Filled and accepted-history cards have no drag/status shortcut. Open the detail view for history, safe duplication, metadata and deadline editing, cancellation and reasoned reopening. New copies are unpublished and do not copy people, contracts, invoices, documents or chat membership. Dates of past work require a new course plan. Accepted fees/terms/dates cannot be silently edited.
 
 Use fictional customers and documents locally. [Job lifecycle](GUIDE.md#section-job-lifecycle) details the safety boundaries; [course-building-block templates](GUIDE.md#section-course-building-blocks) explains source-linked course offers. The complete target remains in the persistent plan.
 
@@ -888,7 +886,7 @@ mutation is neither queued nor confirmed.
 
 Installing on a shared device means consciously choosing whether this minimal snapshot should be stored there; remove it when no longer needed. Real installed desktop/mobile/browser behavior requires its own acceptance. Other authenticated API responses and private file bytes are not broadly cached by the service worker. See [Calendar connections](GUIDE.md#section-calendar-connections).
 
-Use `/help` and the responsible administrator for account or access problems, supplying the visible error and non-sensitive record reference. Do not send passwords, tokens, private calendar URLs, contracts or unrelated people's data as troubleshooting material. Open **Hilfe & Support → Meine Tickets / Help & Support → My tickets** for your own tickets. Staff with permission use the queue in **Verwaltung → Plattformbetrieb / Administration → Platform operations**. **API & Integrationen / API & integrations** contains the documentation, Swagger and OpenAPI JSON. Open the course workspace for preparation and `/delivery` for teaching evidence and corrections. `/readiness` remains available to authorised users.
+Use `/help` and the responsible administrator for account or access problems, supplying the visible error and non-sensitive record reference. Do not send passwords, tokens, private calendar URLs, contracts or unrelated people's data as troubleshooting material. Open **Hilfe & Support → Meine Tickets / Help & Support → My tickets** for your own tickets. Staff with permission use the queue in **Verwaltung → Plattformbetrieb / Administration → Platform operations**. **API & Integrationen / API & integrations** contains the documentation, Swagger and OpenAPI JSON. Open the course workspace for preparation and **Klassenbuch / Class log** for signed lesson entries. `/readiness` remains available to authorised users.
 See [Support](GUIDE.md#section-support-desk), [readiness](GUIDE.md#section-course-readiness) and [delivery](GUIDE.md#section-teaching-delivery).
 
 <a id="section-user-guide-api-explorer"></a>
@@ -1203,7 +1201,7 @@ older [role-percentage probes](../scripts/role-aware-job-discovery.archived.mjs)
 
 <a id="section-job-lifecycle-jobs-lifecycle-lecturer-positions-and-board"></a>
 
-# Jobs: lifecycle, lecturer positions and board
+# Jobs and the offer board
 
 This module connects publication, whole-block acceptance, cancellation, reopening,
 commercial reporting and course-chat membership. PostgreSQL authorizes every
@@ -1214,10 +1212,10 @@ assignment.
 
 ## Offer and assignment states
 
-An offer has `draft`, `published`, `filled` or `archived` status. Each accepted
-lecturer position has a separate immutable `job_claims` snapshot and one
-`assignment_sessions` row per session. The offer status describes remaining
-vacancies; it does not revoke the other confirmed lecturers.
+An offer has `draft`, `published`, `filled` or `archived` status. The confirmed
+lecturer receives the complete schedule. Acceptance preserves a `job_claims`
+snapshot and one `assignment_sessions` row per appointment. Contracts, fees
+and earlier assignments remain available under their existing access rules.
 
 - Management with `jobs.manage` and verified MFA can create/publish/unpublish,
   edit and archive offers before any acceptance. Edits use the reviewed lifecycle
@@ -1242,27 +1240,17 @@ vacancies; it does not revoke the other confirmed lecturers.
 
 <a id="section-job-lifecycle-explicit-per-position-pricing"></a>
 
-## Explicit per-position pricing
+## Pricing and earlier bookings
 
-New standalone administrator offers support **1–20 lecturer positions**. Each
-quoted rate and total applies to one lecturer for the entire offered block. For
-example, gross EUR 100.01 with three positions has maximum customer budget
-EUR 300.03. At the default 50% platform share, the existing platform-first cent
-rounding produces EUR 50.01 platform / EUR 50.00 lecturer for each accepted
-position. Accepted rows retain their own exact rounded amounts.
+The quote covers the whole teaching assignment. The company enters its rate
+per hour, day, 45-minute teaching unit or entire course. Finance-authorised
+management can set the platform share. The default split is 50 percent,
+subject to the configured commission policy. The lecturer sees their own
+fee. Financial reports keep confirmed amounts and each original currency.
 
-`capacity_basis='per_position'` records this explicit meaning. All existing offers,
-customer requests and course-originated offers retain
-`capacity_basis='single_position'`, capacity one, and their original budget.
-Existing customer totals are never multiplied retroactively. A new standalone
-one-position offer also uses the explicit per-position basis.
-
-Capacity can be changed with a version check only on explicit per-position offers
-that have never been accepted. Fees remain per position; the maximum budget
-preview changes. Financial reporting counts each course once, sums the active
-accepted ledger rows, and lists all currently assigned lecturers. Historic
-cancelled ledger rows remain immutable and are excluded from current assignment
-spend. Original currencies are kept separate.
+Earlier offers with several confirmed lecturers keep every existing
+assignment and accepted amount. The migration closes any unfilled places.
+A full replacement requires a single active lecturer.
 
 <a id="section-job-lifecycle-atomic-acceptance"></a>
 
@@ -1275,13 +1263,10 @@ contract, accepted terms version and every session. Existing personal appointmen
 unavailable windows and active assignments block overlaps; management has no
 private-calendar bypass.
 
-A lecturer can hold at most one active position in a job. Every session is
-reserved in one transaction or none is. A unique partial index protects the
-job/lecturer pair, a capacity guard serializes accepted rows, and a partial
-PostgreSQL exclusion constraint protects active calendar intervals. The offer
-stays published until the last position is accepted. New attempts after it fills
-return `filled`; attempts by an already assigned lecturer while positions remain
-return `already_assigned`.
+Every session is reserved in one transaction. The database serializes
+claims on the offer and allows one confirmed lecturer. An exclusion
+constraint protects active calendar intervals. Acceptance changes the
+offer to `filled`.
 
 Idempotency keys belong to an operation. Retrying a previously confirmed key after
 cancellation returns that cancelled historical claim, never a new confirmation.
@@ -1293,13 +1278,11 @@ A lost-response retry retains its original key.
 
 ## Cancellation and replacement
 
-In **Zuweisung und Auftragsverlauf / Assignment and offer history**, managers can
-see the company, staffing and current assignments at a glance. Expand a lecturer's
-dates to see their schedule. Available replacement, cancellation and change proposal
-actions sit directly on the lecturer's card. **Besetzung und Veröffentlichung /
-Staffing and publication** lists invitations and requirements as separate sections
-you can open individually. **Auftragsaktionen / Offer actions** lists duplication,
-status changes and permanent deletion when available.
+In **Zuweisung und Auftragsverlauf / Assignment and offer history**, managers
+can see the company and the lecturer. Eligible assignments can be cancelled
+or handed over in full. The schedule and compensation are listed at the top
+of the offer. **Auftragsaktionen / Offer actions** contains duplication,
+publication status changes and available deletion actions.
 
 A lecturer uses **Withdraw from this assignment** in the job detail. At least
 seven days (168 elapsed hours) before the first session, the server confirms a
@@ -1336,7 +1319,7 @@ Cancellation:
 5. Records the cancellation reason in the audit log, a claim event and an in-app
    notification. The actor/request ledger makes exact retries idempotent.
 
-Management explicitly reopens the remaining future position(s) with a reason and,
+Management explicitly reopens the unassigned future job with a reason and,
 if needed, a refreshed/cleared deadline. A qualified replacement must claim online
 under the same all-or-none checks. Each genuine audited reopening renews the single
 optional in-app notice for previously cancelled lecturers: it becomes unread with a
@@ -1375,8 +1358,7 @@ have an empty search path and explicit execution grants. Authentication comes fr
 | `job_lifecycle(p_job_id)`                                                                     | Authorized version, actions, position counts and own/managed claim history. Other lecturers' identities are not exposed through aggregate counts. |
 | `manage_job_offer(p_job_id,p_action,p_expected_version,p_request_id,p_payload)`               | Versioned `draft`, `published`, `archived`, `edit`, `duplicate`, `reopen`; reopening requires `reason`.                                           |
 | `cancel_job_assignment(p_claim_id,p_reason,p_request_id)`                                     | Audited own/authorized whole-block cancellation.                                                                                                  |
-| `create_capacity_job(p_payload,p_capacity,p_request_id,p_organisation_id,p_platform_percent)` | Explicit new per-position standalone offer; the UI defaults to one position and the API platform share defaults to 50%.                           |
-| `set_job_capacity(p_job_id,p_capacity,p_expected_version,p_request_id)`                       | Change explicit new offer capacity before acceptance.                                                                                             |
+| `create_capacity_job(p_payload,p_capacity,p_request_id,p_organisation_id,p_platform_percent)` | Create a standalone job with one lecturer. Pass capacity one. |
 | `job_board()`                                                                                 | MFA-protected management board batch.                                                                                                             |
 
 The legacy `set_job_status` remains for compatible never-accepted publication
@@ -1392,27 +1374,12 @@ or inaccessible request returns an empty array.
 
 ## Migration and verification
 
-The additive migrations are `20261115203956_job_lifecycle_audit.sql` and
-`20261115210814_job_capacity_and_board.sql`. Delivered earlier migrations are
-unchanged. They replace the active assignment exclusion constraint, single-slot
-claim index and scoped RPC projections. An operator must review migration effects
-and backups before any separately authorized hosted rollout. No production data
-or hosted configuration was changed by this implementation.
+The job lifecycle migrations introduced the board, booking history and exclusion constraints. The 7 December single-lecturer migration closes unused capacity and preserves confirmed bookings. Its native regression suite covers concurrent claims, exact retries, reopening and retained compensation.
 
-Focused checks actually passed in a disposable PostgreSQL 17 database:
-
-- `PORTAL_DB_CONTAINER=<owned-test-container> node scripts/jobs-lifecycle-db-tests.mjs`:
-  12 groups, including repeated-reopening notification renewal/retry/preferences,
-  a 50-way reopened single-position race, immutable accepted
-  snapshots, exact idempotency, resource release, deadline/CAS and controlled
-  invoice-vs-cancellation interleavings in both orders.
-- `PORTAL_DB_CONTAINER=<owned-test-container> node scripts/jobs-capacity-db-tests.mjs`:
-  8 groups, including usable owner re-election/management-owner retention and 50 concurrent requests for three positions (three distinct
-  lecturers / six session allocations), duplicate-actor protection, private
-  conflicts, budget/course counting and retained replacement ledgers.
-- `npx vitest run src/features/jobs/lifecycle.test.tsx src/features/jobs/board.test.tsx src/features/commercial/commission-api.test.ts`:
-  14 unit/component tests for server confirmation, failed-response keys,
-  reviewed versions, translations, offline controls and per-position totals.
+The PostgreSQL regression suites are
+[`jobs-lifecycle-db-tests.mjs`](../scripts/jobs-lifecycle-db-tests.mjs)
+and [`jobs-capacity-db-tests.mjs`](../scripts/jobs-capacity-db-tests.mjs).
+The offer editor and job detail also have component and browser tests.
 
 The SQL invoice fixture verifies transaction behavior using fictional clean PDF
 metadata; it does not claim to scan actual bytes. The canonical commercial API
@@ -1570,25 +1537,17 @@ QA results; no production or external delivery is claimed here.
 
 <a id="section-assignment-handover-assignment-waitlists-and-consented-substitution"></a>
 
-# Assignment waitlists
+# Retired assignment waitlists
 
-Migration `20261116091012_assignment_waitlist_and_substitution.sql` adds private, permissioned workflow data without rewriting existing migration history or accepted deals.
+The assignment list and detail use direct online booking after a vacancy is published. [The waitlist retirement migration](../supabase/migrations/20261207101100_retire_job_waitlists.sql) stops new entries and waitlist alerts on reopening. Previous interest and inbox history are retained. The normal [urgent teaching cover](GUIDE.md#section-replacement-marketplace) workflow remains available for an accepted teaching day.
 
-Lecturers can join or leave a full future offer's waitlist. Duplicate joins create one row and allocate no teaching time. A lecturer who loses the first-come claim race can still open the known job URL and join its waitlist; their own waitlisted jobs also appear on the jobs page. Explicit audited reopening notifies currently eligible, opted-in waiters after the final transaction state is known. A notification reserves no place: the existing online atomic claim still decides the successful
-booking. Leaving removes the corresponding availability notice.
-
-Waitlist interest grants no enduring read access to private job metadata. If an interested offer later becomes an unreadable draft or archived job, its own-interest entry uses a generic unavailable label and no job-detail link; the current private title is not returned. The owner can still remove that interest. Published/filled offers retain their existing reduced marketplace projection, and an ordinary current job-read permission remains authoritative.
-
-Withdrawal rechecks current account activation after the profile lock. A suspended request cannot mutate a waitlist using an earlier pre-lock permission result. Joining additionally requires current lecturer authority; an active former lecturer may still withdraw their own prior interest. Every successful leave receipt has an empty title. A caller without own interest receives the same idempotent, metadata-free receipt for a private or missing non-null UUID before any foreign job lookup or row
-lock; withdrawal is not an existence or title oracle. Null IDs are denied. The additive corrections are [current post-lock authority](../supabase/migrations/20261116091534_waitlist_current_authority_after_profile_lock.sql) and [private withdrawal receipts](../supabase/migrations/20261116100136_waitlist_private_withdrawal_receipts.sql); earlier SQL files and public API/grant identities remain unchanged.
-
-The current waitlist APIs are `job_waitlist`, `my_job_waitlist` and `set_job_waitlist`. Availability notifications use `job_waitlist_available`, subject to the optional job update preference. See [urgent teaching cover](GUIDE.md#section-replacement-marketplace) for illness affecting an accepted teaching day.
+The downloadable OpenAPI lists the deprecated `job_waitlist`, `my_job_waitlist` and `set_job_waitlist` operations for older clients. A current lecturer can read their own retained interest with titles redacted by present access. An active account with portal access can send `p_join=false` to remove its own entry and related historical notice. Withdrawal remains idempotent and returns an empty title whether or not the entry existed.
 
 <a id="section-assignment-handover-evidence"></a>
 
-## Waitlist verification
+## Retired waitlist verification
 
-The [waitlist browser regression](../tests/e2e/job-waitlist.spec.ts) exercises joining, reloading and leaving a real full offer without creating an allocation. The older native handover fixtures record the transactional behavior of the former substitution flow.
+The [filled-offer browser regression](../tests/e2e/job-waitlist.spec.ts) checks that the assignment detail and marketplace expose no waitlist controls or requests. The [native waitlist checks](../scripts/waitlist-authority-db-tests.mjs) test rejected joins, retained history, reopening without waitlist alerts and normal competition for the vacancy.
 
 <a id="section-assignment-withdrawals"></a>
 
@@ -1905,6 +1864,8 @@ No real learner records, production course data, real email recipients, hosting 
 
 The course view includes **Schritte vor dem Kursstart / Steps before the course starts**. It uses the same server-calculated checks as the Control Center. Existing `/readiness` and `/readiness/:id` links still open the readiness overview and detailed workspace.
 
+In **Unterrichtsablauf / Teaching outline**, the assigned lecturer uploads the plan for the whole course. The check completes when all currently assigned lecturers have linked a scanned file version. Select the file and upload it from the checklist. The author and authorised course managers can open the linked file. Daily material confirmations remain separate and continue to appear on their respective teaching days.
+
 Readiness writes lock the current caller profile before waiting for the course or lecturer state. A role or status change that commits first prevents a stale request from recording preparation.
 
 <a id="section-course-readiness-authoritative-calculation"></a>
@@ -1916,6 +1877,7 @@ Each open check shows its cause and responsible role. The effective preparation 
 | Before starting | Who records it | Where |
 | --- | --- | --- |
 | Teaching venue, meeting link or company platform | Company or management | Edit delivery details for the course or override an individual session. |
+| Teaching outline for the course | Assigned lecturer | Upload a scanned file in **Unterrichtsablauf / Teaching outline**. |
 | Material for each local teaching day | Assigned lecturer | Check **Material ist bereit / Material is ready** for your assigned day. Open course materials beside the checkbox to upload or reuse a file. |
 | Schedule and staffing | Management | Review dates and confirm once all teaching intervals are staffed. Changing dates or staffing affects the confirmation. |
 | Reachable course contact | Company or management | Use the selected course contact or the company's current default. A phone number or email is required. |
@@ -1981,7 +1943,13 @@ No hosted database, real customer, production service, SMTP recipient or public 
 
 <a id="section-teaching-delivery-attendance-and-proof-of-teaching-delivery"></a>
 
-# Attendance and proof of teaching delivery
+# Class log and attendance
+
+## Signed class log
+
+Open **Kurse → Klassenbuch / Courses → Class log**. Each completed scheduled course appointment has its own entry, including appointments on the same day. The assigned lecturer opens **Eintrag schreiben / Write entry**, records the topic and explains what and how they taught, then reviews and confirms the signature. The portal records the signed text, scheduled interval, signer, time and revision together. **Neue Fassung schreiben / Write new revision** keeps the previous signed content in the history. If the appointment or current revision changes during editing, reload it and review the entry before signing again.
+
+Authorised course managers can read signed entries. Current company contacts can read signed entries for their own courses. Their scope is checked again when opening an entry. Earlier private teaching notes and delivery evidence stay in their existing access scopes. Course ratings remain available from the course navigation.
 
 ## Premium course session register
 
@@ -2004,7 +1972,7 @@ Select the file to preview the changes. The file stays in the browser and the na
 
 ## Teaching delivery record
 
-The teaching evidence workflow uses the retained records from `20261116121600_attendance_delivery.sql`. The current interface is available through **Leistungsnachweise und Korrekturen / Delivery evidence and corrections** from assignment changes and through notification links. The [functional acceptance contract](../CONTRIBUTING.md) explains the isolated checks for the workflow.
+The legacy teaching evidence workflow uses the retained records from `20261116121600_attendance_delivery.sql`. Existing notification links open the exact record at `/delivery?session=<id>`. The legacy overview is available at `/delivery?view=evidence` to authorised accounts. Only previously retained records appear in the archive. New sessions use the class log. Existing draft, review and correction records can still be resolved. The [functional acceptance contract](../CONTRIBUTING.md) explains the isolated checks for the workflow.
 
 <a id="section-teaching-delivery-daily-workflow"></a>
 
@@ -2012,12 +1980,12 @@ The teaching evidence workflow uses the retained records from `20261116121600_at
 
 The overview groups the visible sessions by course and local teaching day. The rings compare confirmed teaching minutes with planned minutes for the displayed dates. Each session contributes up to its planned duration. Open a teaching record by clicking its session card. Returning to the overview restores the selected audience and page while you remain in the delivery workspace. If an old link to a teaching record is no longer available, **Übersicht der Leistungsnachweise / Delivery evidence overview** returns to the sessions your account can currently access.
 
-At `/delivery`, a lecturer opens an assigned session, records actual start/finish instants in its intended IANA time zone, selects complete, partial, cancelled or interrupted delivery and saves a draft. Partial delivery, cancellation and interruption require explanatory notes. A cancelled session has no delivered interval. Actual intervals must be finite, ordered and no longer than 24 hours. The frontend rejects ambiguous/nonexistent DST wall times; the database requires explicit offsets and
+In the legacy record view, a lecturer opens a retained draft or reopened record, updates actual start/finish instants in its intended IANA time zone, selects complete, partial, cancelled or interrupted delivery and saves a draft. Partial delivery, cancellation and interruption require explanatory notes. A cancelled session has no delivered interval. Actual intervals must be finite, ordered and no longer than 24 hours. The frontend rejects ambiguous/nonexistent DST wall times; the database requires explicit offsets and
 retains the intended zone.
 
 The lecturer reviews the saved draft and explicitly submits it. Unsaved form edits disable submission so the screen cannot submit a different previously saved value without notice. Completed/partial/interrupted evidence cannot be submitted before its scheduled session begins or with an actual finish in the future. A cancellation may be reported before the scheduled date. No offline mutation is queued or displayed as successful.
 
-Management selects its management overview to see missing and submitted evidence across assignments and compare scheduled with delivered minutes. A current course/finance manager with MFA can confirm, dispute or request correction. The reviewer cannot approve their own teaching evidence. Disputes/correction requests require explanations. Lecturer corrections carry a new reason and create a new immutable revision on submission. Prior submissions, review events and customer acknowledgements remain
+Management selects its management overview to see retained evidence across assignments and compare scheduled with delivered minutes. A current course/finance manager with MFA can confirm, dispute or request correction. The reviewer cannot approve their own teaching evidence. Disputes/correction requests require explanations. Lecturer corrections carry a new reason and create a new immutable revision on submission. Prior submissions, review events and customer acknowledgements remain
 available in history.
 
 An explicitly assigned customer representative may choose the customer confirmation view and confirm the latest management-confirmed revision for their organisation. Their projection omits draft fields, lecturer notes, correction explanations, internal review notes and invoice identifiers. A removed organisation membership or an unconfirmed newer correction removes that customer access immediately on the next server read. Confirmation of an old revision never automatically confirms the
@@ -2039,7 +2007,7 @@ The additive `attendance_delivery` migration creates four RLS-enabled private ta
 The existing `assignment_sessions → job_claims → jobs → course_runs` relationships determine ownership and customer scope. Browser-supplied user or role IDs never establish authority. A first submission requires a current confirmed allocation. If an allocation has been released, its lecturer can correct an existing submission only after an independent reviewer reopens that revision. The prior evidence and scheduled interval remain in history. Revoked or suspended actors cannot read or mutate delivery records. Current `courses.manage` or `finance.manage` and
 AAL2 determine management access; support permissions confer no such access.
 
-All writes lock the claim and session and compare the expected record version. Concurrent first drafts/reviews have one winner. Idempotent response-loss retries return their original result, while a request key reused for different values is refused. Current authority is checked before returning a stored receipt. Immutable-evidence triggers prevent replacement or deletion of prior submissions/events/receipts even by ordinary direct SQL writes. New business operations never disable those
+All writes lock the claim and session and compare the expected record version. Concurrent draft edits and reviews have one winner. Idempotent response-loss retries return their original result, while a request key reused for different values is refused. Current authority is checked before returning a stored receipt. Immutable-evidence triggers prevent replacement or deletion of prior submissions/events/receipts even by ordinary direct SQL writes. New business operations never disable those
 triggers.
 
 <a id="section-teaching-delivery-sql-api"></a>
@@ -2051,7 +2019,7 @@ triggers.
 | `delivery_sessions(p_scope, p_before_at, p_before_id, p_limit)`                     | Cursor-paged own, MFA management or organisation-scoped customer projection; explicit `has_more`         |
 | `delivery_session(p_session_id)`                                                    | Exact currently authorized detail, including older notification deep links                               |
 | `delivery_history(p_session_id)`                                                    | Revision and event history, redacted for customer representatives                                        |
-| `save_delivery_draft(p_session_id, p_expected_version, p_payload, p_request_id)`    | Validated draft; payload contains outcome, actual_start, actual_end, time_zone, notes, correction_reason |
+| `save_delivery_draft(p_session_id, p_expected_version, p_payload, p_request_id)`    | Validated edits to a retained draft with outcome, actual times, time zone, notes and correction reason |
 | `submit_delivery(p_session_id, p_expected_version, p_request_id)`                   | Freeze current saved draft in a new numbered submission                                                  |
 | `review_delivery(p_session_id, p_expected_version, p_action, p_note, p_request_id)` | Independent confirm, dispute or request_correction decision                                              |
 | `confirm_customer_delivery(p_session_id, p_expected_version, p_request_id)`         | Explicit confirmation of current management-confirmed submission                                         |
@@ -2078,7 +2046,7 @@ npx vitest run src/features/changes/delivery.test.tsx
 ./portal test --phase browser
 ```
 
-`scripts/delivery-db-tests.mjs` covers the authority, versioning and evidence rules. `scripts/delivery-api-check.mjs` exercises actual fictional Auth/MFA/REST submission, concurrent review, customer redaction, correction history and inactive-token denial. `tests/e2e/delivery-correction.spec.ts` follows notification links through review and revision, checks a downloaded CSV and tests access by an unrelated lecturer in both Chromium projects. The work log records which revisions passed the checks. The canonical runner's shared lock protects independent stacks.
+`scripts/course-lesson-log-db-tests.mjs` covers signed entries, permissions, history, and the retained-only evidence archive. `scripts/delivery-db-tests.mjs` covers the authority, versioning and evidence rules. `scripts/delivery-api-check.mjs` exercises actual fictional Auth/MFA/REST submission, concurrent review, customer redaction, correction history and inactive-token denial. `tests/e2e/delivery-correction.spec.ts` follows notification links through review and revision, checks a downloaded CSV and tests access by an unrelated lecturer in both Chromium projects. The work log records which revisions passed the checks. The canonical runner's shared lock protects independent stacks.
 
 Remaining gates: exact combined `./portal test`, actual native retained-data/security CI, independent review, eligible merge and merged-source verification. Physical PWA platforms, other browsers and manual accessibility acceptance remain separate product-wide checks. Evidence identifies freelance teaching delivery; it does not assert employment, tax treatment or legal signature sufficiency.
 
@@ -3907,18 +3875,18 @@ invoice or invoice-review history. For standalone jobs, a proposal can replace
 the complete schedule. A dedicated course can move its existing sessions when
 the assignment covers the full schedule and there are no enrolments, confirmed
 schedules or dependent records. The course and job session identifiers stay
-stable. The workflow also supports changes to location, scope and, with
-permission, terms or net pay. Company contacts can propose available schedule,
+stable. The workflow also supports operational proposals for location and scope.
+Accepted individual terms and rates are fixed in new proposals. Company contacts can propose available schedule,
 location and scope changes for their company’s assignment and can read their
 own proposals. Their view hides lecturer terms, compensation and decision notes.
 
-**Deutsch.** Wähle beim Erstellen eines kursgebundenen Auftrags die Anzahl der Dozierendenplätze. Jeder Platz umfasst alle Termine und sein eigenes Honorar. Bei einem geeigneten gemeinsamen Kursplan reicht das Management eine Terminänderung einmal ein. Bei Bedarf können ungebundene Termine ergänzt oder entfernt werden. Das Portal erstellt einen Antrag je betroffener Zuweisung. Jede dozierende Person und eine berechtigte Person aus der Verwaltung stimmen der entsprechenden Fassung zu. Die Verwaltung kann die Änderung erst anwenden, wenn alle Zustimmungen vorliegen. Dabei werden der gemeinsame Kursplan und die zugehörigen Zuweisungen gemeinsam aktualisiert. Die bisherige Vergütung und Abrechnungseinheit bleiben erhalten. Unveränderte Termine mit Anwesenheitsnachweisen behalten ihre IDs. Die ursprünglichen Einträge entfallener Termine bleiben in der Historie erhalten. Bei laufenden Einschreibungen darf sich die Abmeldefrist durch die Änderung nicht verkürzen.
+**Deutsch.** Ein kursgebundener Auftrag umfasst alle Termine und wird an eine dozierende Person vergeben. Bei einem geeigneten gemeinsamen Kursplan reicht das Management eine Terminänderung einmal ein. Bei Bedarf können ungebundene Termine ergänzt oder entfernt werden. Das Portal erstellt einen Antrag je betroffener Zuweisung. Jede dozierende Person und eine berechtigte Person aus der Verwaltung stimmen der entsprechenden Fassung zu. Die Verwaltung kann die Änderung erst anwenden, wenn alle Zustimmungen vorliegen. Dabei werden der gemeinsame Kursplan und die zugehörigen Zuweisungen gemeinsam aktualisiert. Die bisherige Vergütung und Abrechnungseinheit bleiben erhalten. Unveränderte Termine mit Anwesenheitsnachweisen behalten ihre IDs. Die ursprünglichen Einträge entfallener Termine bleiben in der Historie erhalten. Bei laufenden Einschreibungen darf sich die Abmeldefrist durch die Änderung nicht verkürzen.
 
-**English.** Choose the number of lecturer positions when creating a course-backed offer. Each position covers the complete schedule and has its own fee. For an eligible shared schedule, management submits the date change once. Future slots without retained evidence can be added or retired when the agreed billing units are preserved. The portal creates one proposal for each affected assignment. Each lecturer and an authorised manager consent to the corresponding version. Management can apply the change once all consents have been recorded. The portal then updates the shared course schedule and the linked assignments together. It preserves the agreed commercial terms and the identifiers of unchanged attendance-backed sessions. The original entries for retired dates remain in the history. The change must preserve the withdrawal deadline for learners with current enrolments.
+**English.** Each course-backed offer covers the complete schedule and is allocated to one lecturer. For an eligible shared schedule, management submits the date change once. Future slots without retained evidence can be added or retired when the agreed billing units are preserved. The portal creates one proposal for each affected assignment. Each lecturer and an authorised manager consent to the corresponding version. Management can apply the change once all consents have been recorded. The portal then updates the shared course schedule and the linked assignments together. It preserves the agreed commercial terms and the identifiers of unchanged attendance-backed sessions. The original entries for retired dates remain in the history. The change must preserve the withdrawal deadline for learners with current enrolments.
 
-**Deutsch.** Firmenkontakte können für ihre gemeinsamen Kurse neue Termine vorschlagen. Die Verwaltung koordiniert den eingereichten Antrag und holt die Zustimmung der betroffenen Dozierenden ein. Bei geeigneten, vollständig zukünftigen Zuweisungen kann die Finanzverwaltung im selben Antrag Konditionen oder Vergütung für die ausgewählte dozierende Person vereinbaren. Die anderen Dozierenden bestätigen ihre Termine. Die ursprünglichen Vereinbarungen bleiben in der Historie.
+**Deutsch.** Firmenkontakte können für ihre gemeinsamen Kurse neue Termine vorschlagen. Die Verwaltung koordiniert den eingereichten Antrag und holt die Zustimmung der betroffenen Dozierenden ein. Bei einem neuen Antrag bleiben Konditionen und Vergütung der beteiligten Dozierenden wie vereinbart. Frühere Anträge bleiben in der Historie.
 
-**English.** Company contacts can propose new dates for their shared courses. Management coordinates the submitted request and asks each affected lecturer for consent. On an eligible assignment where all teaching is still in the future, finance can include terms or compensation for the selected lecturer in the same proposal. The other lecturers confirm their dates. The original agreements remain in history.
+**English.** Company contacts can propose new dates for their shared courses. Management coordinates the submitted request and asks each affected lecturer for consent. New proposals preserve the lecturers’ agreed terms and fees. Earlier amendments remain in the history.
 
 Commissioned net changes require gross-finance authority, retain the original
 currency and customer charge, and preserve the original claim and revenue

@@ -46,13 +46,10 @@ export function CourseOrderOffer({
   });
   const job = detail.isSuccess ? detail.data : undefined;
   const assignment = lifecycle.isSuccess ? lifecycle.data : undefined;
-  const remainingCapacity =
-    job && assignment
-      ? job.capacity -
-        (assignment.confirmed_count ??
-          assignment.claims.filter(({ status }) => status === "confirmed")
-            .length)
-      : 0;
+  const hasConfirmedLecturer =
+    assignment &&
+    ((assignment.confirmed_count ?? 0) > 0 ||
+      assignment.claims.some(({ status }) => status === "confirmed"));
   const canAssign =
     offer.status === "published" || assignment?.can_assign_unpublished;
   const ownTerms =
@@ -96,7 +93,7 @@ export function CourseOrderOffer({
         {assignment?.can_manage &&
           job &&
           canAssign &&
-          remainingCapacity > 0 && (
+          !hasConfirmedLecturer && (
             <ManualAssignment
               jobId={job.id}
               version={assignment.version}

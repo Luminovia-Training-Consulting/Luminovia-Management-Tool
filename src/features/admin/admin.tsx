@@ -9,7 +9,6 @@ import { currencyCodes } from "../../lib/currencies.ts";
 import { useRequestKey } from "../../lib/request-key";
 import { PublishOfferDraft } from "../jobs/publish-draft";
 import { OfferBoard } from "../jobs/board";
-import { JobDateRange } from "../jobs/session-range";
 import { resolveJobSessions } from "../jobs/session-schedule";
 import {
   lazy,
@@ -124,7 +123,6 @@ const detailsFields = [
   "sessions",
 ] satisfies (keyof Values)[];
 const compensationFields = [
-  "capacity",
   "amount",
   "total_amount",
   "rate_unit",
@@ -303,7 +301,6 @@ function JobForm({
               ? draft.restored.values.total_amount
               : draft.restored.values.amount) ?? Number.NaN,
           total_amount: draft.restored.values.total_amount ?? Number.NaN,
-          capacity: draft.restored.values.capacity ?? Number.NaN,
         }
       : {
           title: courseRun?.title ?? "",
@@ -321,7 +318,6 @@ function JobForm({
           publish: false,
           requires_contract: !internalOnly,
           claim_deadline: "",
-          capacity: 1,
           topic_ids: courseRun?.topic_ids ?? [],
           sessions: courseRun
             ? courseRun.sessions.map((session) => ({
@@ -352,7 +348,6 @@ function JobForm({
   const watchedRate = useWatch({ control, name: "amount" });
   const watchedTotal = useWatch({ control, name: "total_amount" });
   const watchedCurrency = useWatch({ control, name: "currency" });
-  const watchedCapacity = useWatch({ control, name: "capacity" });
   const selectedTopicIds = useWatch({ control, name: "topic_ids" });
   const valuesTimeZone = useWatch({ control, name: "time_zone" });
   const selectedOrganisation = useWatch({ control, name: "organisation" });
@@ -390,7 +385,7 @@ function JobForm({
       setValue("claim_deadline", suggestedDeadline);
     }
   }, [getValues, setValue, suggestedDeadline]);
-  const { fields, append, remove, replace } = useFieldArray({
+  const { fields, append, remove } = useFieldArray({
     control,
     name: "sessions",
   });
@@ -408,7 +403,7 @@ function JobForm({
         total_amount: Number.isFinite(values.total_amount)
           ? values.total_amount
           : null,
-        capacity: Number.isFinite(values.capacity) ? values.capacity : null,
+        capacity: 1,
       },
       commission: authorisedShare,
       internal_only: internalOnly,
@@ -454,7 +449,6 @@ function JobForm({
       const {
         publish,
         claim_deadline,
-        capacity,
         organisation,
         amount,
         total_amount,
@@ -486,7 +480,6 @@ function JobForm({
           terms: values.terms,
           claim_deadline: deadline,
           status: publish ? "published" : "draft",
-          ...(capacity > 1 ? { capacity } : {}),
           ...(internalOnly
             ? { own_lecturers_only: true as const }
             : {
@@ -548,21 +541,16 @@ function JobForm({
         const receipt = await draft.write(currentSnapshot(), {
           offer: payload,
           commission: percent,
-          capacity,
+          capacity: 1,
           organisation_id: organisation || null,
         });
         return courseRecordId.parse(receipt);
       }
-      const signature = JSON.stringify([
-        organisation,
-        capacity,
-        payload,
-        commissionArg,
-      ]);
+      const signature = JSON.stringify([organisation, payload, commissionArg]);
       const retryId = retry.forInput(signature);
       const { data, error } = await db().rpc("create_capacity_job", {
         p_payload: payload,
-        p_capacity: capacity,
+        p_capacity: 1,
         p_request_id: retryId,
         p_organisation_id: organisation || null,
         ...commissionArg,
@@ -840,22 +828,6 @@ function JobForm({
           />
         </Field>
       </div>
-      {Number.isFinite(Number(watchedCapacity)) &&
-        Number(watchedCapacity) >= 1 &&
-        Number.isFinite(Number(watchedTotal)) && (
-          <p className="job-life-budget">
-            <strong>
-              {lifeText(gross ? "maxGrossBudget" : "maxNetBudget")}:{" "}
-              {money(
-                (Math.round(Number(watchedTotal) * 100) *
-                  Number(watchedCapacity)) /
-                  100,
-                watchedCurrency,
-                i18n.language,
-              )}
-            </strong>
-          </p>
-        )}
       {gross && (
         <>
           <RoleFeePreview
@@ -1037,12 +1009,7 @@ function JobForm({
                   {errors.sessions && (
                     <Notice kind="error">{t("invalidTime")}</Notice>
                   )}
-                  <JobDateRange
-                    prefix="job"
-                    sessions={getValues("sessions")}
-                    onApply={replace}
-                    disabled={create.isPending}
-                  />
+
                   <SessionScroll label={t("sessions")}>
                     {fields.map((field, index) => (
                       <div className="session-form-row" key={field.id}>
@@ -1199,55 +1166,42 @@ function JobForm({
         {stepPanel(
           "compensationStep",
           <>
-            <fieldset className="offer-setup">
-              <legend>{courseText("offerSetup")}</legend>
-              <Field
-                id="job-capacity"
-                label={lifeText("positions")}
-                hint={lifeText("perPositionHint")}
-                error={Boolean(errors.capacity)}
-              >
-                <input
-                  id="job-capacity"
-                  type="number"
-                  min="1"
-                  max="20"
-                  step="1"
-                  {...register("capacity", { valueAsNumber: true })}
-                />
-              </Field>
-              {hasCompanyRoster && (
-                <div className="offer-audience">
-                  <label className="checkbox-label">
-                    <input
-                      type="checkbox"
-                      checked={internalOnly}
-                      disabled={
-                        courseRun?.company_only_course || create.isPending
-                      }
-                      aria-describedby="offer-audience-hint"
-                      onChange={(event) =>
-                        setInternalPreference(event.target.checked)
-                      }
-                    />
-                    {courseText("companyOnly")}
-                  </label>
-                  <p id="offer-audience-hint" className="muted">
-                    {courseText(
-                      courseRun?.company_only_course
-                        ? "companyAudiencePreconfigured"
-                        : "companyAudienceHelp",
-                    )}
-                  </p>
-                  {internalOnly && <p>{priceText("internalStaffing")}</p>}
-                </div>
-              )}
-              {internalOfferBlocked && (
-                <Notice kind="error">
-                  {courseText("companyRosterNeeded")}
-                </Notice>
-              )}
-            </fieldset>
+            {(hasCompanyRoster || internalOfferBlocked) && (
+              <fieldset className="offer-setup">
+                <legend>{courseText("offerSetup")}</legend>
+                {hasCompanyRoster && (
+                  <div className="offer-audience">
+                    <label className="checkbox-label">
+                      <input
+                        type="checkbox"
+                        checked={internalOnly}
+                        disabled={
+                          courseRun?.company_only_course || create.isPending
+                        }
+                        aria-describedby="offer-audience-hint"
+                        onChange={(event) =>
+                          setInternalPreference(event.target.checked)
+                        }
+                      />
+                      {courseText("companyOnly")}
+                    </label>
+                    <p id="offer-audience-hint" className="muted">
+                      {courseText(
+                        courseRun?.company_only_course
+                          ? "companyAudiencePreconfigured"
+                          : "companyAudienceHelp",
+                      )}
+                    </p>
+                    {internalOnly && <p>{priceText("internalStaffing")}</p>}
+                  </div>
+                )}
+                {internalOfferBlocked && (
+                  <Notice kind="error">
+                    {courseText("companyRosterNeeded")}
+                  </Notice>
+                )}
+              </fieldset>
+            )}
             {pricingFields &&
               (courseRun ? (
                 <fieldset>

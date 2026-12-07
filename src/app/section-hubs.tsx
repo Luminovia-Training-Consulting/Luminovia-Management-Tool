@@ -88,11 +88,11 @@ const sections = {
     ],
     [
       "delivery",
-      "Durchführung",
-      "Delivery",
+      "Klassenbuch",
+      "Class log",
       Delivery,
-      "Unterrichtstermine und Nachweise einsehen.",
-      "View teaching sessions and delivery records.",
+      "Unterricht dokumentieren und unterschriebene Einträge einsehen.",
+      "Record lessons and view signed entries.",
       "mint",
     ],
     [
@@ -159,11 +159,15 @@ export function SectionHub({
   if (roles.isError) return <ErrorState retry={() => void roles.refetch()} />;
   const deliveryByRole =
     hasTeachingRole(roles.data) || roles.data.includes("client");
+  const legacyEvidence =
+    current === "delivery" &&
+    (params.has("session") || params.get("view") === "evidence");
   const deliveryByPermission =
     permissions.isSuccess &&
     permissions.data.some(
       (permission) =>
-        permission === "courses.manage" || permission === "finance.manage",
+        permission === "courses.manage" ||
+        (legacyEvidence && permission === "finance.manage"),
     );
   const participantCourses =
     kind === "courses" && isParticipantOnly(roles.data);

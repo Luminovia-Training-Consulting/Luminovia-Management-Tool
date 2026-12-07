@@ -300,18 +300,101 @@
   padding-inline-end: 0.8rem;
 }
 
-.operations-course h2 {
-  font-size: 22px;
+.operations-course.course-card-surface {
+  display: flex;
+  flex-direction: column;
+  gap: 0.875rem;
+  padding: clamp(0.9rem, 2vw, 1.4rem);
+}
+
+.course-card-header {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: start;
+  gap: 0.75rem;
+}
+
+.course-card-symbol {
+  display: grid;
+  place-items: center;
+  inline-size: 2.5rem;
+  block-size: 2.5rem;
+  border-radius: 0.75rem;
+  background: color-mix(
+    in srgb,
+    var(--section-accent) var(--accent-wash-strong),
+    var(--surface)
+  );
+  color: var(--section-accent);
+}
+
+.course-card-identity {
+  display: grid;
+  gap: 0.35rem;
+}
+
+.course-card-identity h2 {
+  margin: 0;
+  font-size: clamp(1.125rem, 2.4vw, 1.375rem);
+  line-height: 1.28;
+  hyphens: auto;
+}
+
+/* Give long course titles and company names the full width on small phones. */
+@media (max-width: 480px) {
+  .course-card-header:has(.course-run-badges) {
+    align-items: center;
+    gap: 0.4rem 0.65rem;
+  }
+
+  .course-card-header:has(.course-run-badges) .course-card-identity {
+    display: contents;
+  }
+
+  .course-card-identity:has(.course-run-badges) > :not(.course-run-badges) {
+    grid-column: 1 / -1;
+  }
 }
 
 .operations-course p {
-  font-size: 13px;
+  margin: 0;
+  font-size: 0.875rem;
+  line-height: 1.55;
+}
+
+.operations-course .course-card-meta {
+  color: var(--muted);
+}
+
+.operations-course .course-card-description {
+  color: var(--ink);
+}
+
+.operations-course .tags {
+  gap: 0.35rem;
+}
+
+.operations-course .course-topic-chip {
+  background: var(--paper);
+  color: var(--muted);
+  font-size: 0.75rem;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 
 .operations-course > :is(.operations-actions, .course-card-actions) {
-  border-top: 1px solid var(--line);
-  margin-top: 19px;
-  padding-top: 13px;
+  border-block-start: 1px solid var(--line);
+  padding-block-start: 0.75rem;
+}
+
+.operations-course > .operations-actions {
+  margin-block-start: auto;
+}
+
+.operations-course > .course-card-actions > .button {
+  min-block-size: 44px;
+  max-inline-size: 100%;
+  white-space: normal;
 }
 
 .operations-course .button-ghost {
@@ -324,12 +407,21 @@
   text-align: start;
 }
 
-.operations-session-summary {
+.operations-course .operations-session-summary {
   display: flex;
-  gap: 8px;
+  gap: 0.5rem;
   align-items: center;
+  margin-block-start: auto;
+  padding: 0.65rem 0.75rem;
+  border-radius: 0.75rem;
+  background: var(--paper);
   color: var(--muted);
-  margin-top: 21px;
+}
+
+.operations-session-summary time {
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+  font-weight: 650;
 }
 
 .operations-session-summary > svg {
@@ -475,62 +567,6 @@
   .operations-directory ul {
     grid-template-columns: 1fr;
   }
-
-  .operations-course {
-    padding: 22px;
-  }
-}
-
-/* Course catalogue cards use the same alternating pastel accents as the design board. */
-.operations-course {
-  --course-accent: var(--mint);
-  border-top: 5px solid var(--course-accent);
-  background: linear-gradient(
-    155deg,
-    color-mix(in srgb, var(--course-accent) 22%, var(--surface)),
-    var(--surface) 50%
-  );
-  min-width: 0;
-  overflow-wrap: anywhere;
-}
-
-.operations-course:nth-child(4n + 2) {
-  --course-accent: var(--peach);
-}
-
-.operations-course:nth-child(4n + 3) {
-  --course-accent: var(--lilac);
-}
-
-.operations-course:nth-child(4n) {
-  --course-accent: var(--coral);
-}
-
-.operations-course .tags {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-
-.operations-course .tags .badge {
-  background: color-mix(in srgb, var(--course-accent) 55%, var(--surface));
-  color: var(--ink);
-  border-color: transparent;
-  padding: 4px 9px;
-}
-
-.operations-course .course-run-badges .badge {
-  white-space: normal;
-  overflow-wrap: anywhere;
-}
-
-.operations-course .section-heading > svg {
-  box-sizing: content-box;
-  padding: 9px;
-  border-radius: 12px;
-  background: color-mix(in srgb, var(--course-accent) 45%, var(--surface));
-  color: var(--ink);
-  flex-shrink: 0;
 }
 
 .company-premium-control,
@@ -1013,7 +1049,8 @@
     gap: 0.65rem 1rem;
     padding: 0.875rem 1rem;
     border: 1px solid var(--line);
-    border-radius: 0.875rem;
+    border-block-start: 4px solid var(--section-pigment);
+    border-radius: 1.25rem;
     background: var(--surface);
   }
 

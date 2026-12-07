@@ -1,10 +1,11 @@
 /**
  * Exercises consent, immutable snapshots and invoice composition against the
- * full migration history in a disposable local database with fictional actors.
+ * former amendment creation routes and retention on the current database.
  */
 import { takeoverLecturerFixtures } from "./testing/takeover-fixtures.mjs";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
+import { readFile } from "node:fs/promises";
 import { quoteSql as q, withTestDatabase } from "./testing/database.mjs";
 
 await withTestDatabase(
@@ -419,8 +420,19 @@ await withTestDatabase(
     assert.equal(month.accepted_lecturer_cost, 170);
     assert.equal(month.accepted_gross_known, 300);
     assert.equal(month.accepted_margin_known, 130);
+    await sql(await readFile(new URL(
+      "../supabase/migrations/20261207101200_single_lecturer_assignment.sql",
+      import.meta.url,
+    ), "utf8"));
+    const retainedForecast = await rpc(admin, "finance_forecast", [
+      forecastFrom,
+      forecastUntil,
+      0,
+    ]);
+    assert.deepEqual(retainedForecast.months, forecast.months);
     console.log(
-      "PASS commissioned amendments preserve gross and raw offer prices, and feed current reporting and forecasts",
+      "PASS commissioned amendments preserve gross and raw prices and still feed forecasts after migration",
     );
   },
+  { migrationsThrough: "20261207084557" },
 );

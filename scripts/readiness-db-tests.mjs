@@ -125,6 +125,7 @@ await withTestDatabase("course_readiness", async ({sql, actor}) => {
                               claimed = true,
                               prepared = true,
                               material = true,
+                              teachingOutline = true,
                               contact = true,
                               configured = true,
                               requiresContract = true,
@@ -211,6 +212,10 @@ await withTestDatabase("course_readiness", async ({sql, actor}) => {
                 ),
             );
             assert.equal(claim.status, "confirmed");
+            if (teachingOutline) {
+                const outline = await file(teacher, {kind: "material", name: "Fictional ready fixture outline.pdf"});
+                await actor(teacher, `select public.save_course_teaching_outline('${run}','${outline.version}',0)`);
+            }
             if (prepared) {
                 for (const item of (await snap(run, teacher)).prepared_days) {
                     await actor(teacher, `select public.mark_course_day_prepared('${run}','${item.day}','${item.schedule_key}')`);
@@ -255,11 +260,40 @@ await withTestDatabase("course_readiness", async ({sql, actor}) => {
     await check(
         "Confirmed complete course reaches derived 100% with immutable accepted compensation",
         async () => {
-            const {run, claim} = await create();
+            const {run, claim} = await create({teachingOutline: false});
             const before = await sql(
                 `select to_jsonb(c) from public.job_claims c where id='${claim}'`,
             );
+            const missingOutline = await snap(run);
+            assert.equal(testCheck(missingOutline, "teaching_outline").complete, false);
+            assert.ok(missingOutline.percentage < 100);
+            assert.equal(missingOutline.teaching_outlines[0].document, null);
+            const outline = await file(teacher, {kind: "material", name: "Fictional teaching outline.pdf"});
+            const replacement = await file(teacher, {kind: "material", name: "Updated fictional outline.pdf"});
+            const foreign = await file(peer, {kind: "material"});
+            const rejected = await file(teacher, {kind: "material", status: "rejected"});
+            const saveOutline = (who, version, revision) => actor(who,
+                `select public.save_course_teaching_outline('${run}','${version}',${revision})`);
+            const readOutline = (who, version) => actor(who,
+                `select public.course_teaching_outline_access('${run}','${version}')`);
+            await assert.rejects(saveOutline(peer, foreign.version, 0), /42501/);
+            await assert.rejects(saveOutline(teacher, foreign.version, 0), /42501/);
+            await assert.rejects(saveOutline(teacher, rejected.version, 0), /42501/);
+            await assert.rejects(saveOutline(admin, outline.version, 0), /42501/);
+            assert.equal(await saveOutline(teacher, outline.version, 0), "1");
+            assert.equal(await saveOutline(teacher, outline.version, 0), "1");
+            await assert.rejects(saveOutline(teacher, replacement.version, 0), /PT409/);
+            const metadata = JSON.parse(await readOutline(admin, outline.version));
+            assert.equal(metadata.version_id, outline.version);
+            assert.equal(metadata.name, "Fictional teaching outline.pdf");
+            assert.equal(metadata.object_path, undefined);
+            await assert.rejects(readOutline(peer, outline.version), /42501/);
+            await assert.rejects(readOutline(participant, outline.version), /42501/);
+            assert.equal(await saveOutline(teacher, replacement.version, 1), "2");
+            await assert.rejects(readOutline(admin, outline.version), /42501/);
+            assert.equal(JSON.parse(await readOutline(teacher, replacement.version)).name, "Updated fictional outline.pdf");
             const state = await snap(run);
+            assert.equal(testCheck(state, "teaching_outline").complete, true);
             assert.equal(state.status, "ready");
             assert.equal(state.percentage, 100);
             assert.equal(
@@ -656,6 +690,7 @@ await withTestDatabase("course_readiness", async ({sql, actor}) => {
             const company = await snap(run, otherCustomer);
             assert.equal(company.company_preparation, true);
             assert.deepEqual(company.checks.map((item) => item.code), ["delivery", "contact"]);
+            assert.equal(company.teaching_outlines, undefined);
             for (const field of ["lecturers", "tasks", "jobs", "documents"]) {
                 assert.deepEqual(company[field], []);
             }
@@ -685,7 +720,7 @@ await withTestDatabase("course_readiness", async ({sql, actor}) => {
             const state = await snap(run);
             assert.equal(testCheck(state, "contact").complete, false);
             assert.deepEqual(state.checks.filter((c) => c.applicable).map((c) => c.code),
-                ["delivery", "instructions", "sessions", "contact", "access"]);
+                ["teaching_outline", "delivery", "instructions", "sessions", "contact", "access"]);
             assert.equal(testCheck(state, "exam"), undefined);
         },
     );
@@ -747,6 +782,7 @@ await withTestDatabase("course_readiness", async ({sql, actor}) => {
             for (const table of [
                 "course_readiness_settings",
                 "course_access_preparation",
+                "course_teaching_outlines",
                 "course_readiness_tasks",
                 "course_instruction_receipts",
                 "course_readiness_requests",

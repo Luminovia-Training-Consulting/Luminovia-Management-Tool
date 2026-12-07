@@ -14,20 +14,6 @@
   gap: 0.65rem;
 }
 
-/* Expose capacity and free/accepted positions as a distinct, checkable administrative section. */
-.job-life-capacity {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.35rem 0.75rem;
-  padding: 0.625rem 0.75rem;
-  border: 1px solid var(--line);
-  border-radius: 0.6rem;
-  background: var(--paper);
-  font-size: 0.875rem;
-  color: var(--ink);
-}
-
 .job-life-actions {
   margin-block: 1rem;
 }
@@ -67,38 +53,12 @@
   overflow-wrap: anywhere;
 }
 
-.job-life-sessions {
-  margin-block-start: 0.25rem;
-}
-
-.job-life-sessions > summary,
 .job-life-settings > details > summary {
   min-block-size: 44px;
   align-content: center;
   padding-block: 0.375rem;
   cursor: pointer;
   font-weight: 600;
-}
-
-.job-life-sessions > .session-scroll {
-  padding: 0;
-  border: 0;
-  border-radius: 0.25rem;
-  background: transparent;
-}
-
-.job-life-session-list {
-  list-style: none;
-  margin: 0;
-  padding: 0 0 0.5rem 1rem;
-  display: grid;
-  gap: 0.25rem;
-  font-size: 0.875rem;
-  overflow-wrap: anywhere;
-}
-
-.job-life-session-list .badge {
-  margin-inline-start: 0.4rem;
 }
 
 .job-life-claim-actions {
@@ -129,12 +89,6 @@
 
 .job-life-dispatch > form {
   flex-basis: 100%;
-}
-
-.job-life-budget {
-  margin-block-start: 0.375rem;
-  font-size: 0.875rem;
-  color: var(--muted);
 }
 
 .job-life-group {

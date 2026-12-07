@@ -1,5 +1,5 @@
 /**
- * Browser workflows for complete job positions and accessible authorised board actions.
+ * Browser workflows for whole-job claims and accessible authorised board actions.
  * Rendered workflows are checked in isolation; this does not replace manual device/platform acceptance.
  */
 import { selectPortalPreference } from "./helpers/preferences";
@@ -10,9 +10,9 @@ import {actor, adminLogin, api, bookableLecturer, checked, login,} from "./helpe
 
 test.skip(
     process.env.PORTAL_TEST_MODE !== "1",
-    "Capacity writes require the canonical disposable project.",
+    "Job writes require the canonical disposable project.",
 );
-test("per-position creation, authorized keyboard/pointer board and partial acceptance stay connected", async ({
+test("single lecturer creation, authorized keyboard/pointer board and whole-job acceptance stay connected", async ({
                                                                                                                   page,
                                                                                                                   browser,
                                                                                                               }, testInfo) => {
@@ -48,15 +48,17 @@ test("per-position creation, authorized keyboard/pointer board and partial accep
         .fill("Fictional capacity UI academy");
     await page
         .getByLabel("Konditionen", {exact: true})
-        .fill("Fictional per-position terms for the entire teaching block");
+        .fill("Fictional terms for the entire teaching block");
     await page.getByRole("button", {name: "Weiter", exact: true}).click();
-    await page.getByLabel("Dozierendenplätze", {exact: true}).fill("3");
+    await expect(
+        page.getByLabel("Dozierendenplätze", {exact: true}),
+    ).toHaveCount(0);
     await page
         .getByLabel("Voller Auftragspreis gesamt", {exact: true})
         .fill("100.01");
     await expect(
-        page.getByText(/Maximales Unternehmensbudget:.*300,03/),
-    ).toBeVisible();
+        page.getByText(/Maximales Unternehmensbudget:/),
+    ).toHaveCount(0);
     await page.getByRole("button", {name: "Weiter", exact: true}).click();
     await page
         .getByRole("button", {name: "Auftragsentwurf speichern", exact: true})
@@ -65,14 +67,13 @@ test("per-position creation, authorized keyboard/pointer board and partial accep
     const created = await checked(
         service
             .from("jobs")
-            .select("id,capacity,capacity_basis,terms_version,status")
+            .select("id,capacity,terms_version,status")
             .eq("title", title)
             .single(),
     );
     if (!created) throw new Error("The server did not return the created offer.");
     expect(created).toMatchObject({
-        capacity: 3,
-        capacity_basis: "per_position",
+        capacity: 1,
         status: "draft",
     });
     // Saving keeps the creation route open so another offer can be entered.
@@ -223,8 +224,8 @@ test("per-position creation, authorized keyboard/pointer board and partial accep
         await login(lecturerPage, teacher.email);
         await lecturerPage.goto(`/jobs/${created.id}`);
         await expect(
-            lecturerPage.getByText("3 Plätze zur Übernahme offen", {exact: true}),
-        ).toBeVisible();
+            lecturerPage.getByText(/Platz.*zur Übernahme offen/),
+        ).toHaveCount(0);
         await lecturerPage
             .getByLabel("Konditionen akzeptieren", {exact: true})
             .check();
@@ -237,12 +238,12 @@ test("per-position creation, authorized keyboard/pointer board and partial accep
                 {exact: true},
             ),
         ).toBeVisible();
-        expect(await committedStatus()).toBe("published");
+        await expect.poll(committedStatus).toBe("filled");
         await page
             .getByRole("button", {name: "Board aktualisieren", exact: true})
             .click();
         await expect(
-            card().getByText("Dozierendenplätze: 1/3", {exact: true}),
+            board.locator('[data-board-column="filled"]').locator(`[data-offer-id="${created.id}"]`),
         ).toBeVisible();
         await expect(card().getByRole("combobox")).toHaveCount(0);
         await expect(

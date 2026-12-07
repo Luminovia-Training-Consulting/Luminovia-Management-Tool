@@ -412,7 +412,7 @@ await withTestDatabase("notification_test", async ({sql, actor}) => {
         },
     );
     await check(
-        "Partial claims and semantic no-op updates do not repeat matching-notification fanout",
+        "Complete claims and semantic no-op updates do not repeat matching-notification fanout",
         async () => {
             // Test-only instrumentation counts real INSERT attempts BEFORE preference
             // filtering and ON CONFLICT. Counting stored rows would hide wasted scans.
@@ -420,11 +420,12 @@ await withTestDatabase("notification_test", async ({sql, actor}) => {
                 `create table public.test_matching_attempts(n integer not null);insert into public.test_matching_attempts values(0);create function public.test_count_matching_attempt() returns trigger language plpgsql security definer set search_path='' as $$begin if new.kind='job_matching' then update public.test_matching_attempts set n=n+1;end if;return new;end$$;create trigger aaa_test_matching_attempt before insert on public.notifications for each row execute function public.test_count_matching_attempt()`,
             );
             try {
-                const job = await actor(
+                const createOffer = () => actor(
                     admin,
-                    `select public.create_capacity_job(${q(JSON.stringify({title: "Fictional fanout instrumentation", customer_name: "Fictional fanout client", delivery_type: "online", status: "published", amount: 100, total_amount: 100, currency: "EUR", rate_unit: "fixed_total", terms: "Fictional per-position terms", topic_ids: [matchingTopicA], sessions: [{starts_at: "2068-02-01T08:00:00Z", ends_at: "2068-02-01T09:00:00Z"}]}))}::jsonb,3,${q(randomUUID())})`,
+                    `select public.create_capacity_job(${q(JSON.stringify({title: "Fictional fanout instrumentation", customer_name: "Fictional fanout client", delivery_type: "online", status: "published", amount: 100, total_amount: 100, currency: "EUR", rate_unit: "fixed_total", terms: "Fictional per-position terms", topic_ids: [matchingTopicA], sessions: [{starts_at: "2068-02-01T08:00:00Z", ends_at: "2068-02-01T09:00:00Z"}]}))}::jsonb,1,${q(randomUUID())})`,
                     "aal1",
                 );
+                const job = await createOffer();
                 assert.ok(
                     Number(await sql("select n from public.test_matching_attempts")) > 0,
                     "Initial deferred publication still fans out using final requirements",
@@ -440,15 +441,17 @@ await withTestDatabase("notification_test", async ({sql, actor}) => {
                 assert.equal(confirmed.status, "confirmed");
                 assert.equal(
                     await sql(`select status from public.jobs where id=${q(job)}`),
-                    "published",
+                    "filled",
                 );
                 assert.equal(
                     await sql("select n from public.test_matching_attempts"),
                     "0",
-                    "A committed partial claim does not retry a publication broadcast",
+                    "A committed claim does not retry a publication broadcast",
                 );
+                const open = await createOffer();
+                await sql("update public.test_matching_attempts set n=0");
                 await sql(
-                    `update public.jobs set capacity=capacity,status=status where id=${q(job)};update public.job_requirements set topic_id=topic_id where job_id=${q(job)}`,
+                    `update public.jobs set capacity=capacity,status=status where id=${q(open)};update public.job_requirements set topic_id=topic_id where job_id=${q(open)}`,
                 );
                 assert.equal(
                     await sql("select n from public.test_matching_attempts"),
@@ -456,7 +459,7 @@ await withTestDatabase("notification_test", async ({sql, actor}) => {
                     "No-op job/requirement writes do not fan out",
                 );
                 await sql(
-                    `update public.jobs set claim_deadline='2068-01-31T08:00:00Z' where id=${q(job)}`,
+                    `update public.jobs set claim_deadline='2068-01-31T08:00:00Z' where id=${q(open)}`,
                 );
                 assert.ok(
                     Number(await sql("select n from public.test_matching_attempts")) > 0,
@@ -464,7 +467,7 @@ await withTestDatabase("notification_test", async ({sql, actor}) => {
                 );
                 await sql("update public.test_matching_attempts set n=0");
                 await sql(
-                    `insert into public.job_requirements(job_id,topic_id)values(${q(job)},${q(matchingTopicB)})`,
+                    `insert into public.job_requirements(job_id,topic_id)values(${q(open)},${q(matchingTopicB)})`,
                 );
                 assert.ok(
                     Number(await sql("select n from public.test_matching_attempts")) > 0,

@@ -9,7 +9,7 @@ import {
   useSearchParams,
 } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useForm, useFieldArray, useWatch } from "react-hook-form";
+import { useForm, useFieldArray } from "react-hook-form";
 import { z } from "zod";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useTranslation } from "react-i18next";
@@ -44,7 +44,6 @@ import {
 } from "./api";
 import type { AssignmentChangeAction } from "./schema";
 import { useRequest } from "./use-request";
-import { JobDateRange } from "../jobs/session-range";
 import "./i18n";
 import "./changes.css";
 const mutationErrorMessage = new Map([
@@ -98,12 +97,12 @@ const formSchema = z.object({
 const customerFormSchema = formSchema.extend({ terms: z.string().max(12000) });
 /** Edit one captured draft snapshot. Polling does not replace reviewed fields;
  * zoned inputs become explicit instants before the server revalidates them. */
-export function ChangeForm({
+function ChangeForm({
   candidates,
   original,
   initialClaim,
   initialCancel = false,
-  rangeEditor = false,
+  canManageSchedule,
   onSavingChange,
   onDone,
 }: {
@@ -111,7 +110,7 @@ export function ChangeForm({
   original?: AssignmentChange;
   initialClaim?: string;
   initialCancel?: boolean;
-  rangeEditor?: boolean;
+  canManageSchedule: boolean;
   onSavingChange: (saving: boolean) => void;
   onDone: (id?: string) => void;
 }) {
@@ -143,12 +142,15 @@ export function ChangeForm({
     (original?.proposed ?? candidate?.current ?? source)?.location_hidden,
   );
   const linkedCourse = Boolean(source?.course_run_id);
-  const scheduleEditable =
-    !linkedCourse ||
-    (original?.schedule_editable ?? candidate?.schedule_editable ?? false);
   const zone = source?.time_zone ?? "Europe/Berlin";
   const customerView =
     original?.customer_view ?? candidate?.customer_view ?? false;
+  const scheduleEditable =
+    (Boolean(original) ||
+      customerView ||
+      (linkedCourse && canManageSchedule)) &&
+    (!linkedCourse ||
+      (original?.schedule_editable ?? candidate?.schedule_editable ?? false));
   const sharedSchedule =
     original?.shared_schedule_only ?? candidate?.shared_schedule_only ?? false;
   const sessionCountEditable = !linkedCourse || sharedSchedule;
@@ -167,14 +169,10 @@ export function ChangeForm({
         )
       : [],
   );
-  const sharedCommercial = Boolean(
-    original?.shared_commercial_editable ??
-    candidate?.shared_commercial_editable,
-  );
+  const sharedCommercial = original?.shared_commercial_editable ?? false;
   const commercialFields =
-    !customerView && (!sharedSchedule || sharedCommercial);
-  const canPrice =
-    commercialFields && (original?.can_price ?? candidate?.can_price ?? false);
+    Boolean(original) && !customerView && (!sharedSchedule || sharedCommercial);
+  const canPrice = commercialFields && (original?.can_price ?? false);
   const commissioned =
     original?.commissioned ?? candidate?.commissioned ?? false;
   const defaults = (s: AssignmentSnapshot | undefined) => ({
@@ -207,12 +205,7 @@ export function ChangeForm({
     resolver: zodResolver(commercialFields ? formSchema : customerFormSchema),
     defaultValues: defaults(source),
   });
-  const sessions = useWatch({
-    control,
-    name: "sessions",
-    disabled: !rangeEditor,
-  });
-  const { fields, append, remove, replace } = useFieldArray({
+  const { fields, append, remove } = useFieldArray({
     control,
     name: "sessions",
   });
@@ -477,7 +470,7 @@ export function ChangeForm({
       )}
       {!scheduleEditable ? (
         <p className="muted">
-          {t(sharedSchedule ? "sharedUnavailable" : "linkedSessions")}
+          {t(sharedSchedule ? "sharedUnavailable" : "fixedSchedule")}
         </p>
       ) : (
         <fieldset className="changes-sessions" disabled={save.isPending}>
@@ -490,30 +483,6 @@ export function ChangeForm({
           )}
           {startedSessions.size > 0 && (
             <p className="muted">{t("sharedStartedSessions")}</p>
-          )}
-          {rangeEditor && startedSessions.size === 0 && (
-            <JobDateRange
-              key={selected}
-              prefix="change"
-              sessions={sessions ?? []}
-              requiredCount={
-                sessionCountEditable ? undefined : source?.sessions.length
-              }
-              disabled={save.isPending || !online}
-              onApply={(next) => {
-                replace(
-                  next.map((slot) => ({
-                    ...slot,
-                    sourceIndex:
-                      sessions?.find(
-                        (session) =>
-                          session.starts_at === slot.starts_at &&
-                          session.ends_at === slot.ends_at,
-                      )?.sourceIndex ?? null,
-                  })),
-                );
-              }}
-            />
           )}
           {fields.map((item, index) => {
             const started =
@@ -923,7 +892,7 @@ export function ChangeRequestsPage() {
           </div>
         )}
         <Button asChild variant="secondary">
-          <Link to="/delivery">{t("deliveryEvidence")}</Link>
+          <Link to="/delivery">{t("classLog")}</Link>
         </Button>
       </div>
       {!online && <Notice kind="error">{t("offline")}</Notice>}
@@ -1153,6 +1122,9 @@ export function ChangeRequestsPage() {
             original={edit ?? undefined}
             initialClaim={initialClaim}
             initialCancel={startingCancellation}
+            canManageSchedule={
+              permissions.isSuccess && permissions.data.includes("jobs.manage")
+            }
             onSavingChange={setSavingDraft}
             onDone={(change) => {
               if (change) {

@@ -332,6 +332,25 @@
   border-top: 3px solid var(--course-group-colour);
 }
 
+/* Accommodate long company names beside the labelled course phase. */
+.learning-course-card-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.45rem 0.75rem;
+}
+
+.learning-course-card-header .course-card-label {
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+}
+
+.learning-course-card-header svg {
+  flex-shrink: 0;
+  color: var(--section-accent);
+}
+
 .learning-card h3 {
   margin: 0;
   font-size: clamp(1.1rem, 2vw, 1.35rem);

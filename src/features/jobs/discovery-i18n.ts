@@ -22,7 +22,7 @@ const de = {
     "Fachgebiete (ODER innerhalb der Themen; weitere Filter gelten zusätzlich)",
   includeHistory: "Vergangene, abgelaufene und belegte Aufträge einbeziehen",
   historyHint:
-    "Standardmäßig erscheinen nur veröffentlichte Aufträge mit zukünftigen Terminen, freier Kapazität und gültiger Frist.",
+    "Standardmäßig erscheinen veröffentlichte Aufträge, die du noch übernehmen kannst und deren Termine in der Zukunft liegen.",
   zone: "Zeitzone der Datumssuche",
   dateHint:
     "Es zählen Überschneidungen mit einzelnen Terminen an den gewählten lokalen Kalendertagen, keine terminfreien Lücken zwischen Kurstagen.",
@@ -51,7 +51,7 @@ const de = {
     "Summe aller tatsächlichen Sitzungsdauern, einschließlich Minutenanteilen.",
   available: "Ohne Überschneidung in meinem Kalender",
   availableHint:
-    "Zeigt offene zukünftige Aufträge, deren Termine nicht mit deinen privaten Terminen, Sperrzeiten oder aktiven Zuweisungen kollidieren.",
+    "Zeigt offene Aufträge, deren Termine zu deinem Kalender passen.",
   apply: "Filter anwenden",
   reset: "Filter zurücksetzen",
   more: "Weitere Aufträge laden",
@@ -101,7 +101,7 @@ const en: Record<keyof typeof de, string> = {
   topics: "Expertise (OR within topics; other filters still apply)",
   includeHistory: "Include past, expired and filled offers",
   historyHint:
-    "By default, only published offers with future sessions, open capacity and a valid deadline appear.",
+    "By default, the list shows published assignments with future sessions and terms still open for acceptance.",
   zone: "Date search time zone",
   dateHint:
     "Dates match overlaps with individual sessions on the selected local calendar days, excluding gaps between teaching days.",
@@ -128,8 +128,7 @@ const en: Record<keyof typeof de, string> = {
   maxHours: "Maximum teaching hours",
   hoursHint: "Sum of actual session durations, including partial hours.",
   available: "No overlap in my calendar",
-  availableHint:
-    "Shows open upcoming offers whose sessions fit around your private events, blocked time and active assignments.",
+  availableHint: "Shows open assignments whose sessions fit your calendar.",
   apply: "Apply filters",
   reset: "Reset filters",
   more: "Load more offers",

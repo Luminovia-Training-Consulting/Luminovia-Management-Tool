@@ -22,7 +22,6 @@ export const offerInput = z.object({
   publish: z.boolean(),
   requires_contract: z.boolean(),
   claim_deadline: z.string(),
-  capacity: z.number().int().min(1).max(20),
   topic_ids: z.array(z.string()),
   sessions: z
     .array(

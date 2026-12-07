@@ -14,6 +14,7 @@ node scripts/offer-creator-drafts-db-tests.mjs
 node scripts/training-commercial-db-tests.mjs
 node scripts/training-operational-presets-db-tests.mjs
 node scripts/training-delivery-db-tests.mjs
+node scripts/course-lesson-log-db-tests.mjs
 node scripts/training-control-db-tests.mjs
 node scripts/lecturer-matching-db-tests.mjs
 node scripts/course-takeover-db-tests.mjs
@@ -24,6 +25,7 @@ node scripts/person-rating-db-tests.mjs
 node scripts/chat-retention-db-tests.mjs
 node scripts/job-publication-window-db-tests.mjs
 node scripts/training-course-reuse-db-tests.mjs
+node scripts/jobs-capacity-db-tests.mjs
 node scripts/partial-replacement-db-tests.mjs
 node scripts/company-lecturer-access-db-tests.mjs
 node scripts/sales-pipeline-retirement-db-tests.mjs

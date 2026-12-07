@@ -106,3 +106,10 @@ The review used the existing Luminovia palette and rounded panels. Help places a
 Chromium checks with fictional records covered 320, 390 and 1440 pixel viewports, German and English, and both themes. They checked text fit, action size, focus, filter reset and the accepted-answer shortcut. The public help browser suite passed all six desktop/mobile cases against the production build, including scoped accessibility checks and the absence of private backend requests. The dashboard checks confirmed multiple upcoming assignments, the teaching day, the four shortcuts and the external billing label on narrow and wide layouts.
 
 The dashboard's additional monthly metric was checked at 320, 390 and 1440 pixels. It showed the scheduled monthly hours, two separate fictional currency amounts and four shortcut links. The teaching day appeared above the longer lists. Its 44-pixel disclosure opened and closed by keyboard. The invoice toolbar kept its filter trigger in place when opening on mobile. Invoice search, filter reset and the empty-results message were checked with keyboard focus and axe.
+
+
+## 2026-12-07 — Course cards and staffing
+
+Course and learning cards use rounded panels with visible status labels and matching accents. Management keeps a table on desktop and receives compact cards on smaller screens. At 320 pixels, long titles use the full card width on their own row.
+
+The scoped Chromium review rendered seven combinations of German or English, light or dark mode and widths of 320, 390 and 1440 pixels. It verified that cards fit the viewport, status colours remain distinct and the mobile action menu opens and closes by keyboard. Scoped axe checks passed with representative local data.
