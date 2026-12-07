@@ -66,13 +66,13 @@ const lmsHelpGuides: GuideModule[] = [
       de: [
         "Wähle unter LMS → Kurse den dir zugewiesenen Kurs. Prüfe die Termine, veröffentliche die Begrüßung und hinterlege bei Bedarf den Meetinglink.",
         "Lade die Unterlagen hoch. Nach der Format- und Inhaltsprüfung gib die richtige Fassung für die gewünschte Gruppe frei. Bei aktiviertem Malware-Schutz erfolgt eine zusätzliche Prüfung vor der Freigabe.",
-        "Gliedere den Kurs in Module und Lektionen und verwende Aufgaben oder Mini-Quiz für Übungen. Wähle unter LMS → Prüfungen den Kurs, um eine Klausur vorzubereiten oder Abgaben zu korrigieren. Im Klassenbuch dokumentierst du den Unterricht.",
+        "Gliedere den Kurs in Module und Lektionen und verwende Aufgaben oder Mini-Quiz für Übungen. Wähle unter LMS → Prüfungen den Kurs, um eine Klausur vorzubereiten oder Abgaben zu korrigieren. Im Klassenbuch dokumentierst du den Unterricht. Unter LMS → Kurschat findest du den Gruppenchat eines Premiumkurses.",
         "Wähle in der Anwesenheitsliste den Termin und speichere die Einträge.",
       ],
       en: [
         "Choose your assigned course under LMS → Courses. Check the sessions, publish a welcome and add a meeting link if needed.",
         "Upload your materials. After format and content validation, share the correct version with the intended group. Malware scanning also applies if enabled for this installation.",
-        "Organise the course into modules and lessons and use tasks or mini quizzes for practice. Under LMS → Exams, choose the course to prepare an exam or grade submissions. Record lessons in the Class log.",
+        "Organise the course into modules and lessons and use tasks or mini quizzes for practice. Under LMS → Exams, choose the course to prepare an exam or grade submissions. Record lessons in the Class log. Find the group chat for a Premium course under LMS → Course chat.",
         "Select the session in the attendance register and save its entries.",
       ],
     },
@@ -158,19 +158,19 @@ const lmsHelpGuides: GuideModule[] = [
       en: "Enable Premium LMS for a company",
     },
     summary: {
-      de: "Admins schalten den Lernbereich gezielt pro Unternehmen frei.",
-      en: "Administrators enable the learning workspace for each company.",
+      de: "Admins erteilen die Premium-Berechtigung. Management und Admins können dem Unternehmen die Bedienung überlassen.",
+      en: "Administrators grant Premium access. Administrators and management can let the company control its own activation.",
     },
     steps: {
       de: [
         "Öffne als Admin Verwaltung → Unternehmen und wähle das aktive Unternehmen.",
-        "Wähle den Schalter Premium LMS, prüfe die Auswirkungen und bestätige den Wechsel. Kontrolliere anschließend den Status Premium LMS EIN.",
-        "Öffne die Teilnehmendenliste oder den betroffenen Kurs und prüfe die freigegebenen Aktionen mit dem vorgesehenen Konto.",
+        "Erteile die Berechtigung unter Premium LMS und bestätige den Wechsel. Erlaube bei Bedarf unter LMS für dieses Unternehmen die Selbstverwaltung.",
+        "Ein berechtigtes Firmenkonto kann danach im Unternehmensportal die Premium-Funktionen aktivieren oder pausieren. Verwende für jede Person ein eigenes Konto unter Mitarbeitendenkonten in der Verwaltung.",
       ],
       en: [
         "As an admin, open Administration → Companies and select the active company.",
-        "Choose the Premium LMS switch, review the effect and confirm the change. Check that the resulting status is Premium LMS ON.",
-        "Open the participant roster or affected course and verify the available actions with the intended account.",
+        "Grant the entitlement under Premium LMS and confirm it. To delegate control, enable self-service in LMS for the selected company.",
+        "An authorised company account can then activate or pause Premium in the company portal. Use a separate account for each employee under Employee accounts in Administration.",
       ],
     },
     problem: {
@@ -180,11 +180,11 @@ const lmsHelpGuides: GuideModule[] = [
     resolution: {
       de: [
         "Prüfe die Rolle Admin und ob das Unternehmen aktiv ist. Bei einem Konflikt lade den aktuellen Status, bevor du erneut bestätigst.",
-        "Bei deaktiviertem Premium LMS wird der Lernzugriff gesperrt. Die Verwaltung kann den gespeicherten Datenstand des Unternehmens prüfen.",
+        "Beim Pausieren bleiben Standard-Materialien, Klassen und Teilnehmende verfügbar. Die Verwaltung kann die gespeicherten Premium-Inhalte prüfen.",
       ],
       en: [
         "Check the admin role and whether the company is active. After a conflict, reload the current setting before confirming again.",
-        "Disabling Premium LMS blocks learning access. Administration can review the company's retained data.",
+        "Pausing Premium keeps Standard materials, classes and participants available. Administration can review the company's retained Premium data.",
       ],
     },
     keywords: [

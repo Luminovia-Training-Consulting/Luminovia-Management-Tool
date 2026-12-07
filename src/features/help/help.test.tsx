@@ -240,6 +240,16 @@ describe("public bilingual help", () => {
         /Verwaltung → Unternehmen und wähle das aktive Unternehmen/,
       ),
     ).toBeVisible();
+    expect(
+      screen.getByText(
+        /im Unternehmensportal die Premium-Funktionen aktivieren/,
+      ),
+    ).toBeVisible();
+    expect(
+      screen.getByText(
+        /Standard-Materialien, Klassen und Teilnehmende verfügbar/,
+      ),
+    ).toBeVisible();
     await act(async () => router.navigate("/help?topic=security"));
     expect(
       screen.getByText(/mit deiner E-Mail-Adresse und deinem Passwort/),
