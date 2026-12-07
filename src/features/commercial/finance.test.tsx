@@ -446,6 +446,26 @@ it("keeps invoice search and recovery visible when advanced filters are closed",
   ).toBeVisible();
 });
 
+it("keeps invoice review open when a pending search narrows to that invoice", async () => {
+  invoices = [
+    { ...invoice(), status: "submitted" },
+    { ...invoice(), id: "invoice-b", number: "FICTIONAL-002" },
+  ];
+  view(["/admin/finance"], ["management"]);
+  const search = await screen.findByRole("searchbox", {
+    name: "Rechnungen durchsuchen",
+  });
+  const target = screen.getByRole("heading", { name: "FICTIONAL-001" });
+  const card = within(target.closest("article")!);
+  await userEvent.click(card.getByRole("button", { name: "Rechnung prüfen" }));
+  // Model the deferred search committing after the user opened the review.
+  fireEvent.change(search, { target: { value: "FICTIONAL-001" } });
+  await waitFor(() =>
+    expect(screen.queryByText("FICTIONAL-002")).not.toBeInTheDocument(),
+  );
+  expect(screen.getByRole("dialog", { name: "Rechnung prüfen" })).toBeVisible();
+});
+
 it("hides cached monthly earnings when the server no longer permits the read", async () => {
   const client = view();
   const trend = { name: "Monatliche Entwicklung" };

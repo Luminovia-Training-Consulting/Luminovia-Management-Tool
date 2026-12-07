@@ -1673,7 +1673,7 @@ export function FinancePage({
             </div>
             {visibleInvoices.length ? (
               <FinanceRows
-                key={JSON.stringify([
+                filterKey={JSON.stringify([
                   needle,
                   invoiceStatus,
                   invoiceLabel,
