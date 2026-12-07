@@ -26,6 +26,7 @@ import { ProgressRing } from "../../components/progress-ring";
 import { PageNotFound } from "../../components/page-not-found";
 import { Button } from "../../components/ui/button";
 import { courseCardAccents } from "../../components/course-card-accent";
+import "../../components/course-card.css";
 import { useOnline } from "../../lib/online";
 import { dateTime } from "../../lib/dates";
 import { isDatabasePermissionDenied } from "../../lib/database-errors";

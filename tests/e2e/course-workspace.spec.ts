@@ -284,6 +284,14 @@ async function reloadWithdrawnPackage(page: Page, format: "scorm" | "h5p") {
 test("the LMS opens one selected course and keeps each tool in its workspace", async ({page}, info) => {
     const f = await fixture();
     const workspace = `/courses/${f.run}/workspace`;
+    const secondTitle = `Fictional Networking course ${f.token}`;
+    const secondTemplate = randomUUID();
+    await checked(f.service.from("course_templates").insert({id: secondTemplate, title: secondTitle}));
+    await checked(f.service.from("course_runs").insert({
+        template_id: secondTemplate,
+        organisation_id: f.org,
+        time_zone: "Europe/Berlin",
+    }));
     await adminLogin(page, f.manager);
     await page.goto("/lms");
     const search = page.getByRole("searchbox", {name: "Kurse suchen"});
@@ -293,7 +301,17 @@ test("the LMS opens one selected course and keeps each tool in its workspace", a
         return input.getBoundingClientRect().left + Number.parseFloat(getComputedStyle(input).paddingInlineStart) > icon.right;
     })).toBe(true);
     await search.fill(f.token);
-    await expect(page.getByRole("heading", {name: f.title, exact: true})).toBeVisible();
+    // Computed colours on a direct load catch a missing shared stylesheet, even
+    // when the JSX still emits the hue variable for each card.
+    const card = page.getByRole("listitem").filter({has: page.getByRole("heading", {name: f.title, exact: true})});
+    const secondCard = page.getByRole("listitem").filter({has: page.getByRole("heading", {name: secondTitle, exact: true})});
+    await expect(card).toHaveCSS("border-top-width", "4px");
+    await expect(secondCard).toHaveCSS("border-top-width", "4px");
+    const cardColour = await card.evaluate((element) => getComputedStyle(element).borderTopColor);
+    await expect(secondCard).not.toHaveCSS("border-top-color", cardColour);
+    await search.fill(f.title);
+    await expect(secondCard).toHaveCount(0);
+    await expect(card).toHaveCSS("border-top-color", cardColour);
     await page.getByRole("link", {name: `Kurs öffnen · ${f.title}`, exact: true}).click();
     await expect(page).toHaveURL(workspace + "#course-overview");
     const mobile = info.project.name.startsWith("mobile");
