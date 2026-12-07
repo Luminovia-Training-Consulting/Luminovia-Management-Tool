@@ -131,8 +131,8 @@ describe("course template and run-backed offer contracts", () => {
     }
     for (const [capacity, allowed] of [
       [1, true],
-      [2, true],
-      [20, true],
+      [2, false],
+      [20, false],
       [0, false],
       [2.5, false],
       [21, false],
