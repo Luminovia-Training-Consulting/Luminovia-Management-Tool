@@ -113,3 +113,9 @@ The dashboard's additional monthly metric was checked at 320, 390 and 1440 pixel
 Course and learning cards use rounded panels with visible status labels and matching accents. Management keeps a table on desktop and receives compact cards on smaller screens. At 320 pixels, long titles use the full card width on their own row.
 
 The scoped Chromium review rendered seven combinations of German or English, light or dark mode and widths of 320, 390 and 1440 pixels. It verified that cards fit the viewport, status colours remain distinct and the mobile action menu opens and closes by keyboard. Scoped axe checks passed with representative local data.
+
+## 2026-12-07 — Course workspace navigation
+
+The course workspace uses visible, colour-accented groups on desktop and a labelled section selector on mobile. Course-specific links focus the selected section after loading. The schedule, enrolments, participants, classes, course materials, teaching team, class log, exam setup and grading have distinct destinations.
+
+Chromium rendered eight combinations of role, language, light or dark theme, and widths of 320, 390 and 1440 pixels using fictional course responses. Every checked section opened in the viewport with keyboard focus. The examined views fit their containers and passed scoped axe checks. PostgreSQL separately verified course-scoped class log pagination and lecturer, management and company permissions. Academy route tests verified that links to schedule and materials are restored after sign-in.

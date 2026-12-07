@@ -1652,39 +1652,53 @@ it("rejects internal paths in the dedicated app without making protected backend
   expect(fake.from).not.toHaveBeenCalled();
 });
 
-it("waits for authentication before restoring the signed-out visitor's course link", async () => {
-  fake.actor = null;
-  const page = open(`/courses/${id}/workspace#course-materials`);
-  expect(
-    await screen.findByRole("heading", { name: "Fictional Academy" }),
-  ).toBeVisible();
-  // The login panel replaces the global footer during the redirect.
-  expect(new Set(fake.rpc.mock.calls.map(([name]) => name))).toEqual(
-    new Set([
+it.each([
+  ["materials", "Materials", "Scanned workbook.pdf"],
+  ["schedule", "Course dates", "Course dates"],
+])(
+  "restores the requested %s section after authentication",
+  async (section, link, visibleText) => {
+    fake.actor = null;
+    const page = open(`/courses/${id}/workspace#course-${section}`);
+    expect(
+      await screen.findByRole("heading", { name: "Fictional Academy" }),
+    ).toBeVisible();
+    // The login panel replaces the global footer during the redirect.
+    expect(new Set(fake.rpc.mock.calls.map(([name]) => name))).toEqual(
+      new Set([
+        "academy_public_branding",
+        "academy_public_brand_links",
+        "academy_public_logo",
+      ]),
+    );
+    expect(fake.rpc).toHaveBeenCalledWith(
       "academy_public_branding",
+      {},
+      { get: true },
+    );
+    expect(fake.rpc).toHaveBeenCalledWith(
       "academy_public_brand_links",
-      "academy_public_logo",
-    ]),
-  );
-  expect(fake.rpc).toHaveBeenCalledWith(
-    "academy_public_branding",
-    {},
-    { get: true },
-  );
-  expect(fake.rpc).toHaveBeenCalledWith(
-    "academy_public_brand_links",
-    {},
-    { get: true },
-  );
-  fake.actor = "fictional-learner";
-  page.rerender();
-  expect(await screen.findByText("Scanned workbook.pdf")).toBeVisible();
-  expect(fake.rpc).toHaveBeenCalledWith("course_workspace", { p_run_id: id });
-  expect(screen.getByRole("link", { name: "Materials" })).toHaveAttribute(
-    "aria-current",
-    "location",
-  );
-});
+      {},
+      { get: true },
+    );
+    fake.actor = "fictional-learner";
+    page.rerender();
+    await waitFor(
+      () => {
+        const active = document.getElementById(`course-${section}`);
+        expect(active).toHaveFocus();
+        expect(
+          within(active!).getByText(visibleText, { exact: true }),
+        ).toBeVisible();
+      },
+      { timeout: 5000 },
+    );
+    expect(fake.rpc).toHaveBeenCalledWith("course_workspace", { p_run_id: id });
+    expect(
+      screen.getByRole("link", { name: link, exact: true }),
+    ).toHaveAttribute("aria-current", "location");
+  },
+);
 
 it("shows customer legal links before sign-in in German", async () => {
   await i18n.changeLanguage("de");
