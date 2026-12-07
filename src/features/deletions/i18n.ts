@@ -191,6 +191,7 @@ const pairs: Record<string, [string, string]> = {
     "This deletion is irreversible. There is no trash or restore.",
   ],
   impact: ["Umfang der Löschung", "Deletion impact"],
+  plannedImpact: ["Geplanter Löschumfang", "Planned deletion impact"],
   courseDeliveryCascade: [
     "Die Bestätigung löscht diese Durchführung mit den oben aufgeführten Zuweisungen, Chaträumen und zugehörigen Einträgen.",
     "Confirmation deletes this course run together with the assignments, chat rooms and related records listed above.",
@@ -209,9 +210,9 @@ const pairs: Record<string, [string, string]> = {
     "Prüfe hier die gespeicherten Termine der Durchführung. Bei gebundenen Aufträgen findest du die Terminänderung im jeweiligen Auftrag.",
     "Review the sessions saved for this run. For linked assignments, open the assignment to change its schedule.",
   ],
-  draftCourseDatesIncluded: [
-    "Diese ungenutzten Kurstermine werden zusammen mit dem Entwurf gelöscht. Für spätere Durchführungen kannst du die Kursvorlage weiterverwenden.",
-    "These unused sessions will be deleted with the draft. The course template is available for future runs.",
+  courseDatesIncluded: [
+    "Die aufgeführten Kurstermine gehören zur Löschung dieser Durchführung. Die Kursvorlage kannst du für weitere Durchführungen verwenden.",
+    "Deleting this run includes the listed sessions. You can reuse the course template for future runs.",
   ],
   reviewCourseSessions: ["Zu den Kursterminen", "Go to course sessions"],
   linkedCourseRuns: [
@@ -304,7 +305,14 @@ const pairs: Record<string, [string, string]> = {
   assignment: ["Zuweisungen", "Assignments"],
   organisation: ["Unternehmen", "Organisations"],
   organisation_contact: ["Unternehmenskontakte", "Organisation contacts"],
-  courseContactSettings: ["Kurskontakt", "Course contact"],
+  courseContactSettings: ["Kurskontakt-Zuordnungen", "Course contact links"],
+  courseEnrolments: ["Kursteilnahmen", "Course enrolments"],
+  courseAttendance: ["Anwesenheitseinträge", "Attendance entries"],
+  courseAttendanceEvidence: ["Anwesenheitsnachweise", "Attendance evidence"],
+  courseEvaluations: ["Kursevaluationen", "Course evaluations"],
+  courseExamResults: ["Prüfungsergebnisse", "Exam results"],
+  teachingTimesheets: ["Leistungsnachweise", "Teaching timesheets"],
+  supportTickets: ["Supporttickets", "Support tickets"],
   courseCreatorDrafts: ["Kurserstellungsdaten", "Course creation records"],
   courseDeliverySettings: ["Kursdurchführung", "Course delivery settings"],
   sessionDeliverySettings: ["Termindetails", "Session delivery settings"],

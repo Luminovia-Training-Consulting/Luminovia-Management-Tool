@@ -40,6 +40,7 @@ import { presetBaseTotal } from "../commercial/training-commercial-api";
 import {
   commissionAccessQuery,
   commissionKeys,
+  authoredPlatformShareDefault,
   parseCourseCommission,
 } from "../commercial/commission-api";
 import "../commercial/platform-i18n";
@@ -53,6 +54,7 @@ import {
 import {
   courseRecordId,
   courseTemplateFormSchema,
+  templateTeachingUnitMinutes,
   type CourseRunOfferPayload,
 } from "../operations/course-building-block-schema";
 import {
@@ -142,6 +144,19 @@ function JobForm({
   // Keep the reviewed source stable while editing money. A background refetch
   // must not silently replace the schedule or bypass the server revision check.
   const [courseRun] = useState(initialSource);
+  const [templateBudgetTotal] = useState(() => {
+    const budget = courseRun?.planningBudget;
+    if (!budget || !courseRun) return null;
+    return presetBaseTotal(
+      {
+        base_rate: budget.amount.toFixed(2),
+        rate_unit: budget.rate_unit ?? "fixed_total",
+        configuration: { unit_minutes: templateTeachingUnitMinutes },
+      },
+      courseRun.sessions,
+      courseRun.time_zone,
+    );
+  });
   const [step, setStep] = useState<OfferStep>(
     courseRun?.startAtCompensation ? "compensationStep" : "detailsStep",
   );
@@ -177,9 +192,21 @@ function JobForm({
   const pricing = useQuery(commissionAccessQuery(actor));
   const fullFinance = Boolean(pricing.data?.can_manage_gross);
   const scopedPricing = Boolean(pricing.data?.can_manage_own_course_pricing);
-  const [commission, setCommission] = useState(
-    draft?.restored?.commission ?? "",
+  const legacyBlankShare =
+    draft?.restored?.commission === "" &&
+    draft.restored.values.total_amount != null;
+  const defaultOfferShare = legacyBlankShare
+    ? undefined
+    : authoredPlatformShareDefault(pricing.data);
+  const defaultShare = defaultOfferShare?.toString() ?? "";
+  const [enteredCommission, setCommission] = useState<string | null>(
+    draft?.restored?.commission || null,
   );
+  const commission = enteredCommission ?? defaultShare;
+  // An old draft with an entered amount and no explicit split keeps its
+  // reviewed basis. New drafts record the explicit default before autosave.
+  const authorisedShare =
+    fullFinance || scopedPricing ? commission || defaultShare : "";
   const [appliedPreset, setAppliedPreset] = useState(
     draft?.restored?.preset ?? null,
   );
@@ -202,8 +229,8 @@ function JobForm({
   // An internal-only draft must not silently become billable if its roster disappears.
   const internalOfferBlocked = internalOnly && !hasCompanyRoster;
   const gross =
-    !internalOnly && (fullFinance || (scopedPricing && commission !== ""));
-  const percent = gross ? parseCourseCommission(commission) : null;
+    !internalOnly && (fullFinance || (scopedPricing && authorisedShare !== ""));
+  const percent = gross ? parseCourseCommission(authorisedShare) : null;
   const commissionArg = percent === null ? {} : { p_platform_percent: percent };
   const organisations = useQuery({ ...orgQuery(actor), enabled: !courseRun });
   const courseCompanyId = courseRun?.organisation_id;
@@ -287,9 +314,9 @@ function JobForm({
           location: courseRun?.location ?? "",
           time_zone: courseRun?.time_zone ?? "Europe/Berlin",
           amount: courseRun?.planningBudget?.amount ?? Number.NaN,
-          total_amount: courseRun?.planningBudget?.amount ?? Number.NaN,
+          total_amount: templateBudgetTotal ?? Number.NaN,
           currency: courseRun?.planningBudget?.currency ?? "EUR",
-          rate_unit: "fixed_total",
+          rate_unit: courseRun?.planningBudget?.rate_unit ?? "fixed_total",
           terms: "",
           publish: false,
           requires_contract: !internalOnly,
@@ -383,7 +410,7 @@ function JobForm({
           : null,
         capacity: Number.isFinite(values.capacity) ? values.capacity : null,
       },
-      commission,
+      commission: authorisedShare,
       internal_only: internalOnly,
       preset: appliedPreset && {
         id: appliedPreset.id,
@@ -716,6 +743,7 @@ function JobForm({
             if (!courseRun) setDone(false);
           }}
           netWhenBlank={!fullFinance}
+          defaultShare={defaultOfferShare}
           disabled={create.isPending}
         />
       )}
@@ -727,6 +755,7 @@ function JobForm({
               courseRun.planningBudget.currency,
               i18n.language,
             ),
+            basis: t(courseRun.planningBudget.rate_unit ?? "fixed_total"),
           })}
         </p>
       )}
@@ -1484,10 +1513,13 @@ export function CourseOfferForm({
     ...commissionAccessQuery(actor),
     enabled: Boolean(allowed),
   });
+  const canSeedBudget =
+    pricing.data?.can_manage_gross ||
+    pricing.data?.can_manage_own_course_pricing;
   const budget = useQuery(
     templatePlanningBudgetQuery(
       actor,
-      pricing.data?.can_manage_gross ? course.data?.template_id : undefined,
+      canSeedBudget ? course.data?.template_id : undefined,
     ),
   );
   if (permissions.isError)
@@ -1505,7 +1537,7 @@ export function CourseOfferForm({
         </Button>
       </>
     );
-  if (pricing.isPending || (pricing.data?.can_manage_gross && budget.isPending))
+  if (pricing.isPending || (canSeedBudget && budget.isPending))
     return <Loading />;
   if (budget.isError) return <ErrorState retry={() => void budget.refetch()} />;
   return (

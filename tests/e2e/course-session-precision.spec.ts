@@ -202,29 +202,16 @@ test("retained course editing preserves exact timestamps and reviewed schedule c
         await expect(reopened.getByLabel("End 1", {exact: true})).toHaveValue(
             "2030-10-27T03:15",
         );
-        await reopened.getByText("Plan sessions", {exact: true}).press("Enter");
-        await reopened.getByLabel("Date selection").selectOption("dates");
-        await reopened.getByLabel("Specific teaching dates", {exact: true}).fill("2030-11-04\n2030-11-05");
-        await reopened.getByRole("button", {name: "Preview sessions", exact: true}).click();
-        await expect(reopened.getByRole("status").filter({hasText: "Proposed sessions (2)"})).toBeVisible();
-        await expect(reopened.getByLabel("Start 1", {exact: true})).toHaveValue("2030-10-27T02:30");
-        await reopened.getByRole("button", {name: "Replace sessions in form", exact: true}).click();
-        await expect(reopened.getByLabel("Start 2", {exact: true})).toHaveValue("2030-11-05T09:00");
-        await reopened.getByText("Edit multiple sessions", {exact: true}).click();
-        await reopened.getByRole("group", {name: "Select sessions"}).getByRole("checkbox").nth(1).check();
-        await reopened.getByLabel("Shift by calendar days").fill("-1");
-        await reopened.getByRole("button", {name: "Review session changes"}).click();
-        await expect(reopened.getByText("Check the selected sessions and times. Their times must be unambiguous and non-overlapping.")).toBeVisible();
-        await expect(reopened.getByRole("button", {name: "Apply session changes"})).toHaveCount(0);
-        await reopened.getByLabel("Shift by calendar days").fill("2");
-        await reopened.getByRole("button", {name: "Review session changes"}).click();
-        await expect(reopened.getByLabel("Start 2", {exact: true})).toHaveValue("2030-11-05T09:00");
-        await reopened.getByRole("button", {name: "Apply session changes"}).click();
-        await expect(reopened.getByLabel("Start 1", {exact: true})).toHaveValue("2030-11-04T09:00");
-        await expect(reopened.getByLabel("Start 2", {exact: true})).toHaveValue("2030-11-07T09:00");
+        await expect(reopened.getByText("Plan sessions", {exact: true})).toHaveCount(0);
+        await reopened.getByLabel("Start 1", {exact: true}).fill("2030-11-04T09:00");
+        await reopened.getByLabel("End 1", {exact: true}).fill("2030-11-04T17:00");
+        await reopened.getByRole("button", {name: "Add session", exact: true}).click();
+        await expect(reopened.getByLabel("Start 2", {exact: true})).toBeFocused();
+        await reopened.getByLabel("Start 2", {exact: true}).fill("2030-11-07T09:00");
+        await reopened.getByLabel("End 2", {exact: true}).fill("2030-11-07T17:00");
         await expect.poll(() => reopened.evaluate((element) => element.scrollWidth <= element.clientWidth + 1)).toBe(true);
         const audit = await new AxeBuilder({page})
-            .include(".operations-schedule-planner")
+            .include(".course-session-fields")
             .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"])
             .analyze();
         expect(audit.violations).toEqual([]);

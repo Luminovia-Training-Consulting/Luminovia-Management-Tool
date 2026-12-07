@@ -924,10 +924,16 @@ const pairs: Record<string, [string, string]> = {
     "Default budget (optional)",
   ],
   courseTemplateBudgetAmount: ["Geplanter Gesamtbetrag", "Planned total"],
+  courseTemplateBudgetUnit: ["Abrechnung", "Pricing basis"],
+  courseTemplateBudgetRate: ["Geplanter Satz", "Planned rate"],
   courseTemplateBudgetCurrency: ["Währung", "Currency"],
   courseTemplateBudgetHint: [
-    "Vorschlag für neue Aufträge. Bestehende Aufträge und bestätigte Beträge ändern sich dadurch nicht.",
-    "Suggested for new assignments. Existing assignments and confirmed amounts stay unchanged.",
+    "Der Satz und die Währung werden für neue Aufträge vorgeschlagen. Du kannst den Betrag im Auftrag prüfen und ändern.",
+    "New assignments use the suggested rate and currency. You can review and change the amount in the assignment.",
+  ],
+  courseTemplateBudgetTeachingUnit: [
+    "Für die Vorschau zählt eine Unterrichtseinheit {{minutes}} Minuten.",
+    "The preview uses {{minutes}} minutes per teaching unit.",
   ],
   courseTemplateBudgetInvalid: [
     "Gib einen positiven Betrag mit höchstens zwei Nachkommastellen ein.",

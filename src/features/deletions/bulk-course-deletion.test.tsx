@@ -175,7 +175,11 @@ it("reviews both selected courses and uses one confirmation for their existing d
 it("blocks the whole selection before making any deletion request when a course is protected", async () => {
   const { user } = setup({ blockedId: courses[1].id });
   const dialog = await review(user);
-  await dialog.findByText(/Payments: 1/);
+  const blocker = await dialog.findByText("Payments: 1");
+  const impact = dialog.getByText("Planned deletion impact");
+  expect(
+    blocker.compareDocumentPosition(impact) & Node.DOCUMENT_POSITION_FOLLOWING,
+  ).toBeTruthy();
   const submit = dialog.queryByRole("button", {
     name: "Delete selected courses",
   });

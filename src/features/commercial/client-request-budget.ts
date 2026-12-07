@@ -2,10 +2,12 @@
 import { DateTime } from "luxon";
 import { validZone } from "../../lib/dates";
 import type { SessionWindow } from "../jobs/session-schedule";
+import { elapsedRateQuote } from "./scheduled-rate";
 
 export const clientRequestBudgetUnits = [
   "per_teaching_unit",
   "per_day",
+  "per_hour",
   "fixed_total",
 ] as const;
 export type ClientRequestBudgetUnit = (typeof clientRequestBudgetUnits)[number];
@@ -60,6 +62,12 @@ export function clientRequestBudgetQuote(
     return null;
   if (unit === "fixed_total") return { total: amount, quantity: 1 };
   if (!sessions?.length || !validZone(zone)) return null;
+  if (unit === "per_hour") {
+    const quote = elapsedRateQuote(BigInt(cents), sessions, 60);
+    return quote && quote.total > 0 && quote.total <= maxBudgetCents / 100
+      ? quote
+      : null;
+  }
 
   const quantity =
     unit === "per_teaching_unit"

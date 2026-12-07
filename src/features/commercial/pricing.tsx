@@ -20,6 +20,7 @@ import {
   type CommissionAccess,
   commissionAccessQuery,
   commissionKeys,
+  authoredPlatformShareDefault,
   type CommissionRecord,
   commissionReportJobQuery,
   offerPolicyQuery,
@@ -284,6 +285,7 @@ export function CourseCommissionField({
   disabled,
   required,
   netWhenBlank,
+  defaultShare,
 }: {
   id: string;
   value: string;
@@ -291,19 +293,24 @@ export function CourseCommissionField({
   disabled?: boolean;
   required?: boolean;
   netWhenBlank?: boolean;
+  defaultShare?: number;
 }) {
   const { t } = useTranslation("platform");
   return (
     <Field
       id={id}
       label={t("courseCommission")}
-      hint={t(
-        required
-          ? "courseCommissionRequired"
-          : netWhenBlank
-            ? "courseCommissionNetHint"
-            : "courseCommissionHint",
-      )}
+      hint={
+        defaultShare !== undefined
+          ? t("courseCommissionDefault", { percent: defaultShare })
+          : t(
+              required
+                ? "courseCommissionRequired"
+                : netWhenBlank
+                  ? "courseCommissionNetHint"
+                  : "courseCommissionHint",
+            )
+      }
       error={Number.isNaN(parseCourseCommission(value))}
     >
       <input
@@ -314,6 +321,9 @@ export function CourseCommissionField({
         step="0.01"
         required={required}
         value={value}
+        placeholder={
+          defaultShare === undefined ? undefined : String(defaultShare)
+        }
         onChange={(event) => onChange(event.target.value)}
         disabled={disabled}
       />
@@ -635,9 +645,13 @@ export function PublishClientRequest({
   const online = useOnline();
   const client = useQueryClient();
   const access = useQuery(commissionAccessQuery(actor));
-  const [commission, setCommission] = useState("");
+  const defaultShare = authoredPlatformShareDefault(access.data);
+  const [enteredCommission, setCommission] = useState<string | null>(null);
+  const commission = enteredCommission ?? defaultShare?.toString() ?? "";
   const internal = request.gross_total_amount === null;
-  const percent = internal ? null : parseCourseCommission(commission);
+  const percent = internal
+    ? null
+    : (parseCourseCommission(commission) ?? defaultShare ?? null);
   const [terms, setTerms] = useState("");
   const publish = useMutation({
     mutationFn: async () => {
@@ -679,6 +693,7 @@ export function PublishClientRequest({
           value={commission}
           onChange={setCommission}
           disabled={publish.isPending}
+          defaultShare={defaultShare}
         />
       )}
       {!internal && (

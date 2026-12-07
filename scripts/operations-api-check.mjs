@@ -198,7 +198,15 @@ await withApiFixture(async ({actor, checked, defer, passwordOnly, service, sql, 
         assert.equal(await checked(company.client.rpc("course_template_planning_budget", target), "Hide unrelated template budget from company"), null);
         await checked(save(course), "Save template without a budget change");
         assert.deepEqual(await checked(admin.client.rpc("course_template_planning_budget", target), "Preserve template budget"), budget);
+        for (const rate_unit of ["per_hour", "per_day", "per_teaching_unit"]) {
+            const rate = { ...budget, rate_unit };
+            await checked(save({ ...course, planning_budget: rate }), "Set template rate and basis");
+            assert.deepEqual(await checked(admin.client.rpc("course_template_planning_budget", target), "Read template rate and basis"), rate);
+            assert.equal(await checked(lecturer.client.rpc("course_template_planning_budget", target), "Hide the stored template rate from lecturer"), null);
+        }
         assert.equal((await save({ ...course, planning_budget: { amount: 1250.455, currency: "EUR" } })).error.code, "22023");
+        assert.equal((await save({ ...course, planning_budget: { ...budget, rate_unit: "per_month" } })).error.code, "22023");
+        assert.equal((await save({ ...course, planning_budget: { ...budget, platform_percent: 10 } })).error.code, "22023");
         await checked(save({ ...course, planning_budget: null }), "Clear template budget");
         assert.equal(await checked(admin.client.rpc("course_template_planning_budget", target), "Read cleared budget"), null);
     });

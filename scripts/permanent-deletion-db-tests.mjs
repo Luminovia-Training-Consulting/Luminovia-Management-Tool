@@ -234,6 +234,68 @@ await withTestDatabase("permanent_deletion", async ({sql, actor}) => {
         assert.equal(await sql(`select count(*) from public.organisations where id=${q(company)}`), "1");
         assert.equal(await sql(`select count(*) from public.profiles where id=${q(owner)}`), "1");
     });
+    await check("Unused draft with nine dates, a contact link and seven autosaved offers is removable", async () => {
+        const [company, contact, template, run, sibling, retainedDraft] = Array.from({length: 6}, randomUUID);
+        const drafts = Array.from({length: 7}, randomUUID);
+        await sql(`insert into public.organisations(id,name) values(${q(company)},'Fictional shared course customer');
+          insert into public.organisation_contacts(id,organisation_id,name,email)
+            values(${q(contact)},${q(company)},'Fictional course contact','course-contact@example.invalid');
+          insert into public.course_templates(id,title,owner_organisation_id)
+            values(${q(template)},'Fictional cloud course template',${q(company)});
+          insert into public.course_runs(id,template_id,organisation_id) values
+            (${q(run)},${q(template)},${q(company)}),(${q(sibling)},${q(template)},${q(company)});
+          insert into public.course_sessions(course_run_id,starts_at,ends_at)
+            select ${q(run)},'2044-03-01 09:00+00'::timestamptz + n * interval '1 day',
+              '2044-03-01 12:00+00'::timestamptz + n * interval '1 day' from generate_series(0,8) n;
+          insert into public.course_sessions(course_run_id,starts_at,ends_at)
+            values(${q(sibling)},'2044-04-01 09:00+00','2044-04-01 12:00+00');
+          insert into private.course_workspace_settings(run_id,contact_id) values
+            (${q(run)},${q(contact)}),(${q(sibling)},${q(contact)});
+          insert into private.company_dispatch_settings(organisation_id,contact_id) values(${q(company)},${q(contact)});`);
+
+        // Autosaves belong to the exact course even before an offer exists.
+        const revisions = new Map();
+        for (const course of [run, sibling]) {
+            const source = await call(manager, "course_run_job_defaults", q(course));
+            assert.equal(source.sessions.length, course === run ? 9 : 1);
+            revisions.set(course, source.source_revision);
+        }
+        const save = (who, course, draft, revision, title) => call(who, "training_offer_creator_draft_action",
+            `${q(course)},${q(draft)},${revision},'save',${q(JSON.stringify({values: {title}, source_revision: revisions.get(course)}))}::jsonb`);
+        for (const [index, draft] of drafts.entries()) {
+            const result = await save(index === 0 ? admin : manager, run, draft, 0, `Fictional autosave ${index + 1}`);
+            assert.equal(result.state, "editing");
+            assert.equal(result.job_id, null);
+        }
+        await save(manager, sibling, retainedDraft, 0, "Fictional retained draft");
+
+        const stale = await plan("course_run", run, manager);
+        await save(manager, run, drafts[1], 1, "Fictional amended autosave");
+        await expectCode(confirm(stale, manager), "40001");
+        const preview = await plan("course_run", run, manager);
+        assert.deepEqual(preview.blockers, []);
+        assert.equal(preview.can_confirm, true);
+        assert.equal(preview.counts["public.course_runs"], 1);
+        assert.equal(preview.counts["public.course_sessions"], 9);
+        assert.equal(preview.counts["private.course_workspace_settings"], 1);
+        assert.equal(preview.counts["private.training_offer_creator_drafts"], 7);
+        assert.equal(preview.counts["public.organisation_contacts"] ?? 0, 0);
+        assert.equal(preview.counts["public.jobs"] ?? 0, 0);
+
+        const operation = await confirm(preview, manager);
+        await expectCode(save(manager, run, randomUUID(), 0, "Fictional late autosave"), "55000");
+        const execution = await permit(operation, manager);
+        await worker("apply", key(operation, execution));
+        assert.equal((await worker("complete", `${key(operation, execution)},true,true`)).status, "completed");
+        assert.equal(await sql(`select count(*) from public.course_runs where id=${q(run)}`), "0");
+        assert.equal(await sql(`select count(*) from public.course_sessions where course_run_id=${q(run)}`), "0");
+        assert.equal(await sql(`select count(*) from private.training_offer_creator_drafts where course_run_id=${q(run)}`), "0");
+        assert.equal(await sql(`select contact_id from private.course_workspace_settings where run_id=${q(sibling)}`), contact);
+        assert.equal(await sql(`select contact_id from private.company_dispatch_settings where organisation_id=${q(company)}`), contact);
+        assert.equal(await sql(`select count(*) from public.organisation_contacts where id=${q(contact)}`), "1");
+        assert.equal(await sql(`select count(*) from public.course_templates where id=${q(template)}`), "1");
+        assert.equal(await sql(`select count(*) from private.training_offer_creator_drafts where id=${q(retainedDraft)}`), "1");
+    });
     await check("Approved course deletion includes unused weighted grading policies and preserves used evidence", async () => {
         const [template, unused, sibling, reviewed, released, excused] = Array.from({length: 6}, randomUUID);
         const policy = (run, version = 1) => `insert into private.course_weighted_policies

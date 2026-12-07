@@ -87,6 +87,28 @@ import "./platform.css";
 
 /** Validate form input locally; the server independently enforces permissions, references and business-state constraints. */
 const priceAmount = z.number().min(0.01).max(1_000_000).multipleOf(0.01);
+const requestBudgetCopy = {
+  fixed_total: {
+    amount: "requestBudgetFixedAmount",
+    hint: null,
+    calculation: null,
+  },
+  per_day: {
+    amount: "requestBudgetDayAmount",
+    hint: "requestBudgetDaysHint",
+    calculation: "requestBudgetDayCalculation",
+  },
+  per_hour: {
+    amount: "requestBudgetHourAmount",
+    hint: "requestBudgetHoursHint",
+    calculation: "requestBudgetHourCalculation",
+  },
+  per_teaching_unit: {
+    amount: "requestBudgetUnitAmount",
+    hint: "requestBudgetUnitsHint",
+    calculation: "requestBudgetUnitCalculation",
+  },
+} as const;
 
 const schema = z
   .object({
@@ -200,6 +222,7 @@ function RequestForm({
         timeZone,
         brief.teaching_units,
       );
+  const budgetCopy = requestBudgetCopy[rateUnit];
   const roster = useQuery(companyLecturersQuery(actor, organisationId));
   const showInternalAudience = Boolean(
     !roster.isError && roster.data?.members.length,
@@ -526,13 +549,7 @@ function RequestForm({
             </Field>
             <Field
               id="request-rate"
-              label={t(
-                rateUnit === "per_day"
-                  ? "requestBudgetDayAmount"
-                  : rateUnit === "per_teaching_unit"
-                    ? "requestBudgetUnitAmount"
-                    : "requestBudgetFixedAmount",
-              )}
+              label={t(budgetCopy.amount)}
               error={Boolean(form.formState.errors.gross_amount)}
             >
               <input
@@ -560,14 +577,8 @@ function RequestForm({
               </select>
             </Field>
           </div>
-          {rateUnit !== "fixed_total" && (
-            <p className="muted commercial-small">
-              {t(
-                rateUnit === "per_day"
-                  ? "requestBudgetDaysHint"
-                  : "requestBudgetUnitsHint",
-              )}
-            </p>
+          {budgetCopy.hint && (
+            <p className="muted commercial-small">{t(budgetCopy.hint)}</p>
           )}
           <output
             className="platform-request-budget-total"
@@ -579,17 +590,15 @@ function RequestForm({
                 <strong>
                   {money(budgetQuote.total, currency, i18n.language)}
                 </strong>
-                {rateUnit !== "fixed_total" && (
+                {budgetCopy.calculation && (
                   <small>
-                    {t(
-                      rateUnit === "per_day"
-                        ? "requestBudgetDayCalculation"
-                        : "requestBudgetUnitCalculation",
-                      {
-                        count: budgetQuote.quantity,
-                        rate: money(amount, currency, i18n.language),
-                      },
-                    )}
+                    {t(budgetCopy.calculation, {
+                      count: budgetQuote.quantity,
+                      hours: new Intl.NumberFormat(i18n.language, {
+                        maximumFractionDigits: 3,
+                      }).format(budgetQuote.quantity),
+                      rate: money(amount, currency, i18n.language),
+                    })}
                   </small>
                 )}
               </>

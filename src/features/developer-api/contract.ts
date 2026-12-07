@@ -1867,7 +1867,7 @@ const nativePaths = {
     "native_course_template_planning_budget",
     "Courses",
     "Read the optional planning budget for a course template",
-    "Requires finance pricing authority for this template or the authorised company role for its own template. Returns null when the template has no planning budget. The amount is an editable default and does not change accepted fees.",
+    "Requires course management permission or the authorised company role for its own template. Returns a planning amount, the original currency and an optional rate basis. An omitted rate basis means a fixed total. Returns null for an unavailable budget. The planning default does not change accepted fees.",
     { p_template_id: uuid },
     z.toJSONSchema(courseTemplatePlanningBudgetSchema.nullable()),
   ),

@@ -141,7 +141,17 @@ it("starts from the selected company and submits the entered rate and currency",
     expect.anything(),
   );
   const budget = within(dialog.getByRole("group", { name: "Budget" }));
+  await user.selectOptions(budget.getByLabelText("Abrechnung"), "per_hour");
+  await user.type(
+    budget.getByLabelText("Höchstbetrag pro Unterrichtsstunde"),
+    "125.01",
+  );
+  expect(budget.getByRole("status")).toHaveTextContent(
+    "× 6 Unterrichtsstunden",
+  );
+  expect(budget.getByRole("status")).toHaveTextContent("750,06");
   await user.selectOptions(budget.getByLabelText("Abrechnung"), "per_day");
+  await user.clear(budget.getByLabelText("Höchstbetrag pro Unterrichtstag"));
   await user.type(
     budget.getByLabelText("Höchstbetrag pro Unterrichtstag"),
     "125.01",

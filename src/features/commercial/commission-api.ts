@@ -251,6 +251,16 @@ export const companyMonthlySpendingQuery = (
     refetchInterval: 15000,
   });
 
+/** Initial platform share for a newly authored billable offer. */
+export const defaultNewOfferPlatformShare = 50;
+
+/** Use the fallback for new offers without an explicitly configured private policy. */
+export function authoredPlatformShareDefault(access?: CommissionAccess) {
+  return access?.can_manage_gross && access.policy_configured
+    ? undefined
+    : defaultNewOfferPlatformShare;
+}
+
 /** Empty restores the captured role and individual pricing workflow. */
 export function parseCourseCommission(value: string): number | null {
   if (value === "") return null;

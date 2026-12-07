@@ -1167,8 +1167,12 @@ it("opens the company library directly and saves new and existing company templa
     within(dialog).getByLabelText("Titel", { exact: true }),
     "Linux practice day",
   );
+  await userEvent.selectOptions(
+    within(dialog).getByLabelText("Abrechnung"),
+    "per_hour",
+  );
   await userEvent.type(
-    within(dialog).getByLabelText("Geplanter Gesamtbetrag"),
+    within(dialog).getByLabelText("Geplanter Satz"),
     "1250,45",
   );
   await userEvent.selectOptions(
@@ -1184,7 +1188,11 @@ it("opens the company library directly and saves new and existing company templa
     p_payload: expect.objectContaining({
       owner_organisation_id: companyId,
       title: "Linux practice day",
-      planning_budget: { amount: 1250.45, currency: "AUD" },
+      planning_budget: {
+        amount: 1250.45,
+        currency: "AUD",
+        rate_unit: "per_hour",
+      },
     }),
   });
 

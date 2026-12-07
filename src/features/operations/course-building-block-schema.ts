@@ -21,11 +21,23 @@ export const courseTemplateFormSchema = z.object({
 });
 
 const amount = z.number().min(0.01).max(9999999999.99).multipleOf(0.01);
+export const courseOfferRateUnitSchema = z.enum([
+  "per_day",
+  "per_teaching_unit",
+  "per_hour",
+  "fixed_total",
+]);
+export const templateTeachingUnitMinutes = 45;
 
 /** A template's optional planning estimate is separate from signed and accepted offers. */
 export const courseTemplatePlanningBudgetSchema = z.strictObject({
   amount,
   currency: z.enum(currencyCodes),
+  rate_unit: courseOfferRateUnitSchema
+    .optional()
+    .describe(
+      "Pricing basis. An omitted unit is a fixed total; template teaching units are 45 minutes.",
+    ),
 });
 export type CourseTemplatePlanningBudget = z.infer<
   typeof courseTemplatePlanningBudgetSchema
@@ -95,12 +107,6 @@ export type JobBuildingBlockSource = NonNullable<
 >;
 
 export const courseOfferCurrencySchema = z.enum(currencyCodes);
-export const courseOfferRateUnitSchema = z.enum([
-  "per_day",
-  "per_teaching_unit",
-  "per_hour",
-  "fixed_total",
-]);
 const commonOfferFields = {
   source_revision: sourceRevision,
   title: templateFields.title

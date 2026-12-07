@@ -2,6 +2,7 @@
 import { z } from "zod";
 import { DateTime } from "luxon";
 import { db } from "../../lib/supabase";
+import { elapsedRateQuote } from "./scheduled-rate";
 
 import {
   trainingCommercialPresetSchema,
@@ -86,7 +87,9 @@ export async function trainingAssignmentCompensation(claimId: string) {
 
 /** Price the initial form value with integer cents from the reviewed schedule. */
 export function presetBaseTotal(
-  preset: CommercialPreset,
+  preset: Pick<CommercialPreset, "base_rate" | "rate_unit"> & {
+    configuration: Pick<CommercialPreset["configuration"], "unit_minutes">;
+  },
   sessions: readonly { starts_at: string; ends_at: string }[],
   zone: string,
 ) {
@@ -113,20 +116,11 @@ export function presetBaseTotal(
     }
     return Number(cents * BigInt(localDays.size)) / 100;
   }
-  const milliseconds = sessions.reduce(
-    (total, session) =>
-      total + Date.parse(session.ends_at) - Date.parse(session.starts_at),
-    0,
-  );
-  if (!Number.isSafeInteger(milliseconds) || milliseconds <= 0) return null;
-  const millisecondsPerUnit = BigInt(
-    (preset.rate_unit === "per_hour" ? 60 : preset.configuration.unit_minutes) *
-      60_000,
-  );
   return (
-    Number(
-      (cents * BigInt(milliseconds) + millisecondsPerUnit / 2n) /
-        millisecondsPerUnit,
-    ) / 100
+    elapsedRateQuote(
+      cents,
+      sessions,
+      preset.rate_unit === "per_hour" ? 60 : preset.configuration.unit_minutes,
+    )?.total ?? null
   );
 }

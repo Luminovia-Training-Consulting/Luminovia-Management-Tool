@@ -310,6 +310,13 @@ function resourceLabel(
     training_course_delivery: "courseDeliverySettings",
     training_session_delivery: "sessionDeliverySettings",
     course_prepared_days: "coursePreparationConfirmations",
+    course_enrolments: "courseEnrolments",
+    course_attendance: "courseAttendance",
+    course_attendance_evidence: "courseAttendanceEvidence",
+    course_evaluations: "courseEvaluations",
+    course_exam_results: "courseExamResults",
+    teaching_timesheets: "teachingTimesheets",
+    support_tickets: "supportTickets",
     company_dispatch_settings: "companyDispatchContactSettings",
     course_templates: "course_template",
     course_runs: "course_run",
@@ -336,25 +343,49 @@ function resourceLabel(
   return t(aliases[raw] ?? raw, { defaultValue: t("resources") });
 }
 
-/** Show the server's per-course impact and blockers inside a batch review. */
+/** Put actual server blockers first and use their resource names, before listing the prospective scope. */
+function DeletionBlockers({ plan }: { plan: DeletionPreview }) {
+  const { t } = useTranslation("deletions");
+  if (!plan.blockers.length) return null;
+  return (
+    <Notice kind="error">
+      <div className="deletion-blockers">
+        <strong>{t("blockers")}</strong>
+        <ul>
+          {plan.blockers.map(({ kind, count }, index) => (
+            <li key={index}>
+              {t("count", { name: resourceLabel(kind, t), count })}
+            </li>
+          ))}
+        </ul>
+        {plan.kind === "organisation_contact" &&
+          plan.blockers.some(({ kind }) =>
+            ["course_workspace_settings", "company_dispatch_settings"].includes(
+              kind.split(".").at(-1) ?? kind,
+            ),
+          ) && <p>{t("replaceContactBeforeDeletion")}</p>}
+      </div>
+    </Notice>
+  );
+}
+
+/** Show the server's per-course impact after its blockers inside a batch review. */
 export function DeletionImpactList({ plan }: { plan: DeletionPreview }) {
   const { t } = useTranslation("deletions");
   return (
-    <ul>
-      {Object.entries(plan.counts)
-        .filter(([, count]) => count > 0)
-        .map(([kind, count]) => (
-          <li key={kind}>
-            {t("count", { name: resourceLabel(kind, t), count })}
-          </li>
-        ))}
-      {plan.blockers.map(({ kind, count }, index) => (
-        <li className="deletion-bulk-blocker" key={index}>
-          {t("blockers")} ·{" "}
-          {t("count", { name: resourceLabel(kind, t), count })}
-        </li>
-      ))}
-    </ul>
+    <>
+      <DeletionBlockers plan={plan} />
+      {plan.blockers.length > 0 && <strong>{t("plannedImpact")}</strong>}
+      <ul>
+        {Object.entries(plan.counts)
+          .filter(([, count]) => count > 0)
+          .map(([kind, count]) => (
+            <li key={kind}>
+              {t("count", { name: resourceLabel(kind, t), count })}
+            </li>
+          ))}
+      </ul>
+    </>
   );
 }
 
@@ -570,7 +601,14 @@ function DeletionDialog({
         ) : (
           <>
             <h3>{targetLabel(preview.data, t)}</h3>
-            <h4>{t("impact")}</h4>
+            <DeletionBlockers plan={preview.data} />
+            <h4>
+              {t(
+                preview.data.can_confirm && !preview.data.blockers.length
+                  ? "impact"
+                  : "plannedImpact",
+              )}
+            </h4>
             <dl className="deletion-counts">
               {Object.entries(preview.data.counts)
                 .filter(([, count]) => count > 0)
@@ -587,29 +625,6 @@ function DeletionDialog({
                 preview.data.counts["public.chat_rooms"] > 0) && (
                 <p>{t("courseDeliveryCascade")}</p>
               )}
-            {preview.data.blockers.length > 0 && (
-              <Notice kind="error">
-                <strong>{t("blockers")}</strong>
-                <p>{t("blocked")}</p>
-                <ul>
-                  {preview.data.blockers.map((blocker, index) => (
-                    <li key={index}>
-                      {t("count", {
-                        name: resourceLabel(blocker.kind, t),
-                        count: blocker.count,
-                      })}
-                    </li>
-                  ))}
-                </ul>
-                {target.kind === "organisation_contact" &&
-                  preview.data.blockers.some(({ kind }) =>
-                    [
-                      "course_workspace_settings",
-                      "company_dispatch_settings",
-                    ].includes(kind.split(".").at(-1) ?? kind),
-                  ) && <p>{t("replaceContactBeforeDeletion")}</p>}
-              </Notice>
-            )}
             {target.kind === "course_run" &&
               preview.data.blockers.length > 0 &&
               Boolean(target.linkedJobs?.length) && (
@@ -666,7 +681,7 @@ function DeletionDialog({
               <>
                 {target.kind === "course_run" &&
                   preview.data.counts["public.course_sessions"] > 0 && (
-                    <p>{t("draftCourseDatesIncluded")}</p>
+                    <p>{t("courseDatesIncluded")}</p>
                   )}
                 <label className="deletion-ack">
                   <input
@@ -710,7 +725,10 @@ function DeletionDialog({
               <Notice>{t("blocked")}</Notice>
             )}
             {expired && <Notice kind="error">{t("expires")}</Notice>}
-            {(expired || change.isError) && (
+            {(expired ||
+              change.isError ||
+              !preview.data.can_confirm ||
+              preview.data.blockers.length > 0) && (
               <Button
                 type="button"
                 variant="secondary"

@@ -100,7 +100,9 @@ async function open() {
       name: "Endgültig löschen: Fictional workshop",
     }),
   );
-  await screen.findByText("Umfang der Löschung");
+  await screen.findByRole("heading", {
+    name: /^(Umfang der Löschung|Geplanter Löschumfang)$/,
+  });
 }
 
 async function acknowledge() {
@@ -395,6 +397,74 @@ describe("permanent deletion confirmation", () => {
     expect(
       state.request.mock.calls.some(([path]) => path === "deletions/confirm"),
     ).toBe(false);
+  });
+
+  it("puts the actual attendance blocker before a course draft's proposed impact", async () => {
+    const label = "Fictional cloud course";
+    let blocked = true;
+    access = { can_admin: true, kinds: ["course_run"] };
+    const initial = state.request.getMockImplementation()!;
+    state.request.mockImplementation((...args) =>
+      args[0] === "deletions/preview"
+        ? Promise.resolve({
+            ...preview,
+            kind: "course_run",
+            id: "course-a",
+            label,
+            counts: {
+              "public.course_runs": 1,
+              "public.course_sessions": 9,
+              "private.course_workspace_settings": 1,
+              "private.training_offer_creator_drafts": 7,
+            },
+            can_confirm: !blocked,
+            blockers: blocked
+              ? [
+                  {
+                    code: "referenced",
+                    kind: "private.course_attendance",
+                    count: 1,
+                  },
+                ]
+              : [],
+          })
+        : initial(...args),
+    );
+    setup(
+      <PermanentDeleteAction kind="course_run" id="course-a" label={label} />,
+    );
+    await userEvent.click(
+      await screen.findByRole("button", {
+        name: `Endgültig löschen: ${label}`,
+      }),
+    );
+    const dialog = within(screen.getByRole("dialog"));
+    const blocker = await dialog.findByRole("alert");
+    const impact = dialog.getByRole("heading", {
+      name: "Geplanter Löschumfang",
+    });
+    expect(
+      blocker.compareDocumentPosition(impact) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    expect(within(blocker).getByText("Anwesenheitseinträge: 1")).toBeVisible();
+    expect(
+      within(blocker).queryByText(/Auftragsentwürfe|Kurskontakt|Kurstermine/),
+    ).not.toBeInTheDocument();
+    expect(dialog.getByText("Kurskontakt-Zuordnungen")).toBeVisible();
+    expect(dialog.getByText("Auftragsentwürfe")).toBeVisible();
+    expect(dialog.queryByRole("checkbox")).not.toBeInTheDocument();
+    blocked = false;
+    await userEvent.click(
+      dialog.getByRole("button", { name: "Neue Vorschau laden" }),
+    );
+    expect(
+      await dialog.findByRole("heading", { name: "Umfang der Löschung" }),
+    ).toBeVisible();
+    expect(dialog.getByRole("checkbox")).not.toBeChecked();
+    expect(
+      dialog.getByRole("button", { name: "Jetzt unwiderruflich löschen" }),
+    ).toBeDisabled();
   });
   it("requires a fresh explicit review after a changed-scope rejection", async () => {
     const initial = state.request.getMockImplementation()!;

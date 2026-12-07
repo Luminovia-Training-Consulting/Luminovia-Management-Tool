@@ -144,6 +144,10 @@ const pairs: Record<string, [string, string]> = {
     "Höchstbetrag pro Unterrichtstag",
     "Maximum amount per teaching day",
   ],
+  requestBudgetHourAmount: [
+    "Höchstbetrag pro Unterrichtsstunde",
+    "Maximum amount per teaching hour",
+  ],
   requestBudgetUnitAmount: [
     "Höchstbetrag pro Unterrichtseinheit",
     "Maximum amount per teaching unit",
@@ -161,6 +165,14 @@ const pairs: Record<string, [string, string]> = {
     "{{rate}} × {{count}} Unterrichtstage",
     "{{rate}} × {{count}} teaching days",
   ],
+  requestBudgetHourCalculation_one: [
+    "{{rate}} × {{hours}} Unterrichtsstunde",
+    "{{rate}} × {{hours}} teaching hour",
+  ],
+  requestBudgetHourCalculation_other: [
+    "{{rate}} × {{hours}} Unterrichtsstunden",
+    "{{rate}} × {{hours}} teaching hours",
+  ],
   requestBudgetUnitCalculation_one: [
     "{{rate}} × {{count}} Unterrichtseinheit",
     "{{rate}} × {{count}} teaching unit",
@@ -172,6 +184,10 @@ const pairs: Record<string, [string, string]> = {
   requestBudgetDaysHint: [
     "Jeder geplante Unterrichtstag zählt einmal.",
     "Each scheduled teaching day counts once.",
+  ],
+  requestBudgetHoursHint: [
+    "Die Dauer der geplanten Unterrichtstermine wird anteilig berechnet.",
+    "The total is prorated from the duration of the scheduled sessions.",
   ],
   requestBudgetUnitsHint: [
     "Maßgeblich ist die Anzahl der Unterrichtseinheiten in den Kursdetails.",
@@ -341,6 +357,10 @@ const pairs: Record<string, [string, string]> = {
   courseCommission: [
     "Plattformanteil für diesen Auftrag (%)",
     "Platform share for this offer (%)",
+  ],
+  courseCommissionDefault: [
+    "Standard sind {{percent}} %. Der Anteil gilt je Position und bestimmt das Dozierendenhonorar.",
+    "The default is {{percent}}%. The share applies per position and determines the lecturer fee.",
   ],
   courseCommissionHint: [
     "Leer lassen, um Rollen- und individuelle Honorare zu verwenden. Ein eingetragener Anteil gilt für jede Position dieses Angebots und legt das sichtbare Dozierendenhonorar fest.",

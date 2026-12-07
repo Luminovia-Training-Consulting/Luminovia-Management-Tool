@@ -208,7 +208,7 @@ test("client full-fee request becomes a net-only lecturer assignment with immuta
             budget.getByLabel("Höchstbetrag für den Auftrag", {exact: true}),
         ).toBeEmpty();
         await expect(budget.getByRole("spinbutton")).toHaveCount(1);
-        await expect(pricingBasis.getByRole("option")).toHaveCount(3);
+        await expect(pricingBasis.getByRole("option")).toHaveCount(4);
         await expect(dialog.getByText("Plattformanteil (%)", {exact: true})).toHaveCount(0);
         await expect(dialog.getByText(/Standardanteil/)).toHaveCount(0);
         await pricingBasis.selectOption("per_teaching_unit");
@@ -224,6 +224,10 @@ test("client full-fee request becomes a net-only lecturer assignment with immuta
         await budget.getByLabel("Währung", {exact: true}).selectOption("CHF");
         await expect(total).toContainText("CHF");
         await budget.getByLabel("Währung", {exact: true}).selectOption("EUR");
+        await pricingBasis.selectOption("per_hour");
+        await expect(budget.getByLabel("Höchstbetrag pro Unterrichtsstunde", {exact: true})).toHaveValue("125");
+        await expect(total).toContainText("750,00");
+        await expect(total).toContainText("× 6 Unterrichtsstunden");
         await pricingBasis.selectOption("fixed_total");
         await expect(total).toContainText("125,00");
         await pricingBasis.selectOption("per_day");

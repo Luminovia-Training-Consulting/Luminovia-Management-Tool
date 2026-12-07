@@ -26,6 +26,7 @@ const mock = vi.hoisted(() => ({
   draftRpc: vi.fn(),
   source: {} as CourseRunJobDefaults,
   gross: true,
+  policyConfigured: true,
   permissions: [] as string[],
   planningBudget: null as CourseTemplatePlanningBudget | null,
   scopedPricing: false,
@@ -124,6 +125,7 @@ beforeEach(async () => {
   await i18n.changeLanguage("de");
   mock.source = structuredClone(source);
   mock.gross = true;
+  mock.policyConfigured = true;
   mock.permissions = ["jobs.manage", "courses.manage"];
   mock.planningBudget = null;
   mock.scopedPricing = false;
@@ -152,7 +154,7 @@ beforeEach(async () => {
                 ? {
                     regular_lecturer_percent: 31,
                     senior_lecturer_percent: 73,
-                    policy_configured: true,
+                    policy_configured: mock.policyConfigured,
                     policy_version: 1,
                   }
                 : {}),
@@ -416,6 +418,55 @@ it("asks for the price of a new course assignment and keeps its fixed total inde
   );
 });
 
+it.each([
+  { unit: "per_hour" as const, amount: 100.05, total: 600.3 },
+  { unit: "per_day" as const, amount: 125.01, total: 125.01 },
+  { unit: "per_teaching_unit" as const, amount: 19.99, total: 159.92 },
+])(
+  "prefills $unit from the reviewed schedule and defaults an unconfigured share to 50%",
+  async ({ unit, amount, total }) => {
+    mock.policyConfigured = false;
+    mock.planningBudget = { amount, currency: "CHF", rate_unit: unit };
+    const user = userEvent.setup();
+    setup(`/courses?offer=${source.course_run_id}`);
+    await nextStep(user);
+    const pricing = within(
+      screen.getByRole("group", { name: "Kundenpreis und Dozierendenhonorar" }),
+    );
+    expect(pricing.getByLabelText("Einheit")).toHaveValue(unit);
+    expect(
+      pricing.getByLabelText("Voller Auftragspreis je Einheit"),
+    ).toHaveValue(amount);
+    expect(pricing.getByLabelText("Voller Auftragspreis gesamt")).toHaveValue(
+      total,
+    );
+    expect(pricing.getByLabelText("Währung")).toHaveValue("CHF");
+    const share = pricing.getByLabelText(
+      "Plattformanteil für diesen Auftrag (%)",
+    );
+    expect(share).toHaveValue(50);
+    await user.clear(share);
+    await nextStep(user);
+    await user.click(
+      await screen.findByRole("button", { name: "Auftragsentwurf speichern" }),
+    );
+    await waitFor(() =>
+      expect(mock.rpc).toHaveBeenCalledWith(
+        "create_course_run_job",
+        expect.objectContaining({
+          p_platform_percent: 50,
+          p_payload: expect.objectContaining({
+            rate_unit: unit,
+            currency: "CHF",
+            gross_amount: amount,
+            gross_total_amount: total,
+          }),
+        }),
+      ),
+    );
+  },
+);
+
 it("creates two per-position allocations sharing the trusted schedule and a single request identity", async () => {
   mock.planningBudget = { amount: 1250.45, currency: "AUD" };
   const user = userEvent.setup();
@@ -627,8 +678,10 @@ it("saves a scoped management override and previews the lecturer fee and platfor
     name: "Plattformanteil für diesen Auftrag (%)",
   });
   expect(
-    screen.getByRole("group", { name: "Dozierendenhonorar" }),
+    screen.getByRole("group", { name: "Kundenpreis und Dozierendenhonorar" }),
   ).toContainElement(rate);
+  expect(rate).toHaveValue(50);
+  await user.clear(rate);
   await user.type(rate, "32.25");
   expect(
     screen.getByRole("group", { name: "Kundenpreis und Dozierendenhonorar" }),

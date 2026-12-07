@@ -16,7 +16,7 @@ const en = {
   agreedTotal: "Enter the agreed total for all scheduled sessions.",
   validCompensation: "Enter an amount between 0 and 1,000,000.",
   templateBudget:
-    "Template budget: {{amount}}. You can edit the price for this assignment below.",
+    "Template budget: {{amount}} {{basis}}. You can edit the price for this assignment below.",
   scheduledCount_one: "{{count}} session",
   scheduledCount_other: "{{count}} sessions",
   grossPricing: "Customer price and lecturer compensation",
@@ -29,7 +29,7 @@ const en = {
   listingTitle: "Listing title",
   listingDescription: "Listing description",
   plan: "Open course planning",
-  returnToCourse: "Back to the assignment",
+  returnToCourse: "Back to the course",
   openJob: "Open created teaching offer",
   publishOffer: "Publish in the marketplace",
   saveOfferDraft: "Save assignment draft",
@@ -103,7 +103,7 @@ const de: typeof en = {
     "Trage den vereinbarten Gesamtbetrag für alle geplanten Termine ein.",
   validCompensation: "Gib einen Betrag zwischen 0 und 1.000.000 ein.",
   templateBudget:
-    "Budget aus der Vorlage: {{amount}}. Den Preis für diesen Auftrag kannst du hier ändern.",
+    "Budget aus der Vorlage: {{amount}} {{basis}}. Den Preis für diesen Auftrag kannst du hier ändern.",
   scheduledCount_one: "{{count}} Termin",
   scheduledCount_other: "{{count}} Termine",
   grossPricing: "Kundenpreis und Dozierendenhonorar",

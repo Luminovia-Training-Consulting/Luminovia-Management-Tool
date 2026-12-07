@@ -75,6 +75,18 @@ it("keeps a fixed total available before sessions have been entered", () => {
   });
 });
 
+it("calculates hourly amounts from elapsed teaching time and rounds only the whole price", () => {
+  expect(
+    clientRequestBudgetQuote(
+      49.99,
+      "per_hour",
+      [{ starts_at: "2030-03-31T00:30:00Z", ends_at: "2030-03-31T02:00:00Z" }],
+      "Europe/Berlin",
+      0,
+    ),
+  ).toEqual({ total: 74.99, quantity: 1.5 });
+});
+
 it("rejects invalid inputs and totals above the request budget limit", () => {
   expect(
     clientRequestBudgetQuote(Number.NaN, "fixed_total", null, "UTC", 1),

@@ -60,8 +60,10 @@ import {
 } from "./course-creator-drafts-api";
 import { runSchema } from "./course-editor-schema";
 import {
+  courseOfferRateUnitSchema,
   courseTemplateFormSchema as templateSchema,
   courseTemplatePlanningBudgetSchema,
+  templateTeachingUnitMinutes,
   type CourseTemplatePlanningBudget,
 } from "./course-building-block-schema";
 import "./i18n";
@@ -342,6 +344,7 @@ function TemplateFormFields({
   budget,
 }: TemplateFormProps & { budget: CourseTemplatePlanningBudget | null }) {
   const { t } = useTranslation("operations");
+  const { t: common } = useTranslation();
   const client = useQueryClient();
   const online = useOnline();
   const topics = useQuery(topicsQuery);
@@ -351,11 +354,15 @@ function TemplateFormFields({
   const [budgetCurrency, setBudgetCurrency] = useState(
     budget?.currency ?? "EUR",
   );
+  const [budgetUnit, setBudgetUnit] = useState(
+    budget?.rate_unit ?? "fixed_total",
+  );
   const [budgetEdited, setBudgetEdited] = useState(false);
   const enteredBudget = budgetAmount.trim()
     ? courseTemplatePlanningBudgetSchema.safeParse({
         amount: Number(budgetAmount.replace(",", ".")),
         currency: budgetCurrency,
+        ...(budgetUnit !== "fixed_total" && { rate_unit: budgetUnit }),
       })
     : null;
   const [owner, setOwner] = useState(
@@ -436,44 +443,80 @@ function TemplateFormFields({
       />
       <fieldset>
         <legend>{t("courseTemplateBudget")}</legend>
-        <Field
-          id="template-budget-amount"
-          label={t("courseTemplateBudgetAmount")}
-        >
-          <input
-            id="template-budget-amount"
-            value={budgetAmount}
-            inputMode="decimal"
-            maxLength={14}
-            aria-invalid={enteredBudget?.success === false || undefined}
-            onChange={(event) => {
-              setBudgetAmount(event.currentTarget.value);
-              setBudgetEdited(true);
-            }}
-          />
-        </Field>
-        <Field
-          id="template-budget-currency"
-          label={t("courseTemplateBudgetCurrency")}
-        >
-          <select
-            id="template-budget-currency"
-            value={budgetCurrency}
-            onChange={(event) => {
-              const currency = currencyCodes.find(
-                (code) => code === event.currentTarget.value,
-              );
-              if (!currency) return;
-              setBudgetCurrency(currency);
-              setBudgetEdited(true);
-            }}
+        <div className="form-row">
+          <Field
+            id="template-budget-unit"
+            label={t("courseTemplateBudgetUnit")}
           >
-            {currencyCodes.map((currency) => (
-              <option key={currency}>{currency}</option>
-            ))}
-          </select>
-        </Field>
+            <select
+              id="template-budget-unit"
+              value={budgetUnit}
+              onChange={(event) => {
+                const unit = courseOfferRateUnitSchema.safeParse(
+                  event.currentTarget.value,
+                );
+                if (!unit.success) return;
+                setBudgetUnit(unit.data);
+                setBudgetEdited(true);
+              }}
+            >
+              {courseOfferRateUnitSchema.options.map((unit) => (
+                <option key={unit} value={unit}>
+                  {common(unit)}
+                </option>
+              ))}
+            </select>
+          </Field>
+          <Field
+            id="template-budget-amount"
+            label={t(
+              budgetUnit === "fixed_total"
+                ? "courseTemplateBudgetAmount"
+                : "courseTemplateBudgetRate",
+            )}
+          >
+            <input
+              id="template-budget-amount"
+              value={budgetAmount}
+              inputMode="decimal"
+              maxLength={14}
+              aria-invalid={enteredBudget?.success === false || undefined}
+              onChange={(event) => {
+                setBudgetAmount(event.currentTarget.value);
+                setBudgetEdited(true);
+              }}
+            />
+          </Field>
+          <Field
+            id="template-budget-currency"
+            label={t("courseTemplateBudgetCurrency")}
+          >
+            <select
+              id="template-budget-currency"
+              value={budgetCurrency}
+              onChange={(event) => {
+                const currency = currencyCodes.find(
+                  (code) => code === event.currentTarget.value,
+                );
+                if (!currency) return;
+                setBudgetCurrency(currency);
+                setBudgetEdited(true);
+              }}
+            >
+              {currencyCodes.map((currency) => (
+                <option key={currency}>{currency}</option>
+              ))}
+            </select>
+          </Field>
+        </div>
         <p className="muted">{t("courseTemplateBudgetHint")}</p>
+        {budgetUnit === "per_teaching_unit" && (
+          <p className="muted">
+            {t("courseTemplateBudgetTeachingUnit", {
+              minutes: templateTeachingUnitMinutes,
+            })}
+          </p>
+        )}
         {enteredBudget?.success === false && (
           <Notice kind="error">{t("courseTemplateBudgetInvalid")}</Notice>
         )}
