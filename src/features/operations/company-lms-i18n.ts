@@ -1,5 +1,6 @@
 import i18n from "../../lib/i18n";
 const texts = {
+  ratings: ["Dozierendenbewertungen", "Instructor ratings"],
   classes: ["Unternehmensklassen verwalten", "Manage company classes"],
   participants: [
     "Teilnehmende des Unternehmens verwalten",
@@ -7,6 +8,16 @@ const texts = {
   ],
   company: ["Unternehmen", "Company"],
   chooseCompany: ["Unternehmen auswählen", "Choose a company"],
+  noCompanies: [
+    "Für dieses Konto ist kein Unternehmen verfügbar.",
+    "This account has no available companies.",
+  ],
+  companyPrompt: [
+    "Wähle ein Unternehmen, um seine Klassen und Teilnehmenden zu verwalten.",
+    "Choose a company to manage its classes and participants.",
+  ],
+  openClasses: ["Zu den Klassen", "Go to classes"],
+  openParticipants: ["Zu den Teilnehmenden", "Go to participants"],
   classRoster: ["Teilnehmende einer Klasse", "Class roster"],
   chooseClass: ["Klasse auswählen", "Choose a class"],
   emptyClass: [

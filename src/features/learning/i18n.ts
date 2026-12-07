@@ -512,6 +512,7 @@ const pairs: Record<string, [string, string]> = {
   workspaceSection: ["Kursbereich", "Course section"],
   workspaceNavigation: ["Bereiche im Kursraum", "Course workspace sections"],
   lmsCourses: ["LMS-Kurse", "LMS courses"],
+  courseStatistics: ["Kursstatistik", "Course statistics"],
   workspaceCourseGroup: ["Kurs & Unterricht", "Course & teaching"],
   workspaceAssessmentGroup: [
     "Aufgaben & Bewertungen",

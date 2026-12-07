@@ -43,25 +43,31 @@ const dueAt = "2026-11-27T04:00:00+00:00";
 let data: CourseAssignment;
 let canManage: boolean;
 
-function mount(staff = false, readOnly = false, zone = "Australia/Brisbane") {
-  const client = new QueryClient({
+function mount(
+  staff = false,
+  readOnly = false,
+  zone = "Australia/Brisbane",
+  client = false,
+) {
+  const cache = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
   render(
-    <QueryClientProvider client={client}>
+    <QueryClientProvider client={cache}>
       <CourseAssignments
-        actor={staff ? actor : student}
+        actor={staff || client ? actor : student}
         course={course}
         zone={zone}
         participants={[
           { user_id: student, name: "Fictional learner", status: "enrolled" },
         ]}
         staff={staff}
+        client={client}
         readOnly={readOnly}
       />
     </QueryClientProvider>,
   );
-  return client;
+  return cache;
 }
 
 beforeEach(async () => {
@@ -126,6 +132,52 @@ async function selectAssignment() {
     name: "Fictional practical assignment",
   });
 }
+
+it("lets an authorised company plan work and extend a deadline without learner or review controls", async () => {
+  canManage = true;
+  data.can_submit = false;
+  const reads = rpc.getMockImplementation()!;
+  rpc.mockImplementation(async (name, args) =>
+    name === "course_assignments"
+      ? reads(name, args)
+      : { data: { id: assignment }, error: null },
+  );
+  mount(false, false, "Europe/Berlin", true);
+  await selectAssignment();
+  expect(
+    screen.getByText(/^Plan course assignments and deadlines/),
+  ).toBeVisible();
+  expect(
+    screen.getByRole("button", { name: "Create assignment" }),
+  ).toBeVisible();
+  expect(screen.getByRole("button", { name: "Save draft" })).toBeVisible();
+  expect(screen.queryByText("Assignment teams")).not.toBeInTheDocument();
+  expect(
+    screen.queryByText("No attempts have been submitted for this assignment."),
+  ).not.toBeInTheDocument();
+  expect(
+    screen.queryByRole("button", { name: "Submit file" }),
+  ).not.toBeInTheDocument();
+  const deadline = within(
+    screen.getByRole("group", { name: "Deadline extension" }),
+  );
+  fireEvent.change(deadline.getByLabelText("Participant"), {
+    target: { value: student },
+  });
+  fireEvent.change(deadline.getByLabelText("Deadline (Europe/Berlin)"), {
+    target: { value: "2030-10-27T04:30" },
+  });
+  fireEvent.click(deadline.getByRole("button", { name: "Save extension" }));
+  await waitFor(() =>
+    expect(rpc).toHaveBeenCalledWith("course_assignment_action", {
+      p_run_id: course,
+      p_assignment_id: assignment,
+      p_action: "extend",
+      p_payload: { user_id: student, due_at: "2030-10-27T03:30:00.000Z" },
+      p_expected_version: 0,
+    }),
+  );
+});
 
 it("keeps the submitted exact scanned version on retry after a failed acknowledgement", async () => {
   mount();

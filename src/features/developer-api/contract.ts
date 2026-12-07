@@ -225,6 +225,8 @@ import {
   internalWorkspaceResult,
 } from "./learning-contract.ts";
 import { z } from "zod";
+import { instructorRatingOverviewSchema } from "../learning/instructor-rating-schema.ts";
+import { courseStatisticsSchema } from "../learning/course-statistics-schema.ts";
 import { courseWorkspaceNavigationSchema } from "../learning/course-workspace-navigation-schema.ts";
 import {
   calendarColorsSchema,
@@ -5787,7 +5789,7 @@ const nativePaths = {
     "courseAssignments",
     "Premium LMS",
     "Read course assignments and feedback",
-    "Scoped staff see the authoring definition, teams and a bounded attempt page. An enrolled participant sees published definitions and released feedback for their own or current team's attempts.",
+    "Scoped staff see the authoring definition, teams and a bounded attempt page. A current contact of the exact company can see the authoring definition and deadline extensions for an internal Premium course. The company planning view excludes teams, attempts and grades. An enrolled participant sees published definitions and released feedback for their own or current team's attempts.",
     {
       ...course,
       p_assignment_id: { type: ["string", "null"], format: "uuid" },
@@ -5800,7 +5802,7 @@ const nativePaths = {
     "courseAssignmentAction",
     "Premium LMS",
     "Save, publish, submit or assess a course assignment",
-    "Staff can save and publish versioned rubrics, grant an extension, record a review or configure teams. Pass team_id, title, member_ids and a nullable ISO timestamp due_at to save_team. Pass team_id to remove_team. Team membership is fixed after the first accepted submission. Participants submit their exact clean reservation to create an individual or shared team attempt. Writes compare the last read version. Use import_reviews with p_expected_version 0 and up to 25 rows with attempt_id, rubric_version, review_version and scores. The batch updates only unpublished drafts.",
+    "Staff can save and publish versioned rubrics, grant an extension, record a review or configure teams. Current contacts of the exact company can save, publish and extend assignments for their internal Premium course. A contact enrolled as a participant uses the participant workflow. Pass team_id, title, member_ids and a nullable ISO timestamp due_at to save_team. Pass team_id to remove_team. Team membership is fixed after the first accepted submission. Participants submit their exact clean reservation to create an individual or shared team attempt. Writes compare the last read version. Use import_reviews with p_expected_version 0 and up to 25 rows with attempt_id, rubric_version, review_version and scores. The batch updates only unpublished drafts.",
     {
       ...course,
       p_assignment_id: uuid,
@@ -5928,6 +5930,23 @@ const nativePaths = {
       },
     },
     object({ saved: { type: "integer", minimum: 1, maximum: 200 } }),
+  ),
+  "/rest/v1/rpc/course_instructor_rating_overview": rpc(
+    "readCourseInstructorRatingOverview",
+    "Premium LMS",
+    "Read instructor rating averages for one company",
+    "Requires current course management or an authorised contact of the selected company and active Premium LMS access to its data. Returns current instructors of completed company courses, the count of evaluations and their average. The company ID is required and records from other companies and individual feedback are omitted.",
+    { p_organisation_id: uuid },
+    z.toJSONSchema(instructorRatingOverviewSchema),
+  ),
+  "/rest/v1/rpc/course_statistics": rpc(
+    "readCourseStatistics",
+    "Standard LMS",
+    "Read attendance and instructor ratings for one course",
+    "For internal course management and authorised contacts of the exact company. Attendance totals cover completed sessions and current enrolments in this run. Paginate names and attendance counts with next_after. An active Premium course also returns the current instructors and averages of evaluations after the course ends. Individual scores, comments, notes and evidence are omitted.",
+    { ...course, p_after_user_id: nullableUuid },
+    z.toJSONSchema(courseStatisticsSchema),
+    ["p_after_user_id"],
   ),
   "/rest/v1/rpc/course_attendance_summary": rpc(
     "courseAttendanceSummary",

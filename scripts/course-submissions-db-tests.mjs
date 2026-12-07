@@ -165,9 +165,9 @@ await withTestDatabase("course_submissions_test", async ({sql, actor}) => {
       insert into public.course_sessions(course_run_id,starts_at,ends_at)
         values (${q(run)},now()-interval '3 hours',now()+interval '3 hours');
       insert into public.documents(id,owner_id,uploaded_by,scope,kind,original_name,mime_type,size_bytes,status,client_id)
-        values (${q(paperDocument)},${q(teacher)},${q(teacher)},'personal','material','exam.pdf','application/pdf',24,'clean',${q(randomUUID())});
+        values (${q(paperDocument)},${q(client)},${q(client)},'personal','material','exam.pdf','application/pdf',24,'clean',${q(randomUUID())});
       insert into public.document_versions(id,document_id,uploaded_by,client_id,version,object_path,original_name,mime_type,size_bytes,status,sha256)
-        values (${q(paperVersion)},${q(paperDocument)},${q(teacher)},${q(randomUUID())},1,'fictional/exam.pdf','exam.pdf','application/pdf',24,'clean',${q(digest)});
+        values (${q(paperVersion)},${q(paperDocument)},${q(client)},${q(randomUUID())},1,'fictional/exam.pdf','exam.pdf','application/pdf',24,'clean',${q(digest)});
     `);
     const schedule = (who, visible, start, end, version) => actor(who,`
         select to_jsonb(public.save_course_exam_schedule(${q(run)},'Timed exam',
@@ -188,8 +188,10 @@ await withTestDatabase("course_submissions_test", async ({sql, actor}) => {
 
     await assert.rejects(schedule(teacher, "10 minutes", "20 minutes", "2 days", 0), /22023/);
     await assert.rejects(schedule(learner, "10 minutes", "20 minutes", "40 minutes", 0), denied);
-    await assert.rejects(rpc(teacher, "share_course_exam_pdf", run, paperVersion, "students"), denied);
-    assert.equal(await schedule(teacher, "10 minutes", "20 minutes", "40 minutes", 0), true);
+    await assert.rejects(schedule(unrelated, "10 minutes", "20 minutes", "40 minutes", 0), denied);
+    await assert.rejects(rpc(client, "share_course_exam_pdf", run, paperVersion, "students"), denied);
+    assert.equal(await schedule(client, "10 minutes", "20 minutes", "40 minutes", 0), true);
+    assert.equal((await state(client)).can_grade, false);
     const scheduledExam = await state(teacher);
     await sql(`update private.course_timed_exams set visible_from=now()-interval '10 minutes',
       starts_at=now()-interval '5 minutes',ends_at=now()+interval '30 minutes'
@@ -205,7 +207,8 @@ await withTestDatabase("course_submissions_test", async ({sql, actor}) => {
     await sql(`update private.course_timed_exams set visible_from=${q(scheduledExam.visible_from)},
       starts_at=${q(scheduledExam.starts_at)},ends_at=${q(scheduledExam.ends_at)}
       where run_id=${q(run)}`);
-    paperShare = await rpc(teacher, "share_course_exam_pdf", run, paperVersion, "students");
+    await assert.rejects(rpc(client, "share_course_exam_pdf", run, paperVersion, "exam_staff"), denied);
+    paperShare = await rpc(client, "share_course_exam_pdf", run, paperVersion, "students");
     assert.ok(paperShare);
     await actor(learner, "set local request.method='POST';set local request.path='/rpc/course_exam_state';select public.require_portal_access()");
     await assert.rejects(actor(peer, "set local request.method='POST';set local request.path='/rpc/save_course_exam_grades';select public.require_portal_access()"), denied);
@@ -239,12 +242,13 @@ await withTestDatabase("course_submissions_test", async ({sql, actor}) => {
     const availablePaper = await state(learner);
     assert.equal(availablePaper.student_paper_available, true);
     assert.equal(availablePaper.can_submit, true);
+    await assert.rejects(examReserve(client), denied);
     assert.ok(await paperAccess(learner));
-    await actor(teacher, call("remove_course_exam_pdf", run, paperShare));
+    await actor(client, call("remove_course_exam_pdf", run, paperShare));
     assert.equal((await state(learner)).student_paper_available, false);
     assert.equal((await state(learner)).can_submit, false);
     await assert.rejects(examReserve(learner), denied);
-    assert.equal(await rpc(teacher, "share_course_exam_pdf", run, paperVersion, "students"), paperShare);
+    assert.equal(await rpc(client, "share_course_exam_pdf", run, paperVersion, "students"), paperShare);
     assert.equal((await state(learner)).student_paper_available, true);
     await assert.rejects(setTime(admin, learner, 20, 2), /PT409/);
     // The base window closes, while the paper, scanner and final submit must

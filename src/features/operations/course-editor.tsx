@@ -154,7 +154,7 @@ async function saveCourseTemplate(
     },
   });
   if (error) throw error;
-  return data as string;
+  return z.uuid().parse(data);
 }
 
 function CourseContentFields({
@@ -321,7 +321,8 @@ interface TemplateFormProps {
   original?: Template;
   organisations: PlanningOrganisation[];
   companyOnly: boolean;
-  onDone: () => void;
+  forNewCourse?: boolean;
+  onDone: (id: string) => void;
 }
 
 /** Load the existing authorized budget before exposing editable defaults. */
@@ -341,6 +342,7 @@ function TemplateFormFields({
   organisations,
   companyOnly,
   onDone,
+  forNewCourse = false,
   budget,
 }: TemplateFormProps & { budget: CourseTemplatePlanningBudget | null }) {
   const { t } = useTranslation("operations");
@@ -397,10 +399,7 @@ function TemplateFormFields({
         companyOnly || !original?.owner_organisation_id ? owner : undefined,
         budgetEdited ? (enteredBudget?.data ?? null) : undefined,
       ),
-    onSuccess: async () => {
-      await client.invalidateQueries({ queryKey: ["operations"] });
-      onDone();
-    },
+    onSuccess: () => client.invalidateQueries({ queryKey: ["operations"] }),
   });
   if (topics.isPending) return <Loading />;
   if (topics.isError) return <ErrorState retry={() => void topics.refetch()} />;
@@ -409,7 +408,9 @@ function TemplateFormFields({
       noValidate
       onSubmit={handleSubmit((v) => {
         if (enteredBudget?.success === false) return;
-        save.mutate(v);
+        // A confirmed save refreshes the catalogue even if the user left the editor.
+        // Only advance the workflow while this editing session is still mounted.
+        save.mutate(v, { onSuccess: onDone });
       })}
     >
       <Field id="template-owner" label={t("templateOwner")}>
@@ -521,12 +522,14 @@ function TemplateFormFields({
           <Notice kind="error">{t("courseTemplateBudgetInvalid")}</Notice>
         )}
       </fieldset>
-      <label className="checkbox-label">
-        <input type="checkbox" {...register("archived")} />
-        {t("archive")}
-      </label>
+      {!forNewCourse && (
+        <label className="checkbox-label">
+          <input type="checkbox" {...register("archived")} />
+          {t("archive")}
+        </label>
+      )}
       <Button disabled={!online || save.isPending || (companyOnly && !owner)}>
-        {t("save")}
+        {t(forNewCourse ? "saveTemplateAndPlan" : "save")}
       </Button>
       {save.isError && (
         <Notice kind="error">

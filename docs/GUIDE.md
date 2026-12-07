@@ -378,6 +378,8 @@ If an offer draft save loses its connection, keep the editor open until you are 
 
 With course-management permission, choose **Kurs planen / Plan course** in the calendar header. Choose a teaching day in the form or select a free date or time slot in the calendar. An all-day selection starts the draft on its first day at 09:00–17:00. A timed selection supplies its local start and end in the calendar's display time zone. The new course form opens with editable times. It saves only through the existing course action.
 
+In the company course catalogue, choose **Kurs anlegen / Create course**, select the company and one of its active templates. If the company has no current template, create one and continue directly into the course draft. **Kursmaterial hochladen / Upload course material** opens the course’s scanned-file upload in Standard and Premium.
+
 In the internal **Kurse & Durchführungen / Courses & delivery** editor, add one row per teaching session with **Termin ergänzen / Add session**. Enter the start and end in the course time zone. Existing dates remain editable individually. Archive and restore courses from the course list. Closing the assignment assistant returns to the list. If the autosave is still pending, the assistant keeps the existing warning before discarding unsaved edits.
 
 In an editable Academy draft, enter the start and end of each teaching day in its own row. Use **Termin hinzufügen / Add session** for another day. Existing sessions keep their identifiers when edited.
@@ -419,6 +421,10 @@ Open **LMS → Kurse / Courses** and choose a course from the list. Search by co
 - In **Kurs & Unterricht / Course & teaching**, find dates, materials, attendance, the class log and any available course chat. Open attendance and choose the session. Management, assigned lecturers and authorised company contacts can use the register. Enrolled learners see their own statuses.
 - In **Aufgaben & Bewertungen / Assignments & assessments**, authorised users can open practice activities, assignments, exams, quiz grades, weighted grades and evaluations. The available sections depend on the course package and the caller's role.
 - In **Kursorganisation / Course organisation**, find the course's participants, class and readiness checklist where you have access. Previous course-tool bookmarks still resolve within your current course scope.
+
+Company contacts and course management can open **Kursstatistik / Course statistics** within the course. Attendance counts are based on recorded present, absent and excused entries from completed sessions of that course. Open entries are shown separately. The participant table and the per-session register link show who attended. Premium also shows each current instructor’s rating average and count after the last session.
+
+Open **LMS → Dozierendenbewertungen / Instructor ratings** for the selected company’s completed Premium courses. Green starts at four stars, amber at three and red below three. An instructor without ratings has a neutral status. The report uses ratings from the selected company’s courses.
 
 Course cards and details in the lecturer view are available while organisation names and topic labels load. Search uses the available course information and picks up organisation names when they arrive. If additional information fails to load, **Erneut versuchen / Try again** reloads it from the course list.
 
@@ -553,7 +559,7 @@ The browser can display self-contained static lessons in a sandbox. Interactive 
 
 ### Course assignments and feedback
 
-Open **Dateiabgaben / File submissions** in a course workspace, then **Kursaufgaben / Course assignments**. The course staff can save a draft with instructions, an attempt limit, a deadline in the course's time zone and an assessment rubric. Add at least two levels to each criterion, beginning at zero points, then publish the saved definition. Staff can grant a later deadline to an individual enrolled participant.
+Open **Dateiabgaben / File submissions** in a course workspace, then **Kursaufgaben / Course assignments**. Course staff and authorised contacts in an internal Premium company course can save a draft with instructions, an attempt limit, a deadline in the course’s time zone and an assessment rubric. Add at least two levels to each criterion, beginning at zero points, then publish the saved definition. Staff and authorised company contacts can grant a later deadline to an individual enrolled participant. Course staff review submissions and release feedback. A company contact enrolled in that course uses the learner view.
 
 The participant chooses a published assignment and submits a file. The file is accepted after format and content validation and the server confirms the attempt. The recorded attempt keeps the rubric and the exact file version from submission. To allow another attempt within the applicable deadline and limit, choose **Überarbeitung anfordern / Request revision** in the review form. The participant can find the feedback and submit a new version in the same assignment. Choose **Freigeben / Release feedback** to share the final evaluation. The private note stays in the staff review, and each released revision appears in the learner's course notifications.
 
@@ -3258,6 +3264,8 @@ The API resolves resource links and titles against current resource permissions.
 seconds; dashboard and inbox create no further background polling cycle.
 
 Optional new notifications respect preferences at insertion time. Turning a preference off does not delete existing notifications. Confirmation and cancellation of a binding allocation continue to be recorded independently of these switches.
+
+When a course assignment is first published, learners currently enrolled in the course receive a **Kurse / Courses** notice in the portal if their optional job and course updates are enabled. The notice shows the published assignment title and opens the course submissions section. Publishing a later revision preserves the original read status. Access to the notice follows the learner’s current enrolment and course access.
 
 Matching jobs are determined after the publication transaction completes, using the final topic/qualification set. Archived/expired offers, past sessions and inactive accounts are excluded; qualifications must remain valid through the final session. A notification is a hint and does not replace renewed contract, calendar, qualification and capacity checks during a binding claim.
 

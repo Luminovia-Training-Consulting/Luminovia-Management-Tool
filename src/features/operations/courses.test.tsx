@@ -1037,6 +1037,186 @@ it("rejects a creator template source which is no longer active", async () => {
   );
 });
 
+it("starts from the company's course list and scopes template choices to the selected membership", async () => {
+  const otherCompany = {
+    ...organisation,
+    id: runId,
+    name: "Second fictional company",
+  };
+  renderCourses({
+    permissions: [],
+    roles: ["client"],
+    organisations: [organisation, otherCompany],
+    templates: [
+      { ...template, owner_organisation_id: companyId },
+      {
+        ...template,
+        id: jobId,
+        owner_organisation_id: runId,
+        title: "Other template",
+      },
+      {
+        ...template,
+        id: claimId,
+        owner_organisation_id: companyId,
+        title: "Archived template",
+        archived_at: "2030-01-01",
+      },
+    ],
+  });
+  const user = userEvent.setup();
+  await user.click(await screen.findByRole("button", { name: "Kurs anlegen" }));
+  const source = within(
+    await screen.findByRole("dialog", { name: "Kurs anlegen" }),
+  );
+  expect(
+    source.queryByRole("button", { name: "Kursentwurf öffnen" }),
+  ).toBeNull();
+  await user.selectOptions(source.getByLabelText("Organisation"), companyId);
+  expect(
+    await source.findByRole("option", { name: template.title }),
+  ).toBeVisible();
+  expect(source.queryByRole("option", { name: "Other template" })).toBeNull();
+  expect(
+    source.queryByRole("option", { name: "Archived template" }),
+  ).toBeNull();
+  await user.click(source.getByRole("button", { name: "Kursentwurf öffnen" }));
+  const draft = within(
+    await screen.findByRole("dialog", { name: "Neuen Kursentwurf starten" }),
+  );
+  expect(await draft.findByLabelText("Kursvorlage")).toHaveValue(templateId);
+  expect(draft.getByLabelText("Organisation")).toHaveValue(companyId);
+  expect(screen.getByTestId("course-route")).toHaveTextContent(
+    `company=${companyId}`,
+  );
+  expect(
+    draft.queryByRole("button", { name: "Speichern und zum Auftrag" }),
+  ).toBeNull();
+});
+
+it("takes a company with no source from its first saved template into the matching course draft", async () => {
+  const prior = state.rpc.getMockImplementation()!;
+  state.rpc.mockImplementation(
+    (name: string, args: Record<string, unknown>) => {
+      if (name === "save_course_template") {
+        const value = args.p_payload as {
+          title: string;
+          owner_organisation_id: string;
+        };
+        state.tables.course_templates = [{ ...template, ...value }];
+        return Promise.resolve({ data: templateId, error: null });
+      }
+      return prior(name, args);
+    },
+  );
+  renderCourses({
+    permissions: [],
+    roles: ["client"],
+    organisations: [organisation],
+    templates: [],
+  });
+  const user = userEvent.setup();
+  await user.click(await screen.findByRole("button", { name: "Kurs anlegen" }));
+  const source = within(
+    await screen.findByRole("dialog", { name: "Kurs anlegen" }),
+  );
+  await user.click(source.getByRole("button", { name: "Vorlage anlegen" }));
+  const editor = within(
+    await screen.findByRole("dialog", { name: "Vorlage anlegen" }),
+  );
+  await user.type(
+    await editor.findByLabelText("Titel", { exact: true }),
+    "First fictional course",
+  );
+  await user.click(
+    editor.getByRole("button", { name: "Vorlage speichern und Kurs planen" }),
+  );
+  const draft = within(
+    await screen.findByRole("dialog", { name: "Neuen Kursentwurf starten" }),
+  );
+  expect(await draft.findByLabelText("Kursvorlage")).toHaveValue(templateId);
+  expect(draft.getByLabelText("Organisation")).toHaveValue(companyId);
+  expect(state.rpc).toHaveBeenCalledWith("save_course_template", {
+    p_id: null,
+    p_payload: expect.objectContaining({
+      archived: false,
+      owner_organisation_id: companyId,
+      title: "First fictional course",
+    }),
+  });
+});
+
+it("keeps a closed company starter closed when its outstanding template save completes", async () => {
+  let complete!: () => void;
+  const prior = state.rpc.getMockImplementation()!;
+  state.rpc.mockImplementation(
+    (name: string, args: Record<string, unknown>) => {
+      if (name === "save_course_template")
+        return new Promise((resolve) => {
+          complete = () => resolve({ data: templateId, error: null });
+        });
+      return prior(name, args);
+    },
+  );
+  renderCourses({
+    permissions: [],
+    roles: ["client"],
+    organisations: [organisation],
+    templates: [],
+  });
+  const user = userEvent.setup();
+  await user.click(await screen.findByRole("button", { name: "Kurs anlegen" }));
+  await user.click(
+    within(await screen.findByRole("dialog")).getByRole("button", {
+      name: "Vorlage anlegen",
+    }),
+  );
+  const editor = within(
+    await screen.findByRole("dialog", { name: "Vorlage anlegen" }),
+  );
+  await user.type(
+    await editor.findByLabelText("Titel", { exact: true }),
+    "Delayed template",
+  );
+  await user.click(
+    editor.getByRole("button", { name: "Vorlage speichern und Kurs planen" }),
+  );
+  await waitFor(() => expect(complete).toBeTypeOf("function"));
+  await user.click(editor.getByRole("button", { name: "Schließen" }));
+  const source = within(
+    await screen.findByRole("dialog", { name: "Kurs anlegen" }),
+  );
+  await user.click(source.getByRole("button", { name: "Schließen" }));
+  await act(async () => {
+    complete();
+  });
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(screen.getByTestId("course-route")).toHaveTextContent(/^\/courses$/);
+});
+
+it.each([false, true])(
+  "links a company to the material uploader for its authorised course (Premium %s)",
+  async (premium) => {
+    const prior = state.rpc.getMockImplementation()!;
+    state.rpc.mockImplementation(
+      (name: string, args: Record<string, unknown>) =>
+        name === "course_workspace_entitlement"
+          ? Promise.resolve({ data: { lms_enabled: premium }, error: null })
+          : prior(name, args),
+    );
+    renderCourses({
+      permissions: [],
+      roles: ["client"],
+      organisations: [organisation],
+      runs: [{ ...run, organisation_id: companyId }],
+      path: `/courses?run=${runId}`,
+    });
+    expect(
+      await screen.findByRole("link", { name: "Kursmaterial hochladen" }),
+    ).toHaveAttribute("href", `/courses/${runId}/workspace#course-materials`);
+  },
+);
+
 it("resumes an unpublished company draft started from an authorised company template", async () => {
   let receipt: Record<string, unknown> | undefined;
   const prior = state.rpc.getMockImplementation()!;

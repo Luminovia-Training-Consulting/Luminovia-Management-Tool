@@ -104,6 +104,11 @@ const CourseWeightedGradebook = lazy(() =>
     default: module.CourseWeightedGradebook,
   })),
 );
+const CourseStatistics = lazy(() =>
+  import("./course-statistics").then((module) => ({
+    default: module.CourseStatistics,
+  })),
+);
 const CourseAssignments = lazy(() =>
   import("./course-assignments").then((module) => ({
     default: module.CourseAssignments,
@@ -1213,6 +1218,28 @@ function CourseLessonLogSection({ course, actor }: WorkProps) {
   );
 }
 
+function CourseStatisticsSection({
+  course,
+  actor,
+  showRegister,
+}: WorkProps & { showRegister: boolean }) {
+  return (
+    <div
+      id="course-statistics"
+      className="course-workspace-anchor"
+      tabIndex={-1}
+    >
+      <Suspense fallback={<Loading />}>
+        <CourseStatistics
+          actor={actor}
+          run={course.id}
+          showRegister={showRegister}
+        />
+      </Suspense>
+    </div>
+  );
+}
+
 function CourseReadinessSection({ course, actor }: WorkProps) {
   const { t } = useTranslation("learning");
   return (
@@ -1571,6 +1598,8 @@ function CourseWorkspaceLayout({
     internal &&
     !course.ended &&
     (course.access.manager || course.access.teacher || course.access.client);
+  const hasStatistics =
+    internal && (course.access.manager || course.access.client);
   const viewClasses = editor || learner;
   const viewInstructors =
     internal || (academy === "active" && course.access.manager);
@@ -1637,6 +1666,7 @@ function CourseWorkspaceLayout({
         ["course-classes", t("courseClassHeading"), viewClasses],
         ["course-instructors", t("workspaceInstructors"), viewInstructors],
         ["course-readiness", t("courseReadiness"), hasReadiness],
+        ["course-statistics", t("courseStatistics"), hasStatistics],
         ["course-closeout", t("courseCloseout"), hasCloseout],
       ],
     },
@@ -2089,7 +2119,9 @@ function CourseWorkspaceLayout({
               tabIndex={-1}
             >
               {currentSection === "course-submissions" &&
-                (learner || course.access.staff) &&
+                (learner ||
+                  course.access.staff ||
+                  (internal && course.access.client)) &&
                 (online ? (
                   <Suspense fallback={<Loading />}>
                     <CourseAssignments
@@ -2098,6 +2130,7 @@ function CourseWorkspaceLayout({
                       course={course.id}
                       zone={course.time_zone}
                       staff={course.access.staff}
+                      client={internal && course.access.client && !learner}
                       participants={course.roster}
                       readOnly={academy === "grace"}
                     />
@@ -2184,6 +2217,13 @@ function CourseWorkspaceLayout({
           )}
           {hasReadiness && currentSection === "course-readiness" && (
             <CourseReadinessSection course={course} actor={actor} />
+          )}
+          {hasStatistics && currentSection === "course-statistics" && (
+            <CourseStatisticsSection
+              course={course}
+              actor={actor}
+              showRegister={hasRegister}
+            />
           )}
           {(hasRegister || ownAttendance) && (
             <div
@@ -2535,6 +2575,8 @@ function StandardCourseWorkspace({
   const hasClass =
     course.access.manager || course.access.client || course.access.teacher;
   const hasReadiness = internal && !course.ended && hasClass;
+  const hasStatistics =
+    internal && (course.access.manager || course.access.client);
   const groups = [
     {
       label: t("workspaceCourseGroup"),
@@ -2557,6 +2599,7 @@ function StandardCourseWorkspace({
       tone: "mint",
       sections: [
         ["course-readiness", "courseReadiness", hasReadiness],
+        ["course-statistics", "courseStatistics", hasStatistics],
         ["course-classes", "courseClassHeading", hasClass],
         [
           "course-participants",
@@ -2843,6 +2886,13 @@ function StandardCourseWorkspace({
       )}
       {hasReadiness && currentSection === "course-readiness" && (
         <CourseReadinessSection course={course} actor={actor} />
+      )}
+      {hasStatistics && currentSection === "course-statistics" && (
+        <CourseStatisticsSection
+          course={course}
+          actor={actor}
+          showRegister={hasRegister}
+        />
       )}
       {(hasRegister || ownAttendance) && (
         <div

@@ -26,6 +26,7 @@ const copy = {
   ],
   attendance: ["Anwesenheitsliste", "Attendance"],
   analytics: ["Lernanalysen", "Learning analytics"],
+  instructorRatings: ["Dozierendenbewertungen", "Instructor ratings"],
   attendanceDescription: [
     "Wähle einen Kurs für den Anwesenheitsstand je Termin.",
     "Choose a course to see attendance by session.",

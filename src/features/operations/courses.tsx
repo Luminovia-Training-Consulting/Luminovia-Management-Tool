@@ -213,6 +213,65 @@ function matchesOfferFilter(group: CourseOfferGroup, filter: string) {
   return group === filter;
 }
 
+function CompanyCourseSource({
+  templates,
+  onChoose,
+  onCreate,
+  online,
+}: {
+  templates: Template[];
+  onChoose: (id: string) => void;
+  onCreate: () => void;
+  online: boolean;
+}) {
+  const { t } = useTranslation("operations");
+  const [selected, setSelected] = useState("");
+  const source =
+    templates.find((template) => template.id === selected) ??
+    (templates.length === 1 ? templates[0] : undefined);
+  return (
+    <>
+      {templates.length ? (
+        <Field id="company-course-source" label={t("template")}>
+          <select
+            id="company-course-source"
+            value={source?.id ?? ""}
+            onChange={(event) => setSelected(event.target.value)}
+          >
+            <option value="" disabled>
+              {t("chooseCompanyCourseTemplate")}
+            </option>
+            {templates.map((template) => (
+              <option key={template.id} value={template.id}>
+                {template.title}
+              </option>
+            ))}
+          </select>
+        </Field>
+      ) : (
+        <p>{t("companyCourseNeedsTemplate")}</p>
+      )}
+      <div className="page-actions">
+        {templates.length > 0 && (
+          <Button
+            disabled={!online || !source}
+            onClick={() => source && onChoose(source.id)}
+          >
+            {t("planFromCompanyTemplate")}
+          </Button>
+        )}
+        <Button
+          variant={templates.length ? "secondary" : "default"}
+          disabled={!online}
+          onClick={onCreate}
+        >
+          {t("newTemplate")}
+        </Button>
+      </div>
+    </>
+  );
+}
+
 function CourseActionDisclosure({
   children,
   compact = false,
@@ -377,6 +436,11 @@ export function CoursesPage() {
       ? companyOrganisations[0]
       : undefined;
   const templateCompanyId = `${templateCompany?.id ?? ""}`;
+  const canStartCompanyCourse = Boolean(
+    companyViewer && companyOrganisations.length,
+  );
+  const startingCompanyCourse =
+    canStartCompanyCourse && params.get("startCompanyCourse") === "1";
   const setCourseView = (view: Record<string, string>, replace = false) =>
     setParams(
       (manage || companyViewer) && company ? { ...view, company } : view,
@@ -1282,14 +1346,16 @@ export function CoursesPage() {
       <PageHeading
         title={teachingCourseList ? t("translation:myCourses") : t("courses")}
         action={
-          (tab === "templates" ? canCreateTemplate : manage) && (
+          (tab === "templates"
+            ? canCreateTemplate
+            : manage || canStartCompanyCourse) && (
             <Button
               disabled={!online}
               onClick={() => {
                 if (tab === "templates") setTemplateEdit(null);
-                else {
-                  editRun(null);
-                }
+                else if (manage) editRun(null);
+                else
+                  setCourseView({ tab: "templates", startCompanyCourse: "1" });
               }}
             >
               <Plus size={17} />
@@ -2154,6 +2220,57 @@ export function CoursesPage() {
         )}
       </Dialog>
       <Dialog
+        open={startingCompanyCourse && templateEdit === undefined}
+        onOpenChange={(open) => {
+          if (!open) setCourseView({}, true);
+        }}
+        title={t("newCourse")}
+        description={templateCompany?.name ?? t("chooseCourseCompany")}
+      >
+        {startingCompanyCourse && (
+          <div className="section-stack">
+            {(companyOrganisations.length > 1 || !templateCompany) && (
+              <Field id="company-course-owner" label={t("organisation")}>
+                <select
+                  id="company-course-owner"
+                  value={templateCompanyId}
+                  onChange={(event) =>
+                    setParams(
+                      {
+                        tab: "templates",
+                        startCompanyCourse: "1",
+                        company: event.target.value,
+                      },
+                      { replace: true },
+                    )
+                  }
+                >
+                  <option value="" disabled>
+                    {t("chooseCourseCompany")}
+                  </option>
+                  {companyOrganisations.map((organisation) => (
+                    <option key={organisation.id} value={organisation.id}>
+                      {organisation.name}
+                    </option>
+                  ))}
+                </select>
+              </Field>
+            )}
+            {templateCompany && (
+              <CompanyCourseSource
+                key={templateCompany.id}
+                templates={visibleTemplates.filter(
+                  (template) => !template.archived_at,
+                )}
+                online={online}
+                onChoose={planRun}
+                onCreate={() => setTemplateEdit(null)}
+              />
+            )}
+          </div>
+        )}
+      </Dialog>
+      <Dialog
         open={mayOpenTemplateEditor && templateEdit !== undefined}
         onOpenChange={(open) => {
           if (!open) setTemplateEdit(undefined);
@@ -2167,9 +2284,11 @@ export function CoursesPage() {
             original={templateEdit ?? undefined}
             organisations={planningOrganisations}
             companyOnly={!manage}
-            onDone={() => {
+            forNewCourse={startingCompanyCourse}
+            onDone={(id) => {
               setTemplateEdit(undefined);
-              setMessage(t("saved"));
+              if (startingCompanyCourse) planRun(id);
+              else setMessage(t("saved"));
             }}
           />
         </Suspense>
@@ -2607,6 +2726,18 @@ export function CoursesPage() {
                         {t("courseOrderWorkspace")}
                       </Link>
                     </Button>
+                    {companyViewer &&
+                      companyOrganisations.some(
+                        ({ id }) => id === detail.organisation_id,
+                      ) && (
+                        <Button asChild variant="secondary">
+                          <Link
+                            to={`/courses/${detail.id}/workspace#course-materials`}
+                          >
+                            {t("courseUploadMaterials")}
+                          </Link>
+                        </Button>
+                      )}
                     {!workspaceEntitlement.data.lms_enabled && (
                       <span className="badge">
                         {t("learning:premiumOffCourseBadge")}

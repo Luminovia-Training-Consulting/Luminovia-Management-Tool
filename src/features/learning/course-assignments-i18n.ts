@@ -5,6 +5,10 @@ const assignmentTexts = {
   assignmentsTitle: ["Kursaufgaben", "Course assignments"],
   assignmentsChoose: ["Aufgabe auswählen", "Choose assignment"],
   assignmentsNew: ["Aufgabe erstellen", "Create assignment"],
+  assignmentsCompanyPlanning: [
+    "Plane Kursaufgaben und Fristen. Das Lehrteam bearbeitet die Abgaben und Bewertungen.",
+    "Plan course assignments and deadlines. The teaching team handles submissions and grades.",
+  ],
   assignmentsEmpty: [
     "Es sind keine Aufgaben verfügbar.",
     "There are no assignments.",

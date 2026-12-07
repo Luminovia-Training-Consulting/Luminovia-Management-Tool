@@ -386,3 +386,25 @@ it("uses the selected Premium course for a bookmarked grades view", async () => 
     "course-one",
   );
 });
+
+it("shows the company-wide instructor report to company contacts without granting it to learners", async () => {
+  await i18n.changeLanguage("en");
+  const user = userEvent.setup();
+  mount("/lms?company=company-fixture");
+  const link = await screen.findByRole("link", { name: "Instructor ratings" });
+  expect(link).toHaveAttribute(
+    "href",
+    "/lms?view=instructorRatings&company=company-fixture",
+  );
+  await user.click(link);
+  expect(await screen.findByText("Company ratings for fixture")).toBeVisible();
+  cleanup();
+  roles.value = ["participant"];
+  mount("/lms?view=instructorRatings&company=company-fixture");
+  expect(
+    await screen.findByRole("heading", {
+      name: /This page could not be found/,
+    }),
+  ).toBeVisible();
+  expect(screen.queryByText("Company ratings for fixture")).toBeNull();
+});

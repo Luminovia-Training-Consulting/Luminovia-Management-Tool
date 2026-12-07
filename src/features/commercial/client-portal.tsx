@@ -1153,6 +1153,7 @@ export function ClientPortalPage() {
                     actor={actor}
                     organisationId={org.id}
                     name={org.name}
+                    tools={{ participants: true }}
                   />
                 ))}
             <CompanyDispatchSettings actor={actor} organisations={orgs.data} />

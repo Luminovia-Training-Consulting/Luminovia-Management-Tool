@@ -676,6 +676,7 @@ export function CourseAssignments({
   zone,
   participants,
   staff,
+  client = false,
   readOnly,
 }: {
   actor: string;
@@ -683,6 +684,7 @@ export function CourseAssignments({
   zone: string;
   participants: Participant[];
   staff: boolean;
+  client?: boolean;
   readOnly: boolean;
 }) {
   const { t, i18n } = useTranslation("learning");
@@ -719,6 +721,8 @@ export function CourseAssignments({
   const data = online && !query.isError ? query.data : undefined;
   const assignment = data?.detail;
   const canManage = Boolean(data?.can_manage && !readOnly);
+  const planningOnly = client && !staff;
+  const learnerView = !staff && !planningOnly;
   return (
     <section
       aria-labelledby={title}
@@ -733,6 +737,7 @@ export function CourseAssignments({
       {data && (
         <>
           {readOnly && <Notice>{t("assignmentsReadOnly")}</Notice>}
+          {planningOnly && <p>{t("assignmentsCompanyPlanning")}</p>}
           <div className="flex flex-wrap gap-2">
             {data.assignments.length > 0 && (
               <label>
@@ -848,7 +853,7 @@ export function CourseAssignments({
                   )}
                 </details>
               )}
-              {!staff && assignment.teams[0] && (
+              {learnerView && assignment.teams[0] && (
                 <Notice>
                   {t("assignmentsTeamShared", {
                     title: assignment.teams[0].title,
@@ -862,7 +867,7 @@ export function CourseAssignments({
                   )}
                 </Notice>
               )}
-              {!staff && (
+              {learnerView && (
                 <details>
                   <summary>{t("assignmentsRubric")}</summary>
                   <ul>
@@ -883,7 +888,7 @@ export function CourseAssignments({
                   </ul>
                 </details>
               )}
-              {!readOnly && assignment.can_submit && (
+              {!planningOnly && !readOnly && assignment.can_submit && (
                 <AssignmentSubmission
                   key={`submission:${assignment.assignment_id}:${assignment.version}`}
                   assignment={assignment}
@@ -891,10 +896,10 @@ export function CourseAssignments({
                   command={command}
                 />
               )}
-              {!staff && !readOnly && !assignment.can_submit && (
+              {learnerView && !readOnly && !assignment.can_submit && (
                 <p>{t("assignmentsUnavailable")}</p>
               )}
-              {canManage && assignment.attempts.length > 0 && (
+              {staff && canManage && assignment.attempts.length > 0 && (
                 <Suspense fallback={null}>
                   <AssignmentGradeImport
                     key={assignment.assignment_id + ":" + offset}
@@ -905,42 +910,46 @@ export function CourseAssignments({
                   />
                 </Suspense>
               )}
-              {assignment.attempts.length === 0 ? (
-                <p>{t("assignmentsNoAttempts")}</p>
-              ) : (
-                <ul className="space-y-3">
-                  {assignment.attempts.map((attempt) => (
-                    <AssignmentAttemptCard
-                      key={attempt.id}
-                      attempt={attempt}
-                      actor={actor}
-                      course={course}
-                      command={command}
-                      staff={staff}
-                      canManage={canManage}
-                      zone={zone}
-                    />
-                  ))}
-                </ul>
+              {!planningOnly && (
+                <>
+                  {assignment.attempts.length === 0 ? (
+                    <p>{t("assignmentsNoAttempts")}</p>
+                  ) : (
+                    <ul className="space-y-3">
+                      {assignment.attempts.map((attempt) => (
+                        <AssignmentAttemptCard
+                          key={attempt.id}
+                          attempt={attempt}
+                          actor={actor}
+                          course={course}
+                          command={command}
+                          staff={staff}
+                          canManage={canManage}
+                          zone={zone}
+                        />
+                      ))}
+                    </ul>
+                  )}
+                  <div className="flex flex-wrap gap-2">
+                    {offset > 0 && (
+                      <Button
+                        variant="secondary"
+                        onClick={() => setOffset(offset - 25)}
+                      >
+                        {t("submissionPrevious")}
+                      </Button>
+                    )}
+                    {assignment.attempts.length === 25 && (
+                      <Button
+                        variant="secondary"
+                        onClick={() => setOffset(offset + 25)}
+                      >
+                        {t("submissionNext")}
+                      </Button>
+                    )}
+                  </div>
+                </>
               )}
-              <div className="flex flex-wrap gap-2">
-                {offset > 0 && (
-                  <Button
-                    variant="secondary"
-                    onClick={() => setOffset(offset - 25)}
-                  >
-                    {t("submissionPrevious")}
-                  </Button>
-                )}
-                {assignment.attempts.length === 25 && (
-                  <Button
-                    variant="secondary"
-                    onClick={() => setOffset(offset + 25)}
-                  >
-                    {t("submissionNext")}
-                  </Button>
-                )}
-              </div>
             </>
           )}
         </>

@@ -15,8 +15,8 @@ for (const edition of ["internal", "customer-managed", "customer-self-hosted"]) 
     await withTestDatabase("course_evaluations", async ({sql, actor}) => {
         const [admin, manager, teacher, colleague, foreignTeacher, learner, peerLearner, withdrawn, company, foreignCompany, legacyLearner] =
             Array.from({length: 11}, randomUUID);
-        const [organisation, foreignOrganisation, template, run, futureRun, foreignRun, classId, foreignClass, lateSession] =
-            Array.from({length: 9}, randomUUID);
+        const [organisation, foreignOrganisation, template, run, futureRun, foreignRun, classId, foreignClass, lateSession, secondRun] =
+            Array.from({length: 10}, randomUUID);
         const identities = [
             [admin,"admin","Fictional admin"], [manager,"management","Fictional manager"],
             [teacher,"lecturer","Fictional instructor A"], [colleague,"lecturer","Fictional instructor B"],
@@ -55,10 +55,12 @@ for (const edition of ["internal", "customer-managed", "customer-self-hosted"]) 
           insert into public.course_templates(id,title) values (${q(template)},'Fictional training');
           insert into public.course_runs(id,template_id,organisation_id) values
             (${q(run)},${q(template)},${q(organisation)}),(${q(futureRun)},${q(template)},${q(organisation)}),
-            (${q(foreignRun)},${q(template)},${q(foreignOrganisation)});
+            (${q(foreignRun)},${q(template)},${q(foreignOrganisation)}),
+            (${q(secondRun)},${q(template)},${q(organisation)});
           insert into public.course_sessions(course_run_id,starts_at,ends_at) values
             (${q(run)},now()-interval '2 days',now()-interval '47 hours'),
-            (${q(foreignRun)},now()-interval '2 days',now()-interval '47 hours');
+            (${q(foreignRun)},now()-interval '4 days',now()-interval '95 hours'),
+            (${q(secondRun)},now()-interval '3 days',now()-interval '71 hours');
           insert into public.course_sessions(id,course_run_id,starts_at,ends_at) values
             (${q(lateSession)},${q(futureRun)},now()+interval '2 days',now()+interval '49 hours');
           insert into private.course_classes(id,organisation_id,name) values
@@ -66,7 +68,10 @@ for (const edition of ["internal", "customer-managed", "customer-self-hosted"]) 
           insert into private.course_class_assignments(course_id,organisation_id,class_id,version)
             values (${q(run)},${q(organisation)},${q(classId)},1);
         `);
-        const allocations = [[teacher,run],[colleague,run],[teacher,futureRun],[foreignTeacher,foreignRun]];
+        const allocations = [
+            [teacher,run], [colleague,run], [teacher,futureRun], [foreignTeacher,foreignRun],
+            [teacher,secondRun], [teacher,foreignRun],
+        ];
         for (const [instructor, course] of allocations) {
             const job = randomUUID(), claim = randomUUID();
             await sql(`
@@ -104,9 +109,12 @@ for (const edition of ["internal", "customer-managed", "customer-self-hosted"]) 
             rpc(who, "save_course_evaluation", course, role, kind, id, score, revision, comment);
         const comments = (who, role, kind, subject, cursor = null, course = run) =>
             rpc(who, "course_evaluation_comments", course, role, kind, subject, cursor);
+        const rollup = (who, companyId = organisation) =>
+            rpc(who, "course_instructor_rating_overview", companyId);
 
         if (edition === "internal") {
             await assert.rejects(list(admin), denied);
+            await assert.rejects(rollup(company), denied);
             await rpc(admin, "set_company_premium", organisation, true, 0, randomUUID());
             await rpc(admin, "set_company_premium", foreignOrganisation, true, 0, randomUUID());
         }
@@ -302,6 +310,42 @@ for (const edition of ["internal", "customer-managed", "customer-self-hosted"]) 
             await sql(`select private.apply_verified_installation_licence(${q(JSON.stringify(renewed))}::jsonb)`);
         }
 
+        await save(company, "company", "lecturer", teacher, 5, 0, "Fictional second course feedback", secondRun);
+        await save(foreignCompany, "company", "lecturer", teacher, 1, 0, "Fictional foreign course feedback", foreignRun);
+        await sql(`insert into private.course_evaluations(run_id,user_id,rater_role,subject_kind,subject_id,score)
+          values (${q(futureRun)},${q(company)},'company','lecturer',${q(teacher)},1)`);
+
+        const overview = await rollup(company);
+        const scores = edition === "internal" ? 29 : 4;
+        const scoredTeacher = overview.find(({lecturer_id}) => lecturer_id === teacher);
+        assert.deepEqual(scoredTeacher, {
+            lecturer_id: teacher, lecturer_name: "Fictional instructor A",
+            average_score: (4 * (scores - 1) + 5) / scores, rating_count: scores,
+        });
+        const unratedColleague = {
+            lecturer_id: colleague, lecturer_name: "Fictional instructor B",
+            average_score: null, rating_count: 0,
+        };
+        assert.deepEqual(overview, [scoredTeacher, unratedColleague]);
+        assert.deepEqual(await rollup(manager), overview);
+        const foreignOverview = await rollup(foreignCompany, foreignOrganisation);
+        assert.deepEqual(foreignOverview, [
+            {...scoredTeacher, average_score: 1, rating_count: 1},
+            {lecturer_id: foreignTeacher, lecturer_name: "Fictional outsider", average_score: null, rating_count: 0},
+        ]);
+        assert.deepEqual(await rollup(manager, foreignOrganisation), foreignOverview);
+        await assert.rejects(rollup(company, foreignOrganisation), denied);
+        await assert.rejects(rollup(foreignCompany), denied);
+        await assert.rejects(rollup(manager, null), denied);
+        await assert.rejects(rollup(teacher), denied);
+        await assert.rejects(rollup(learner), denied);
+        await assert.rejects(sql("begin;set local role anon;select public.course_instructor_rating_overview(null);commit;"), denied);
+        await sql(`update public.client_organisation_memberships set removed_at=now()
+          where user_id=${q(company)} and organisation_id=${q(organisation)}`);
+        await assert.rejects(rollup(company), denied);
+        await sql(`update public.client_organisation_memberships set removed_at=null
+          where user_id=${q(company)} and organisation_id=${q(organisation)}`);
+
         await sql(`update public.course_enrolments set status='removed' where user_id=${q(learner)} and course_run_id=${q(run)};
           update public.job_claims set status='cancelled' where lecturer_id=${q(teacher)}
             and job_id in (select id from public.jobs where course_run_id=${q(run)});`);
@@ -312,7 +356,12 @@ for (const edition of ["internal", "customer-managed", "customer-self-hosted"]) 
         assert.ok((await list(peerLearner)).summaries.every(({subject_id}) => subject_id !== teacher));
         assert.ok((await list(manager)).summaries.some(({subject_id}) => subject_id === teacher));
         assert.ok((await comments(admin, "learner", "lecturer", teacher)).items.length > 0);
+        assert.deepEqual(await rollup(company), [
+            {...scoredTeacher, average_score: 5, rating_count: 1},
+            unratedColleague,
+        ]);
 
         console.log(`PASS ${edition} retained legacy privacy, exact POST gating, entitlement and revoked enrolment/assignment`);
+        console.log(`PASS ${edition} instructor rating rollups across completed courses and exact current company scopes`);
     });
 }

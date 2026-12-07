@@ -91,6 +91,7 @@ const pairs: Record<string, [string, string]> = {
     "Link an existing account",
   ],
   participantManageInvite: ["Per E-Mail einladen", "Invite by email"],
+  participantNew: ["Neue Person einladen", "Invite a new participant"],
   participantAssignCourses: ["Kurse zuweisen", "Assign courses"],
   participantAssignFor: [
     "Kurse zuweisen · {{name}}",
@@ -510,25 +511,35 @@ const pairs: Record<string, [string, string]> = {
     "Organisationen, geschäftliche Kontakte und interne Notizen verwalten.",
     "Manage organisations, business contacts and internal notes.",
   ],
-  premiumEnabled: ["Premium LMS EIN", "Premium LMS ON"],
-  premiumDisabled: ["Premium LMS AUS", "Premium LMS OFF"],
+  premiumEnabled: ["Premium freigegeben", "Premium granted"],
+  premiumDisabled: ["Premium nicht freigegeben", "Premium not granted"],
   premiumVersion: ["Version {{version}}", "Version {{version}}"],
   lmsActivationTitle: ["LMS für {{name}}", "LMS for {{name}}"],
+  lmsStatusStandard: ["Standard aktiv", "Standard active"],
+  lmsStatusActive: ["Premium aktiv", "Premium active"],
+  lmsStatusPaused: ["Premium pausiert", "Premium paused"],
+  lmsCompanyTools: ["LMS-Werkzeuge", "LMS tools"],
+  lmsClassesLink: ["Klassen verwalten", "Manage classes"],
+  lmsParticipantsLink: ["Teilnehmende verwalten", "Manage participants"],
+  lmsActivationOffline: [
+    "Der aktuelle LMS-Status ist nur online verfügbar.",
+    "Current LMS status is only available online.",
+  ],
   lmsActivationStandard: [
-    "Standard umfasst Klassen, Teilnehmende, Materialien und Anwesenheit.",
-    "Standard includes classes, participants, materials and attendance.",
+    "Standard umfasst Klassen, Teilnehmende, Kurseinschreibungen, Materialien und Anwesenheit.",
+    "Standard includes classes, participants, course enrolment, materials and attendance.",
   ],
   lmsActivationDelegate: [
     "Unternehmen darf sein freigegebenes Premium-LMS selbst aktivieren und pausieren",
     "Allow the company to activate and pause its granted Premium LMS",
   ],
   lmsActivationOn: [
-    "Premium-Funktionen sind aktiv.",
-    "Premium features are active.",
+    "Premium ergänzt Standard um Funktionen wie Klausuren und Kurschat.",
+    "Premium adds features such as exams and course chat to Standard.",
   ],
   lmsActivationOff: [
-    "Premium-Funktionen sind pausiert. Gespeicherte Inhalte bleiben erhalten.",
-    "Premium features are paused. Saved content is retained.",
+    "Standard bleibt nutzbar. Gespeicherte Premium-Inhalte bleiben erhalten.",
+    "Standard stays available. Saved Premium content is retained.",
   ],
   lmsActivationPause: [
     "Premium-Funktionen pausieren",
@@ -539,8 +550,8 @@ const pairs: Record<string, [string, string]> = {
     "Activate Premium features",
   ],
   lmsActivationNoEntitlement: [
-    "Für Premium-Funktionen ist eine Freigabe durch die Administration erforderlich.",
-    "Premium features require an administrator to grant access.",
+    "Die Administration kann Premium für dieses Unternehmen freigeben.",
+    "An administrator can grant Premium for this company.",
   ],
   lmsActivationError: [
     "Die Änderung wurde nicht bestätigt. Bitte prüfe den aktuellen Stand.",
@@ -554,8 +565,8 @@ const pairs: Record<string, [string, string]> = {
   premiumContinue: ["Weiter", "Continue"],
   premiumBack: ["Zurück", "Back"],
   premiumAdminOnly: [
-    "Nur eine aktive Administration darf Premium umschalten.",
-    "Only an active admin account can change Premium.",
+    "Nur die Administration kann die Premium-Freigabe erteilen oder entziehen.",
+    "Only administrators can grant or revoke Premium.",
   ],
   premiumArchived: [
     "Archivierte Unternehmen können kein Premium ändern.",
@@ -618,19 +629,22 @@ const pairs: Record<string, [string, string]> = {
     "Die archivierte Datei konnte nicht heruntergeladen werden. Prüfe den aktuellen Premium-Status und deine Berechtigung.",
     "The archived file could not be downloaded. Check the current Premium status and your access.",
   ],
-  premiumConfirmEnable: ["Premium LMS aktivieren?", "Enable Premium LMS?"],
-  premiumConfirmDisable: ["Premium LMS deaktivieren?", "Disable Premium LMS?"],
+  premiumConfirmEnable: ["Premium-Zugang freigeben?", "Grant Premium access?"],
+  premiumConfirmDisable: [
+    "Premium-Freigabe entziehen?",
+    "Revoke Premium access?",
+  ],
   premiumConfirmHelp: [
     "Die Kursdaten bleiben erhalten. Der Zugriff wird gemäß den aktuellen Berechtigungen neu geprüft.",
     "Course data is retained. Access is rechecked against current permissions.",
   ],
   premiumConfirmEnableFinal: [
-    "Premium LMS jetzt einschalten",
-    "Confirm enabling Premium LMS",
+    "Premium-Zugang freigeben",
+    "Grant Premium access",
   ],
   premiumConfirmDisableFinal: [
-    "Premium LMS jetzt ausschalten",
-    "Confirm disabling Premium LMS",
+    "Premium-Freigabe entziehen",
+    "Revoke Premium access",
   ],
   premiumSaved: [
     "Premium-Einstellung wurde gespeichert.",
@@ -771,6 +785,18 @@ const pairs: Record<string, [string, string]> = {
   newTemplate: ["Vorlage anlegen", "Add template"],
   newRun: ["Durchführung anlegen", "Add run"],
   newCourse: ["Kurs anlegen", "Create course"],
+  chooseCourseCompany: ["Unternehmen auswählen", "Choose company"],
+  chooseCompanyCourseTemplate: ["Vorlage auswählen", "Choose template"],
+  companyCourseNeedsTemplate: [
+    "Lege die erste Kursvorlage für dein Unternehmen an. Anschließend planst du die Unterrichtstermine.",
+    "Create your company's first course template, then plan the teaching dates.",
+  ],
+  planFromCompanyTemplate: ["Kursentwurf öffnen", "Open course draft"],
+  saveTemplateAndPlan: [
+    "Vorlage speichern und Kurs planen",
+    "Save template and plan course",
+  ],
+  courseUploadMaterials: ["Kursmaterial hochladen", "Upload course material"],
   newCourseContent: ["Neue Kursinhalte eingeben", "Enter new course content"],
   optionalCourseContent: [
     "Beschreibung, Lehrplan und Voraussetzungen (optional)",

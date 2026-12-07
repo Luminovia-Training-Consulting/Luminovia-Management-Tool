@@ -1,5 +1,12 @@
+/** Verify class and participant changes stay inside the current company. */
 import { afterEach, expect, it, vi } from "vitest";
-import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import {
+  cleanup,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MemoryRouter } from "react-router-dom";
@@ -20,6 +27,8 @@ const org = "3253abcd-a621-4897-9824-25108da52aef";
 const other = "0cfd2da2-f21b-4817-accc-e37ee9d1743d";
 const person = "8afc1271-d2da-4919-8e92-fcc9f5d01fdb";
 const room = "dfdba1d4-8de6-4d34-a041-c1c710491f7a";
+const newRoom = "184a7748-d470-4417-a26a-5bac2a49db60";
+const course = "9c03e9cd-5ad6-4f4a-9c2a-ffdb41d7aeb7";
 let client: QueryClient;
 afterEach(() => {
   cleanup();
@@ -43,6 +52,14 @@ async function setup(
   }));
   let memberClass: string | null = null;
   let revision = 2;
+  const classRows = [
+    { id: room, name: "Linux-Gruppe", meeting_url: null as string | null },
+  ];
+  const classDirectory = () => ({
+    classes: classRows,
+    contacts: [],
+    contact_id: null,
+  });
   fake.rpc.mockImplementation((name: string, args: Record<string, unknown>) => {
     const response = (data: unknown) => ({ data, error: null });
     if (name === "client_organisations")
@@ -57,14 +74,48 @@ async function setup(
         },
       };
     expect(args.p_organisation_id).toBe(org);
+    if (name === "company_lms_activation")
+      return Promise.resolve(
+        response({
+          entitled: true,
+          active: false,
+          delegated: true,
+          can_delegate: false,
+          version: 3,
+        }),
+      );
     if (name === "company_class_directory")
+      return { abortSignal: async () => response(classDirectory()) };
+    if (name === "save_company_dispatch_class") {
+      expect(args.p_class_id).toBeNull();
+      classRows.push({
+        id: newRoom,
+        name: String(args.p_name),
+        meeting_url: String(args.p_meeting_url),
+      });
+      return Promise.resolve(response(classDirectory()));
+    }
+    if (name === "company_participant_assignable_courses")
       return {
         abortSignal: async () =>
           response({
-            classes: [{ id: room, name: "Linux-Gruppe", meeting_url: null }],
-            contacts: [],
-            contact_id: null,
+            items: [
+              {
+                run_id: course,
+                title: "Fiktiver Einstiegskurs",
+                starts_at: "2030-01-19T10:00:00Z",
+                ends_at: "2030-01-19T12:00:00Z",
+                time_zone: "Europe/Berlin",
+              },
+            ],
+            has_more: false,
           }),
+      };
+    if (name === "assign_company_participant_courses")
+      return Promise.resolve(response({ enrolled: [course], unchanged: [] }));
+    if (name === "company_participant_overview")
+      return {
+        abortSignal: async () => response({ items: [], has_more: false }),
       };
     if (name === "company_participant_access")
       return Promise.resolve(
@@ -215,4 +266,73 @@ it("refuses a stale or foreign class link without offering to invite to an unver
   expect(
     screen.queryByRole("button", { name: "Teilnehmende Person einladen" }),
   ).toBeNull();
+});
+
+it("creates a class and offers course enrolment and invitations even when Premium is paused", async () => {
+  const user = await setup("/lms?view=classes");
+  expect(await screen.findByText("Premium pausiert")).toBeVisible();
+  expect(
+    screen.queryByRole("button", { name: "Premium-Funktionen aktivieren" }),
+  ).not.toBeInTheDocument();
+  await user.click(
+    await screen.findByRole("button", { name: "Klasse anlegen" }),
+  );
+  const form = screen.getByRole("form", { name: "Klasse anlegen" });
+  await user.type(within(form).getByLabelText("Klassenname"), "Fiktive Klasse");
+  await user.type(
+    within(form).getByLabelText("Standard-Meetinglink"),
+    "https://meet.example.invalid/class",
+  );
+  await user.click(within(form).getByRole("button", { name: "Speichern" }));
+  expect(
+    await screen.findByRole("button", {
+      name: "Klasse bearbeiten: Fiktive Klasse",
+    }),
+  ).toBeVisible();
+  await user.selectOptions(
+    screen.getByLabelText("Teilnehmende einer Klasse"),
+    newRoom,
+  );
+  expect(
+    await screen.findByText(
+      "Dieser Klasse sind noch keine Teilnehmenden zugeordnet.",
+    ),
+  ).toBeVisible();
+});
+
+it("starts invitation and opens direct course enrolment without fetching the participant's activity first", async () => {
+  const user = await setup("/lms?view=participants", "participants");
+  await user.click(
+    await screen.findByRole("button", { name: "Neue Person einladen" }),
+  );
+  expect(screen.getByRole("textbox", { name: "Anzeigename" })).toHaveFocus();
+  await user.click(
+    screen.getByRole("button", { name: "Kurse zuweisen · Mara" }),
+  );
+  const enrolment = await screen.findByRole("dialog", {
+    name: "Kurse zuweisen · Mara",
+  });
+  expect(within(enrolment).getByRole("searchbox")).toHaveFocus();
+  await user.click(
+    await within(enrolment).findByRole("checkbox", {
+      name: /Fiktiver Einstiegskurs/,
+    }),
+  );
+  expect(fake.rpc).not.toHaveBeenCalledWith(
+    "company_participant_overview",
+    expect.anything(),
+  );
+  await user.click(
+    within(enrolment).getByRole("button", { name: /in 1 Kurs einschreiben/i }),
+  );
+  await waitFor(() =>
+    expect(fake.rpc).toHaveBeenCalledWith(
+      "assign_company_participant_courses",
+      {
+        p_organisation_id: org,
+        p_user_id: person,
+        p_run_ids: [course],
+      },
+    ),
+  );
 });

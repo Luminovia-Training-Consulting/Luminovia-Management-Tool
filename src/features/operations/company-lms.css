@@ -1,0 +1,52 @@
+/* Keep the current mode, its actions and day-to-day company tools together. */
+.company-lms-settings {
+  display: grid;
+  gap: 0.75rem;
+  min-inline-size: 0;
+  padding: clamp(0.75rem, 3vw, 1.125rem);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: color-mix(in srgb, var(--blue-soft) 26%, var(--paper));
+}
+
+.company-lms-settings h3,
+.company-lms-settings p,
+.company-lms-settings .checkbox-row,
+.company-lms-status-line {
+  margin: 0;
+}
+
+.company-lms-status-line,
+.company-lms-links {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 0.75rem;
+}
+
+.company-lms-status[data-state="active"] {
+  color: var(--status-success-ink);
+  background: var(--status-success-surface);
+}
+
+.company-lms-status[data-state="paused"] {
+  color: var(--status-warning-ink);
+  background: var(--status-warning-surface);
+}
+
+.company-lms-status[data-state="standard"] {
+  color: var(--ink);
+  background: var(--blue-soft);
+}
+
+.company-lms-settings > .company-premium-control {
+  padding-block-end: 0.75rem;
+  border-block-end: 1px solid var(--line);
+}
+
+.company-lms-settings .button,
+.company-lms-links .button {
+  max-inline-size: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}

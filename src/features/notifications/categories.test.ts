@@ -13,6 +13,7 @@ it.each([
   ["course_resource_shared", "courses"],
   ["course_schedule_changed", "courses"],
   ["academy_course_enrolled", "courses"],
+  ["course_assignment_published", "courses"],
   ["course_weighted_grade_released", "courses"],
   ["course_text_exam_graded", "courses"],
   ["readiness_task", "tasks"],

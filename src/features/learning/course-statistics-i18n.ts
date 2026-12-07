@@ -1,0 +1,71 @@
+import i18n from "../../lib/i18n";
+
+const copy = {
+  title: ["Kursstatistik", "Course statistics"],
+  attendance: ["Anwesenheit", "Attendance"],
+  elapsedSessions: ["Beendete Termine", "Completed sessions"],
+  enrolledParticipants: ["Teilnehmende", "Participants"],
+  attendanceRate: ["Anwesenheitsquote", "Attendance rate"],
+  present: ["Anwesend", "Present"],
+  absent: ["Abwesend", "Absent"],
+  excused: ["Entschuldigt", "Excused"],
+  unmarked: ["Offene Einträge", "Unrecorded marks"],
+  attendanceBasis: [
+    "Die Quote zählt Anwesenheiten unter den erfassten Einträgen abgeschlossener Termine. Offene Einträge bleiben separat.",
+    "The rate uses recorded marks from completed sessions. Unrecorded marks are shown separately.",
+  ],
+  roster: ["Anwesenheit nach Person", "Attendance by participant"],
+  participant: ["Teilnehmende Person", "Participant"],
+  unnamedParticipant: ["Name nicht hinterlegt", "Name unavailable"],
+  emptyRoster: [
+    "Es sind keine Teilnehmenden eingeschrieben.",
+    "No participants are enrolled.",
+  ],
+  openRegister: [
+    "Anwesenheitsliste je Termin öffnen",
+    "Open session attendance register",
+  ],
+  instructorRatings: ["Dozierendenbewertungen", "Instructor ratings"],
+  instructorRatingRules: [
+    "Bewertungen für diesen Kurs zählen nach dem letzten Termin. Grün ab 4 Sternen, Gelb ab 3 und Rot unter 3.",
+    "Ratings for this course count after the last session. Green from 4 stars, amber from 3 and red below 3.",
+  ],
+  enablePremium: [
+    "Dozierendenbewertungen stehen mit aktivem Premium-LMS zur Verfügung.",
+    "Instructor ratings are available when Premium LMS is active.",
+  ],
+  noInstructors: [
+    "Es sind keine Dozierenden zugewiesen.",
+    "No instructors are assigned.",
+  ],
+  unnamedInstructor: ["Name nicht hinterlegt", "Name unavailable"],
+  openEvaluations: ["Kursbewertungen öffnen", "Open course evaluations"],
+  "rating.none": ["Keine Bewertungen", "No ratings"],
+  "rating.low": ["Niedrige Bewertung", "Low rating"],
+  "rating.mid": ["Mittlere Bewertung", "Moderate rating"],
+  "rating.high": ["Gute Bewertung", "Good rating"],
+  ratingAverage_one: [
+    "{{score}} von 5 · {{count}} Bewertung",
+    "{{score}} out of 5 · {{count}} rating",
+  ],
+  ratingAverage_other: [
+    "{{score}} von 5 · {{count}} Bewertungen",
+    "{{score}} out of 5 · {{count}} ratings",
+  ],
+  previous: ["Vorherige Teilnehmende", "Previous participants"],
+  next: ["Weitere Teilnehmende", "More participants"],
+  offline: [
+    "Für Kursstatistiken brauchst du eine Verbindung.",
+    "Connect to the internet to view course statistics.",
+  ],
+} as const;
+
+for (const [index, language] of ["de", "en"].entries()) {
+  i18n.addResourceBundle(
+    language,
+    "courseStatistics",
+    Object.fromEntries(
+      Object.entries(copy).map(([key, text]) => [key, text[index]]),
+    ),
+  );
+}

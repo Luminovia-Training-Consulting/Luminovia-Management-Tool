@@ -1,3 +1,4 @@
+import { instructorRatingOverviewSchema } from "../learning/instructor-rating-schema.ts";
 import {
   readScormPackages,
   scormCourseCommand,
@@ -1597,6 +1598,14 @@ const coursePaths = {
     "active-or-grace",
     z.toJSONSchema(courseParticipationReportRequest),
     z.toJSONSchema(courseParticipationReportSchema),
+  ),
+  "/rest/v1/rpc/course_instructor_rating_overview": courseOperation(
+    "readAcademyInstructorRatingOverview",
+    "Read instructor rating averages for one company",
+    "Current course managers and authorised contacts of this company can read instructor averages and counts from its completed Premium courses. Records from other companies, individual scores and comments are omitted.",
+    "active-or-grace",
+    record({ p_organisation_id: uuid }),
+    z.toJSONSchema(instructorRatingOverviewSchema),
   ),
   "/rest/v1/rpc/course_attendance_summary": courseOperation(
     "readAcademyCourseAttendanceSummary",

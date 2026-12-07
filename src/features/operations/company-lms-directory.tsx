@@ -1,4 +1,5 @@
-import { useId, useState } from "react";
+/** Scope the shared class and participant workflows to a verified company choice. */
+import { lazy, Suspense, useId, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { Link, useSearchParams } from "react-router-dom";
@@ -9,6 +10,7 @@ import { accountMemberships, accountOrganisationsQuery } from "../accounts/api";
 import { clientOrganisationsQuery } from "../commercial/commission-api";
 import { companyClassDirectoryQuery } from "./company-class-directory-api";
 import { CompanyDispatchEditor } from "./company-dispatch-settings";
+import { CompanyLmsActivation } from "./company-lms-activation";
 import { CompanyParticipantsPanel } from "./company-participants";
 import {
   companyParticipantAccessQuery,
@@ -16,6 +18,12 @@ import {
   setCompanyParticipantClass,
 } from "./company-participant-roster-api";
 import "./company-lms-i18n";
+
+const InstructorRatings = lazy(() =>
+  import("../learning/instructor-ratings").then((module) => ({
+    default: module.InstructorRatings,
+  })),
+);
 
 /** Each switch remounts the tenant-bound form so a pending choice cannot move across companies. */
 export function CompanyLmsDirectory({
@@ -25,7 +33,7 @@ export function CompanyLmsDirectory({
   canManageParticipants = true,
 }: {
   actor: string;
-  view: "classes" | "participants";
+  view: "classes" | "participants" | "ratings";
   manageOrganisations: boolean;
   canManageParticipants?: boolean;
 }) {
@@ -64,7 +72,7 @@ export function CompanyLmsDirectory({
   )
     return <Loading />;
   const organisations = directory.data;
-  if (!organisations.length) return null;
+  if (!organisations.length) return <Notice>{t("noCompanies")}</Notice>;
   const requested = params.get("company");
   const selected =
     requested === null && organisations.length === 1
@@ -99,26 +107,53 @@ export function CompanyLmsDirectory({
           ))}
         </select>
       </Field>
-      {selected &&
-        (view === "participants" ? (
-          <CompanyLmsParticipants
-            key={actor + selected.id + (params.get("class") ?? "")}
+      {selected ? (
+        <div key={actor + selected.id} className="section-stack">
+          <CompanyLmsActivation
             actor={actor}
-            organisation={selected.id}
-            classId={params.get("class")}
+            organisationId={selected.id}
+            name={selected.name}
+            statusOnly
           />
-        ) : (
-          <div key={actor + selected.id} className="section-stack">
-            {canManageParticipants && (
-              <CompanyClassRoster actor={actor} organisation={selected.id} />
-            )}
-            <CompanyDispatchEditor
+          {(view === "participants" ||
+            (view === "classes" && canManageParticipants)) && (
+            <div className="company-lms-links">
+              <Button asChild variant="secondary">
+                <Link
+                  to={`/lms?view=${view === "classes" ? "participants" : "classes"}&company=${encodeURIComponent(selected.id)}`}
+                >
+                  {t(view === "classes" ? "openParticipants" : "openClasses")}
+                </Link>
+              </Button>
+            </div>
+          )}
+          {view === "ratings" ? (
+            <Suspense fallback={<Loading />}>
+              <InstructorRatings actor={actor} organisationId={selected.id} />
+            </Suspense>
+          ) : view === "participants" ? (
+            <CompanyLmsParticipants
+              key={params.get("class") ?? ""}
               actor={actor}
-              organisationId={selected.id}
-              classesOnly
+              organisation={selected.id}
+              classId={params.get("class")}
             />
-          </div>
-        ))}
+          ) : (
+            <>
+              <CompanyDispatchEditor
+                actor={actor}
+                organisationId={selected.id}
+                classesOnly
+              />
+              {canManageParticipants && (
+                <CompanyClassRoster actor={actor} organisation={selected.id} />
+              )}
+            </>
+          )}
+        </div>
+      ) : (
+        <p className="muted">{t("companyPrompt")}</p>
+      )}
     </section>
   );
 }
@@ -142,13 +177,24 @@ function CompanyLmsParticipants({
       return <ErrorState retry={() => void directory.refetch()} />;
     if (directory.isPending) return <Loading />;
     if (!directory.data.classes.some((entry) => entry.id === classId))
-      return <Notice>{t("classUnavailable")}</Notice>;
+      return (
+        <Notice>
+          {t("classUnavailable")}{" "}
+          <Link
+            className="text-link"
+            to={`/lms?view=participants&company=${encodeURIComponent(organisation)}`}
+          >
+            {t("openParticipants")}
+          </Link>
+        </Notice>
+      );
   }
   return (
     <CompanyParticipantsPanel
       actor={actor}
       organisationId={organisation}
       initialClassId={classId ?? undefined}
+      quickActions
     />
   );
 }

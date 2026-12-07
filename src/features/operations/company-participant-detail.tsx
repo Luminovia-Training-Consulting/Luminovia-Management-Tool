@@ -36,12 +36,14 @@ export function CompanyParticipantDetails({
   actor,
   organisationId,
   participant,
+  startWithCourseAssignment = false,
   returnFocusTo,
   onClose,
 }: {
   actor: string;
   organisationId: string;
   participant: CompanyParticipant;
+  startWithCourseAssignment?: boolean;
   returnFocusTo?: HTMLElement | null;
   onClose: () => void;
 }) {
@@ -51,7 +53,7 @@ export function CompanyParticipantDetails({
   const cache = useQueryClient();
   const assignButton = useRef<HTMLButtonElement>(null);
   const restoreAssignFocus = useRef(false);
-  const [assigning, setAssigning] = useState(false);
+  const [assigning, setAssigning] = useState(startWithCourseAssignment);
   const [examResults, setExamResults] = useState(false);
   const membershipKey = [
     "company-participants",
@@ -79,7 +81,7 @@ export function CompanyParticipantDetails({
   ] as const;
   const overview = useInfiniteQuery({
     queryKey: overviewKey,
-    enabled: online,
+    enabled: online && !assigning,
     initialPageParam: 0,
     retry: false,
     queryFn: async ({ pageParam, signal }) => {

@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import {generateKeyPairSync, randomUUID} from "node:crypto";
 import {z} from "zod";
 import {courseXapiArchiveSchema} from "../src/features/learning/xapi-schema.ts";
+import {courseStatisticsSchema} from "../src/features/learning/course-statistics-schema.ts";
 import {courseWorkspaceNavigationSchema} from "../src/features/learning/course-workspace-navigation-schema.ts";
 import {portalOpenApi} from "../src/features/developer-api/contract.ts";
 import {quoteSql as q, withTestDatabase} from "./testing/database.mjs";
@@ -159,6 +160,61 @@ await withTestDatabase("course_workspace", async ({sql, actor}) => {
         } finally {
             await sql(`delete from private.course_exam_settings where run_id=${q(run)};
                 delete from public.course_runs where id=${q(empty)}`);
+        }
+    });
+    await check("One-course statistics report completed marks and anonymous ratings only within the company scope", async () => {
+        const statistics = async (who, course = run, after = null) => courseStatisticsSchema.parse(
+            await rpc(who, "course_statistics", [q(course), after ? q(after) : "null"]),
+        );
+        const standard = randomUUID();
+        const otherSession = randomUUID();
+        const scheduled = randomUUID();
+        await sql(`insert into public.course_runs(id,template_id,organisation_id)
+             values (${q(standard)},${q(template)},${q(otherorg)}),
+              (${q(scheduled)},${q(template)},${q(org)});
+          insert into public.course_sessions(id,course_run_id,starts_at,ends_at)
+            values (${q(otherSession)},${q(scheduled)},now()+interval '1 hour',now()+interval '2 hours');
+          insert into private.course_attendance(session_id,user_id,state,register_status,staff_note)
+            values (${q(session)},${q(learner)},'attended','present','Fictional internal attendance note'),
+                   (${q(session)},${q(second)},'absent','excused',''),
+                   (${q(session)},${q(third)},'reported',null,'');
+          insert into private.course_evaluations(run_id,user_id,rater_role,subject_kind,subject_id,score,comment)
+            values (${q(run)},${q(learner)},'learner','lecturer',${q(teacher)},5,'Fictional feedback text'),
+                   (${q(run)},${q(client)},'company','lecturer',${q(teacher)},3,'Fictional company feedback');`);
+        try {
+            const report = await statistics(client);
+            assert.deepEqual(report.totals, {participants:3, elapsed_sessions:1, present:1, absent:0, excused:1});
+            assert.equal(report.completed, true);
+            assert.equal(report.premium, true);
+            assert.deepEqual(report.lecturers.map(({average,count}) => [average,count]), [[4,2]]);
+            assert.deepEqual(report.participants.map(({user_id}) => user_id), [learner,second,third].sort());
+            assert.equal(report.participants.find(({user_id}) => user_id === third).present, 0);
+            assert.equal(report.next_after, null);
+            const after = report.participants[0].user_id;
+            const remaining = await statistics(client, run, after);
+            assert.deepEqual(remaining.participants, report.participants.slice(1));
+            assert.deepEqual(remaining.totals, report.totals);
+            assert.ok(!JSON.stringify(report).includes("Fictional feedback"));
+            assert.ok(!JSON.stringify(report).includes("Fictional internal attendance note"));
+            assert.equal((await statistics(client, scheduled)).totals.elapsed_sessions, 0);
+            assert.equal((await statistics(admin, standard)).premium, false);
+            await assert.rejects(statistics(client, standard), /42501/);
+            await assert.rejects(statistics(teacher), /42501/);
+            await assert.rejects(statistics(learner), /42501/);
+            await assert.rejects(statistics(foreign), /42501/);
+            await sql(`update private.company_participant_memberships set status='removed', removed_at=now()
+              where organisation_id=${q(org)} and user_id=${q(second)};`);
+            const currentCompanyReport = await statistics(client);
+            assert.equal(currentCompanyReport.totals.participants, 2);
+            assert.equal(currentCompanyReport.totals.excused, 0);
+            assert.equal((await statistics(admin)).totals.excused, 1);
+        } finally {
+            await sql(`update private.company_participant_memberships set status='active', removed_at=null
+                where organisation_id=${q(org)} and user_id=${q(second)};
+                delete from private.course_evaluations where run_id=${q(run)};
+                delete from private.course_attendance where session_id=${q(session)};
+                delete from public.course_sessions where id=${q(otherSession)};
+                delete from public.course_runs where id in (${q(standard)},${q(scheduled)});`);
         }
     });
     await check("Company roster and PDFs only include current participants of that company", async () => {

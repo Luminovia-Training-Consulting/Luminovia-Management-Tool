@@ -281,6 +281,55 @@ function setup(hash = "", academy?: "active" | "grace") {
 }
 
 describe("connected course workspace", () => {
+  it.each([true, false])(
+    "opens company statistics only on demand (Premium %s)",
+    async (premium) => {
+      fake.workspace.lms_enabled = premium;
+      fake.workspace.access = {
+        manager: false,
+        teacher: false,
+        learner: false,
+        client: true,
+        staff: false,
+        lms_enabled: premium,
+      };
+      fake.learningReads.course_statistics = {
+        totals: {
+          present: 0,
+          absent: 0,
+          excused: 0,
+          elapsed_sessions: 0,
+          participants: 0,
+        },
+        premium,
+        completed: false,
+        lecturers: [],
+        participants: [],
+        next_after: null,
+      };
+      setup();
+      const navigation = await screen.findByRole("navigation", {
+        name: "Bereiche im Kursraum",
+      });
+      const report = within(navigation).getByRole("link", {
+        name: "Kursstatistik",
+      });
+      expect(
+        fake.rpc.mock.calls.some(([name]) => name === "course_statistics"),
+      ).toBe(false);
+      await userEvent.click(report);
+      expect(
+        await screen.findByRole("heading", { name: "Kursstatistik" }),
+      ).toBeVisible();
+      await waitFor(() =>
+        expect(fake.rpc).toHaveBeenCalledWith("course_statistics", {
+          p_run_id: "course-a",
+          p_after_user_id: null,
+        }),
+      );
+    },
+  );
+
   it("loads Academy course data only after the relevant workspace section is opened", async () => {
     fake.workspace.access.manager = true;
     const user = userEvent.setup();

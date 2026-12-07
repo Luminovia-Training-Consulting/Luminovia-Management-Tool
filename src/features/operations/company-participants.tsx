@@ -24,16 +24,19 @@ export function CompanyParticipantsPanel({
   actor,
   organisationId,
   initialClassId,
+  quickActions = false,
 }: {
   actor: string;
   organisationId: string;
   initialClassId?: string;
+  quickActions?: boolean;
 }) {
   const { t } = useTranslation("operations");
   const online = useOnline();
   const cache = useQueryClient();
   const [participantSearch, setParticipantSearch] = useState("");
   const searchInput = useRef<HTMLInputElement>(null);
+  const inviteName = useRef<HTMLInputElement>(null);
   const [userId, setUserId] = useState("");
   const [email, setEmail] = useState("");
   const [displayName, setDisplayName] = useState("");
@@ -43,6 +46,7 @@ export function CompanyParticipantsPanel({
   const [detailsTarget, setDetailsTarget] = useState<{
     userId: string;
     trigger: HTMLButtonElement;
+    assigning?: boolean;
   } | null>(null);
   const [removeTarget, setRemoveTarget] = useState<CompanyParticipant | null>(
     null,
@@ -161,13 +165,24 @@ export function CompanyParticipantsPanel({
     >
       <h2 id={`participants-${organisationId}`}>{t("participants")}</h2>
       <p className="muted">{t("participantsHelp")}</p>
-      <Button
-        type="button"
-        variant="secondary"
-        onClick={() => setHistoryOpen(true)}
-      >
-        {t("participantHistory")}
-      </Button>
+      <div className="company-lms-links">
+        {quickActions && (
+          <Button
+            type="button"
+            onClick={() => inviteName.current?.focus()}
+            disabled={invite.isPending}
+          >
+            {t("participantNew")}
+          </Button>
+        )}
+        <Button
+          type="button"
+          variant="secondary"
+          onClick={() => setHistoryOpen(true)}
+        >
+          {t("participantHistory")}
+        </Button>
+      </div>
       {notice && (
         <Notice kind={notice === "failed" ? "error" : "success"}>
           {t(
@@ -232,6 +247,24 @@ export function CompanyParticipantsPanel({
                 )}
               </div>
               <div className="company-participant-row-actions">
+                {quickActions && (
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    aria-label={t("participantAssignFor", {
+                      name: participant.display_name,
+                    })}
+                    onClick={(event) => {
+                      setDetailsTarget({
+                        userId: participant.user_id,
+                        trigger: event.currentTarget,
+                        assigning: true,
+                      });
+                    }}
+                  >
+                    {t("participantAssignCourses")}
+                  </Button>
+                )}
                 <Button
                   type="button"
                   variant="secondary"
@@ -316,6 +349,7 @@ export function CompanyParticipantsPanel({
           >
             <input
               id={`participant-invite-name-${organisationId}`}
+              ref={inviteName}
               value={displayName}
               maxLength={120}
               autoComplete="off"
@@ -357,6 +391,7 @@ export function CompanyParticipantsPanel({
           actor={actor}
           organisationId={organisationId}
           participant={selected}
+          startWithCourseAssignment={detailsTarget?.assigning}
           returnFocusTo={detailsTarget?.trigger}
           onClose={() => setDetailsTarget(null)}
         />

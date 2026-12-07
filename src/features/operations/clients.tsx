@@ -303,6 +303,7 @@ function ContactForm({
 function ClientWorkspace({
   actor,
   isAdmin,
+  canManageLms,
   canManageIntegrations,
   canManageWebhooks,
   canManageExemptions,
@@ -314,6 +315,7 @@ function ClientWorkspace({
 }: {
   actor: string;
   isAdmin: boolean;
+  canManageLms: boolean;
   canManageIntegrations: boolean;
   canManageWebhooks: boolean;
   canManageExemptions: boolean;
@@ -523,6 +525,35 @@ function ClientWorkspace({
               )}
             </header>
             {__PORTAL_INTERNAL_EDITION__ &&
+              (canManageLms && !organisation.archived_at ? (
+                <CompanyLmsActivation
+                  actor={actor}
+                  organisationId={organisation.id}
+                  name={organisation.name}
+                  tools={{ participants: canManageCourses }}
+                  entitlement={
+                    premiumSetting && (
+                      <CompanyPremiumControl
+                        actor={actor}
+                        zone={organisation.time_zone}
+                        setting={premiumSetting}
+                        isAdmin={isAdmin}
+                      />
+                    )
+                  }
+                />
+              ) : (
+                premiumSetting && (
+                  <CompanyPremiumControl
+                    actor={actor}
+                    zone={organisation.time_zone}
+                    setting={premiumSetting}
+                    isAdmin={isAdmin}
+                    archived={Boolean(organisation.archived_at)}
+                  />
+                )
+              ))}
+            {__PORTAL_INTERNAL_EDITION__ &&
               canManageCourses &&
               !organisation.archived_at && (
                 <Suspense fallback={null}>
@@ -665,24 +696,6 @@ function ClientWorkspace({
             </section>
             <div className="section-stack company-operation-sections">
               {/* Each panel resets for a new organisation with its own sibling key. */}
-              {premiumSetting && (
-                <CompanyPremiumControl
-                  key={`premium:${organisation.id}`}
-                  actor={actor}
-                  zone={organisation.time_zone}
-                  setting={premiumSetting}
-                  isAdmin={isAdmin}
-                  archived={Boolean(organisation.archived_at)}
-                />
-              )}
-              {!organisation.archived_at && canManageIntegrations && (
-                <CompanyLmsActivation
-                  key={organisation.id}
-                  actor={actor}
-                  organisationId={organisation.id}
-                  name={organisation.name}
-                />
-              )}
               {!organisation.archived_at && canManageVisibility && (
                 <AssignmentCustomerSettings
                   key={`visibility:${organisation.id}`}
@@ -839,6 +852,9 @@ export function ClientsPage() {
     <ClientWorkspace
       actor={session!.user.id}
       isAdmin={roles.data.includes("admin")}
+      canManageLms={roles.data.some(
+        (role) => role === "admin" || role === "management",
+      )}
       canManageIntegrations={roles.data.some(
         (role) => role === "admin" || role === "owner" || role === "management",
       )}

@@ -14,16 +14,20 @@ await withTestDatabase("course_assignments", async ({ sql, actor }) => {
     run,
     assignment,
     outsider,
-  ] = Array.from({ length: 9 }, randomUUID);
+    otherOrg,
+    otherRun,
+  ] = Array.from({ length: 11 }, randomUUID);
   await sql(`
     insert into auth.users(id,email,email_confirmed_at) values
       ${[admin, learner, peer, client, outsider].map((id) => `(${q(id)},${q(id + "@example.invalid")},now())`).join(",")};
     insert into public.user_roles(user_id,role) values
       (${q(admin)},'admin'),(${q(learner)},'participant'),(${q(peer)},'participant'),(${q(client)},'client'),(${q(outsider)},'participant');
-    insert into public.organisations(id,name) values (${q(org)},'Fictional assignment company');
+    insert into public.organisations(id,name) values
+      (${q(org)},'Fictional assignment company'),(${q(otherOrg)},'Fictional separate company');
     insert into public.client_organisation_memberships(user_id,organisation_id) values(${q(client)},${q(org)});
     insert into public.course_templates(id,title,syllabus) values(${q(template)},'Fictional course','Practical work');
-    insert into public.course_runs(id,template_id,organisation_id) values(${q(run)},${q(template)},${q(org)});
+    insert into public.course_runs(id,template_id,organisation_id) values
+      (${q(run)},${q(template)},${q(org)}),(${q(otherRun)},${q(template)},${q(otherOrg)});
     insert into public.course_enrolments(course_run_id,user_id,status,enrolled_by)
       values (${q(run)},${q(learner)},'enrolled',${q(admin)}),(${q(run)},${q(peer)},'enrolled',${q(admin)}),(${q(run)},${q(outsider)},'enrolled',${q(admin)});
   `);
@@ -41,22 +45,16 @@ await withTestDatabase("course_assignments", async ({ sql, actor }) => {
     JSON.parse(
       await actor(id, `select to_jsonb(public.${name}(${args.join(",")}));`),
     );
-  await rpc(admin, "set_company_premium", [
-    q(org),
-    "true",
-    "0",
-    q(randomUUID()),
-  ]);
-  const action = (id, command, input, version, target = assignment) =>
+  const action = (id, command, input, version, target = assignment, course = run) =>
     rpc(id, "course_assignment_action", [
-      q(run),
+      q(course),
       q(target),
       q(command),
       q(JSON.stringify(input)),
       version,
     ]);
-  const view = (id, detail = true, target = assignment) =>
-    rpc(id, "course_assignments", [q(run), detail ? q(target) : "null", "0"]);
+  const view = (id, detail = true, target = assignment, course = run) =>
+    rpc(id, "course_assignments", [q(course), detail ? q(target) : "null", "0"]);
   const dueAt = new Date(Date.now() + 60_000 * 60).toISOString();
   const rubric = [
     {
@@ -74,7 +72,13 @@ await withTestDatabase("course_assignments", async ({ sql, actor }) => {
     max_attempts: 2,
     rubric,
   };
+  await assert.rejects(view(client, false), /42501/);
   await assert.rejects(action(client, "save", definition, 0), /42501/);
+  for (const company of [org, otherOrg]) {
+    await rpc(admin, "set_company_premium", [q(company), "true", "0", q(randomUUID())]);
+  }
+  await assert.rejects(view(client, false, assignment, otherRun), /42501/);
+  await assert.rejects(action(client, "save", definition, 0, randomUUID(), otherRun), /42501/);
   await assert.rejects(
     action(
       admin,
@@ -95,13 +99,26 @@ await withTestDatabase("course_assignments", async ({ sql, actor }) => {
     ),
     /22023/,
   );
-  await action(admin, "save", definition, 0);
+  await action(client, "save", definition, 0);
+  const draft = await view(client);
+  assert.equal(draft.can_manage, true);
+  assert.equal(draft.detail.title, definition.title);
+  assert.equal(draft.detail.published_version, null);
   assert.deepEqual((await view(learner, false)).assignments, []);
   await assert.rejects(view(learner), /42501/);
-  await assert.rejects(action(admin, "publish", {}, 0), /PT409/);
-  await action(admin, "publish", {}, 1);
+  // A contact enrolled as a participant still sees only their course's learner view.
+  await sql(`insert into public.user_roles(user_id,role) values(${q(peer)},'client');
+    insert into public.client_organisation_memberships(user_id,organisation_id) values(${q(peer)},${q(org)});`);
+  assert.deepEqual(await view(peer, false), { can_manage: false, assignments: [], detail: null });
+  await assert.rejects(action(peer, "publish", {}, 1), /42501/);
+  await assert.rejects(action(client, "publish", {}, 0), /PT409/);
+  await action(client, "publish", {}, 1);
   assert.equal((await view(learner)).detail.can_submit, true);
-  await assert.rejects(view(client), /42501/);
+  assert.equal((await view(peer)).detail.can_submit, true);
+  await sql(`update public.client_organisation_memberships set removed_at=now()
+      where user_id=${q(peer)} and organisation_id=${q(org)};
+    delete from public.user_roles where user_id=${q(peer)} and role='client';`);
+  assert.equal((await view(client)).detail.can_submit, false);
 
   const digest = "a".repeat(64);
   const reserve = (id, token = randomUUID(), target = assignment) =>
@@ -185,6 +202,12 @@ await withTestDatabase("course_assignments", async ({ sql, actor }) => {
   );
   assert.equal((await view(peer)).detail.attempts.length, 0);
   assert.equal((await view(learner)).detail.can_submit, false);
+  const companyProjection = await view(client);
+  assert.deepEqual(companyProjection.detail.attempts, []);
+  assert.deepEqual(companyProjection.detail.teams, []);
+  await assert.rejects(action(client, "review", { attempt_id: receipt.id }, 0), /42501/);
+  await assert.rejects(action(client, "import_reviews", { rows: [] }, 0), /42501/);
+  await assert.rejects(action(client, "save_team", {}, 0), /42501/);
   assert.equal(
     (
       await rpc(admin, "course_submission_access", [
@@ -308,7 +331,9 @@ await withTestDatabase("course_assignments", async ({ sql, actor }) => {
   assert.equal((await view(learner)).detail.can_submit, false);
 
   const extended = new Date(Date.now() + 3 * 60_000 * 60).toISOString();
-  await action(admin, "extend", { user_id: peer, due_at: extended }, 0);
+  await action(client, "extend", { user_id: peer, due_at: extended }, 0);
+  const companyExtension = (await view(client)).detail.extensions.find(({ user_id }) => user_id === peer);
+  assert.equal(Date.parse(companyExtension.due_at), Date.parse(extended));
   await assert.rejects(
     action(admin, "extend", { user_id: peer, due_at: extended }, 0),
     /PT409/,
@@ -496,6 +521,11 @@ await withTestDatabase("course_assignments", async ({ sql, actor }) => {
     ),
     "f",
   );
+  await sql(`update public.client_organisation_memberships set removed_at=now()
+    where user_id=${q(client)} and organisation_id=${q(org)};`);
+  await assert.rejects(view(client), /42501/);
+  await assert.rejects(action(client, "save", definition, 0, randomUUID()), /42501/);
+  console.log("PASS own Premium company coursework planning and deadlines, with unrelated courses and private attempts denied");
   console.log(
     "PASS individual and team assignment publication, exact scans, current membership, shared revisions and feedback, notifications and revocation",
   );

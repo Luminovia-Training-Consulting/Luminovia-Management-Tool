@@ -83,6 +83,7 @@ const lmsSections = [
   ["participants", Users, "coral"],
   ["programmes", ListChecks, "violet"],
   ["analytics", ChartColumnIncreasing, "violet"],
+  ["instructorRatings", Star, "mint"],
   ["readiness", ListTodo, "amber"],
   ["classLog", NotebookPen, "mint"],
   ["reviews", Star, "violet"],
@@ -478,7 +479,12 @@ function LmsNavigation({
         if (!visible.includes(section)) return null;
         const params = new URLSearchParams();
         if (section !== "courses") params.set("view", section);
-        if (company && (section === "classes" || section === "participants"))
+        if (
+          company &&
+          (section === "classes" ||
+            section === "participants" ||
+            section === "instructorRatings")
+        )
           params.set("company", company);
         return (
           <Link
@@ -522,6 +528,9 @@ export function PortalLms({ legacy }: { legacy?: "classLog" | "reviews" }) {
     !isDatabasePermissionDenied(permissions.error)
   )
     return <ErrorState retry={() => void permissions.refetch()} />;
+  const manageCompanyRatings =
+    access.manageOrganisations &&
+    permissions.data?.includes("courses.manage") === true;
   const availableSections = lmsSections
     .map(([section]) => section)
     .filter((section) => {
@@ -532,6 +541,8 @@ export function PortalLms({ legacy }: { legacy?: "classLog" | "reviews" }) {
       if (section === "programmes") return access.programmes;
       if (section === "classLog") return access.classLog;
       if (section === "analytics") return access.courseStaff;
+      if (section === "instructorRatings")
+        return manageCompanyRatings || roles.data?.includes("client");
       if (section === "readiness") return access.readiness;
       if (section === "reviews") return access.review;
       return access.workspace;
@@ -615,6 +626,14 @@ export function PortalLms({ legacy }: { legacy?: "classLog" | "reviews" }) {
           )}
           {tool === "readiness" && <Readiness />}
           {tool === "analytics" && <LearningAnalytics />}
+          {tool === "instructorRatings" && (
+            <CompanyDirectory
+              key={`${actor}:${tool}`}
+              actor={actor}
+              view="ratings"
+              manageOrganisations={manageCompanyRatings}
+            />
+          )}
           {companyDirectory &&
             (tool === "classes" || tool === "participants") && (
               <CompanyDirectory

@@ -22,7 +22,7 @@ async function signedInClient(email: string) {
 
 async function checkPremiumAccessibility(page: Page) {
     const result = await new AxeBuilder({page})
-        .include(".company-premium-control")
+        .include(".company-lms-settings")
         .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"])
         .analyze();
     expect(result.violations).toEqual([]);
@@ -82,14 +82,14 @@ test("only an actual admin can confirm Premium ON/OFF and inspect retained cours
         await expect(premiumSwitch).toBeVisible();
         await expect(premiumSwitch).toHaveAttribute("aria-checked", "false");
 
-        await expect(premiumSwitch).toHaveText("Premium LMS AUS");
+        await expect(premiumSwitch).toHaveText("Premium nicht freigegeben");
         await selectPortalPreference(page, "theme", "light");
         await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
         await checkPremiumAccessibility(page);
 
         await premiumSwitch.press("Space");
         await expect(
-            page.getByRole("dialog", {name: "Premium LMS aktivieren?"}),
+            page.getByRole("dialog", {name: "Premium-Zugang freigeben?"}),
         ).toBeVisible();
         await page.keyboard.press("Escape");
         await expect(premiumSwitch).toBeFocused();
@@ -106,12 +106,22 @@ test("only an actual admin can confirm Premium ON/OFF and inspect retained cours
         await expect(page.getByRole("button", {name: "Zurück", exact: true})).toBeFocused();
         await page.keyboard.press("Tab");
         await expect(
-            page.getByRole("button", {name: "Premium LMS jetzt einschalten", exact: true}),
+            page.getByRole("button", {name: "Premium-Zugang freigeben", exact: true}),
         ).toBeFocused();
         await page.keyboard.press("Enter");
         await expect(premiumSwitch).toHaveAttribute("aria-checked", "true");
-        await expect(premiumSwitch).toHaveText("Premium LMS EIN");
+        await expect(premiumSwitch).toHaveText("Premium freigegeben");
         await expect(premiumSwitch).toBeFocused();
+
+        await expect(page.getByText("Premium aktiv", {exact: true})).toBeVisible();
+        await page.getByRole("button", {name: "Premium-Funktionen pausieren", exact: true}).click();
+        await expect(page.getByText("Premium pausiert", {exact: true})).toBeVisible();
+        await expect(premiumSwitch).toHaveAttribute("aria-checked", "true");
+        await expect(page.getByRole("link", {name: "Klassen verwalten", exact: true})).toHaveAttribute(
+            "href", `/lms?view=classes&company=${organisation}`,
+        );
+        await page.getByRole("button", {name: "Premium-Funktionen aktivieren", exact: true}).click();
+        await expect(page.getByText("Premium aktiv", {exact: true})).toBeVisible();
 
         const retained = page.getByRole("button", {
             name: "Beibehaltene Kursdaten ansehen",
@@ -133,15 +143,15 @@ test("only an actual admin can confirm Premium ON/OFF and inspect retained cours
         await selectPortalPreference(page, "language", "en");
         await selectPortalPreference(page, "theme", "dark");
         await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
-        await expect(premiumSwitch).toHaveText("Premium LMS ON");
+        await expect(premiumSwitch).toHaveText("Premium granted");
         await checkPremiumAccessibility(page);
         await premiumSwitch.press("Space");
-        await expect(page.getByRole("dialog", {name: "Disable Premium LMS?"})).toBeVisible();
+        await expect(page.getByRole("dialog", {name: "Revoke Premium access?"})).toBeVisible();
         await page.getByRole("button", {name: "Continue", exact: true}).press("Enter");
         await expect(page.getByRole("button", {name: "Back", exact: true})).toBeFocused();
-        await page.getByRole("button", {name: "Confirm disabling Premium LMS", exact: true}).press("Enter");
+        await page.getByRole("button", {name: "Revoke Premium access", exact: true}).press("Enter");
         await expect(premiumSwitch).toHaveAttribute("aria-checked", "false");
-        await expect(premiumSwitch).toHaveText("Premium LMS OFF");
+        await expect(premiumSwitch).toHaveText("Premium not granted");
         await checkPremiumAccessibility(page);
 
         const managerPage = await browser.newPage();
@@ -149,10 +159,10 @@ test("only an actual admin can confirm Premium ON/OFF and inspect retained cours
         await managerPage.goto("/admin/clients");
         await managerPage.getByRole("searchbox", {name: "Suchen", exact: true}).fill(name);
         await managerPage.getByRole("button", {name, exact: true}).click();
-        await expect(managerPage.getByText("Premium LMS AUS")).toBeVisible();
+        await expect(managerPage.getByText("Premium nicht freigegeben")).toBeVisible();
         await expect(
             managerPage.getByText(
-                "Nur eine aktive Administration darf Premium umschalten.",
+                "Nur die Administration kann die Premium-Freigabe erteilen oder entziehen.",
             ),
         ).toBeVisible();
         await expect(managerPage.getByRole("switch")).toHaveCount(0);
@@ -165,7 +175,7 @@ test("only an actual admin can confirm Premium ON/OFF and inspect retained cours
         const direct = await managerClient.rpc("set_company_premium", {
             p_organisation_id: organisation,
             p_enabled: true,
-            p_expected_version: 2,
+            p_expected_version: 4,
             p_request_id: randomUUID(),
         });
         expect(direct.error?.code).toBe("42501");

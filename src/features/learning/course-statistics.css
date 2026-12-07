@@ -1,0 +1,103 @@
+.course-statistics,
+.course-statistics-panel {
+  display: grid;
+  gap: var(--flow-gap);
+  min-inline-size: 0;
+}
+
+.course-statistics :is(h2, h3, p) {
+  margin-block: 0;
+}
+
+.course-statistics-title,
+.course-statistics-instructors > li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.course-statistics-title > .button {
+  white-space: normal;
+  min-block-size: 44px;
+}
+
+.course-statistics-metrics {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 8.5rem), 1fr));
+  gap: 0.6rem;
+  margin: 0;
+}
+
+.course-statistics-metrics > div {
+  padding: 0.75rem;
+  border: 1px solid var(--line);
+  border-radius: 0.75rem;
+  background: color-mix(in srgb, var(--ink) 4%, var(--surface));
+  overflow-wrap: anywhere;
+}
+
+.course-statistics-metrics dt {
+  color: var(--muted);
+}
+
+.course-statistics-metrics dd {
+  margin: 0;
+  font-size: 1.4rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.course-statistics-instructors {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.course-statistics-instructors > li {
+  padding-block: 0.75rem;
+  border-block-start: 1px solid var(--line);
+  overflow-wrap: anywhere;
+}
+
+.lecturer-rating {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 0.75rem;
+}
+
+.lecturer-rating-status {
+  --rating-color: var(--muted);
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.3rem 0.65rem;
+  border-radius: 999px;
+  border: 1px solid color-mix(in srgb, var(--rating-color) 45%, var(--line));
+  background: color-mix(in srgb, var(--rating-color) 9%, var(--surface));
+  color: var(--ink);
+  font-weight: 650;
+}
+
+.lecturer-rating-status[data-rating="high"] {
+  --rating-color: var(--accent-mint);
+}
+
+.lecturer-rating-status[data-rating="mid"] {
+  --rating-color: var(--accent-amber);
+}
+
+.lecturer-rating-status[data-rating="low"] {
+  --rating-color: var(--accent-coral);
+}
+
+.lecturer-rating-status > span {
+  inline-size: 0.65rem;
+  block-size: 0.65rem;
+  flex: none;
+  border-radius: 50%;
+  background: var(--rating-color);
+}

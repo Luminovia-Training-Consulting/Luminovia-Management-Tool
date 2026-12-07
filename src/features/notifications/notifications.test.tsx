@@ -1367,3 +1367,43 @@ it("disables the category action when only other categories have unread notifica
   ).toBe(false);
   expect(screen.getByText(chat.title)).toBeVisible();
 });
+
+it.each([
+  ["de", "Kurse", "Neue Kursaufgabe verfügbar"],
+  ["en", "Courses", "New course assignment available"],
+])(
+  "shows first assignment publication in the %s course category",
+  async (language, category, label) => {
+    await i18n.changeLanguage(language);
+    state.roles = ["participant"];
+    const href = "/courses/fictional-run/workspace#course-submissions";
+    state.rpc.mockImplementation((name: string) => {
+      const request = Promise.resolve({
+        data:
+          name === "notification_inbox"
+            ? {
+                items: [
+                  {
+                    ...notice,
+                    kind: "course_assignment_published",
+                    title: "Fictional practice exercise",
+                    href,
+                  },
+                ],
+                unread_count: 1,
+                as_of: "2026-11-15T11:00:00Z",
+              }
+            : null,
+        error: null,
+      });
+      return Object.assign(request, { abortSignal: () => request });
+    });
+    view(<NotificationsPage />);
+    await userEvent.click(
+      await screen.findByRole("button", { name: category }),
+    );
+    const row = (await screen.findByText(label)).closest("li")!;
+    expect(within(row).getByText("Fictional practice exercise")).toBeVisible();
+    expect(within(row).getByRole("link")).toHaveAttribute("href", href);
+  },
+);

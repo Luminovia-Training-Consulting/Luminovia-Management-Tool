@@ -23,11 +23,12 @@ publication and formal assessments.
 | Enrolment and invitations | Standard | Company participants, course workspace, learner invitations | `course_enrolments`, `manage_course_enrolment`, `assign_company_participant_courses` and invitation RPCs | Own organisation and permitted course. Only verified or explicitly associated accounts. |
 | Curriculum | Standard content. Internal CMS editor in the Premium workspace. | Internal Premium courses → Course content, including native module and lesson editing. Authorised Standard course links open published content. Academy offers curriculum in its licensed workspace. | `course_content_studio`, `course_content_action` and publication queue. Assessed activities use the Premium gate. | Assigned staff and enrolled learners. Keep pinned published versions, archived modules, review state and audited version changes. |
 | Materials | Standard | Materials library and course workspace | `search_course_materials`, `set_course_material_metadata`, `course_material_metadata_history`, `reuse_course_material` and the file gateway | Existing ownership, format/content validation policy and exact share/version permissions. Optional malware scanning uses the shared document gateway. |
-| Attendance and basic progress | Standard | LMS → Attendance, then the selected course and session | `save_course_session_attendance`, attendance import, redacted single-session export and scoped learner workspace | Current register authority, verified attendance separate from self-report. Learners see their own status, including excused attendance. Basic enrolment completion is not a formal receipt. |
+| Attendance and basic progress | Standard | Open a course from the LMS and choose Attendance, then select the session | `save_course_session_attendance`, attendance import, redacted single-session export and scoped learner workspace | Current register authority, verified attendance separate from self-report. Learners see their own status, including excused attendance. Basic enrolment completion is not a formal receipt. |
+| Course statistics and instructor ratings | Standard attendance in the internal portal. Instructor ratings with active Premium. | Course workspace → Course statistics. For a company-wide rollup, open LMS → Instructor ratings. | `course_statistics` in the internal portal and `course_instructor_rating_overview` for the scoped Premium rollup | Management or exact company scope. Only completed sessions contribute to attendance statistics. Instructor ratings are aggregated after course completion. |
 | Programme structure and progress | Standard | Learning → Programmes | `learning_programs`, `configure_learning_program_curriculum`, `start_learning_program_course` | Same-company course and membership only. Preserve required/elective rules, sequence, exceptions and progress. |
 | Quiz, exams and question bank | Premium | Course learning activities for native quizzes and the question bank. Internal course exams group native text and timed PDF exams. Academy provides the licensed assessment views. | `course_question_bank`, `course_question_bank_action`, `course_text_exam`, `course_text_exam_action`, `course_exam_state`, `save_course_exam_schedule`, `set_course_exam_extra_time`, `submit_course_exam` and `start_course_quiz_pool` | Current role and course authority. Keep immutable versions and protect answers and marks. |
 | Course group chat | Premium | LMS → Course chat, or the course workspace | `course_chat_rooms`, `course_chat_messages`, `send_course_chat_message`, `academy_ensure_course_chat` | Course managers open the room. Eligible participants and confirmed assigned lecturers can post as members. Linked company contacts can read within their organisation. |
-| Graded assignments and results | Premium | LMS → Assignments and submissions, Exams, or Gradebook | `course_assignments`, `course_assignment_action`, `course_gradebook`, `course_weighted_gradebook`, `save_course_exam_grades`, `import_course_exam_grades` and `course_gradebook_export` | Staff editor and own released learner results. Retain existing releases and revision history. |
+| Graded assignments and results | Premium | LMS → Assignments and submissions, Exams, or Gradebook | `course_assignments`, `course_assignment_action`, `course_gradebook`, `course_weighted_gradebook`, `save_course_exam_grades`, `import_course_exam_grades` and `course_gradebook_export` | Course staff review submissions. Internal Premium company contacts can publish assignments and extend an individual learner’s deadline. Learners see their own released results. |
 | Competencies, portfolio and formal receipts | Premium | Course results, portfolio, receipt download | `course_competencies`, `course_competency_action`, `learning_portfolio`, `learning_portfolio_command`, `course_completion_status` and `completion_issue` through the edition’s workspace action RPC | Retain scoped evidence and revocation history. No new formal receipt on Standard. |
 | SCORM | Standard static content. Premium interactive runtime and formal evidence. | Academy package review and publication. Existing published packages appear in CMS course materials. | `course_scorm_packages`, `course_scorm_download` and `course_scorm_action` use the Standard course context for static versions. `read_course_scorm_runtime` and `save_course_scorm_runtime` retain Premium. | Academy staff publish an exact package version. Learners receive course-scoped packages and their own runtime state. Static content keeps exact-version validation and inert playback. Progress first recorded in Standard stays out of xAPI even after an upgrade. |
 | H5P | Standard ungraded practice. Premium question import, assessed playback and evidence. | Academy packages and question import. Existing published activities appear in CMS course materials. | `course_h5p_packages`, `course_h5p_download` and `course_h5p_action` use the shared course-content context for publications explicitly marked as practice. `course_h5p_question_import`, `course_h5p_collection_import` and interaction export keep their existing gates. | Academy staff review imports. Learners receive course-scoped packages. Practice progress stores completion without scores and is excluded from xAPI exports. Existing assessed publications retain their mode. |
@@ -38,7 +39,7 @@ publication and formal assessments.
 
 | Area | Luminovia portal | White Label Academy |
 | --- | --- | --- |
-| LMS tools and reports | `/lms` groups course tools, assessments and administration. `/lms?view=attendance` opens Standard or Premium attendance. `/lms?view=analytics` opens the authorised learning reports. | `/learning` and authorised course workspaces expose the tools allowed by the installed licence. |
+| LMS tools and reports | `/lms` lists available courses first. The selected course contains its tools, assessments and statistics. `/lms?view=analytics` opens authorised portfolio reports. `/lms?view=instructorRatings` opens the company rating overview. | `/learning` and authorised course workspaces expose the tools allowed by the installed licence. |
 | Course planning | `/courses` with the calendar at `/calendar`, templates in `/courses?tab=templates` and reviewed enquiries at `/enquiries`. Saved copies and series can open `/courses?editRun=<id>`. | `/learning` contains authorised draft creation and the shared series form. `/courses` redirects to the Academy course hub. |
 | Company and learner access | Company participants at `/clients` or `/admin/clients`. Accounts at `/admin/accounts`. Course assignments, withdrawal and attendance use the authorised workspace at `/courses/<id>/workspace`. | Academy account roles and participant management apply to the current installation. Authorised staff manage the course roster and attendance at `/courses/<id>/workspace`. |
 | Content, materials and programmes | `/courses/<id>/workspace#course-materials` for files and existing packages. Use `/courses/<id>/workspace#course-curriculum` for native Premium modules and lessons, including authoring for scoped staff and publication for learners. The materials library and programmes use `/learning?view=materials` and `/learning?view=programmes`. | The workspace and learning routes expose the authoring and playback supported by the signed installation licence. |
@@ -59,14 +60,22 @@ the recorded creation and archive dates. Current staff also see committed series
 
 ## Company activation in the internal CMS
 
-An administrator grants the Premium entitlement in company management. Under
-**LMS for this company**, administration or management can let the company's
-active, linked business accounts activate or pause its Premium features.
-The company uses its own organisation panel under Companies. Managers can also
-pause or resume Premium there on the company's behalf. Turning delegation off
-preserves the current activation and returns control to staff. Removing the
-entitlement always disables Premium. Pausing keeps existing content and
-Standard access. These controls do not change Academy licence terms.
+In **Administration → Companies**, select the organisation and open the
+**LMS for …** area near the company name. It shows **Standard active**,
+**Premium active** or **Premium paused**, and links to the company's eligible
+classes and participants. An administrator grants the Premium entitlement there.
+Administration and management can pause or resume a granted entitlement and
+allow active, linked business accounts to operate it from their own company
+panel. Turning delegation off preserves the current activation and returns
+control to staff. Removing the entitlement disables Premium. Pausing keeps
+existing content and Standard classes, participant management, course
+enrolment, materials and attendance available. The Academy uses its signed
+licence.
+
+In the company's LMS classes view, create a class with a name and optional
+meeting URL, then use its roster to place existing participants. The participant
+list has direct actions for inviting a person by email and enrolling an existing
+participant into published upcoming courses.
 
 The organisation-scoped RPC `company_lms_activation` returns the entitlement,
 activation, delegation, revision and staff capability. Writes through

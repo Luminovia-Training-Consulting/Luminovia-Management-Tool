@@ -82,7 +82,7 @@ it("requires both confirmations before an admin command and sends no command on 
   const user = userEvent.setup();
   await user.click(screen.getByRole("switch", { name: "Premium LMS" }));
   expect(
-    await screen.findByRole("dialog", { name: "Premium LMS aktivieren?" }),
+    await screen.findByRole("dialog", { name: "Premium-Zugang freigeben?" }),
   ).toBeVisible();
   await user.click(screen.getByRole("button", { name: "Weiter" }));
   expect(fake.rpc).not.toHaveBeenCalledWith(
@@ -90,7 +90,7 @@ it("requires both confirmations before an admin command and sends no command on 
     expect.anything(),
   );
   await user.click(
-    screen.getByRole("button", { name: "Premium LMS jetzt einschalten" }),
+    screen.getByRole("button", { name: "Premium-Zugang freigeben" }),
   );
   expect(
     await screen.findByText("Premium-Einstellung wurde gespeichert."),
@@ -109,9 +109,11 @@ it("requires both confirmations before an admin command and sends no command on 
 
 it("shows status without toggle or retained-data access for management", async () => {
   mount(false);
-  expect(await screen.findByText("Premium LMS AUS")).toBeVisible();
+  expect(await screen.findByText("Premium nicht freigegeben")).toBeVisible();
   expect(
-    screen.getByText("Nur eine aktive Administration darf Premium umschalten."),
+    screen.getByText(
+      "Nur die Administration kann die Premium-Freigabe erteilen oder entziehen.",
+    ),
   ).toBeVisible();
   expect(
     screen.queryByRole("switch", { name: "Premium LMS" }),
@@ -387,7 +389,7 @@ it("sends no toggle when cancelled and applies the same confirmations when disab
     "set_company_premium",
     expect.anything(),
   );
-  expect(screen.getByText("Premium LMS AUS")).toBeVisible();
+  expect(screen.getByText("Premium nicht freigegeben")).toBeVisible();
 
   cleanup();
   mount(true, { ...initial, enabled: true, version: 1 });
@@ -398,7 +400,7 @@ it("sends no toggle when cancelled and applies the same confirmations when disab
     expect.anything(),
   );
   await user.click(
-    screen.getByRole("button", { name: "Premium LMS jetzt ausschalten" }),
+    screen.getByRole("button", { name: "Premium-Freigabe entziehen" }),
   );
   expect(
     await screen.findByText("Premium-Einstellung wurde gespeichert."),

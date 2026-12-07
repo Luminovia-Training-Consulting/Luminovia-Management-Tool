@@ -317,7 +317,7 @@ test("the LMS opens one selected course and keeps each tool in its workspace", a
     await page.reload();
     await expect(page.getByRole("heading", {name: "Kursdateien"})).toBeVisible();
     await expect(page.locator("#course-materials")).toBeFocused();
-    for (const section of ["course-schedule", "course-participants", "course-classes", "course-instructors", "course-lesson-log", "course-exam-results"]) {
+    for (const section of ["course-schedule", "course-participants", "course-classes", "course-instructors", "course-lesson-log", "course-exam-results", "course-statistics"]) {
         await page.goto(workspace + "#" + section);
         const area = page.locator("#" + section);
         await expect(area).toBeVisible();

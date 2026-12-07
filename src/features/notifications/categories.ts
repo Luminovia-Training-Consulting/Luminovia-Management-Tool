@@ -40,6 +40,7 @@ const groups: Record<
     "course_answer",
     "course_resource_shared",
     "course_quiz_published",
+    "course_assignment_published",
     "course_assignment_feedback",
     "course_weighted_grade_released",
     "course_text_exam_graded",
