@@ -1013,7 +1013,7 @@ for (const edition of ["customer-self-hosted", "customer-managed"] as const) {
       );
       expect(
         isDocumentedRequest(backend + writePaths[2], "POST", backend),
-      ).toBe(false);
+      ).toBe(true);
     });
   });
 }

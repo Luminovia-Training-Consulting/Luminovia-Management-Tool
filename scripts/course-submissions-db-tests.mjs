@@ -240,7 +240,7 @@ await withTestDatabase("course_submissions_test", async ({sql, actor}) => {
     assert.equal(availablePaper.student_paper_available, true);
     assert.equal(availablePaper.can_submit, true);
     assert.ok(await paperAccess(learner));
-    await rpc(teacher, "remove_course_exam_pdf", run, paperShare);
+    await actor(teacher, call("remove_course_exam_pdf", run, paperShare));
     assert.equal((await state(learner)).student_paper_available, false);
     assert.equal((await state(learner)).can_submit, false);
     await assert.rejects(examReserve(learner), denied);
