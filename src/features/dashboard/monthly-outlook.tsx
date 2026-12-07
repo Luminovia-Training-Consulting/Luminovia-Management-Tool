@@ -1,42 +1,9 @@
-/** Use one personal monthly report for the dashboard's schedule and financial figures. */
-import { useState } from "react";
-import { useQuery } from "@tanstack/react-query";
-import { DateTime } from "luxon";
 import { useTranslation } from "react-i18next";
 import { ArrowUpRight, ChartNoAxesCombined } from "lucide-react";
 import { Link } from "react-router-dom";
 import { ErrorState, Loading, TextLink } from "../../components/common";
 import { money } from "../../lib/dates";
-import { useDeadlineClock } from "../../lib/deadline-clock";
-import { analyticsReportQuery } from "../analytics/api";
-
-export function useDashboardMonth(
-  actor: string,
-  zone: string,
-  enabled: boolean,
-) {
-  const [observed, setObserved] = useState(Date.now);
-  const month = DateTime.fromMillis(observed, {
-    zone,
-  }).startOf("month");
-  const nextMonth = month.plus({ months: 1 });
-  useDeadlineClock(enabled ? nextMonth.toMillis() : Infinity, setObserved);
-  const from = month.toISODate() ?? "";
-  const report = useQuery({
-    ...analyticsReportQuery(actor, "personal", null, {
-      from,
-      through: nextMonth.minus({ days: 1 }).toISODate() ?? "",
-    }),
-    enabled,
-    refetchInterval: false,
-  });
-  const result = report.isSuccess
-    ? report.data.months.find((row) => row.month === from)
-    : undefined;
-  return { report, result, month };
-}
-
-type DashboardMonth = ReturnType<typeof useDashboardMonth>;
+import type { DashboardMonth } from "./dashboard-month";
 
 /** Show recorded payments after repayments, in their original currencies. */
 export function PaidThisMonth({ overview }: { overview: DashboardMonth }) {

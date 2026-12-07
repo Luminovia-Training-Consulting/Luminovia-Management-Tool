@@ -245,13 +245,17 @@ test("client full-fee request becomes a net-only lecturer assignment with immuta
         await expect(
             request.getByText("Eingereicht", {exact: true}),
         ).toBeVisible();
-        const requestedPhase = page.getByRole("combobox", {
+        const requestList = page.getByRole("region", {name: "Kursanfragen"});
+        const requestFilters = requestList.locator(".company-request-tools summary");
+        await requestFilters.click();
+        const requestedPhase = requestList.getByRole("combobox", {
             name: "Anfragen nach gewünschtem Zeitraum filtern",
         });
         await requestedPhase.selectOption("current");
         await expect(request).toHaveCount(0);
         await requestedPhase.selectOption("upcoming");
         await expect(request).toBeVisible();
+        await requestFilters.click();
         await expect(request.locator(".commercial-facts dd strong")).toContainText(
             "1.000,00",
         );

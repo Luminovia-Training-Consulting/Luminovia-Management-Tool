@@ -25,11 +25,8 @@ import { ErrorState, Loading, Notice, TextLink } from "../../components/common";
 import { validZone } from "../../lib/dates";
 import { DashboardShortcuts, DashboardWidgets } from "./widgets";
 import { NextAssignments } from "./next-assignments";
-import {
-  DashboardMonthForecast,
-  PaidThisMonth,
-  useDashboardMonth,
-} from "./monthly-outlook";
+import { DashboardMonthForecast, PaidThisMonth } from "./monthly-outlook";
+import { useDashboardMonth } from "./dashboard-month";
 import { notificationPreviewQuery } from "../notifications/api";
 import "../jobs/removal-appeals-i18n";
 import "./i18n";
