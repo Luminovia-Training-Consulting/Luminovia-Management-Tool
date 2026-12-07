@@ -39,8 +39,7 @@ test("password-only authentication global publication, descriptions/HTTPS links,
         await page.locator(".calendar-tools > summary").filter({hasText: /^(Kalenderfunktionen|Calendar tools)$/}).click();
         await page.getByRole("button", {name: /^(Kurskalender öffnen|Open course calendar)$/}).click();
         const management = page.getByRole("region", {
-            name: "Globale Termine verwalten",
-            exact: true,
+            name: /^(Globale Termine verwalten|Manage global events)$/,
         });
         await management
             .getByRole("button", {name: "Globalen Termin erstellen", exact: true})
