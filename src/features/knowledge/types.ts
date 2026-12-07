@@ -40,16 +40,6 @@ export interface WikiPageRecord {
 }
 
 /** Immutable saved wiki revision for the authorized history view. */
-export interface WikiRevision {
-  version: number;
-  title: string;
-  locale: string;
-  editor_name: string;
-  created_at: string;
-  published: boolean;
-  content: JSONContent;
-}
-
 /** Thread projection with visible moderation/subscription state. */
 export interface ForumThread {
   id: string;

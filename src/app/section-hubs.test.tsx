@@ -28,21 +28,6 @@ vi.mock("@tanstack/react-query", async (original) => ({
 vi.mock("../features/operations/courses", () => ({
   CoursesPage: () => <p>Course catalogue</p>,
 }));
-vi.mock("../features/knowledge/articles", () => ({
-  KnowledgeArticles: ({
-    directory,
-    alternateAction,
-  }: {
-    directory?: React.ReactNode;
-    alternateAction?: React.ReactNode;
-  }) => (
-    <>
-      {directory}
-      {alternateAction}
-      <p>Article content</p>
-    </>
-  ),
-}));
 vi.mock("../features/knowledge/forum", () => ({
   ForumPage: ({ directory }: { directory?: React.ReactNode }) => (
     <>
@@ -110,7 +95,6 @@ it("embeds help without losing the active assistance section on topic navigation
   expect(
     screen.getByRole("button", { name: "Embedded help" }),
   ).toBeInTheDocument();
-  expect(screen.queryByText("Article content")).not.toBeInTheDocument();
 });
 
 function Location() {
@@ -150,7 +134,6 @@ it.each([
     expect(await screen.findByText("/chats/forum")).toBeVisible();
     expect(await screen.findByText("Discussion content")).toBeVisible();
     expect(screen.getByText("Discussion directory")).toBeVisible();
-    expect(screen.queryByText("Article content")).not.toBeInTheDocument();
     expect(screen.queryByText("Shared directory")).not.toBeInTheDocument();
   },
 );

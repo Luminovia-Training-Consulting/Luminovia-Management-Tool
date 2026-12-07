@@ -688,7 +688,7 @@ if (failure) {
     evidence.completedAt = new Date().toISOString();
     saveEvidence();
     if (process.env.GITHUB_ACTIONS === "true") {
-        // Only publish stage labels, never child output or raw error messages.
+        // Publish stage labels and source spec filenames, never child output or raw errors.
         const failedStages = evidence.stages
             .filter(({status}) => status === "failed")
             .map(({label}) => label);
@@ -696,6 +696,16 @@ if (failure) {
         const message = `Isolated ${phase.phase} acceptance failed: ${detail}`
             .replaceAll("%", "%25").replaceAll("\r", "%0D").replaceAll("\n", "%0A");
         console.log(`::error::${message}`);
+        const failedSpecs = new Set(
+            Object.values(evidence.browsers).flatMap(({workflows = []}) =>
+                workflows
+                    .filter(({file, status}) => status === "failed" &&
+                        /^[a-z0-9_-]+\.spec\.ts$/i.test(file))
+                    .map(({file}) => file),
+            ),
+        );
+        for (const file of failedSpecs)
+            console.log(`::error file=tests/e2e/${file}::Isolated browser spec failed.`);
     }
     privateWrite(
         join(artifacts, "RESULT.txt"),

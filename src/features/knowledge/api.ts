@@ -11,7 +11,6 @@ import type {
   KnowledgeAccess,
   KnowledgeCategory,
   WikiPageRecord,
-  WikiRevision,
 } from "./types";
 
 /** Shared actor-scoped knowledge, revision and forum cache prefixes for targeted revalidation. */
@@ -71,27 +70,6 @@ export const wikiListQuery = (
       });
       if (error) throw error;
       return (data ?? []) as WikiPageRecord[];
-    },
-  });
-/** Read the wiki_page server projection, propagate RPC errors and scope cached data to the actor and requested resource. */
-export const wikiPageQuery = (actor: string, id: string) =>
-  queryOptions({
-    queryKey: [...knowledgeKeys.wiki(actor), "page", id],
-    queryFn: async () => {
-      const { data, error } = await db().rpc("wiki_page", { p_id: id });
-      if (error) throw error;
-      return data as WikiPageRecord | null;
-    },
-    refetchOnWindowFocus: false,
-  });
-/** Read the wiki_page_history server projection, propagate RPC errors and scope cached data to the actor and requested resource. */
-export const wikiHistoryQuery = (actor: string, id: string) =>
-  queryOptions({
-    queryKey: [...knowledgeKeys.wiki(actor), "history", id],
-    queryFn: async () => {
-      const { data, error } = await db().rpc("wiki_page_history", { p_id: id });
-      if (error) throw error;
-      return (data ?? []) as WikiRevision[];
     },
   });
 /** Read the forum_threads_list server projection, propagate RPC errors and scope cached data to the actor and requested resource. */

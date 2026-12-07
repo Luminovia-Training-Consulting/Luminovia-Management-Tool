@@ -969,6 +969,7 @@ test("browser phase invokes real evidence validators and rejects skipped, partia
     for (const item of mutations) {
         const result = await runFixture({
             args: ["--phase", "browser"],
+            inherited: {GITHUB_ACTIONS: "true"},
             mutateBrowserReport: (report, context) => {
                 if (context.stage === "application") item.change(report, context);
             },
@@ -989,6 +990,10 @@ test("browser phase invokes real evidence validators and rejects skipped, partia
         assert.match(evidence.sourceSha256, /^[a-f0-9]{64}$/);
         if (item.name !== "disabled discovery")
             assert.equal(evidence.browsers.application.status, "failed");
+        assert.equal(
+            result.messages.includes("::error file=tests/e2e/workflow.spec.ts::Isolated browser spec failed."),
+            item.name === "retried execution",
+        );
         for (const secret of [
             "private-evidence-error-token",
             "private-browser-session-fixture",
