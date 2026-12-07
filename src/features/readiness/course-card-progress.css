@@ -1,0 +1,24 @@
+.course-preparation-entry {
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+  inline-size: fit-content;
+  max-inline-size: 100%;
+  color: var(--ink);
+  text-decoration: none;
+  border-radius: 0.6rem;
+}
+.course-preparation-entry .progress-ring {
+  inline-size: 3.25rem;
+  --ring-accent: var(--section-accent, var(--brand));
+}
+.course-preparation-entry .progress-ring strong {
+  font-size: 0.8rem;
+}
+.course-preparation-entry small {
+  display: block;
+  color: var(--muted);
+}
+.course-preparation-entry:hover > span > strong {
+  text-decoration: underline;
+}

@@ -107,7 +107,16 @@ const de = {
   confirmPrepared: "Material ist bereit",
   confirmPreparedDate: "Material ist bereit – {{date}}",
   materialProgress: "Unterrichtsmaterial für {{date}}",
-  confirmExamPrepared: "Klausur ist fertig",
+  examUndecided:
+    "Lege eine Klausur an oder bestätige, dass für diesen Kurs keine Klausur vorgesehen ist.",
+  examRequired:
+    "Für diesen Kurs ist eine Klausur vereinbart. Erstelle eine schriftliche Klausur, plane einen Klausurtermin oder hinterlege das Klausur-PDF für Teilnehmende.",
+  examPrepared: "Klausur bereit",
+  examNone: "Keine Klausur vorgesehen",
+  confirmNoExam: "Ohne Klausur bestätigen",
+  openExam: "Klausur öffnen",
+  myAssignmentsOnly: "Nur meine Lehraufträge",
+
   outlineHelp:
     "Lade deinen roten Faden für den Kurs hoch. Er ist für dich und das Kursmanagement sichtbar.",
   outlineSelect: "Unterrichtsablauf auswählen",
@@ -282,7 +291,15 @@ const en = {
   confirmPrepared: "Material is ready",
   confirmPreparedDate: "Material is ready – {{date}}",
   materialProgress: "Teaching materials for {{date}}",
-  confirmExamPrepared: "Exam is ready",
+  examUndecided: "Set up an exam or confirm that this course has no exam.",
+  examRequired:
+    "This course requires an exam. Create a written exam, schedule a timed exam or add the participant exam PDF.",
+  examPrepared: "Exam ready",
+  examNone: "No exam planned",
+  confirmNoExam: "Confirm no exam",
+  openExam: "Open exam",
+  myAssignmentsOnly: "Only my teaching assignments",
+
   outlineHelp:
     "Upload your outline for the course. You and course management can view it.",
   outlineSelect: "Choose teaching outline",

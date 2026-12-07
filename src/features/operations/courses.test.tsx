@@ -192,7 +192,18 @@ function renderCourses({
     const withAssignments =
       permissions.includes("courses.manage") &&
       permissions.includes("jobs.manage");
-    client.setQueryData(runsQuery(actor, withAssignments).queryKey, runs);
+    client.setQueryData(
+      runsQuery(
+        actor,
+        withAssignments,
+        false,
+        !permissions.includes("courses.manage") &&
+          roles.some(
+            (role) => role === "lecturer" || role === "senior_lecturer",
+          ),
+      ).queryKey,
+      runs,
+    );
     if (roles.includes("client"))
       client.setQueryData(
         runsQuery(actor, false, true).queryKey,
@@ -1468,6 +1479,53 @@ it("keeps the course offer dialog and entered fee visible until the server confi
   expect(screen.queryByRole("dialog", { name: template.title })).toBeNull();
 });
 
+it.each([
+  { roles: ["lecturer"], permissions: [] },
+  { roles: ["management"], permissions: ["courses.manage", "jobs.manage"] },
+])(
+  "opens the authorised readiness snapshot directly from a course card for $roles",
+  async ({ roles, permissions }) => {
+    const client = renderCourses({ runs: [run], roles, permissions });
+    await waitFor(() =>
+      expect(
+        client.getQueryState(["readiness", actor, "overview"])?.status,
+      ).toBe("success"),
+    );
+    act(() => {
+      client.setQueryData(
+        ["readiness", actor, "overview"],
+        [
+          {
+            id: runId,
+            title: template.title,
+            percentage: 75,
+            completed_count: 3,
+            applicable_count: 4,
+          },
+        ],
+      );
+    });
+    const link = await screen.findByRole("link", {
+      name: `Fortschritt für ${template.title} öffnen`,
+    });
+    expect(link).toHaveAttribute("href", `/readiness/${runId}`);
+    expect(within(link).getByRole("progressbar")).toHaveAttribute(
+      "aria-valuenow",
+      "75",
+    );
+    expect(within(link).getByText("3 von 4 Schritten erledigt")).toBeVisible();
+  },
+);
+it("keeps an exact preparation link for an older own course omitted from the overview", async () => {
+  renderCourses({
+    runs: [{ ...run, jobs: [{ ...job, own_claim: [{ lecturer_id: actor }] }] }],
+    roles: ["lecturer"],
+    permissions: [],
+  });
+  const link = await screen.findByRole("link", { name: "Vorbereitung öffnen" });
+  expect(link).toHaveAttribute("href", `/readiness/${runId}`);
+  expect(within(link).queryByRole("progressbar")).toBeNull();
+});
 it("starts a linked assignment directly from the course card", async () => {
   renderCourses({
     permissions: ["courses.manage", "jobs.manage"],

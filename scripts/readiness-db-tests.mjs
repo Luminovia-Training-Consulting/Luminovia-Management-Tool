@@ -217,6 +217,7 @@ await withTestDatabase("course_readiness", async ({sql, actor}) => {
                 await actor(teacher, `select public.save_course_teaching_outline('${run}','${outline.version}',0)`);
             }
             if (prepared) {
+                await actor(teacher, `select public.confirm_course_without_exam('${run}',0)`);
                 for (const item of (await snap(run, teacher)).prepared_days) {
                     await actor(teacher, `select public.mark_course_day_prepared('${run}','${item.day}','${item.schedule_key}')`);
                 }
@@ -249,7 +250,7 @@ await withTestDatabase("course_readiness", async ({sql, actor}) => {
             const state = await snap(run);
             assert.equal(state.status, "blocked");
             assert.ok(state.percentage < 100);
-            assert.deepEqual(state.checks.filter((item) => item.applicable).map((item) => item.code), ["delivery", "sessions", "contact"]);
+            assert.deepEqual(state.checks.filter((item) => item.applicable).map((item) => item.code), ["exam", "delivery", "sessions", "contact"]);
             assert.equal(testCheck(state, "delivery").complete, false);
             assert.equal(state.settings.version, 0);
             await assert.rejects(snap(run, peer, "aal1"), /42501/);
@@ -708,6 +709,30 @@ await withTestDatabase("course_readiness", async ({sql, actor}) => {
         },
     );
     await check(
+        "The current student paper or authored written exam completes the exam decision",
+        async () => {
+            const {run} = await create({prepared: false});
+            const confirmNoExam = (v) => actor(teacher, `select public.confirm_course_without_exam('${run}',${v})`);
+            const paper = await file(teacher, {kind: "material"});
+            const link = randomUUID();
+            await sql(`insert into private.course_exam_settings(run_id,required,version) values ('${run}',true,1);
+                insert into private.course_exam_documents(id,run_id,version_id,audience,created_by)
+                values ('${link}','${run}','${paper.version}','exam_staff','${teacher}')`);
+            assert.equal((await snap(run)).exam_decision.state, "required");
+            await sql(`update private.course_exam_documents set audience='students' where id='${link}'`);
+            assert.equal((await snap(run)).exam_decision.state, "prepared");
+            await sql(`update private.course_exam_documents set removed_at=now() where id='${link}'`);
+            assert.equal((await snap(run)).exam_decision.state, "required");
+            await sql(`update private.course_exam_settings set required=false,version=2 where run_id='${run}'`);
+            assert.equal(await confirmNoExam(2), "3");
+            await sql(`insert into private.course_text_exam_versions(run_id,revision,title,opens_at,closes_at,pass_percent,questions)
+                values('${run}',1,'Fictional written exam',now()+interval '1 day',now()+interval '2 days',50,
+                '[{"prompt":"Fictional question","max_points":10}]')`);
+            assert.equal((await snap(run)).exam_decision.state, "prepared");
+            await assert.rejects(confirmNoExam(3), /PT409/);
+        },
+    );
+    await check(
         "A missing company contact is visible independently of legacy finance or exam requirements",
         async () => {
             const {run} = await create({
@@ -720,8 +745,8 @@ await withTestDatabase("course_readiness", async ({sql, actor}) => {
             const state = await snap(run);
             assert.equal(testCheck(state, "contact").complete, false);
             assert.deepEqual(state.checks.filter((c) => c.applicable).map((c) => c.code),
-                ["teaching_outline", "delivery", "instructions", "sessions", "contact", "access"]);
-            assert.equal(testCheck(state, "exam"), undefined);
+                ["exam", "teaching_outline", "delivery", "instructions", "sessions", "contact", "access"]);
+            assert.equal(testCheck(state, "exam").complete, true);
         },
     );
     await check(

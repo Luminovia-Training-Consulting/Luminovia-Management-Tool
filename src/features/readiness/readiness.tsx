@@ -1,6 +1,13 @@
 /** Course preparation derives status from scoped server records; the browser edits requirements and receipts, never an authoritative readiness percentage. Components render pending, denied and committed outcomes separately and preserve reviewed form state. */
 import { useRequestKey } from "../../lib/request-key";
-import { useEffect, useId, useRef, useState, type PointerEvent } from "react";
+import {
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  useMemo,
+  type PointerEvent,
+} from "react";
 import {
   Link,
   useLocation,
@@ -29,6 +36,8 @@ import { dateTime, zonedInstantForEdit } from "../../lib/dates";
 import { Button } from "../../components/ui/button";
 import { Dialog } from "../../components/ui/dialog";
 import { ProgressRing } from "../../components/progress-ring";
+import { courseCardAccents } from "../../components/course-card-accent";
+import "../../components/course-card.css";
 import { ResultFilter } from "../../components/result-filter";
 import {
   ErrorState,
@@ -43,6 +52,7 @@ import {
   completeReadinessTask,
   acknowledgeCourseInstructions,
   confirmCourseSessions,
+  confirmCourseWithoutExam,
   setCourseAccessPrepared,
   type CourseReadiness,
   meetingHref,
@@ -137,7 +147,7 @@ function Action({
   checked,
 }: {
   children: string;
-  write: (request: string) => Promise<string>;
+  write: (request: string) => Promise<unknown>;
   label?: string;
   disabled?: boolean;
   checked?: boolean;
@@ -624,6 +634,43 @@ function AccessPreparation({
   );
 }
 
+const examStateText = {
+  undecided: "examUndecided",
+  required: "examRequired",
+  prepared: "examPrepared",
+  none: "examNone",
+} as const;
+
+function ExamDecision({
+  run,
+  decision,
+}: {
+  run: string;
+  decision: NonNullable<CourseReadiness["exam_decision"]>;
+}) {
+  const { t } = useTranslation("readiness");
+  return (
+    <div className="readiness-check-action">
+      <p>{t(examStateText[decision.state])}</p>
+      {(decision.state === "undecided" || decision.state === "required") && (
+        <div className="readiness-controls">
+          <TextLink to={`/courses/${run}/workspace#course-exam`}>
+            {t("openExam")}
+          </TextLink>
+          {decision.state === "undecided" && decision.can_confirm_none && (
+            <Action
+              key={decision.version}
+              write={() => confirmCourseWithoutExam(run, decision.version)}
+            >
+              {t("confirmNoExam")}
+            </Action>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
 /** Join visible requirements, exact material gateways, task actions and versioned instructions without exposing contract records. */
 function CourseDetail({
   course,
@@ -649,7 +696,12 @@ function CourseDetail({
   const nextFilter =
     checklistFilter === "openChecks" ? "completedChecks" : "openChecks";
   const visibleChecks = course.checks.filter((check) => {
-    if (!check.applicable || !isCourseStartCheck(check.code)) return false;
+    if (
+      !check.applicable ||
+      !isCourseStartCheck(check.code) ||
+      (check.code === "exam" && !course.exam_decision)
+    )
+      return false;
     if (checklistFilter === "allChecks") return true;
     return (
       check.applicable &&
@@ -716,7 +768,12 @@ function CourseDetail({
             </h2>
             <ClipboardCheck aria-hidden="true" />
           </div>
-          {embedded && <p>{progress}</p>}
+          {embedded && (
+            <div className="readiness-progress">
+              <CourseProgressRing course={course} />
+              <span>{progress}</span>
+            </div>
+          )}
           {embedded && deadline && (
             <p className="muted">
               {t("deadline")}:{" "}
@@ -776,7 +833,7 @@ function CourseDetail({
                             : "missing",
                       )}
                     </span>
-                    {!check.complete && check.href && (
+                    {!check.complete && check.href && check.code !== "exam" && (
                       <TextLink to={check.href}>
                         {t(
                           check.code === "delivery"
@@ -814,6 +871,12 @@ function CourseDetail({
                         {t("staffingFirst")}
                       </p>
                     ))}
+                  {check.code === "exam" && course.exam_decision && (
+                    <ExamDecision
+                      run={course.id}
+                      decision={course.exam_decision}
+                    />
+                  )}
                   {check.code === "access" && (
                     <AccessPreparation course={course} actor={actor} />
                   )}
@@ -1075,6 +1138,7 @@ function Overview({
   actor: string;
 }) {
   const { t, i18n } = useTranslation("readiness");
+  const accents = useMemo(() => courseCardAccents(courses), [courses]);
   const [filters, setFilters] = useSearchParams();
   const statuses = [
     "ready",
@@ -1086,8 +1150,12 @@ function Overview({
   const status =
     statuses.find((value) => value === filters.get("status")) ?? "";
   const past = filters.get("past") === "1";
-  const activeCount = [search.trim(), status, past].filter(Boolean).length;
-  function setFilter(key: "q" | "status" | "past", value: string) {
+  const own = filters.get("own") === "1";
+  const canFilterOwn =
+    own ||
+    courses.some((course) => course.lecturers.some(({ id }) => id === actor));
+  const activeCount = [search.trim(), status, past, own].filter(Boolean).length;
+  function setFilter(key: "q" | "status" | "past" | "own", value: string) {
     setFilters(
       (previous) => {
         const next = new URLSearchParams(previous);
@@ -1110,6 +1178,7 @@ function Overview({
   const filterQuery = new URLSearchParams();
   if (status) filterQuery.set("status", status);
   if (past) filterQuery.set("past", "1");
+  if (own) filterQuery.set("own", "1");
   const detailSearch = filterQuery.toString();
   const [openedAt] = useState(() => Date.now());
   const now = Math.max(
@@ -1120,6 +1189,7 @@ function Overview({
     (course) =>
       (past || !course.ends_at || Date.parse(course.ends_at) >= now) &&
       (!status || status === course.status) &&
+      (!own || course.lecturers.some(({ id }) => id === actor)) &&
       [course.title, course.organisation_name]
         .join(" ")
         .toLowerCase()
@@ -1165,11 +1235,33 @@ function Overview({
               />
               {t("includePast")}
             </label>
+            {canFilterOwn && (
+              <label className="checkbox-label">
+                <input
+                  type="checkbox"
+                  checked={own}
+                  onChange={(event) =>
+                    setFilter("own", event.target.checked ? "1" : "")
+                  }
+                />
+                {t("myAssignmentsOnly")}
+              </label>
+            )}
             {activeCount > 0 && (
               <Button
                 variant="ghost"
                 className="readiness-clear-filters"
-                onClick={() => setFilters({}, { replace: true, state: null })}
+                onClick={() =>
+                  setFilters(
+                    (previous) => {
+                      const next = new URLSearchParams(previous);
+                      for (const key of ["status", "past", "own", "q"])
+                        next.delete(key);
+                      return next;
+                    },
+                    { replace: true, state: null },
+                  )
+                }
               >
                 {t("clearFilters")}
               </Button>
@@ -1196,7 +1288,11 @@ function Overview({
               ? { readinessSearch: { actor, value: search } }
               : undefined;
             return (
-              <article className="panel readiness-card" key={course.id}>
+              <article
+                className="panel course-card-surface readiness-card"
+                style={accents.get(course.id)}
+                key={course.id}
+              >
                 <div className="section-heading">
                   <ClipboardCheck className="blue" aria-hidden="true" />
                   <Status value={course.status} />
@@ -1238,7 +1334,9 @@ function Overview({
                       (check) =>
                         check.applicable &&
                         !check.complete &&
-                        isCourseStartCheck(check.code),
+                        isCourseStartCheck(check.code) &&
+                        (check.code !== "exam" ||
+                          Boolean(course.exam_decision)),
                     )
                     .slice(0, 3)
                     .map((check) => (

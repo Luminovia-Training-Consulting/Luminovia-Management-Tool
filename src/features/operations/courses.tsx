@@ -97,6 +97,8 @@ import {
 } from "./data";
 import { BuildingBlockReference, CourseRunOfferLink } from "./building-blocks";
 import { courseOfferSaveKey } from "./building-blocks-api";
+import { CourseCardProgress } from "../readiness/course-card-progress";
+import { readinessQuery } from "../readiness/api";
 import { CourseOfferTable } from "./course-offer-table";
 import {
   classifyCourseOffer,
@@ -452,13 +454,56 @@ export function CoursesPage() {
     requestsRunEdit ||
     (manage && params.has("template"));
   const runs = useQuery({
-    ...runsQuery(actor, canPrepareOffer, companyOnlyCatalogue),
+    ...runsQuery(
+      actor,
+      canPrepareOffer,
+      companyOnlyCatalogue,
+      teachingCourseList,
+    ),
     // Choose the projection once permissions resolve. Otherwise staff first
     // download the basic catalogue and then request it again with assignments.
     enabled: scopeReady && needsRuns,
     refetchInterval: manage ? false : 10000,
     refetchOnMount: manage ? true : "always",
   });
+  const preparationList = useQuery({
+    ...readinessQuery(actor),
+    enabled:
+      scopeReady &&
+      tab === "runs" &&
+      Boolean(runs.data?.length) &&
+      online &&
+      (manage || teachingCourseList),
+  });
+  const preparationByRun = useMemo(
+    () =>
+      new Map(
+        preparationList.isSuccess
+          ? preparationList.data.map((course) => [course.id, course])
+          : [],
+      ),
+    [preparationList.isSuccess, preparationList.data],
+  );
+  function coursePreparation(run: CourseRun) {
+    if (run.archived_at || !(manage || teachingCourseList)) return null;
+    const course = preparationByRun.get(run.id);
+    if (course) return <CourseCardProgress course={course} />;
+    // The overview is capped and excludes older runs. Open their exact
+    // projection on demand after the catalogue confirms this actor's access.
+    if (
+      manage ||
+      run.jobs?.some((job) =>
+        job.own_claim?.some(({ lecturer_id }) => lecturer_id === actor),
+      )
+    ) {
+      return (
+        <Link className="text-link" to={`/readiness/${run.id}`}>
+          {t("detail", { ns: "readiness" })}
+        </Link>
+      );
+    }
+    return null;
+  }
   const blockPlanning = useQuery({
     ...buildingBlockPlanningQuery(actor),
     enabled: manage && tab === "templates",
@@ -1118,6 +1163,7 @@ export function CoursesPage() {
       first,
       group: offerGroup,
       accentStyle: runAccents.get(run.id),
+      preparation: coursePreparation(run),
       name: item.title,
       company: item.organisation_name,
       statusDetail,
@@ -1903,6 +1949,7 @@ export function CoursesPage() {
                     {first && ` · ${run.time_zone}`}
                   </span>
                 </p>
+                {coursePreparation(run)}
                 <div className="course-card-actions">
                   <Button
                     variant="secondary"

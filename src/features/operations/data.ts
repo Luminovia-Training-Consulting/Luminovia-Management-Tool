@@ -162,6 +162,7 @@ export interface CourseRun {
     claim_deadline?: string | null;
     first_session?: { starts_at: string }[];
     capacity?: number;
+    own_claim?: { lecturer_id: string }[];
     job_claims?: {
       status: string;
       lecturer_id?: string;
@@ -261,6 +262,7 @@ export const runsQuery = (
   actor: string,
   withAssignments = false,
   withCatalogueMetadata = false,
+  withOwnClaim = false,
 ) =>
   queryOptions({
     queryKey: [
@@ -269,6 +271,7 @@ export const runsQuery = (
       actor,
       ...(withAssignments ? ["assignments"] : []),
       ...(withCatalogueMetadata ? ["catalogue-metadata"] : []),
+      ...(withOwnClaim ? ["own-claim"] : []),
     ],
     queryFn: ({ signal }) =>
       readDirectoryPages<CourseRun>((from, to) => {
@@ -278,7 +281,9 @@ export const runsQuery = (
             `id,template_id,organisation_id,time_zone,delivery_type,venue,published,teaching_language,creation_origin,own_lecturers_only,archived_at,created_at,course_sessions(id,starts_at,ends_at),jobs(id,title,status,company_internal,claim_deadline,first_session:job_sessions(starts_at)${
               withAssignments
                 ? ",capacity,job_claims(status,lecturer_id,profiles!job_claims_lecturer_id_fkey(display_name))"
-                : ""
+                : withOwnClaim
+                  ? ",own_claim:job_claims(lecturer_id)"
+                  : ""
             })${
               withCatalogueMetadata
                 ? ",course_templates(id,owner_organisation_id,title,description,syllabus,prerequisites,exam_required,archived_at,building_block_id,building_block_source_id,course_template_topics(topic_id)),organisations(name)"
@@ -291,6 +296,10 @@ export const runsQuery = (
           .order("starts_at", { referencedTable: "jobs.first_session" })
           .limit(1, { referencedTable: "jobs.first_session" });
         if (withAssignments) query.eq("jobs.job_claims.status", "confirmed");
+        if (withOwnClaim)
+          query
+            .eq("jobs.own_claim.lecturer_id", actor)
+            .eq("jobs.own_claim.status", "confirmed");
         return query.range(from, to).abortSignal(signal);
       }),
   });

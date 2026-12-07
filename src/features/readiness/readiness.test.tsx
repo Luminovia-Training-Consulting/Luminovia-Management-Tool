@@ -373,6 +373,93 @@ it("confirms only the displayed teaching date and renders the saved result", asy
     p_schedule_key: "a".repeat(32),
   });
 });
+it("uses the reviewed exam decision and reloads the server score after confirming no exam", async () => {
+  data[0].exam_decision = {
+    version: 3,
+    state: "undecided",
+    can_confirm_none: true,
+  };
+  data[0].checks.push({
+    code: "exam",
+    applicable: true,
+    complete: false,
+    blocking: true,
+    responsible: "lecturer",
+    href: null,
+  });
+  const user = userEvent.setup();
+  state.rpc.mockImplementation((name) => {
+    if (name === "confirm_course_without_exam") {
+      data[0].exam_decision = {
+        version: 4,
+        state: "none",
+        can_confirm_none: false,
+      };
+      data[0].checks.at(-1)!.complete = true;
+      data[0].completed_count = 4;
+      data[0].percentage = 100;
+      return response(4);
+    }
+    return response(name === "course_readiness" ? structuredClone(data) : run);
+  });
+  mount();
+  expect(
+    await screen.findByRole("link", { name: "Klausur öffnen" }),
+  ).toHaveAttribute("href", `/courses/${run}/workspace#course-exam`);
+  await user.click(
+    screen.getByRole("button", { name: "Ohne Klausur bestätigen" }),
+  );
+  expect(await screen.findByText("Keine Klausur vorgesehen")).toBeVisible();
+  expect(state.rpc).toHaveBeenCalledWith("confirm_course_without_exam", {
+    p_run_id: run,
+    p_expected_version: 3,
+  });
+  expect(
+    screen.getByRole("progressbar", { name: "Vorbereitungscheckliste" }),
+  ).toHaveAttribute("aria-valuenow", "100");
+  expect(
+    screen.queryByRole("button", { name: "Ohne Klausur bestätigen" }),
+  ).toBeNull();
+});
+
+it("shows the required exam entry without allowing a no-exam confirmation", async () => {
+  data[0].exam_decision = {
+    version: 1,
+    state: "required",
+    can_confirm_none: false,
+  };
+  data[0].checks.push({
+    code: "exam",
+    applicable: true,
+    complete: false,
+    blocking: true,
+    responsible: "lecturer",
+    href: null,
+  });
+  mount();
+  expect(
+    await screen.findByRole("link", { name: "Klausur öffnen" }),
+  ).toBeVisible();
+  expect(
+    screen.queryByRole("button", { name: "Ohne Klausur bestätigen" }),
+  ).toBeNull();
+});
+
+it("filters a manager's catalogue down to their own teaching assignments", async () => {
+  data.push({
+    ...course(),
+    id: task,
+    title: "Another lecturer's assignment",
+    lecturers: [],
+  });
+  mount("/readiness?own=1");
+  expect(
+    await screen.findByRole("link", { name: data[0].title }),
+  ).toBeVisible();
+  expect(screen.queryByRole("link", { name: data[1].title })).toBeNull();
+  const link = screen.getByRole("link", { name: data[0].title });
+  expect(link).toHaveAttribute("href", `/readiness/${run}?own=1`);
+});
 it("shows only the lecturer's access checkbox and ignores retired exam requirements", async () => {
   data[0].checks.push(
     {

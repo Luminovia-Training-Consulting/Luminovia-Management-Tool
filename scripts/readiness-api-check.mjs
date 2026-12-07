@@ -12,12 +12,14 @@ await withApiFixture(
             participant = await actor("readiness-participant", "participant");
         await seedCleanCv(teacher.id);
         await seedActiveContract(teacher.id);
-        let job, run, organisation, template, document;
+        let job, run, organisation, template;
+        const uploadedDocuments = [];
         const people = [teacher.id, peer.id, admin.id, participant.id]
             .map((id) => `'${id}'`)
             .join(",");
         defer(async () => {
-            if (document) {
+            if (run) await sql(`delete from private.course_teaching_outlines where course_run_id='${run}'`);
+            for (const document of uploadedDocuments) {
                 const versions = await checked(
                     service
                         .from("document_versions")
@@ -249,34 +251,39 @@ await withApiFixture(
             false,
         );
         assert.notEqual(state.status, "ready");
-        const {session} = await checked(admin.client.auth.getSession());
-        const form = new FormData();
-        form.set(
-            "file",
-            new File(
-                ["Fictional scanned teaching material."],
-                "Fictional readiness material.txt",
-                {type: "text/plain"},
-            ),
-        );
-        form.set("scope", "job_after");
-        form.set("kind", "material");
-        form.set("job_id", job);
-        form.set("client_id", randomUUID());
-        const uploaded = await fetch(`${url}/functions/v1/files`, {
-            method: "POST",
-            headers: {
-                Origin: new URL(process.env.E2E_BASE_URL ?? "http://127.0.0.1:5173")
-                    .origin,
-                Authorization: `Bearer ${session.access_token}`,
-                apikey: process.env.SUPABASE_ANON_KEY,
-            },
-            body: form,
-        });
-        const body = await uploaded.json();
-        if (body.document) document = body.document;
-        assert.equal(uploaded.status, 200, JSON.stringify(body));
-        assert.equal(document.status, "clean");
+        async function uploadMaterial(who, scope, name) {
+            const {session} = await checked(who.client.auth.getSession());
+            const form = new FormData();
+            form.set("file", new File(["Fictional teaching material."], name, {type: "text/plain"}));
+            form.set("scope", scope);
+            form.set("kind", "material");
+            if (scope === "job_after") form.set("job_id", job);
+            form.set("client_id", randomUUID());
+            const uploaded = await fetch(`${url}/functions/v1/files`, {
+                method: "POST",
+                headers: {
+                    Origin: new URL(process.env.E2E_BASE_URL ?? "http://127.0.0.1:5173").origin,
+                    Authorization: `Bearer ${session.access_token}`,
+                    apikey: process.env.SUPABASE_ANON_KEY,
+                },
+                body: form,
+            });
+            const body = await uploaded.json();
+            if (body.document) uploadedDocuments.push(body.document);
+            assert.equal(uploaded.status, 200, JSON.stringify(body));
+            assert.equal(body.document.status, "clean");
+            return body.document;
+        }
+        const document = await uploadMaterial(admin, "job_after", "Fictional course material.txt");
+        const outline = await uploadMaterial(teacher, "personal", "Fictional teaching outline.txt");
+        const exactVersion = await checked(service.from("documents").select("current_version_id")
+            .eq("id", outline.id).single());
+        await checked(teacher.client.rpc("save_course_teaching_outline", {
+            p_run_id: run, p_version_id: exactVersion.current_version_id, p_expected_revision: 0,
+        }));
+        await checked(teacher.client.rpc("confirm_course_without_exam", {
+            p_run_id: run, p_expected_version: state.exam_decision.version,
+        }));
         state = await snapshot(teacher);
 
         assert.ok(state.documents.some((d) => d.id === document.id));

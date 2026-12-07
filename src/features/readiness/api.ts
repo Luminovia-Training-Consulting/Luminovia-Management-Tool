@@ -157,6 +157,17 @@ export function setCourseAccessPrepared(
   );
 }
 
+/** Record the deliberate no-exam decision against the version presented to this actor. */
+export async function confirmCourseWithoutExam(run: string, version: number) {
+  requireOnline();
+  const { data, error } = await db().rpc("confirm_course_without_exam", {
+    p_run_id: run,
+    p_expected_version: version,
+  });
+  if (error) throw error;
+  return z.number().int().positive().parse(data);
+}
+
 /** Link the author's exact scanned upload to the reviewed outline revision. */
 export async function saveCourseTeachingOutline(
   run: string,

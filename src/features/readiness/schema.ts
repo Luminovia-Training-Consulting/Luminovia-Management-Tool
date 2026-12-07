@@ -116,6 +116,13 @@ const readinessSchema = z.object({
       }),
     )
     .optional(),
+  exam_decision: z
+    .object({
+      version: z.number().int().nonnegative(),
+      state: z.enum(["undecided", "required", "prepared", "none"]),
+      can_confirm_none: z.boolean(),
+    })
+    .nullish(),
   exam_preparation: z
     .object({
       version: z.number().int().nonnegative(),
@@ -182,6 +189,7 @@ export function isCourseStartCheck(code: string) {
     code === "sessions" ||
     code === "contact" ||
     code === "access" ||
-    code === "teaching_outline"
+    code === "teaching_outline" ||
+    code === "exam"
   );
 }

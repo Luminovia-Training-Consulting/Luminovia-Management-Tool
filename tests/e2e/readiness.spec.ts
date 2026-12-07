@@ -236,6 +236,8 @@ test("management preparation and assigned lecturer acknowledgements update actua
         await inlinePreparation.getByRole("button", {name: "Unterrichtsablauf hochladen", exact: true}).click();
         await expect(inlinePreparation.getByRole("button", {name: outline.name, exact: true})).toBeVisible({timeout: 30000});
         await lecturer.goto(`/readiness/${run}`);
+        await lecturer.getByRole("button", {name: "Ohne Klausur bestätigen", exact: true}).click();
+        await expect(lecturer.getByText("Keine Klausur vorgesehen", {exact: true})).toBeVisible();
         await lecturer
             .getByRole("button", {name: "Als erledigt bestätigen", exact: true})
             .click();

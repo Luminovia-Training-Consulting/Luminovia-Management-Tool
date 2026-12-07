@@ -8,18 +8,9 @@
 
 .readiness-card {
   position: relative;
-  border-top: 4px solid var(--mint);
   min-width: 0;
   display: grid;
   gap: 0.7rem;
-}
-
-.readiness-card:nth-child(3n + 2) {
-  border-top-color: var(--peach);
-}
-
-.readiness-card:nth-child(3n) {
-  border-top-color: var(--lilac);
 }
 
 .readiness-card h2,

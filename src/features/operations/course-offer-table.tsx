@@ -31,6 +31,7 @@ type CourseOfferRow = {
     | null;
   lecturers: string[];
   accentStyle: CSSProperties | undefined;
+  preparation: ReactNode;
   selection: ReactNode;
   actions: ReactNode;
 };
@@ -62,6 +63,7 @@ export function CourseOfferTable({
             statusDetail,
             lecturers,
             accentStyle,
+            preparation,
             selection,
             actions,
           }) => {
@@ -131,6 +133,7 @@ export function CourseOfferTable({
                       </dd>
                     </div>
                   </dl>
+                  {preparation}
                   <div className="management-course-actions">{actions}</div>
                 </article>
               </li>
