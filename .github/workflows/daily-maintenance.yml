@@ -32,7 +32,7 @@ jobs:
         with:
           ref: main
           persist-credentials: false
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
           node-version-file: ".node-version"
       - name: Require the existing maintenance App
@@ -70,7 +70,7 @@ jobs:
         with:
           ref: main
           persist-credentials: false
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
           node-version-file: ".node-version"
       - id: scan
@@ -100,7 +100,7 @@ jobs:
         with:
           ref: ${{ needs.discover.outputs.base }}
           persist-credentials: false
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
           node-version-file: ".node-version"
           cache: npm
@@ -119,7 +119,7 @@ jobs:
           git archive HEAD | tar -x -C "$RUNNER_TEMP/selfhost-baseline"
           node deploy/hostinger/maintenance/daily-updates.mjs apply --plan "$RUNNER_TEMP/maintenance-plan/plan.json" --component "$COMPONENT_ID"
       - if: steps.apply.outputs.changed == 'true'
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
           node-version-file: ".node-version"
           cache: npm
@@ -167,7 +167,7 @@ jobs:
         with:
           ref: ${{ needs.discover.outputs.base }}
           persist-credentials: false
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
           node-version-file: ".node-version"
           cache: npm
@@ -186,7 +186,7 @@ jobs:
           git archive HEAD | tar -x -C "$RUNNER_TEMP/selfhost-baseline"
           node deploy/hostinger/maintenance/daily-updates.mjs assemble --plan "$RUNNER_TEMP/maintenance-plan/plan.json" --results "$RUNNER_TEMP/maintenance-components"
       - if: steps.assemble.outputs.changed == 'true'
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
           node-version-file: ".node-version"
           cache: npm
@@ -228,7 +228,7 @@ jobs:
         with:
           ref: ${{ needs.discover.outputs.base }}
           persist-credentials: false
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
           node-version-file: ".node-version"
           cache: npm
@@ -248,7 +248,7 @@ jobs:
           git archive HEAD | tar -x -C "$RUNNER_TEMP/selfhost-baseline"
           node deploy/hostinger/maintenance/daily-updates.mjs assemble --plan "$RUNNER_TEMP/maintenance-plan/plan.json" --results "$RUNNER_TEMP/maintenance-components" --selection first
       - if: steps.assemble.outputs.changed == 'true'
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
           node-version-file: ".node-version"
           cache: npm
@@ -290,7 +290,7 @@ jobs:
         with:
           ref: ${{ needs.discover.outputs.base }}
           persist-credentials: false
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
           node-version-file: ".node-version"
       - if: needs.combined.result == 'success' && needs.combined.outputs.changed == 'true'
