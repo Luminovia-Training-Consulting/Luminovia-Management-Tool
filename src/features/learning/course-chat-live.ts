@@ -8,11 +8,19 @@ import { db } from "../../lib/supabase";
  * and reconnect to close the read/subscribe race. The room permission poll
  * remains independent from transport status and message history.
  */
-export function useCourseChatLive(actor: string, run: string, room: string) {
+export function useCourseChatLive(
+  actor: string,
+  run: string,
+  room: string,
+  enabled = true,
+) {
   const client = useQueryClient();
   const [connected, setConnected] = useState(false);
 
+  if (!enabled && connected) setConnected(false);
+
   useEffect(() => {
+    if (!enabled) return;
     const backend = db();
     let active = true;
     let subscribed = false;
@@ -87,7 +95,7 @@ export function useCourseChatLive(actor: string, run: string, room: string) {
       history.cancel();
       void backend.removeChannel(channel);
     };
-  }, [actor, run, room, client]);
+  }, [actor, run, room, client, enabled]);
 
   return connected;
 }

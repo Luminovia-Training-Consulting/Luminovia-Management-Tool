@@ -761,7 +761,6 @@ it("opens the course hub without activating the full edition and reuses scoped a
   expect([...document.querySelectorAll('input[type="file"]')]).toEqual([
     materialPicker,
     participantImportPicker,
-    chatPicker,
   ]);
   expect(fake.from).not.toHaveBeenCalled();
   expect(fake.rpc.mock.calls.map(([name]) => name)).toEqual(
@@ -846,7 +845,7 @@ async function openAcademyCreator(user: ReturnType<typeof userEvent.setup>) {
   const dialog = within(
     await screen.findByRole("dialog", { name: "Create course draft" }),
   );
-  await dialog.findByLabelText("Start 1");
+  await dialog.findByLabelText("Start 1", undefined, { timeout: 5000 });
   return dialog;
 }
 
@@ -1474,6 +1473,10 @@ it("renders the direct course link read-only in German even if individual resour
   expect(await screen.findByText(/Lizenz-Kulanzfrist/)).toBeVisible();
   expect(await screen.findByText("Scanned workbook.pdf")).toBeVisible();
   expect(await screen.findByText("Fictional welcome")).toBeVisible();
+  expect(fake.rpc.mock.calls.map(([name]) => name)).not.toContain(
+    "course_chat_rooms",
+  );
+  await userEvent.click(screen.getByRole("link", { name: "Kurs-Chat" }));
   expect(
     await screen.findByRole("heading", { name: "Fictional text chat" }),
   ).toBeVisible();

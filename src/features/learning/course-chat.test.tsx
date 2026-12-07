@@ -122,6 +122,49 @@ function show(canCreate = false) {
   );
 }
 
+it("pauses private reads and realtime on exit and restores the draft only after room access returns", async () => {
+  const panel = (active: boolean) => (
+    <QueryClientProvider client={client}>
+      <CourseChat run="course-a" actor="learner" active={active} />
+    </QueryClientProvider>
+  );
+  const { rerender } = render(panel(true));
+  const user = userEvent.setup();
+  await user.type(await screen.findByLabelText("Message"), "Unsent draft");
+  rerender(panel(false));
+  expect(fake.removeChannel).toHaveBeenCalledTimes(1);
+  fake.rpc.mockClear();
+  await act(async () => {
+    await client.invalidateQueries();
+  });
+  expect(fake.rpc).not.toHaveBeenCalled();
+  expect(screen.queryByText("Fictional course question")).toBeNull();
+  const read = fake.rpc.getMockImplementation()!;
+  let restore!: () => void;
+  fake.rpc.mockImplementationOnce(
+    () =>
+      new Promise((resolve) => {
+        restore = () => resolve(read("course_chat_rooms"));
+      }),
+  );
+  rerender(panel(true));
+  expect(screen.queryByLabelText("Message")).toBeNull();
+  await act(async () => {
+    restore();
+  });
+  expect(await screen.findByLabelText("Message")).toHaveValue("Unsent draft");
+  rerender(panel(false));
+  fake.revoked = true;
+  rerender(panel(true));
+  await waitFor(() =>
+    expect(
+      fake.rpc.mock.calls.filter(([name]) => name === "course_chat_rooms"),
+    ).toHaveLength(2),
+  );
+  expect(screen.queryByText("Fictional course question")).toBeNull();
+  expect(screen.queryByLabelText("Message")).toBeNull();
+});
+
 it("opens a dedicated participant channel through the course-specific action", async () => {
   fake.internalEdition = false;
   fake.roomAvailable = false;

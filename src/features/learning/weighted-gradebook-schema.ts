@@ -131,6 +131,11 @@ export const weightedGradebookRequest = z.strictObject({
   p_user_id: uuid.nullable().optional(),
   p_before_revision: positiveVersion.nullable().optional(),
 });
+/** Every accepted command returns the new revision of the object it wrote. */
+export const weightedGradeReceipt = z.strictObject({
+  version: positiveVersion,
+});
+
 const write = { p_run_id: uuid, p_expected_policy: version };
 const target = {
   user_id: uuid,

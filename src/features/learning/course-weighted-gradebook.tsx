@@ -5,6 +5,7 @@ import { useTranslation } from "react-i18next";
 import { ErrorState, Loading, Notice } from "../../components/common";
 import { Button } from "../../components/ui/button";
 import { useOnline } from "../../lib/online";
+import { isDatabasePermissionDenied } from "../../lib/database-errors";
 import type { CourseWorkspace } from "./api";
 import {
   saveWeightedGrade,
@@ -23,7 +24,10 @@ import {
 
 import "./weighted-gradebook-i18n";
 
-type Context = { actor: string; course: CourseWorkspace };
+type Context = {
+  actor: string;
+  course: Pick<CourseWorkspace, "id" | "access" | "roster">;
+};
 type ItemDraft = {
   key: string;
   category_id?: string | null;
@@ -775,99 +779,160 @@ export function CourseWeightedGradebook(context: Context) {
 }
 
 function OnlineWeightedGradebook(context: Context) {
-  const { t } = useTranslation("learning");
   const { actor, course } = context;
-  const learnerLabelId = useId();
-  const [learner, setLearner] = useState("");
-  const [editing, setEditing] = useState(false);
-  const query = useQuery(
-    weightedGradebookQuery(actor, course.id, learner || null),
-  );
+  const query = useQuery(weightedGradebookQuery(actor, course.id, null));
   if (query.isError) return <ErrorState retry={() => void query.refetch()} />;
-  const data = query.data;
-  if (!data) return <Loading />;
+  if (!query.data) return <Loading />;
+  return course.access.staff ? (
+    <StaffWeightedGradebook
+      context={context}
+      data={query.data}
+      refresh={() => query.refetch()}
+    />
+  ) : (
+    <ReleasedHistory context={context} learner={null} latest={query.data} />
+  );
+}
+
+/** Keep course controls available even if a separate learner read fails. */
+function StaffWeightedGradebook({
+  context,
+  data,
+  refresh,
+}: {
+  context: Context;
+  data: WeightedGradebook;
+  refresh: () => Promise<unknown>;
+}) {
+  const { t } = useTranslation("learning");
+  const learnerLabelId = useId();
+  const [selected, setSelected] = useState("");
+  const [editing, setEditing] = useState(false);
+  const roster = context.course.roster.filter(
+    ({ user_id }) => user_id !== context.actor,
+  );
+  const learner = roster.some(({ user_id }) => user_id === selected)
+    ? selected
+    : "";
+  const names = new Map<string, number>();
+  for (const { name } of roster) names.set(name, (names.get(name) ?? 0) + 1);
+
   return (
     <>
-      {course.access.staff && (
-        <>
-          {data.policy && (
-            <p>
-              {t("weightedPolicySummary", {
-                version: data.policy.version,
-                threshold: data.policy.threshold,
-              })}
-            </p>
-          )}
-          {data.can_manage && !editing && (
-            <Button
-              type="button"
-              variant="secondary"
-              onClick={() => setEditing(true)}
-            >
-              {t("weightedEditPolicy")}
-            </Button>
-          )}
-          {editing && data.can_manage && (
-            <PolicyEditor
-              context={context}
-              original={data.policy}
-              sources={data.sources}
-              close={() => setEditing(false)}
-            />
-          )}
-          {data.policy && (
-            <label>
-              <span id={learnerLabelId}>{t("weightedLearner")}</span>
-              <select
-                aria-labelledby={learnerLabelId}
-                value={learner}
-                onChange={(event) => setLearner(event.currentTarget.value)}
-              >
-                <option value="">{t("weightedSelectLearner")}</option>
-                {course.roster
-                  .filter(({ user_id }) => user_id !== actor)
-                  .map(({ user_id, name }) => (
-                    <option key={user_id} value={user_id}>
-                      {name}
-                    </option>
-                  ))}
-              </select>
-            </label>
-          )}
-          {data.preview && (
-            <section className="space-y-2" aria-label={t("weightedPreview")}>
-              <h3>{t("weightedPreview")}</h3>
-              <ResultCard result={data.preview} />
-            </section>
-          )}
-          {learner && data.can_manage && data.policy && (
-            <>
-              <ExemptionEditor
-                key={`exemption:${learner}:${data.policy.version}`}
-                context={context}
-                learner={learner}
-                data={data}
-                policy={data.policy}
-              />
-              <ReviewControls
-                key={`review:${learner}:${data.policy.version}`}
-                context={context}
-                learner={learner}
-                data={data}
-                policy={data.policy}
-              />
-            </>
-          )}
-        </>
+      {data.policy && (
+        <p>
+          {t("weightedPolicySummary", {
+            version: data.policy.version,
+            threshold: data.policy.threshold,
+          })}
+        </p>
       )}
-      {(!course.access.staff || learner) && (
-        <ReleasedHistory
-          key={learner}
+      {data.can_manage && !editing && (
+        <Button
+          type="button"
+          variant="secondary"
+          onClick={() => setEditing(true)}
+        >
+          {t("weightedEditPolicy")}
+        </Button>
+      )}
+      {editing && data.can_manage && (
+        <PolicyEditor
           context={context}
-          learner={learner || null}
-          latest={data}
+          original={data.policy}
+          sources={data.sources}
+          close={() => setEditing(false)}
         />
       )}
+      {data.policy && (
+        <label>
+          <span id={learnerLabelId}>{t("weightedLearner")}</span>
+          <select
+            aria-labelledby={learnerLabelId}
+            value={learner}
+            onChange={(event) => setSelected(event.currentTarget.value)}
+          >
+            <option value="">{t("weightedSelectLearner")}</option>
+            {roster.map(({ user_id, name }) => (
+              <option key={user_id} value={user_id}>
+                {(names.get(name) ?? 0) > 1
+                  ? name + " · " + user_id.slice(0, 8)
+                  : name}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
+      {selected && !learner && (
+        <Notice>{t("weightedLearnerUnavailable")}</Notice>
+      )}
+      {learner && data.policy && (
+        <SelectedLearnerGradebook
+          key={learner}
+          context={context}
+          learner={learner}
+          policyVersion={data.policy.version}
+          refresh={refresh}
+        />
+      )}
+    </>
+  );
+}
+
+/** Scope previews, write controls and revision history to the selected enrolment. */
+function SelectedLearnerGradebook({
+  context,
+  learner,
+  policyVersion,
+  refresh,
+}: {
+  context: Context;
+  learner: string;
+  policyVersion: number;
+  refresh: () => Promise<unknown>;
+}) {
+  const { t } = useTranslation("learning");
+  const { actor, course } = context;
+  const query = useQuery(weightedGradebookQuery(actor, course.id, learner));
+  const data = query.data;
+  if (isDatabasePermissionDenied(query.error))
+    return <Notice>{t("weightedLearnerUnavailable")}</Notice>;
+  if (query.isError) return <ErrorState retry={() => void query.refetch()} />;
+  if (!data) return <Loading />;
+  if (data.policy?.version !== policyVersion) {
+    return (
+      <ErrorState
+        retry={() => void Promise.all([query.refetch(), refresh()])}
+      />
+    );
+  }
+  return (
+    <>
+      {data.preview && (
+        <section className="space-y-2" aria-label={t("weightedPreview")}>
+          <h3>{t("weightedPreview")}</h3>
+          <ResultCard result={data.preview} />
+        </section>
+      )}
+      {data.can_manage && (
+        <>
+          <ExemptionEditor
+            key={`exemption:${policyVersion}`}
+            context={context}
+            learner={learner}
+            data={data}
+            policy={data.policy}
+          />
+          <ReviewControls
+            key={`review:${policyVersion}`}
+            context={context}
+            learner={learner}
+            data={data}
+            policy={data.policy}
+          />
+        </>
+      )}
+      <ReleasedHistory context={context} learner={learner} latest={data} />
     </>
   );
 }

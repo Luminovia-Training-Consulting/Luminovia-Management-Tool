@@ -74,7 +74,7 @@ import {
   PublishedExamResults,
 } from "./timed-exam";
 import { timedExamQuery } from "./timed-exam-api";
-import { AttendancePanel } from "./attendance";
+import { AttendancePanel, PersonalAttendancePanel } from "./attendance";
 import { CourseParticipationReport } from "./course-participation-report";
 import { AcademyInstructors } from "./academy-instructors";
 import { AcademyCoursePublication } from "./academy-publication";
@@ -1374,6 +1374,13 @@ function CourseParticipants({
 }
 
 /** Keep sections mounted so mobile navigation preserves forms and draft state. */
+// Defer private panel reads until navigation, then retain mounted form drafts.
+function useVisitedCourseSections(current: string) {
+  const [visited, setVisited] = useState<string[]>([current]);
+  if (!visited.includes(current)) setVisited([...visited, current]);
+  return (section: string) => current === section || visited.includes(section);
+}
+
 function CourseWorkspaceLayout({
   course,
   actor,
@@ -1444,6 +1451,7 @@ function CourseWorkspaceLayout({
   const hasRegister =
     (course.access.manager || course.access.teacher || course.access.client) &&
     course.sessions.length > 0;
+  const ownAttendance = !hasRegister && learner && course.sessions.length > 0;
   const hasLessonLog = internal && hasRegister;
   const viewClasses = editor || learner;
   const viewInstructors =
@@ -1468,6 +1476,7 @@ function CourseWorkspaceLayout({
       sections: [
         ["course-overview", t("courseOverview"), true],
         ["course-schedule", t("workspaceSchedule"), true],
+        ["course-register", t("myAttendance"), ownAttendance],
         ["course-curriculum", t("curriculum"), hasCurriculum],
         ["course-materials", t("workspaceMaterials"), true],
         ["course-chat", t("courseChat"), true],
@@ -1536,9 +1545,7 @@ function CourseWorkspaceLayout({
       ? "teaching-preparation"
       : currentSection;
   useCourseSectionScroll(currentSection, deepLinkTarget, legacyExamResults);
-  const [resultsVisited, setResultsVisited] = useState(false);
-  if (currentSection === "course-exam-results" && !resultsVisited)
-    setResultsVisited(true);
+  const visited = useVisitedCourseSections(currentSection);
   const sectionClass = (id: string) =>
     id === currentSection
       ? "course-room-section"
@@ -1864,7 +1871,7 @@ function CourseWorkspaceLayout({
               />
             </div>
           )}
-          {viewClasses && (
+          {viewClasses && visited("course-classes") && (
             <div
               className={sectionClass("course-classes")}
               id="course-classes"
@@ -1880,7 +1887,7 @@ function CourseWorkspaceLayout({
               />
             </div>
           )}
-          {viewInstructors && (
+          {viewInstructors && visited("course-instructors") && (
             <div
               className={sectionClass("course-instructors")}
               id="course-instructors"
@@ -2020,7 +2027,7 @@ function CourseWorkspaceLayout({
                 <RetainedCoursePackages actor={actor} course={course} />
               ))}
           </div>
-          {hasSubmissions && (
+          {hasSubmissions && visited("course-submissions") && (
             <div
               className={sectionClass("course-submissions")}
               id="course-submissions"
@@ -2099,7 +2106,7 @@ function CourseWorkspaceLayout({
               )}
             </div>
           )}
-          {canManageEnrolments && (
+          {canManageEnrolments && visited("course-enrolments") && (
             <div
               className={sectionClass("course-enrolments")}
               id="course-enrolments"
@@ -2120,17 +2127,25 @@ function CourseWorkspaceLayout({
               />
             </div>
           )}
-          {hasRegister && (
+          {(hasRegister || ownAttendance) && (
             <div
               className={sectionClass("course-register")}
               id="course-register"
               tabIndex={-1}
             >
-              <AttendancePanel
-                course={course}
-                actor={actor}
-                academy={academy}
-              />
+              {ownAttendance ? (
+                <PersonalAttendancePanel
+                  actor={actor}
+                  allowSelfReport={internal}
+                  course={course}
+                />
+              ) : (
+                <AttendancePanel
+                  course={course}
+                  actor={actor}
+                  academy={academy}
+                />
+              )}
               {academy && editor && (
                 <CourseParticipationReport
                   key={course.id}
@@ -2166,8 +2181,10 @@ function CourseWorkspaceLayout({
             id="course-chat"
             tabIndex={-1}
           >
-            {(!internal || currentSection === "course-chat") && (
+            {(currentSection === "course-chat" ||
+              (!internal && visited("course-chat"))) && (
               <CourseChat
+                active={currentSection === "course-chat"}
                 run={course.id}
                 actor={actor}
                 canCreate={
@@ -2300,7 +2317,7 @@ function CourseWorkspaceLayout({
               )}
             </div>
           )}
-          {hasExamResults && resultsVisited && (
+          {hasExamResults && visited("course-exam-results") && (
             <div
               className={sectionClass("course-exam-results")}
               id="course-exam-results"
@@ -2335,7 +2352,7 @@ function CourseWorkspaceLayout({
                 ))}
             </div>
           )}
-          {hasEvaluations && (
+          {hasEvaluations && visited("course-evaluations") && (
             <div
               className={sectionClass("course-evaluations")}
               id="course-evaluations"
@@ -2452,7 +2469,10 @@ function StandardCourseWorkspace({
   const canManageEnrolments =
     writable && (course.access.manager || course.access.client);
   const hasRegister =
-    course.sessions.length > 0 && (course.access.staff || course.access.client);
+    course.sessions.length > 0 &&
+    (course.access.manager || course.access.teacher || course.access.client);
+  const ownAttendance =
+    !hasRegister && course.access.learner && course.sessions.length > 0;
   const hasLti = course.access.staff || course.access.learner;
   const hasClass =
     course.access.manager || course.access.client || course.access.teacher;
@@ -2472,13 +2492,18 @@ function StandardCourseWorkspace({
       "workspaceInstructors",
       Boolean(academy && course.access.manager && writable),
     ],
-    ["course-register", "workspaceRegister", hasRegister],
+    [
+      "course-register",
+      ownAttendance ? "myAttendance" : "workspaceRegister",
+      hasRegister || ownAttendance,
+    ],
     ["course-lesson-log", "workspaceLessonLog", internal && hasRegister],
     ["course-lti", "ltiTools", hasLti],
   ] as const;
   const currentSection =
     sections.find(([id, , available]) => available && hash === "#" + id)?.[0] ??
     "course-overview";
+  const visited = useVisitedCourseSections(currentSection);
   useCourseSectionScroll(currentSection);
   // Keep the installed Academy's existing stacked route and honor old internal
   // curriculum bookmarks independently of the visible Standard section links.
@@ -2600,7 +2625,7 @@ function StandardCourseWorkspace({
           />
         </div>
       )}
-      {hasClass && (
+      {hasClass && (!internal || visited("course-classes")) && (
         <div
           id="course-classes"
           className="course-workspace-anchor"
@@ -2734,7 +2759,7 @@ function StandardCourseWorkspace({
             />
           </div>
         )}
-      {canManageEnrolments && (
+      {canManageEnrolments && (!internal || visited("course-enrolments")) && (
         <div
           id="course-enrolments"
           className="course-workspace-anchor"
@@ -2757,14 +2782,18 @@ function StandardCourseWorkspace({
       {course.access.learner && (
         <CourseWithdrawal course={course} actor={actor} academy={academy} />
       )}
-      {hasRegister && (
+      {(hasRegister || ownAttendance) && (
         <div
           id="course-register"
           className="course-workspace-anchor"
           tabIndex={-1}
           hidden={sectionHidden("course-register")}
         >
-          <AttendancePanel course={course} actor={actor} academy={academy} />
+          {ownAttendance ? (
+            <PersonalAttendancePanel actor={actor} course={course} />
+          ) : (
+            <AttendancePanel course={course} actor={actor} academy={academy} />
+          )}
         </div>
       )}
       {internal && hasRegister && currentSection === "course-lesson-log" && (
@@ -2864,6 +2893,7 @@ function ConnectedCourseWorkspace({
   if (!query.data.lms_enabled)
     return (
       <StandardCourseWorkspace
+        key={actor + ":" + id}
         course={query.data}
         actor={actor}
         internal={__PORTAL_INTERNAL_EDITION__ && !academy}
@@ -2872,7 +2902,7 @@ function ConnectedCourseWorkspace({
     );
   return (
     <CourseWorkspaceLayout
-      key={id}
+      key={actor + ":" + id}
       course={query.data}
       actor={actor}
       now={query.dataUpdatedAt}

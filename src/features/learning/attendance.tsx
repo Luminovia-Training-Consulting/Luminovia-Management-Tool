@@ -12,6 +12,8 @@ import { dateTime, zonedInstantForEdit } from "../../lib/dates";
 import { useOnline } from "../../lib/online";
 import { uploadAcademyAttendancePdf, uploadDocument } from "../files/api";
 import {
+  courseAction,
+  courseWorkspaceKey,
   downloadCourseDocument,
   downloadPortalDocument,
   type CourseWorkspace,
@@ -587,6 +589,92 @@ function initialAttendanceSession(sessions: CourseWorkspace["sessions"]) {
     sorted.find(({ ends_at }) => Date.parse(ends_at) >= now)?.id ??
     sorted.at(-1)?.id ??
     ""
+  );
+}
+
+/** Render only the actor’s attendance. The server decides when a self-report is allowed. */
+export function PersonalAttendancePanel({
+  actor,
+  allowSelfReport = false,
+  course,
+}: {
+  actor: string;
+  allowSelfReport?: boolean;
+  course: CourseWorkspace;
+}) {
+  const { t, i18n } = useTranslation("learning");
+  const online = useOnline();
+  const client = useQueryClient();
+  const report = useMutation({
+    mutationFn: async (session: string) => {
+      const result = await courseAction(course.id, "attendance_report", {
+        session_id: session,
+      });
+      if (result?.saved !== true)
+        throw new Error("Unconfirmed attendance report");
+    },
+    onSettled: () =>
+      client.invalidateQueries({
+        queryKey: courseWorkspaceKey(actor, course.id),
+      }),
+  });
+  return (
+    <section className="panel learning-panel">
+      <h2>{t("myAttendance")}</h2>
+      <ul className="section-stack">
+        {course.sessions.map((session) => {
+          const label = session.personal_register_status
+            ? t(`attendance${session.personal_register_status}`)
+            : session.attendance === "reported" ||
+                session.attendance === "attended" ||
+                session.attendance === "absent"
+              ? t(session.attendance)
+              : t("unreported");
+          const when = dateTime(
+            session.starts_at,
+            i18n.language,
+            course.time_zone,
+          );
+          return (
+            <li key={session.id}>
+              <time dateTime={session.starts_at}>{when}</time>
+              {" · "}
+              {label}
+              {session.attendance === "attended" &&
+                session.minutes !== null && (
+                  <>
+                    {" "}
+                    · {session.minutes} {t("minutes")}
+                  </>
+                )}
+              {allowSelfReport && session.can_check_in && (
+                <div className="form-actions">
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    aria-label={t("attendanceReportFor", { date: when })}
+                    disabled={
+                      !online ||
+                      report.isPending ||
+                      (report.isSuccess && report.variables === session.id)
+                    }
+                    onClick={() => report.mutate(session.id)}
+                  >
+                    {t("checkIn")}
+                  </Button>
+                </div>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+      {report.isSuccess && (
+        <p role="status">{t("attendanceReportConfirmed")}</p>
+      )}
+      {report.isError && (
+        <Notice kind="error">{t("attendanceReportFailed")}</Notice>
+      )}
+    </section>
   );
 }
 

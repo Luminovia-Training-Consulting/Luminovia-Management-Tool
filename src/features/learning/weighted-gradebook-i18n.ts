@@ -69,6 +69,8 @@ i18n.addResourceBundle(
     weightedReview: "Vorschau als geprüft speichern",
     weightedRelease: "Geprüfte Kursnote freigeben",
     weightedLearner: "Teilnehmende Person",
+    weightedLearnerUnavailable:
+      "Die gewählte Person ist in diesem Kurs nicht mehr verfügbar. Wähle eine andere Person.",
     weightedSelectLearner: "Teilnehmende Person auswählen",
     weightedPreview: "Vorschau der Kursnote",
   },
@@ -142,6 +144,8 @@ i18n.addResourceBundle(
     weightedReview: "Save reviewed preview",
     weightedRelease: "Publish reviewed course grade",
     weightedLearner: "Participant",
+    weightedLearnerUnavailable:
+      "The selected participant is no longer available in this course. Choose another participant.",
     weightedSelectLearner: "Select a participant",
     weightedPreview: "Course grade preview",
   },

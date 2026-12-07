@@ -37,12 +37,14 @@ const messagesPerPage = 50;
 export function CourseChat({
   run,
   actor,
+  active = true,
   canCreate = false,
   showProtection = false,
   readOnly = false,
 }: {
   run: string;
   actor: string;
+  active?: boolean;
   canCreate?: boolean;
   showProtection?: boolean;
   readOnly?: boolean;
@@ -63,9 +65,18 @@ export function CourseChat({
   });
   const roomField = useId();
   const [selected, setSelected] = useState<string | null>(null);
+  const roomsKey = ["course-chat-rooms", actor, run];
   const rooms = useQuery({
-    queryKey: ["course-chat-rooms", actor, run],
-    enabled: online,
+    queryKey: roomsKey,
+    // Permission revalidation also matters when the returned room list is identical.
+    notifyOnChangeProps: [
+      "data",
+      "error",
+      "status",
+      "dataUpdatedAt",
+      "fetchStatus",
+    ],
+    enabled: online && active,
     queryFn: async () => {
       const { data, error } = await db().rpc("course_chat_rooms", {
         p_run_id: run,
@@ -78,20 +89,30 @@ export function CourseChat({
     // The open course is revalidated frequently. Discard its private cache on exit.
     gcTime: 0,
     retry: false,
-    refetchInterval: 3000,
+    refetchInterval: active ? 3000 : false,
   });
+  // Recheck room access when returning to a previously opened tab. Keep the
+  // composer mounted during that check so a successful read restores its draft.
+  const roomReads = client.getQueryState(roomsKey)?.dataUpdateCount ?? 0;
+  const [visit, setVisit] = useState({ active, baseline: roomReads });
+  if (visit.active !== active) setVisit({ active, baseline: roomReads });
+  const verified = active && visit.active && roomReads > visit.baseline;
   const room =
     rooms.data?.find((candidate) => candidate.id === selected) ??
     rooms.data?.[0];
   return (
-    <section className="panel learning-panel" aria-label={t("title")}>
+    <section
+      className="panel learning-panel"
+      aria-label={t("title")}
+      hidden={!active}
+    >
       <h2>{t("title")}</h2>
-      {showProtection && (
+      {active && showProtection && (
         <CourseChatProtection key={`${actor}:${run}`} actor={actor} run={run} />
       )}
       {!online || rooms.isError ? (
         <Notice kind="error">{t("unavailable")}</Notice>
-      ) : rooms.isPending ? (
+      ) : rooms.isPending || (!verified && !room) ? (
         <Loading />
       ) : !room ? (
         <>
@@ -111,7 +132,7 @@ export function CourseChat({
         </>
       ) : (
         <>
-          {rooms.data.length > 1 && (
+          {verified && rooms.data.length > 1 && (
             <Field id={roomField} label={t("title")}>
               <select
                 id={roomField}
@@ -131,6 +152,7 @@ export function CourseChat({
             room={room}
             actor={actor}
             run={run}
+            active={verified}
             readOnly={readOnly}
           />
         </>
@@ -146,11 +168,13 @@ function CourseChatThread({
   run,
   actor,
   readOnly,
+  active,
 }: {
   room: Room;
   run: string;
   actor: string;
   readOnly: boolean;
+  active: boolean;
 }) {
   const { t, i18n } = useTranslation("courseChat");
   const messageDate = useMemo(
@@ -177,9 +201,10 @@ function CourseChatThread({
   const uploadRetry = useRef<{ file: File; key: string } | null>(null);
   const retry = useRequestKey();
   const historyKey = ["course-chat-messages", actor, run, room.id];
-  const liveConnected = useCourseChatLive(actor, run, room.id);
+  const liveConnected = useCourseChatLive(actor, run, room.id, active);
   const messages = useQuery({
     queryKey: [...historyKey, before],
+    enabled: active,
     queryFn: async () => {
       const { data, error } = await db().rpc("course_chat_messages", {
         p_room_id: room.id,
@@ -202,7 +227,7 @@ function CourseChatThread({
     // projection changes that do not produce a message event.
     gcTime: 0,
     retry: false,
-    refetchInterval: liveConnected ? 30_000 : 3_000,
+    refetchInterval: active ? (liveConnected ? 30_000 : 3_000) : false,
   });
   const upload = useMutation({
     mutationFn: async (file: File) => {
@@ -287,6 +312,7 @@ function CourseChatThread({
     setInvalidDrop(files.length !== 1);
     if (files.length === 1) upload.mutate(files[0]);
   }
+  if (!active) return <Loading />;
   return (
     <>
       <h3 ref={heading} tabIndex={-1}>

@@ -281,6 +281,31 @@ function setup(hash = "", academy?: "active" | "grace") {
 }
 
 describe("connected course workspace", () => {
+  it("loads Academy course data only after the relevant workspace section is opened", async () => {
+    fake.workspace.access.manager = true;
+    const user = userEvent.setup();
+    setup("", "active");
+    const nav = await screen.findByRole("navigation", {
+      name: "Bereiche im Kursraum",
+    });
+    const picker = within(nav).getByRole("combobox");
+    const panels = [
+      ["course-enrolments", "course_enrolments"],
+      ["course-classes", "course_class_options"],
+      ["course-instructors", "academy_course_instructor_candidates"],
+      ["course-submissions", "course_submissions"],
+      ["course-evaluations", "course_evaluations"],
+      ["course-chat", "course_chat_rooms"],
+    ];
+    for (const [section, rpc] of panels) {
+      expect(fake.rpc.mock.calls.map(([name]) => name)).not.toContain(rpc);
+      await user.selectOptions(picker, section);
+      await waitFor(() =>
+        expect(fake.rpc.mock.calls.map(([name]) => name)).toContain(rpc),
+      );
+    }
+  });
+
   it("shows effective company contacts separately from a course override", async () => {
     const automatic = {
       name: "Fictional company contact",
@@ -1773,6 +1798,134 @@ describe("connected course workspace", () => {
       ),
     ).toBe(false);
   });
+  it.each([false, true])(
+    "opens the learner's own attendance at #course-register (Premium %s)",
+    async (premium) => {
+      fake.workspace.lms_enabled = premium;
+      fake.workspace.access = {
+        manager: false,
+        teacher: false,
+        staff: false,
+        client: false,
+        learner: true,
+        lms_enabled: premium,
+      };
+      fake.workspace.sessions = [
+        {
+          id: "s1",
+          starts_at: "2026-03-10T09:00:00Z",
+          ends_at: "2026-03-10T10:00:00Z",
+          attendance: "absent",
+          personal_register_status: "excused",
+          minutes: 0,
+          version: 1,
+          can_check_in: false,
+          can_verify: false,
+        },
+        {
+          id: "s2",
+          starts_at: "2026-03-11T09:00:00Z",
+          ends_at: "2026-03-11T10:00:00Z",
+          attendance: "attended",
+          minutes: 45,
+          version: 1,
+          can_check_in: false,
+          can_verify: false,
+        },
+      ];
+      setup();
+      const attendanceLink = await screen.findByRole("link", {
+        name: "Meine Anwesenheit",
+      });
+      expect(attendanceLink).toHaveAttribute(
+        "href",
+        "/courses/course-a/workspace#course-register",
+      );
+      await userEvent.click(attendanceLink);
+      expect(attendanceLink).toHaveAttribute("aria-current", "location");
+      const panel = (
+        await screen.findByRole("heading", { name: "Meine Anwesenheit" })
+      ).closest("section")!;
+      expect(within(panel).getByText(/Entschuldigt/)).toBeVisible();
+      expect(within(panel).getByText(/45 Minuten/)).toBeVisible();
+      expect(within(panel).queryByRole("button")).toBeNull();
+      expect(
+        fake.rpc.mock.calls.some(
+          ([name]) => name === "course_session_register",
+        ),
+      ).toBe(false);
+    },
+  );
+
+  it.each([true, false])(
+    "requires a confirmed receipt for a learner attendance report (%s)",
+    async (saved) => {
+      fake.workspace.access = {
+        manager: false,
+        teacher: false,
+        staff: false,
+        client: false,
+        learner: true,
+        lms_enabled: true,
+      };
+      fake.workspace.sessions = [
+        {
+          id: "s1",
+          starts_at: "2026-03-10T09:00:00Z",
+          ends_at: "2026-03-10T10:00:00Z",
+          attendance: null,
+          minutes: null,
+          version: 0,
+          can_check_in: true,
+          can_verify: false,
+        },
+      ];
+      const originalRpc = fake.rpc.getMockImplementation()!;
+      fake.rpc.mockImplementation((name, args) => {
+        if (
+          name !== "course_workspace_action" ||
+          args.p_action !== "attendance_report"
+        )
+          return originalRpc(name, args);
+        if (saved) {
+          fake.workspace.sessions = fake.workspace.sessions.map((session) => ({
+            ...session,
+            attendance: "reported",
+            can_check_in: false,
+          }));
+        }
+        return Promise.resolve({ data: { id: null, saved }, error: null });
+      });
+      setup("#course-register");
+      await userEvent.click(
+        await screen.findByRole("button", {
+          name: /^Meine Anwesenheit melden/,
+        }),
+      );
+      expect(fake.rpc).toHaveBeenCalledWith("course_workspace_action", {
+        p_run_id: "course-a",
+        p_action: "attendance_report",
+        p_payload: { session_id: "s1" },
+        p_expected_version: 0,
+      });
+      if (saved) {
+        expect(
+          await screen.findByText(/Deine Meldung wurde gespeichert/),
+        ).toBeVisible();
+        expect(
+          screen.queryByRole("button", { name: /^Meine Anwesenheit melden/ }),
+        ).toBeNull();
+      } else {
+        expect(
+          await screen.findByText(/Die Meldung konnte nicht bestätigt werden/),
+        ).toBeVisible();
+        expect(
+          screen.queryByText(/Deine Meldung wurde gespeichert/),
+        ).toBeNull();
+      }
+    },
+  );
+
   it("renders course facts and sessions while hiding retained Premium data", async () => {
     fake.workspace.lms_enabled = false;
     fake.workspace.access.lms_enabled = false;

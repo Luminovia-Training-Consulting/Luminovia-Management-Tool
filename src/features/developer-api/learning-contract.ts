@@ -402,15 +402,30 @@ const workspaceFields = {
   contact: nullable(record({ name: text, email: text, phone: text })),
   contact_options: itemList(record({ id: uuid, name: text })),
   sessions: itemList(
-    record({
-      id: uuid,
-      ...dateRange,
-      attendance: nullable(attendanceState),
-      minutes: nullable(integer),
-      version: integer,
-      can_check_in: boolean,
-      can_verify: boolean,
-    }),
+    record(
+      {
+        id: uuid,
+        ...dateRange,
+        attendance: nullable(attendanceState),
+        personal_register_status: nullable({
+          enum: ["present", "absent", "excused"],
+        }),
+        minutes: nullable(integer),
+        version: integer,
+        can_check_in: boolean,
+        can_verify: boolean,
+      },
+      [
+        "id",
+        "starts_at",
+        "ends_at",
+        "attendance",
+        "minutes",
+        "version",
+        "can_check_in",
+        "can_verify",
+      ],
+    ),
   ),
   preparation: itemList(
     record({

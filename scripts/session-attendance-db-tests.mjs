@@ -82,6 +82,17 @@ await withTestDatabase("session_attendance", async ({sql, actor}) => {
     const corrected = await save(company,"excused",1,{reason:"Medical excuse"});
     assert.equal(corrected.version,2);
     assert.equal(corrected.minutes,0);
+    const personal = async (viewer) => {
+        const workspace = await rpc(viewer,"course_workspace",[q(run)]);
+        assertLmsResponse("course_workspace",workspace);
+        assert.deepEqual(workspace.roster,[]);
+        assert.deepEqual(workspace.attendance_history,[]);
+        const row = workspace.sessions.find((item) => item.id === session);
+        assert.ok(row);
+        assert.ok(!Object.hasOwn(row,"staff_note") && !Object.hasOwn(row,"reason"));
+        return row;
+    };
+    assert.equal((await personal(participant)).personal_register_status,"excused");
     assert.equal((await register(admin)).rows[0].status,"excused");
     assert.equal(await sql(`select state from private.course_attendance
       where session_id=${q(session)} and user_id=${q(participant)}`),"absent");
@@ -216,6 +227,32 @@ await withTestDatabase("session_attendance", async ({sql, actor}) => {
     const lateSave = save(teacher,"present",expectedStandardVersion,{reason:"Concurrent edit"});
     await Promise.all([toggle, lateSave]);
     const standardRegister = await register(company);
+    const standardOwn = await personal(participant);
+    assert.equal(standardOwn.attendance,"attended");
+    assert.equal(standardOwn.personal_register_status,"present");
+    assert.ok(standardOwn.minutes>0);
+    const secondLearner = randomUUID(), secondAssociation = randomUUID();
+    await sql(`insert into auth.users(id,email,email_confirmed_at)
+       values (${q(secondLearner)},${q(secondLearner+"@example.invalid")},now());
+       insert into public.user_roles(user_id,role) values (${q(secondLearner)},'participant');
+       insert into private.company_participant_link_requests(
+         id,organisation_id,requested_by,request_id,luminovia_user_id,target_user_id,status,expires_at)
+       values (${q(secondAssociation)},${q(org)},${q(admin)},${q(randomUUID())},
+         (select luminovia_user_id from public.profiles where id=${q(secondLearner)}),
+         ${q(secondLearner)},'accepted',now()+interval '14 days');
+       insert into private.company_participant_memberships(
+         organisation_id,user_id,status,link_request_id,invited_by,joined_at,version)
+       values (${q(org)},${q(secondLearner)},'active',${q(secondAssociation)},${q(admin)},now(),1);
+       insert into public.course_enrolments(course_run_id,user_id,status,enrolled_by)
+       values (${q(run)},${q(secondLearner)},'enrolled',${q(admin)})`);
+    const untouched = await personal(secondLearner);
+    assert.equal(untouched.attendance,null);
+    assert.equal(untouched.personal_register_status,null);
+    assert.equal(untouched.minutes,null);
+    await assert.rejects(register(secondLearner), /42501/);
+    await sql(`delete from public.course_enrolments where course_run_id=${q(run)} and user_id=${q(secondLearner)}`);
+    await assert.rejects(personal(secondLearner), /42501/);
+    console.log("PASS Standard and Premium personal attendance disclose only the current learner’s marks and no staff notes");
     assert.deepEqual(standardRegister.evidence, []);
     const standardReport = await exportSession(company);
     assert.deepEqual(standardReport.sessions.map((record) => record.id), [session]);

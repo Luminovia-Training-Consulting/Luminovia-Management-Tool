@@ -1,9 +1,9 @@
 /** Native contracts for reviewing, publishing and reading weighted course grades. */
-import { z } from "zod";
 import {
   weightedGradebookRequest,
   weightedGradebookResult,
   weightedGradeCommand,
+  weightedGradeReceipt,
 } from "../learning/weighted-gradebook-schema.ts";
 import { jsonContent, postgrestErrorResponse } from "./postgrest-content.ts";
 
@@ -24,7 +24,7 @@ export function weightedGradebookPaths(academy: boolean) {
     ...common,
     summary: "Read weighted course grades and release history",
     description:
-      "Current course staff may select an enrolled learner for a grading preview. Learners receive only their own published revisions. Use p_before_revision to page through history.",
+      "Current course staff can omit p_user_id to read the current course policy and sources, or select a current enrolment for a grading preview and release history. Learners receive only their own released revisions. A revoked enrolment returns 403 for the selected participant. Use p_before_revision to page through history.",
     ...(academy ? { "x-portal-licence": "active-or-grace" } : {}),
     responses: {
       "200": {
@@ -85,10 +85,9 @@ export function weightedGradebookPaths(academy: boolean) {
         },
         responses: {
           "200": {
-            description: "New policy, exemption, review or release version.",
-            content: jsonContent(
-              z.strictObject({ version: z.number().int().positive() }),
-            ),
+            description:
+              "New policy, exemption, review or release version, one above the reviewed counter for the object written.",
+            content: jsonContent(weightedGradeReceipt),
           },
           ...errors,
           "409": postgrestErrorResponse(

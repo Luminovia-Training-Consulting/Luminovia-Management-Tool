@@ -1518,7 +1518,10 @@ test("consented participant enrolment and reviewed XLSX attendance use the nativ
     await linkWorkspaceLearner(f);
 
     await adminLogin(page,f.manager);
-    await page.goto(`/courses/${f.run}/workspace#course-register`);
+    await page.goto(`/lms?view=attendance&course=${f.run}`);
+    await expect(page.getByRole("combobox", {name: "Kurs auswählen", exact: true})).toHaveValue(f.run);
+    await page.getByRole("link", {name: "Anwesenheitsliste öffnen", exact: true}).click();
+    await expect(page).toHaveURL(new RegExp(`/courses/${f.run}/workspace#course-register$`));
     const attendance = page.getByRole("region", {name: "Anwesenheitsliste je Termin", exact: true});
     await expect(attendance.getByText("Keine eingeschriebenen Teilnehmenden.", {exact: true})).toBeVisible();
     await page.goto(`/courses/${f.run}/workspace#course-enrolments`);
@@ -1613,6 +1616,26 @@ test("consented participant enrolment and reviewed XLSX attendance use the nativ
     expect((await register()).rows[0]).toMatchObject({
         user_id: f.learner.id, status: "present", note: "Reviewed register", version: 1,
     });
+});
+
+test("enrolled learner opens personal attendance in a Standard course without register access", async ({page}) => {
+    const f = await fixture({premium: false});
+    await linkWorkspaceLearner(f);
+    await checked(f.adminClient.rpc("manage_course_enrolment", {
+        p_course_run_id: f.run, p_user_id: f.learner.id, p_status: "enrolled",
+    }));
+    await checked(f.adminClient.rpc("save_course_session_attendance", {
+        p_run_id: f.run, p_session_id: f.session, p_user_id: f.learner.id,
+        p_status: "excused", p_arrival_at: null, p_departure_at: null,
+        p_note: "Internal administrative note", p_reason: "", p_expected_version: 0,
+    }));
+    await login(page, f.learner.email, /\/learning$/);
+    await page.goto(`/courses/${f.run}/workspace#course-register`);
+    const personal = page.locator("#course-register");
+    await expect(personal.getByRole("heading", {name: "Meine Anwesenheit"})).toBeVisible();
+    await expect(personal.getByText(/Entschuldigt/)).toBeVisible();
+    await expect(personal.getByText("Internal administrative note")).toHaveCount(0);
+    await expect(personal.getByRole("button")).toHaveCount(0);
 });
 
 /** Locate the report filter independently of the changing active count. */

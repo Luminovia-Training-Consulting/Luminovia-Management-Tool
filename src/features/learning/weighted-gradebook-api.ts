@@ -5,6 +5,7 @@ import { db } from "../../lib/supabase";
 import {
   weightedGradebookResult,
   weightedGradeCommand,
+  weightedGradeReceipt,
   type WeightedGradeCommand,
 } from "./weighted-gradebook-schema";
 
@@ -36,12 +37,31 @@ export const weightedGradebookQuery = (
     gcTime: 0,
   });
 
-/** The server validates the currently reviewed policy, exemption or preview. */
+/** Read the expected counter for the object that the command will revise. */
+function reviewedVersion(command: WeightedGradeCommand) {
+  switch (command.p_action) {
+    case "policy":
+      return command.p_expected_policy;
+    case "exempt":
+      return command.p_payload.expected_exemption;
+    case "review":
+      return command.p_payload.expected_review;
+    case "release":
+      return command.p_payload.expected_release;
+  }
+}
+
+/** Validate the receipt before the gradebook clears the submitted draft. */
 export async function saveWeightedGrade(command: WeightedGradeCommand) {
   requireOnline();
-  const { error } = await db().rpc(
+  const reviewed = weightedGradeCommand.parse(command);
+  const { data, error } = await db().rpc(
     "course_weighted_gradebook_command",
-    weightedGradeCommand.parse(command),
+    reviewed,
   );
   if (error) throw error;
+  const receipt = weightedGradeReceipt.parse(data);
+  if (receipt.version !== reviewedVersion(reviewed) + 1)
+    throw new Error("Unconfirmed weighted grade revision");
+  return receipt;
 }

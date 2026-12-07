@@ -125,3 +125,9 @@ Chromium rendered eight combinations of role, language, light or dark theme, and
 The internal LMS uses coloured navigation cards for the course directory, enrolment and assessment tools, course chat and preparation. The active course workspace has a single current item in the shared sidebar. Courses in the same row align their actions. On smaller screens the course navigation wraps and the focused heading stays visible below the sticky controls.
 
 A scoped Chromium sweep used fictional management, admin, lecturer, participant and company projections in German and English, with light and dark themes and widths of 320, 390, 960 and 1440 pixels. It checked course navigation, visible keyboard focus, active-state contrast, horizontal overflow, card alignment and accessibility rules. Business permissions, upload/version states and grade release are checked separately in the component and PostgreSQL suites.
+
+## 2026-12-07 — Grouped LMS navigation and personal attendance
+
+The three LMS groups show the current destination in its section colour. In the compact layout, a single native selector lists the same destinations with the same course selection. Fictional Chromium sessions covered management, administration, teaching, company and learner views. The 320 px admin navigation measured 90 px after the change, down from 471 px. At 1440 px, management could see 16 grouped tools without horizontal overflow. Checks included long German labels, keyboard focus and the accessible name of the selector.
+
+A learner joined the attendance view from the LMS on a Standard course at 320 px and on a Premium course at 390 px. Focus landed on the personal section. The tested view showed the learner’s own status and offered no roster or edit action. Disposable PostgreSQL tests verified the role and company boundaries independently. The authenticated Playwright spec also exercises the LMS entry and the existing import and export journey.

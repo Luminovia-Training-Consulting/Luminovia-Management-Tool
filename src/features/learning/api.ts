@@ -40,6 +40,7 @@ export interface CourseSession {
   starts_at: string;
   ends_at: string;
   attendance: string | null;
+  personal_register_status?: "present" | "absent" | "excused" | null;
   minutes: number | null;
   version: number;
   can_check_in: boolean;

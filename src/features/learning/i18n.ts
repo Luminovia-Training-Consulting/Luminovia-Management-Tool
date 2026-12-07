@@ -647,6 +647,7 @@ const pairs: Record<string, [string, string]> = {
     "Prüfe die Termine und die Konditionen für diesen Kurs.",
     "Review the dates and terms for this course.",
   ],
+  myAttendance: ["Meine Anwesenheit", "My attendance"],
   workspaceRegister: ["Anwesenheit", "Attendance"],
   workspaceActivities: ["Lernaktivitäten", "Learning activities"],
   workspaceNextSession: ["Nächster Termin", "Next session"],
@@ -1454,6 +1455,18 @@ const pairs: Record<string, [string, string]> = {
   ],
   verifyAttendance: ["Anwesenheit bestätigen", "Verify attendance"],
   checkIn: ["Meine Anwesenheit melden", "Report my attendance"],
+  attendanceReportFor: [
+    "Meine Anwesenheit melden · {{date}}",
+    "Report my attendance · {{date}}",
+  ],
+  attendanceReportConfirmed: [
+    "Deine Meldung wurde gespeichert und wartet auf die Bestätigung der Lehrkraft.",
+    "Your report was saved and is awaiting instructor verification.",
+  ],
+  attendanceReportFailed: [
+    "Die Meldung konnte nicht bestätigt werden. Prüfe, ob das Zeitfenster noch offen ist.",
+    "Your report could not be confirmed. Check whether the session window is still open.",
+  ],
   attendanceHistory: [
     "Prüf- und Korrekturverlauf",
     "Verification and correction history",

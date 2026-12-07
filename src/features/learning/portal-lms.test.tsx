@@ -54,6 +54,7 @@ vi.mock("./api", () => ({
   courseWorkspaceQuery: (actor: string, id: string) => ({
     queryKey: ["workspace", actor, id],
     queryFn: () => workspace(id),
+    staleTime: 15_000,
   }),
 }));
 vi.mock("./learning-programs", () => ({
@@ -151,12 +152,17 @@ it("opens direct class and exam links only when the selected course permits the 
   );
   expect(await screen.findByText(/This section is unavailable/)).toBeVisible();
   expect(screen.queryByRole("link", { name: "Open class" })).toBeNull();
-  await user.selectOptions(screen.getByRole("combobox"), "course-one");
+  await user.selectOptions(
+    screen.getByRole("combobox", { name: "Choose a course" }),
+    "course-one",
+  );
   expect(
     await screen.findByRole("link", { name: "Open class" }),
   ).toHaveAttribute("href", "/courses/course-one/workspace#course-classes");
   await user.click(screen.getByRole("link", { name: "Exams" }));
-  await user.selectOptions(await screen.findByRole("combobox"), "course-one");
+  expect(
+    await screen.findByRole("combobox", { name: "Choose a course" }),
+  ).toHaveValue("course-one");
   expect(
     await screen.findByRole("link", { name: "Open exams" }),
   ).toHaveAttribute("href", "/courses/course-one/workspace#course-exam");
@@ -166,7 +172,10 @@ it("opens direct class and exam links only when the selected course permits the 
     "href",
     "/courses/course-one/workspace#course-exam-results",
   );
-  await user.selectOptions(screen.getByRole("combobox"), "course-two");
+  await user.selectOptions(
+    screen.getByRole("combobox", { name: "Choose a course" }),
+    "course-two",
+  );
   expect(await screen.findByText(/This section is unavailable/)).toBeVisible();
 });
 
@@ -270,4 +279,78 @@ it("shows the preparation checklist shortcut only to teaching staff", async () =
   expect(
     await screen.findByRole("link", { name: "Course readiness" }),
   ).toHaveAttribute("href", "/lms?view=readiness");
+});
+
+it.each([
+  ["lecturer", { teacher: true, staff: true }, "Open attendance register"],
+  ["client", { client: true }, "Open attendance register"],
+  ["participant", { learner: true }, "Open my attendance"],
+] as const)(
+  "opens Standard attendance for a scoped %s",
+  async (role, access, action) => {
+    await i18n.changeLanguage("en");
+    roles.value = [role];
+    workspace.mockResolvedValue({
+      access,
+      sessions: [{ id: "session-one" }],
+      lms_enabled: false,
+    });
+    mount("/lms?view=attendance&course=course-one");
+    expect(await screen.findByRole("link", { name: action })).toHaveAttribute(
+      "href",
+      "/courses/course-one/workspace#course-register",
+    );
+    expect(
+      screen.queryByRole("link", { name: "Review course closeout" }),
+    ).toBeNull();
+    if (role === "participant") {
+      expect(
+        screen.queryByRole("link", { name: "Open attendance register" }),
+      ).toBeNull();
+    }
+  },
+);
+
+it("uses the grouped section selector and rejects unknown courses before making a workspace read", async () => {
+  await i18n.changeLanguage("en");
+  mount("/lms?course=unknown-course");
+  const section = await screen.findByRole("combobox", {
+    name: "Choose an LMS section",
+  });
+  await userEvent.selectOptions(section, "attendance");
+  expect(
+    await screen.findByText(/The linked course is unavailable/),
+  ).toBeVisible();
+  expect(workspace).not.toHaveBeenCalled();
+  expect(
+    screen.queryByRole("link", { name: "Open attendance register" }),
+  ).toBeNull();
+});
+
+it("keeps the selected Premium course when going from activities to grades", async () => {
+  await i18n.changeLanguage("en");
+  roles.value = ["lecturer"];
+  workspace.mockResolvedValue({
+    access: { teacher: true, staff: true },
+    lms_enabled: true,
+    ended: true,
+  });
+  const user = userEvent.setup();
+  mount("/lms?view=activities&course=course-one");
+  expect(
+    await screen.findByRole("link", { name: "Open learning activities" }),
+  ).toHaveAttribute("href", "/courses/course-one/workspace#course-learning");
+  await user.click(screen.getByRole("link", { name: "Gradebook" }));
+  expect(
+    await screen.findByRole("link", { name: "Open weighted grades" }),
+  ).toHaveAttribute(
+    "href",
+    "/courses/course-one/workspace#course-weighted-gradebook",
+  );
+  expect(
+    screen.getByRole("link", { name: "Open course evaluations" }),
+  ).toHaveAttribute("href", "/courses/course-one/workspace#course-evaluations");
+  expect(screen.getByRole("combobox", { name: "Choose a course" })).toHaveValue(
+    "course-one",
+  );
 });

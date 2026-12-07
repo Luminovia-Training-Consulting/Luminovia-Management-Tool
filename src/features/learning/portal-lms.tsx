@@ -1,21 +1,27 @@
 /** The CMS LMS opens existing tenant-scoped tools directly and leaves course authority to their APIs. */
-import { lazy, Suspense, useId, useState } from "react";
+import { lazy, Suspense, useId } from "react";
 import { useQuery } from "@tanstack/react-query";
 import {
   Armchair,
   ArrowRight,
+  ChartColumnIncreasing,
   BookOpen,
+  CalendarDays,
   ClipboardCheck,
+  ClipboardList,
   ListTodo,
   FileText,
+  FolderInput,
   GraduationCap,
   ListChecks,
   MessagesSquare,
   NotebookPen,
   Star,
+  TableProperties,
+  UserRoundCheck,
   Users,
 } from "lucide-react";
-import { Link, useSearchParams } from "react-router-dom";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import {
   ErrorState,
@@ -43,6 +49,11 @@ import { canOpenPortalMaterials, portalLmsAccess } from "./portal-audience";
 import "./portal-lms-i18n";
 import "./portal-lms.css";
 
+const LearningAnalytics = lazy(() =>
+  import("../analytics/learning").then((module) => ({
+    default: module.LearningAnalyticsPage,
+  })),
+);
 const CompanyDirectory = lazy(() =>
   import("../operations/company-lms-directory").then((module) => ({
     default: module.CompanyLmsDirectory,
@@ -74,28 +85,57 @@ const Invitations = lazy(() =>
   })),
 );
 
-const tools = [
-  ["courses", GraduationCap, "blue"],
-  ["classes", Armchair, "mint"],
-  ["participants", Users, "coral"],
-  ["curriculum", BookOpen, "mint"],
-  ["programmes", ListChecks, "violet"],
-  ["exams", ClipboardCheck, "amber"],
-  ["materials", FileText, "blue"],
-  ["courseChat", MessagesSquare, "coral"],
-  ["readiness", ListTodo, "amber"],
-  ["classLog", NotebookPen, "mint"],
-  ["reviews", Star, "violet"],
+const toolGroups = [
+  {
+    label: "teachingGroup",
+    tone: "blue",
+    tools: [
+      ["courses", GraduationCap, "blue"],
+      ["dates", CalendarDays, "blue"],
+      ["curriculum", BookOpen, "mint"],
+      ["materials", FileText, "blue"],
+      ["courseChat", MessagesSquare, "coral"],
+    ],
+  },
+  {
+    label: "assessmentGroup",
+    tone: "violet",
+    tools: [
+      ["activities", ClipboardList, "blue"],
+      ["assignments", FolderInput, "mint"],
+      ["exams", ClipboardCheck, "amber"],
+      ["grades", TableProperties, "violet"],
+      ["reviews", Star, "violet"],
+    ],
+  },
+  {
+    label: "organisationGroup",
+    tone: "mint",
+    tools: [
+      ["attendance", UserRoundCheck, "amber"],
+      ["analytics", ChartColumnIncreasing, "violet"],
+      ["classes", Armchair, "mint"],
+      ["participants", Users, "coral"],
+      ["programmes", ListChecks, "violet"],
+      ["readiness", ListTodo, "amber"],
+      ["classLog", NotebookPen, "mint"],
+    ],
+  },
 ] as const;
 
-type Tool = (typeof tools)[number][0];
+type Tool = (typeof toolGroups)[number]["tools"][number][0];
 type CourseTool = Exclude<
   Tool,
-  "courses" | "classLog" | "reviews" | "programmes" | "readiness"
+  "courses" | "classLog" | "reviews" | "programmes" | "readiness" | "analytics"
 >;
 type Action = { label: string; anchor: string };
 
 const courseActions = {
+  dates: { label: "openDates", anchor: "course-schedule" },
+  attendance: { label: "openAttendance", anchor: "course-register" },
+  activities: { label: "openActivities", anchor: "course-learning" },
+  assignments: { label: "openAssignments", anchor: "course-submissions" },
+  grades: { label: "openWeightedGrades", anchor: "course-weighted-gradebook" },
   classes: { label: "openClass", anchor: "course-classes" },
   participants: { label: "openParticipants", anchor: "course-participants" },
   curriculum: { label: "openCurriculum", anchor: "course-curriculum" },
@@ -108,6 +148,41 @@ const courseActions = {
 function actionsFor(tool: CourseTool, course: CourseWorkspace): Action[] {
   const { staff, client, learner } = course.access;
   switch (tool) {
+    case "attendance":
+      if (!course.sessions.length) return [];
+      if (course.access.manager || course.access.teacher || client) {
+        return [
+          courseActions.attendance,
+          ...(course.access.manager && course.lms_enabled && course.ended
+            ? [{ label: "openCourseCloseout", anchor: "course-closeout" }]
+            : []),
+        ];
+      }
+      return learner
+        ? [{ ...courseActions.attendance, label: "openOwnAttendance" }]
+        : [];
+    case "activities":
+    case "assignments":
+      return course.lms_enabled && (staff || client || learner)
+        ? [courseActions[tool]]
+        : [];
+    case "grades": {
+      if (!course.lms_enabled) return [];
+      const actions: Action[] = [];
+      if (staff || learner) {
+        actions.push(courseActions.grades, {
+          label: "openQuizGrades",
+          anchor: "course-gradebook",
+        });
+      }
+      if (course.ended && (staff || learner || client)) {
+        actions.push({
+          label: "openEvaluations",
+          anchor: "course-evaluations",
+        });
+      }
+      return actions;
+    }
     case "classes":
       return staff || client ? [courseActions.classes] : [];
     case "participants": {
@@ -138,8 +213,11 @@ function actionsFor(tool: CourseTool, course: CourseWorkspace): Action[] {
       ) {
         actions.push(courseActions.exams);
       }
-      if (staff || learner) {
-        actions.push({ label: "openResults", anchor: "course-exam-results" });
+      if (staff || learner || (client && course.exams.required)) {
+        actions.push({
+          label: staff && !learner ? "openResults" : "openReleasedResults",
+          anchor: "course-exam-results",
+        });
       }
       return actions;
     }
@@ -160,21 +238,32 @@ function CourseToolPicker({
 }) {
   const { t, i18n } = useTranslation("portalLms");
   const field = useId();
-  const [picked, setPicked] = useState("");
+  const [params, setParams] = useSearchParams();
+  const picked = params.get("course");
+  function pickCourse(id: string) {
+    const next = new URLSearchParams(params);
+    if (id) next.set("course", id);
+    else next.delete("course");
+    setParams(next, { replace: true });
+  }
   const catalogue = useQuery({
     ...courseHubQuery(actor),
     refetchOnMount: "always",
   });
   const courses = catalogue.data ?? [];
-  const courseId = courses.some((course) => course.id === picked)
-    ? picked
-    : courses.length === 1
-      ? courses[0].id
+  const availableCourses =
+    catalogue.isFetchedAfterMount && catalogue.isSuccess ? courses : [];
+  const courseId = picked
+    ? (availableCourses.find((course) => course.id === picked)?.id ?? "")
+    : availableCourses.length === 1
+      ? availableCourses[0].id
       : "";
-  const needsWorkspace = tool !== "materials";
+  const needsWorkspace = tool !== "materials" && tool !== "dates";
   const workspace = useQuery({
     ...courseWorkspaceQuery(actor, courseId),
     enabled: Boolean(courseId && needsWorkspace),
+    // A scoped course can become enabled after the catalogue revalidates.
+    staleTime: 0,
     refetchOnMount: "always",
     retry: false,
   });
@@ -213,7 +302,7 @@ function CourseToolPicker({
             <select
               id={field}
               value={courseId}
-              onChange={(event) => setPicked(event.target.value)}
+              onChange={(event) => pickCourse(event.target.value)}
             >
               <option value="">{t("course")}</option>
               {courses.map((course) => (
@@ -234,6 +323,7 @@ function CourseToolPicker({
               ))}
             </select>
           </Field>
+          {picked && !courseId && <Notice>{t("courseUnavailable")}</Notice>}
           {courseId &&
             (needsWorkspace &&
             (workspace.isPending ||
@@ -374,6 +464,88 @@ function CourseDirectory({ actor }: { actor: string }) {
   );
 }
 
+function lmsDestination(tool: Tool, course: string | null) {
+  const params = new URLSearchParams();
+  if (tool !== "courses") params.set("view", tool);
+  if (course) params.set("course", course);
+  return params.size ? `/lms?${params}` : "/lms";
+}
+
+/** Compact mobile selector and grouped links use the same available destinations. */
+function LmsNavigation({
+  active,
+  course,
+  visible,
+}: {
+  active: Tool;
+  course: string | null;
+  visible: Tool[];
+}) {
+  const { t } = useTranslation("portalLms");
+  const field = useId();
+  const navigate = useNavigate();
+  const groups = toolGroups
+    .map(({ label, tone, tools }) => ({
+      label,
+      tone,
+      tools: tools.filter(([tool]) => visible.includes(tool)),
+    }))
+    .filter(({ tools }) => tools.length);
+  return (
+    <nav className="portal-lms-navigation" aria-label={t("sections")}>
+      <div className="portal-lms-nav-mobile">
+        <Field id={field} label={t("sectionSelect")}>
+          <select
+            id={field}
+            value={active}
+            onChange={(event) => {
+              const selected = visible.find(
+                (tool) => tool === event.currentTarget.value,
+              );
+              if (selected) void navigate(lmsDestination(selected, course));
+            }}
+          >
+            {groups.map(({ label, tools }) => (
+              <optgroup key={label} label={t(label)}>
+                {tools.map(([tool]) => (
+                  <option key={tool} value={tool}>
+                    {t(tool)}
+                  </option>
+                ))}
+              </optgroup>
+            ))}
+          </select>
+        </Field>
+      </div>
+      <div className="portal-lms-nav-groups">
+        {groups.map(({ label, tone, tools }) => (
+          <section
+            key={label}
+            className="portal-lms-nav-group"
+            data-tone={tone}
+          >
+            <h2>{t(label)}</h2>
+            <div className="portal-lms-nav-links">
+              {tools.map(([tool, Icon, tone]) => (
+                <Link
+                  key={tool}
+                  className="tone-card"
+                  data-tone={tone}
+                  to={lmsDestination(tool, course)}
+                  aria-current={active === tool ? "page" : undefined}
+                >
+                  <Icon size={18} aria-hidden="true" />
+                  <strong>{t(tool)}</strong>
+                </Link>
+              ))}
+            </div>
+          </section>
+        ))}
+      </div>
+    </nav>
+  );
+}
+
 /** Keep historical direct links in their original route and enforce their earlier role boundaries. */
 export function PortalLms({ legacy }: { legacy?: "classLog" | "reviews" }) {
   const { t } = useTranslation("portalLms");
@@ -400,19 +572,22 @@ export function PortalLms({ legacy }: { legacy?: "classLog" | "reviews" }) {
     !isDatabasePermissionDenied(permissions.error)
   )
     return <ErrorState retry={() => void permissions.refetch()} />;
-  const visible = tools.filter(([tool]) => {
-    if (tool === "classes")
-      return access.courseStaff || access.organisationClasses;
-    if (tool === "participants")
-      return access.courseStaff || access.organisationParticipants;
-    if (tool === "programmes") return access.programmes;
-    if (tool === "classLog") return access.classLog;
-    if (tool === "readiness") return access.readiness;
-    if (tool === "reviews") return access.review;
-    return access.workspace;
-  });
-  const selected = legacy ?? params.get("view") ?? visible[0]?.[0];
-  const tool = visible.find(([key]) => key === selected)?.[0];
+  const visible: Tool[] = toolGroups
+    .flatMap(({ tools }) => tools.map(([tool]) => tool))
+    .filter((tool) => {
+      if (tool === "classes")
+        return access.courseStaff || access.organisationClasses;
+      if (tool === "participants")
+        return access.courseStaff || access.organisationParticipants;
+      if (tool === "programmes") return access.programmes;
+      if (tool === "classLog") return access.classLog;
+      if (tool === "analytics") return access.courseStaff;
+      if (tool === "readiness") return access.readiness;
+      if (tool === "reviews") return access.review;
+      return access.workspace;
+    });
+  const selected = legacy ?? params.get("view") ?? visible[0];
+  const tool = visible.find((key) => key === selected);
   if (archive && (access.classLog || access.archive))
     return (
       <Suspense fallback={<Loading />}>
@@ -425,31 +600,24 @@ export function PortalLms({ legacy }: { legacy?: "classLog" | "reviews" }) {
     tool !== "reviews" &&
     tool !== "classLog" &&
     tool !== "programmes" &&
-    tool !== "readiness";
+    tool !== "readiness" &&
+    tool !== "analytics";
   return (
     <div className="portal-lms">
-      {tool !== "classLog" && tool !== "reviews" && tool !== "readiness" && (
-        <PageHeading
-          title={t("title")}
-          description={tool === "courses" ? t("description") : undefined}
-        />
-      )}
-      <nav
-        className="section-navigation portal-lms-navigation"
-        aria-label={t("sections")}
-      >
-        {visible.map(([key, Icon, tone]) => (
-          <Link
-            key={key}
-            className="tone-card"
-            data-tone={tone}
-            to={key === "courses" ? "/lms" : `/lms?view=${key}`}
-            aria-current={tool === key ? "page" : undefined}
-          >
-            <Icon size={20} aria-hidden="true" /> <strong>{t(key)}</strong>
-          </Link>
-        ))}
-      </nav>
+      {tool !== "classLog" &&
+        tool !== "reviews" &&
+        tool !== "readiness" &&
+        tool !== "analytics" && (
+          <PageHeading
+            title={t("title")}
+            description={tool === "courses" ? t("description") : undefined}
+          />
+        )}
+      <LmsNavigation
+        active={tool}
+        course={params.get("course")}
+        visible={visible}
+      />
       {!online ? (
         <Notice>{t("offline")}</Notice>
       ) : (
@@ -459,6 +627,7 @@ export function PortalLms({ legacy }: { legacy?: "classLog" | "reviews" }) {
           )}
           {tool === "courses" && <CourseDirectory actor={actor} />}
           {tool === "readiness" && <Readiness />}
+          {tool === "analytics" && <LearningAnalytics />}
           {((tool === "classes" && access.organisationClasses) ||
             (tool === "participants" && access.organisationParticipants)) && (
             <CompanyDirectory
