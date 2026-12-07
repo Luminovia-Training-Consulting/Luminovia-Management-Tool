@@ -359,24 +359,24 @@ const pairs: Record<string, [string, string]> = {
     "Platform share for this offer (%)",
   ],
   courseCommissionDefault: [
-    "Standard sind {{percent}} %. Der Anteil gilt je Position und bestimmt das Dozierendenhonorar.",
-    "The default is {{percent}}%. The share applies per position and determines the lecturer fee.",
+    "Standard sind {{percent}} %. Der Rest des Auftragspreises ist das Dozierendenhonorar.",
+    "The default is {{percent}}%. The rest of the assignment price is the lecturer fee.",
   ],
   courseCommissionHint: [
-    "Leer lassen, um Rollen- und individuelle Honorare zu verwenden. Ein eingetragener Anteil gilt für jede Position dieses Angebots und legt das sichtbare Dozierendenhonorar fest.",
-    "Leave blank to use role and individual rates. An entered share applies to each position and sets the fee shown to lecturers.",
+    "Ohne Eingabe gelten die hinterlegten Rollen- und individuellen Honorarsätze.",
+    "Leave blank to use the configured role and individual lecturer rates.",
   ],
   courseCommissionNetHint: [
     "Leer lassen, um das Honorar ohne Plattformanteil einzugeben. Ein eingetragener Anteil wechselt zum vollen Auftragspreis.",
     "Leave blank to enter the fee without a platform share. An entered share switches to the full customer price.",
   ],
   courseCommissionRequired: [
-    "Gib den Plattformanteil für jede Position dieses Angebots an.",
-    "Enter the platform share for each position of this offer.",
+    "Gib den Plattformanteil für diesen Auftrag an.",
+    "Enter the platform share for this assignment.",
   ],
   courseCommissionPreview: [
-    "Dozierendenhonorar und Plattformanteil pro Position",
-    "Lecturer fee and platform share per position",
+    "Dozierendenhonorar und Plattformanteil",
+    "Lecturer fee and platform share",
   ],
   invalidSessions: [
     "Prüfe die Termine und ihre Zeitzone. Ende und Beginn müssen eindeutig und in der richtigen Reihenfolge liegen.",

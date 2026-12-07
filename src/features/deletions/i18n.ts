@@ -22,6 +22,14 @@ const pairs: Record<string, [string, string]> = {
   calendarSubscriptions: ["Kalenderabonnements", "Calendar subscriptions"],
   personalFavourites: ["Persönliche Favoriten", "Personal favourites"],
   jobWaitlist: ["Wartelisteneinträge", "Waitlist entries"],
+  courseTeachingOutlines: [
+    "Zuordnungen zum roten Faden",
+    "Teaching outline links",
+  ],
+  courseLessonLogVersions: [
+    "Signierte Klassenbuchfassungen",
+    "Signed class log revisions",
+  ],
   courseNotebooks: ["Eigene Kursnotizen", "Own course notes"],
   courseResourceAcknowledgements: [
     "Lesebestätigungen für Kursmaterial",

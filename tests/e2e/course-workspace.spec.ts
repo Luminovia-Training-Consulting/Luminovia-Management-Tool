@@ -358,7 +358,7 @@ test("completed course evaluations and lecturer restrictions follow current role
     await page.goto(workspace);
     const learner = review(page);
     await learner.getByLabel("Wen oder was bewertest du?").selectOption(`learner/lecturer/${f.teacher.id}`);
-    await learner.getByLabel("Punktzahl").selectOption("5");
+    await learner.getByLabel("5 Sterne", { exact: true }).press("Space");
     await learner.getByLabel("Kommentar (optional)").fill("Fictional clear and practical instruction");
     // Commit the actual first save and drop its response before the browser can use it.
     await page.route("**/rest/v1/rpc/save_course_evaluation", async (route) => {
@@ -386,11 +386,11 @@ test("completed course evaluations and lecturer restrictions follow current role
         await teacherReviews.getByRole("button", {name: /^Einzelbewertungen/}).click();
         await expect(teacherReviews.getByText("Fictional clear and practical instruction", {exact: true})).toBeVisible();
         await teacherReviews.getByLabel("Wen oder was bewertest du?").selectOption(`lecturer/course/${f.run}`);
-        await teacherReviews.getByLabel("Anspruch des Kurses").selectOption("4");
+        await teacherReviews.getByLabel("4 · Anspruchsvoll", { exact: true }).press("Space");
         await teacherReviews.getByRole("button", {name: "Bewertung speichern", exact: true}).click();
         await expect(teacherReviews.getByText("Bewertung gespeichert.", {exact: true})).toBeVisible();
         await teacherReviews.getByLabel("Wen oder was bewertest du?").selectOption(`lecturer/participant/${f.learner.id}`);
-        await teacherReviews.getByLabel("Punktzahl").selectOption("4");
+        await teacherReviews.getByLabel("4 Sterne", { exact: true }).press("Space");
         await teacherReviews.getByLabel("Kommentar (optional)").fill("Fictional individual lab feedback");
         await teacherReviews.getByRole("button", {name: "Bewertung speichern", exact: true}).click();
         await expect(teacherReviews.getByText("Bewertung gespeichert.", {exact: true})).toBeVisible();
@@ -406,7 +406,7 @@ test("completed course evaluations and lecturer restrictions follow current role
         await companyReviews.getByRole("button", {name: /^Einzelbewertungen.*Teilnehmende Person/}).click();
         await expect(companyReviews.getByText("Fictional individual lab feedback", {exact: true})).toBeVisible();
         await companyReviews.getByLabel("Wen oder was bewertest du?").selectOption(`company/lecturer/${f.teacher.id}`);
-        await companyReviews.getByLabel("Punktzahl").selectOption("3");
+        await companyReviews.getByLabel("3 Sterne", { exact: true }).press("Space");
         await companyReviews.getByRole("button", {name: "Bewertung speichern", exact: true}).click();
         await expect(companyReviews.getByText("Bewertung gespeichert.", {exact: true})).toBeVisible();
         await company.goto("/client");

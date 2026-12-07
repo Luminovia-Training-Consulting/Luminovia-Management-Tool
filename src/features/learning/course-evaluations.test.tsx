@@ -95,7 +95,7 @@ it("publishes the server-selected instructor rating and edits the confirmed vers
   );
   const user = userEvent.setup();
   renderEvaluations();
-  await user.selectOptions(await screen.findByLabelText("Score"), "4");
+  await user.click(await screen.findByRole("radio", { name: "4 stars" }));
   await user.type(
     screen.getByLabelText("Comment (optional)"),
     "Clear practical explanations.",
@@ -111,7 +111,7 @@ it("publishes the server-selected instructor rating and edits the confirmed vers
     p_comment: "Clear practical explanations.",
     p_expected_version: 0,
   });
-  await user.selectOptions(screen.getByLabelText("Score"), "5");
+  await user.click(screen.getByRole("radio", { name: "5 stars" }));
   await user.click(screen.getByRole("button", { name: "Save evaluation" }));
   expect(await screen.findByText("Evaluation saved.")).toBeVisible();
   expect(rpc).toHaveBeenLastCalledWith("course_evaluations", { p_run_id: run });
@@ -130,9 +130,15 @@ it("publishes the server-selected instructor rating and edits the confirmed vers
     `lecturer/course/${run}`,
   );
   expect(
-    within(screen.getByLabelText("Course difficulty")).getByRole("option", {
-      name: "5 · Very challenging",
-    }),
+    screen.getByText("1 · Very easy to 5 · Very challenging"),
+  ).toBeVisible();
+  expect(
+    within(screen.getByRole("group", { name: "Course difficulty" })).getByRole(
+      "radio",
+      {
+        name: "5 · Very challenging",
+      },
+    ),
   ).toBeVisible();
 });
 
@@ -232,11 +238,11 @@ it("uses the confirmed revision while the results refresh is still pending", asy
   const user = userEvent.setup();
   renderEvaluations();
   try {
-    await user.selectOptions(await screen.findByLabelText("Score"), "4");
+    await user.click(await screen.findByRole("radio", { name: "4 stars" }));
     await user.click(screen.getByRole("button", { name: "Save evaluation" }));
     expect(await screen.findByText("Evaluation saved.")).toBeVisible();
     expect(reads).toBeGreaterThan(1);
-    await user.selectOptions(screen.getByLabelText("Score"), "5");
+    await user.click(screen.getByRole("radio", { name: "5 stars" }));
     await user.click(screen.getByRole("button", { name: "Save evaluation" }));
     expect(await screen.findByText("Evaluation saved.")).toBeVisible();
     expect(rpc).toHaveBeenCalledWith(

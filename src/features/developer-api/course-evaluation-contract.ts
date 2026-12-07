@@ -102,7 +102,7 @@ export function courseEvaluationPaths(academy: boolean) {
       academy,
       summary: "Read scoped course evaluation targets and results",
       description:
-        "The course's last session must have ended. Current enrolled learners may rate the assigned instructors and their course company. Current company contacts may rate assigned instructors. Assigned instructors may rate the course difficulty, company assigned school class and individual enrolled participants. Aggregates and own entries follow the caller's current course authority. Other evaluators' names and IDs are never returned.",
+        "The course's last session must have ended. Current enrolled learners may rate the assigned instructors and their course company. Current company contacts may rate assigned instructors. Assigned instructors may rate the course difficulty, the course company, the assigned school class and individual enrolled participants. Aggregates and own entries follow the caller's current course authority. Other evaluators' names and IDs are never returned.",
       request: z.strictObject(byRun),
       result: courseEvaluations,
     }),

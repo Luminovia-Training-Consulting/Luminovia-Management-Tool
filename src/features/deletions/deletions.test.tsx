@@ -399,6 +399,30 @@ describe("permanent deletion confirmation", () => {
     ).toBe(false);
   });
 
+  it("names signed class log blockers and teaching outline links in the deletion scope", async () => {
+    const initial = state.request.getMockImplementation()!;
+    state.request.mockImplementation((...args) =>
+      args[0] === "deletions/preview"
+        ? Promise.resolve({
+            ...preview,
+            counts: { "private.course_teaching_outlines": 1 },
+            can_confirm: false,
+            blockers: [
+              {
+                code: "referenced",
+                kind: "private.course_lesson_log_versions",
+                count: 2,
+              },
+            ],
+          })
+        : initial(...args),
+    );
+    setup();
+    await open();
+    expect(screen.getByText("Signierte Klassenbuchfassungen: 2")).toBeVisible();
+    expect(screen.getByText("Zuordnungen zum roten Faden")).toBeVisible();
+  });
+
   it("puts the actual attendance blocker before a course draft's proposed impact", async () => {
     const label = "Fictional cloud course";
     let blocked = true;

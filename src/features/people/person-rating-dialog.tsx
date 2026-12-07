@@ -1,6 +1,6 @@
 import { useId, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Star } from "lucide-react";
+import { StarRating } from "../../components/star-rating";
 import { useTranslation } from "react-i18next";
 import { z } from "zod";
 import { ErrorState, Field, Loading, Notice } from "../../components/common";
@@ -9,9 +9,7 @@ import { Dialog } from "../../components/ui/dialog";
 import { requireOnline, useOnline } from "../../lib/online";
 import { db } from "../../lib/supabase";
 import "./person-rating-i18n";
-import "./person-rating-dialog.css";
 
-const stars = [1, 2, 3, 4, 5] as const;
 const scoreSchema = z.int().min(1).max(5);
 const ratingSchema = z.object({
   stars: scoreSchema.nullable(),
@@ -155,34 +153,16 @@ function RatingForm({
         if (online && !pending && score !== null) save(score, comment.trim());
       }}
     >
-      <fieldset className="person-rating-fieldset" disabled={pending}>
-        <legend>{t("scoreLabel")}</legend>
-        <div className="person-rating-stars">
-          {stars.map((value) => (
-            <label className="person-rating-star" key={value}>
-              <input
-                className="sr-only"
-                type="radio"
-                name={id}
-                value={value}
-                checked={score === value}
-                aria-label={t("score", { count: value })}
-                required
-                onChange={() => {
-                  setScore(value);
-                  resetStatus();
-                }}
-              />
-              <Star
-                size={16}
-                fill={(score ?? 0) >= value ? "currentColor" : "none"}
-                aria-hidden="true"
-              />
-              <span aria-hidden="true">{value}</span>
-            </label>
-          ))}
-        </div>
-      </fieldset>
+      <StarRating
+        score={score}
+        legend={t("scoreLabel")}
+        label={(value) => t("score", { count: value })}
+        disabled={pending}
+        onChange={(value) => {
+          setScore(value);
+          resetStatus();
+        }}
+      />
       <Field id={id + "-comment"} label={t("comment")}>
         <textarea
           id={id + "-comment"}

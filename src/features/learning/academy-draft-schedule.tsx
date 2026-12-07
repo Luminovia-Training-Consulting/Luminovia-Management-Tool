@@ -16,9 +16,6 @@ import {
   academyDraftScheduleReceipt,
 } from "./academy-draft-schema";
 import { courseHubQuery, courseWorkspaceKey } from "./api";
-import { CourseSessionBulkEdit } from "../operations/course-session-bulk-edit";
-import { CourseSchedulePlanner } from "../operations/course-schedule-planner";
-import { CourseSessionRecurrence } from "./course-session-recurrence";
 import "./i18n";
 
 type Schedule = ReturnType<typeof academyDraftScheduleReceipt.parse>;
@@ -252,52 +249,6 @@ function DraftScheduleForm({
             </Button>
           </fieldset>
         ))}
-        <CourseSchedulePlanner
-          zone={zone}
-          editedSessionCount={
-            sessions.filter((item) => item.starts_at || item.ends_at).length
-          }
-          disabled={save.isPending}
-          onApply={(entries) => {
-            const rows = entries.map((entry) => ({
-              ...entry,
-              key: crypto.randomUUID(),
-              original: null,
-            }));
-            focus.current = rows[0]?.key;
-            setSessions(rows);
-            setInvalid(false);
-          }}
-        />
-        {sessions.length > 1 && (
-          <CourseSessionBulkEdit
-            entries={sessions.map((row) => ({ id: row.key, row }))}
-            zone={zone}
-            disabled={save.isPending}
-            canApply={(rows) =>
-              validScheduleIntervals(rows.map(resolveSession))
-            }
-            onApply={(_changes, rows) => {
-              setSessions(rows);
-              setInvalid(false);
-            }}
-          />
-        )}
-        <CourseSessionRecurrence
-          anchor={sessions[sessions.length - 1]}
-          zone={timeZone}
-          sessionCount={sessions.length}
-          disabled={save.isPending}
-          onAppend={(entries) => {
-            const rows = entries.map((entry) => ({
-              ...entry,
-              key: crypto.randomUUID(),
-              original: null,
-            }));
-            focus.current = rows[0]?.key;
-            setSessions((items) => [...items, ...rows]);
-          }}
-        />
         <div className="academy-draft-actions form-actions">
           <Button
             type="button"

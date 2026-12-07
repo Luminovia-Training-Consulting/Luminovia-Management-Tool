@@ -67,7 +67,6 @@ const labels = {
   closeOfferDraft: ["Auftragsentwurf schließen", "Close assignment draft"],
   closeAnyway: ["Trotzdem schließen", "Close anyway"],
   closeDraft: ["Assistent schließen", "Close creator"],
-  repeatLastSession: ["Letzten Termin wiederholen", "Repeat last session"],
   retryAutosave: ["Speichern wiederholen", "Retry saving"],
   restoreUnsavedHelp: [
     "In diesem Fenster sind noch Änderungen vom Verbindungsabbruch vorhanden. Wiederhergestellte Änderungen werden automatisch gespeichert.",

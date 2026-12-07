@@ -310,6 +310,8 @@ function resourceLabel(
     training_course_delivery: "courseDeliverySettings",
     training_session_delivery: "sessionDeliverySettings",
     course_prepared_days: "coursePreparationConfirmations",
+    course_teaching_outlines: "courseTeachingOutlines",
+    course_lesson_log_versions: "courseLessonLogVersions",
     course_enrolments: "courseEnrolments",
     course_attendance: "courseAttendance",
     course_attendance_evidence: "courseAttendanceEvidence",

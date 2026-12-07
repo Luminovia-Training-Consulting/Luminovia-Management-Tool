@@ -966,7 +966,7 @@ const pairs: Record<string, [string, string]> = {
   courseReviewPublication: ["Veröffentlichung prüfen", "Review publication"],
   courseViewDraft: ["Entwurf ansehen", "View draft"],
   courseDatesMissing: ["Keine Termine geplant", "No dates scheduled"],
-  coursePlanDates: ["Termine planen", "Plan dates"],
+  coursePlanDates: ["Unterrichtstermine eintragen", "Enter teaching dates"],
   courseTableCourse: ["Kurs", "Course"],
   courseTableSchedule: ["Termine", "Schedule"],
   courseTableActions: ["Aktionen", "Actions"],

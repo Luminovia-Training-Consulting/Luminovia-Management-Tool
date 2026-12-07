@@ -2,6 +2,7 @@ import { useId, useState, type FormEvent } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { ErrorState, Field, Loading, Notice } from "../../components/common";
+import { StarRating } from "../../components/star-rating";
 import { Button } from "../../components/ui/button";
 import { requireOnline, useOnline } from "../../lib/online";
 import { db } from "../../lib/supabase";
@@ -14,8 +15,6 @@ import {
   type OwnEvaluation,
 } from "./course-evaluation-schema";
 import "./course-evaluation-i18n";
-
-const scores = [1, 2, 3, 4, 5];
 
 function targetKey(target: EvaluationTarget) {
   return [target.rater_role, target.subject_kind, target.subject_id].join("/");
@@ -49,37 +48,33 @@ function EvaluationForm({
   save: (score: number, comment: string) => void;
 }) {
   const { t } = useTranslation("learning");
-  const ratingId = useId();
   const commentId = useId();
-  const [rating, setRating] = useState(existing ? String(existing.score) : "");
+  const [rating, setRating] = useState<number | null>(existing?.score ?? null);
   const [comment, setComment] = useState(existing?.comment ?? "");
   const isDifficulty = target.subject_kind === "course";
   function submit(event: FormEvent) {
     event.preventDefault();
-    const score = evaluationScore.safeParse(Number(rating));
+    const score = evaluationScore.safeParse(rating);
     if (score.success && !disabled) save(score.data, comment.trim());
   }
   return (
     <form className="stack" onSubmit={submit}>
-      <Field
-        id={ratingId}
-        label={t(isDifficulty ? "evaluationDifficulty" : "evaluationScore")}
-      >
-        <select
-          id={ratingId}
-          value={rating}
-          required
-          disabled={disabled}
-          onChange={(event) => setRating(event.target.value)}
-        >
-          <option value="">{t("evaluationSelectScore")}</option>
-          {scores.map((score) => (
-            <option key={score} value={score}>
-              {isDifficulty ? t(`evaluationDifficulty.${score}`) : `${score}/5`}
-            </option>
-          ))}
-        </select>
-      </Field>
+      <StarRating
+        score={rating}
+        legend={t(isDifficulty ? "evaluationDifficulty" : "evaluationScore")}
+        label={(value) =>
+          isDifficulty
+            ? t(`evaluationDifficulty.${value}`)
+            : t("evaluationStars", { count: value })
+        }
+        disabled={disabled}
+        onChange={setRating}
+      />
+      {isDifficulty && (
+        <p className="muted">
+          {t(rating ? `evaluationDifficulty.${rating}` : "difficultyScale")}
+        </p>
+      )}
       <Field
         id={commentId}
         label={t("evaluationComment")}

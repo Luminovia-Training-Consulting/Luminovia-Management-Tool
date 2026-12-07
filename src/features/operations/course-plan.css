@@ -12,29 +12,10 @@
 }
 
 .course-planner-fields,
-.course-planner-advanced[open],
-.course-planner-day[open],
 .course-planner-review {
   display: grid;
   gap: 12px;
   margin-block-start: 12px;
-}
-
-.course-planner-weekdays,
-.course-planner-actions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: start;
-  gap: 8px 16px;
-}
-
-.course-planner-actions {
-  margin-block-start: 12px;
-}
-
-.course-planner-day {
-  border-block-start: 1px solid var(--line);
-  padding-block-start: 8px;
 }
 
 .course-planner-review {
@@ -50,13 +31,4 @@
   max-block-size: 13rem;
   overflow-y: auto;
   padding-inline-start: 1.6rem;
-}
-
-.course-bulk-session-options .checkbox-label {
-  margin: 0;
-  min-block-size: 44px;
-}
-
-.course-bulk-session-status {
-  margin: 0;
 }

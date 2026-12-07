@@ -1503,7 +1503,9 @@ it("offers scheduling instead of creating an assignment when the course has no d
   const order = within(
     await screen.findByRole("dialog", { name: template.title }),
   );
-  expect(order.getByRole("button", { name: "Termine planen" })).toBeVisible();
+  expect(
+    order.getByRole("button", { name: "Unterrichtstermine eintragen" }),
+  ).toBeVisible();
   expect(order.queryByRole("link", { name: "Auftrag erstellen" })).toBeNull();
 });
 

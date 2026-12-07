@@ -2,10 +2,10 @@
 import { DateTime } from "luxon";
 
 export const maxScheduleSessions = 60;
-export const teachingWeekdays = [1, 2, 3, 4, 5, 6, 7] as const;
-export type TeachingWeekday = (typeof teachingWeekdays)[number];
-export type TeachingWindow = { start: string; end: string };
-export type LocalTeachingSession = { starts_at: string; ends_at: string };
+const teachingWeekdays = [1, 2, 3, 4, 5, 6, 7] as const;
+type TeachingWeekday = (typeof teachingWeekdays)[number];
+type TeachingWindow = { start: string; end: string };
+type LocalTeachingSession = { starts_at: string; ends_at: string };
 
 const isoDay = /^\d{4}-\d{2}-\d{2}$/;
 const clock = /^(?:[01]\d|2[0-3]):[0-5]\d$/;
