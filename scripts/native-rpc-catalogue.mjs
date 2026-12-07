@@ -143,6 +143,17 @@ export async function buildNativeRpcCatalogue(sql, references = scanFrontendRpcR
     for (const [feature, names] of [
         ["jobs", legacyHandoverOperations],
         ["accounts", ["set_account_roles", "set_account_roles_with_organisation"]],
+        ["knowledge", [
+            "manage_wiki_attachment",
+            "manage_wiki_course_template",
+            "save_wiki_page",
+            "wiki_attachments",
+            "wiki_course_template_choices",
+            "wiki_course_templates",
+            "wiki_page",
+            "wiki_page_history",
+        ]],
+        ["onboarding", ["get_welcome_progress", "save_welcome_progress"]],
         ["readiness", ["confirm_course_sessions"]],
         ["support", ["support_tickets"]],
     ]) {
