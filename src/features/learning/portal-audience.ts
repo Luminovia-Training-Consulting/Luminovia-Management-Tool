@@ -7,6 +7,7 @@ export function canOpenPortalMaterials(
 ) {
   return (
     roles?.includes("participant") === true ||
+    roles?.includes("client") === true ||
     hasTeachingRole(roles) ||
     permissions?.includes("courses.manage") === true
   );

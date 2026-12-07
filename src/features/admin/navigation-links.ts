@@ -19,6 +19,12 @@ export const administrationAreas = {
     label: "platformFinance",
     description: "platformFinanceDescription",
   },
+  files: {
+    tone: "coral",
+    to: "/admin/files",
+    label: "adminFiles",
+    description: "adminDestination_files",
+  },
   platform: {
     tone: "violet",
     to: "/admin/platform",
@@ -134,11 +140,11 @@ export function administrationLinks(
       area: "platform",
     },
     {
-      to: "/admin/platform/files",
-      label: "adminFiles",
-      description: "adminDestination_files",
+      to: administrationAreas.files.to,
+      label: administrationAreas.files.label,
+      description: administrationAreas.files.description,
       visible: has("jobs.manage") || has("courses.manage"),
-      area: "platform",
+      area: "files",
       end: true,
     },
     {

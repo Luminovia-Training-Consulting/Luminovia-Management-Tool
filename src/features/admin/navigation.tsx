@@ -2,6 +2,7 @@
 import {
   Link,
   matchRoutes,
+  Navigate,
   Outlet,
   useLocation,
   useOutletContext,
@@ -36,6 +37,18 @@ type AdministrationContext = {
   retry: () => void;
 };
 
+/** Preserve exact file links and private bookmark state when opening the promoted files area. */
+export function LegacyAdministrationFiles() {
+  const { search, hash, state } = useLocation();
+  return (
+    <Navigate
+      to={{ pathname: administrationAreas.files.to, search, hash }}
+      replace
+      state={state}
+    />
+  );
+}
+
 export function AdminNavigation() {
   const { t } = useTranslation();
   const actor = useAuth().session!.user.id;
@@ -59,7 +72,9 @@ export function AdminNavigation() {
     ? "/admin/reset"
     : matches("/clients")
       ? "/admin/clients"
-      : undefined;
+      : matches("/admin/platform/files")
+        ? administrationAreas.files.to
+        : undefined;
   const controlCenter = matches("/control-center");
   const context: AdministrationContext = {
     links,

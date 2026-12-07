@@ -37,6 +37,7 @@ import { deletionAccessQuery } from "../deletions/api";
 import { PermanentDeleteAction } from "../deletions/deletions";
 import { useAuth } from "../auth/auth-context";
 import { hasTeachingRole } from "../auth/internal-capabilities";
+import { canOpenPortalMaterials } from "../learning/portal-audience";
 import { db } from "../../lib/supabase";
 import { permissionsQuery, userRolesQuery } from "../../lib/queries";
 import { dateTime } from "../../lib/dates";
@@ -1259,6 +1260,9 @@ export function FilesPage({
   const permissions = useQuery(permissionsQuery(session!.user.id));
   const roles = useQuery(userRolesQuery(session!.user.id));
   const teaching = roles.isSuccess && hasTeachingRole(roles.data);
+  const canBrowseCourseMaterials =
+    entry === "operations" &&
+    canOpenPortalMaterials(roles.data, permissions.data);
   const canViewContracts = Boolean(
     permissions.data?.includes("contracts.read") ||
     permissions.data?.includes("contracts.manage") ||
@@ -1291,6 +1295,13 @@ export function FilesPage({
         )}
         action={
           <div className="files-header-actions">
+            {canBrowseCourseMaterials && (
+              <Button asChild variant="secondary">
+                <Link to="/learning?view=materials">
+                  {t("courseMaterials")}
+                </Link>
+              </Button>
+            )}
             {canViewContracts && (
               <Button asChild variant="secondary">
                 <Link to="/profile/contracts">{t("contractsReference")}</Link>

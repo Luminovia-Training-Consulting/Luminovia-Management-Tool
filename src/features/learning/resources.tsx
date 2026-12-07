@@ -264,6 +264,7 @@ export function Resources({
     academyCanUpload ||
     (!readOnly &&
       (course.access.manager || course.access.teacher || course.access.client));
+  const canAcknowledge = (academy || (!readOnly && canUpload)) && !standard;
   return (
     <section className="panel learning-panel" aria-label={t("resources")}>
       <h2>{t("resources")}</h2>
@@ -278,13 +279,19 @@ export function Resources({
               <strong>{resource.name}</strong>
               <span className="badge">{t(resource.audience)}</span>
             </div>
+            <small>
+              {t("version", { version: resource.version })} ·{" "}
+              {t(resource.category)} · {t(`owner_${resource.ownership_kind}`)}
+            </small>
             <div className="form-actions">
-              <DownloadButton
-                kind="resource"
-                id={resource.id}
-                name={resource.name}
-              />
-              {(!readOnly || academy) && !standard && (
+              {resource.can_download !== false && (
+                <DownloadButton
+                  kind="resource"
+                  id={resource.id}
+                  name={resource.name}
+                />
+              )}
+              {canAcknowledge && resource.can_download !== false && (
                 <Button
                   variant="ghost"
                   disabled={!online || save.isPending || resource.acknowledged}
@@ -298,13 +305,6 @@ export function Resources({
                   {t(resource.acknowledged ? "acknowledged" : "acknowledge")}
                 </Button>
               )}
-            </div>
-            <details className="course-resource-options">
-              <summary>{t("courseFileDetails")}</summary>
-              <small>
-                {t("version", { version: resource.version })} ·{" "}
-                {t(resource.category)} · {t(`owner_${resource.ownership_kind}`)}
-              </small>
               {(!readOnly || academyCanUpload) && resource.can_remove && (
                 <Button
                   type="button"
@@ -318,7 +318,10 @@ export function Resources({
                   {t("unshare")}
                 </Button>
               )}
-            </details>
+            </div>
+            {resource.can_download === false && (
+              <small>{t("courseFileRestrictedDownload")}</small>
+            )}
           </li>
         ))}
       </ul>

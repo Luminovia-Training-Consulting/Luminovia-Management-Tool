@@ -24,6 +24,7 @@ const pairs: Record<string, [string, string]> = {
   ],
   upload: ["Datei hochladen", "Upload file"],
   contractsReference: ["Verträge öffnen", "Open contracts"],
+  courseMaterials: ["Kursmaterialien öffnen", "Open course materials"],
   choose: ["Datei auswählen", "Choose file"],
   chooseAnother: ["Andere Datei auswählen", "Choose another file"],
   removeSelection: ["Auswahl entfernen", "Remove selection"],

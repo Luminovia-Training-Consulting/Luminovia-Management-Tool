@@ -1891,6 +1891,73 @@ describe("connected course workspace", () => {
       screen.queryByRole("button", { name: "Aus Kurs entfernen" }),
     ).not.toBeInTheDocument();
   });
+  it("lets a company remove its restricted share without offering the file bytes", async () => {
+    fake.workspace.access.teacher = false;
+    fake.workspace.access.staff = false;
+    fake.workspace.access.client = true;
+    fake.workspace.resources = [
+      {
+        id: "restricted-share",
+        name: "Fictional participant handout",
+        version_id: null,
+        version: 1,
+        sha256: null,
+        category: "material",
+        audience: "participants",
+        acknowledged: false,
+        ownership_kind: "company",
+        can_remove: true,
+        can_download: false,
+      },
+    ];
+    setup("#course-materials");
+    const files = await screen.findByRole("region", { name: "Kursdateien" });
+    expect(
+      within(files).getByText("Fictional participant handout"),
+    ).toBeVisible();
+    expect(
+      within(files).getByRole("button", { name: "Aus Kurs entfernen" }),
+    ).toBeVisible();
+    expect(
+      within(files).queryByRole("button", { name: "Herunterladen" }),
+    ).not.toBeInTheDocument();
+    expect(
+      within(files).queryByRole("button", { name: "Empfang bestätigen" }),
+    ).not.toBeInTheDocument();
+  });
+  it("shows enrolled participants the download without course file management actions", async () => {
+    fake.workspace.access.teacher = false;
+    fake.workspace.access.staff = false;
+    fake.workspace.access.learner = true;
+    fake.workspace.resources = [
+      {
+        id: "participant-share",
+        name: "Fictional published handout",
+        version_id: "clean-version",
+        version: 1,
+        sha256: "a".repeat(64),
+        category: "material",
+        audience: "all",
+        acknowledged: false,
+        ownership_kind: "company",
+        can_remove: false,
+      },
+    ];
+    setup("#course-materials");
+    const files = await screen.findByRole("region", { name: "Kursdateien" });
+    expect(
+      within(files).getByRole("button", { name: "Herunterladen" }),
+    ).toBeVisible();
+    expect(
+      within(files).queryByRole("button", { name: "Aus Kurs entfernen" }),
+    ).not.toBeInTheDocument();
+    expect(
+      within(files).queryByRole("button", { name: "Empfang bestätigen" }),
+    ).not.toBeInTheDocument();
+    expect(
+      within(files).queryByLabelText("Datei auswählen"),
+    ).not.toBeInTheDocument();
+  });
   it("only withdraws the selected visible course file after confirmation", async () => {
     fake.workspace.resources = [
       {

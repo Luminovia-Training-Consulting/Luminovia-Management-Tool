@@ -334,7 +334,7 @@ const pairs: Record<string, [string, string]> = {
     "Supportanfragen zuweisen und beantworten.",
     "Assign and respond to support requests.",
   ],
-  adminFiles: ["Zugängliche Dateien", "Accessible files"],
+  adminFiles: ["Dateien", "Files"],
   adminDestination_files: [
     "Auftragsdateien und andere für dein Konto freigegebene Dokumente durchsuchen.",
     "Search job attachments and other documents available to your account.",

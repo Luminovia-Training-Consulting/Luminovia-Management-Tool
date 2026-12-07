@@ -28,6 +28,7 @@ const state = vi.hoisted(() => ({
   upload: vi.fn(),
   online: true,
   roles: ["lecturer"],
+  permissions: [] as string[],
 }));
 const actor = "47000000-0000-4000-8000-000000000001";
 vi.mock("../auth/auth-context", () => ({
@@ -38,7 +39,7 @@ vi.mock("../auth/auth-context", () => ({
 vi.mock("../../lib/queries", () => ({
   permissionsQuery: () => ({
     queryKey: ["permissions"],
-    queryFn: async () => [],
+    queryFn: async () => state.permissions,
   }),
   jobsQuery: { queryKey: ["jobs"], queryFn: async () => [] },
   userRolesQuery: () => ({
@@ -94,6 +95,7 @@ beforeEach(async () => {
   state.online = true;
   vi.spyOn(navigator, "onLine", "get").mockImplementation(() => state.online);
   state.roles = ["lecturer"];
+  state.permissions = [];
   state.reads.mockReset();
   state.upload.mockReset();
   state.exact.mockReset();
@@ -160,6 +162,9 @@ it("opens the exact linked file without searching by the shared filename", async
   expect(await screen.findByText(linked.original_name)).toBeVisible();
   expect(state.exact).toHaveBeenCalledWith(linked.id);
   expect(state.reads).not.toHaveBeenCalled();
+  expect(
+    screen.queryByRole("link", { name: "Kursmaterialien öffnen" }),
+  ).toBeNull();
   expect(screen.getByRole("link", { name: "Alle Dateien" })).toHaveAttribute(
     "href",
     "/files",
@@ -168,14 +173,17 @@ it("opens the exact linked file without searching by the shared filename", async
 
 it("keeps linked files in the operations catalogue and uses ordinary actor-scoped discovery", async () => {
   const linked = documents[1000];
-  const path = "/admin/platform/files";
+  const path = "/admin/files";
+  state.roles = ["admin"];
+  state.permissions = ["courses.manage"];
   state.rpc.mockReturnValue(
     response({ items: [item()], has_more: false, next_cursor: null }),
   );
   mount(<FilesPage entry="operations" />, `${path}#document=${linked.id}`);
+  expect(screen.getByRole("heading", { name: "Dateien" })).toBeVisible();
   expect(
-    screen.getByRole("heading", { name: "Zugängliche Dateien" }),
-  ).toBeVisible();
+    await screen.findByRole("link", { name: "Kursmaterialien öffnen" }),
+  ).toHaveAttribute("href", "/learning?view=materials");
   expect(await screen.findByText(linked.original_name)).toBeVisible();
   expect(state.rpc).not.toHaveBeenCalled();
   await userEvent.click(screen.getByRole("link", { name: "Alle Dateien" }));
@@ -186,6 +194,19 @@ it("keeps linked files in the operations catalogue and uses ordinary actor-scope
     expect.objectContaining({ p_owner: null, p_job: null }),
   );
   expect(state.reads).not.toHaveBeenCalled();
+});
+
+it("keeps staff file discovery available without an unpermitted course materials shortcut", async () => {
+  state.roles = ["management"];
+  state.permissions = ["jobs.manage"];
+  state.rpc.mockReturnValue(
+    response({ items: [item()], has_more: false, next_cursor: null }),
+  );
+  mount(<FilesPage entry="operations" />, "/admin/files");
+  expect(await screen.findByText(item().original_name)).toBeVisible();
+  expect(
+    screen.queryByRole("link", { name: "Kursmaterialien öffnen" }),
+  ).toBeNull();
 });
 
 it.each(["#", "?"])(

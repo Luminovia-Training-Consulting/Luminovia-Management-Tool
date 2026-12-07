@@ -111,6 +111,13 @@ test("administration navigation keeps shared workflows together on desktop and m
     const sections = page.getByRole("navigation", {name: "Verwaltung", exact: true});
     const administrationContent = page.locator("main");
     await expect(sections.getByRole("link", {name: /^Plattformfinanzen(?: |$)/})).toBeVisible();
+    const files = sections.getByRole("link", {name: /^Dateien(?: |$)/});
+    await expect(files).toHaveAttribute("href", "/admin/files");
+    await files.click();
+    await expect(page).toHaveURL(/\/admin\/files$/);
+    await expect(page.getByRole("heading", {name: "Dateien", exact: true})).toBeVisible();
+    await expect(page.getByRole("searchbox", {name: "Dateien suchen", exact: true})).toBeVisible();
+    await expect(page.getByRole("link", {name: "Kursmaterialien öffnen", exact: true})).toHaveAttribute("href", "/learning?view=materials");
     await sections.getByRole("link", {name: /^Unternehmen & Personen(?: |$)/}).click();
     await expect(page.getByRole("link", {name: /^Unternehmen(?! & Personen)/})).toBeVisible();
     const staffContracts = administrationContent.getByRole("link", {name: /^Verträge(?: |$)/});
@@ -124,7 +131,7 @@ test("administration navigation keeps shared workflows together on desktop and m
     if (mobile) {
         // Every area remains reachable while the title and task stay near the top.
         await expect(sectionDescription).toBeHidden();
-        await expect(sections.getByRole("link")).toHaveCount(5);
+        await expect(sections.getByRole("link")).toHaveCount(6);
         expect(await sections.evaluate((nav) => nav.getBoundingClientRect().height)).toBeLessThan(160);
         expect(await sections.getByRole("link").evaluateAll((links) =>
             links.every((link) => link.getBoundingClientRect().height >= 44),

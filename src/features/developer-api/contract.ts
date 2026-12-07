@@ -5449,7 +5449,7 @@ const nativePaths = {
     "readCourseWorkspace",
     "Standard LMS",
     "Read an authorised course workspace",
-    "Returns the actor-scoped course. Standard includes course details, sessions and eligible material shares. Contact information is available to authorised staff and company readers and can come from the course or its company. Learners also receive their own enrolment status. Active Premium enables the existing additional workspace projections. Learners have no roster, staff audit history, quiz answer indices or exam answer keys.",
+    "Returns the actor-scoped course. Standard includes course details, sessions and eligible material shares. Company contacts can also manage their company's restricted material and Premium report shares. Those rows have can_download=false and no version ID or checksum. Contact information is available to authorised staff and company readers and can come from the course or its company. Learners also receive their own enrolment status. Active Premium enables the existing additional workspace projections. Learners have no roster, staff audit history, quiz answer indices or exam answer keys.",
     course,
     internalWorkspaceResult,
   ),

@@ -59,14 +59,16 @@ export interface PreparationItem {
 export interface CourseResource {
   id: string;
   name: string;
-  version_id: string;
+  version_id: string | null;
   version: number;
-  sha256: string;
+  sha256: string | null;
   category: string;
   audience: string;
   acknowledged: boolean;
   ownership_kind: "staff" | "company" | "lecturer";
   can_remove: boolean;
+  // Company-owned shares can be listed for removal without exposing the bytes.
+  can_download?: boolean;
 }
 
 export interface QuizQuestion {

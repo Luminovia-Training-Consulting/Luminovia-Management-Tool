@@ -1,14 +1,13 @@
 /* Keep the current administrative page near the top while all areas remain reachable. */
 @media (max-width: 760px) {
   .section-navigation.admin-section-navigation {
-    display: flex;
-    flex-wrap: wrap;
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 8rem), 1fr));
     gap: 0.4rem;
     margin-block-end: 1rem;
   }
 
   .section-navigation.admin-section-navigation > a {
-    flex: 1 1 auto;
     max-inline-size: 100%;
     padding: 0.4rem 0.65rem;
     font-size: 0.875rem;

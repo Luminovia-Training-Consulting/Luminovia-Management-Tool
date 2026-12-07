@@ -573,14 +573,15 @@ await withTestDatabase("course_workspace", async ({sql, actor}) => {
         },
     );
     await check("Course files follow exact download and removal authority by audience and current role", async () => {
-        const [manager, otherClient] = Array.from({length: 2}, randomUUID);
+        const [manager, otherClient, companyPeer] = Array.from({length: 3}, randomUUID);
         await sql(`insert into auth.users(id,email) values
                     (${q(manager)},${q(manager + "@example.invalid")}),
-                    (${q(otherClient)},${q(otherClient + "@example.invalid")});
+                    (${q(otherClient)},${q(otherClient + "@example.invalid")}),
+                    (${q(companyPeer)},${q(companyPeer + "@example.invalid")});
                    insert into public.user_roles(user_id,role) values
-                    (${q(manager)},'management'),(${q(otherClient)},'client');
+                    (${q(manager)},'management'),(${q(otherClient)},'client'),(${q(companyPeer)},'client');
                    insert into public.client_organisation_memberships(user_id,organisation_id)
-                    values (${q(otherClient)},${q(otherorg)});`);
+                    values (${q(otherClient)},${q(otherorg)}),(${q(companyPeer)},${q(org)});`);
         const addMaterial = async (owner, name) => {
             const document = randomUUID(), version = randomUUID();
             const objectPath = `fictional/${name}`, sha256 = "a".repeat(64);
@@ -591,8 +592,8 @@ await withTestDatabase("course_workspace", async ({sql, actor}) => {
                        update public.documents set current_version_id=${q(version)} where id=${q(document)};`);
             return {document, version, objectPath, sha256};
         };
-        const share = async (who, material, audience, category = "material") =>
-            (await action(who, "resource_share", {version_id: material.version, audience, category})).id;
+        const share = async (who, material, audience, category = "material", course = run) =>
+            (await action(who, "resource_share", {version_id: material.version, audience, category}, 0, course)).id;
         const remove = (who, id, course = run) => action(who, "resource_remove", {id}, 0, course);
         const download = (who, id) => rpc(who, "course_document_access", [q("resource"), q(id)]);
         const deletionPlan = (who, document) => rpc(who, "deletion_preview", [q("document"), q(document)]);
@@ -607,6 +608,13 @@ await withTestDatabase("course_workspace", async ({sql, actor}) => {
         const lecturerLink = await share(teacher, lecturerFile, "all");
         const clientReport = await share(teacher, lecturerFile, "client", "report");
         const companyLink = await share(client, companyFile, "all");
+        const companyMaterialName = "Fictional-company-course-material.pdf";
+        const companyMaterial = await addMaterial(client, companyMaterialName);
+        const companyStaff = await share(client, companyMaterial, "staff");
+        const companyParticipants = await share(client, companyMaterial, "participants");
+        const companyOtherCourse = await share(client, companyMaterial, "participants", "material", current);
+        const companyReportName = "Fictional-company-report.pdf";
+        const companyReport = await share(client, await addMaterial(client, companyReportName), "staff", "report");
 
         await assert.rejects(share(teacher, companyFile, "staff"), /42501/);
         await assert.rejects(share(client, lecturerFile, "staff"), /42501/);
@@ -619,8 +627,51 @@ await withTestDatabase("course_workspace", async ({sql, actor}) => {
         for (const link of [staffLink, lecturerLink, clientReport, companyLink]) {
             assert.equal(companyView.find((row) => row.id === link).can_remove, true);
         }
+        assert.equal(companyView.filter(({id}) => id === companyLink).length, 1);
+        assert.equal(companyView.find(({id}) => id === companyLink).can_download ?? true, true);
+        const peerView = (await workspace(companyPeer)).resources;
+        for (const [id, audience, name, category] of [
+            [companyStaff, "staff", companyMaterialName, "material"],
+            [companyParticipants, "participants", companyMaterialName, "material"],
+            [companyReport, "staff", companyReportName, "report"],
+        ]) {
+            const managementRow = {
+                id, name, version_id: null, sha256: null, version: 1,
+                category, audience, acknowledged: false, ownership_kind: "company",
+                can_download: false, can_remove: true,
+            };
+            assert.deepEqual(companyView.filter((row) => row.id === id), [managementRow]);
+            assert.deepEqual(peerView.filter((row) => row.id === id), [managementRow]);
+            await assert.rejects(download(client, id), /42501/);
+            await assert.rejects(download(companyPeer, id), /42501/);
+            await assert.rejects(remove(otherClient, id), /42501/);
+            await assert.rejects(remove(companyPeer, id, current), /42501/);
+            await assert.rejects(remove(teacher, id), /42501/);
+            await assert.rejects(action(client, "resource_acknowledge", {id}), /42501/);
+        }
+        assert.equal(companyView.some(({id}) => id === companyOtherCourse), false);
+        await assert.rejects(deletionPlan(companyPeer, companyMaterial.document), /42501/);
+        assert.deepEqual(await rpc(companyPeer, "search_course_materials", [q(run), q(companyMaterialName), "null", "0"]), []);
         const learnerView = (await workspace(learner)).resources;
         assert.equal(learnerView.find((row) => row.id === companyLink).can_remove, false);
+        assert.equal(learnerView.some(({id}) => id === companyStaff || id === companyReport), false);
+        assert.equal(learnerView.filter(({id}) => id === companyParticipants).length, 1);
+        assert.equal(learnerView.find(({id}) => id === companyParticipants).version_id, companyMaterial.version);
+        assert.equal((await download(learner, companyParticipants)).id, companyMaterial.version);
+        await assert.rejects(download(learner, companyStaff), /42501/);
+        await assert.rejects(remove(learner, companyParticipants), /42501/);
+        // A company contact who is also enrolled gets the existing participant download,
+        // not an additional redacted company row for the same share.
+        await sql(`insert into public.user_roles(user_id,role) values(${q(learner)},'client');
+            insert into public.client_organisation_memberships(user_id,organisation_id)
+            values(${q(learner)},${q(org)});`);
+        const mixedRows = (await workspace(learner)).resources.filter(({id}) => id === companyParticipants);
+        assert.equal(mixedRows.length, 1);
+        assert.equal(mixedRows[0].version_id, companyMaterial.version);
+        assert.equal(mixedRows[0].can_download ?? true, true);
+        await sql(`update public.client_organisation_memberships set removed_at=now()
+            where user_id=${q(learner)} and organisation_id=${q(org)};
+            delete from public.user_roles where user_id=${q(learner)} and role='client';`);
         const managerView = (await workspace(manager)).resources;
         for (const link of [staffLink, staffPrivateLink, participantLink, lecturerLink, clientReport, companyLink]) {
             assert.equal(managerView.find((row) => row.id === link).can_remove, true);
@@ -654,6 +705,7 @@ await withTestDatabase("course_workspace", async ({sql, actor}) => {
         await sql(`update public.client_organisation_memberships set removed_at=now() where user_id=${q(client)} and organisation_id=${q(org)}`);
         await assert.rejects(remove(client, staffLink), /42501/);
         await assert.rejects(download(client, staffLink), /42501/);
+        await assert.rejects(remove(client, companyStaff), /42501/);
         await sql(`update public.client_organisation_memberships set removed_at=null where user_id=${q(client)} and organisation_id=${q(org)}`);
         const companyPremium = async () => (await rpc(admin, "company_premium_settings")).find(
             ({organisation_id}) => organisation_id === org,
@@ -667,8 +719,25 @@ await withTestDatabase("course_workspace", async ({sql, actor}) => {
         await assert.rejects(remove(teacher, companyLink), /42501/);
         await remove(client, companyLink);
         assert.equal(await share(client, companyFile, "all"), companyLink);
+        const standardView = (await workspace(companyPeer)).resources;
+        assert.equal(standardView.find(({id}) => id === companyStaff).can_download, false);
+        assert.equal(standardView.find(({id}) => id === companyParticipants).can_remove, true);
+        assert.equal(standardView.some(({id}) => id === companyReport), false);
+        await assert.rejects(remove(companyPeer, companyReport), /42501/);
+        await remove(companyPeer, companyStaff);
+        assert.equal((await workspace(companyPeer)).resources.some(({id}) => id === companyStaff), false);
         await rpc(admin, "set_company_premium", [q(org), "true", String((await companyPremium()).version), q(randomUUID())]);
 
+        assert.equal((await workspace(companyPeer)).resources.find(({id}) => id === companyReport).can_download, false);
+        await remove(companyPeer, companyReport);
+        assert.equal((await workspace(companyPeer)).resources.some(({id}) => id === companyReport), false);
+        await remove(companyPeer, companyParticipants);
+        await assert.rejects(download(learner, companyParticipants), /42501/);
+        assert.equal((await download(learner, companyOtherCourse)).id, companyMaterial.version);
+        assert.equal(await sql(`select count(*) from public.documents where id = ${q(companyMaterial.document)} and deleted_at is null`), "1");
+        assert.equal(await sql(`select count(*) from public.audit_events where action = 'course.resource_remove'
+            and resource_id in (${q(companyStaff)},${q(companyParticipants)},${q(companyReport)}) and actor_id = ${q(companyPeer)}`), "3");
+        await remove(companyPeer, companyOtherCourse, current);
         await remove(teacher, lecturerLink);
         const activeReportPlan = await deletionPlan(teacher, lecturerFile.document);
         assert.equal(activeReportPlan.can_confirm, false);
@@ -717,6 +786,12 @@ await withTestDatabase("course_workspace", async ({sql, actor}) => {
         assert.equal(attendancePlan.can_confirm, false);
         assert.ok(attendancePlan.blockers.some(({kind}) => kind === "private.course_attendance_evidence"));
         assert.equal((await download(teacher, attendanceLink)).id, attendanceFile.version);
+        const companyEvidenceFile = await addMaterial(client, "Retained-company-attendance.pdf");
+        const companyEvidence = await share(client, companyEvidenceFile, "staff");
+        await sql(`insert into private.course_attendance_evidence(session_id,resource_id,version_id,attached_by)
+                   values (${q(session)},${q(companyEvidence)},${q(companyEvidenceFile.version)},${q(teacher)})`);
+        assert.equal((await workspace(companyPeer)).resources.some(({id}) => id === companyEvidence), false);
+        await assert.rejects(remove(companyPeer, companyEvidence), /42501/);
     });
     await check(
         "Personal notebook is owner-only while course Q&A admits enrolled learners and assigned teachers",

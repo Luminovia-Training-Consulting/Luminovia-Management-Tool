@@ -286,11 +286,19 @@ test("the LMS opens one selected course and keeps each tool in its workspace", a
     const workspace = `/courses/${f.run}/workspace`;
     const secondTitle = `Fictional Networking course ${f.token}`;
     const secondTemplate = randomUUID();
+    const secondRun = randomUUID();
     await checked(f.service.from("course_templates").insert({id: secondTemplate, title: secondTitle}));
     await checked(f.service.from("course_runs").insert({
+        id: secondRun,
         template_id: secondTemplate,
         organisation_id: f.org,
         time_zone: "Europe/Berlin",
+    }));
+    const secondStart = Date.now() + 86400000;
+    await checked(f.service.from("course_sessions").insert({
+        course_run_id: secondRun,
+        starts_at: new Date(secondStart).toISOString(),
+        ends_at: new Date(secondStart + 3600000).toISOString(),
     }));
     await adminLogin(page, f.manager);
     await page.goto("/lms");

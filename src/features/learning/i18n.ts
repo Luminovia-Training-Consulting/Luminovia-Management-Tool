@@ -1132,7 +1132,10 @@ const pairs: Record<string, [string, string]> = {
     "The file is checked for format and content and becomes visible only after confirmed sharing. Malware scanning also applies if enabled for this installation. Maximum 10 MiB.",
   ],
   chooseCourseFile: ["Datei auswählen", "Choose file"],
-  courseFileDetails: ["Dateidetails", "File details"],
+  courseFileRestrictedDownload: [
+    "Der Download ist auf den gewählten Empfängerkreis beschränkt.",
+    "Only the selected audience can download this file.",
+  ],
   courseFileOptions_material: [
     "Dokumentart · Kursmaterial",
     "Document category · Course material",

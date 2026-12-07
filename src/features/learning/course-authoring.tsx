@@ -602,9 +602,11 @@ export function CourseAuthoring({
   const publicationBlocked =
     reviewState !== undefined && reviewState !== "approved";
   const materials = resources.filter(
-    ({ category, audience, sha256 }) =>
+    ({ category, audience, sha256, can_download }) =>
+      can_download !== false &&
       category === "material" &&
       (audience === "all" || audience === "participants") &&
+      sha256 !== null &&
       /^[0-9a-f]{64}$/.test(sha256),
   );
   const updateCurriculum = (

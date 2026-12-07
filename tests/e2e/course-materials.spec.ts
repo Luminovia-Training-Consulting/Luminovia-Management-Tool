@@ -136,12 +136,10 @@ test("the assigned lecturer can scan, share, describe and withdraw their own cou
         await login(page, f.teacher.email);
         await page.goto(path);
         const staffFile = courseFile(page, staffName);
-        await staffFile.getByText("Dateidetails", {exact: true}).click();
         await expect(staffFile.getByText("Verwaltung", {exact: false})).toBeVisible();
         await expect(staffFile.getByRole("button", {name: withdrawName, exact: true})).toHaveCount(0);
         await upload(page, participantName, participantBytes, "participants");
         const ownFile = courseFile(page, participantName);
-        await ownFile.getByText("Dateidetails", {exact: true}).click();
         await expect(ownFile.getByText("Lehrkraft", {exact: false})).toBeVisible();
 
         const document = await checked(f.service.from("documents").select("id,owner_id,scope,current_version_id")
@@ -207,6 +205,8 @@ test("the assigned lecturer can scan, share, describe and withdraw their own cou
         await expect(courseFile(learnerPage, staffName)).toHaveCount(0);
         await expect(courseFiles(learnerPage).getByLabel("Datei auswählen", {exact: true})).toHaveCount(0);
         await expect(sharedFile.getByRole("button", {name: withdrawName, exact: true})).toHaveCount(0);
+        await expect(sharedFile.getByRole("button", {name: "Empfang bestätigen", exact: true})).toHaveCount(0);
+        await expect(sharedFile.getByRole("button", {name: withdrawName, exact: true})).toHaveCount(0);
         const download = learnerPage.waitForEvent("download");
         await sharedFile.getByRole("button", {name: "Herunterladen", exact: true}).click();
         const file = await download;
@@ -259,6 +259,15 @@ test("the assigned lecturer can scan, share, describe and withdraw their own cou
         await expect(courseFile(companyPage, participantName)).toHaveCount(0);
         const company = await signIn(f.company.email);
         await unavailable(companyPage, company.accessToken, participantResource.id);
+        const restrictedCompanyName = `Fictional-company-restricted-${f.suffix}.txt`;
+        await upload(companyPage, restrictedCompanyName, Buffer.from("Fictional company handout"), "participants");
+        const restrictedCompanyFile = courseFile(companyPage, restrictedCompanyName);
+        await expect(restrictedCompanyFile).toBeVisible();
+        await expect(restrictedCompanyFile.getByRole("button", {name: "Herunterladen", exact: true})).toHaveCount(0);
+        await restrictedCompanyFile.getByRole("button", {name: withdrawName, exact: true}).click();
+        await companyPage.getByRole("dialog", {name: `„${restrictedCompanyName}“ aus dem Kurs entfernen?`, exact: true})
+            .getByRole("button", {name: withdrawName, exact: true}).click();
+        await expect(restrictedCompanyFile).toHaveCount(0);
         const sharedCompanyName = `Fictional-company-visible-${f.suffix}.txt`;
         const sharedCompanyBytes = Buffer.from(`Fictional file shared by lecturer ${f.suffix}`);
         await upload(page, sharedCompanyName, sharedCompanyBytes, "client");
@@ -269,7 +278,6 @@ test("the assigned lecturer can scan, share, describe and withdraw their own cou
         expect(await readFile(await (await companyDownload).path())).toEqual(sharedCompanyBytes);
         const managerView = await checked(f.admin.rpc("course_workspace", {p_run_id: f.run}), {requireData: true});
         const companyResource = managerView.resources.find((entry: {name: string}) => entry.name === sharedCompanyName);
-        await companyFile.getByText("Dateidetails", {exact: true}).click();
         await companyFile.getByRole("button", {name: withdrawName, exact: true}).click();
         const companyConfirmation = companyPage.getByRole("dialog", {name: `„${sharedCompanyName}“ aus dem Kurs entfernen?`, exact: true});
         await companyConfirmation.getByRole("button", {name: withdrawName, exact: true}).click();
@@ -286,10 +294,6 @@ test("the assigned lecturer can scan, share, describe and withdraw their own cou
             await unavailable(excludedPage, (await signIn(excluded.email)).accessToken, participantResource.id);
         }
 
-        const ownDetails = ownFile.locator("details");
-        if ((await ownDetails.getAttribute("open")) === null) {
-            await ownDetails.getByText("Dateidetails", {exact: true}).click();
-        }
         await ownFile.getByRole("button", {name: withdrawName, exact: true}).click();
         const confirmation = page.getByRole("dialog", {name: `„${participantName}“ aus dem Kurs entfernen?`, exact: true});
         await confirmation.getByRole("button", {name: withdrawName, exact: true}).click();

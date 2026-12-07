@@ -160,6 +160,7 @@ export function CourseWelcomeContent({
   const protectedFields = current.protect_instructions && !canProtect;
   const eligibleResources = resources.filter(
     (resource) =>
+      resource.can_download !== false &&
       resource.category === "material" &&
       (resource.audience === "all" || resource.audience === "participants"),
   );

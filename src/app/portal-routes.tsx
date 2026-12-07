@@ -30,6 +30,7 @@ import { PasswordRecovery } from "../features/auth/password";
 import {
   AdminNavigation,
   AdministrationSection,
+  LegacyAdministrationFiles,
 } from "../features/admin/navigation";
 import { isAssignmentRequest } from "../features/admin/navigation-links";
 import { Preferences } from "../components/preferences";
@@ -604,9 +605,10 @@ export default function PortalRoutes() {
                 path="platform/support/:id"
                 element={<SupportDeskPage staff />}
               />
+              <Route path="files" element={<FilesPage entry="operations" />} />
               <Route
                 path="platform/files"
-                element={<FilesPage entry="operations" />}
+                element={<LegacyAdministrationFiles />}
               />
               <Route
                 path="finance"

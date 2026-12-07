@@ -28,6 +28,7 @@ import type { SearchSession } from "../features/search/search";
 import {
   AdminNavigation,
   AdministrationSection,
+  LegacyAdministrationFiles,
 } from "../features/admin/navigation";
 import { Shell } from "./shell";
 import i18n from "../lib/i18n";
@@ -246,9 +247,10 @@ function setup(
                   path="admin/platform"
                   element={<AdministrationSection area="platform" />}
                 />
+                <Route path="admin/files" element={<NavigationTarget />} />
                 <Route
                   path="admin/platform/files"
-                  element={<NavigationTarget />}
+                  element={<LegacyAdministrationFiles />}
                 />
                 <Route path="admin/clients" element={<NavigationTarget />} />
                 <Route path="changes" element={<NavigationTarget />} />
@@ -403,11 +405,13 @@ it.each(["admin", "management"])(
     for (const name of ["Leitstand", "Themen & Tools", "Dozierende"])
       expect(sidebar.queryByRole("link", { name })).toBeNull();
     await user.click(sidebar.getByRole("link", { name: "Verwaltung" }));
+    const navigation = () =>
+      within(screen.getByRole("navigation", { name: "Verwaltung" }));
+    expect(
+      navigation().getByRole("link", { name: /^Dateien(?: |$)/ }),
+    ).toHaveAttribute("href", "/admin/files");
     await user.click(
-      within(screen.getByRole("navigation", { name: "Verwaltung" })).getByRole(
-        "link",
-        { name: /^Kursbetrieb(?: |$)/ },
-      ),
+      navigation().getByRole("link", { name: /^Kursbetrieb(?: |$)/ }),
     );
     expect(
       screen.getByRole("link", { name: /^Themen & Tools(?: |$)/ }),
@@ -416,37 +420,61 @@ it.each(["admin", "management"])(
       screen.queryByRole("link", { name: /^Leitstand(?: |$)/ }),
     ).toBeNull();
     await user.click(
-      within(screen.getByRole("navigation", { name: "Verwaltung" })).getByRole(
-        "link",
-        { name: /^Plattformbetrieb(?: |$)/ },
-      ),
+      navigation().getByRole("link", { name: /^Plattformbetrieb(?: |$)/ }),
     );
     expect(
       screen.getByRole("link", { name: /^Leitstand(?: |$)/ }),
     ).toHaveAttribute("href", "/control-center");
-    const files = screen.getByRole("link", { name: /^Zugängliche Dateien\b/ });
-    expect(files).toHaveAttribute("href", "/admin/platform/files");
+    const files = navigation().getByRole("link", { name: /^Dateien(?: |$)/ });
+    expect(files).toHaveAttribute("href", "/admin/files");
     await user.click(files);
     expect(await screen.findByLabelText("Fixture location")).toHaveTextContent(
-      "/admin/platform/files",
+      "/admin/files",
     );
     expect(
-      screen.getByRole("link", { name: /^Plattformbetrieb(?: |$)/ }),
-    ).toHaveAttribute("aria-current", "location");
+      navigation().getByRole("link", { name: /^Dateien(?: |$)/ }),
+    ).toHaveAttribute("aria-current", "page");
   },
 );
 
-it("keeps the platform files branch unavailable to a user with unrelated management capabilities", async () => {
+it("preserves old administration file links for course management without job management", async () => {
   access.roles = ["management"];
-  access.permissions = ["support.manage"];
-  setup("/admin/platform/files", false);
-  expect(
-    await screen.findByRole("heading", {
-      name: "Diese Seite wurde nicht gefunden.",
-    }),
-  ).toBeVisible();
-  expect(screen.queryByLabelText("Fixture location")).not.toBeInTheDocument();
+  access.permissions = ["courses.manage"];
+  const document = "47000000-0000-4000-8000-000000000001";
+  setup(`/admin/platform/files?view=files#document=${document}`, false);
+  expect(await screen.findByLabelText("Fixture location")).toHaveTextContent(
+    `/admin/files?view=files#document=${document}`,
+  );
 });
+
+it.each(["/admin/files", "/admin/platform/files"])(
+  "keeps %s unavailable to users with unrelated management capabilities",
+  async (path) => {
+    access.roles = ["management"];
+    access.permissions = ["support.manage"];
+    setup(path, false);
+    expect(
+      await screen.findByRole("heading", {
+        name: "Diese Seite wurde nicht gefunden.",
+      }),
+    ).toBeVisible();
+    expect(screen.queryByLabelText("Fixture location")).not.toBeInTheDocument();
+  },
+);
+
+it.each(["client", "lecturer"])(
+  "keeps the administrative file explorer outside the ordinary %s role",
+  async (role) => {
+    access.roles = [role];
+    setup("/admin/files", false);
+    expect(
+      await screen.findByRole("heading", {
+        name: "Diese Seite wurde nicht gefunden.",
+      }),
+    ).toBeVisible();
+    expect(screen.queryByLabelText("Fixture location")).not.toBeInTheDocument();
+  },
+);
 
 it.each(["admin", "management"])(
   "groups contract administration, changes and companies for %s",
@@ -565,6 +593,7 @@ it("keeps the overview in place and exposes only available areas after permissio
   expect(
     nav.queryByRole("link", { name: /^Plattformbetrieb(?: |$)/ }),
   ).toBeNull();
+  expect(nav.queryByRole("link", { name: /^Dateien(?: |$)/ })).toBeNull();
 });
 it("hides the Control Center without its current management permission", () => {
   access.roles = ["management"];

@@ -578,6 +578,16 @@ export const internalWorkspaceResult = {
       contact_source: {
         enum: ["course", "company_default", "company_single", null],
       },
+      resources: itemList(
+        record(
+          {
+            ...variant.properties.resources.items.properties,
+            version_id: nullable(uuid),
+            can_download: { ...boolean, default: true },
+          },
+          variant.properties.resources.items.required,
+        ),
+      ),
     },
   })),
 };
