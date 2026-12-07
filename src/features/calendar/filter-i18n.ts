@@ -32,10 +32,7 @@ const values = {
     "Tippe auf einen freien Zeitpunkt oder ziehe über mehrere Zeiten oder Tage. Auf dem Touchscreen zum Ziehen kurz gedrückt halten.",
     "Tap a free time, or drag across times or days. On touchscreens, press and hold before dragging.",
   ],
-  planCourse: [
-    "Kurs aus dem Kalender planen",
-    "Plan a course from the calendar",
-  ],
+  planCourse: ["Kurs planen", "Plan course"],
   teachingDate: ["Unterrichtstag", "Teaching date"],
   openCourseDraft: ["Kursentwurf öffnen", "Open course draft"],
   selectCoursePeriod: [

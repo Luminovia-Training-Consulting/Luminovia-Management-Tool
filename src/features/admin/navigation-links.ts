@@ -134,6 +134,14 @@ export function administrationLinks(
       area: "platform",
     },
     {
+      to: "/admin/platform/files",
+      label: "adminFiles",
+      description: "adminDestination_files",
+      visible: has("jobs.manage") || has("courses.manage"),
+      area: "platform",
+      end: true,
+    },
+    {
       to: "/admin/assignment-customer",
       label: "assignmentCustomerSettings",
       description: "adminDestination_assignmentCustomerSettings",

@@ -9,6 +9,7 @@ import { requireOnline, useOnline } from "../../lib/online";
 import type { WorkspaceAttendanceHistory } from "./attendance-schema";
 import type { CompletionPinnedPolicy } from "./course-completion-policy-schema";
 import type { CourseCurriculum } from "./course-authoring-schema";
+import { courseWorkspaceNavigationSchema } from "./course-workspace-navigation-schema";
 import {
   gradebookPageSize,
   type CourseGradebook,
@@ -225,6 +226,21 @@ export const courseWorkspaceQuery = (actor: string, run: string) =>
       return data as CourseWorkspace;
     },
     staleTime: 15000,
+    retry: false,
+  });
+/** Small, current permission projection for links into the selected course. */
+export const courseWorkspaceNavigationQuery = (actor: string, run: string) =>
+  queryOptions({
+    queryKey: ["course-workspace-navigation", actor, run] as const,
+    queryFn: async ({ signal }) => {
+      const { data, error } = await db()
+        .rpc("course_workspace_navigation", { p_run_id: run })
+        .abortSignal(signal);
+      if (error) throw error;
+      return courseWorkspaceNavigationSchema.parse(data);
+    },
+    staleTime: 0,
+    refetchOnMount: "always",
     retry: false,
   });
 /** Current course grades are permission-projected and paginated by the server. */

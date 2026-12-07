@@ -1173,9 +1173,11 @@ export function JobDocuments({
 function LinkedDocument({
   actor,
   id: linkedId,
+  listPath,
 }: {
   actor: string;
   id: string;
+  listPath: string;
 }) {
   const { t } = useTranslation("files");
   const valid = z.uuid().safeParse(linkedId).success;
@@ -1190,7 +1192,7 @@ function LinkedDocument({
   const file = document.data;
   return (
     <>
-      <Link className="text-link" to="/files">
+      <Link className="text-link" to={listPath}>
         {t("allFiles")}
       </Link>
       {!valid ? (
@@ -1215,8 +1217,10 @@ function LinkedDocument({
   );
 }
 
-/** Browse the server-backed file catalogue or open one authorised linked file. */
-export function FilesPage() {
+/** Both entry points browse the same server-authorised catalogue for this account. */
+export function FilesPage({
+  entry = "personal",
+}: { entry?: "personal" | "operations" } = {}) {
   const { t } = useTranslation("files");
   const { session } = useAuth();
   const { pathname, hash, search, state } = useLocation();
@@ -1279,8 +1283,12 @@ export function FilesPage() {
   return (
     <>
       <PageHeading
-        title={t("title")}
-        description={t("description")}
+        title={t(entry === "operations" ? "translation:adminFiles" : "title")}
+        description={t(
+          entry === "operations"
+            ? "translation:adminDestination_files"
+            : "description",
+        )}
         action={
           <div className="files-header-actions">
             {canViewContracts && (
@@ -1297,7 +1305,11 @@ export function FilesPage() {
       />
       <section className="panel">
         {documentId !== null ? (
-          <LinkedDocument actor={session!.user.id} id={documentId} />
+          <LinkedDocument
+            actor={session!.user.id}
+            id={documentId}
+            listPath={pathname}
+          />
         ) : (
           <DocumentExplorer
             key={session!.user.id}

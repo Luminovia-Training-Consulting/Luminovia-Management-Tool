@@ -165,6 +165,76 @@ it("pauses private reads and realtime on exit and restores the draft only after 
   expect(screen.queryByLabelText("Message")).toBeNull();
 });
 
+it("pauses a background tab and ignores pre-hide permissions and history until both foreground reads complete", async () => {
+  const visibility = vi
+    .spyOn(document, "visibilityState", "get")
+    .mockReturnValue("hidden");
+  function setVisible(visible: boolean) {
+    act(() => {
+      visibility.mockReturnValue(visible ? "visible" : "hidden");
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
+  }
+  try {
+    show();
+    expect(fake.rpc).not.toHaveBeenCalled();
+    expect(fake.channel).not.toHaveBeenCalled();
+    setVisible(true);
+    const user = userEvent.setup();
+    await user.type(await screen.findByLabelText("Message"), "My unsent draft");
+    const oldSignal = fake.on.mock.calls[0][2];
+    const original = fake.rpc.getMockImplementation()!;
+    const roomReads: Array<() => void> = [];
+    let releaseHistory!: () => void;
+    fake.rpc.mockImplementation((name, args) => {
+      if (name === "course_chat_rooms")
+        return new Promise((resolve) => {
+          roomReads.push(() => resolve(original(name, args)));
+        });
+      if (name === "course_chat_messages")
+        return new Promise((resolve) => {
+          releaseHistory = () => resolve({ data: [], error: null });
+        });
+      return original(name, args);
+    });
+    void client.invalidateQueries({
+      queryKey: ["course-chat-rooms", "learner", "course-a"],
+    });
+    await waitFor(() => expect(roomReads).toHaveLength(1));
+    setVisible(false);
+    expect(fake.removeChannel).toHaveBeenCalledOnce();
+    const hiddenCalls = fake.rpc.mock.calls.length;
+    oldSignal();
+    await act(async () => {
+      await client.refetchQueries({ type: "active" });
+    });
+    expect(fake.rpc).toHaveBeenCalledTimes(hiddenCalls);
+    setVisible(true);
+    await waitFor(() => expect(roomReads).toHaveLength(2));
+    await act(async () => {
+      roomReads[0]();
+    });
+    expect(fake.channel).toHaveBeenCalledTimes(1);
+    expect(screen.queryByText("Fictional course question")).toBeNull();
+    expect(screen.queryByLabelText("Message")).toBeNull();
+    await act(async () => {
+      roomReads[1]();
+    });
+    await waitFor(() => expect(releaseHistory).toBeTypeOf("function"));
+    expect(screen.queryByText("Fictional course question")).toBeNull();
+    expect(screen.queryByLabelText("Message")).toBeNull();
+    await act(async () => {
+      releaseHistory();
+    });
+    expect(await screen.findByLabelText("Message")).toHaveValue(
+      "My unsent draft",
+    );
+    expect(screen.queryByText("Fictional course question")).toBeNull();
+  } finally {
+    visibility.mockRestore();
+  }
+});
+
 it("opens a dedicated participant channel through the course-specific action", async () => {
   fake.internalEdition = false;
   fake.roomAvailable = false;

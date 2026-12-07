@@ -302,7 +302,7 @@ export function CoursesPage() {
   const client = useQueryClient();
   const online = useOnline();
   const [search, setSearch] = useState("");
-  const [toolsUsed, setToolsUsed] = useState(false);
+  const [planningOpen, setPlanningOpen] = useState(false);
   const searchField = useRef<HTMLInputElement>(null);
   const needle = useDeferredValue(search).trim().toLowerCase();
   const [phase, setPhase] = useState<CoursePhaseSelection>("all");
@@ -424,10 +424,10 @@ export function CoursesPage() {
       tab === "templates" ||
       params.has("template") ||
       Boolean(creatorId));
-  // The Runs page still offers series creation under Course tools, even
+  // The Runs page still offers series creation from planning, even
   // when a reusable company template has not produced any runs yet.
   const companyLibraryForTools =
-    !needsCompanyLibrary && Boolean(templateCompanyId) && toolsUsed;
+    !needsCompanyLibrary && Boolean(templateCompanyId) && planningOpen;
   const companyLibrary = useQuery({
     ...templatesQuery(actor, templateCompanyId),
     enabled: needsCompanyLibrary || companyLibraryForTools,
@@ -1247,7 +1247,8 @@ export function CoursesPage() {
   const canPlanSeries =
     canCreateTemplate &&
     visibleTemplates.some((template) => !template.archived_at);
-  const showCourseTools = canOpenMaterials || Boolean(templateCompanyId);
+  const canOpenPlanning = manage || Boolean(templateCompanyId);
+  const planningLabel = t(manage ? "planningImport" : "coursePlanning");
   const activeFilters =
     Number(phase !== "all") +
     (manage
@@ -1281,36 +1282,103 @@ export function CoursesPage() {
       <PageHeading
         title={teachingCourseList ? t("translation:myCourses") : t("courses")}
         action={
-          showCourseTools && (
-            <div className="operations-header-actions">
-              {(tab === "templates" ? canCreateTemplate : manage) ? (
-                <Button
-                  disabled={!online}
-                  onClick={() => {
-                    if (tab === "templates") setTemplateEdit(null);
-                    else {
-                      editRun(null);
-                    }
-                  }}
-                >
-                  <Plus size={17} />
-                  {t(tab === "templates" ? "newTemplate" : "newCourse")}
-                </Button>
-              ) : null}
-              <details
-                className="course-tools"
-                onToggle={(event) => {
-                  if (
-                    event.target === event.currentTarget &&
-                    event.currentTarget.open
-                  )
-                    setToolsUsed(true);
-                }}
+          (tab === "templates" ? canCreateTemplate : manage) && (
+            <Button
+              disabled={!online}
+              onClick={() => {
+                if (tab === "templates") setTemplateEdit(null);
+                else {
+                  editRun(null);
+                }
+              }}
+            >
+              <Plus size={17} />
+              {t(tab === "templates" ? "newTemplate" : "newCourse")}
+            </Button>
+          )
+        }
+      />
+      {unavailableRunLink && (
+        <Notice kind="error">
+          <span>{t("courseLinkUnavailable")}</span>
+          <Button
+            type="button"
+            variant="secondary"
+            onClick={() =>
+              setParams(
+                (previous) => {
+                  const next = new URLSearchParams(previous);
+                  next.delete("run");
+                  next.delete("editRun");
+                  next.delete("editSeries");
+                  return next;
+                },
+                { replace: true },
+              )
+            }
+          >
+            {t("dismissCourseLink")}
+          </Button>
+        </Notice>
+      )}
+      <section className="panel course-toolbar" aria-label={t("catalogue")}>
+        {(manage || companyViewer || canOpenMaterials || canOpenPlanning) && (
+          <div className="course-catalogue-navigation">
+            {(manage || companyViewer) && (
+              <div
+                className="course-view-switch"
+                role="group"
+                aria-label={t("catalogue")}
               >
-                <summary className="button button-secondary">
-                  {t("courseTools")}{" "}
-                  <ChevronDown size={16} aria-hidden="true" />
-                </summary>
+                <Button
+                  variant="navigation"
+                  aria-pressed={tab === "runs"}
+                  onClick={() => setTab("runs")}
+                >
+                  {t("runs")}
+                </Button>
+                <Button
+                  variant="navigation"
+                  aria-pressed={tab === "templates"}
+                  onClick={() => setTab("templates")}
+                >
+                  {t("templates")}
+                </Button>
+              </div>
+            )}
+            <div className="course-catalogue-links">
+              {canOpenMaterials && (
+                <Button asChild variant="secondary">
+                  <Link to="/learning?view=materials">
+                    <BookOpen size={16} aria-hidden="true" />
+                    {t("learning:materialLibrary")}
+                  </Link>
+                </Button>
+              )}
+              {canOpenPlanning && (
+                <Button
+                  type="button"
+                  variant="secondary"
+                  aria-expanded={planningOpen}
+                  aria-controls="course-catalogue-planning"
+                  onClick={() => setPlanningOpen(!planningOpen)}
+                >
+                  <CalendarDays size={16} aria-hidden="true" />
+                  {planningLabel}
+                </Button>
+              )}
+            </div>
+          </div>
+        )}
+        {canOpenPlanning && (
+          <section
+            id="course-catalogue-planning"
+            className="course-planning-panel"
+            hidden={!planningOpen}
+            aria-label={planningLabel}
+          >
+            {planningOpen && (
+              <>
                 <div className="course-tools-actions">
                   {manage && tab === "runs" && (
                     <Button
@@ -1426,13 +1494,6 @@ export function CoursesPage() {
                       {t("courseSeries:title")}
                     </Button>
                   )}
-                  {canOpenMaterials && (
-                    <Button asChild variant="secondary">
-                      <Link to="/learning?view=materials">
-                        {t("learning:materialLibrary")}
-                      </Link>
-                    </Button>
-                  )}
                   {manage && tab === "templates" && (
                     <TableImport
                       inDialog
@@ -1470,68 +1531,20 @@ export function CoursesPage() {
                     />
                   )}
                 </div>
-                {toolsUsed &&
-                  (manage ? tab === "runs" : Boolean(templateCompanyId)) && (
-                    <Suspense fallback={null}>
-                      <CourseCreatorDraftLibrary
-                        actor={actor}
-                        courseOnly={!manage}
-                        hideWhenEmpty
-                        onOpen={openCreator}
-                        onContinue={continueCreator}
-                      />
-                    </Suspense>
-                  )}
-              </details>
-            </div>
-          )
-        }
-      />
-      {unavailableRunLink && (
-        <Notice kind="error">
-          <span>{t("courseLinkUnavailable")}</span>
-          <Button
-            type="button"
-            variant="secondary"
-            onClick={() =>
-              setParams(
-                (previous) => {
-                  const next = new URLSearchParams(previous);
-                  next.delete("run");
-                  next.delete("editRun");
-                  next.delete("editSeries");
-                  return next;
-                },
-                { replace: true },
-              )
-            }
-          >
-            {t("dismissCourseLink")}
-          </Button>
-        </Notice>
-      )}
-      <section className="panel course-toolbar" aria-label={t("catalogue")}>
-        {(manage || companyViewer) && (
-          <div
-            className="course-view-switch"
-            role="group"
-            aria-label={t("catalogue")}
-          >
-            <Button
-              variant="navigation"
-              aria-pressed={tab === "runs"}
-              onClick={() => setTab("runs")}
-            >
-              {t("runs")}
-            </Button>
-            <Button
-              variant="navigation"
-              aria-pressed={tab === "templates"}
-              onClick={() => setTab("templates")}
-            >
-              {t("templates")}
-            </Button>
-          </div>
+                {(manage ? tab === "runs" : Boolean(templateCompanyId)) && (
+                  <Suspense fallback={null}>
+                    <CourseCreatorDraftLibrary
+                      actor={actor}
+                      courseOnly={!manage}
+                      hideWhenEmpty
+                      onOpen={openCreator}
+                      onContinue={continueCreator}
+                    />
+                  </Suspense>
+                )}
+              </>
+            )}
+          </section>
         )}
         <div className="result-tools course-search-row">
           {companyViewer &&

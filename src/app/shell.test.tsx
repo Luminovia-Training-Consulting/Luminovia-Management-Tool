@@ -246,6 +246,10 @@ function setup(
                   path="admin/platform"
                   element={<AdministrationSection area="platform" />}
                 />
+                <Route
+                  path="admin/platform/files"
+                  element={<NavigationTarget />}
+                />
                 <Route path="admin/clients" element={<NavigationTarget />} />
                 <Route path="changes" element={<NavigationTarget />} />
                 <Route path="changes/:id" element={<NavigationTarget />} />
@@ -383,7 +387,7 @@ it("guest-only navigation exposes own profile/settings/help and no operational c
   expect(document.querySelector(".notification-menu")).toBeNull();
   const sidebar = screen.getByRole("complementary");
   expect(
-    within(sidebar).queryByRole("link", { name: "Dateien" }),
+    within(sidebar).queryByRole("link", { name: /Dateien/ }),
   ).not.toBeInTheDocument();
   expect(
     within(sidebar).getByRole("link", { name: "Mein Profil" }),
@@ -420,8 +424,29 @@ it.each(["admin", "management"])(
     expect(
       screen.getByRole("link", { name: /^Leitstand(?: |$)/ }),
     ).toHaveAttribute("href", "/control-center");
+    const files = screen.getByRole("link", { name: /^Zugängliche Dateien\b/ });
+    expect(files).toHaveAttribute("href", "/admin/platform/files");
+    await user.click(files);
+    expect(await screen.findByLabelText("Fixture location")).toHaveTextContent(
+      "/admin/platform/files",
+    );
+    expect(
+      screen.getByRole("link", { name: /^Plattformbetrieb(?: |$)/ }),
+    ).toHaveAttribute("aria-current", "location");
   },
 );
+
+it("keeps the platform files branch unavailable to a user with unrelated management capabilities", async () => {
+  access.roles = ["management"];
+  access.permissions = ["support.manage"];
+  setup("/admin/platform/files", false);
+  expect(
+    await screen.findByRole("heading", {
+      name: "Diese Seite wurde nicht gefunden.",
+    }),
+  ).toBeVisible();
+  expect(screen.queryByLabelText("Fixture location")).not.toBeInTheDocument();
+});
 
 it.each(["admin", "management"])(
   "groups contract administration, changes and companies for %s",
@@ -599,20 +624,21 @@ describe("native mobile More navigation", () => {
     const menu = summary.closest("details")!;
     await user.click(summary);
     expect(menu).toHaveProperty("open", true);
-    const files = within(menu).getByRole("link", { name: "Dateien" });
-    for (let i = 0; i < 20 && document.activeElement !== files; i += 1) {
+    const calendar = within(menu).getByRole("link", { name: "Kalender" });
+    for (let i = 0; i < 20 && document.activeElement !== calendar; i += 1) {
       await user.tab();
     }
-    expect(files).toHaveFocus();
+    expect(calendar).toHaveFocus();
     await user.keyboard("{Enter}");
     expect(await screen.findByLabelText("Fixture location")).toHaveTextContent(
-      "/files",
+      "/calendar",
     );
     await waitFor(() => expect(menu).toHaveProperty("open", false));
     expect(summary).toHaveFocus();
   });
 
-  it("keeps profile and personal settings together in the account menu", async () => {
+  it("keeps profile, personal files and settings together in the account menu", async () => {
+    access.roles = ["lecturer"];
     const { user } = setup();
     const summary = screen.getByLabelText("Mehr");
     await user.click(summary);
@@ -623,11 +649,13 @@ describe("native mobile More navigation", () => {
     expect(
       within(menu).queryByRole("link", { name: "Mein Profil" }),
     ).toBeNull();
+    expect(within(menu).queryByRole("link", { name: /Dateien/ })).toBeNull();
     expect(screen.getByLabelText("Sprache")).not.toBeVisible();
     expect(screen.getByLabelText("Farbschema")).not.toBeVisible();
     const account =
       document.querySelector<HTMLDetailsElement>(".account-menu")!;
-    await user.click(account.querySelector("summary")!);
+    const accountSummary = account.querySelector("summary")!;
+    await user.click(accountSummary);
     expect(
       within(account).getByRole("link", { name: "Persönliche Einstellungen" }),
     ).toHaveAttribute("href", "/settings");
@@ -642,6 +670,15 @@ describe("native mobile More navigation", () => {
     expect(
       within(menu).getByRole("button", { name: "Abmelden" }).parentElement,
     ).toHaveClass("mobile-menu-footer");
+    const files = within(account).getByRole("link", { name: "Meine Dateien" });
+    expect(files).toHaveAttribute("href", "/files");
+    files.focus();
+    await user.keyboard("{Enter}");
+    expect(await screen.findByLabelText("Fixture location")).toHaveTextContent(
+      "/files",
+    );
+    expect(account).toHaveProperty("open", false);
+    expect(accountSummary).toHaveFocus();
   });
 
   it("does not rerender the shell while typing and clears the search when the account changes", async () => {
@@ -782,8 +819,10 @@ describe("Royal workspace sidebar preference", () => {
   it("starts with labelled navigation unless a collapsed preference was saved", async () => {
     const { user } = setup("/", false);
     const sidebar = screen.getByRole("complementary");
-    const files = within(sidebar).getByRole("link", { name: "Dateien" });
-    expect(files).toBeVisible();
+    expect(
+      within(sidebar).getByRole("link", { name: "Kalender" }),
+    ).toBeVisible();
+    expect(within(sidebar).queryByRole("link", { name: /Dateien/ })).toBeNull();
     expect(
       within(sidebar).getByRole("link", { name: "Luminovia Portal" }),
     ).toBeVisible();
@@ -802,7 +841,7 @@ describe("Royal workspace sidebar preference", () => {
 });
 it("lets participant-only accounts open their own profile without opening operational navigation", async () => {
   access.roles = ["participant"];
-  setup("/profile", false);
+  const { user } = setup("/profile", false);
   const sidebar = screen.getByRole("complementary", { name: "Menü" });
   expect(within(sidebar).getByRole("link", { name: "LMS" })).toHaveAttribute(
     "href",
@@ -815,6 +854,9 @@ it("lets participant-only accounts open their own profile without opening operat
     "/profile",
   );
   expect(within(sidebar).queryByRole("link", { name: "Aufträge" })).toBeNull();
+  const account = document.querySelector<HTMLDetailsElement>(".account-menu")!;
+  await user.click(account.querySelector("summary")!);
+  expect(within(account).queryByRole("link", { name: /Dateien/ })).toBeNull();
 });
 
 it("allows a participant's signed-in API explorer route", () => {

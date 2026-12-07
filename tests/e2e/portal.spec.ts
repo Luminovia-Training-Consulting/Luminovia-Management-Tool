@@ -184,7 +184,9 @@ test("section cards remain visible and file search clears its icon on desktop an
     await expect(courseSections.getByText("Klassenbuch", {exact: true})).toHaveCount(0);
     await page.goto("/lms");
     const lmsSections = page.getByRole("navigation", {name: "LMS-Bereiche"});
-    await lmsSections.getByRole("link", {name: "Klassenbuch"}).click();
+    await expect(lmsSections.getByRole("link", {name: "Kurse", exact: true})).toHaveAttribute("aria-current", "page");
+    await expect(lmsSections.getByRole("link", {name: "Klassenbuch"})).toHaveCount(0);
+    await page.goto("/lms?view=classLog");
     await expect(lmsSections.getByRole("link", {name: "Klassenbuch"})).toHaveAttribute("aria-current", "page");
 
     await page.goto("/assistance");

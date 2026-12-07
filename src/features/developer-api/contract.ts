@@ -225,6 +225,7 @@ import {
   internalWorkspaceResult,
 } from "./learning-contract.ts";
 import { z } from "zod";
+import { courseWorkspaceNavigationSchema } from "../learning/course-workspace-navigation-schema.ts";
 import {
   calendarColorsSchema,
   calendarExportSchema,
@@ -5446,6 +5447,14 @@ const nativePaths = {
     "Returns the actor-scoped course. Standard includes course details, sessions and eligible material shares. Contact information is available to authorised staff and company readers and can come from the course or its company. Learners also receive their own enrolment status. Active Premium enables the existing additional workspace projections. Learners have no roster, staff audit history, quiz answer indices or exam answer keys.",
     course,
     internalWorkspaceResult,
+  ),
+  "/rest/v1/rpc/course_workspace_navigation": rpc(
+    "readCourseWorkspaceNavigation",
+    "Standard LMS",
+    "Read the selected course's navigation flags",
+    "Returns current role and availability flags for one authorised internal course. Use these flags to show course tool links. The response has no roster, sessions, grades, exam documents or course content.",
+    course,
+    z.toJSONSchema(courseWorkspaceNavigationSchema),
   ),
   "/rest/v1/rpc/start_course_quiz_pool": rpc(
     "startCourseQuizPool",

@@ -42,7 +42,7 @@ test("course series reviews room collisions, creates exact drafts and resumes a 
   await page.getByRole("button", { name: "Anmelden", exact: true }).click();
   await expect(page).toHaveURL(/\/$/);
   await page.goto("/courses");
-  await page.getByText("Kurswerkzeuge", { exact: true }).click();
+  await page.getByRole("button", { name: "Planung und Import", exact: true }).click();
   await page
     .getByRole("button", { name: "Kursserie planen", exact: true })
     .click();

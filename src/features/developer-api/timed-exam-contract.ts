@@ -121,11 +121,18 @@ export function timedExamPaths(academy: boolean) {
     "/rest/v1/rpc/published_course_exam_results": post(
       "published_course_exam_results",
       "Read published examination results",
-      "Use the current account or an explicitly scoped participant. The optional organisation limits the result set. Returns only currently authorised published percentages with their arithmetic mean.",
-      z.strictObject({
-        p_user_id: z.uuid().nullish(),
-        p_organisation_id: z.uuid().nullish(),
-      }),
+      "Use the current account or an explicitly scoped participant. The optional organisation limits the result set. For one course, send its p_run_id and include p_user_id and p_organisation_id with UUIDs or explicit nulls. Returns currently authorised published percentages with the arithmetic mean for the selected scope.",
+      z.union([
+        z.strictObject({
+          p_user_id: z.uuid().nullish(),
+          p_organisation_id: z.uuid().nullish(),
+        }),
+        z.strictObject({
+          p_user_id: z.uuid().nullable(),
+          p_organisation_id: z.uuid().nullable(),
+          ...run,
+        }),
+      ]),
       examResultsSchema,
     ),
   };

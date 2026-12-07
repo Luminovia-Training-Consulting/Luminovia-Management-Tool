@@ -41,6 +41,31 @@ await withTestDatabase("course_readiness", async ({sql, actor}) => {
         checks++;
         console.log(`PASS ${name}`);
     };
+    await check("Readiness list keeps unscheduled, overlapping and exact-cutoff courses in schedule order", async () => {
+        const [organisation, template, empty, historic, boundary, overlap, upcoming, archived] =
+            Array.from({length: 8}, randomUUID);
+        // Keep writes and the read in one transaction so the 30-day cutoff is exact.
+        const listed = JSON.parse(await sql(`begin;
+            insert into public.organisations(id,name) values ('${organisation}','Fictional readiness dates');
+            insert into public.course_templates(id,title,syllabus) values ('${template}','Readiness dates','Date boundaries');
+            insert into public.course_runs(id,template_id,organisation_id)
+              select id,'${template}','${organisation}' from unnest(array[
+                '${empty}','${historic}','${boundary}','${overlap}','${upcoming}','${archived}']::uuid[]) id;
+            update public.course_runs set archived_at=now() where id='${archived}';
+            insert into public.course_sessions(course_run_id,starts_at,ends_at) values
+              ('${historic}',now()-interval '31 days',now()-interval '30 days 1 second'),
+              ('${boundary}',now()-interval '31 days',now()-interval '30 days'),
+              ('${overlap}',now()-interval '40 days',now()-interval '29 days'),
+              ('${overlap}',now()-interval '32 days',now()-interval '31 days'),
+              ('${upcoming}',now()+interval '1 day',now()+interval '2 days');
+            set local role authenticated;
+            set local request.jwt.claims=${quoteSql(JSON.stringify({sub:admin,aal:"aal1",role:"authenticated"}))};
+            select jsonb_agg(item->>'id' order by ordinal)
+            from jsonb_array_elements(public.course_readiness()) with ordinality snapshot(item,ordinal)
+            where item->>'id' in ('${empty}','${historic}','${boundary}','${overlap}','${upcoming}','${archived}');
+            rollback;`));
+        assert.deepEqual(listed, [empty, overlap, boundary, upcoming]);
+    });
     const read = async (who, run = null, aal = "aal1") => {
         const result = JSON.parse(await actor(
             who, `select public.course_readiness(${run ? quoteSql(run) : ""})`, aal,

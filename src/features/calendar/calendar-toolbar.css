@@ -480,6 +480,12 @@
   color: var(--on-brand);
 }
 
+.calendar-heading-actions {
+  display: flex;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+
 .calendar-course-plan {
   margin-block: 0.625rem 0.75rem;
 }
@@ -489,7 +495,10 @@
   flex-wrap: wrap;
   align-items: end;
   gap: 0.75rem;
-  margin-block-start: 0.75rem;
+}
+
+.calendar-course-plan .calendar-selection-help {
+  margin: 0.5rem 0 0;
 }
 
 .calendar-course-plan form > .field {

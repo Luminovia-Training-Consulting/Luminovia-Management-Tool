@@ -369,6 +369,74 @@ it("shows the published percentage, pass status and cross-course average", async
   expect(await screen.findByText("Average 75.5%")).toBeVisible();
   expect(screen.getByText(/82%.*Passed/)).toBeVisible();
   expect(screen.getByText(/69%.*Did not pass/)).toBeVisible();
+  expect(rpc).toHaveBeenCalledExactlyOnceWith("published_course_exam_results", {
+    p_user_id: null,
+    p_organisation_id: null,
+  });
+});
+
+it("requests the exact course and refreshes the result when changing courses", async () => {
+  await i18n.changeLanguage("en");
+  const published_at = "2026-11-23T10:00:00+10:00";
+  rpc
+    .mockResolvedValueOnce({
+      data: {
+        average: 82,
+        results: [
+          {
+            run_id: run,
+            course: "First course",
+            title: "Practical exam",
+            score: 82,
+            passed: true,
+            published_at,
+          },
+        ],
+      },
+      error: null,
+    })
+    .mockResolvedValueOnce({
+      data: {
+        average: 48,
+        results: [
+          {
+            run_id: version,
+            course: "Second course",
+            title: "Written exam",
+            score: 48,
+            passed: false,
+            published_at,
+          },
+        ],
+      },
+      error: null,
+    });
+  const view = (course: string) => (
+    <QueryClientProvider client={client}>
+      <PublishedExamResults actor={actor} run={course} />
+    </QueryClientProvider>
+  );
+  const rendered = render(view(run));
+  expect(
+    await screen.findByText("First course · Practical exam"),
+  ).toBeVisible();
+  expect(rpc).toHaveBeenNthCalledWith(1, "published_course_exam_results", {
+    p_user_id: null,
+    p_organisation_id: null,
+    p_run_id: run,
+  });
+  rendered.rerender(view(version));
+  expect(await screen.findByText("Second course · Written exam")).toBeVisible();
+  expect(rpc).toHaveBeenNthCalledWith(2, "published_course_exam_results", {
+    p_user_id: null,
+    p_organisation_id: null,
+    p_run_id: version,
+  });
+  expect(rpc).toHaveBeenCalledTimes(2);
+  expect(
+    screen.queryByText("First course · Practical exam"),
+  ).not.toBeInTheDocument();
+  expect(screen.queryByText(/Average/)).not.toBeInTheDocument();
 });
 
 it.each(["deadline", "replacement"] as const)(

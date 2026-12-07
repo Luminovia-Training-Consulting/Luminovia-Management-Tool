@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import {generateKeyPairSync, randomUUID} from "node:crypto";
 import {z} from "zod";
 import {courseXapiArchiveSchema} from "../src/features/learning/xapi-schema.ts";
+import {courseWorkspaceNavigationSchema} from "../src/features/learning/course-workspace-navigation-schema.ts";
 import {portalOpenApi} from "../src/features/developer-api/contract.ts";
 import {quoteSql as q, withTestDatabase} from "./testing/database.mjs";
 
@@ -88,6 +89,8 @@ await withTestDatabase("course_workspace", async ({sql, actor}) => {
     ]);
     const workspace = (who, course = run) =>
         rpc(who, "course_workspace", [q(course)]);
+    const navigation = (who, course = run) =>
+        rpc(who, "course_workspace_navigation", [q(course)]);
     const action = (who, name, payload = {}, version = 0, course = run) =>
         rpc(who, "course_workspace_action", [
             q(course),
@@ -119,6 +122,45 @@ await withTestDatabase("course_workspace", async ({sql, actor}) => {
             assert.equal((await rpc(foreign, "my_course_workspaces")).length, 0);
         },
     );
+    await check("Course navigation matches current workspace role and feature flags without loading its content", async () => {
+        const empty = randomUUID();
+        await sql(`insert into public.course_runs(id,template_id,organisation_id)
+            values (${q(empty)},${q(template)},${q(otherorg)});
+          insert into private.course_exam_settings(run_id,required)
+            values (${q(run)},true)`);
+        try {
+            for (const [who, course] of [[admin,run],[teacher,run],[learner,run],[client,run],[admin,current],[admin,empty]]) {
+                const full = await workspace(who, course);
+                const result = courseWorkspaceNavigationSchema.parse(await navigation(who, course));
+                assert.deepEqual(result, {
+                    access: Object.fromEntries(Object.keys(result.access).map((role) => [role, full.access[role]])),
+                    lms_enabled: full.lms_enabled,
+                    ended: full.ended,
+                    has_sessions: full.sessions.length > 0,
+                    exam_required: full.exams.required,
+                });
+                assert.ok(Buffer.byteLength(JSON.stringify(result)) < Buffer.byteLength(JSON.stringify(full)));
+            }
+            await assert.rejects(navigation(client, empty), /42501/);
+            await assert.rejects(navigation(foreign, run), /42501/);
+            await assert.rejects(navigation(learner, empty), /42501/);
+            const invoke = (method, headers = "{}") => actor(learner, `
+              set local request.path='/rpc/course_workspace_navigation';
+              set local request.method=${q(method)};
+              set local request.headers=${q(headers)};
+              select public.require_portal_access();
+              select public.course_workspace_navigation(${q(run)});`);
+            for (const method of ["GET", "HEAD", "POST"]) {
+                const payload = JSON.parse((await invoke(method)).trim());
+                assert.equal(payload.access.learner, true);
+            }
+            await assert.rejects(invoke("DELETE"), /42501/);
+            await assert.rejects(invoke("GET", '{"accept-profile":"private"}'), /42501/);
+        } finally {
+            await sql(`delete from private.course_exam_settings where run_id=${q(run)};
+                delete from public.course_runs where id=${q(empty)}`);
+        }
+    });
     await check("Company roster and PDFs only include current participants of that company", async () => {
         const completion = randomUUID();
         await sql(`insert into private.course_completion_records(id, run_id, user_id, snapshot)
@@ -1825,11 +1867,14 @@ await withTestDatabase("course_workspace", async ({sql, actor}) => {
             );
             await assert.rejects(workspace(client), /42501/);
             await assert.rejects(workspace(learner), /42501/);
+            await assert.rejects(navigation(client), /42501/);
+            await assert.rejects(navigation(learner), /42501/);
             await assert.rejects(gradebook(learner), /42501/);
             await sql(
                 `update public.profiles set active=false where id=${q(teacher)}`,
             );
             await assert.rejects(workspace(teacher), /42501/);
+            await assert.rejects(navigation(teacher), /42501/);
             await assert.rejects(gradebook(teacher), /42501/);
         },
     );

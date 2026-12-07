@@ -731,7 +731,7 @@ export function PublishedExamResults({
   const { t, i18n } = useTranslation("timedExam");
   const online = useOnline();
   const result = useQuery({
-    ...publishedExamResultsQuery(actor, participant, organisation),
+    ...publishedExamResultsQuery(actor, participant, organisation, run),
     enabled: online,
   });
   const rows =

@@ -20,21 +20,26 @@ export const timedExamQuery = (actor: string, course: string) =>
     },
   });
 
+/** Read either one course's released result or the authorised participant history. */
 export const publishedExamResultsQuery = (
   actor: string,
   participant?: string,
   organisation?: string,
+  run?: string,
 ) =>
   queryOptions({
-    queryKey: ["published-exam-results", actor, participant, organisation],
+    queryKey: ["published-exam-results", actor, participant, organisation, run],
     gcTime: 0,
     staleTime: 0,
     retry: false,
     queryFn: async () => {
-      const { data, error } = await db().rpc("published_course_exam_results", {
+      const args = {
         p_user_id: participant ?? null,
         p_organisation_id: organisation ?? null,
-      });
+      };
+      const { data, error } = await (run
+        ? db().rpc("published_course_exam_results", { ...args, p_run_id: run })
+        : db().rpc("published_course_exam_results", args));
       if (error) throw error;
       return examResultsSchema.parse(data);
     },

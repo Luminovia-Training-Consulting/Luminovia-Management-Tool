@@ -1335,6 +1335,82 @@ describe("connected course workspace", () => {
     ).not.toBeInTheDocument();
   });
 
+  it("loads the learner workspace once on attendance and refreshes it for observed exam changes", async () => {
+    fake.workspace.access = {
+      manager: false,
+      teacher: false,
+      staff: false,
+      client: false,
+      learner: true,
+      lms_enabled: true,
+    };
+    fake.workspace.sessions = [
+      {
+        id: "session-a",
+        starts_at: "2026-03-10T09:00:00Z",
+        ends_at: "2026-03-10T10:00:00Z",
+        attendance: null,
+        minutes: null,
+        version: 0,
+        can_check_in: false,
+        can_verify: false,
+      },
+    ];
+    const client = setup("#course-register");
+    const count = (rpc: string) =>
+      fake.rpc.mock.calls.filter(([name]) => name === rpc).length;
+    expect(
+      await screen.findByRole("heading", { name: "Meine Anwesenheit" }),
+    ).toBeVisible();
+    expect(count("course_exam_state")).toBe(0);
+    expect(count("course_workspace")).toBe(1);
+
+    // Opening exams discovers a known empty schedule for the first time.
+    const navigation = screen.getByRole("navigation", {
+      name: "Bereiche im Kursraum",
+    });
+    const examLink = navigation.querySelector<HTMLAnchorElement>(
+      'a[href$="#course-exam"]',
+    )!;
+    await userEvent.click(examLink);
+    await waitFor(() => expect(count("course_workspace")).toBe(2));
+    const key = ["timed-exam", "learner-a", "course-a"];
+    const refreshExam = async (value: unknown) => {
+      fake.learningReads.course_exam_state = value;
+      await act(async () => {
+        await client.invalidateQueries({ queryKey: key });
+      });
+    };
+    const stamp = "2026-03-10T09:00:00Z";
+    const exam = {
+      title: "PDF exam",
+      visible_from: stamp,
+      starts_at: stamp,
+      ends_at: stamp,
+      pass_percent: 60,
+      version: 1,
+      required: true,
+      published: false,
+      open: true,
+      grading_open: false,
+      can_submit: true,
+      can_grade: false,
+      submitted_at: null,
+      draft: null,
+      rows: [],
+    };
+    await refreshExam(exam);
+    await waitFor(() => expect(count("course_workspace")).toBe(3));
+    await refreshExam({ ...exam, open: false });
+    await waitFor(() => expect(count("course_workspace")).toBe(4));
+    await refreshExam({ ...exam, open: false });
+    expect(count("course_workspace")).toBe(4);
+    await refreshExam({ invalid: true });
+    await waitFor(() => expect(count("course_workspace")).toBe(5));
+    await refreshExam(null);
+    await waitFor(() => expect(count("course_workspace")).toBe(6));
+  });
+
   it("opens the current timed exam before the course overview has refreshed", async () => {
     fake.workspace.access = {
       ...fake.workspace.access,
@@ -1391,9 +1467,9 @@ describe("connected course workspace", () => {
     expect(
       await screen.findByRole("heading", { name: "Mini-Quiz" }),
     ).toBeVisible();
-    expect(screen.getByRole("link", { name: "Alle Kurse" })).toHaveAttribute(
+    expect(screen.getByRole("link", { name: "LMS-Kurse" })).toHaveAttribute(
       "href",
-      "/learning",
+      "/lms",
     );
     expect(
       screen.queryByRole("link", { name: "Kurs verwalten" }),
@@ -1452,7 +1528,49 @@ describe("connected course workspace", () => {
         staff: false,
         lms_enabled: premium,
       };
+      fake.workspace.sessions = [
+        {
+          id: "s1",
+          starts_at: "2026-03-10T09:00:00Z",
+          ends_at: "2026-03-10T10:00:00Z",
+          attendance: null,
+          minutes: null,
+          version: 0,
+          can_check_in: false,
+          can_verify: false,
+        },
+      ];
       setup("#course-overview");
+      const nav = await screen.findByRole("navigation", {
+        name: "Bereiche im Kursraum",
+      });
+      expect(
+        fake.rpc.mock.calls.some(([name]) => name === "course_readiness"),
+      ).toBe(false);
+      const desktop = within(
+        nav.querySelector<HTMLElement>(".course-room-desktop-navigation")!,
+      );
+      const teaching = within(
+        desktop.getByRole("group", { name: "Kurs & Unterricht" }),
+      );
+      expect(
+        teaching.getByRole("link", { name: "Klassenbuch" }),
+      ).toHaveAttribute(
+        "href",
+        "/courses/course-a/workspace#course-lesson-log",
+      );
+      expect(
+        teaching.getByRole("link", { name: "Anwesenheit" }),
+      ).toHaveAttribute("href", "/courses/course-a/workspace#course-register");
+      const organisation = desktop.getByRole("group", {
+        name: "Kursorganisation",
+      });
+      expect(
+        within(organisation).getByRole("link", { name: "Teilnehmende" }),
+      ).toBeVisible();
+      await userEvent.click(
+        within(organisation).getByRole("link", { name: "Kursbereitschaft" }),
+      );
       await waitFor(
         () =>
           expect(fake.rpc).toHaveBeenCalledWith("course_readiness", {
@@ -2101,9 +2219,9 @@ describe("connected course workspace", () => {
 });
 
 it.each([
-  ["teacher", "/courses"],
-  ["client", "/courses"],
-  ["learner", "/learning"],
+  ["teacher", "/lms"],
+  ["client", "/lms"],
+  ["learner", "/lms"],
 ] as const)(
   "links a standard course back to the right course list for %s",
   async (audience, target) => {
@@ -2118,7 +2236,7 @@ it.each([
     };
     setup();
     expect(
-      await screen.findByRole("link", { name: "Alle Kurse" }),
+      await screen.findByRole("link", { name: "LMS-Kurse" }),
     ).toHaveAttribute("href", target);
   },
 );

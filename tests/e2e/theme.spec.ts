@@ -100,8 +100,9 @@ test("section colours stay distinct and readable across the workspace in both th
 
         await page.goto("/lms");
         const lms = page.getByRole("navigation", { name: "LMS sections", exact: true });
-        await expect(lms.getByRole("link")).toHaveCount(9);
-        const lmsStripes = await navigationStripes(lms.getByRole("link"), 5);
+        await expect(lms.getByRole("link", { name: "Classes", exact: true })).toBeVisible();
+        await expect(lms.getByRole("link", { name: "Exams", exact: true })).toHaveCount(0);
+        const lmsStripes = await navigationStripes(lms.getByRole("link"), 4);
         await expect(lms.getByRole("link", { name: "Courses", exact: true })).toHaveAttribute("aria-current", "page");
         await expectAccessible(page, "LMS", theme);
 

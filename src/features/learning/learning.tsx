@@ -8,6 +8,7 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type ReactNode,
 } from "react";
@@ -25,9 +26,7 @@ import {
 } from "lucide-react";
 import { DateTime } from "luxon";
 import { useAuth } from "../auth/auth-context";
-import { isParticipantOnly } from "../auth/guest-navigation";
 import { useOnline } from "../../lib/online";
-import { userRolesQuery } from "../../lib/queries";
 import { dateTime, zonedInstant } from "../../lib/dates";
 import { Button } from "../../components/ui/button";
 import { Dialog } from "../../components/ui/dialog";
@@ -1214,6 +1213,25 @@ function CourseLessonLogSection({ course, actor }: WorkProps) {
   );
 }
 
+function CourseReadinessSection({ course, actor }: WorkProps) {
+  const { t } = useTranslation("learning");
+  return (
+    <section
+      id="course-readiness"
+      className="course-workspace-anchor"
+      tabIndex={-1}
+    >
+      <h2>{t("courseReadiness")}</h2>
+      {(course.access.manager || course.access.teacher) && (
+        <Link to={`/readiness/${course.id}`}>{t("openPreparationTasks")}</Link>
+      )}
+      <Suspense fallback={<Loading />}>
+        <CoursePreparationPanel run={course.id} actor={actor} />
+      </Suspense>
+    </section>
+  );
+}
+
 const StructuredDelivery = lazy(
   () => import("../training/structured-delivery"),
 );
@@ -1256,16 +1274,8 @@ function CourseSchedule({
 }
 
 /** Keep non-Premium course facts separate from learning files and interactions. */
-function CourseBasics({
-  course,
-  showCompanyPreparation,
-}: {
-  course: CourseWorkspace;
-  showCompanyPreparation: boolean;
-}) {
+function CourseBasics({ course }: { course: CourseWorkspace }) {
   const { t } = useTranslation("learning");
-  const { session } = useAuth();
-  const actor = session!.user.id;
   return (
     <section className="panel learning-panel">
       <h2>{t("courseOverview")}</h2>
@@ -1273,11 +1283,6 @@ function CourseBasics({
       <p className="preserve-text">{course.syllabus}</p>
       {course.delivery_type !== "online" && course.venue && (
         <p>{course.venue}</p>
-      )}
-      {showCompanyPreparation && !course.ended && (
-        <Suspense fallback={<Loading />}>
-          <CoursePreparationPanel run={course.id} actor={actor} />
-        </Suspense>
       )}
     </section>
   );
@@ -1381,6 +1386,96 @@ function useVisitedCourseSections(current: string) {
   return (section: string) => current === section || visited.includes(section);
 }
 
+function courseSectionFromHash(hash: string) {
+  return hash === "#course-preparation" ? "course-readiness" : hash.slice(1);
+}
+
+type RoomGroup = {
+  label: string;
+  tone: string;
+  sections: { id: string; label: string }[];
+};
+
+function CourseRoomNavigation({
+  groups,
+  currentSection,
+  children,
+}: {
+  groups: RoomGroup[];
+  currentSection: string;
+  children?: ReactNode;
+}) {
+  const { t } = useTranslation("learning");
+  const location = useLocation();
+  const navigate = useNavigate();
+  return (
+    <nav
+      id="course-room-navigation"
+      className="course-room-navigation"
+      aria-label={t("workspaceNavigation")}
+    >
+      <div className="course-room-mobile-navigation">
+        <Field id="course-room-section-select" label={t("workspaceSection")}>
+          <select
+            id="course-room-section-select"
+            value={currentSection}
+            onChange={(event) =>
+              void navigate({
+                pathname: location.pathname,
+                search: location.search,
+                hash: "#" + event.target.value,
+              })
+            }
+          >
+            {groups.map(({ label, sections }) => (
+              <optgroup key={label} label={label}>
+                {sections.map(({ id, label }) => (
+                  <option key={id} value={id}>
+                    {label}
+                  </option>
+                ))}
+              </optgroup>
+            ))}
+          </select>
+        </Field>
+        {children}
+      </div>
+      <div className="course-room-desktop-navigation">
+        {groups.map(({ label, tone, sections }) => (
+          <div
+            key={label}
+            className="course-room-nav-group"
+            data-tone={tone}
+            role="group"
+            aria-label={label}
+          >
+            <p>{label}</p>
+            <ul>
+              {sections.map(({ id, label }) => (
+                <li key={id}>
+                  <Link
+                    className="navigation-tile"
+                    to={{
+                      pathname: location.pathname,
+                      search: location.search,
+                      hash: "#" + id,
+                    }}
+                    aria-current={
+                      id === currentSection ? "location" : undefined
+                    }
+                  >
+                    {label}
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          </div>
+        ))}
+      </div>
+    </nav>
+  );
+}
+
 function CourseWorkspaceLayout({
   course,
   actor,
@@ -1396,7 +1491,6 @@ function CourseWorkspaceLayout({
 }) {
   const { t, i18n } = useTranslation("learning");
   const location = useLocation();
-  const navigate = useNavigate();
   const learner = course.access.learner;
   const editor = course.access.staff || course.access.client;
   const canEdit = academy !== "grace";
@@ -1421,14 +1515,34 @@ function CourseWorkspaceLayout({
     enabled: course.lms_enabled && online && examAccess,
   });
   const exam = examState.isError ? null : examState.data;
-  const examWindow = exam?.open;
+  const examObservation =
+    !examAccess || !course.lms_enabled || examState.isPending
+      ? undefined
+      : examState.isError
+        ? "error"
+        : !exam
+          ? "none"
+          : exam.open
+            ? "open"
+            : "closed";
+  const observedExam = useRef<{
+    actor: string;
+    course: string;
+    state: string;
+  } | null>(null);
   useEffect(() => {
-    if (online && learner) {
-      void queryClient.invalidateQueries({
-        queryKey: courseWorkspaceKey(actor, course.id),
-      });
-    }
-  }, [actor, course.id, examWindow, learner, online, queryClient]);
+    if (!learner || !online || examObservation === undefined) return;
+    if (
+      observedExam.current?.actor === actor &&
+      observedExam.current.course === course.id &&
+      observedExam.current.state === examObservation
+    )
+      return;
+    observedExam.current = { actor, course: course.id, state: examObservation };
+    void queryClient.invalidateQueries({
+      queryKey: courseWorkspaceKey(actor, course.id),
+    });
+  }, [actor, course.id, examObservation, learner, online, queryClient]);
   const hasPdfExam = academy
     ? Boolean(exam || course.exams.required || course.exams.can_edit || editor)
     : Boolean(canScheduleExam || exam || hasExamPaper);
@@ -1453,6 +1567,10 @@ function CourseWorkspaceLayout({
     course.sessions.length > 0;
   const ownAttendance = !hasRegister && learner && course.sessions.length > 0;
   const hasLessonLog = internal && hasRegister;
+  const hasReadiness =
+    internal &&
+    !course.ended &&
+    (course.access.manager || course.access.teacher || course.access.client);
   const viewClasses = editor || learner;
   const viewInstructors =
     internal || (academy === "active" && course.access.manager);
@@ -1476,7 +1594,12 @@ function CourseWorkspaceLayout({
       sections: [
         ["course-overview", t("courseOverview"), true],
         ["course-schedule", t("workspaceSchedule"), true],
-        ["course-register", t("myAttendance"), ownAttendance],
+        [
+          "course-register",
+          t(ownAttendance ? "myAttendance" : "workspaceRegister"),
+          hasRegister || ownAttendance,
+        ],
+        ["course-lesson-log", t("workspaceLessonLog"), hasLessonLog],
         ["course-curriculum", t("curriculum"), hasCurriculum],
         ["course-materials", t("workspaceMaterials"), true],
         ["course-chat", t("courseChat"), true],
@@ -1513,8 +1636,7 @@ function CourseWorkspaceLayout({
         ["course-participants", t("workspaceParticipants"), editor],
         ["course-classes", t("courseClassHeading"), viewClasses],
         ["course-instructors", t("workspaceInstructors"), viewInstructors],
-        ["course-register", t("workspaceRegister"), hasRegister],
-        ["course-lesson-log", t("workspaceLessonLog"), hasLessonLog],
+        ["course-readiness", t("courseReadiness"), hasReadiness],
         ["course-closeout", t("courseCloseout"), hasCloseout],
       ],
     },
@@ -1535,7 +1657,7 @@ function CourseWorkspaceLayout({
     hasExamResults;
   const requested = legacyExamResults
     ? "course-exam-results"
-    : location.hash.slice(1);
+    : courseSectionFromHash(location.hash);
   const currentSection =
     visibleGroups
       .flatMap(({ sections }) => sections)
@@ -1575,7 +1697,7 @@ function CourseWorkspaceLayout({
     : Infinity;
   useDeadlineClock(nextChange, setSessionClock);
   const classroom = courseClassroom(course);
-  const pageTarget = academy || learner ? "/learning" : "/courses";
+  const pageTarget = academy ? "/learning" : "/lms";
   const showManagementActions = internal && !learner && editor;
 
   const examDocuments = (
@@ -1640,7 +1762,7 @@ function CourseWorkspaceLayout({
         <Button asChild variant="ghost">
           <Link to={pageTarget}>
             <ChevronLeft size={18} aria-hidden="true" />
-            {t("back")}
+            {t(academy ? "back" : "lmsCourses")}
           </Link>
         </Button>
         <Button variant="secondary" onClick={refresh} disabled={refreshing}>
@@ -1702,82 +1824,23 @@ function CourseWorkspaceLayout({
         </div>
       )}
       <div className="course-room-layout">
-        <nav
-          id="course-room-navigation"
-          className="course-room-navigation"
-          aria-label={t("workspaceNavigation")}
+        <CourseRoomNavigation
+          groups={visibleGroups}
+          currentSection={currentSection}
         >
-          <div className="course-room-mobile-navigation">
-            <Field
-              id="course-room-section-select"
-              label={t("workspaceSection")}
-            >
-              <select
-                id="course-room-section-select"
-                value={currentSection}
-                onChange={(event) =>
-                  void navigate({
-                    pathname: location.pathname,
-                    search: location.search,
-                    hash: "#" + event.target.value,
-                  })
-                }
+          {currentSection === "course-overview" &&
+            (learner || (hasRegister && !showManagementActions)) && (
+              <Link
+                className="navigation-tile"
+                to={{
+                  search: location.search,
+                  hash: learner ? "#course-materials" : "#course-register",
+                }}
               >
-                {visibleGroups.map(({ label, sections }) => (
-                  <optgroup key={label} label={label}>
-                    {sections.map(({ id, label }) => (
-                      <option key={id} value={id}>
-                        {label}
-                      </option>
-                    ))}
-                  </optgroup>
-                ))}
-              </select>
-            </Field>
-            {currentSection === "course-overview" &&
-              (learner || (hasRegister && !showManagementActions)) && (
-                <Link
-                  className="navigation-tile"
-                  to={{
-                    search: location.search,
-                    hash: learner ? "#course-materials" : "#course-register",
-                  }}
-                >
-                  {t(learner ? "workspaceMaterials" : "workspaceRegister")}
-                </Link>
-              )}
-          </div>
-          <div className="course-room-desktop-navigation">
-            {visibleGroups.map(({ label, tone, sections }) => (
-              <div
-                key={label}
-                className="course-room-nav-group"
-                data-tone={tone}
-              >
-                <p>{label}</p>
-                <ul>
-                  {sections.map(({ id, label }) => (
-                    <li key={id}>
-                      <Link
-                        className="navigation-tile"
-                        to={{
-                          pathname: location.pathname,
-                          search: location.search,
-                          hash: "#" + id,
-                        }}
-                        aria-current={
-                          id === currentSection ? "location" : undefined
-                        }
-                      >
-                        {label}
-                      </Link>
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            ))}
-          </div>
-        </nav>
+                {t(learner ? "workspaceMaterials" : "workspaceRegister")}
+              </Link>
+            )}
+        </CourseRoomNavigation>
         <div className="course-room-content">
           <div
             className={sectionClass("course-overview")}
@@ -1787,15 +1850,7 @@ function CourseWorkspaceLayout({
             {course.access.teacher && (
               <CourseTeachingChecklist course={course} classroom={classroom} />
             )}
-            <CourseBasics
-              course={course}
-              showCompanyPreparation={
-                __PORTAL_INTERNAL_EDITION__ &&
-                !academy &&
-                course.access.client &&
-                !course.access.staff
-              }
-            />
+            <CourseBasics course={course} />
             {__PORTAL_INTERNAL_EDITION__ &&
               !academy &&
               course.access.client &&
@@ -2126,6 +2181,9 @@ function CourseWorkspaceLayout({
                 academy={Boolean(academy)}
               />
             </div>
+          )}
+          {hasReadiness && currentSection === "course-readiness" && (
+            <CourseReadinessSection course={course} actor={actor} />
           )}
           {(hasRegister || ownAttendance) && (
             <div
@@ -2464,7 +2522,7 @@ function StandardCourseWorkspace({
   academy?: "active" | "grace";
 }) {
   const { t } = useTranslation("learning");
-  const { hash, search, pathname } = useLocation();
+  const { hash } = useLocation();
   const writable = academy !== "grace";
   const canManageEnrolments =
     writable && (course.access.manager || course.access.client);
@@ -2476,32 +2534,57 @@ function StandardCourseWorkspace({
   const hasLti = course.access.staff || course.access.learner;
   const hasClass =
     course.access.manager || course.access.client || course.access.teacher;
-  const sections = [
-    ["course-overview", "courseOverview", true],
-    ["course-schedule", "workspaceSchedule", true],
-    ["course-materials", "workspaceMaterials", true],
-    ["course-enrolments", "workspaceEnrolments", canManageEnrolments],
-    [
-      "course-participants",
-      "workspaceParticipants",
-      canManageEnrolments || hasRegister,
-    ],
-    ["course-classes", "courseClassHeading", hasClass],
-    [
-      "course-instructors",
-      "workspaceInstructors",
-      Boolean(academy && course.access.manager && writable),
-    ],
-    [
-      "course-register",
-      ownAttendance ? "myAttendance" : "workspaceRegister",
-      hasRegister || ownAttendance,
-    ],
-    ["course-lesson-log", "workspaceLessonLog", internal && hasRegister],
-    ["course-lti", "ltiTools", hasLti],
+  const hasReadiness = internal && !course.ended && hasClass;
+  const groups = [
+    {
+      label: t("workspaceCourseGroup"),
+      tone: "blue",
+      sections: [
+        ["course-overview", "courseOverview", true],
+        ["course-schedule", "workspaceSchedule", true],
+        [
+          "course-register",
+          ownAttendance ? "myAttendance" : "workspaceRegister",
+          hasRegister || ownAttendance,
+        ],
+        ["course-lesson-log", "workspaceLessonLog", internal && hasRegister],
+        ["course-materials", "workspaceMaterials", true],
+        ["course-lti", "ltiTools", hasLti],
+      ],
+    },
+    {
+      label: t("workspaceManagementGroup"),
+      tone: "mint",
+      sections: [
+        ["course-readiness", "courseReadiness", hasReadiness],
+        ["course-classes", "courseClassHeading", hasClass],
+        [
+          "course-participants",
+          "workspaceParticipants",
+          canManageEnrolments || hasRegister,
+        ],
+        ["course-enrolments", "workspaceEnrolments", canManageEnrolments],
+        [
+          "course-instructors",
+          "workspaceInstructors",
+          Boolean(academy && course.access.manager && writable),
+        ],
+      ],
+    },
   ] as const;
+  const visibleGroups = groups
+    .map(({ label, tone, sections }) => ({
+      label,
+      tone,
+      sections: sections
+        .filter(([, , visible]) => visible)
+        .map(([id, key]) => ({ id, label: t(key) })),
+    }))
+    .filter(({ sections }) => sections.length > 0);
   const currentSection =
-    sections.find(([id, , available]) => available && hash === "#" + id)?.[0] ??
+    visibleGroups
+      .flatMap(({ sections }) => sections)
+      .find(({ id }) => courseSectionFromHash(hash) === id)?.id ??
     "course-overview";
   const visited = useVisitedCourseSections(currentSection);
   useCourseSectionScroll(currentSection);
@@ -2519,18 +2602,17 @@ function StandardCourseWorkspace({
         action={
           <div className="page-actions course-room-actions">
             <Button asChild variant="secondary">
-              <Link
-                to={
-                  internal && course.access.manager
-                    ? `/courses?run=${course.id}`
-                    : academy || course.access.learner
-                      ? "/learning"
-                      : "/courses"
-                }
-              >
-                {t(internal && course.access.manager ? "manageCourse" : "back")}
+              <Link to={academy ? "/learning" : "/lms"}>
+                {t(academy ? "back" : "lmsCourses")}
               </Link>
             </Button>
+            {internal && course.access.manager && (
+              <Button asChild variant="secondary">
+                <Link to={`/courses?run=${course.id}`}>
+                  {t("manageCourse")}
+                </Link>
+              </Button>
+            )}
           </div>
         }
       />
@@ -2544,30 +2626,12 @@ function StandardCourseWorkspace({
         </Notice>
       )}
       {internal && (
-        <nav
-          className="learning-action-row"
-          aria-label={t("workspaceNavigation")}
-        >
-          {sections.map(
-            ([id, label, available]) =>
-              available && (
-                <Button
-                  key={id}
-                  asChild
-                  variant={currentSection === id ? "default" : "secondary"}
-                >
-                  <Link
-                    to={{ pathname, search, hash: "#" + id }}
-                    aria-current={
-                      currentSection === id ? "location" : undefined
-                    }
-                  >
-                    {t(label)}
-                  </Link>
-                </Button>
-              ),
-          )}
-        </nav>
+        <div className="standard-room-navigation">
+          <CourseRoomNavigation
+            groups={visibleGroups}
+            currentSection={currentSection}
+          />
+        </div>
       )}
       <div
         id="course-overview"
@@ -2575,12 +2639,7 @@ function StandardCourseWorkspace({
         tabIndex={-1}
         hidden={sectionHidden("course-overview")}
       >
-        <CourseBasics
-          course={course}
-          showCompanyPreparation={
-            internal && course.access.client && !course.access.staff
-          }
-        />
+        <CourseBasics course={course} />
         {internal &&
           (course.contact ||
             course.meeting_link ||
@@ -2782,6 +2841,9 @@ function StandardCourseWorkspace({
       {course.access.learner && (
         <CourseWithdrawal course={course} actor={actor} academy={academy} />
       )}
+      {hasReadiness && currentSection === "course-readiness" && (
+        <CourseReadinessSection course={course} actor={actor} />
+      )}
       {(hasRegister || ownAttendance) && (
         <div
           id="course-register"
@@ -2850,7 +2912,6 @@ function ConnectedCourseWorkspace({
   const { id = "" } = useParams();
   const actor = useAuth().session!.user.id;
   const { t } = useTranslation("learning");
-  const roles = useQuery({ ...userRolesQuery(actor), enabled: !academy });
   const query = useQuery({
     ...courseWorkspaceQuery(actor, id),
     staleTime: 0,
@@ -2876,14 +2937,8 @@ function ConnectedCourseWorkspace({
         <PageHeading title={t("workspaceDisabledTitle")} />
         <Notice>{t("premiumOff")}</Notice>
         <Button asChild variant="secondary">
-          <Link
-            to={
-              academy || isParticipantOnly(roles.data)
-                ? "/learning"
-                : "/courses"
-            }
-          >
-            {t("back")}
+          <Link to={academy ? "/learning" : "/lms"}>
+            {t(academy ? "back" : "lmsCourses")}
           </Link>
         </Button>
       </section>

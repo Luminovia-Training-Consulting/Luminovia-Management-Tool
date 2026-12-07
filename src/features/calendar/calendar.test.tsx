@@ -1822,7 +1822,7 @@ it("uses the clicked clock time in the display zone and leaves the read-only glo
     "Australia/Brisbane",
   );
   expect(
-    screen.queryByText("Kurs aus dem Kalender planen"),
+    screen.queryByRole("button", { name: "Kurs planen" }),
   ).not.toBeInTheDocument();
   await user.click(screen.getByRole("button", { name: "Click time slot" }));
   const dialog = within(
@@ -1870,7 +1870,16 @@ it("opens a course draft from a selected calendar slot without saving a calendar
     await screen.findByLabelText("Kalenderanzeige in"),
     "Australia/Brisbane",
   );
-  await user.click(await screen.findByText("Kurs aus dem Kalender planen"));
+  const plan = await screen.findByRole("button", {
+    name: "Kurs planen",
+    expanded: false,
+  });
+  expect(plan.closest(".page-heading")).toContainElement(
+    screen.getByRole("heading", { level: 1 }),
+  );
+  expect(screen.queryByRole("region", { name: "Kurs planen" })).toBeNull();
+  await user.click(plan);
+  expect(plan).toHaveAttribute("aria-expanded", "true");
   await screen.findByText(/Wähle einen Unterrichtstag oder einen Zeitraum/);
   await user.click(screen.getByRole("button", { name: "Click time slot" }));
   const current = new URL(

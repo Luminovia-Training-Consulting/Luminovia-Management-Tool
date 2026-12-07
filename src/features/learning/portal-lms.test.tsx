@@ -2,14 +2,14 @@
 import { cleanup, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { MemoryRouter } from "react-router-dom";
+import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 import { afterEach, expect, it, vi } from "vitest";
 import i18n from "../../lib/i18n";
 import { PortalLms } from "./portal-lms";
 
 const roles = vi.hoisted(() => ({ value: ["client"] }));
 const permissions = vi.hoisted(() => ({ value: [] as string[] }));
-const workspace = vi.hoisted(() => vi.fn());
+const navigationRead = vi.hoisted(() => vi.fn());
 const samples = [
   {
     id: "course-one",
@@ -19,6 +19,7 @@ const samples = [
     ends_at: "2027-02-01T13:00:00Z",
     time_zone: "Europe/Berlin",
     instructor_names: ["Fictional Lecturer"],
+    syllabus: "Fictional lesson plan\nTwo practical exercises.",
     session_count: 3,
     elapsed_session_count: 1,
   },
@@ -51,10 +52,11 @@ vi.mock("./api", () => ({
     queryKey: ["courses", actor],
     queryFn: async () => samples,
   }),
-  courseWorkspaceQuery: (actor: string, id: string) => ({
+  courseWorkspaceNavigationQuery: (actor: string, id: string) => ({
     queryKey: ["workspace", actor, id],
-    queryFn: () => workspace(id),
-    staleTime: 15_000,
+    queryFn: () => navigationRead(id),
+    staleTime: 0,
+    refetchOnMount: "always",
   }),
 }));
 vi.mock("./learning-programs", () => ({
@@ -86,8 +88,13 @@ afterEach(() => {
   cleanup();
   roles.value = ["client"];
   permissions.value = [];
-  workspace.mockReset();
+  navigationRead.mockReset();
 });
+
+function Destination() {
+  const { pathname, hash } = useLocation();
+  return <h1>{pathname + hash}</h1>;
+}
 
 function mount(path = "/lms") {
   const client = new QueryClient({
@@ -96,7 +103,10 @@ function mount(path = "/lms") {
   render(
     <QueryClientProvider client={client}>
       <MemoryRouter initialEntries={[path]}>
-        <PortalLms />
+        <Routes>
+          <Route path="/lms" element={<PortalLms />} />
+          <Route path="/courses/:id/workspace" element={<Destination />} />
+        </Routes>
       </MemoryRouter>
     </QueryClientProvider>,
   );
@@ -112,6 +122,9 @@ it("lists company courses and retains the company-scoped programme catalogue", a
   ).toBeVisible();
   expect(within(cards).getByText("Fictional company")).toBeVisible();
   expect(
+    within(cards).getByRole("link", { name: "Course planning" }),
+  ).toHaveAttribute("href", "/courses");
+  expect(
     within(cards).getByRole("link", { name: /Open course · Fictional cloud/ }),
   ).toHaveAttribute("href", "/courses/course-one/workspace#course-overview");
   expect(cards.querySelectorAll("time")).toHaveLength(2);
@@ -120,7 +133,7 @@ it("lists company courses and retains the company-scoped programme catalogue", a
   expect(
     within(cards).getByRole("progressbar", { name: "Schedule progress" }),
   ).toHaveAttribute("aria-valuetext", "1 of 3 scheduled sessions elapsed");
-  expect(workspace).not.toHaveBeenCalled();
+  expect(navigationRead).not.toHaveBeenCalled();
   const navigation = within(
     screen.getByRole("navigation", { name: "LMS sections" }),
   );
@@ -136,12 +149,11 @@ it("lists company courses and retains the company-scoped programme catalogue", a
   expect(await screen.findByText("Company classes for fixture")).toBeVisible();
 });
 
-it("opens direct class and exam links only when the selected course permits the action", async () => {
+it("opens a bookmarked class only for the selected authorised course", async () => {
   await i18n.changeLanguage("en");
   roles.value = ["lecturer", "participant"];
-  workspace.mockImplementation(async (id: string) => ({
+  navigationRead.mockImplementation(async (id: string) => ({
     access: { staff: id === "course-one", learner: id === "course-two" },
-    exams: { can_edit: false, documents: [] },
     lms_enabled: id === "course-one",
   }));
   const user = userEvent.setup();
@@ -159,7 +171,18 @@ it("opens direct class and exam links only when the selected course permits the 
   expect(
     await screen.findByRole("link", { name: "Open class" }),
   ).toHaveAttribute("href", "/courses/course-one/workspace#course-classes");
-  await user.click(screen.getByRole("link", { name: "Exams" }));
+  expect(screen.queryByRole("link", { name: "Exams" })).toBeNull();
+});
+
+it("opens a bookmarked exam and hides the action when another course uses Standard", async () => {
+  await i18n.changeLanguage("en");
+  roles.value = ["lecturer", "participant"];
+  navigationRead.mockImplementation(async (id: string) => ({
+    access: { staff: id === "course-one", learner: id === "course-two" },
+    lms_enabled: id === "course-one",
+  }));
+  const user = userEvent.setup();
+  mount("/lms?view=exams&course=course-one");
   expect(
     await screen.findByRole("combobox", { name: "Choose a course" }),
   ).toHaveValue("course-one");
@@ -181,9 +204,8 @@ it("opens direct class and exam links only when the selected course permits the 
 
 it("shows the authorized syllabus for a company using a Standard course", async () => {
   await i18n.changeLanguage("en");
-  workspace.mockResolvedValue({
+  navigationRead.mockResolvedValue({
     access: { client: true },
-    syllabus: "Fictional lesson plan\nTwo practical exercises.",
     lms_enabled: false,
   });
   mount("/lms?view=curriculum");
@@ -212,12 +234,12 @@ it.each([
   async (_role, access, writable) => {
     await i18n.changeLanguage("en");
     roles.value = writable ? ["client"] : ["lecturer"];
-    workspace.mockResolvedValue({ access, sessions: [{}], lms_enabled: false });
-    mount("/lms?view=participants");
-    await userEvent.selectOptions(
-      await screen.findByRole("combobox", { name: "Choose a course" }),
-      "course-one",
-    );
+    navigationRead.mockResolvedValue({
+      access,
+      has_sessions: true,
+      lms_enabled: false,
+    });
+    mount("/lms?view=participants&course=course-one");
     expect(
       await screen.findByRole("link", { name: "Open participant list" }),
     ).toHaveAttribute(
@@ -248,13 +270,13 @@ it("does not load management tools for a participant-only account", async () => 
       name: /This page could not be found/,
     }),
   ).toBeVisible();
-  expect(workspace).not.toHaveBeenCalled();
+  expect(navigationRead).not.toHaveBeenCalled();
 });
 
 it("opens a course group chat only for an accessible Premium workspace", async () => {
   await i18n.changeLanguage("en");
   roles.value = ["client"];
-  workspace.mockImplementation(async (id: string) => ({
+  navigationRead.mockImplementation(async (id: string) => ({
     access: { client: true },
     lms_enabled: id === "course-one",
   }));
@@ -272,13 +294,32 @@ it("opens a course group chat only for an accessible Premium workspace", async (
   expect(screen.queryByRole("link", { name: "Open course chat" })).toBeNull();
 });
 
-it("shows the preparation checklist shortcut only to teaching staff", async () => {
+it("lets teaching staff search for a course and open its workspace directly", async () => {
   await i18n.changeLanguage("en");
   roles.value = ["lecturer"];
+  const user = userEvent.setup();
   mount();
+  const search = await screen.findByRole("searchbox", {
+    name: "Search courses",
+  });
   expect(
-    await screen.findByRole("link", { name: "Course readiness" }),
-  ).toHaveAttribute("href", "/lms?view=readiness");
+    screen.queryByRole("combobox", { name: "Choose a course" }),
+  ).toBeNull();
+  expect(screen.queryByRole("link", { name: "Course readiness" })).toBeNull();
+  await user.type(search, "nonexistent");
+  expect(screen.getByRole("status")).toHaveTextContent("No matching courses.");
+  await user.clear(search);
+  await user.type(search, "Fictional Lecturer");
+  expect(screen.queryByRole("heading", { name: samples[1].title })).toBeNull();
+  await user.click(
+    screen.getByRole("link", { name: /Open course · Fictional cloud/ }),
+  );
+  expect(
+    await screen.findByRole("heading", {
+      name: "/courses/course-one/workspace#course-overview",
+    }),
+  ).toBeVisible();
+  expect(navigationRead).not.toHaveBeenCalled();
 });
 
 it.each([
@@ -290,9 +331,9 @@ it.each([
   async (role, access, action) => {
     await i18n.changeLanguage("en");
     roles.value = [role];
-    workspace.mockResolvedValue({
+    navigationRead.mockResolvedValue({
       access,
-      sessions: [{ id: "session-one" }],
+      has_sessions: true,
       lms_enabled: false,
     });
     mount("/lms?view=attendance&course=course-one");
@@ -311,36 +352,27 @@ it.each([
   },
 );
 
-it("uses the grouped section selector and rejects unknown courses before making a workspace read", async () => {
+it("rejects unknown courses on old tool bookmarks before making a navigation read", async () => {
   await i18n.changeLanguage("en");
-  mount("/lms?course=unknown-course");
-  const section = await screen.findByRole("combobox", {
-    name: "Choose an LMS section",
-  });
-  await userEvent.selectOptions(section, "attendance");
+  mount("/lms?view=attendance&course=unknown-course");
   expect(
     await screen.findByText(/The linked course is unavailable/),
   ).toBeVisible();
-  expect(workspace).not.toHaveBeenCalled();
+  expect(navigationRead).not.toHaveBeenCalled();
   expect(
     screen.queryByRole("link", { name: "Open attendance register" }),
   ).toBeNull();
 });
 
-it("keeps the selected Premium course when going from activities to grades", async () => {
+it("uses the selected Premium course for a bookmarked grades view", async () => {
   await i18n.changeLanguage("en");
   roles.value = ["lecturer"];
-  workspace.mockResolvedValue({
+  navigationRead.mockResolvedValue({
     access: { teacher: true, staff: true },
     lms_enabled: true,
     ended: true,
   });
-  const user = userEvent.setup();
-  mount("/lms?view=activities&course=course-one");
-  expect(
-    await screen.findByRole("link", { name: "Open learning activities" }),
-  ).toHaveAttribute("href", "/courses/course-one/workspace#course-learning");
-  await user.click(screen.getByRole("link", { name: "Gradebook" }));
+  mount("/lms?view=grades&course=course-one");
   expect(
     await screen.findByRole("link", { name: "Open weighted grades" }),
   ).toHaveAttribute(

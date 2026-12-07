@@ -553,6 +553,22 @@ for (const edition of ["customer-self-hosted", "customer-managed"] as const) {
       expect(write.responses).not.toHaveProperty("200");
     });
 
+    it("distinguishes one-course exam result requests from the history request", () => {
+      const path = "/rest/v1/rpc/published_course_exam_results";
+      const schema =
+        spec.paths[path].post.requestBody.content["application/json"].schema;
+      expect(schema).toMatchObject({
+        anyOf: [
+          { additionalProperties: false },
+          {
+            required: ["p_user_id", "p_organisation_id", "p_run_id"],
+            properties: { p_run_id: { type: "string", format: "uuid" } },
+            additionalProperties: false,
+          },
+        ],
+      });
+    });
+
     it("advertises the private receipt in the dedicated catalogue only", () => {
       const path = "/rest/v1/rpc/academy_licence_receipt";
       const read = spec.paths[path].post;

@@ -101,7 +101,7 @@ test("retained course editing preserves exact timestamps and reviewed schedule c
         await tools.click();
         await page.getByLabel("Kalenderanzeige in").selectOption("Australia/Brisbane");
         await tools.click();
-        await page.getByText("Kurs aus dem Kalender planen", {exact: true}).press("Enter");
+        await page.getByRole("button", {name: "Kurs planen", exact: true}).press("Enter");
         await page.getByLabel("Unterrichtstag", {exact: true}).fill("2030-11-03");
         await page.getByRole("button", {name: "Kursentwurf öffnen", exact: true}).click();
         const calendarDraft = page.getByRole("dialog", {name: "Kurs- und Auftragsassistent starten", exact: true});

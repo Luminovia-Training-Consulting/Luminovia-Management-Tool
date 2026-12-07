@@ -1,6 +1,6 @@
 /** Participant course rooms use scoped history, scan-gated uploads and confirmed posting. */
 import { useRequestKey } from "../../lib/request-key";
-import { useId, useMemo, useRef, useState } from "react";
+import { useId, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { Button } from "../../components/ui/button";
@@ -32,6 +32,11 @@ type Message = {
   attachment: CourseChatFile | null;
 };
 const messagesPerPage = 50;
+
+function subscribeToVisibility(callback: () => void) {
+  document.addEventListener("visibilitychange", callback);
+  return () => document.removeEventListener("visibilitychange", callback);
+}
 
 /** Resolve room access independently from message history and drop the thread on denial. */
 export function CourseChat({
@@ -65,18 +70,24 @@ export function CourseChat({
   });
   const roomField = useId();
   const [selected, setSelected] = useState<string | null>(null);
-  const roomsKey = ["course-chat-rooms", actor, run];
+  const visible = useSyncExternalStore(
+    subscribeToVisibility,
+    () => document.visibilityState !== "hidden",
+    () => false,
+  );
+  const reading = online && active && visible;
+  const [visit, setVisit] = useState({ reading, sequence: 0 });
+  if (visit.reading !== reading) {
+    setVisit({ reading, sequence: visit.sequence + (reading ? 1 : 0) });
+  }
+  // An old in-flight read must never confirm renewed access or restore stale history.
   const rooms = useQuery({
-    queryKey: roomsKey,
-    // Permission revalidation also matters when the returned room list is identical.
-    notifyOnChangeProps: [
-      "data",
-      "error",
-      "status",
-      "dataUpdatedAt",
-      "fetchStatus",
-    ],
-    enabled: online && active,
+    queryKey: ["course-chat-rooms", actor, run, roomField, visit.sequence],
+    enabled: reading,
+    placeholderData: (previous, previousQuery) =>
+      previousQuery?.queryKey[1] === actor && previousQuery.queryKey[2] === run
+        ? previous
+        : undefined,
     queryFn: async () => {
       const { data, error } = await db().rpc("course_chat_rooms", {
         p_run_id: run,
@@ -89,14 +100,11 @@ export function CourseChat({
     // The open course is revalidated frequently. Discard its private cache on exit.
     gcTime: 0,
     retry: false,
-    refetchInterval: active ? 3000 : false,
+    refetchInterval: reading ? 3000 : false,
   });
-  // Recheck room access when returning to a previously opened tab. Keep the
-  // composer mounted during that check so a successful read restores its draft.
-  const roomReads = client.getQueryState(roomsKey)?.dataUpdateCount ?? 0;
-  const [visit, setVisit] = useState({ active, baseline: roomReads });
-  if (visit.active !== active) setVisit({ active, baseline: roomReads });
-  const verified = active && visit.active && roomReads > visit.baseline;
+  // While rechecking, use the previous room only to keep its composer mounted.
+  const verified =
+    reading && visit.reading && rooms.isSuccess && !rooms.isPlaceholderData;
   const room =
     rooms.data?.find((candidate) => candidate.id === selected) ??
     rooms.data?.[0];
@@ -107,7 +115,7 @@ export function CourseChat({
       hidden={!active}
     >
       <h2>{t("title")}</h2>
-      {active && showProtection && (
+      {reading && showProtection && (
         <CourseChatProtection key={`${actor}:${run}`} actor={actor} run={run} />
       )}
       {!online || rooms.isError ? (
@@ -153,6 +161,7 @@ export function CourseChat({
             actor={actor}
             run={run}
             active={verified}
+            visit={roomField + ":" + visit.sequence}
             readOnly={readOnly}
           />
         </>
@@ -169,12 +178,14 @@ function CourseChatThread({
   actor,
   readOnly,
   active,
+  visit,
 }: {
   room: Room;
   run: string;
   actor: string;
   readOnly: boolean;
   active: boolean;
+  visit: string;
 }) {
   const { t, i18n } = useTranslation("courseChat");
   const messageDate = useMemo(
@@ -203,7 +214,7 @@ function CourseChatThread({
   const historyKey = ["course-chat-messages", actor, run, room.id];
   const liveConnected = useCourseChatLive(actor, run, room.id, active);
   const messages = useQuery({
-    queryKey: [...historyKey, before],
+    queryKey: [...historyKey, visit, before],
     enabled: active,
     queryFn: async () => {
       const { data, error } = await db().rpc("course_chat_messages", {

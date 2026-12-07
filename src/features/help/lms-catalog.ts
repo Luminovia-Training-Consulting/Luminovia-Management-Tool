@@ -52,7 +52,7 @@ const lmsHelpGuides: GuideModule[] = [
   },
   {
     id: "lms-teaching",
-    path: "/lms?view=exams",
+    path: "/lms",
     area: "courses",
     title: {
       de: "Unterricht im Kursraum vorbereiten",
@@ -66,14 +66,14 @@ const lmsHelpGuides: GuideModule[] = [
       de: [
         "Wähle unter LMS → Kurse den dir zugewiesenen Kurs. Prüfe die Termine, veröffentliche die Begrüßung und hinterlege bei Bedarf den Meetinglink.",
         "Lade die Unterlagen hoch. Nach der Format- und Inhaltsprüfung gib die richtige Fassung für die gewünschte Gruppe frei. Bei aktiviertem Malware-Schutz erfolgt eine zusätzliche Prüfung vor der Freigabe.",
-        "Gliedere den Kurs in Module und Lektionen und verwende Aufgaben oder Mini-Quiz für Übungen. Wähle unter LMS → Prüfungen den Kurs, um eine Klausur vorzubereiten oder Abgaben zu korrigieren. Im Klassenbuch dokumentierst du den Unterricht. Unter LMS → Kurschat findest du den Gruppenchat eines Premiumkurses.",
-        "Öffne LMS → Anwesenheitsliste, wähle den Kurs und danach den Termin, um Einträge zu erfassen. Teilnehmende sehen dort ihre eigene Anwesenheit. Die Liste ist auch in Standardkursen verfügbar.",
+        "Öffne im ausgewählten Kurs Aufgaben & Bewertungen für Übungen, Klausuren und Korrekturen. Unter Kurs & Unterricht findest du das Klassenbuch und bei einem Premiumkurs den Gruppenchat.",
+        "Öffne im Kurs die Anwesenheitsliste und wähle den Termin, um Einträge zu erfassen. Teilnehmende sehen dort ihre eigene Anwesenheit. Die Liste ist auch in Standardkursen verfügbar.",
       ],
       en: [
         "Choose your assigned course under LMS → Courses. Check the sessions, publish a welcome and add a meeting link if needed.",
         "Upload your materials. After format and content validation, share the correct version with the intended group. Malware scanning also applies if enabled for this installation.",
-        "Organise the course into modules and lessons and use tasks or mini quizzes for practice. Under LMS → Exams, choose the course to prepare an exam or grade submissions. Record lessons in the Class log. Find the group chat for a Premium course under LMS → Course chat.",
-        "Open LMS → Attendance, select the course and then the session to record attendance. Learners see their own record there. Attendance is available in Standard courses too.",
+        "In the selected course, open Assignments & assessments for practice, exams and grading. Find the class log and Premium group chat under Course & teaching.",
+        "Open Attendance in the course and select the session to record attendance. Learners see their own record there. Attendance is available in Standard courses too.",
       ],
     },
     problem: {

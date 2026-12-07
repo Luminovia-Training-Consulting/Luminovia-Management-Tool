@@ -166,6 +166,28 @@ it("opens the exact linked file without searching by the shared filename", async
   );
 });
 
+it("keeps linked files in the operations catalogue and uses ordinary actor-scoped discovery", async () => {
+  const linked = documents[1000];
+  const path = "/admin/platform/files";
+  state.rpc.mockReturnValue(
+    response({ items: [item()], has_more: false, next_cursor: null }),
+  );
+  mount(<FilesPage entry="operations" />, `${path}#document=${linked.id}`);
+  expect(
+    screen.getByRole("heading", { name: "Zugängliche Dateien" }),
+  ).toBeVisible();
+  expect(await screen.findByText(linked.original_name)).toBeVisible();
+  expect(state.rpc).not.toHaveBeenCalled();
+  await userEvent.click(screen.getByRole("link", { name: "Alle Dateien" }));
+  expect(screen.getByLabelText("Current URL")).toHaveTextContent(path);
+  expect(await screen.findByText(item().original_name)).toBeVisible();
+  expect(state.rpc).toHaveBeenCalledWith(
+    "document_discovery",
+    expect.objectContaining({ p_owner: null, p_job: null }),
+  );
+  expect(state.reads).not.toHaveBeenCalled();
+});
+
 it.each(["#", "?"])(
   "opens an uppercase document UUID in a %s link using the canonical identifier",
   async (separator) => {

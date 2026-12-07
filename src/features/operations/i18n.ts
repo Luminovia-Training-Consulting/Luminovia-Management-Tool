@@ -9,7 +9,8 @@ const pairs: Record<string, [string, string]> = {
     "{{count}} von {{total}} Einträgen angezeigt",
     "{{count}} of {{total}} entries shown",
   ],
-  courseTools: ["Kurswerkzeuge", "Course tools"],
+  planningImport: ["Planung und Import", "Planning and import"],
+  coursePlanning: ["Kursplanung", "Course planning"],
   courseMoreActions: ["Weitere Aktionen", "More actions"],
   courseFilters: ["Filter", "Filters"],
   courseNoMatches: [

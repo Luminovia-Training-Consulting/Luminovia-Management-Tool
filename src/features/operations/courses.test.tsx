@@ -457,7 +457,11 @@ it("recovers a server-saved creator draft and confirms the course with its recor
     templateId,
   );
   interval(dialog, "2030-04-01T09:00", "2030-04-01T10:00");
-  await within(dialog).findByText("Entwurf auf dem Server gespeichert.");
+  await within(dialog).findByText(
+    "Entwurf auf dem Server gespeichert.",
+    {},
+    { timeout: 5000 },
+  );
   expect(state.rpc).not.toHaveBeenCalledWith(
     "save_course_run",
     expect.anything(),
@@ -467,7 +471,7 @@ it("recovers a server-saved creator draft and confirms the course with its recor
 
   renderCourses();
   await userEvent.click(
-    screen.getByText("Kurswerkzeuge", { selector: "summary" }),
+    screen.getByRole("button", { name: "Planung und Import" }),
   );
   await userEvent.click(
     await screen.findByText("Kurs- und Auftragsentwürfe", {
@@ -539,9 +543,8 @@ it("ignores a calendar draft link without course-management permission", async (
 });
 
 it.each(["lecturer", "senior_lecturer"])(
-  "shows the course list itself to %s and puts the permitted materials link in Course tools",
+  "shows the course list and a direct materials link to %s",
   async (role) => {
-    const user = userEvent.setup();
     renderCourses({ roles: [role], permissions: [], runs: [run] });
 
     expect(
@@ -551,9 +554,9 @@ it.each(["lecturer", "senior_lecturer"])(
     expect(screen.queryByRole("link", { name: "Meine Kurse" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Aufträge" })).toBeNull();
     expect(screen.getByRole("searchbox", { name: "Suchen" })).toBeVisible();
-    await user.click(
-      screen.getByText("Kurswerkzeuge", { selector: "summary" }),
-    );
+    expect(
+      screen.queryByRole("button", { name: /Planung und Import|Kursplanung/ }),
+    ).toBeNull();
     expect(
       screen.getByRole("link", { name: "Kursmaterialien" }),
     ).toHaveAttribute("href", "/learning?view=materials");
@@ -564,7 +567,9 @@ it.each(["lecturer", "senior_lecturer"])(
 it("hides course tools when the account has no available actions", async () => {
   renderCourses({ roles: ["client"], permissions: [] });
   await screen.findByRole("heading", { name: "Kurse und Aufträge" });
-  expect(screen.queryByText("Kurswerkzeuge")).toBeNull();
+  expect(
+    screen.queryByRole("button", { name: /Planung und Import|Kursplanung/ }),
+  ).toBeNull();
   expect(screen.queryByRole("link", { name: "Meine Kurse" })).toBeNull();
 });
 
@@ -1118,9 +1123,7 @@ it("resumes an unpublished company draft started from an authorised company temp
   await waitFor(() => expect(dialog).not.toBeInTheDocument(), {
     timeout: 5000,
   });
-  await userEvent.click(
-    screen.getByText("Kurswerkzeuge", { selector: "summary" }),
-  );
+  await userEvent.click(screen.getByRole("button", { name: "Kursplanung" }));
   await userEvent.click(await screen.findByText("Gespeicherte Kursentwürfe"));
   await userEvent.click(
     await screen.findByRole(
@@ -3174,7 +3177,7 @@ it("keeps visible runs across company memberships without scanning unrelated met
     ),
   );
   await user.keyboard("{Escape}");
-  await user.click(screen.getByText("Kurswerkzeuge", { selector: "summary" }));
+  await user.click(screen.getByRole("button", { name: "Kursplanung" }));
   expect(
     await screen.findByRole("button", { name: "Kursserie planen" }),
   ).toBeVisible();
@@ -3208,16 +3211,18 @@ it.each(["lecturer", "participant"])(
   },
 );
 
-it("puts draft import and creator in course tools and hides the empty draft library", async () => {
+it("keeps planning and imports beside the catalogue and its empty draft library hidden", async () => {
   const client = renderCourses();
   const user = userEvent.setup();
   const name = "Kursentwürfe mit einem Termin importieren";
   expect(screen.getByRole("button", { name: "Kurs anlegen" })).toBeVisible();
-  const summary = screen.getByText("Kurswerkzeuge", { selector: "summary" });
-  const tools = summary.closest("details")!;
-  expect(tools).not.toHaveAttribute("open");
-  await user.click(summary);
-  expect(tools).toHaveAttribute("open");
+  const toggle = screen.getByRole("button", {
+    name: "Planung und Import",
+    expanded: false,
+  });
+  await user.click(toggle);
+  expect(toggle).toHaveAttribute("aria-expanded", "true");
+  const tools = screen.getByRole("region", { name: "Planung und Import" });
   await waitFor(() =>
     expect(client.getQueryData(["course-creator-drafts", actor, ""])).toEqual(
       [],

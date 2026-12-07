@@ -533,6 +533,15 @@ nav.learning-action-row > .button {
   padding: 0.4rem;
 }
 
+.standard-room-navigation .course-room-navigation {
+  position: static;
+}
+
+.standard-room-navigation .course-room-desktop-navigation {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr));
+  max-block-size: none;
+}
+
 .course-room-nav-group {
   padding: 0.3rem 0.3rem 0.45rem;
   border: 1px solid var(--line);

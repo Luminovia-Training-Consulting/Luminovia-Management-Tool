@@ -440,12 +440,13 @@ it.each(["lecturer", "senior_lecturer"])(
     const lms = within(
       await screen.findByRole("navigation", { name: "LMS-Bereiche" }),
     );
-    await user.click(lms.getByRole("link", { name: "Klassenbuch" }));
-    expect(
-      await screen.findByRole("heading", { name: "Fictional course delivery" }),
-    ).toBeVisible();
+    expect(lms.getByRole("link", { name: "Kurse" })).toHaveAttribute(
+      "aria-current",
+      "page",
+    );
+    expect(lms.queryByRole("link", { name: "Klassenbuch" })).toBeNull();
     expect(screen.getByLabelText("Current location")).toHaveTextContent(
-      /^\/lms\?view=classLog$/,
+      /^\/lms$/,
     );
     await user.click(sidebar.getByRole("link", { name: "Meine Kurse" }));
     expect(
@@ -455,9 +456,6 @@ it.each(["lecturer", "senior_lecturer"])(
         { timeout: 10000 },
       ),
     ).toBeVisible();
-    await user.click(
-      screen.getByText("Kurswerkzeuge", { selector: "summary" }),
-    );
     await user.click(screen.getByRole("link", { name: "Kursmaterialien" }));
     expect(
       await screen.findByRole("heading", {

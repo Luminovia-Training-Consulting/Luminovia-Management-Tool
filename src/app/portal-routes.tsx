@@ -605,6 +605,10 @@ export default function PortalRoutes() {
                 element={<SupportDeskPage staff />}
               />
               <Route
+                path="platform/files"
+                element={<FilesPage entry="operations" />}
+              />
+              <Route
                 path="finance"
                 element={<FinanceWorkspace scope="staff" />}
               >

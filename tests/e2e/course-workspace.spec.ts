@@ -281,19 +281,29 @@ async function reloadWithdrawnPackage(page: Page, format: "scorm" | "h5p") {
     expect(await response.json()).toMatchObject({packages: []});
 }
 
-test("the course menu groups tools and displays only the chosen section", async ({page}, info) => {
+test("the LMS opens one selected course and keeps each tool in its workspace", async ({page}, info) => {
     const f = await fixture();
     const workspace = `/courses/${f.run}/workspace`;
     await adminLogin(page, f.manager);
-    await page.goto(workspace);
+    await page.goto("/lms");
+    const search = page.getByRole("searchbox", {name: "Kurse suchen"});
+    await expect(search).toBeVisible();
+    expect(await search.evaluate((input) => {
+        const icon = input.parentElement!.querySelector("svg")!.getBoundingClientRect();
+        return input.getBoundingClientRect().left + Number.parseFloat(getComputedStyle(input).paddingInlineStart) > icon.right;
+    })).toBe(true);
+    await search.fill(f.token);
+    await expect(page.getByRole("heading", {name: f.title, exact: true})).toBeVisible();
+    await page.getByRole("link", {name: `Kurs öffnen · ${f.title}`, exact: true}).click();
+    await expect(page).toHaveURL(workspace + "#course-overview");
     const mobile = info.project.name.startsWith("mobile");
     const nav = page.getByRole("navigation", {name: "Bereiche im Kursraum"});
     await expect(page.getByRole("heading", {name: "Kursübersicht"})).toBeVisible();
     await expect(page.getByRole("heading", {name: "Kursdateien"})).toBeHidden();
     if (mobile) {
         const menu = nav.getByRole("combobox", {name: "Kursbereich"});
-        await expect(menu.locator('optgroup[label="Kurs & Materialien"]')).toHaveCount(1);
-        await expect(menu.locator('optgroup[label="Organisation"]')).toHaveCount(1);
+        await expect(menu.locator('optgroup[label="Kurs & Unterricht"]')).toHaveCount(1);
+        await expect(menu.locator('optgroup[label="Kursorganisation"]')).toHaveCount(1);
         await menu.selectOption("course-materials");
     } else {
         await expect(nav.getByRole("link", {name: "Teilnehmende", exact: true})).toBeVisible();
@@ -315,6 +325,9 @@ test("the course menu groups tools and displays only the chosen section", async 
         await expect(area.getByRole("heading").first()).toBeInViewport();
     }
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(true);
+    await page.getByRole("link", {name: "LMS-Kurse", exact: true}).click();
+    await expect(page).toHaveURL(/\/lms$/);
+    await expect(search).toBeVisible();
 });
 
 test("lecturer course navigation opens the scoped list, materials and standard course", async ({page}) => {
@@ -330,12 +343,12 @@ test("lecturer course navigation opens the scoped list, materials and standard c
     await expect(course).toBeVisible();
     await expect(page.getByRole("main").getByRole("link", {name: "Meine Kurse", exact: true})).toHaveCount(0);
 
-    await page.getByText("Kurswerkzeuge", {exact: true}).click();
     await page.getByRole("main").getByRole("link", {name: "Kursmaterialien", exact: true}).click();
     await expect(page).toHaveURL(/\/learning\?view=materials$/);
     await expect(page.getByRole("heading", {name: "Kursübersicht", exact: true})).toBeVisible();
-    await page.getByRole("link", {name: "Alle Kurse", exact: true}).click();
-    await expect(page).toHaveURL(/\/courses$/);
+    await page.getByRole("link", {name: "LMS-Kurse", exact: true}).click();
+    await expect(page).toHaveURL(/\/lms$/);
+    await page.goto("/courses");
 
     await course.getByRole("button", {name: "Kurs ansehen", exact: true}).click();
     await page.getByRole("dialog").getByRole("link", {
@@ -343,8 +356,9 @@ test("lecturer course navigation opens the scoped list, materials and standard c
         exact: true,
     }).click();
     await expect(page.getByRole("heading", {name: f.title, exact: true})).toBeVisible();
-    await page.getByRole("link", {name: "Alle Kurse", exact: true}).click();
-    await expect(page).toHaveURL(/\/courses$/);
+    await page.getByRole("link", {name: "LMS-Kurse", exact: true}).click();
+    await expect(page).toHaveURL(/\/lms$/);
+    await page.goto("/courses");
     await expect(course).toBeVisible();
 });
 

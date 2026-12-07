@@ -137,6 +137,7 @@ export const portalHttpMethods: Readonly<Record<string, PortalHttpMethod>> = {
   course_withdrawal_window: "GET",
   course_workspace: "GET",
   course_workspace_entitlement: "GET",
+  course_workspace_navigation: "GET",
   course_xapi_statements: "GET",
   course_xapi_delivery_monitor: "GET",
   job_matching_requirements: "GET",

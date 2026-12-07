@@ -4,14 +4,20 @@ import i18n from "../../lib/i18n";
 const copy = {
   title: ["LMS", "LMS"],
   description: [
-    "Kurse, Lernprogramme und Unterrichtswerkzeuge an einem Ort.",
-    "Find courses, learning programmes and teaching tools in one place.",
+    "Öffne einen Kurs für Unterricht, Aufgaben und Kursorganisation.",
+    "Open a course to find its teaching, assignments and administration.",
   ],
   sections: ["LMS-Bereiche", "LMS sections"],
-  sectionSelect: ["LMS-Bereich wählen", "Choose an LMS section"],
-  teachingGroup: ["Kurse und Unterricht", "Courses and teaching"],
-  assessmentGroup: ["Aufgaben und Bewertungen", "Assignments and grades"],
-  organisationGroup: ["Kursorganisation", "Course administration"],
+  searchCourses: ["Kurse suchen", "Search courses"],
+  planCourses: ["Kursplanung", "Course planning"],
+  noMatchingCourses: [
+    "Keine passenden Kurse gefunden.",
+    "No matching courses.",
+  ],
+  manageCourses: [
+    "Kurse und Aufträge verwalten",
+    "Manage courses and assignments",
+  ],
   courses: ["Kurse", "Courses"],
   dates: ["Kurstermine", "Course dates"],
   datesDescription: [

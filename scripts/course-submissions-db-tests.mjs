@@ -32,14 +32,14 @@ await withTestDatabase("course_submissions_test", async ({sql, actor}) => {
         insert into public.course_enrolments(course_run_id, user_id, status, enrolled_by)
           values (${q(run)},${q(learner)},'enrolled',${q(admin)}),(${q(run)},${q(peer)},'enrolled',${q(admin)});
     `);
-    for (const participant of [learner, peer]) {
+    for (const [participant, organisation] of [[learner, company], [peer, company], [learner, otherCompany]]) {
         const link = randomUUID();
         await sql(`
             insert into private.company_participant_link_requests(id, organisation_id, requested_by, request_id, luminovia_user_id, target_user_id, status, expires_at)
-              values (${q(link)},${q(company)},${q(admin)},${q(randomUUID())},
+              values (${q(link)},${q(organisation)},${q(admin)},${q(randomUUID())},
                 (select luminovia_user_id from public.profiles where id=${q(participant)}),${q(participant)},'accepted',now()+interval '1 day');
             insert into private.company_participant_memberships(organisation_id,user_id,status,link_request_id,invited_by,joined_at,version)
-              values (${q(company)},${q(participant)},'active',${q(link)},${q(admin)},now(),1);
+              values (${q(organisation)},${q(participant)},'active',${q(link)},${q(admin)},now(),1);
         `);
     }
     const value = (item) => item === null ? "null" : typeof item === "string" ? q(item) : String(item);
@@ -183,8 +183,8 @@ await withTestDatabase("course_submissions_test", async ({sql, actor}) => {
     const importGrades = (who, rows, version, course = run) =>
         rpc(who, "import_course_exam_grades", course, version, JSON.stringify(rows));
     const reviewedGrade = (participant_id, expected_score, score) => ({participant_id, expected_score, score});
-    const results = (who, participant = null, organisation = null) =>
-        rpc(who, "published_course_exam_results", participant, organisation);
+    const results = (who, participant = null, organisation = null, ...course) =>
+        rpc(who, "published_course_exam_results", participant, organisation, ...course);
 
     await assert.rejects(schedule(teacher, "10 minutes", "20 minutes", "2 days", 0), /22023/);
     await assert.rejects(schedule(learner, "10 minutes", "20 minutes", "40 minutes", 0), denied);
@@ -320,6 +320,7 @@ await withTestDatabase("course_submissions_test", async ({sql, actor}) => {
     assert.equal((await state(teacher)).rows.find(({participant_id}) => participant_id === learner).score, 86);
     assert.deepEqual(await results(learner), {average: null, results: []});
     assert.deepEqual(await results(client, learner, company), {average: null, results: []});
+    assert.deepEqual(await results(learner, null, null, run), {average: null, results: []});
     assert.equal(await grades(teacher, {}, 5, true), true);
     await assert.rejects(importGrades(teacher, [reviewedGrade(learner, 86, 99)], 6), /PT409/);
     for (const result of [await results(learner), await results(teacher, learner), await results(client, learner, company)]) {
@@ -330,10 +331,47 @@ await withTestDatabase("course_submissions_test", async ({sql, actor}) => {
     for (const result of [await results(peer, learner), await results(unrelated, learner, company), await results(client, learner, otherCompany)]) {
         assert.deepEqual(result, {average: null, results: []});
     }
+
+    // A prior result in another company belongs in the learner's history but
+    // is never part of a course lookup or the current company's results.
+    const previousRun = randomUUID();
+    await sql(`
+      insert into public.course_runs(id, template_id, organisation_id)
+        values (${q(previousRun)},${q(template)},${q(otherCompany)});
+      insert into public.course_enrolments(course_run_id, user_id, status, enrolled_by)
+        values (${q(previousRun)},${q(learner)},'completed',${q(admin)});
+      insert into private.course_exam_settings(run_id, required)
+        values (${q(previousRun)},true);
+      insert into private.course_timed_exams(run_id, title, visible_from, starts_at, ends_at, pass_percent, published_at)
+        values (${q(previousRun)},'Previous exam',now()-interval '4 days',
+          now()-interval '3 days',now()-interval '2 days',60,now()-interval '1 day');
+      insert into private.course_exam_results(run_id, participant_id, score)
+        values (${q(previousRun)},${q(learner)},48);
+    `);
+    const history = await results(learner);
+    assert.equal(history.average, 67);
+    assert.deepEqual(history.results.map((item) => item.run_id), [run, previousRun]);
+    const current = {average: 86, results: [history.results[0]]};
+    assert.deepEqual(await results(learner, null, null, run), current);
+    assert.deepEqual(await results(teacher, learner, null, run), current);
+    assert.deepEqual(await results(client, learner, company, run), current);
+    assert.deepEqual(await results(learner, null, null, previousRun), {average: 48, results: [history.results[1]]});
+    for (const response of [
+        await results(learner, null, null, otherRun), await results(peer, learner, null, run),
+        await results(client, learner, null, previousRun), await results(unrelated, learner, null, run),
+        await results(client, learner, otherCompany, run), await results(teacher, learner, null, previousRun),
+    ]) {
+        assert.deepEqual(response, {average: null, results: []});
+    }
+    await assert.rejects(results(learner, null, null, null), /22023/);
+    await assert.rejects(sql(`begin;set local role anon;${call("published_course_exam_results", null, null, run)};commit;`), denied);
+    console.log("PASS course-scoped exam results, exact tenant and actor permissions and compatible history average");
+
     const examRequiredVersion = Number(await sql(`select version from private.course_exam_settings where run_id=${q(run)}`));
     await rpc(teacher, "set_course_exam_required", run, false, examRequiredVersion);
     assert.equal((await state(teacher)).required, false);
     assert.deepEqual((await state(teacher)).rows, []);
-    assert.deepEqual(await results(learner), {average: null, results: []});
+    assert.deepEqual(await results(learner, null, null, run), {average: null, results: []});
+    assert.deepEqual(await results(learner), {average: 48, results: [history.results[1]]});
     console.log("PASS timed exam announcement, paper window, scanned final submission, reviewed grade import, publication and scoped averages");
 });

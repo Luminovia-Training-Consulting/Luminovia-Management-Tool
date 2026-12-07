@@ -91,7 +91,7 @@ const pairs: Record<string, [string, string]> = {
   ],
   notificationForum: ["Neue Forum-Antwort", "New forum reply"],
   chats: ["Chat", "Chat"],
-  files: ["Dateien", "Files"],
+  myFiles: ["Meine Dateien", "My files"],
   more: ["Mehr", "More"],
   wiki: ["Wiki", "Wiki"],
   forum: ["Forum", "Forum"],
@@ -333,6 +333,11 @@ const pairs: Record<string, [string, string]> = {
   adminDestination_supportTickets: [
     "Supportanfragen zuweisen und beantworten.",
     "Assign and respond to support requests.",
+  ],
+  adminFiles: ["Zugängliche Dateien", "Accessible files"],
+  adminDestination_files: [
+    "Auftragsdateien und andere für dein Konto freigegebene Dokumente durchsuchen.",
+    "Search job attachments and other documents available to your account.",
   ],
   adminDangerZone: ["Danger Zone", "Danger zone"],
   adminDestination_auditLog: [

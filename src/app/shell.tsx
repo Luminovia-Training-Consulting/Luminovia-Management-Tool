@@ -26,7 +26,6 @@ import {
   CalendarDays,
   DollarSign,
   FileCheck2,
-  FolderOpen,
   GraduationCap,
   Home,
   LogOut,
@@ -121,6 +120,7 @@ export function Shell() {
     );
   const { attributes: accountDisclosure } = useDismissibleDisclosure(
     location.key,
+    true,
   );
   const client = useQueryClient();
   // Start with the labelled workspace navigation; remember the user's own choice.
@@ -265,7 +265,6 @@ export function Shell() {
             ? [{ to: "/people", icon: Users, label: "staffDirectory" }]
             : []),
           { to: "/chats", icon: MessagesSquare, label: "chats" },
-          { to: "/files", icon: FolderOpen, label: "files" },
           ...(portalInternalEdition && financeAccess.personal.overview
             ? [financeNavItem]
             : []),
@@ -426,6 +425,9 @@ export function Shell() {
               </summary>
               <div className="account-menu-panel">
                 <NavLink to="/profile">{t("profile")}</NavLink>
+                {!limitedAccount && (
+                  <NavLink to="/files">{t("myFiles")}</NavLink>
+                )}
                 {!participantOnly && (
                   <NavLink to="/settings">{t("personalSettings")}</NavLink>
                 )}

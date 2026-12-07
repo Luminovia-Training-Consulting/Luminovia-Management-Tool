@@ -44,7 +44,7 @@ import {
   useQueryClient,
 } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
-import { Plus, X } from "lucide-react";
+import { CalendarPlus, Plus, X } from "lucide-react";
 import FullCalendar from "@fullcalendar/react";
 import dayGridPlugin from "@fullcalendar/daygrid";
 import timeGridPlugin from "@fullcalendar/timegrid";
@@ -1106,14 +1106,74 @@ export function CalendarPage() {
         title={global ? filterText("courseCalendar") : t("calendar")}
         description={global ? undefined : t("privateNote")}
         action={
-          global ? undefined : (
-            <Button onClick={() => openPersonalEditor({})} disabled={!online}>
-              <Plus size={18} />
-              {t("addEvent")}
-            </Button>
+          (!global || canManageGlobal) && (
+            <div className="calendar-heading-actions">
+              {!global && (
+                <Button
+                  onClick={() => openPersonalEditor({})}
+                  disabled={!online}
+                >
+                  <Plus size={18} />
+                  {t("addEvent")}
+                </Button>
+              )}
+              {canManageGlobal && (
+                <Button
+                  variant="secondary"
+                  type="button"
+                  disabled={!online}
+                  aria-expanded={planningCourse}
+                  aria-controls="calendar-course-plan"
+                  onClick={() => {
+                    setPlanningCourse(!planningCourse);
+                    clearGridSelection();
+                  }}
+                >
+                  <CalendarPlus size={18} aria-hidden="true" />
+                  {filterText("planCourse")}
+                </Button>
+              )}
+            </div>
           )
         }
       />
+      {canManageGlobal && (
+        <section
+          id="calendar-course-plan"
+          className="panel calendar-course-plan"
+          aria-label={filterText("planCourse")}
+          hidden={!planningCourse}
+        >
+          <form
+            onSubmit={(event) => {
+              event.preventDefault();
+              if (teachingDate && online)
+                planCalendarCourse(
+                  calendarClickRange(teachingDate, true, zone),
+                  true,
+                );
+            }}
+          >
+            <Field id="calendar-course-date" label={filterText("teachingDate")}>
+              <input
+                id="calendar-course-date"
+                type="date"
+                value={teachingDate}
+                onChange={(event) => setTeachingDate(event.currentTarget.value)}
+                required
+              />
+            </Field>
+            <Button type="submit" variant="secondary" disabled={!online}>
+              {filterText("openCourseDraft")}
+            </Button>
+          </form>
+          {scopeAllowsSelection && online && calendarView !== "listMonth" && (
+            <p className="calendar-selection-help">
+              {filterText("selectCoursePeriod")}
+            </p>
+          )}
+        </section>
+      )}
       {assignmentStart.isError && (
         <ErrorState retry={() => void assignmentStart.refetch()} />
       )}
@@ -1322,54 +1382,14 @@ export function CalendarPage() {
             {filterText("noFilterMatches")}
           </p>
         )}
-        {canManageGlobal && (
-          <details
-            className="calendar-course-plan"
-            onToggle={(event) => {
-              setPlanningCourse(event.currentTarget.open);
-              clearGridSelection();
-            }}
-          >
-            <summary>{filterText("planCourse")}</summary>
-            <form
-              onSubmit={(event) => {
-                event.preventDefault();
-                if (teachingDate && online)
-                  planCalendarCourse(
-                    calendarClickRange(teachingDate, true, zone),
-                    true,
-                  );
-              }}
-            >
-              <Field
-                id="calendar-course-date"
-                label={filterText("teachingDate")}
-              >
-                <input
-                  id="calendar-course-date"
-                  type="date"
-                  value={teachingDate}
-                  onChange={(event) =>
-                    setTeachingDate(event.currentTarget.value)
-                  }
-                  required
-                />
-              </Field>
-              <Button type="submit" variant="secondary" disabled={!online}>
-                {filterText("openCourseDraft")}
-              </Button>
-            </form>
-          </details>
-        )}
-        {scopeAllowsSelection && online && calendarView !== "listMonth" && (
-          <p className="calendar-selection-help">
-            {filterText(
-              planningCourse && canManageGlobal
-                ? "selectCoursePeriod"
-                : "selectPeriod",
-            )}
-          </p>
-        )}
+        {scopeAllowsSelection &&
+          online &&
+          calendarView !== "listMonth" &&
+          !(planningCourse && canManageGlobal) && (
+            <p className="calendar-selection-help">
+              {filterText("selectPeriod")}
+            </p>
+          )}
         {weekView && (
           <p
             id="calendar-week-scroll-hint"
