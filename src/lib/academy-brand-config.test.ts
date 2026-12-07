@@ -125,7 +125,7 @@ it("packages the exact approved customer assets and its scoped licensed API", ()
   const paths = Object.keys(document.paths).filter(
     (path) => !path.startsWith("/functions/v1/portal-api/v1/"),
   );
-  expect(paths).toHaveLength(182);
+  expect(paths).toHaveLength(183);
   expect(paths).toEqual(
     expect.arrayContaining([
       "/rest/v1/rpc/course_creator_drafts",
@@ -207,6 +207,7 @@ it("packages the exact approved customer assets and its scoped licensed API", ()
   ]);
   expect(paths).toContain("/rest/v1/rpc/academy_course_material_action");
   expect(paths).toContain("/rest/v1/rpc/course_attendance_summary");
+  expect(paths).toContain("/rest/v1/rpc/course_instructor_rating_overview");
   expect(paths).toContain("/rest/v1/rpc/remove_course_exam_pdf");
   expect(paths).not.toContain("/rest/v1/rpc/job_discovery");
 });

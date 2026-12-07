@@ -45,7 +45,9 @@ it("displays the scoped average, count and a distinct unrated state", async () =
     abortSignal: async () => ({ data: [scored, unrated], error: null }),
   });
   render(provider()(company));
-  const report = screen.getByRole("region", { name: "Instructor ratings" });
+  const report = screen.getByRole("region", {
+    name: "Ratings from completed courses",
+  });
   expect(await within(report).findByText(scored.lecturer_name)).toBeVisible();
   expect(within(report).getByText("Good rating")).toBeVisible();
   expect(within(report).getByText("4.25 out of 5 · 4 ratings")).toBeVisible();

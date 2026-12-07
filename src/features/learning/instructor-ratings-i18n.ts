@@ -1,7 +1,7 @@
 import i18n from "../../lib/i18n";
 
 i18n.addResourceBundle("de", "instructorRatings", {
-  heading: "Bewertungen der Dozierenden",
+  heading: "Bewertungen aus abgeschlossenen Kursen",
   basis:
     "Die Auswertung berücksichtigt Bewertungen durch Teilnehmende und das Unternehmen aus dessen abgeschlossenen Kursen.",
   offline: "Die Bewertungen sind online verfügbar.",
@@ -13,7 +13,7 @@ i18n.addResourceBundle("de", "instructorRatings", {
 });
 
 i18n.addResourceBundle("en", "instructorRatings", {
-  heading: "Instructor ratings",
+  heading: "Ratings from completed courses",
   basis:
     "Uses participant and company feedback from this company’s completed courses.",
   offline: "Connect to view instructor ratings.",

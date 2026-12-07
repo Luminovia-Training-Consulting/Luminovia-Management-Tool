@@ -49,6 +49,41 @@
   font-variant-numeric: tabular-nums;
 }
 
+.course-statistics-panel {
+  container: statistics-panel / inline-size;
+}
+
+.course-statistics .course-statistics-table {
+  min-inline-size: min(100%, 15rem);
+  table-layout: fixed;
+}
+
+.course-statistics-table :is(th, td) {
+  overflow-wrap: anywhere;
+}
+
+.course-statistics-table th:first-child {
+  inline-size: 43%;
+}
+
+.course-statistics-mark-short {
+  display: none;
+}
+
+@container statistics-panel (max-width: 26rem) {
+  .course-statistics .course-statistics-table :is(th, td) {
+    padding-inline: 0.25rem;
+  }
+
+  .course-statistics-mark-full {
+    display: none;
+  }
+
+  .course-statistics-mark-short {
+    display: inline;
+  }
+}
+
 .course-statistics-instructors {
   display: grid;
   margin: 0;

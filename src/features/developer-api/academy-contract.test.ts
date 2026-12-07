@@ -32,6 +32,7 @@ const readPaths = [
   "/rest/v1/rpc/course_curriculum_catalogue",
   "/rest/v1/rpc/course_material_reuse_targets",
   "/rest/v1/rpc/course_attendance_summary",
+  "/rest/v1/rpc/course_instructor_rating_overview",
   "/rest/v1/rpc/course_gradebook",
   "/rest/v1/rpc/course_gradebook_history",
   "/rest/v1/rpc/course_gradebook_export",

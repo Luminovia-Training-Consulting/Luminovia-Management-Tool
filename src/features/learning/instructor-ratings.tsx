@@ -43,7 +43,7 @@ export function InstructorRatings({
       className="panel learning-panel min-w-0"
       aria-labelledby={headingId}
     >
-      <h2 id={headingId}>{t("heading")}</h2>
+      <h3 id={headingId}>{t("heading")}</h3>
       <p className="muted">{t("basis")}</p>
       {!online ? (
         <Notice>{t("offline")}</Notice>

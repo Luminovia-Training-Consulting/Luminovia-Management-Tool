@@ -109,7 +109,7 @@ const groups = {
   ],
   analytics: [
     ["Bewertungen und Lernanalysen", "Evaluations and learning analytics"],
-    "readCourseEvaluations readCourseEvaluationComments saveCourseEvaluation readLearningAnalyticsAccess readLearningAnalyticsReport",
+    "readCourseEvaluations readCourseEvaluationComments saveCourseEvaluation readAcademyInstructorRatingOverview readLearningAnalyticsAccess readLearningAnalyticsReport",
   ],
 } as const;
 

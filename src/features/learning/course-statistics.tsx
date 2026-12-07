@@ -115,13 +115,27 @@ export function CourseStatistics({
                 aria-label={t("roster")}
                 tabIndex={0}
               >
-                <table className="attendance-summary-table">
+                <table className="attendance-summary-table course-statistics-table">
                   <thead>
                     <tr>
-                      {["participant", "present", "absent", "excused"].map(
+                      <th scope="col">{t("participant")}</th>
+                      {(["present", "absent", "excused"] as const).map(
                         (key) => (
-                          <th scope="col" key={key}>
-                            {t(key)}
+                          <th
+                            key={key}
+                            scope="col"
+                            aria-label={t(key)}
+                            title={t(key)}
+                          >
+                            <span className="course-statistics-mark-full">
+                              {t(key)}
+                            </span>
+                            <span
+                              className="course-statistics-mark-short"
+                              aria-hidden="true"
+                            >
+                              {t(`${key}Short`)}
+                            </span>
                           </th>
                         ),
                       )}
