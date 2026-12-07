@@ -303,9 +303,8 @@ for (const [language, theme] of [
     await openExplorer(page);
     await expect(page.locator("html")).toHaveAttribute("lang", language);
     await expect(page.locator("html")).toHaveAttribute("data-theme", theme);
-    await expect(
-      page.getByText(copy.disabled, { exact: true }),
-    ).toBeVisible();
+    const requestStatus = page.locator(".api-request-controls").getByRole("status");
+    await expect(requestStatus).toContainText(copy.disabled);
     const authorize = page.getByRole("button", {
       name: copy.authorize,
     });
@@ -336,9 +335,7 @@ for (const [language, theme] of [
     await expect(curlExample).not.toContainText(/authorization|apikey/i);
 
     await page.getByRole("button", { name: copy.disable }).press("Enter");
-    await expect(
-      page.getByText(copy.disabled, { exact: true }),
-    ).toBeVisible();
+    await expect(requestStatus).toContainText(copy.disabled);
     await expect(
       page.getByRole("button", { name: "Execute", exact: true }),
     ).toHaveCount(0);
