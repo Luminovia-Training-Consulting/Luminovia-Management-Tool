@@ -1,8 +1,10 @@
+/** Keep both API routes usable when the Swagger module cannot load. */
 import { Component, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, useLocation } from "react-router-dom";
 import { Notice, PageHeading } from "../../components/common";
 import { Button } from "../../components/ui/button";
+import { operationSearch, readOperationLink } from "./operation-link";
 
 /** Keep a failed Swagger import or render inside the API page. */
 class SwaggerErrorBoundary extends Component<
@@ -23,8 +25,11 @@ class SwaggerErrorBoundary extends Component<
 export function SwaggerRoute({ children }: { children: ReactNode }) {
   const { i18n } = useTranslation();
   const german = i18n.language.startsWith("de");
-  const { pathname } = useLocation();
+  const { pathname, search } = useLocation();
   const reference = pathname === "/api/swagger";
+  const operation = readOperationLink(
+    new URLSearchParams(search).get("operation"),
+  );
 
   return (
     <SwaggerErrorBoundary
@@ -50,7 +55,12 @@ export function SwaggerRoute({ children }: { children: ReactNode }) {
               </a>
             </Button>
             <Button asChild variant="secondary">
-              <Link to={reference ? "/api/docs" : "/api/swagger"}>
+              <Link
+                to={{
+                  pathname: reference ? "/api/docs" : "/api/swagger",
+                  search: operation ? operationSearch(operation) : "",
+                }}
+              >
                 {reference
                   ? german
                     ? "Interaktiver API-Explorer"

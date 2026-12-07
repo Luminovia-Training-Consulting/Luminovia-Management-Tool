@@ -52,7 +52,6 @@ Agent assistance does not transfer that responsibility.
 | `.local/`                                                                       | Ignored private runtime/QA state and credentials. Never publish it.                                             |
 
 Public help lives in `src/features/help/`. Shared preferences live in `src/components/preferences.tsx`.
-The authenticated tour may navigate only after explicit user choice; it grants no rights.
 
 Authenticated welcome and actor-owned server-persisted setup progress live in
 `src/features/onboarding/`. The customer-neutral course catalogue uses

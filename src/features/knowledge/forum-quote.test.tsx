@@ -1,4 +1,4 @@
-/** Server-confirmed forum quote behavior; fictional content and no real sessions. */
+/** Forum navigation and server-confirmed quote behavior with fictional content and no real sessions. */
 import {
   act,
   cleanup,
@@ -162,19 +162,69 @@ afterEach(() => {
   vi.clearAllMocks();
 });
 
-function view(id = thread.id) {
+function view(id: string | null = thread.id, category?: string) {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
   });
+  const params = new URLSearchParams();
+  if (id) params.set("thread", id);
+  if (category) params.set("category", category);
   render(
     <QueryClientProvider client={client}>
-      <MemoryRouter initialEntries={[`/forum?thread=${id}`]}>
+      <MemoryRouter initialEntries={[`/forum?${params}`]}>
         <ForumPage />
       </MemoryRouter>
     </QueryClientProvider>,
   );
   return client;
 }
+
+it("focuses the loaded thread and reaches the visible accepted answer using the keyboard", async () => {
+  const defaults = fake.rpc.getMockImplementation()!;
+  const answer = { ...post, id: "answer", content: textDoc("Helpful reply") };
+  fake.rpc.mockImplementation(async (name) => {
+    if (name === "forum_thread")
+      return { data: { ...thread, accepted_post_id: answer.id }, error: null };
+    if (name === "forum_posts") return { data: [post, answer], error: null };
+    return defaults(name);
+  });
+  const client = view();
+  expect(
+    await screen.findByRole("heading", { name: thread.title }),
+  ).toHaveFocus();
+
+  const jump = screen.getByRole("button", { name: "Zur hilfreichen Antwort" });
+  jump.focus();
+  await userEvent.keyboard("{Enter}");
+  const target = screen.getByRole("article", { name: "Hilfreiche Antwort" });
+  expect(target).toHaveFocus();
+  expect(within(target).getByText("Helpful reply")).toBeVisible();
+  client.clear();
+});
+
+it("offers the current active category when starting a discussion", async () => {
+  const defaults = fake.rpc.getMockImplementation()!;
+  const category = { id: "active", label_de: "Kursideen", archived: false };
+  fake.rpc.mockImplementation(async (name) =>
+    name === "knowledge_categories"
+      ? {
+          data: [{ ...category, id: "first", label_de: "Allgemein" }, category],
+          error: null,
+        }
+      : defaults(name),
+  );
+  const client = view(null, category.id);
+  await userEvent.click(
+    await screen.findByRole("button", { name: "Diskussion starten" }),
+  );
+  const composer = screen.getByRole("heading", { name: "Diskussion starten" });
+  const form = composer.closest("form");
+  expect(form).not.toBeNull();
+  expect(
+    within(form!).getByRole("combobox", { name: "Kategorie" }),
+  ).toHaveValue(category.id);
+  client.clear();
+});
 
 it.each(["missing", "denied", "invalid"])(
   "shows a neutral 404 for a %s discussion without requesting posts",

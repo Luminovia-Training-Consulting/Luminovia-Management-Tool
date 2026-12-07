@@ -6,6 +6,7 @@ import { useRequestKey } from "../../lib/request-key";
 import {
   type ReactNode,
   type Ref,
+  useEffect,
   useImperativeHandle,
   useRef,
   useState,
@@ -76,11 +77,13 @@ const threadSchema = z.object({
 function CreateThread({
   actor,
   categories,
+  selectedCategory,
   onDone,
   onCancel,
 }: {
   actor: string;
   categories: KnowledgeCategory[];
+  selectedCategory: string | null;
   onDone: (id: string) => void;
   onCancel: () => void;
 }) {
@@ -94,7 +97,12 @@ function CreateThread({
     resolver: zodResolver(threadSchema),
     defaultValues: {
       title: "",
-      category: categories.find((item) => !item.archived)?.id ?? "",
+      category:
+        categories.find(
+          (item) => item.id === selectedCategory && !item.archived,
+        )?.id ??
+        categories.find((item) => !item.archived)?.id ??
+        "",
     },
   });
   const create = useMutation({
@@ -309,6 +317,7 @@ function ForumPostView({
   zone,
   onQuote,
   quoteDisabled,
+  acceptedAnswerRef,
 }: {
   actor: string;
   thread: ForumThread;
@@ -318,6 +327,7 @@ function ForumPostView({
   zone: string;
   onQuote: (id: string) => void;
   quoteDisabled: boolean;
+  acceptedAnswerRef?: Ref<HTMLElement>;
 }) {
   const { t, i18n } = useTranslation("knowledge");
   const common = useTranslation().t;
@@ -405,6 +415,9 @@ function ForumPostView({
     <article
       className={`forum-post panel ${thread.accepted_post_id === post.id ? "forum-accepted" : ""}`}
       data-post-id={post.id}
+      ref={acceptedAnswerRef}
+      tabIndex={acceptedAnswerRef ? -1 : undefined}
+      aria-label={acceptedAnswerRef ? t("accepted") : undefined}
     >
       <header>
         <div>
@@ -620,7 +633,7 @@ function ForumThreadView({
   canModerate: boolean;
   onBack: () => void;
 }) {
-  const { t } = useTranslation("knowledge");
+  const { t, i18n } = useTranslation("knowledge");
   const online = useOnline();
   const client = useQueryClient();
   const { id } = value;
@@ -632,6 +645,13 @@ function ForumThreadView({
   const [moderating, setModerating] = useState(false);
   const [replyPending, setReplyPending] = useState(false);
   const replyRef = useRef<{ append: (text: string) => void }>(null);
+  const titleRef = useRef<HTMLHeadingElement>(null);
+  const acceptedAnswerRef = useRef<HTMLElement>(null);
+  // An authorised thread takes focus after its posts mount so mobile users
+  // do not lose their position when the directory becomes hidden.
+  useEffect(() => {
+    if (posts.isSuccess) titleRef.current?.focus();
+  }, [posts.isSuccess]);
   const quote = useMutation({
     mutationFn: async (postId: string) => {
       requireOnline();
@@ -679,6 +699,12 @@ function ForumThreadView({
   if (isDatabasePermissionDenied(posts.failureReason)) return <PageNotFound />;
   if (posts.isPending) return <Loading />;
   if (posts.isError) return <ErrorState retry={() => void posts.refetch()} />;
+  const acceptedAnswer = posts.data.find(
+    (post) => post.id === value.accepted_post_id && !post.deleted_at,
+  );
+  const category = i18n.language.startsWith("de")
+    ? value.category_label_de
+    : value.category_label_en;
   return (
     <>
       <section className="panel forum-thread-header">
@@ -687,30 +713,52 @@ function ForumThreadView({
           variant="ghost"
           onClick={onBack}
         >
-          <ArrowLeft size={16} />
-          {t("forum")}
+          <ArrowLeft size={16} aria-hidden="true" />
+          {t("forumBack")}
         </Button>
         <div className="forum-thread-flags">
+          {category && (
+            <span className="discussion-note" data-tone="violet">
+              {category}
+            </span>
+          )}
           {value.pinned && (
-            <span className="badge">
-              <Pin size={13} />
+            <span className="discussion-note" data-tone="blue">
+              <Pin size={13} aria-hidden="true" />
               {t("pinned")}
             </span>
           )}
           {value.locked && (
-            <span className="badge">
-              <LockKeyhole size={13} />
+            <span className="discussion-note" data-tone="amber">
+              <LockKeyhole size={13} aria-hidden="true" />
               {t("locked")}
             </span>
           )}
-          {value.archived && <span className="badge">{t("archived")}</span>}
+          {value.archived && (
+            <span className="discussion-note" data-tone="violet">
+              {t("archived")}
+            </span>
+          )}
         </div>
-        <h2>{value.title}</h2>
+        <h2 ref={titleRef} tabIndex={-1}>
+          {value.title}
+        </h2>
         <p className="knowledge-byline">
           {t("author", { name: value.owner_name })} ·{" "}
           {t("replies", { count: Number(value.post_count) })}
         </p>
         <div className="forum-thread-controls">
+          {acceptedAnswer && (
+            <Button
+              variant="secondary"
+              size="sm"
+              className="discussion-answer-action"
+              onClick={() => acceptedAnswerRef.current?.focus()}
+            >
+              <CheckCircle2 size={16} aria-hidden="true" />
+              {t("viewAcceptedAnswer")}
+            </Button>
+          )}
           {(canModerate ||
             (value.owner_id === actor && !value.locked && !value.archived)) && (
             <ForumMetadataEditor actor={actor} thread={value} />
@@ -751,6 +799,9 @@ function ForumThreadView({
             zone={profile.data?.time_zone ?? "Europe/Berlin"}
             onQuote={(postId) => quote.mutate(postId)}
             quoteDisabled={quote.isPending || replyPending}
+            acceptedAnswerRef={
+              acceptedAnswer?.id === post.id ? acceptedAnswerRef : undefined
+            }
           />
         ))}
       </div>
@@ -918,6 +969,7 @@ export function ForumPage({ directory }: { directory?: ReactNode } = {}) {
   const writing = directory ? params.has("compose") : writingHere;
   const [managing, setManaging] = useState(false);
   const [reports, setReports] = useState(false);
+  const forumHeading = useRef<HTMLHeadingElement>(null);
   const threads = useQuery({
     ...forumListQuery(actor, search, category, archived),
     enabled: !directory && Boolean(access.data?.can_author),
@@ -950,8 +1002,11 @@ export function ForumPage({ directory }: { directory?: ReactNode } = {}) {
       <PageHeading
         title={t("forum")}
         description={t("forumIntro")}
+        tone="violet"
+        headingRef={forumHeading}
+        headingTabIndex={-1}
         action={
-          <div className="knowledge-page-actions">
+          <div className="knowledge-page-actions forum-page-actions">
             <div className="knowledge-create-actions">
               <Button onClick={() => select(null, true)} disabled={!online}>
                 <Plus size={17} aria-hidden="true" />
@@ -1052,12 +1107,15 @@ export function ForumPage({ directory }: { directory?: ReactNode } = {}) {
         )}
         <div className="knowledge-main">
           {writing ? (
-            categories.isError ? (
+            categories.isPending ? (
+              <Loading />
+            ) : categories.isError ? (
               <ErrorState retry={() => void categories.refetch()} />
             ) : categories.data?.some((item) => !item.archived) ? (
               <CreateThread
                 actor={actor}
                 categories={categories.data}
+                selectedCategory={params.get("category")}
                 onDone={select}
                 onCancel={() => select(null)}
               />
@@ -1070,7 +1128,10 @@ export function ForumPage({ directory }: { directory?: ReactNode } = {}) {
               actor={actor}
               thread={thread.data}
               canModerate={access.data.can_moderate_forum}
-              onBack={() => select(null)}
+              onBack={() => {
+                forumHeading.current?.focus();
+                select(null);
+              }}
             />
           ) : (
             <div

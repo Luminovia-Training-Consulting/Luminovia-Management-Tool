@@ -161,7 +161,12 @@ export function Dashboard() {
           }
         />
         {teaching && jobSummary && (
-          <NextAssignments actor={session!.user.id} next={next} zone={zone} />
+          <NextAssignments
+            actor={session!.user.id}
+            next={next}
+            totalSessions={jobSummary.next_session_count}
+            zone={zone}
+          />
         )}
       </div>
       <DashboardShortcuts

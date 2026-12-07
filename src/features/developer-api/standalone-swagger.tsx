@@ -1,3 +1,4 @@
+/** Render the complete edition-specific specification without enabling requests. */
 import { useQuery } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router-dom";
@@ -39,11 +40,13 @@ export function StandaloneSwagger() {
     <div className="standalone-swagger">
       <div className="standalone-swagger-content">
         <PageHeading
+          eyebrow={de ? "Referenz · Nur lesen" : "Reference · read-only"}
           title="Swagger UI"
+          tone="violet"
           description={
             de
-              ? "API-Referenz. Anfragen kannst du im interaktiven API-Explorer ausführen."
-              : "API reference. Use the interactive API explorer to run requests."
+              ? "Sieh Parameter und Antworten nach. Öffne die API-Dokumentation, um Anfragen mit deinem Konto zu testen."
+              : "Look up parameters and responses. Open the API documentation to try requests with your account."
           }
           action={<Preferences />}
         />

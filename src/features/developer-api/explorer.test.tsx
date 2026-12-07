@@ -1,14 +1,18 @@
+/** Verify documented discovery and opt-in using fictional sessions and catalogue fixtures. */
 import { cleanup, render, screen, within } from "@testing-library/react";
 import { internalInstallationBrand } from "../../lib/installation-brand";
 import { internalExplorerDocument } from "./contract";
 import { internalExplorerPath } from "./catalogue-url";
 import { type ReactElement } from "react";
-import { MemoryRouter } from "react-router-dom";
+import { MemoryRouter, Route, Routes } from "react-router-dom";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { AcademyApiExplorer } from "./academy-explorer";
 import { ApiExplorer } from "./portal-explorer";
 import { ApiCatalogue } from "./api-catalogue";
+import { ApiNavigation, ApiToolsPage } from "./api-navigation";
+import { operationSearch } from "./operation-link";
+import { portalHttpAliasPrefix } from "./portal-http-contract";
 import type { ExplorerRequest } from "./request-boundary";
 
 const fake = vi.hoisted(() => ({
@@ -311,7 +315,9 @@ it("provides a German empty state and restores the search focus when clearing it
     screen.getByText("Keine passende Schnittstelle gefunden."),
   ).toBeVisible();
   expect(screen.queryByLabelText("Swagger")).not.toBeInTheDocument();
-  await user.click(screen.getByRole("button", { name: "Suche zurücksetzen" }));
+  await user.click(
+    screen.getByRole("button", { name: "Suche und Filter zurücksetzen" }),
+  );
   expect(search).toHaveFocus();
   expect(search).toHaveValue("");
   expect(screen.getByLabelText("Swagger")).toBeVisible();
@@ -405,4 +411,93 @@ it("ranks HTTP endpoints first and keeps per-method totals stable across pages",
   expect(latest().spec.paths).toEqual({
     "/rest/v1/rpc/legacy_25": { post: operation },
   });
+});
+
+it("links the first read to its exact operation and keeps that context in the reference", async () => {
+  fake.language = "de";
+  const user = userEvent.setup();
+  const path = `${portalHttpAliasPrefix}ui_preferences`;
+  const search = operationSearch({ method: "get", path });
+  render(
+    <MemoryRouter initialEntries={["/api"]}>
+      <Routes>
+        <Route path="/api" element={<ApiToolsPage />} />
+        <Route path="/api/docs" element={<ApiExplorer />} />
+        <Route path="/api/swagger" element={<ApiNavigation />} />
+      </Routes>
+    </MemoryRouter>,
+  );
+  const example = screen.getByRole("link", { name: "Beispiel öffnen" });
+  expect(example).toHaveAttribute("href", `/api/docs${search}`);
+  await user.click(example);
+  await screen.findByLabelText("Swagger");
+  expect(Object.keys(latest().spec.paths)).toEqual([path]);
+  expect(latest().spec.paths[path]).toHaveProperty("get");
+  expect(latest().supportedSubmitMethods).toEqual([]);
+  expect(fake.getSession).not.toHaveBeenCalled();
+  const reference = screen.getByRole("link", { name: "Swagger UI" });
+  expect(reference).toHaveAttribute("href", `/api/swagger${search}`);
+  await user.click(reference);
+  await user.click(screen.getByRole("link", { name: "API-Dokumentation" }));
+  await screen.findByLabelText("Swagger");
+  expect(Object.keys(latest().spec.paths)).toEqual([path]);
+  expect(latest().supportedSubmitMethods).toEqual([]);
+});
+
+it("lets a plain search replace a typed verb and shares only the exact matching operation", async () => {
+  const user = userEvent.setup();
+  await show(
+    <ApiCatalogue
+      document={{
+        paths: {
+          "/reports": { get: {} },
+          "/reports/export": { post: {} },
+        },
+      }}
+      supportedSubmitMethods={[]}
+      requestInterceptor={async (request) => request}
+    />,
+  );
+  const search = screen.getByRole("searchbox", { name: "Search operations" });
+  await user.type(search, "GET /reports{Enter}");
+  expect(Object.keys(latest().spec.paths)).toEqual(["/reports"]);
+  await user.clear(search);
+  await user.type(search, "/reports/export{Enter}");
+  expect(Object.keys(latest().spec.paths)).toEqual(["/reports/export"]);
+  const link = screen.getByRole("link", { name: "Direct link to operation" });
+  expect(link).toHaveAttribute(
+    "href",
+    `/${operationSearch({ method: "post", path: "/reports/export" })}`,
+  );
+  await user.click(link);
+  expect(screen.getByText("POST /reports/export")).toBeVisible();
+  await user.click(
+    screen.getByRole("button", { name: "Clear search and filters" }),
+  );
+  expect(search).toHaveFocus();
+  expect(Object.keys(latest().spec.paths)).toEqual([
+    "/reports",
+    "/reports/export",
+  ]);
+});
+
+it("offers a way back when the linked operation does not exist in this edition", async () => {
+  const user = userEvent.setup();
+  render(
+    <MemoryRouter
+      initialEntries={[
+        `/api/docs${operationSearch({ method: "get", path: "/documented-elsewhere" })}`,
+      ]}
+    >
+      <AcademyApiExplorer />
+    </MemoryRouter>,
+  );
+  expect(
+    screen.getByText("This operation is unavailable in the current catalogue."),
+  ).toBeVisible();
+  await user.click(
+    screen.getByRole("button", { name: "Clear search and filters" }),
+  );
+  await screen.findByLabelText("Swagger");
+  expect(latest().supportedSubmitMethods).toEqual([]);
 });

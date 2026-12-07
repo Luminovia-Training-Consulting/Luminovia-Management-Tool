@@ -193,7 +193,7 @@ archival removes unavailable shared context on refresh.
 
 The materials/link/contact checkbox list below is **your private preparation**, saved against the accepted assignment only after server confirmation. It does not complete a shared customer checklist or certify operational readiness. A zero-item shared checklist is shown as absent, not as 100% ready. Refresh after a date/zone or assignment change. See [Personal dashboard](GUIDE.md#section-personal-dashboard).
 
-**Meine nächsten Einsätze / My next assignments** lists upcoming confirmed work and the next open preparation step for the first linked course. Open its calendar link for private appointments and the full schedule. **Einnahmen diesen Monat / Income received this month** shows recorded personal invoice payments less repayments in the current profile month, in each original currency. Files, contracts and conversations remain in their corresponding portal areas. The notification bell is the general notification entry point and the dashboard still surfaces urgent assignment removals.
+**Meine nächsten Einsätze / My next assignments** shows the next date of each displayed confirmed assignment. Multiple dates for one course leave room for other assignments in the preview. Assignments paid outside the portal show **Keine Abrechnung im Portal / No billing in the portal**. Open an assignment for preparation or use the calendar for the full schedule. **Einnahmen diesen Monat / Income received this month** shows recorded personal invoice payments less repayments in the current profile month, in each original currency. Files, contracts and conversations remain in their corresponding portal areas. The notification bell is the general notification entry point and the dashboard still surfaces urgent assignment removals.
 
 Management follow-ups identify draft offers, expired deadlines and soon-starting unfilled blocks. Job totals come from authorised server counts. Client-only and participant-only accounts receive suitable client or course links. See [Dashboard](GUIDE.md#section-dashboard).
 
@@ -706,9 +706,9 @@ unavailable evidence; reconnect/reload through the permitted workflow. See [Qual
 
 ## Forum discussions
 
-Open **Chats → Forum** to find or start a discussion. Use the forum search and its category filter. In the rich text editor, you can use headings, lists, safe links and labelled code blocks. Changing the interface language leaves the language of existing posts intact.
+Open **Chats → Forum** to find or start a discussion. The list identifies pinned, locked and answered discussions with labelled status badges. Search by topic and narrow by category. If no results match, clear the search and filters at the results. A new discussion starts with the current category selected when available. The rich text editor supports headings, lists, safe links and labelled code blocks. Changing the interface language leaves the language of existing posts intact.
 
-The thread owner or moderator can choose an accepted answer. Subscribe to receive supported in-app reply notifications. Report a post with a reason for moderator review. Authorised moderators can pin, lock or archive threads and resolve reports. Locked or archived threads block ordinary replies and edits. Deleted posts are marked as deleted. Access depends on the account’s current permissions.
+The thread owner or moderator can choose an accepted answer. **Zur hilfreichen Antwort / Go to the helpful answer** moves focus to the accepted post when it is loaded. Subscribe to receive supported in-app reply notifications. Report a post with a reason for moderator review. Authorised moderators can pin, lock or archive threads and resolve reports. Locked or archived threads block ordinary replies and edits. Deleted posts are marked as deleted. Access depends on the account’s current permissions.
 
 Old article links open the forum. Existing article records and revisions are retained for authorised API access.
 
@@ -889,6 +889,23 @@ Installing on a shared device means consciously choosing whether this minimal sn
 Use `/help` and the responsible administrator for account or access problems, supplying the visible error and non-sensitive record reference. Do not send passwords, tokens, private calendar URLs, contracts or unrelated people's data as troubleshooting material. Open **Hilfe & Support → Meine Tickets / Help & Support → My tickets** for your own tickets. Staff with permission use the queue in **Verwaltung → Plattformbetrieb / Administration → Platform operations**. **API & Integrationen / API & integrations** contains the documentation, Swagger and OpenAPI JSON. Open the course workspace for preparation and `/delivery` for teaching evidence and corrections. `/readiness` remains available to authorised users.
 See [Support](GUIDE.md#section-support-desk), [readiness](GUIDE.md#section-course-readiness) and [delivery](GUIDE.md#section-teaching-delivery).
 
+<a id="section-user-guide-api-explorer"></a>
+
+## API documentation and Swagger
+
+**API & Integrationen / API & integrations** opens the documentation,
+Swagger and OpenAPI download from one link in Help & Support. Direct links
+to `/api/docs`, `/api/swagger` and `/api/openapi.json` still work.
+
+Under **Dein erster API-Aufruf / Your first API request**, choose **Beispiel
+öffnen / Open example** to find the operation that reads your own portal
+settings. Enable account requests explicitly when you want to test it. Swagger
+offers a read-only reference. Search for a verb and path such as `GET` and
+`ui_preferences`, or use the method filters. For a single result, **Direktlink
+zur Operation / Direct link to operation** makes the documentation URL point to
+that result. The same selection follows you between the documentation and
+Swagger. The URL carries the method and documented path only.
+
 <a id="section-user-guide-course-building-blocks-profile-pictures-and-comments"></a>
 
 ## Course building blocks, profile pictures and comments
@@ -903,7 +920,7 @@ Open **Kurse → Kurs anlegen / Courses → Create course** or start from an exi
 
 As authorised management, choose **Plan course run**, assign the client and adjust delivery mode, location/link, time zone and sessions. The scheduling template can distribute the ten teaching days over weekdays; review holidays, breaks and actual teaching times yourself. A new run does not copy other people's personal data, contracts or allocations.
 
-Open **Auftrag erstellen / Create assignment** from the course to review the course and company details. **Speichern und Vergütung erfassen / Save and set compensation** in the planning assistant opens the same assignment workflow at **Besetzung und Vergütung / Staffing and compensation**. For authorised pricing roles, an optional template budget pre-fills the editable fixed total. Use **Prüfen und speichern / Review and save** to check the audience, price and sessions. Choose **Als Entwurf speichern / Save as draft** to create the private assignment or **Zur Veröffentlichung prüfen / Review for publication** to open the publication review. Confirm publication there when eligible lecturers should see the offer.
+Open **Auftrag erstellen / Create assignment** from the course to review the course and company details. **Speichern und Vergütung erfassen / Save and set compensation** in the planning assistant opens the same assignment workflow at **Besetzung und Vergütung / Staffing and compensation**. For authorised pricing roles, an optional template budget pre-fills the editable fixed total. Use **Prüfen und speichern / Review and save** to check the audience, price and sessions. Choose **Auftrag privat anlegen / Create private assignment** to create the private assignment or **Zur Veröffentlichung prüfen / Review for publication** to open the publication review. Confirm publication there when eligible lecturers should see the offer.
 
 In the assignment, administration or management can confirm a lecturer for the whole block and explicitly select an available prerequisite exemption. The server still checks the current person, capacity, price and overlapping confirmed dates. Administrators can set **Von Übernahmevoraussetzungen befreit / Exempt from assignment prerequisites** in the account or company detail. The company setting records an exemption for future company prerequisite rules.
 
@@ -2103,6 +2120,15 @@ separate from private chats and commercial documents. User-authored subjects,
 descriptions and replies retain their authored language; interface text is
 available in German and English and uses the existing theme and responsive shell.
 
+In **Hilfe & FAQ / Help & FAQ**, search for several keywords in either language.
+Results match words in any order and accept spellings without accents. **Filter /
+Filters** beside the results selects a topic area and keeps it in the guide URL.
+Open **Probleme lösen / Solve problems** for common fixes and the information to
+include in a request. From an eligible signed-in account, **Problem melden /
+Report a problem** opens the same form as **Meine Tickets / My tickets**. Public
+help at `/help` includes the sign-in recovery instructions and support contact
+guidance. See `/help?topic=support` and `/help?topic=api` for the individual guides.
+
 Ticket creation and updates hold the current caller profile while waiting for request/ticket locks. Updates recompute support authority after a profile wait, including the manager flag used for internal notes. Suspension or staff-role withdrawal that commits first prevents both a new restricted write and an otherwise successful stored-response retry.
 
 <a id="section-support-desk-access-and-lifecycle"></a>
@@ -2118,16 +2144,17 @@ returning from a ticket. **Ältere Tickets / Older tickets** and **Neuere Ticket
 
 The staff queue is under **Verwaltung → Plattformbetrieb → Supporttickets /
 Administration → Platform operations → Support tickets** at
-`/admin/platform/support`. The default view contains open and in-progress
-tickets. Waiting and completed tickets can be selected under **Filter**.
-The same ticket history is used in both areas.
+`/admin/platform/support`. Use the queue buttons for open and in-progress
+tickets, tickets waiting for a reply, completed tickets or all tickets. The
+selected queue stays visible next to the search. Status and priority have
+both labels and colour accents. In a ticket, use **Ticket zuweisen / Assign
+ticket**, choose a team member or **Mich auswählen / Select me**, then save.
+The requester can see replies. Internal notes are labelled separately in the
+composer and are visible only to authorised support staff.
 
-**API & Integrationen / API & integrations** opens the documentation,
-Swagger and OpenAPI download from one link in Help & Support. Direct links
-to `/api/docs`, `/api/swagger` and `/api/openapi.json` still work.
-Only the explicit `support.manage` capability with current MFA permits reading
-other people's tickets, assigning support staff, choosing priority, adding
-restricted notes or changing workflow status. The migration initially assigns
+An active account with the explicit `support.manage` capability can read
+other people's tickets, assign support staff, choose priority, add
+restricted notes or change workflow status. The migration initially assigns
 that capability to the existing Administration, Owner and Management roles.
 It does not grant support-only accounts financial, contract, calendar or chat
 permissions. Assignees must currently be active and have the support capability.
@@ -2139,7 +2166,7 @@ tickets and tickets closed within the preceding 30 days, with a reason; support
 staff can also reopen older tickets. Replying or adding an attachment requires an
 open workflow rather than silently reopening closed history. Version checks
 reject stale changes and actor-scoped request keys make identical uncertain
-retries safe. Replies, internal notes and events append to history. The ticket form stays open until the save completes. If you navigate away before the response, the portal keeps your current page.
+retries safe. After a stale update, load and review the current version before retrying. The composer keeps your unsent text. Replies, internal notes and events append to history. The ticket form stays open until the save completes. If you navigate away before the response, the portal keeps your current page.
 
 Management can link records only when its separate resource permissions permit
 the link. Requesters can initially select currently readable courses, their own
@@ -2166,11 +2193,11 @@ room files and replacement histories cannot be attached as a shortcut. Linking
 freezes the dedicated document and its version as evidence. The existing file
 gateway rechecks ticket access and restricted-note visibility, so a guessed
 document ID does not bypass ticket ownership. Internal attachments remain
-restricted to support staff with MFA. Ordinary document rename, replacement or
+restricted to staff with current support permission. Ordinary document rename, replacement or
 deletion is refused for this linked evidence; no new anonymous Storage access or
 reusable signed URL is introduced.
 The attachment's ticket permission is authoritative even for its original
-uploader: losing support authority or MFA removes restricted-evidence access.
+uploader. Losing support authority removes access to restricted evidence.
 
 The document gate captures the exact previously installed private permission
 function in a definer-only helper and replaces the original function in place.

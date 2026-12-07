@@ -606,11 +606,6 @@
   flex-wrap: wrap;
 }
 
-.forum-thread-flags .badge {
-  background: #ffdb76;
-  color: #172b4b;
-}
-
 .forum-thread-controls {
   display: flex;
   flex-wrap: wrap;
@@ -1013,4 +1008,159 @@
   align-content: center;
   font-weight: 600;
   cursor: pointer;
+}
+
+/* Give the discussion-only route stronger hierarchy and usable small-screen controls. */
+.discussion-directory {
+  min-inline-size: 0;
+  border-block-start: 2px solid
+    color-mix(in srgb, var(--accent-violet) 60%, var(--line));
+}
+
+.discussion-directory-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 12px;
+  font-size: 1.125rem;
+}
+
+.discussion-directory-title svg,
+.discussion-directory-empty svg {
+  color: var(--accent-violet);
+}
+
+.discussion-directory .knowledge-search {
+  margin-bottom: 8px;
+}
+
+.discussion-directory .field label,
+.discussion-directory .checkbox-label {
+  font-size: 0.875rem;
+}
+
+.discussion-directory .field input,
+.discussion-directory .field select {
+  min-block-size: 44px;
+  font-size: 1rem;
+}
+
+.discussion-directory .knowledge-search .button {
+  inline-size: 44px;
+  min-block-size: 44px;
+}
+
+.discussion-directory .knowledge-active-filters > li {
+  min-inline-size: 0;
+  max-inline-size: 100%;
+}
+
+.discussion-directory .knowledge-active-filters .button {
+  max-inline-size: 100%;
+  overflow-wrap: anywhere;
+  text-align: start;
+}
+
+.discussion-directory .knowledge-item-list > li > button {
+  align-items: start;
+  min-block-size: 62px;
+}
+
+.discussion-directory .knowledge-item-list strong {
+  font-size: 0.9375rem;
+}
+
+.discussion-directory .knowledge-item-list small {
+  font-size: 0.8125rem;
+}
+
+.discussion-card-copy {
+  min-inline-size: 0;
+}
+
+.discussion-card-notes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-block-start: 8px;
+}
+
+.discussion-note {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  max-inline-size: 100%;
+  padding: 4px 7px;
+  border: 1px solid color-mix(in srgb, var(--section-accent) 33%, var(--line));
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--section-pigment) 17%, var(--surface));
+  color: var(--ink);
+  font-size: 0.75rem;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+}
+
+.discussion-note svg {
+  flex: none;
+  color: var(--section-accent);
+}
+
+.discussion-directory-empty {
+  display: grid;
+  justify-items: start;
+  gap: 10px;
+  padding: 14px;
+  border: 1px dashed var(--line);
+  border-radius: 12px;
+  background: var(--paper);
+}
+
+.discussion-directory-empty p {
+  margin: 0;
+  color: var(--ink);
+  font-size: 0.875rem;
+}
+
+.page-heading .forum-page-actions .button-primary {
+  color: var(--on-brand, #fff);
+  background: var(--brand);
+  border-color: transparent;
+}
+
+.page-heading .forum-page-actions .button-primary:hover:not(:disabled) {
+  color: var(--on-brand, #fff);
+  background: var(--brand-hover);
+}
+
+.forum-thread-header .button,
+.forum-post-actions .button {
+  min-block-size: 44px;
+  font-size: 0.875rem;
+}
+
+.forum-thread-header h2 {
+  overflow-wrap: anywhere;
+}
+
+.forum-thread-header h2:focus-visible {
+  outline: 2px solid var(--accent-violet);
+  outline-offset: 4px;
+  border-radius: 4px;
+}
+
+.forum-thread-header .discussion-answer-action {
+  border-color: color-mix(in srgb, var(--accent-mint) 48%, var(--line));
+  background: color-mix(in srgb, var(--pigment-mint) 17%, var(--surface));
+}
+
+.forum-accepted:focus-visible {
+  outline: 2px solid var(--accent-mint);
+  outline-offset: 3px;
+}
+
+@media (max-width: 760px) {
+  .forum-thread-header .knowledge-mobile-back {
+    margin-block-end: 8px;
+    margin-inline-start: -8px;
+  }
 }

@@ -1,6 +1,6 @@
 /** Show the next session per confirmed assignment and the next required preparation step. */
-import { useState } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useCallback, useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { CalendarDays } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router-dom";
@@ -8,6 +8,7 @@ import { ErrorState, TextLink } from "../../components/common";
 import { dateTime, money } from "../../lib/dates";
 import { useDeadlineClock } from "../../lib/deadline-clock";
 import { ownJobClaimQuery } from "../../lib/queries";
+import { jobDashboardQuery } from "../jobs/discovery-api";
 import type { jobDashboardSchema } from "../jobs/discovery-schema";
 import { readinessQuery } from "../readiness/api";
 import "../readiness/i18n";
@@ -72,20 +73,35 @@ function NextPreparation({ actor, job }: { actor: string; job: string }) {
 export function NextAssignments({
   actor,
   next,
+  totalSessions,
   zone,
 }: {
   actor: string;
   next: Assignments;
+  totalSessions: number;
   zone: string;
 }) {
   const { t, i18n } = useTranslation("dashboard");
+  const client = useQueryClient();
   const [observed, setObserved] = useState(Date.now);
   const upcoming = next
     .filter(({ ends_at }) => Date.parse(ends_at) > observed)
     .sort((a, b) => Date.parse(a.starts_at) - Date.parse(b.starts_at));
+  const hasUnseenSessions = totalSessions > next.length;
+  const expireSessions = useCallback(
+    (now: number) => {
+      setObserved(now);
+      // Older previews or a full five-row window may have more dates to fill.
+      if (hasUnseenSessions)
+        void client.invalidateQueries({
+          queryKey: jobDashboardQuery(actor).queryKey,
+        });
+    },
+    [actor, client, hasUnseenSessions],
+  );
   useDeadlineClock(
     Math.min(...upcoming.map(({ ends_at }) => Date.parse(ends_at))),
-    setObserved,
+    expireSessions,
   );
   const assignments = upcoming
     .filter(
@@ -111,7 +127,13 @@ export function NextAssignments({
                   <Link to={`/jobs/${job.id}`}>{job.title}</Link>
                   <small>{dateTime(starts_at, i18n.language, zone)}</small>
                 </div>
-                <AssignmentFee actor={actor} job={job.id} />
+                {job.company_internal ? (
+                  <p className="dashboard-assignment-fee muted">
+                    {t("internalAssignmentBilling")}
+                  </p>
+                ) : (
+                  <AssignmentFee actor={actor} job={job.id} />
+                )}
               </li>
             ))}
           </ol>
@@ -122,7 +144,13 @@ export function NextAssignments({
           />
         </>
       ) : (
-        <p className="muted">{t("noConfirmedAssignments")}</p>
+        <p className="muted">
+          {t(
+            hasUnseenSessions
+              ? "moreConfirmedAssignments"
+              : "noConfirmedAssignments",
+          )}
+        </p>
       )}
       <TextLink to="/calendar">{t("openCalendar")}</TextLink>
     </section>

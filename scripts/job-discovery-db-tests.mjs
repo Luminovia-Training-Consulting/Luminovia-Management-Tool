@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import {randomUUID} from "node:crypto";
 import {quoteSql as q, withTestDatabase} from "./testing/database.mjs";
-import {takeoverLecturerFixtures} from "./testing/takeover-fixtures.mjs";
+import {takeoverCompanyFixture, takeoverLecturerFixtures} from "./testing/takeover-fixtures.mjs";
 
 let checks = 0;
 await withTestDatabase("job_discovery", async ({sql, actor}) => {
@@ -648,6 +648,54 @@ await withTestDatabase("job_discovery", async ({sql, actor}) => {
             });
             for (const who of [client, learner])
                 await assert.rejects(snapshot(who), /42501/);
+        },
+    );
+    await check(
+        "Dashboard preview gives each upcoming allocation a row before repeat dates and distinguishes internal billing",
+        async () => {
+            const [long, later, internal, company, template, run] = Array.from({length: 6}, randomUUID);
+            const snapshot = (who) => actor(who, "select public.job_dashboard()").then(JSON.parse);
+            const before = await snapshot(teacher);
+            await sql(`
+                insert into public.organisations(id,name) values (${q(company)},'Fictional teaching company');
+                insert into private.company_lecturers(organisation_id,lecturer_id) values (${q(company)},${q(teacher)});
+                insert into public.course_templates(id,title) values (${q(template)},'Fictional internal course');
+                insert into public.course_runs(id,template_id,organisation_id,own_lecturers_only)
+                  values (${q(run)},${q(template)},${q(company)},true);
+                insert into public.jobs(id,course_run_id,title,customer_name,delivery_type,status,amount,currency,rate_unit,total_amount,terms,requires_contract,company_internal)
+                  values
+                    (${q(long)},null,'Fictional six-day assignment','Fictional','online','published',100,'EUR','per_day',600,'Terms',false,false),
+                    (${q(later)},null,'Fictional later assignment','Fictional','online','published',50,'EUR','fixed_total',50,'Terms',false,false),
+                    (${q(internal)},${q(run)},'Fictional internal assignment','Fictional','online','published',0,'EUR','fixed_total',0,'Terms',false,true);
+                insert into public.job_sessions(job_id,starts_at,ends_at)
+                  select ${q(long)},now()+d*interval '1 day',now()+d*interval '1 day'+interval '1 hour' from generate_series(3,8) d;
+                insert into public.job_sessions(job_id,starts_at,ends_at)
+                  values (${q(later)},now()+interval '9 days',now()+interval '9 days 1 hour');
+                insert into public.course_sessions(course_run_id,starts_at,ends_at)
+                  values (${q(run)},now()+interval '10 days',now()+interval '10 days 1 hour');
+                insert into public.job_sessions(job_id,course_session_id,starts_at,ends_at)
+                  select ${q(internal)},id,starts_at,ends_at from public.course_sessions where course_run_id=${q(run)};
+            `);
+            await takeoverCompanyFixture(sql, manager, company);
+            for (const id of [long, later, internal]) {
+                const claim = JSON.parse(await actor(teacher, `select public.claim_job(${q(id)},${q(randomUUID())},1)`));
+                assert.equal(claim.status, "confirmed");
+            }
+            const summary = await snapshot(teacher);
+            const rows = summary.next_assignments;
+            assert.equal(summary.next_session_count, before.next_session_count + 8);
+            assert.equal(rows.length, 5);
+            assert.deepEqual([...new Set(rows.map(({job}) => job.id))], [long, later, internal, ...before.next_assignments.map(({job}) => job.id)]);
+            const first = await sql(`select to_jsonb(starts_at) from public.job_sessions where job_id=${q(long)} order by starts_at,id limit 1`);
+            assert.equal(rows[0].starts_at, JSON.parse(first));
+            assert.equal(rows[0].job.company_internal, false);
+            assert.deepEqual(rows.find(({job}) => job.id === internal).job, {
+                id: internal,
+                title: "Fictional internal assignment",
+                company_internal: true,
+            });
+            assert.deepEqual((await snapshot(peer)).next_assignments, []);
+            assert.deepEqual((await snapshot(manager)).next_assignments, []);
         },
     );
     await check(

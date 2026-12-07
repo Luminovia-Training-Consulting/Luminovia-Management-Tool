@@ -120,6 +120,73 @@ it("keeps the normal forum search and its history scoped to discussions", async 
   expect(rpc).not.toHaveBeenCalledWith("wiki_pages_list", expect.anything());
 });
 
+it("labels the available moderation, answer and subscription state on a discussion", async () => {
+  const defaults = rpc.getMockImplementation()!;
+  rpc.mockImplementation((name, params) =>
+    name === "forum_threads_list"
+      ? reply([
+          {
+            id: "thread",
+            title: "A discussion worth keeping",
+            category_label_en: "Questions",
+            updated_at: date,
+            post_count: 7,
+            pinned: true,
+            accepted_post_id: "answer",
+            archived: true,
+            locked: true,
+            subscribed: true,
+          },
+        ])
+      : defaults(name, params),
+  );
+  open("/chats/forum?archived=1", true);
+
+  expect(
+    await screen.findByRole("complementary", { name: "Discussions" }),
+  ).toBeVisible();
+  const entry = await screen.findByRole("button", {
+    name: /A discussion worth keeping/,
+  });
+  expect(entry).toHaveAccessibleName("A discussion worth keeping");
+  expect(entry).toHaveAccessibleDescription(
+    /Questions · 7 posts Pinned Accepted answer Archived Locked Subscribed/,
+  );
+});
+
+it("resets a no-match search without discarding the currently open thread or URL history", async () => {
+  const defaults = rpc.getMockImplementation()!;
+  rpc.mockImplementation((name, params) =>
+    name === "forum_threads_list" && params.p_search === "no match"
+      ? reply([])
+      : defaults(name, params),
+  );
+  const user = userEvent.setup();
+  open(
+    `/chats/forum?thread=retained&q=no+match&category=${forumCategory.id}&archived=1#context`,
+    true,
+  );
+  expect(
+    await screen.findByText(
+      "No discussions match your search or selected filters.",
+    ),
+  ).toBeVisible();
+  expect(
+    screen.getByRole("button", { name: "Clear search “no match”" }),
+  ).toBeVisible();
+  await user.click(screen.getByRole("button", { name: "Reset filters" }));
+  expect(screen.getByLabelText("URL state")).toHaveTextContent(
+    "?thread=retained#context",
+  );
+  const search = screen.getByRole("searchbox", { name: "Search the forum" });
+  expect(search).toHaveValue("");
+  await user.click(screen.getByRole("button", { name: "Browser back" }));
+  expect(search).toHaveValue("no match");
+  expect(
+    await screen.findByRole("button", { name: "Reset filters" }),
+  ).toBeVisible();
+});
+
 it("keeps bookmarked category results hidden until the correct category source resolves", async () => {
   let resolveForum!: (value: ReturnType<typeof reply>) => void;
   const pendingForum = new Promise<ReturnType<typeof reply>>((resolve) => {

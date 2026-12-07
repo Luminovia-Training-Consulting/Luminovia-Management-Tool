@@ -7,6 +7,18 @@ import i18n from "../../lib/i18n";
 const pairs: Record<string, [string, string]> = {
   wiki: ["Fachartikel", "Articles"],
   forum: ["Forum", "Forum"],
+  forumDiscussions: ["Diskussionen", "Discussions"],
+  forumSubscribed: ["Abonniert", "Subscribed"],
+  forumEmpty: [
+    "Hier gibt es noch keine Diskussionen. Starte ein Thema für dein Team.",
+    "There are no discussions yet. Start a topic for your team.",
+  ],
+  noForumMatches: [
+    "Keine Diskussionen passen zu deiner Suche oder den gewählten Filtern.",
+    "No discussions match your search or selected filters.",
+  ],
+  clearForumSearch: ["Suche „{{search}}“ löschen", "Clear search “{{search}}”"],
+  forumBack: ["Zurück zu den Diskussionen", "Back to discussions"],
   wikiIntro: [
     "Wissen festhalten, Erfahrungen teilen und gemeinsam besser lehren.",
     "Capture knowledge, share experience and teach better together.",
@@ -165,6 +177,7 @@ const pairs: Record<string, [string, string]> = {
   replies_one: ["{{count}} Beitrag", "{{count}} post"],
   replies_other: ["{{count}} Beiträge", "{{count}} posts"],
   accepted: ["Hilfreiche Antwort", "Accepted answer"],
+  viewAcceptedAnswer: ["Zur hilfreichen Antwort", "Go to the accepted answer"],
   acceptAnswer: ["Als hilfreiche Antwort markieren", "Accept answer"],
   clearAccepted: ["Markierung aufheben", "Clear accepted answer"],
   subscribe: ["Thema abonnieren", "Subscribe to thread"],

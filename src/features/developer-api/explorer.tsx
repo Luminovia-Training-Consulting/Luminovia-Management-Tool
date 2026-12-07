@@ -1,3 +1,4 @@
+/** Present the interactive catalogue behind a per-account request opt-in. */
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ApiDownloads, ApiNavigation } from "./api-navigation";
@@ -82,6 +83,7 @@ function ExplorerSession({
       <ApiNavigation />
       <PageHeading
         title={de ? "API-Dokumentation" : "API documentation"}
+        tone="blue"
         description={
           academy
             ? de
@@ -92,11 +94,24 @@ function ExplorerSession({
               : "Search the documented operations and send requests with your current account."
         }
       />
-      <div className="api-doc-actions">
+      <div
+        className="api-request-controls tone-card"
+        data-tone={authorized ? "amber" : "blue"}
+      >
+        <p role="status">
+          {authorized
+            ? de
+              ? "Anfragen verwenden deine aktuellen Rechte und können echte Daten ändern."
+              : "Requests use your current permissions and can change real data."
+            : de
+              ? "Anfragen sind deaktiviert. Du kannst den Katalog durchsuchen."
+              : "Requests are disabled. You can browse the catalogue."}
+        </p>
         <Button
           type="button"
           aria-pressed={authorized}
           disabled={!actor}
+          variant={authorized ? "secondary" : "default"}
           onClick={toggleRequests}
         >
           {authorized
@@ -107,17 +122,12 @@ function ExplorerSession({
               ? "Mit meinem Konto autorisieren"
               : "Authorize with my account"}
         </Button>
-        {brand.edition !== "internal" && <ApiDownloads />}
       </div>
-      <p role="status">
-        {authorized
-          ? de
-            ? "Anfragen verwenden deine aktuellen Rechte und können echte Daten ändern."
-            : "Requests use your current permissions and can change real data."
-          : de
-            ? "Anfragen sind deaktiviert."
-            : "Requests are disabled."}
-      </p>
+      {academy && (
+        <div className="api-doc-actions api-explorer-downloads">
+          <ApiDownloads />
+        </div>
+      )}
       <div className="panel">
         <ApiCatalogue
           document={document}

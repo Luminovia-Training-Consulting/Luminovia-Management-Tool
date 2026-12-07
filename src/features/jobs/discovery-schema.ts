@@ -190,10 +190,21 @@ export const jobDashboardSchema = z.object({
         id: z.uuid(),
         starts_at: instant,
         ends_at: instant,
-        job: z.object({ id: z.uuid(), title: z.string() }),
+        job: z.object({
+          id: z.uuid(),
+          title: z.string(),
+          company_internal: z.boolean().optional().meta({
+            description:
+              "When true, no compensation or invoice is managed in the portal.",
+          }),
+        }),
       }),
     )
-    .max(5),
+    .max(5)
+    .meta({
+      description:
+        "Prioritizes each job's earliest own upcoming session before including repeat dates.",
+    }),
   management: z
     .object({ drafts: count, expired: count, upcoming: count })
     .nullable(),

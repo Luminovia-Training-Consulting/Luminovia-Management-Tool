@@ -1,9 +1,16 @@
 /** Browse discussions and show article results in the explicit article workspace. */
-import { useState } from "react";
+import { Fragment, useId, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { useTranslation } from "react-i18next";
-import { LockKeyhole, Pin } from "lucide-react";
+import {
+  Archive,
+  Bell,
+  CheckCircle2,
+  LockKeyhole,
+  MessageCircle,
+  Pin,
+} from "lucide-react";
 import { ErrorState, Field, Loading } from "../../components/common";
 import { Button } from "../../components/ui/button";
 import {
@@ -13,9 +20,46 @@ import {
   wikiListQuery,
 } from "./api";
 import { KnowledgeListSearch } from "./list-filters";
+import type { ForumThread } from "./types";
 import "./i18n";
 import "./knowledge.css";
 
+/** Use the existing actor-scoped projection to label important discussion states. */
+function DiscussionCardNotes({ thread }: { thread: ForumThread }) {
+  const { t } = useTranslation("knowledge");
+  const states = [
+    thread.pinned ? { label: "pinned", tone: "blue", Icon: Pin } : null,
+    thread.accepted_post_id
+      ? { label: "accepted", tone: "mint", Icon: CheckCircle2 }
+      : null,
+    thread.archived
+      ? { label: "archived", tone: "violet", Icon: Archive }
+      : null,
+    thread.locked
+      ? { label: "locked", tone: "amber", Icon: LockKeyhole }
+      : null,
+    thread.subscribed
+      ? { label: "forumSubscribed", tone: "blue", Icon: Bell }
+      : null,
+  ].filter((state) => state !== null);
+  if (!states.length) return null;
+
+  return (
+    <span className="discussion-card-notes">
+      {states.map(({ label, tone, Icon }) => (
+        <Fragment key={label}>
+          {" "}
+          <span className="discussion-note" data-tone={tone}>
+            <Icon size={13} aria-hidden="true" />
+            {t(label)}
+          </span>
+        </Fragment>
+      ))}
+    </span>
+  );
+}
+
+/** Keep server search and filter selection in the URL while displaying the permitted result list. */
 export function ForumDirectory({
   actor,
   discussionsOnly = false,
@@ -24,6 +68,7 @@ export function ForumDirectory({
   discussionsOnly?: boolean;
 }) {
   const { t, i18n } = useTranslation("knowledge");
+  const headingId = useId();
   const [params, setParams] = useSearchParams();
   const { hash } = useLocation();
   const navigate = useNavigate();
@@ -119,16 +164,25 @@ export function ForumDirectory({
   const failed =
     (showDiscussions && discussions.isError) ||
     (showArticles && articles.isError);
-  const updateFilter = (key: string, value: string) => {
-    const next = new URLSearchParams(params);
-    if (value) next.set(key, value);
-    else next.delete(key);
-    if (key === "type") next.delete("category");
+  const navigateFilters = (next: URLSearchParams) => {
     if (next.toString() !== params.toString())
       void navigate(
         { search: next.toString(), hash },
         { preventScrollReset: true },
       );
+  };
+  const updateFilter = (key: string, value: string) => {
+    const next = new URLSearchParams(params);
+    if (value) next.set(key, value);
+    else next.delete(key);
+    if (key === "type") next.delete("category");
+    navigateFilters(next);
+  };
+  const clearDiscussionFilters = () => {
+    const next = new URLSearchParams(params);
+    for (const key of ["q", "category", "archived"]) next.delete(key);
+    setDraft({ search, input: "" });
+    navigateFilters(next);
   };
   const openEntry = (isArticle: boolean, id: string) => {
     const next = new URLSearchParams(params);
@@ -172,8 +226,18 @@ export function ForumDirectory({
       ? [{ key: "archived", label: t("archived") }]
       : []),
   ];
+  const activeSearch = discussionsOnly && search;
   return (
-    <aside className="knowledge-directory panel">
+    <aside
+      className={`knowledge-directory panel${discussionsOnly ? " discussion-directory" : ""}`}
+      aria-labelledby={discussionsOnly ? headingId : undefined}
+    >
+      {discussionsOnly && (
+        <h2 className="discussion-directory-title" id={headingId}>
+          <MessageCircle size={19} aria-hidden="true" />
+          {t("forumDiscussions")}
+        </h2>
+      )}
       <KnowledgeListSearch
         kind={discussionsOnly ? "forum" : "combined"}
         draft={draft.input}
@@ -244,11 +308,24 @@ export function ForumDirectory({
           </label>
         )}
       </details>
-      {activeFilters.length > 0 && (
+      {(activeSearch || activeFilters.length > 0) && (
         <ul
           className="knowledge-active-filters"
           aria-label={t("knowledgeFilters")}
         >
+          {activeSearch && (
+            <li>
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                aria-label={t("clearForumSearch", { search })}
+                onClick={() => updateFilter("q", "")}
+              >
+                {search} <span aria-hidden="true">×</span>
+              </Button>
+            </li>
+          )}
           {activeFilters.map(({ key, label }) => (
             <li key={key}>
               <Button
@@ -303,34 +380,48 @@ export function ForumDirectory({
             const { id, title, category_label_de, category_label_en } =
               entry.record;
             const selected = params.get(isArticle ? "page" : "thread") === id;
+            const titleId = `${headingId}-title-${id}`;
+            const metadataId = `${headingId}-metadata-${id}`;
             return (
               <li key={`${entry.kind}:${id}`}>
                 <button
                   type="button"
                   className={selected ? "is-selected" : ""}
                   aria-pressed={selected}
+                  aria-labelledby={discussionsOnly ? titleId : undefined}
+                  aria-describedby={discussionsOnly ? metadataId : undefined}
                   onClick={() => openEntry(isArticle, id)}
                 >
-                  <span>
-                    <strong>{title}</strong>
-                    <small>
-                      {!discussionsOnly &&
-                        `${t(isArticle ? "articleType" : "threadType")} · `}
-                      {german ? category_label_de : category_label_en}
-                      {entry.kind === "discussion" && (
+                  <span className="discussion-card-copy">
+                    <strong id={discussionsOnly ? titleId : undefined}>
+                      {title}
+                    </strong>
+                    <span id={discussionsOnly ? metadataId : undefined}>
+                      <small>
+                        {!discussionsOnly &&
+                          `${t(isArticle ? "articleType" : "threadType")} · `}
+                        {german ? category_label_de : category_label_en}
+                        {entry.kind === "discussion" && (
+                          <>
+                            {" "}
+                            ·{" "}
+                            {t("replies", {
+                              count: Number(entry.record.post_count),
+                            })}
+                          </>
+                        )}
+                      </small>
+                      {discussionsOnly && entry.kind === "discussion" && (
                         <>
                           {" "}
-                          ·{" "}
-                          {t("replies", {
-                            count: Number(entry.record.post_count),
-                          })}
+                          <DiscussionCardNotes thread={entry.record} />
                         </>
                       )}
-                    </small>
+                    </span>
                   </span>
                   {entry.kind === "article" ? (
                     <span className="badge">{t(entry.record.status)}</span>
-                  ) : (
+                  ) : !discussionsOnly ? (
                     <span className="forum-list-icons">
                       {entry.record.pinned && (
                         <Pin size={14} aria-label={t("pinned")} />
@@ -339,14 +430,36 @@ export function ForumDirectory({
                         <LockKeyhole size={14} aria-label={t("locked")} />
                       )}
                     </span>
-                  )}
+                  ) : null}
                 </button>
               </li>
             );
           })}
         </ul>
       ) : !pending && !failed && !unresolvedCategory ? (
-        <p className="muted">{t("noKnowledgeResults")}</p>
+        discussionsOnly ? (
+          <div className="discussion-directory-empty">
+            <MessageCircle size={24} aria-hidden="true" />
+            <p role="status">
+              {t(
+                activeSearch || activeFilters.length
+                  ? "noForumMatches"
+                  : "forumEmpty",
+              )}
+            </p>
+            {(activeSearch || activeFilters.length > 0) && (
+              <Button
+                type="button"
+                variant="secondary"
+                onClick={clearDiscussionFilters}
+              >
+                {t("resetFilters", { ns: "translation" })}
+              </Button>
+            )}
+          </div>
+        ) : (
+          <p className="muted">{t("noKnowledgeResults")}</p>
+        )
       ) : null}
     </aside>
   );

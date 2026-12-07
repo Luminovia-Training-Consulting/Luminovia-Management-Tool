@@ -1,3 +1,57 @@
+/* Present the introductory read and authentication state as compact brand cards. */
+.api-quick-start,
+.api-request-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem 1rem;
+  justify-content: space-between;
+  margin-block-end: 1.25rem;
+  border-radius: var(--radius);
+  padding: clamp(0.9rem, 3vw, 1.4rem);
+}
+
+.api-quick-start > div,
+.api-request-controls p {
+  flex: 1 1 23rem;
+  min-inline-size: 0;
+}
+
+.api-quick-start h2,
+.api-downloads h2 {
+  margin-block: 0 0.35rem;
+}
+
+.api-quick-start p,
+.api-request-controls p {
+  color: var(--ink);
+  margin: 0;
+}
+
+.api-quick-start > .button,
+.api-request-controls > .button {
+  max-inline-size: 100%;
+  min-block-size: 44px;
+  white-space: normal;
+}
+
+.api-explorer-downloads {
+  margin-block-end: 1rem;
+}
+
+.api-linked-operation {
+  margin-block: 0.75rem;
+  color: var(--muted);
+}
+
+.api-linked-operation code {
+  color: var(--ink);
+  background: var(--surface-muted);
+  border-radius: 0.3rem;
+  padding: 0.15rem 0.35rem;
+  overflow-wrap: anywhere;
+}
+
 .standalone-swagger {
   background: var(--paper);
   color: var(--ink);
@@ -32,7 +86,12 @@
 }
 
 .api-detail-navigation {
+  gap: 0.2rem 0.5rem;
   margin-block: 0.5rem 1rem;
+}
+
+.api-detail-navigation > .button {
+  min-block-size: 44px;
 }
 
 .api-method-options > summary {

@@ -630,6 +630,65 @@ describe("role-aware dashboard previews", () => {
     expect(rpcCalls("job_dashboard")).toHaveLength(1);
   });
 
+  it("refreshes the bounded preview when a session leaves more upcoming dates to show", async () => {
+    vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
+    const summary = fake.rpcData.job_dashboard as {
+      next_session_count: number;
+      next_assignments: unknown[];
+    };
+    summary.next_session_count = 2;
+    summary.next_assignments = [
+      {
+        id: crypto.randomUUID(),
+        starts_at: ahead(-0.5),
+        ends_at: new Date(Date.now() + 2000).toISOString(),
+        job: { id: crypto.randomUUID(), title: "Finishing confirmed class" },
+      },
+    ];
+    setup();
+    await act(async () => vi.advanceTimersByTimeAsync(100));
+    expect(screen.getByText("Finishing confirmed class")).toBeVisible();
+    summary.next_session_count = 1;
+    summary.next_assignments = [
+      {
+        id: crypto.randomUUID(),
+        starts_at: ahead(1),
+        ends_at: ahead(1.1),
+        job: { id: crypto.randomUUID(), title: "Next confirmed class" },
+      },
+    ];
+    await act(async () => vi.advanceTimersByTimeAsync(1950));
+    expect(screen.queryByText("Finishing confirmed class")).toBeNull();
+    expect(screen.getByText("Next confirmed class")).toBeVisible();
+    expect(rpcCalls("job_dashboard")).toHaveLength(2);
+  });
+
+  it("describes company-internal billing without requesting or inventing a fee", async () => {
+    (
+      fake.rpcData.job_dashboard as { next_assignments: unknown[] }
+    ).next_assignments = [
+      {
+        id: crypto.randomUUID(),
+        starts_at: ahead(1),
+        ends_at: ahead(1.1),
+        job: {
+          id: crypto.randomUUID(),
+          title: "Fictional internal teaching",
+          company_internal: true,
+        },
+      },
+    ];
+    setup();
+    const next = within(
+      await screen.findByRole("region", { name: "Meine nächsten Einsätze" }),
+    );
+    expect(await next.findByText("Keine Abrechnung im Portal")).toBeVisible();
+    expect(next.queryByText("Auftragshonorar")).toBeNull();
+    expect(
+      fake.calls.filter(({ table }) => table === "job_claims"),
+    ).toHaveLength(0);
+  });
+
   it("shows received amounts in the own profile month without including forecast amounts", async () => {
     setup();
     expect(await screen.findByText(/30,00/)).toBeVisible();

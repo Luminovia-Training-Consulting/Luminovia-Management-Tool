@@ -46,6 +46,24 @@ import "./support.css";
 
 const ownTicketsPath = "/support";
 const supportInboxPath = "/admin/platform/support";
+const staffQueues = [
+  { status: "active", label: "staffActive", tone: "blue" },
+  { status: "waiting_for_user", label: "waiting_for_user", tone: "amber" },
+  { status: "finished", label: "staffFinished", tone: "mint" },
+  { status: "", label: "allTickets", tone: "violet" },
+] as const;
+const ticketTones = {
+  open: "blue",
+  in_progress: "violet",
+  waiting_for_user: "amber",
+  resolved: "mint",
+  closed: undefined,
+} as const;
+
+/** Use the same closed states for the thread, composer and attachment actions. */
+function acceptsReplies(status: SupportTicket["status"]) {
+  return status !== "resolved" && status !== "closed";
+}
 
 /** Offer only course/claim/customer choices returned for this actor; identifiers are not an authorisation mechanism. */
 function RelatedFields({
@@ -272,8 +290,11 @@ function TicketList({
       cursor,
     ),
   );
+  const inStaffQueue =
+    staff && staffQueues.some(({ status }) => status === filter.status);
   const activeFilters =
-    Number(Boolean(filter.search)) + Number(filter.status !== defaultStatus);
+    Number(Boolean(filter.search)) +
+    Number(filter.status !== "" && !inStaffQueue);
   const detailParams = new URLSearchParams(params);
   detailParams.delete("new");
 
@@ -324,9 +345,35 @@ function TicketList({
           )
         }
       />
+      {staff && (
+        <div
+          className="section-navigation support-queues"
+          role="group"
+          aria-label={t("queues")}
+        >
+          {staffQueues.map(({ status, label, tone }) => (
+            <button
+              key={status}
+              type="button"
+              className="tone-card"
+              data-tone={tone}
+              aria-pressed={filter.status === status}
+              disabled={!online}
+              onClick={() => {
+                setStatus(status);
+                applyFilters(filter.search, status);
+              }}
+            >
+              <strong>{t(label)}</strong>
+            </button>
+          ))}
+        </div>
+      )}
       <div className="result-tools support-list-tools">
-        {filter.status === "active" && (
-          <p className="result-filter-context">{t("staffActive")}</p>
+        {filter.search && (
+          <p className="result-filter-context support-applied-search">
+            {t("resultsFor", { term: filter.search })}
+          </p>
         )}
         <ResultFilter
           label={t("filterOptions")}
@@ -359,10 +406,11 @@ function TicketList({
             <Field id="support-filter-status" label={t("status")}>
               <select
                 value={status}
+                disabled={!online}
                 onChange={(event) => {
                   const next = event.target.value;
                   setStatus(next);
-                  applyFilters(search.trim(), next);
+                  applyFilters(filter.search, next);
                 }}
               >
                 <option value="">{t("all")}</option>
@@ -399,26 +447,43 @@ function TicketList({
             {tickets.data.items.map((ticket) => (
               <li
                 key={ticket.id}
-                className="panel support-ticket-card tone-card"
-                data-tone="mint"
+                className="panel support-ticket-card"
+                data-tone={ticketTones[ticket.status]}
               >
-                <div>
-                  <span className="badge">{t(ticket.category)}</span>{" "}
-                  <span className="badge">{t(ticket.status)}</span>
+                <div className="support-ticket-summary">
+                  <div className="support-labels">
+                    <span className="badge support-status">
+                      {t(ticket.status)}
+                    </span>
+                    <span className="badge">{t(ticket.category)}</span>
+                  </div>
                   <h2>
                     <Link to={ticketPath(ticket.id)}>{ticket.title}</Link>
                   </h2>
                   <p className="muted">
-                    {t("requester")}: {ticket.requester_name}
-                    {ticket.mine && ` · ${t("mine")}`}
+                    {staff && (
+                      <>
+                        {t("requester")}: {ticket.requester_name}
+                        {ticket.mine && ` · ${t("mine")}`}
+                        {" · "}
+                      </>
+                    )}
+                    {t("updated")}{" "}
+                    <time dateTime={ticket.updated_at}>
+                      {dateTime(ticket.updated_at, i18n.language, "UTC")} · UTC
+                    </time>
                   </p>
-                  <time dateTime={ticket.updated_at}>
-                    {dateTime(ticket.updated_at, i18n.language, "UTC")} · UTC
-                  </time>
                 </div>
                 <dl>
                   <dt>{t("priority")}</dt>
-                  <dd>{t(ticket.priority)}</dd>
+                  <dd>
+                    <span
+                      className="support-priority"
+                      data-priority={ticket.priority}
+                    >
+                      {t(ticket.priority)}
+                    </span>
+                  </dd>
                   <dt>{t("assigned")}</dt>
                   <dd>{ticket.assigned_name || t("unassigned")}</dd>
                 </dl>
@@ -433,9 +498,11 @@ function TicketList({
                     ? "emptyPage"
                     : activeFilters > 0
                       ? "empty"
-                      : staff
+                      : filter.status === "active"
                         ? "emptyStaff"
-                        : "emptyInbox",
+                        : inStaffQueue && filter.status !== ""
+                          ? "emptyQueue"
+                          : "emptyInbox",
                 )}
               </p>
               {activeFilters > 0 && (
@@ -523,22 +590,32 @@ function TicketList({
 
 /** Bind replies, decisions and internal notes to the reviewed ticket version and current support authority. */
 function TicketActionForm({
+  actor,
   ticket,
+  confirmed,
   context,
   action,
   title,
+  refreshing,
+  reload,
   refresh,
   onClose,
 }: {
+  actor: string;
   ticket: SupportTicket;
+  confirmed: SupportTicket;
   context: SupportContext;
   action: SupportAction;
   title: string;
+  refreshing: boolean;
+  reload: () => Promise<number | null>;
   refresh: () => Promise<void>;
   onClose: () => void;
 }) {
   const { t } = useTranslation("support");
   const online = useOnline();
+  const [reviewed, setReviewed] = useState(ticket);
+  const [reloadedVersion, setReloadedVersion] = useState<number | null>(null);
   const [body, setBody] = useState("");
   const [reason, setReason] = useState("");
   const [status, setStatus] = useState<string>(
@@ -552,30 +629,59 @@ function TicketActionForm({
     organisation_id: ticket.organisation_id ?? "",
   });
   const retry = useRequestKey();
+  const messageAction = action === "reply" || action === "internal_note";
+  const statusAction = action === "status" || action === "reopen";
   const update = useMutation({
     mutationFn: async () => {
       requireOnline();
-      const payload =
-        action === "reply" || action === "internal_note"
-          ? { body }
-          : action === "status" || action === "reopen"
-            ? { status, reason }
-            : action === "assign"
-              ? { user_id: assignee }
-              : action === "priority"
-                ? { priority }
-                : links;
-      const signature = JSON.stringify(payload);
-      const retryId = retry.forInput(signature);
-      return updateTicket(ticket.id, action, payload, ticket.version, retryId);
+      const payload = messageAction
+        ? { body }
+        : statusAction
+          ? { status, reason }
+          : action === "assign"
+            ? { user_id: assignee }
+            : action === "priority"
+              ? { priority }
+              : links;
+      const retryId = retry.forInput(
+        JSON.stringify([reviewed.version, payload]),
+      );
+      return updateTicket(
+        ticket.id,
+        action,
+        payload,
+        reviewed.version,
+        retryId,
+      );
     },
     onSuccess: refresh,
   });
+  // A background refresh or a rejected stale write must never silently rebase
+  // a reply, status change, assignment or internal note to a newer version.
+  const error = update.isError ? supportError(update.error) : null;
+  const needsReview =
+    confirmed.version !== reviewed.version || error === "conflict";
+  const showConfirmed =
+    confirmed.version !== reviewed.version ||
+    reloadedVersion === confirmed.version;
+  const nextStatuses = supportNextStatuses(reviewed.status);
+  const latestMessage = confirmed.messages.at(-1);
+  const actionAvailable =
+    action === "reopen"
+      ? confirmed.can_reopen
+      : (action === "reply" || confirmed.can_manage) &&
+        (!messageAction || acceptsReplies(confirmed.status)) &&
+        (action !== "status" ||
+          supportNextStatuses(confirmed.status).length > 0);
   const canSubmit =
     online &&
     !update.isPending &&
-    (!(action === "reply" || action === "internal_note") || body.trim()) &&
-    (!(action === "status" || action === "reopen") || reason.trim());
+    !needsReview &&
+    actionAvailable &&
+    (!messageAction || body.trim()) &&
+    (!statusAction || reason.trim()) &&
+    (action !== "status" || nextStatuses.some((value) => value === status)) &&
+    (action !== "assign" || assignee !== (reviewed.assigned_to ?? ""));
   const form = (
     <form
       onSubmit={(event) => {
@@ -583,7 +689,7 @@ function TicketActionForm({
         if (canSubmit) update.mutate(undefined, { onSuccess: onClose });
       }}
     >
-      {(action === "reply" || action === "internal_note") && (
+      {messageAction && (
         <>
           <Field id="support-message" label={t("body")}>
             <textarea
@@ -604,7 +710,8 @@ function TicketActionForm({
             value={status}
             onChange={(event) => setStatus(event.target.value)}
           >
-            {supportNextStatuses(ticket.status).map((value) => (
+            {!status && <option value="">{t("chooseStatus")}</option>}
+            {nextStatuses.map((value) => (
               <option key={value} value={value}>
                 {t(value)}
               </option>
@@ -612,7 +719,7 @@ function TicketActionForm({
           </select>
         </Field>
       )}
-      {(action === "status" || action === "reopen") && (
+      {statusAction && (
         <Field
           id="support-reason"
           label={t("reason")}
@@ -629,20 +736,33 @@ function TicketActionForm({
         </Field>
       )}
       {action === "assign" && (
-        <Field id="support-assignee" label={t("assigned")}>
-          <select
-            disabled={update.isPending}
-            value={assignee}
-            onChange={(event) => setAssignee(event.target.value)}
-          >
-            <option value="">{t("unassigned")}</option>
-            {context.staff.map((staff) => (
-              <option key={staff.id} value={staff.id}>
-                {staff.name}
-              </option>
-            ))}
-          </select>
-        </Field>
+        <>
+          <Field id="support-assignee" label={t("assigned")}>
+            <select
+              disabled={update.isPending}
+              value={assignee}
+              onChange={(event) => setAssignee(event.target.value)}
+            >
+              <option value="">{t("unassigned")}</option>
+              {context.staff.map((staff) => (
+                <option key={staff.id} value={staff.id}>
+                  {staff.name}
+                </option>
+              ))}
+            </select>
+          </Field>
+          {context.staff.some((person) => person.id === actor) &&
+            assignee !== actor && (
+              <Button
+                type="button"
+                variant="secondary"
+                disabled={update.isPending}
+                onClick={() => setAssignee(actor)}
+              >
+                {t("assignMe")}
+              </Button>
+            )}
+        </>
       )}
       {action === "priority" && (
         <Field id="support-priority" label={t("priority")}>
@@ -667,18 +787,89 @@ function TicketActionForm({
           onChange={(key, value) => setLinks({ ...links, [key]: value })}
         />
       )}
-      <Button disabled={!canSubmit}>
-        {t(
-          action === "internal_note"
-            ? "note"
-            : action === "reply"
-              ? "send"
-              : "save",
-        )}
-      </Button>
-      {update.isError && (
-        <Notice kind="error">{t(supportError(update.error))}</Notice>
+      {needsReview && !update.isPending && (
+        <div className="support-review">
+          <Notice kind="error">
+            {t(showConfirmed ? "reviewChanged" : "conflict")}
+          </Notice>
+          {showConfirmed ? (
+            <>
+              <dl className="support-facts">
+                <div>
+                  <dt>{t("status")}</dt>
+                  <dd>{t(confirmed.status)}</dd>
+                </div>
+                <div>
+                  <dt>{t("assigned")}</dt>
+                  <dd>{confirmed.assigned_name || t("unassigned")}</dd>
+                </div>
+                <div>
+                  <dt>{t("priority")}</dt>
+                  <dd>{t(confirmed.priority)}</dd>
+                </div>
+              </dl>
+              {messageAction && latestMessage && (
+                <p className="support-review-message">
+                  <strong>
+                    {t(latestMessage.internal ? "internal" : "latestReply")} ·{" "}
+                    {latestMessage.author_name}
+                  </strong>
+                  <span>
+                    {latestMessage.body.slice(0, 240)}
+                    {latestMessage.body.length > 240 && "…"}
+                  </span>
+                </p>
+              )}
+              {actionAvailable ? (
+                <Button
+                  type="button"
+                  variant="secondary"
+                  disabled={!online || refreshing}
+                  onClick={() => {
+                    setReviewed(confirmed);
+                    setReloadedVersion(null);
+                    update.reset();
+                    if (
+                      action === "status" &&
+                      !supportNextStatuses(confirmed.status).some(
+                        (value) => value === status,
+                      )
+                    )
+                      setStatus("");
+                  }}
+                >
+                  {t("confirmReview")}
+                </Button>
+              ) : (
+                <p>{t("actionUnavailable")}</p>
+              )}
+            </>
+          ) : (
+            <Button
+              type="button"
+              variant="secondary"
+              disabled={!online || refreshing}
+              onClick={async () => setReloadedVersion(await reload())}
+            >
+              {t("refresh")}
+            </Button>
+          )}
+        </div>
       )}
+      {error && error !== "conflict" && (
+        <Notice kind="error">{t(error)}</Notice>
+      )}
+      <div className="support-action-submit">
+        <Button disabled={!canSubmit}>
+          {t(
+            action === "internal_note"
+              ? "note"
+              : action === "reply"
+                ? "send"
+                : "save",
+          )}
+        </Button>
+      </div>
     </form>
   );
   return (
@@ -688,7 +879,13 @@ function TicketActionForm({
         if (!open) onClose();
       }}
       title={title}
-      description={t(action === "internal_note" ? "internalHint" : "privacy")}
+      description={t(
+        action === "internal_note"
+          ? "internalHint"
+          : action === "reply"
+            ? "replyHint"
+            : "changeHint",
+      )}
       closeDisabled={update.isPending}
     >
       {form}
@@ -916,19 +1113,26 @@ function TicketDetail({
   // Notifications and older links still use /support/:id. Move a permitted
   // foreign ticket to the staff inbox while keeping the original URL valid.
   if (!row.mine && !staff && row.can_manage)
-    return <Navigate to={`${supportInboxPath}/${id}`} replace />;
+    return (
+      <Navigate
+        to={{ pathname: `${supportInboxPath}/${id}`, search }}
+        replace
+      />
+    );
   const title = (action: SupportAction) =>
     action === "status"
       ? "changeStatus"
       : action === "internal_note"
         ? "internal"
         : action === "assign"
-          ? "assigned"
-          : action === "reply"
-            ? "send"
-            : action === "links"
-              ? "related"
-              : action;
+          ? "assignTicket"
+          : action === "priority"
+            ? "changePriority"
+            : action === "reply"
+              ? "writeReply"
+              : action === "links"
+                ? "related"
+                : action;
   return (
     <div className="support-ticket-detail">
       <Link className="text-link support-back" to={back}>
@@ -948,17 +1152,30 @@ function TicketDetail({
           </Button>
         }
       />
-      <section className="panel support-overview">
+      <section
+        className="panel support-overview"
+        data-tone={ticketTones[row.status]}
+      >
         <LifeBuoy size={28} aria-hidden="true" />
         <div>
           <p className="preserve-text">{row.description}</p>
-          <dl>
-            <dt>{t("requester")}</dt>
-            <dd>{row.requester_name}</dd>
-            <dt>{t("assigned")}</dt>
-            <dd>{row.assigned_name || t("unassigned")}</dd>
-            <dt>{t("priority")}</dt>
-            <dd>{t(row.priority)}</dd>
+          <dl className="support-facts">
+            <div>
+              <dt>{t("requester")}</dt>
+              <dd>{row.requester_name}</dd>
+            </div>
+            <div>
+              <dt>{t("assigned")}</dt>
+              <dd>{row.assigned_name || t("unassigned")}</dd>
+            </div>
+            <div>
+              <dt>{t("priority")}</dt>
+              <dd>
+                <span className="support-priority" data-priority={row.priority}>
+                  {t(row.priority)}
+                </span>
+              </dd>
+            </div>
           </dl>
           {(row.can_manage || row.can_reopen) && (
             <div className="support-actions">
@@ -995,14 +1212,14 @@ function TicketDetail({
       <section className="panel">
         <div className="section-heading">
           <h2>{t("conversation")}</h2>
-          {!["resolved", "closed"].includes(row.status) && (
+          {acceptsReplies(row.status) && (
             <div className="support-actions">
               <Button
                 disabled={!online}
                 onClick={() => setEditing({ action: "reply", ticket: row })}
               >
                 <MessageSquare size={18} aria-hidden="true" />
-                {t("send")}
+                {t("writeReply")}
               </Button>
               {row.can_manage && (
                 <Button
@@ -1012,7 +1229,7 @@ function TicketDetail({
                     setEditing({ action: "internal_note", ticket: row })
                   }
                 >
-                  {t("note")}
+                  {t("writeNote")}
                 </Button>
               )}
             </div>
@@ -1079,7 +1296,7 @@ function TicketDetail({
           ))}
         </ul>
         {downloadFailed && <Notice kind="error">{t("fileFailed")}</Notice>}
-        {!["resolved", "closed"].includes(row.status) && (
+        {acceptsReplies(row.status) && (
           <SupportUpload
             key={`${actor}:${id}:${row.can_manage}`}
             actor={actor}
@@ -1122,10 +1339,17 @@ function TicketDetail({
       {editing && (
         <TicketActionForm
           key={`${editing.action}:${editing.ticket.version}`}
+          actor={actor}
           ticket={editing.ticket}
+          confirmed={row}
           context={context}
           action={editing.action}
           title={t(title(editing.action))}
+          refreshing={ticket.isFetching}
+          reload={async () => {
+            const result = await ticket.refetch();
+            return result.isSuccess ? result.data.version : null;
+          }}
           refresh={refresh}
           onClose={() => setEditing(null)}
         />

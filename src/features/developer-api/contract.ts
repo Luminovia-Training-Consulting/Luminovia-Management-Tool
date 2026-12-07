@@ -1919,7 +1919,7 @@ const nativePaths = {
     "native_job_dashboard",
     "Jobs",
     "Read the current job and assignment summary",
-    "Requires an active lecturer or job-management permission. Own upcoming assignments and currently visible offer suggestions use the same current scope as discovery. Only authorised management receives the management counters.",
+    "Requires an active lecturer or job-management permission. Own upcoming assignments prioritise each assignment's earliest date before repeat dates. A company-internal assignment can be flagged as billed outside the portal. Visible offer suggestions use the same current scope as discovery. Only authorised management receives the management counters.",
     {},
     z.toJSONSchema(jobDashboardSchema),
   ),

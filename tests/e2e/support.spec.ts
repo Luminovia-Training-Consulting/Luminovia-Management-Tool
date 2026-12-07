@@ -84,7 +84,7 @@ test("own support lifecycle, restricted management note, reasoned reopening and 
             await expect(page.getByText("fictional-trace.txt", {exact: true})).toBeVisible();
             await expect(page.getByText("Sichtbar für die anfragende Person und berechtigtes Supportpersonal", {exact: true})).toBeVisible();
             await page
-                .getByRole("button", {name: "Antwort senden", exact: true})
+                .getByRole("button", {name: "Antwort schreiben", exact: true})
                 .click();
             await page
                 .getByRole("dialog")
@@ -114,11 +114,27 @@ test("own support lifecycle, restricted management note, reasoned reopening and 
             await expect(staff.getByRole("link", {name: title, exact: true})).toHaveCount(0);
             await staff.goto("/admin/platform");
             await staff.getByRole("link", {name: /^Supporttickets(?: |$)/}).click();
-            await expect(staff.getByRole("link", {name: title, exact: true})).toBeVisible();
+            const queues = staff.getByRole("group", {name: "Support-Warteschlangen", exact: true});
+            const activeQueue = queues.getByRole("button", {name: "Offen und in Bearbeitung", exact: true});
+            const waitingQueue = queues.getByRole("button", {name: "Warten auf Rückmeldung", exact: true});
+            const subject = staff.getByRole("link", {name: title, exact: true});
+            await expect(activeQueue).toHaveAttribute("aria-pressed", "true");
+            await expect(subject).toBeVisible();
+            await waitingQueue.click();
+            await expect(waitingQueue).toHaveAttribute("aria-pressed", "true");
+            await expect(subject).toHaveCount(0);
+            await activeQueue.click();
+            await expect(subject).toBeVisible();
             await staff.goto(path);
             await expect(staff).toHaveURL(/\/admin\/platform\/support\/[a-f0-9-]+$/);
+            await staff.getByRole("button", {name: "Ticket zuweisen", exact: true}).click();
+            const assignment = staff.getByRole("dialog", {name: "Ticket zuweisen", exact: true});
+            await assignment.getByRole("button", {name: "Mich auswählen", exact: true}).click();
+            await expect(assignment.getByLabel("Verantwortlicher Support", {exact: true})).toHaveValue(manager.id);
+            await assignment.getByRole("button", {name: "Speichern", exact: true}).click();
+            await expect(assignment).not.toBeVisible();
             await staff
-                .getByRole("button", {name: "Interne Notiz speichern", exact: true})
+                .getByRole("button", {name: "Interne Notiz schreiben", exact: true})
                 .click();
             await staff
                 .getByRole("dialog")
@@ -147,7 +163,7 @@ test("own support lifecycle, restricted management note, reasoned reopening and 
             ).toHaveCount(0);
             await expect(
                 page.getByRole("button", {
-                    name: "Interne Notiz speichern",
+                    name: "Interne Notiz schreiben",
                     exact: true,
                 }),
             ).toHaveCount(0);
@@ -202,7 +218,7 @@ test("own support lifecycle, restricted management note, reasoned reopening and 
             });
             await context.setOffline(true);
             await expect(
-                page.getByRole("button", {name: "Send reply", exact: true}),
+                page.getByRole("button", {name: "Write reply", exact: true}),
             ).toBeDisabled();
             await context.setOffline(false);
             peerContext = await browser.newContext();

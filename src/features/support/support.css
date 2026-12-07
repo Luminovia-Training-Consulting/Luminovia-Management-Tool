@@ -14,6 +14,20 @@
   margin: 18px 0;
 }
 
+.support-queues {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
+.support-queues > button:enabled {
+  cursor: pointer;
+}
+
+.support-applied-search {
+  margin: 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
 .support-list-tools > .result-filter {
   margin-inline: auto 0;
 }
@@ -61,8 +75,51 @@
 
 .support-ticket-card {
   display: grid;
-  grid-template-columns: minmax(0, 2fr) minmax(140px, 1fr);
-  gap: 20px;
+  grid-template-columns: minmax(0, 1fr) clamp(10rem, 27%, 14rem);
+  gap: 12px 24px;
+  border-inline-start: 3px solid var(--section-accent, var(--line));
+}
+
+.support-ticket-summary {
+  min-width: 0;
+}
+
+.support-ticket-summary p {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.support-labels {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+
+.support-status,
+.support-priority[data-priority="high"],
+.support-priority[data-priority="urgent"] {
+  color: var(--ink);
+  background: color-mix(
+    in srgb,
+    var(--support-label-accent, var(--section-accent, var(--line)))
+      var(--accent-wash-strong),
+    var(--surface)
+  );
+}
+
+.support-priority[data-priority="high"] {
+  --support-label-accent: var(--accent-amber);
+}
+
+.support-priority[data-priority="urgent"] {
+  --support-label-accent: var(--accent-coral);
+}
+
+.support-priority:is([data-priority="high"], [data-priority="urgent"]) {
+  display: inline-block;
+  padding: 0.1rem 0.5rem;
+  border-radius: 0.5rem;
+  font-weight: 650;
 }
 
 .support-ticket-card h2 {
@@ -75,6 +132,10 @@
   overflow-wrap: anywhere;
 }
 
+.support-ticket-card h2 a:is(:hover, :focus-visible) {
+  text-decoration: underline;
+}
+
 .support-ticket-card time,
 .support-thread time,
 .support-history span {
@@ -83,20 +144,20 @@
 }
 
 .support-ticket-card dl,
-.support-overview dl,
+.support-facts,
 .support-report dl {
   margin: 0;
 }
 
 .support-ticket-card dt,
-.support-overview dt,
+.support-facts dt,
 .support-report dt {
   color: var(--muted);
   font-size: 0.85rem;
 }
 
 .support-ticket-card dd,
-.support-overview dd,
+.support-facts dd,
 .support-report dd {
   margin: 3px 0 12px;
   overflow-wrap: anywhere;
@@ -114,6 +175,7 @@
   display: grid;
   grid-template-columns: auto minmax(0, 1fr);
   gap: 18px;
+  border-inline-start: 3px solid var(--section-accent, var(--line));
 }
 
 .support-overview p {
@@ -123,6 +185,37 @@
 .support-overview .support-actions {
   border-top: 1px solid var(--line);
   padding-top: 14px;
+}
+
+.support-facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 1.5rem;
+}
+
+.support-facts > div {
+  min-width: 0;
+  flex: 1 1 7rem;
+}
+
+.support-review {
+  overflow-wrap: anywhere;
+  border-block-start: 1px solid var(--line);
+  margin-block-start: 1rem;
+  padding-block-start: 0.75rem;
+}
+
+.support-review .notice {
+  margin-block-start: 0;
+}
+
+.support-review-message > span {
+  display: block;
+  white-space: pre-wrap;
+}
+
+.support-action-submit {
+  margin-block-start: 0.75rem;
 }
 
 .support-thread > li,
@@ -183,18 +276,35 @@
 
 .support-report-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 12.5rem), 1fr));
   gap: 20px;
 }
 
 .support-report-grid article {
-  border-left: 4px solid #ded2fa;
-  padding-left: 16px;
+  border-inline-start: 3px solid var(--accent-violet);
+  padding-inline-start: 16px;
+}
+
+@media (max-width: 760px) {
+  .support-queues {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
 }
 
 @media (max-width: 650px) {
   .support-ticket-card {
     grid-template-columns: 1fr;
+  }
+
+  .support-ticket-card dl {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: baseline;
+    gap: 0.25rem 0.65rem;
+  }
+
+  .support-ticket-card dd {
+    margin: 0;
   }
 
   .support-overview {

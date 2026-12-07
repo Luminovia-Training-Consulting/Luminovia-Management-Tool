@@ -221,6 +221,13 @@ test("forum supports real rich-text discussion, accepted answers, reports and ro
         await expect(
             answerPost.getByText("Hilfreiche Antwort", {exact: true}),
         ).toBeVisible();
+        // The confirmed answer is directly reachable by keyboard in both viewports.
+        const jumpToAnswer = page.getByRole("button", {
+            name: "Zur hilfreichen Antwort",
+            exact: true,
+        });
+        await jumpToAnswer.press("Enter");
+        await expect(answerPost).toBeFocused();
         await answerPost
             .getByRole("button", {name: "Beitrag melden", exact: true})
             .click();

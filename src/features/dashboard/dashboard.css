@@ -103,6 +103,17 @@
   }
 }
 
+@media (max-width: 420px) {
+  /* Let translated labels use the whole row on two narrow cards. */
+  .dashboard-metric > span {
+    grid-column: 1 / -1;
+  }
+
+  .dashboard-metric-arrow {
+    display: none;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .dashboard-metric {
     transition: none;

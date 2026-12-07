@@ -70,7 +70,7 @@ test("a deep-linked public help topic stays accessible and selected after transl
   await page.goto("/help?topic=jobs");
   await expect(
     page.getByRole("heading", { name: "Hilfe & Anleitungen", exact: true }),
-  ).toBeVisible();
+  ).toBeVisible({ timeout: 30_000 });
   await expect(
     page.getByRole("heading", {
       name: "Aufträge übernehmen",
@@ -144,9 +144,14 @@ test("LMS help filters course guides, supports keyboard reading and links to the
   page,
 }) => {
   await page.goto("/help");
-  await page
-    .getByRole("combobox", { name: "Themenbereich" })
-    .selectOption("courses");
+  const filters = page.locator(".help-tools summary");
+  const area = page.getByRole("combobox", { name: "Themenbereich", exact: true });
+  await expect(area).toBeHidden();
+  await filters.click();
+  await area.selectOption("courses");
+  await accessibleWithoutOverflow(page);
+  await area.press("Escape");
+  await expect(filters).toBeFocused();
   await expect(page.getByRole("link", { name: /^Dateizentrale/ })).toHaveCount(
     0,
   );

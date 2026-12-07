@@ -21,7 +21,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import i18n from "../../lib/i18n";
 import { SupportDeskPage } from "./support";
 import { uploadDocument } from "../files/api";
-import { newTicketSchema, supportError } from "./api";
+import {
+  newTicketSchema,
+  supportError,
+  type SupportContext,
+  type SupportTicket,
+} from "./api";
 
 const state = vi.hoisted(() => ({
   rpc: vi.fn(),
@@ -44,7 +49,7 @@ vi.mock("../files/api", () => ({
   uploadDocument: vi.fn(),
 }));
 const id = "22222222-2222-4222-8222-222222222222";
-const context = {
+const context: SupportContext = {
   can_manage: false,
   staff: [],
   report: [],
@@ -52,7 +57,7 @@ const context = {
   claims: [],
   organisations: [],
 };
-const ticket = {
+const ticket: SupportTicket = {
   id,
   title: "Fictional <script>literal</script>",
   description: "Expected a fictional page",
@@ -110,6 +115,14 @@ function mount(path = `/support/${id}`) {
         <Routes>
           <Route path="support" element={<SupportDeskPage />} />
           <Route path="support/:id" element={<SupportDeskPage />} />
+          <Route
+            path="admin/platform/support"
+            element={<SupportDeskPage staff />}
+          />
+          <Route
+            path="admin/platform/support/:id"
+            element={<SupportDeskPage staff />}
+          />
         </Routes>
       </MemoryRouter>
     </QueryClientProvider>
@@ -163,7 +176,7 @@ describe("connected private support desk", () => {
     ).toBeInTheDocument();
     expect(container.querySelector("script")).toBeNull();
     expect(
-      screen.queryByRole("button", { name: "Interne Notiz speichern" }),
+      screen.queryByRole("button", { name: "Interne Notiz schreiben" }),
     ).not.toBeInTheDocument();
     expect(
       screen.queryByRole("button", { name: "Status ändern" }),
@@ -172,30 +185,35 @@ describe("connected private support desk", () => {
       p_ticket_id: id,
     });
   });
-  it("keeps the reviewed version while another session updates the ticket and waits for server confirmation", async () => {
-    const { client } = mount();
+  it("retains the unsent reply after a server conflict and rebinds it only after review", async () => {
+    mount();
     await screen.findByRole("heading", { name: ticket.title });
     const user = userEvent.setup();
-    await user.click(screen.getByRole("button", { name: "Antwort senden" }));
-    await user.type(screen.getByLabelText("Nachricht"), "A fictional reply");
-    activeTicket = { ...activeTicket, version: 2 };
-    await act(() =>
-      client.invalidateQueries({
-        queryKey: ["support-ticket", state.actor, id],
-      }),
+    await user.click(screen.getByRole("button", { name: "Antwort schreiben" }));
+    const dialog = within(screen.getByRole("dialog"));
+    await user.type(dialog.getByLabelText("Nachricht"), "A fictional reply");
+    activeTicket = {
+      ...activeTicket,
+      version: 2,
+      status: "in_progress",
+      messages: [
+        {
+          id,
+          author_name: "Fictional Support",
+          body: "A newer visible reply",
+          internal: false,
+          created_at: ticket.created_at,
+        },
+      ],
+    };
+    const current = state.rpc.getMockImplementation()!;
+    state.rpc.mockImplementation((name, payload) =>
+      name === "update_support_ticket" && payload.p_expected_version === 1
+        ? response(null, { code: "40001" })
+        : current(name, payload),
     );
-    let finish!: (value: unknown) => void;
-    const pending = new Promise((resolve) => {
-      finish = resolve;
-    });
-    state.rpc.mockImplementation((name) =>
-      name === "update_support_ticket"
-        ? pending
-        : response(name === "support_context" ? activeContext : activeTicket),
-    );
-    await user.click(
-      screen.getByRole("button", { name: "Antwort senden", hidden: false }),
-    );
+    const send = dialog.getByRole("button", { name: "Antwort senden" });
+    await user.click(send);
     expect(state.rpc).toHaveBeenCalledWith(
       "update_support_ticket",
       expect.objectContaining({
@@ -204,14 +222,65 @@ describe("connected private support desk", () => {
         p_payload: { body: "A fictional reply" },
       }),
     );
-    expect(screen.getByLabelText("Nachricht")).toHaveValue("A fictional reply");
+    expect(
+      await dialog.findByText(/Dieses Ticket wurde geändert/),
+    ).toBeInTheDocument();
+    expect(dialog.getByLabelText("Nachricht")).toHaveValue("A fictional reply");
+    expect(send).toBeDisabled();
+    await user.click(
+      dialog.getByRole("button", { name: "Bestätigten Stand neu laden" }),
+    );
+    expect(await dialog.findByText("A newer visible reply")).toBeVisible();
+    expect(dialog.getByText("In Bearbeitung", { exact: true })).toBeVisible();
+    expect(send).toBeDisabled();
+    await user.click(
+      dialog.getByRole("button", { name: "Aktuellen Stand geprüft" }),
+    );
+    expect(dialog.getByLabelText("Nachricht")).toHaveValue("A fictional reply");
+    await user.click(send);
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    const writes = state.rpc.mock.calls.filter(
+      ([name]) => name === "update_support_ticket",
+    );
+    expect(writes.map(([, input]) => input.p_expected_version)).toEqual([1, 2]);
+    expect(writes[1]?.[1].p_request_id).not.toEqual(
+      writes[0]?.[1].p_request_id,
+    );
+    expect(writes[1]?.[1].p_payload).toEqual({ body: "A fictional reply" });
+  });
+
+  it("prevents sending a retained draft when the confirmed ticket has been closed", async () => {
+    const { client } = mount();
+    const user = userEvent.setup();
+    await user.click(
+      await screen.findByRole("button", { name: "Antwort schreiben" }),
+    );
+    const dialog = within(screen.getByRole("dialog"));
+    await user.type(
+      dialog.getByLabelText("Nachricht"),
+      "Draft written while open",
+    );
+    activeTicket = { ...activeTicket, status: "closed", version: 2 };
     await act(() =>
-      finish({ data: null, error: { code: "40001", message: "stale" } }),
+      client.invalidateQueries({
+        queryKey: ["support-ticket", state.actor, id],
+      }),
     );
     expect(
-      await screen.findByText(/Dieses Ticket wurde geändert/),
-    ).toBeInTheDocument();
-    expect(screen.getByLabelText("Nachricht")).toHaveValue("A fictional reply");
+      await dialog.findByText(
+        /Aktion ist beim aktuellen Ticketstand nicht verfügbar/,
+      ),
+    ).toBeVisible();
+    expect(
+      dialog.getByRole("button", { name: "Antwort senden" }),
+    ).toBeDisabled();
+    expect(dialog.getByLabelText("Nachricht")).toHaveValue(
+      "Draft written while open",
+    );
+    expect(state.rpc).not.toHaveBeenCalledWith(
+      "update_support_ticket",
+      expect.anything(),
+    );
   });
   it("never renders retained ticket contents after a current server denial", async () => {
     mount();
@@ -369,7 +438,7 @@ describe("connected private support desk", () => {
     mount();
     await screen.findByRole("heading", { name: ticket.title });
     const user = userEvent.setup();
-    await user.click(screen.getByRole("button", { name: "Antwort senden" }));
+    await user.click(screen.getByRole("button", { name: "Antwort schreiben" }));
     const dialog = within(screen.getByRole("dialog"));
     const draft = dialog.getByLabelText("Nachricht");
     await user.type(draft, "A delayed fictional reply");
@@ -395,7 +464,7 @@ describe("connected private support desk", () => {
     state.online = false;
     view.rerender(view.element());
     expect(
-      screen.getByRole("button", { name: "Antwort senden" }),
+      screen.getByRole("button", { name: "Antwort schreiben" }),
     ).toBeDisabled();
     expect(
       screen.getByRole("button", { name: "Datei auswählen" }),
@@ -440,6 +509,111 @@ describe("connected private support desk", () => {
     expect(
       await screen.findByText("Hier sind noch keine Supporttickets."),
     ).toBeVisible();
+  });
+
+  it("switches staff queue with the applied search and returns to the same queue after opening a ticket", async () => {
+    activeContext = { ...context, can_manage: true };
+    activeTicket = {
+      ...ticket,
+      can_manage: true,
+      priority: "urgent",
+      status: "waiting_for_user",
+    };
+    const current = state.rpc.getMockImplementation()!;
+    state.rpc.mockImplementation((name, params) =>
+      name === "support_inbox" && params.p_status === "waiting_for_user"
+        ? response({
+            items: [activeTicket],
+            has_more: false,
+            next_cursor: null,
+          })
+        : current(name, params),
+    );
+    mount("/admin/platform/support?q=Fictional");
+    const queues = within(
+      await screen.findByRole("group", { name: "Support-Warteschlangen" }),
+    );
+    expect(
+      queues.getByRole("button", { name: "Offen und in Bearbeitung" }),
+    ).toHaveAttribute("aria-pressed", "true");
+    const user = userEvent.setup();
+    await user.click(
+      queues.getByRole("button", { name: "Warten auf Rückmeldung" }),
+    );
+    const subject = await screen.findByRole("link", { name: ticket.title });
+    expect(subject.closest("li")).toHaveAttribute("data-tone", "amber");
+    expect(within(subject.closest("li")!).getByText("Dringend")).toBeVisible();
+    expect(state.rpc).toHaveBeenLastCalledWith(
+      "support_inbox",
+      expect.objectContaining({
+        p_scope: "staff",
+        p_search: "Fictional",
+        p_status: "waiting_for_user",
+        p_before_at: null,
+        p_before_id: null,
+      }),
+    );
+    await user.click(subject);
+    await user.click(
+      await screen.findByRole("link", { name: "Supporttickets" }),
+    );
+    expect(
+      await screen.findByRole("button", { name: "Warten auf Rückmeldung" }),
+    ).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByText("Suche nach „Fictional“")).toBeVisible();
+  });
+
+  it("reports an empty staff queue without presenting the queue choice as a search filter", async () => {
+    activeContext = { ...context, can_manage: true };
+    mount("/admin/platform/support");
+    const user = userEvent.setup();
+    await user.click(
+      await screen.findByRole("button", { name: "Warten auf Rückmeldung" }),
+    );
+    expect(
+      await screen.findByText("In dieser Warteschlange gibt es keine Tickets."),
+    ).toBeVisible();
+    expect(
+      screen.getByText("Filter", { exact: true }).closest("summary"),
+    ).toHaveTextContent(/^Filter$/);
+    expect(
+      screen.queryByRole("button", { name: "Filter zurücksetzen" }),
+    ).toBeNull();
+  });
+
+  it("selects the current staff member for assignment before explicitly saving", async () => {
+    activeContext = {
+      ...context,
+      can_manage: true,
+      staff: [{ id: state.actor, name: "Fictional Support" }],
+    };
+    activeTicket = { ...ticket, can_manage: true };
+    mount(`/admin/platform/support/${id}`);
+    const user = userEvent.setup();
+    await user.click(
+      await screen.findByRole("button", { name: "Ticket zuweisen" }),
+    );
+    const dialog = within(screen.getByRole("dialog"));
+    const save = dialog.getByRole("button", { name: "Speichern" });
+    expect(save).toBeDisabled();
+    await user.click(dialog.getByRole("button", { name: "Mich auswählen" }));
+    expect(dialog.getByLabelText("Verantwortlicher Support")).toHaveValue(
+      state.actor,
+    );
+    expect(state.rpc).not.toHaveBeenCalledWith(
+      "update_support_ticket",
+      expect.anything(),
+    );
+    await user.click(save);
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(state.rpc).toHaveBeenCalledWith(
+      "update_support_ticket",
+      expect.objectContaining({
+        p_action: "assign",
+        p_expected_version: 1,
+        p_payload: { user_id: state.actor },
+      }),
+    );
   });
 
   it("returns to the previous cursor instead of jumping to the first page", async () => {

@@ -26,11 +26,14 @@ afterEach(() => {
   delete document.documentElement.dataset.theme;
 });
 
-function page(path = "/help") {
+function page(path = "/help", canOpenSupport = false) {
   const router = createMemoryRouter(
     [
       { path: "/help", element: <HelpCenter /> },
-      { path: "/assistance", element: <HelpCenter embedded /> },
+      {
+        path: "/assistance",
+        element: <HelpCenter embedded canOpenSupport={canOpenSupport} />,
+      },
     ],
     { initialEntries: [path] },
   );
@@ -116,11 +119,44 @@ describe("public bilingual help", () => {
       screen.getByText(/Diese Hilfe sendet keine Nachricht/),
     ).toBeVisible();
     expect(screen.getByText(/Teile keine Passwörter, Schlüssel/)).toBeVisible();
+    expect(screen.queryByRole("link", { name: "Problem melden" })).toBeNull();
     await userEvent.selectOptions(screen.getByLabelText("Sprache"), "en");
     expect(
       screen.getByRole("heading", { name: "Solve problems step by step" }),
     ).toBeVisible();
     expect(screen.getByText(/This help page sends no message/)).toBeVisible();
+  });
+  it("offers the ticket form in troubleshooting only for a permitted portal account", () => {
+    page("/assistance?topic=troubleshooting", true);
+    expect(
+      screen.getByRole("link", { name: "Problem melden" }),
+    ).toHaveAttribute("href", "/support?new=1");
+    expect(
+      screen.getByText(/Antworten findest du unter Meine Tickets/),
+    ).toBeVisible();
+  });
+  it("matches reordered words with accents and clears an active topic filter", async () => {
+    const user = userEvent.setup();
+    const router = page("/help?area=courses");
+    const search = screen.getByRole("searchbox");
+    await user.type(search, "integrationen, api dokumentation");
+    expect(
+      screen.getByText("Keine passende Anleitung gefunden."),
+    ).toBeVisible();
+    await user.click(
+      screen.getByRole("button", { name: "Filter zurücksetzen" }),
+    );
+    expect(router.state.location.search).toBe("");
+    expect(search).toHaveFocus();
+    await user.type(search, "integrationen, api dokumentation");
+    expect(
+      screen.getAllByRole("link", {
+        name: /API-Dokumentation und Integrationen/,
+      })[0],
+    ).toHaveAttribute("href", "/help?topic=api");
+    await user.clear(search);
+    await user.type(search, "ruckfragen supporttickets");
+    expect(screen.getByRole("link", { name: /^Supporttickets/ })).toBeVisible();
   });
   it("opens a selected guide from search results", async () => {
     const router = page();
@@ -151,11 +187,15 @@ describe("public bilingual help", () => {
   });
   it("keeps assistance context through category, keyboard article selection and recovery", async () => {
     const router = page("/assistance?section=help");
+    const filter = screen.getByText("Filter", { exact: true });
+    await userEvent.click(filter);
     await userEvent.selectOptions(
       screen.getByRole("combobox", { name: "Themenbereich" }),
       "courses",
     );
     expect(router.state.location.search).toBe("?section=help&area=courses");
+    await userEvent.keyboard("{Escape}");
+    expect(filter).toHaveFocus();
     expect(screen.queryByRole("link", { name: /^Dateizentrale/ })).toBeNull();
     const course = screen.getByRole("link", {
       name: /^Meine Kurse und Lernmaterialien/,

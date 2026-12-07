@@ -268,6 +268,7 @@ const guideModules: GuideModule[] = [
   },
   {
     id: "chats",
+    area: "communication",
     path: "/chats",
     title: { de: "Chats", en: "Chats" },
     summary: {
@@ -519,6 +520,7 @@ const guideModules: GuideModule[] = [
   },
   {
     id: "my-reviews",
+    area: "courses",
     path: "/my-reviews",
     title: { de: "Kursbewertungen", en: "Course reviews" },
     summary: {
@@ -562,6 +564,7 @@ const guideModules: GuideModule[] = [
   },
   {
     id: "contracts",
+    area: "finance",
     path: "/profile#profile-own-contract",
     title: { de: "Verträge", en: "Contracts" },
     summary: {
@@ -605,6 +608,7 @@ const guideModules: GuideModule[] = [
   },
   {
     id: "analytics",
+    area: "finance",
     path: "/analytics",
     title: { de: "Analysen", en: "Analytics" },
     summary: {
@@ -641,6 +645,7 @@ const guideModules: GuideModule[] = [
   },
   {
     id: "finance",
+    area: "finance",
     path: "/finance",
     title: { de: "Finanzen & Rechnungen", en: "Finance & invoices" },
     summary: {
@@ -687,6 +692,7 @@ const guideModules: GuideModule[] = [
   },
   {
     id: "clients",
+    area: "administration",
     path: "/clients",
     title: { de: "Unternehmen", en: "Companies" },
     summary: {
@@ -722,7 +728,92 @@ const guideModules: GuideModule[] = [
     keywords: ["kunde", "client", "organisation", "organization", "kontakt"],
   },
   {
+    id: "support",
+    area: "communication",
+    path: "/support",
+    title: { de: "Supporttickets", en: "Support tickets" },
+    summary: {
+      de: "Ein Problem melden, Rückfragen beantworten und den Verlauf unter Meine Tickets nachlesen.",
+      en: "Report a problem, answer follow-up questions and review the conversation under My tickets.",
+    },
+    steps: {
+      de: [
+        "Öffne nach der Anmeldung Hilfe & Support → Meine Tickets.",
+        "Wähle Problem melden. Beschreibe den betroffenen Bereich, deine letzte Aktion und die sichtbare Fehlermeldung. Entferne private Daten aus Anhängen.",
+        "Öffne dein Ticket für Antworten, Rückfragen und Statusänderungen. Berechtigte Supportmitarbeitende bearbeiten Tickets unter Verwaltung → Plattformbetrieb → Supporttickets.",
+      ],
+      en: [
+        "After signing in, open Help & support → My tickets.",
+        "Choose Report a problem. Describe the affected section, your last action and the visible error message. Remove private data from attachments.",
+        "Open your ticket for replies, follow-up questions and status updates. Authorised staff handle tickets in Administration → Platform operations → Support tickets.",
+      ],
+    },
+    problem: {
+      de: "Du kannst dich gerade nicht anmelden oder dein Ticket ist abgeschlossen.",
+      en: "You cannot sign in right now or your ticket has been completed.",
+    },
+    resolution: {
+      de: [
+        "Nutze bei Anmeldeproblemen den vereinbarten Kontaktweg zur zuständigen Verwaltung.",
+        "Wenn das Problem erneut auftritt, öffne das vorhandene Ticket mit einer Begründung wieder, sofern diese Aktion verfügbar ist.",
+      ],
+      en: [
+        "For sign-in problems, contact the responsible administrator through your agreed support channel.",
+        "If the problem returns, reopen the existing ticket with a reason when the action is available.",
+      ],
+    },
+    keywords: ["support", "ticket", "fehler", "problem", "rückfrage", "bug"],
+  },
+  {
+    id: "api",
+    path: "/api",
+    area: "integrations",
+    title: {
+      de: "API-Dokumentation und Integrationen",
+      en: "API documentation and integrations",
+    },
+    summary: {
+      de: "Schnittstellen nachschlagen, benötigte Berechtigungen prüfen oder OpenAPI herunterladen.",
+      en: "Look up endpoints, check required permissions or download OpenAPI.",
+    },
+    steps: {
+      de: [
+        "Öffne Hilfe & Support → API & Integrationen. Die Übersicht und Swagger beschreiben die Schnittstellen der aktuellen Installation.",
+        "Suche nach Beschreibung, HTTP-Methode oder Pfad. Prüfe bei der Operation die Zugangsvoraussetzungen und Beispiele.",
+        "Lade OpenAPI-JSON für die Integration herunter. Nutze bei einer Supportanfrage nur den Pfad, die Methode und bereinigte Fehlerinformationen.",
+      ],
+      en: [
+        "Open Help & support → API & integrations. The overview and Swagger describe the endpoints of the current installation.",
+        "Search by description, HTTP method or path. Check the operation for access requirements and examples.",
+        "Download OpenAPI JSON for your integration. When asking support, share only the path, method and redacted error details.",
+      ],
+    },
+    problem: {
+      de: "Ein Aufruf meldet einen abgelaufenen Zugang oder fehlende Rechte.",
+      en: "A request reports expired access or missing permissions.",
+    },
+    resolution: {
+      de: [
+        "Prüfe, ob die URL zur richtigen Installation und der Zugang zum vorgesehenen Konto gehört.",
+        "Prüfe die in der Dokumentation genannten Berechtigungen. Bewahre Zugriffsdaten in der Integration auf.",
+      ],
+      en: [
+        "Check that the URL points to the right installation and the credentials belong to the intended account.",
+        "Review the permissions documented for the operation. Store credentials within the integration.",
+      ],
+    },
+    keywords: [
+      "api",
+      "swagger",
+      "openapi",
+      "schnittstelle",
+      "webhook",
+      "endpoint",
+    ],
+  },
+  {
     id: "forum",
+    area: "communication",
     path: "/chats/forum",
     title: { de: "Forum", en: "Forum" },
     summary: {
@@ -767,6 +858,7 @@ const guideModules: GuideModule[] = [
   },
   {
     id: "notifications",
+    area: "communication",
     path: "/notifications",
     title: { de: "Benachrichtigungen", en: "Notifications" },
     summary: {
@@ -812,6 +904,7 @@ const guideModules: GuideModule[] = [
   },
   {
     id: "topics",
+    area: "administration",
     path: "/topics",
     title: { de: "Themen & Tools", en: "Topics & tools" },
     summary: {
@@ -901,6 +994,7 @@ const guideModules: GuideModule[] = [
   },
   {
     id: "admin",
+    area: "administration",
     path: "/courses?section=catalogue",
     title: { de: "Auftragsverwaltung", en: "Job administration" },
     summary: {
@@ -996,6 +1090,7 @@ const guideModules: GuideModule[] = [
   },
   {
     id: "admin-people",
+    area: "administration",
     path: "/people#people-search",
     title: {
       de: "Zugänge & Qualifikationsprüfung",
@@ -1043,6 +1138,7 @@ const guideModules: GuideModule[] = [
   },
   {
     id: "audit",
+    area: "administration",
     path: "/admin/audit",
     title: { de: "Verwaltungslog", en: "Activity log" },
     summary: {

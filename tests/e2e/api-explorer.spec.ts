@@ -136,6 +136,21 @@ test("Swagger and OpenAPI links remain usable while browsing and returning to th
     "lecturer",
   );
   await login(page, account.email);
+
+  await page.goto("/api");
+  await page.getByRole("link", { name: "Beispiel öffnen", exact: true }).click();
+  const settingsPath = "/functions/v1/portal-api/v1/ui_preferences";
+  const linked = (url: URL) => url.searchParams.get("operation") === `GET ${settingsPath}`;
+  await expect(page).toHaveURL((url) => url.pathname === "/api/docs" && linked(url));
+  const settings = page.locator(`.opblock-get [data-path="${settingsPath}"]`);
+  await expect(settings).toBeVisible({ timeout: 40_000 });
+  await expect(page.getByRole("button", { name: "Try it out", exact: true })).toHaveCount(0);
+  await page.getByRole("link", { name: /^Swagger UI(?: |$)/ }).click();
+  await expect(page).toHaveURL((url) => url.pathname === "/api/swagger" && linked(url));
+  await expect(settings).toBeVisible({ timeout: 40_000 });
+  await page.getByRole("link", { name: "API-Dokumentation", exact: true }).click();
+  await expect(page).toHaveURL((url) => url.pathname === "/api/docs" && linked(url));
+
   await openExplorer(page);
   await page.getByRole("link", { name: /^Swagger UI(?: |$)/ }).click();
   await expect(page).toHaveURL(/\/api\/swagger$/);

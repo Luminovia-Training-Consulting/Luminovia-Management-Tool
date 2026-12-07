@@ -23,9 +23,17 @@ const pairs: Record<string, [string, string]> = {
   nextAssignments: ["Meine nächsten Einsätze", "My next assignments"],
   assignmentFee: ["Auftragshonorar", "Agreed assignment fee"],
   assignmentFeeUnavailable: ["Nicht verfügbar", "Unavailable"],
+  internalAssignmentBilling: [
+    "Keine Abrechnung im Portal",
+    "No billing in the portal",
+  ],
   noConfirmedAssignments: [
     "Du hast noch keine bestätigten Einsätze.",
     "You have no confirmed assignments yet.",
+  ],
+  moreConfirmedAssignments: [
+    "Weitere bestätigte Termine findest du im Kalender.",
+    "Find more confirmed sessions in the calendar.",
   ],
   customize: ["Dashboard anpassen", "Customize dashboard"],
   customizeHelp: [

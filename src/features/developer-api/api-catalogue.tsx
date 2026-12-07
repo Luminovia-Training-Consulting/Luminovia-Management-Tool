@@ -1,7 +1,16 @@
+/** Browse a bounded page of documented operations in the current edition. */
 import { lazy, Suspense, useId, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { Link, useSearchParams } from "react-router-dom";
 import { Button } from "../../components/ui/button";
 import { Field } from "../../components/common";
+import {
+  httpMethods,
+  isHttpMethod,
+  operationSearch,
+  readOperationLink,
+  type HttpMethod,
+} from "./operation-link";
 import type { ExplorerRequest } from "./request-boundary";
 
 const SwaggerView = lazy(() =>
@@ -17,22 +26,6 @@ export type ApiDocument = {
 };
 
 const pageSize = 24;
-const httpMethods = [
-  "get",
-  "post",
-  "put",
-  "patch",
-  "delete",
-  "head",
-  "options",
-  "trace",
-] as const;
-type HttpMethod = (typeof httpMethods)[number];
-const methods: ReadonlySet<string> = new Set(httpMethods);
-
-function isHttpMethod(value: string): value is HttpMethod {
-  return methods.has(value);
-}
 
 /** Count and filter individual HTTP operations, including multiple methods on one path. */
 function indexOperations(
@@ -43,7 +36,7 @@ function indexOperations(
     if (!value || typeof value !== "object") return [];
     const entries = Object.entries(value);
     const metadata = Object.fromEntries(
-      entries.filter(([key]) => !methods.has(key)),
+      entries.filter(([key]) => !isHttpMethod(key)),
     );
     return entries.flatMap(([method, operation]) => {
       if (!isHttpMethod(method) || !operation || typeof operation !== "object")
@@ -78,9 +71,15 @@ export function ApiCatalogue({
   const de = i18n.language.startsWith("de");
   const searchId = useId();
   const searchInput = useRef<HTMLInputElement>(null);
+  const [params, setParams] = useSearchParams();
+  const linkedOperation = readOperationLink(params.get("operation"));
+  const linkedPath = linkedOperation?.path;
+  const linkedMethod = linkedOperation?.method;
   const [search, setSearch] = useState("");
   const [filter, setFilter] = useState("");
-  const [method, setMethod] = useState<HttpMethod | "all">("all");
+  const [methodSelection, setMethod] = useState<HttpMethod | "all">("all");
+  const [queryVerb, setQueryVerb] = useState<HttpMethod>();
+  const method = linkedMethod ?? queryVerb ?? methodSelection;
   const [page, setPage] = useState(0);
   const operations = useMemo(
     () =>
@@ -95,12 +94,17 @@ export function ApiCatalogue({
     [operations],
   );
   const matches = useMemo(() => {
+    if (linkedPath)
+      return operations.filter(
+        ({ section, path, method }) =>
+          section === "paths" && path === linkedPath && method === linkedMethod,
+      );
     if (!filter) return operations;
     const terms = filter.split(/\s+/);
     return operations.filter(({ text }) =>
       terms.every((term) => text.includes(term)),
     );
-  }, [operations, filter]);
+  }, [operations, filter, linkedPath, linkedMethod]);
   const counts = useMemo(() => {
     const totals = new Map<HttpMethod, number>();
     for (const { method } of matches)
@@ -117,6 +121,12 @@ export function ApiCatalogue({
   const lastPage = Math.max(0, Math.ceil(filtered.length / pageSize) - 1);
   const currentPage = Math.min(page, lastPage);
   const start = currentPage * pageSize;
+  const selected = filtered.length === 1 ? filtered[0] : undefined;
+  const share = selected?.section === "paths" ? operationSearch(selected) : "";
+  // Only specification paths can enter share URLs. Searches and form values stay local.
+  const shareable = Boolean(
+    share && readOperationLink(new URLSearchParams(share).get("operation")),
+  );
   const spec = useMemo(() => {
     const sections = {
       paths: new Map<string, Record<string, unknown>>(),
@@ -140,6 +150,23 @@ export function ApiCatalogue({
     };
   }, [document, filtered, start]);
 
+  function clearLink() {
+    if (!params.has("operation")) return;
+    const next = new URLSearchParams(params);
+    next.delete("operation");
+    setParams(next, { replace: true });
+  }
+
+  function clearFilters() {
+    setFilter("");
+    setSearch("");
+    setQueryVerb(undefined);
+    setMethod("all");
+    setPage(0);
+    clearLink();
+    searchInput.current?.focus();
+  }
+
   return (
     <section
       className="api-explorer"
@@ -150,16 +177,15 @@ export function ApiCatalogue({
         onSubmit={(event) => {
           event.preventDefault();
           const terms = search.trim().split(/\s+/);
-          const verb = terms
-            .map((term) => term.toLowerCase())
-            .find(isHttpMethod);
-          const query = terms
-            .filter((term) => !isHttpMethod(term.toLowerCase()))
-            .join(" ");
-          if (verb) setMethod(verb);
+          const first = terms[0].toLowerCase();
+          const verb = isHttpMethod(first) ? first : undefined;
+          const query = (verb ? terms.slice(1) : terms).join(" ");
+          if (linkedOperation) setMethod("all");
+          setQueryVerb(verb);
           setSearch(query);
           setFilter(query.toLowerCase());
           setPage(0);
+          clearLink();
         }}
       >
         <Field
@@ -182,58 +208,58 @@ export function ApiCatalogue({
         <Button type="submit" variant="secondary">
           {de ? "Suchen" : "Search"}
         </Button>
-        {filter && (
-          <Button
-            type="button"
-            variant="ghost"
-            onClick={() => {
-              setFilter("");
-              setSearch("");
-              setPage(0);
-              searchInput.current?.focus();
-            }}
-          >
-            {de ? "Suche zurücksetzen" : "Clear search"}
+        {(filter || method !== "all" || linkedOperation) && (
+          <Button type="button" variant="ghost" onClick={clearFilters}>
+            {de ? "Suche und Filter zurücksetzen" : "Clear search and filters"}
           </Button>
         )}
       </form>
-      <details className="api-method-options">
-        <summary>
-          {de ? "Nach HTTP-Methode filtern" : "Filter by HTTP method"}
-          {method !== "all" && ` · ${method.toUpperCase()}`}
-        </summary>
-        <div
-          className="api-method-filter"
-          role="group"
-          aria-label={de ? "HTTP-Methoden" : "HTTP methods"}
-        >
-          {(
-            [
-              "all",
-              ...httpMethods.filter((value) => availableMethods.has(value)),
-            ] as const
-          ).map((value) => (
-            <Button
-              key={value}
-              type="button"
-              variant={method === value ? "default" : "secondary"}
-              aria-pressed={method === value}
-              onClick={() => {
-                setMethod(value);
-                setPage(0);
-              }}
-            >
-              {value === "all" ? (de ? "Alle" : "All") : value.toUpperCase()}{" "}
-              <span>
-                {(value === "all"
-                  ? matches.length
-                  : (counts.get(value) ?? 0)
-                ).toLocaleString(i18n.language)}
-              </span>
-            </Button>
-          ))}
-        </div>
-      </details>
+      {linkedOperation && (
+        <p className="api-linked-operation">
+          {de ? "Direktlink" : "Direct link"}{" "}
+          <code>{`${linkedMethod?.toUpperCase()} ${linkedPath}`}</code>
+        </p>
+      )}
+      {!linkedOperation && (
+        <details className="api-method-options">
+          <summary>
+            {de ? "Nach HTTP-Methode filtern" : "Filter by HTTP method"}
+            {method !== "all" && ` · ${method.toUpperCase()}`}
+          </summary>
+          <div
+            className="api-method-filter"
+            role="group"
+            aria-label={de ? "HTTP-Methoden" : "HTTP methods"}
+          >
+            {(
+              [
+                "all",
+                ...httpMethods.filter((value) => availableMethods.has(value)),
+              ] as const
+            ).map((value) => (
+              <Button
+                key={value}
+                type="button"
+                variant={method === value ? "default" : "secondary"}
+                aria-pressed={method === value}
+                onClick={() => {
+                  setQueryVerb(undefined);
+                  setMethod(value);
+                  setPage(0);
+                }}
+              >
+                {value === "all" ? (de ? "Alle" : "All") : value.toUpperCase()}{" "}
+                <span>
+                  {(value === "all"
+                    ? matches.length
+                    : (counts.get(value) ?? 0)
+                  ).toLocaleString(i18n.language)}
+                </span>
+              </Button>
+            ))}
+          </div>
+        </details>
+      )}
       {filtered.length > 0 ? (
         <>
           <div className="api-catalogue-pagination">
@@ -260,6 +286,13 @@ export function ApiCatalogue({
                 </Button>
               </div>
             )}
+            {!linkedOperation && shareable && (
+              <Button asChild variant="secondary">
+                <Link to={share}>
+                  {de ? "Direktlink zur Operation" : "Direct link to operation"}
+                </Link>
+              </Button>
+            )}
           </div>
           <Suspense
             fallback={
@@ -277,9 +310,13 @@ export function ApiCatalogue({
         </>
       ) : (
         <p role="status">
-          {de
-            ? "Keine passende Schnittstelle gefunden."
-            : "No matching operations found."}
+          {linkedOperation
+            ? de
+              ? "Diese Operation steht im aktuellen Katalog nicht zur Verfügung."
+              : "This operation is unavailable in the current catalogue."
+            : de
+              ? "Keine passende Schnittstelle gefunden."
+              : "No matching operations found."}
         </p>
       )}
     </section>

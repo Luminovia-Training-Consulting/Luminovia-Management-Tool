@@ -1,5 +1,11 @@
 export type GuideArea =
-  "access" | "courses" | "administration" | "integrations" | "portal";
+  | "access"
+  | "courses"
+  | "communication"
+  | "finance"
+  | "administration"
+  | "integrations"
+  | "portal";
 
 /** Bilingual authored content for a known portal destination. */
 export type GuideModule = {

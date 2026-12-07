@@ -5,6 +5,8 @@ import { PageHeading } from "../../components/common";
 import { SectionLink } from "../../components/section-card";
 import { Button } from "../../components/ui/button";
 import { portalInternalEdition } from "../../lib/installation-brand";
+import { operationSearch, readOperationLink } from "./operation-link";
+import { portalHttpAliasPrefix } from "./portal-http-contract";
 import "./explorer.css";
 
 /** Present API actions on their own page for the current edition. */
@@ -15,7 +17,15 @@ export function ApiToolsPage() {
   const documentation = de ? "API-Dokumentation" : "API documentation";
   return (
     <>
-      <PageHeading title={title} tone="blue" />
+      <PageHeading
+        title={title}
+        tone="blue"
+        description={
+          de
+            ? "Schnittstellen nachschlagen, dokumentierte Anfragen testen und Spezifikationen herunterladen."
+            : "Look up operations, try documented requests and download specifications."
+        }
+      />
       <nav className="section-navigation" aria-label={title}>
         <SectionLink
           className="tone-card"
@@ -24,8 +34,8 @@ export function ApiToolsPage() {
           title={documentation}
           description={
             de
-              ? "Schnittstellen durchsuchen und mit deinem Konto testen."
-              : "Browse endpoints and try requests with your account."
+              ? "Dokumentierte Operationen durchsuchen und mit deinem Portal-Konto testen."
+              : "Browse documented operations and try requests with your portal account."
           }
         />
         <SectionLink
@@ -35,8 +45,8 @@ export function ApiToolsPage() {
           title="Swagger UI"
           description={
             de
-              ? "API-Referenz mit Parametern und Antworten ansehen."
-              : "View the API reference, parameters and responses."
+              ? "Parameter, Beispiele und Antwortformate in der Referenz nachlesen."
+              : "Look up parameters, examples and response formats in the read-only reference."
           }
         />
         <SectionLink
@@ -45,16 +55,48 @@ export function ApiToolsPage() {
           to="/api/openapi.json"
           title="OpenAPI JSON"
           description={
-            de ? "Spezifikation herunterladen." : "Download the specification."
+            de
+              ? "Die vollständige Spezifikation für deine Werkzeuge herunterladen."
+              : "Download the complete specification for your tools."
           }
           reloadDocument
           download
         />
       </nav>
-      {!portalInternalEdition && (
-        <div className="api-doc-actions">
-          <ApiDownloads />
+      <section className="panel tone-card api-quick-start" data-tone="mint">
+        <div>
+          <h2>{de ? "Dein erster API-Aufruf" : "Your first API request"}</h2>
+          <p>
+            {de
+              ? "Rufe deine eigenen Einstellungen ab. Öffne das Beispiel und aktiviere Anfragen mit deinem Konto, wenn du den Lesezugriff testen möchtest."
+              : "Read your own settings. Open the example and enable requests with your account when you want to test the read."}
+          </p>
         </div>
+        <Button asChild>
+          <Link
+            to={{
+              pathname: "/api/docs",
+              search: operationSearch({
+                method: "get",
+                path:
+                  portalHttpAliasPrefix +
+                  (portalInternalEdition
+                    ? "ui_preferences"
+                    : "academy_personal_settings"),
+              }),
+            }}
+          >
+            {de ? "Beispiel öffnen" : "Open example"}
+          </Link>
+        </Button>
+      </section>
+      {!portalInternalEdition && (
+        <section className="panel api-downloads">
+          <h2>{de ? "Dateien für Integrationen" : "Integration downloads"}</h2>
+          <div className="api-doc-actions">
+            <ApiDownloads />
+          </div>
+        </section>
       )}
     </>
   );
@@ -64,24 +106,40 @@ export function ApiToolsPage() {
 export function ApiNavigation() {
   const { i18n } = useTranslation();
   const de = i18n.language.startsWith("de");
-  const { pathname } = useLocation();
+  const { pathname, search } = useLocation();
   const swagger = pathname === "/api/swagger";
+  const linkedOperation = readOperationLink(
+    new URLSearchParams(search).get("operation"),
+  );
   return (
     <nav
       className="api-doc-actions api-detail-navigation"
       aria-label={de ? "API & Integrationen" : "API & integrations"}
     >
-      <Link to="/api">{de ? "API & Integrationen" : "API & integrations"}</Link>
-      <Link to={swagger ? "/api/docs" : "/api/swagger"}>
-        {swagger
-          ? de
-            ? "API-Dokumentation"
-            : "API documentation"
-          : "Swagger UI"}
-      </Link>
-      <a href="/api/openapi.json" download>
-        OpenAPI JSON
-      </a>
+      <Button asChild variant="ghost">
+        <Link to="/api">
+          {de ? "API & Integrationen" : "API & integrations"}
+        </Link>
+      </Button>
+      <Button asChild variant="ghost">
+        <Link
+          to={{
+            pathname: swagger ? "/api/docs" : "/api/swagger",
+            search: linkedOperation ? operationSearch(linkedOperation) : "",
+          }}
+        >
+          {swagger
+            ? de
+              ? "API-Dokumentation"
+              : "API documentation"
+            : "Swagger UI"}
+        </Link>
+      </Button>
+      <Button asChild variant="ghost">
+        <a href="/api/openapi.json" download>
+          OpenAPI JSON
+        </a>
+      </Button>
     </nav>
   );
 }
