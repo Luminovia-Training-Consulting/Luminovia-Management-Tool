@@ -102,7 +102,12 @@ test("management edits a real shared hierarchy while lecturers only discover per
         await page
             .getByLabel("Beschreibung (Deutsch)", {exact: true})
             .fill(draft);
+        await page.getByRole("button", {name: "Speichern", exact: true}).click();
+        await expect(page.getByRole("dialog")).not.toBeVisible();
         await selectPortalPreference(page, "language", "en");
+        await page.getByRole("article").filter({
+            has: page.getByRole("heading", {name: childEn, exact: true}),
+        }).getByRole("button", {name: "Edit", exact: true}).click();
         await expect(
             page.getByLabel("Description (German)", {exact: true}),
         ).toHaveValue(draft);

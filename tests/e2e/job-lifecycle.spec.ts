@@ -143,6 +143,7 @@ test("reasoned cancellation, automatic reopening, same-page reclaim and safe cop
         });
         await page.getByText("Filter", {exact: true}).click();
         await page.getByRole("combobox", {name: "Dozent:in", exact: true}).selectOption(teacher.id);
+        await page.getByRole("combobox", {name: "Dozent:in", exact: true}).press("Escape");
         await expect(courseCard.getByText("Besetzt", {exact: true})).toBeVisible();
         await expect(courseCard.getByText("Fictional lifecycle lecturer", {exact: true})).toBeVisible();
         await courseCard.getByRole("button", {name: "Kurs ansehen", exact: true}).click();

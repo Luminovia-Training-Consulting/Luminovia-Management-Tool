@@ -172,10 +172,10 @@ test("section cards remain visible and file search clears its icon on desktop an
     await page.goto("/chats");
     const forum = page.getByRole("link", {name: /^Forum(?: |$)/});
     await expect(forum).toBeVisible();
-    await expect(forum).toHaveAccessibleName(/diskutiere/i);
+    await expect(forum).toHaveAccessibleName(/Stelle Fragen und tausche Erfahrungen/i);
     await forum.click();
     await expect(forum).toHaveAttribute("aria-current", "page");
-    await expect(page.getByRole("searchbox", {name: "Beiträge durchsuchen"})).toBeVisible();
+    await expect(page.getByRole("searchbox", {name: "Forum durchsuchen"})).toBeVisible();
     await expect(page.getByRole("navigation", {name: "Forum-Inhalte"})).toHaveCount(0);
 
     await page.goto("/courses");
@@ -319,9 +319,7 @@ test("dual-role finance keeps personal and platform reports separate", async ({p
         await page.goto("/");
         const shortcuts = page.getByRole("navigation", {name: "Direkt weiter", exact: true});
         await expect(shortcuts).toBeVisible();
-        expect(await shortcuts.evaluate((nav) =>
-            nav.previousElementSibling?.classList.contains("dashboard-metrics"),
-        )).toBe(true);
+        await expect(page.locator(".dashboard-metrics + nav").and(shortcuts)).toBeVisible();
         await page.goto("/finance");
         await expect(page.getByRole("navigation", {name: "Meine Finanzen", exact: true}).getByRole("link", {name: /^Analysen(?: |$)/}))
             .toHaveAttribute("href", "/finance/analytics");

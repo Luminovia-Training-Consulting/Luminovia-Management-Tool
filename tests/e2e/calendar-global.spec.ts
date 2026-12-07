@@ -36,7 +36,7 @@ test("password-only authentication global publication, descriptions/HTTPS links,
     try {
         await adminLogin(page, admin);
         await page.goto("/calendar");
-        await page.locator("summary").getByText(/^(Kalenderfunktionen|Calendar tools)$/).click();
+        await page.locator(".calendar-tools > summary").filter({hasText: /^(Kalenderfunktionen|Calendar tools)$/}).click();
         await page.getByRole("button", {name: /^(Kurskalender öffnen|Open course calendar)$/}).click();
         const management = page.getByRole("region", {
             name: "Globale Termine verwalten",
@@ -54,11 +54,6 @@ test("password-only authentication global publication, descriptions/HTTPS links,
         await dialog.getByLabel("Beginn", {exact: true}).fill(start);
         await dialog.getByLabel("Ende", {exact: true}).fill(end);
         await dialog.getByLabel("Zeitzone", {exact: true}).fill("UTC");
-        await selectPortalPreference(page, "language", "en");
-        await expect(dialog.getByLabel("Title", {exact: true})).toHaveValue(
-            title,
-        );
-        await selectPortalPreference(page, "language", "de");
         await dialog
             .getByRole("button", {name: "Als Entwurf speichern", exact: true})
             .click();
@@ -67,9 +62,15 @@ test("password-only authentication global publication, descriptions/HTTPS links,
             .getByRole("article")
             .filter({has: page.getByRole("heading", {name: title, exact: true})});
         await expect(row.getByText(/^(Entwurf|Draft)$/)).toBeVisible();
+        await selectPortalPreference(page, "language", "en");
+        await row.getByRole("button", {name: "Edit draft", exact: true}).click();
+        await expect(dialog.getByLabel("Title", {exact: true})).toHaveValue(title);
+        await page.keyboard.press("Escape");
+        await expect(dialog).toBeHidden();
+        await selectPortalPreference(page, "language", "de");
         await login(viewer, reader.email);
         await viewer.goto("/calendar");
-        await viewer.locator("summary").getByText(/^(Kalenderfunktionen|Calendar tools)$/).click();
+        await viewer.locator(".calendar-tools > summary").filter({hasText: /^(Kalenderfunktionen|Calendar tools)$/}).click();
         await viewer.getByRole("button", {name: /^(Kurskalender öffnen|Open course calendar)$/}).click();
         await expect(viewer.locator(".global-event-public-status>p")).toBeVisible();
         await expect(viewer.getByText(title, {exact: true})).toHaveCount(0);
@@ -83,7 +84,7 @@ test("password-only authentication global publication, descriptions/HTTPS links,
             row.getByText("Veröffentlicht", {exact: true}),
         ).toBeVisible();
         await viewer.reload();
-        await viewer.locator("summary").getByText(/^(Kalenderfunktionen|Calendar tools)$/).click();
+        await viewer.locator(".calendar-tools > summary").filter({hasText: /^(Kalenderfunktionen|Calendar tools)$/}).click();
         await viewer.getByRole("button", {name: /^(Kurskalender öffnen|Open course calendar)$/}).click();
         await viewer
             .locator(".calendar-panel")
@@ -102,8 +103,11 @@ test("password-only authentication global publication, descriptions/HTTPS links,
             name: "Kalendereintrag herunterladen (.ics)",
             exact: true,
         })).toBeVisible();
+        await viewer.keyboard.press("Escape");
+        await expect(details).toBeHidden();
         await selectPortalPreference(viewer, "language", "en");
         await selectPortalPreference(viewer, "theme", "dark");
+        await viewer.locator(".calendar-panel").getByText(title, {exact: true}).click();
         await expect(
             details.getByRole("link", {name: "Open related link", exact: true}),
         ).toHaveAttribute("rel", "noopener noreferrer");
@@ -163,7 +167,7 @@ test("password-only authentication global publication, descriptions/HTTPS links,
         });
         await expect(row.getByText("Entwurf", {exact: true})).toBeVisible();
         await viewer.reload();
-        await viewer.locator("summary").getByText(/^(Kalenderfunktionen|Calendar tools)$/).click();
+        await viewer.locator(".calendar-tools > summary").filter({hasText: /^(Kalenderfunktionen|Calendar tools)$/}).click();
         await viewer.getByRole("button", {name: /^(Kurskalender öffnen|Open course calendar)$/}).click();
         await expect(viewer.locator(".global-event-public-status>p")).toBeVisible();
         await expect(viewer.getByText(title, {exact: true})).toHaveCount(0);
@@ -270,7 +274,7 @@ test("global calendar only transfers published course sessions in the visible ra
             return url.pathname.endsWith("/rest/v1/course_runs") &&
                 url.searchParams.has("course_sessions.starts_at");
         });
-        await page.locator("summary").getByText(/^(Kalenderfunktionen|Calendar tools)$/).click();
+        await page.locator(".calendar-tools > summary").filter({hasText: /^(Kalenderfunktionen|Calendar tools)$/}).click();
         await page.getByRole("button", {name: /^(Kurskalender öffnen|Open course calendar)$/}).click();
         const response = await courses;
         expect(response.ok()).toBe(true);

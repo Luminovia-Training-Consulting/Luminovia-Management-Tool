@@ -145,6 +145,7 @@ test("course managers can review, archive and recover multiple courses", async (
   await page
     .getByRole("combobox", { name: "Auftragsstatus", exact: true })
     .selectOption("archivedRun");
+  await page.getByRole("combobox", { name: "Auftragsstatus", exact: true }).press("Escape");
   await choose();
   await page
     .getByRole("button", { name: "Wiederherstellung prüfen", exact: true })

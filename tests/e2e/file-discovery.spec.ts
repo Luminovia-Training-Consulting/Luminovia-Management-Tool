@@ -104,31 +104,18 @@ test("file discovery pages, validates formats, privately organises and downloads
         await editor
             .getByLabel("Eigener virtueller Ordner", {exact: true})
             .fill(folder);
-        const mobile = testInfo.project.use.isMobile;
         const switchLanguage = async () => {
             await selectPortalPreference(page, "language", "en");
             await expect(page.locator("html")).toHaveAttribute("lang", "en");
         };
-        if (!mobile) {
-            await switchLanguage();
-            await expect(editor.getByLabel("Your tags", {exact: true})).toHaveValue(
-                `${tag}\nLinux`,
-            );
-        }
-        await editor
-            .getByRole("button", {name: mobile ? "Eigene Ordnung speichern" : "Save my organisation", exact: true})
-            .click();
+        await editor.getByRole("button", {name: "Eigene Ordnung speichern", exact: true}).click();
         await expect(editor).not.toBeVisible();
-        // Touch users cannot select header preferences with a modal open.
-        // Verify the committed German entries in the English editor afterward.
-        if (mobile) {
-            await switchLanguage();
-            await file().getByRole("button", {name: `Organise for me: ${name}`, exact: true}).click();
-            // Persisted tags use the database's case-insensitive alphabetical order.
-            await expect(editor.getByLabel("Your tags", {exact: true})).toHaveValue(`Linux\n${tag}`);
-            await page.keyboard.press("Escape");
-            await expect(editor).not.toBeVisible();
-        }
+        await switchLanguage();
+        await file().getByRole("button", {name: `Organise for me: ${name}`, exact: true}).click();
+        // Persisted tags use the database's case-insensitive alphabetical order.
+        await expect(editor.getByLabel("Your tags", {exact: true})).toHaveValue(`Linux\n${tag}`);
+        await page.keyboard.press("Escape");
+        await expect(editor).not.toBeVisible();
         await page.getByText("Filter by folder and tags", {exact: true}).click();
         await page.getByLabel("Filter by your tag", {exact: true}).fill(tag);
         await page

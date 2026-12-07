@@ -160,11 +160,12 @@ for (const role of actors) {
           )
           .toBeLessThanOrEqual(width);
         if (width === 390 && role.primary === "participant") {
-          const preferences = page.locator(".topbar .preferences");
-          await expect(preferences.locator("select").last()).toBeVisible();
-          const fitsTheme = await preferences
-            .locator("select")
-            .last()
+          const menu = page.locator(".topbar .account-menu");
+          const trigger = menu.locator(":scope > summary");
+          await trigger.click();
+          const theme = menu.getByRole("combobox", {name: /^(Farbschema|Theme)$/});
+          await expect(theme).toBeVisible();
+          const fitsTheme = await theme
             .evaluate((control) => {
               if (!(control instanceof HTMLSelectElement)) {
                 throw new TypeError("The theme preference must be a select");
@@ -174,6 +175,7 @@ for (const role of actors) {
               const natural = control.cloneNode(true) as HTMLSelectElement;
               natural.style.position = "absolute";
               natural.style.maxWidth = "none";
+              natural.style.width = "max-content";
               control.after(natural);
               try {
                 return control.offsetWidth >= natural.offsetWidth;
@@ -182,6 +184,8 @@ for (const role of actors) {
               }
             });
           expect(fitsTheme).toBe(true);
+          await trigger.press("Escape");
+          await expect(menu).toHaveJSProperty("open", false);
           const avatar = await page
             .locator(".account-menu .profile-avatar")
             .boundingBox();
@@ -203,7 +207,8 @@ for (const role of actors) {
                     .querySelector(".dashboard-metric-arrow")
                     ?.getBoundingClientRect();
                   return Boolean(
-                    label?.width && arrow?.width && label.right <= arrow.left,
+                    label?.width && label.right <= link.getBoundingClientRect().right &&
+                    (arrow?.width ? label.right <= arrow.left : window.innerWidth <= 420),
                   );
                 }),
               )
