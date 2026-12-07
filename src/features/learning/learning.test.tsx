@@ -1161,11 +1161,6 @@ describe("connected course workspace", () => {
     fake.workspace.sessions = [
       {
         id: "session-a",
-        attendance: null,
-        minutes: null,
-        version: 0,
-        can_check_in: false,
-        can_verify: false,
         starts_at: "2026-03-10T09:00:00Z",
         ends_at: "2026-03-10T10:00:00Z",
         attendance: null,

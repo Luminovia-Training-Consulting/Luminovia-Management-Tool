@@ -169,6 +169,13 @@ it("links from the default class log and signs the reviewed input against its se
       name: /Write entry.*Fictional scheduled lesson/,
     }),
   );
+  expect(state.rpc).toHaveBeenCalledWith("course_lesson_log_list", {
+    p_scope: "own",
+    p_before_at: null,
+    p_before_id: null,
+    p_limit: 25,
+    p_course_run_id: null,
+  });
   await user.type(
     await screen.findByRole("textbox", { name: "Topic" }),
     "File permissions",

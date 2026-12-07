@@ -177,6 +177,23 @@ describe("course readiness OpenAPI", () => {
   });
 
   it("documents the versioned outline attachment and scoped metadata without a storage path", () => {
+    expect(operation("confirm_course_without_exam")).toMatchObject({
+      requestBody: {
+        content: {
+          [json]: {
+            schema: {
+              required: ["p_run_id", "p_expected_version"],
+              additionalProperties: false,
+            },
+          },
+        },
+      },
+      responses: {
+        "200": { content: { [json]: { schema: { type: "integer" } } } },
+        "403": {},
+        "409": {},
+      },
+    });
     expect(operation("save_course_teaching_outline")).toMatchObject({
       requestBody: {
         required: true,

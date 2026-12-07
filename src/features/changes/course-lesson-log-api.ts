@@ -32,7 +32,7 @@ export const lessonLogListQuery = (
           p_before_at: pageParam?.scheduled_start ?? null,
           p_before_id: pageParam?.session_id ?? null,
           p_limit: 25,
-          ...(courseRunId && { p_course_run_id: courseRunId }),
+          p_course_run_id: courseRunId ?? null,
         })
         .abortSignal(signal);
       if (error) throw error;

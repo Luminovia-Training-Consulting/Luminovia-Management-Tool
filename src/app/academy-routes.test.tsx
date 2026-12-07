@@ -721,7 +721,6 @@ it("opens the course hub without activating the full edition and reuses scoped a
   await userEvent.click(
     within(navigation).getByRole("link", {
       name: "Teaching team",
-      exact: true,
     }),
   );
   expect(
@@ -733,7 +732,7 @@ it("opens the course hub without activating the full edition and reuses scoped a
     ),
   ).toBeVisible();
   await userEvent.click(
-    within(navigation).getByRole("link", { name: "Course chat", exact: true }),
+    within(navigation).getByRole("link", { name: "Course chat" }),
   );
   expect(await screen.findByRole("textbox", { name: "Message" })).toBeVisible();
   const chatPicker = screen.getByLabelText("Attach file");
@@ -747,14 +746,14 @@ it("opens the course hub without activating the full edition and reuses scoped a
     }),
   ).toBeNull();
   await userEvent.click(
-    within(navigation).getByRole("link", { name: "Materials", exact: true }),
+    within(navigation).getByRole("link", { name: "Materials" }),
   );
   expect(await screen.findByText("Scanned workbook.pdf")).toBeVisible();
   expect(screen.queryByRole("button", { name: /unshare/i })).toBeNull();
   const materialPicker = screen.getByLabelText("Choose file");
   expect(materialPicker).toBeVisible();
   await userEvent.click(
-    within(navigation).getByRole("link", { name: "Enrolments", exact: true }),
+    within(navigation).getByRole("link", { name: "Enrolments" }),
   );
   const participantImportPicker =
     await screen.findByLabelText("CSV or XLSX file");
@@ -828,9 +827,7 @@ it("keeps German staff access for the managed Academy on a course deep link", as
       "Weise alle Kurstermine einer aktiven Lehrkraft dieser Akademie zu.",
     ),
   ).toBeVisible();
-  await userEvent.click(
-    screen.getByRole("link", { name: "Kursübersicht", exact: true }),
-  );
+  await userEvent.click(screen.getByRole("link", { name: "Kursübersicht" }));
   expect(
     await screen.findByRole("heading", { name: "Kursfreigabe" }),
   ).toBeVisible();
