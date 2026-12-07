@@ -94,6 +94,8 @@ await withTestDatabase(
     const briefing = (who) => rpc(who, "job_briefing", job);
     const lifecycle = (who) => rpc(who, "job_lifecycle", job);
 
+    assert.equal((await briefing(manager)).fallback_contact, null);
+    await sql(`update public.organisation_contacts set email = 'dispatch@example.invalid' where id = ${q(newest)}`);
     assert.equal(
       (await briefing(manager)).fallback_contact.name,
       "Newest coordinator",
