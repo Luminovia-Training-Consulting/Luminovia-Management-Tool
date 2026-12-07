@@ -296,6 +296,84 @@ await withTestDatabase("permanent_deletion", async ({sql, actor}) => {
         assert.equal(await sql(`select count(*) from public.course_templates where id=${q(template)}`), "1");
         assert.equal(await sql(`select count(*) from private.training_offer_creator_drafts where id=${q(retainedDraft)}`), "1");
     });
+    await check("Deleting a draft includes its exam preparation and file links while preserving the original file and sibling course", async () => {
+        const [template, run, sibling] = Array.from({length: 3}, randomUUID);
+        const file = await reserve(other);
+        await sql(`insert into public.course_templates(id,title) values(${q(template)},'Fictional exam template');
+          insert into public.course_runs(id,template_id) values(${q(run)},${q(template)}),(${q(sibling)},${q(template)});
+          insert into public.course_sessions(course_run_id,starts_at,ends_at)
+            select ${q(run)},'2044-06-01 09:00+00'::timestamptz + n * interval '1 day',
+              '2044-06-01 13:00+00'::timestamptz + n * interval '1 day' from generate_series(0,8) n;
+          insert into private.training_offer_creator_drafts(id,owner_id,course_run_id,payload)
+            select gen_random_uuid(),${q(manager)},${q(run)},'{}'::jsonb from generate_series(1,8);
+          insert into private.course_exam_settings(run_id,required,updated_by)
+            values(${q(run)},true,${q(manager)}),(${q(sibling)},true,${q(manager)});
+          insert into private.course_exam_preparation(run_id,lecturer_id,exam_version)
+            values(${q(run)},${q(owner)},0),(${q(sibling)},${q(owner)},0);
+          insert into private.course_exam_documents(run_id,version_id,audience,created_by)
+            values(${q(run)},${q(file.version_id)},'exam_staff',${q(manager)}),
+                  (${q(sibling)},${q(file.version_id)},'exam_staff',${q(manager)})`);
+        const preview = await plan("course_run", run, manager);
+        assert.deepEqual(preview.blockers, []);
+        assert.equal(preview.can_confirm, true);
+        assert.equal(preview.counts["private.training_offer_creator_drafts"], 8);
+        const examRelations = ["private.course_exam_settings", "private.course_exam_preparation", "private.course_exam_documents"];
+        for (const relation of examRelations) assert.equal(preview.counts[relation], 1, relation);
+        const operation = await confirm(preview, manager);
+        await expectCode(sql(`update private.course_exam_settings set required=false where run_id=${q(run)}`), "55000");
+        const execution = await permit(operation, manager);
+        await worker("apply", key(operation, execution));
+        assert.equal((await worker("complete", `${key(operation, execution)},true,true`)).status, "completed");
+        for (const relation of examRelations) {
+            assert.equal(await sql(`select count(*) from ${relation} where run_id=${q(run)}`), "0");
+            assert.equal(await sql(`select count(*) from ${relation} where run_id=${q(sibling)}`), "1");
+        }
+        assert.equal(await sql(`select count(*) from public.document_versions where id=${q(file.version_id)}`), "1");
+    });
+    await check("Unused material and teaching outline links leave with their course while source files, private calendar events and student receipts are retained", async () => {
+        const [template, run, sibling, link, siblingLink] = Array.from({length: 5}, randomUUID);
+        const file = await reserve(other);
+        const day = {uid: randomUUID(), title: "Fictional imported course", time_zone: "UTC",
+            starts_at: "2044-07-14T09:00:00Z", ends_at: "2044-07-14T13:00:00Z"};
+        assert.equal((await call(owner, "import_my_calendar", `${q(JSON.stringify([day]))}::jsonb`)).created, 1);
+        await sql(`insert into public.course_templates(id,title) values(${q(template)},${q(day.title)});
+          insert into public.course_runs(id,template_id) values(${q(run)},${q(template)}),(${q(sibling)},${q(template)});
+          insert into public.course_sessions(course_run_id,starts_at,ends_at)
+            values(${q(run)},${q(day.starts_at)},${q(day.ends_at)});
+          insert into private.course_access_preparation(course_run_id,lecturer_id,access_key)
+            values(${q(run)},${q(owner)},'fictional'),(${q(sibling)},${q(owner)},'other');
+          insert into private.course_teaching_outlines(course_run_id,lecturer_id,version_id,revision)
+            values(${q(run)},${q(other)},${q(file.version_id)},1),(${q(sibling)},${q(other)},${q(file.version_id)},1);
+          insert into private.course_resources(id,run_id,version_id,audience,category,created_by)
+            values(${q(link)},${q(run)},${q(file.version_id)},'staff','material',${q(other)}),
+                  (${q(siblingLink)},${q(sibling)},${q(file.version_id)},'all','material',${q(other)});
+          insert into private.course_material_metadata_revisions(resource_id,revision,content,changed_by)
+            values(${q(link)},1,'{"title":"Course A"}',${q(other)}),(${q(siblingLink)},1,'{"title":"Course B"}',${q(other)});
+          insert into private.course_resource_acknowledgements(resource_id,user_id) values(${q(siblingLink)},${q(owner)});`);
+        const protectedCourse = await plan("course_run", sibling, manager);
+        assert.equal(protectedCourse.can_confirm, false);
+        assert.ok(protectedCourse.blockers.some(({kind}) => kind === "private.course_resource_acknowledgements"));
+        await expectCode(confirm(protectedCourse, manager), "23503");
+        const preview = await plan("course_run", run, manager);
+        assert.deepEqual(preview.blockers, []);
+        for (const relation of ["private.course_resources", "private.course_material_metadata_revisions",
+            "private.course_teaching_outlines", "private.course_access_preparation"])
+            assert.equal(preview.counts[relation], 1, relation);
+        const operation = await confirm(preview, manager);
+        await expectCode(sql(`insert into private.course_resource_acknowledgements(resource_id,user_id)
+            values(${q(link)},${q(owner)})`), "55000");
+        await expectCode(sql(`insert into private.course_material_metadata_revisions(resource_id,revision,content)
+            values(${q(link)},2,'{}')`), "55000");
+        const execution = await permit(operation, manager);
+        await worker("apply", key(operation, execution));
+        assert.equal((await worker("complete", `${key(operation, execution)},true,true`)).status, "completed");
+        assert.equal(await sql(`select count(*) from private.course_resources where id=${q(link)}`), "0");
+        assert.equal(await sql(`select count(*) from private.course_material_metadata_revisions where resource_id=${q(link)}`), "0");
+        assert.equal(await sql(`select count(*) from private.course_resource_acknowledgements where resource_id=${q(siblingLink)}`), "1");
+        assert.equal(await sql(`select version_id from private.course_teaching_outlines where course_run_id=${q(sibling)}`), file.version_id);
+        assert.equal(await sql(`select count(*) from public.document_versions where id=${q(file.version_id)}`), "1");
+        assert.equal(await sql(`select count(*) from public.personal_events where user_id=${q(owner)} and title=${q(day.title)} and import_key is not null`), "1");
+    });
     await check("Approved course deletion includes unused weighted grading policies and preserves used evidence", async () => {
         const [template, unused, sibling, reviewed, released, excused] = Array.from({length: 6}, randomUUID);
         const policy = (run, version = 1) => `insert into private.course_weighted_policies

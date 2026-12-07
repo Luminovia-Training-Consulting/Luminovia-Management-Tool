@@ -48,6 +48,7 @@
   --lilac: #ded2fa;
   --shadow: 0 2px 6px #382b2510;
   --radius: 18px;
+  --flow-gap: clamp(0.875rem, 2vw, 1.25rem);
   /* Foreground accents are distinct from the pastel brand artwork tokens. */
   --accent-blue: #174bb9;
   --accent-mint: #08664e;
@@ -490,7 +491,8 @@ legend {
   gap: clamp(1rem, 2vw, 1.5rem);
 }
 
-.section-stack > .page-actions {
+/* Let an explicit stack own the distance between its heading and sections. */
+.section-stack > :is(.page-heading, .page-actions) {
   margin-block: 0;
 }
 
@@ -1560,7 +1562,7 @@ legend {
 }
 
 .dialog-content {
-  --dialog-inline-padding: 30px;
+  --dialog-inline-padding: clamp(1rem, 3vw, 1.875rem);
   position: fixed;
   left: 50%;
   top: 50%;
@@ -1581,21 +1583,23 @@ legend {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   align-items: start;
-  gap: 12px;
-  padding: 18px var(--dialog-inline-padding) 12px;
+  gap: 0.75rem;
+  padding: var(--flow-gap) var(--dialog-inline-padding);
   border-bottom: 1px solid var(--line);
 }
 
 .dialog-header h2 {
   margin: 0;
-  font-size: 23px;
+  font-size: clamp(1.25rem, 2.5vw, 1.4375rem);
+  line-height: 1.25;
   overflow-wrap: anywhere;
 }
 
 .dialog-header p {
-  font-size: 13px;
+  font-size: 0.875rem;
+  line-height: 1.5;
   color: var(--muted);
-  margin: 6px 0 0;
+  margin: 0.5rem 0 0;
   overflow-wrap: anywhere;
 }
 
@@ -1607,11 +1611,12 @@ legend {
   min-height: 0;
   overflow: auto;
   overscroll-behavior: contain;
-  padding: 16px var(--dialog-inline-padding) var(--dialog-inline-padding);
+  padding: var(--flow-gap) var(--dialog-inline-padding)
+    var(--dialog-inline-padding);
 }
 
 .dialog-body > .panel + .panel {
-  margin-block-start: 16px;
+  margin-block-start: var(--flow-gap);
 }
 
 .dialog-close {
@@ -2113,12 +2118,8 @@ legend {
     white-space: normal !important;
   }
 
-  .dialog-content {
-    --dialog-inline-padding: 20px;
-  }
-
   .dialog-header {
-    row-gap: 4px;
+    row-gap: 0.5rem;
   }
 
   .dialog-header > div {

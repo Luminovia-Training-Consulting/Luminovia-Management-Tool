@@ -22,6 +22,141 @@ const pairs: Record<string, [string, string]> = {
   calendarSubscriptions: ["Kalenderabonnements", "Calendar subscriptions"],
   personalFavourites: ["Persönliche Favoriten", "Personal favourites"],
   jobWaitlist: ["Wartelisteneinträge", "Waitlist entries"],
+  course_preparation_items: ["Vorbereitungsaufgaben", "Preparation tasks"],
+  course_exam_settings: ["Klausurplanung", "Exam settings"],
+  course_exam_preparation: [
+    "Bestätigungen der Klausurvorbereitung",
+    "Exam preparation confirmations",
+  ],
+  course_exam_documents: [
+    "Verknüpfte Klausurunterlagen",
+    "Exam document links",
+  ],
+  course_timed_exams: ["Zeitgebundene Klausuren", "Timed exams"],
+  course_text_exam_versions: [
+    "Fassungen schriftlicher Klausuren",
+    "Written exam versions",
+  ],
+  course_exam_time_revisions: [
+    "Änderungen der Klausurbearbeitungszeit",
+    "Exam time adjustments",
+  ],
+  course_access_preparation: [
+    "Bestätigungen zum Kurszugang",
+    "Course access confirmations",
+  ],
+  course_readiness_settings: [
+    "Einstellungen zur Kursbereitschaft",
+    "Course readiness settings",
+  ],
+  course_readiness_tasks: ["Aufgaben vor Kursstart", "Pre-course tasks"],
+  course_readiness_events: [
+    "Verlauf der Kursvorbereitung",
+    "Course preparation history",
+  ],
+  course_instruction_receipts: [
+    "Bestätigungen der Kursanweisungen",
+    "Course instruction acknowledgements",
+  ],
+  course_start_policies: ["Regeln für den Kursstart", "Course start rules"],
+  course_start_alerts: ["Hinweise zum Kursstart", "Course start alerts"],
+  course_class_assignments: ["Klassenzuordnungen", "Class assignments"],
+  course_meeting_links: ["Meeting-Links", "Meeting links"],
+  training_course_copy_requests: [
+    "Kopiervorgänge für Kurse",
+    "Course copy requests",
+  ],
+  training_control_acknowledgements: [
+    "Bestätigungen im Leitstand",
+    "Operations acknowledgements",
+  ],
+  training_control_escalations: [
+    "Eskalationen im Leitstand",
+    "Operations escalations",
+  ],
+  course_material_metadata_revisions: [
+    "Änderungen an Kursmaterialien",
+    "Course material revisions",
+  ],
+  course_resources: ["Kursmaterialien", "Course resources"],
+  course_attendance_audit: [
+    "Änderungen an Anwesenheitslisten",
+    "Attendance changes",
+  ],
+  course_questions: ["Kursfragen", "Course questions"],
+  course_feedback: ["Kursfeedback", "Course feedback"],
+  course_quizzes: ["Kursübungen", "Course quizzes"],
+  course_quiz_versions: ["Fassungen von Kursübungen", "Course quiz versions"],
+  course_completion_records: ["Kursabschlüsse", "Course completion records"],
+  website_enquiries: ["Webanfragen", "Website enquiries"],
+  course_welcome_revisions: [
+    "Fassungen der Kursbegrüßung",
+    "Course welcome revisions",
+  ],
+  academy_course_instructors: [
+    "Lehrkraftzuordnungen der Academy",
+    "Academy instructor assignments",
+  ],
+  academy_course_material_intake: [
+    "Materialeingänge der Academy",
+    "Academy material intake",
+  ],
+  academy_course_draft_requests: [
+    "Entwurfsvorgänge der Academy",
+    "Academy draft requests",
+  ],
+  academy_preparation_requests: [
+    "Vorbereitungsvorgänge der Academy",
+    "Academy preparation requests",
+  ],
+  course_submission_settings: [
+    "Einstellungen für Abgaben",
+    "Course submission settings",
+  ],
+  course_submissions: ["Abgaben von Teilnehmenden", "Learner submissions"],
+  learning_program_courses: [
+    "Zuordnungen zu Lernprogrammen",
+    "Learning programme links",
+  ],
+  course_closeout_reviews: [
+    "Abschlussprüfungen durch das Management",
+    "Course closeout reviews",
+  ],
+  course_content_revisions: [
+    "Fassungen von Kursinhalten",
+    "Course content revisions",
+  ],
+  course_content_drafts: ["Entwürfe von Kursinhalten", "Course content drafts"],
+  course_gradebook_policies: ["Bewertungsregeln", "Gradebook policies"],
+  course_assignments: ["Kursaufgaben", "Course assignments"],
+  lms_course_competency_pins: [
+    "Kompetenzzuordnungen",
+    "Course competency links",
+  ],
+  learning_portfolio_shares: ["Portfolio-Freigaben", "Portfolio shares"],
+  course_curriculum_reviews: ["Lehrplanprüfungen", "Curriculum reviews"],
+  lms_peer_rounds: ["Peer-Feedbackrunden", "Peer feedback rounds"],
+  lti_course_registrations: [
+    "Registrierte externe Lernwerkzeuge",
+    "External learning tool registrations",
+  ],
+  course_completion_policies: ["Abschlussregeln", "Completion policies"],
+  course_scorm_packages: [
+    "Verknüpfte SCORM-Lernpakete",
+    "Linked SCORM learning packages",
+  ],
+  course_h5p_packages: [
+    "Verknüpfte H5P-Lernpakete",
+    "Linked H5P learning packages",
+  ],
+  course_xapi_delivery_status: [
+    "Übermittlungen von Lernaktivitäten",
+    "Learning activity deliveries",
+  ],
+  lti_registration_grants: [
+    "Freigaben externer Lernwerkzeuge",
+    "External learning tool grants",
+  ],
   courseTeachingOutlines: [
     "Zuordnungen zum roten Faden",
     "Teaching outline links",
@@ -305,6 +440,10 @@ const pairs: Record<string, [string, string]> = {
   next: ["Weitere Einträge", "More records"],
   count: ["{{name}}: {{count}}", "{{name}}: {{count}}"],
   protected: ["Geschützt", "Protected"],
+  linkedRecordType: [
+    "Verknüpfte Daten ({{type}})",
+    "Linked records ({{type}})",
+  ],
   resources: ["Einträge", "Records"],
   cancel: ["Schließen", "Close"],
   account: ["Konten", "Accounts"],

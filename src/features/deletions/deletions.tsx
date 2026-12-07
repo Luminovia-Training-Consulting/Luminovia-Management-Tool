@@ -342,7 +342,11 @@ function resourceLabel(
     personal_events: "personal_event",
     lecturer_availability: "availability",
   };
-  return t(aliases[raw] ?? raw, { defaultValue: t("resources") });
+  // Include the relation identifier for an as-yet untranslated dependency,
+  // so an operator can distinguish it from other blockers in the same preview.
+  return t(aliases[raw] ?? raw, {
+    defaultValue: t("linkedRecordType", { type: raw }),
+  });
 }
 
 /** Put actual server blockers first and use their resource names, before listing the prospective scope. */

@@ -413,12 +413,26 @@ describe("permanent deletion confirmation", () => {
                 kind: "private.course_lesson_log_versions",
                 count: 2,
               },
+              {
+                code: "referenced",
+                kind: "private.course_exam_settings",
+                count: 1,
+              },
+              {
+                code: "referenced",
+                kind: "private.new_course_record",
+                count: 3,
+              },
             ],
           })
         : initial(...args),
     );
     setup();
     await open();
+    expect(screen.getByText("Klausurplanung: 1")).toBeVisible();
+    expect(
+      screen.getByText("Verknüpfte Daten (new_course_record): 3"),
+    ).toBeVisible();
     expect(screen.getByText("Signierte Klassenbuchfassungen: 2")).toBeVisible();
     expect(screen.getByText("Zuordnungen zum roten Faden")).toBeVisible();
   });

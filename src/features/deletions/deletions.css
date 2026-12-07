@@ -1,6 +1,38 @@
+/* Match shared modal spacing and let the review grid own vertical rhythm. */
 .permanent-deletion-dialog {
   display: grid;
-  gap: 1rem;
+  gap: var(--flow-gap);
+  min-inline-size: 0;
+}
+
+.permanent-deletion-dialog > :is(p, .field, .notice) {
+  margin-block: 0;
+}
+
+.permanent-deletion-dialog > section {
+  display: grid;
+  gap: 0.625rem;
+  min-inline-size: 0;
+}
+
+.permanent-deletion-dialog > section > :is(p, ul) {
+  margin-block: 0;
+}
+
+.permanent-deletion-dialog > .button,
+.permanent-deletion-dialog > section > .button {
+  min-block-size: 44px;
+  max-inline-size: 100%;
+  justify-self: start;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 480px) {
+  .permanent-deletion-dialog > .button,
+  .permanent-deletion-dialog > section > .button {
+    justify-self: stretch;
+  }
 }
 
 .deletion-bulk-courses {
@@ -43,19 +75,32 @@
 .permanent-deletion-dialog h3,
 .permanent-deletion-dialog h4 {
   margin: 0;
+  line-height: 1.35;
   overflow-wrap: anywhere;
 }
 
 .deletion-counts {
   display: grid;
-  gap: 0.4rem;
   margin: 0;
+  padding-inline: 0.875rem;
+  border: 1px solid var(--line);
+  border-radius: 0.75rem;
+  background: var(--surface-muted);
+}
+
+.deletion-counts:empty {
+  display: none;
 }
 
 .deletion-counts > div {
   display: flex;
   justify-content: space-between;
   gap: 1rem;
+  padding-block: 0.45rem;
+}
+
+.deletion-counts > div + div {
+  border-block-start: 1px solid var(--line);
 }
 
 .deletion-counts dd {
@@ -73,6 +118,9 @@
   display: flex;
   align-items: start;
   gap: 0.65rem;
+  padding: 0.75rem 0.875rem;
+  border: 1px solid var(--line);
+  border-radius: 0.75rem;
 }
 
 .deletion-ack input {
