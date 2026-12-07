@@ -94,6 +94,32 @@ await withTestDatabase("course_lesson_log", async ({actor, sql}) => {
     assert.equal(await sql("select count(*) from private.delivery_records"), "0");
     console.log("PASS immutable revisions, input-bound retries, own-company sharing and retained-only evidence");
 
+    const extraRun = randomUUID(), extraJob = randomUUID(), extraClaim = randomUUID(), extraSession = randomUUID();
+    await sql(`
+        insert into public.course_runs(id,template_id,organisation_id)
+          values (${q(extraRun)},${q(template)},${q(otherOrg)});
+        insert into public.jobs(id,course_run_id,title,customer_name,delivery_type,status,location,
+          amount,currency,rate_unit,total_amount,terms)
+        values (${q(extraJob)},${q(extraRun)},'Other fictional course','Other fictional company','online','filled',
+          'https://example.invalid/class',100,'EUR','fixed_total',100,'Fictional terms');
+        insert into public.job_claims(id,job_id,lecturer_id,idempotency_key,amount,currency,
+          rate_unit,total_amount,terms,terms_version)
+        values (${q(extraClaim)},${q(extraJob)},${q(teacher)},${q(randomUUID())},100,'EUR','fixed_total',
+          100,'Fictional terms',1);
+        insert into public.assignment_sessions(id,claim_id,lecturer_id,starts_at,ends_at) values
+          (${q(extraSession)},${q(extraClaim)},${q(teacher)},'2003-02-02T10:00:00Z','2003-02-02T12:00:00Z');
+    `);
+    const exact = (user, scope, courseId, beforeAt = "null", beforeId = "null") =>
+        list(user, scope, beforeAt, beforeId, "1", q(courseId));
+    assert.equal((await list(teacher, "own", "null", "null", "1")).items[0].session_id, extraSession);
+    assert.deepEqual((await exact(teacher, "own", run)).items.map((item) => item.session_id), [second]);
+    assert.deepEqual((await exact(teacher, "own", run, q(secondStart), q(second))).items.map((item) => item.session_id), [first]);
+    assert.deepEqual((await exact(peer, "own", run)).items, []);
+    assert.deepEqual((await exact(admin, "management", run)).items.map((item) => item.session_id), [first]);
+    assert.deepEqual((await exact(company, "customer", run)).items.map((item) => item.session_id), [first]);
+    assert.deepEqual((await exact(otherCompany, "customer", run)).items, []);
+    await assert.rejects(exact(company, "management", run), /42501/);
+    console.log("PASS exact course filter runs before pagination and keeps lecturer, management and company scope");
     await sql(`update public.course_runs set organisation_id = ${q(otherOrg)} where id = ${q(run)}`);
     await assert.rejects(detail(company), /42501/);
     await assert.rejects(detail(otherCompany), /42501/);

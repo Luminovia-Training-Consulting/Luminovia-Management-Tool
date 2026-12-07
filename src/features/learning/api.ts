@@ -30,6 +30,9 @@ export interface CourseOverview {
   participant: boolean;
   organisation_name?: string | null;
   next_start_at?: string | null;
+  session_count?: number;
+  elapsed_session_count?: number;
+  instructor_names?: string[];
 }
 
 export interface CourseSession {

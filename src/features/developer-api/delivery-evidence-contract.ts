@@ -102,7 +102,7 @@ function operation(
 export const deliveryEvidencePaths = Object.fromEntries([
   operation(
     "course_lesson_log_list",
-    "List completed teaching sessions that the current lecturer can record, or signed entries in the current management or own-company scope. Send both cursor values to advance.",
+    "List completed teaching sessions that the current lecturer can record, or signed entries in the current management or own-company scope. Send both cursor values to advance. To filter by course, send p_course_run_id, an explicit limit and both cursor values (null on the first page).",
     z.union([
       z.strictObject({
         p_scope: z.enum(lessonLogScopes),
@@ -127,6 +127,20 @@ export const deliveryEvidencePaths = Object.fromEntries([
           .meta({ default: 25 }),
         p_before_at: z.iso.datetime({ offset: true }),
         p_before_id: z.uuid(),
+      }),
+      z.strictObject({
+        p_scope: z.enum(lessonLogScopes),
+        p_limit: z.number().int().min(1).max(50),
+        p_before_at: z.null(),
+        p_before_id: z.null(),
+        p_course_run_id: z.uuid(),
+      }),
+      z.strictObject({
+        p_scope: z.enum(lessonLogScopes),
+        p_limit: z.number().int().min(1).max(50),
+        p_before_at: z.iso.datetime({ offset: true }),
+        p_before_id: z.uuid(),
+        p_course_run_id: z.uuid(),
       }),
     ]),
     lessonLogPageSchema,

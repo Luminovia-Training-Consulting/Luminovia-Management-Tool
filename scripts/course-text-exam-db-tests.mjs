@@ -111,7 +111,8 @@ await withTestDatabase("course_text_exams", async ({ sql, actor }) => {
 
   assert.equal((await read(learner)).exam, null);
   assert.equal((await read(admin)).can_author, true);
-  assert.equal((await read(teacher)).can_author, false);
+  assert.equal((await read(teacher)).can_author, true);
+  assert.equal((await read(learner)).can_author, false);
   await assert.rejects(() => read(learner, "null", q(secondLearner)), /42501/);
   await assert.rejects(
     () => read(learner, "null", "null", 0, foreign),
@@ -126,19 +127,30 @@ await withTestDatabase("course_text_exams", async ({ sql, actor }) => {
       actor(learner, "select count(*) from private.course_text_exam_versions"),
     /42501/,
   );
+  for (const otherCourse of [sibling, foreign]) {
+    await assert.rejects(
+      () => action(teacher, "save_exam", null, 0, window, otherCourse),
+      /42501/,
+    );
+    await assert.rejects(
+      () => action(teacher, "publish", null, 1, {}, otherCourse),
+      /42501/,
+    );
+  }
   await assert.rejects(
-    () => action(teacher, "save_exam", null, 0, window),
+    () => action(learner, "save_exam", null, 0, window),
     /42501/,
   );
+  await assert.rejects(() => action(learner, "publish", null, 1), /42501/);
   await assert.rejects(
     () => action(admin, "save_exam", null, 0, { ...window, questions: [] }),
     /22023/,
   );
 
-  assert.equal(await action(admin, "save_exam", null, 0, window), 1);
+  assert.equal(await action(teacher, "save_exam", null, 0, window), 1);
   assert.equal(await action(admin, "save_exam", null, 0, window), 1);
   assert.equal((await read(learner)).exam, null);
-  assert.equal(await action(admin, "publish", null, 1), 1);
+  assert.equal(await action(teacher, "publish", null, 1), 1);
   assert.equal(await action(admin, "publish", null, 1), 1);
   assert.equal((await read(learner)).exam.questions, null);
   const setTime = (who, expected, minutes, subject = learner) =>
@@ -431,6 +443,17 @@ await withTestDatabase("course_text_exams", async ({ sql, actor }) => {
   );
   assert.equal((await read(learner, 2)).review.score, 9);
 
+  // Losing the last confirmed assignment revokes authoring on the same course.
+  await sql(
+    `update public.job_claims set status='cancelled' where lecturer_id=${q(teacher)}`,
+  );
+  await assert.rejects(() => read(teacher), /42501/);
+  await assert.rejects(
+    () => action(teacher, "save_exam", null, 2, window),
+    /42501/,
+  );
+  await assert.rejects(() => action(teacher, "publish", null, 2), /42501/);
+
   await actor(
     learner,
     "set local request.path='/rpc/course_text_exam'; set local request.method='POST'; select public.require_portal_access()",
@@ -449,6 +472,11 @@ await withTestDatabase("course_text_exams", async ({ sql, actor }) => {
   );
   await assert.rejects(() => read(admin), /42501/);
   await assert.rejects(() => read(learner), /42501/);
+  await assert.rejects(() => read(otherTeacher), /42501/);
+  await assert.rejects(
+    () => action(otherTeacher, "save_exam", null, 2, window),
+    /42501/,
+  );
   assert.deepEqual(await gradeNotices(learner), []);
 });
 console.log("Course text exam database scenarios passed.");

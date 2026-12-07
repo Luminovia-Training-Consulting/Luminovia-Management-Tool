@@ -210,7 +210,7 @@ const courseIdentity = {
   lms_enabled: boolean,
 };
 
-/** A disabled company's course can still appear for its contacts or staff; not learners. */
+/** Current enrolments remain visible with either the Standard or Premium package. */
 const overviewFields = {
   ...courseIdentity,
   starts_at: nullable(dateTime),
@@ -224,6 +224,9 @@ export const myWorkspacesResult = itemList(
       ...overviewFields,
       organisation_name: nullable(text),
       next_start_at: nullable(dateTime),
+      instructor_names: itemList(text),
+      session_count: { ...integer, minimum: 0 },
+      elapsed_session_count: { ...integer, minimum: 0 },
     },
     Object.keys(overviewFields) as (keyof typeof overviewFields)[],
   ),
