@@ -288,7 +288,7 @@ test("the course menu groups tools and displays only the chosen section", async 
     await page.goto(workspace);
     const mobile = info.project.name.startsWith("mobile");
     const nav = page.getByRole("navigation", {name: "Bereiche im Kursraum"});
-    await expect(page.getByRole("heading", {name: "Kursübersicht & Termine"})).toBeVisible();
+    await expect(page.getByRole("heading", {name: "Kursübersicht"})).toBeVisible();
     await expect(page.getByRole("heading", {name: "Kursdateien"})).toBeHidden();
     if (mobile) {
         const menu = nav.getByRole("combobox", {name: "Kursbereich"});
@@ -296,19 +296,24 @@ test("the course menu groups tools and displays only the chosen section", async 
         await expect(menu.locator('optgroup[label="Organisation"]')).toHaveCount(1);
         await menu.selectOption("course-materials");
     } else {
-        const organisation = nav.getByText("Organisation", {exact: true});
-        await organisation.focus();
-        await organisation.press("Enter");
         await expect(nav.getByRole("link", {name: "Teilnehmende", exact: true})).toBeVisible();
-        await expect(nav.getByRole("link", {name: "Materialien", exact: true})).toBeHidden();
-        await nav.getByText("Kurs & Materialien", {exact: true}).click();
-        await nav.getByRole("link", {name: "Materialien", exact: true}).click();
+        await expect(nav.getByRole("link", {name: "Einschreibungen", exact: true})).toBeVisible();
+        await expect(nav.getByRole("link", {name: "Klassenbuch", exact: true})).toBeVisible();
+        await nav.getByRole("link", {name: "Materialien", exact: true}).press("Enter");
     }
     await expect(page).toHaveURL(workspace + "#course-materials");
     await expect(page.getByRole("heading", {name: "Kursdateien"})).toBeVisible();
-    await expect(page.getByRole("heading", {name: "Kursübersicht & Termine"})).toBeHidden();
+    await expect(page.getByRole("heading", {name: "Kursübersicht"})).toBeHidden();
     await page.reload();
     await expect(page.getByRole("heading", {name: "Kursdateien"})).toBeVisible();
+    await expect(page.locator("#course-materials")).toBeFocused();
+    for (const section of ["course-schedule", "course-participants", "course-classes", "course-instructors", "course-lesson-log", "course-exam-results"]) {
+        await page.goto(workspace + "#" + section);
+        const area = page.locator("#" + section);
+        await expect(area).toBeVisible();
+        await expect(area).toBeFocused();
+        await expect(area.getByRole("heading").first()).toBeInViewport();
+    }
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(true);
 });
 

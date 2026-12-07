@@ -59,7 +59,7 @@ it("shows the confirmed course with both actual offsets when a local hour repeat
     await screen.findByRole("link", { name: session.course_title }),
   ).toHaveAttribute(
     "href",
-    `/courses/${session.course_run_id}/workspace#course-overview`,
+    `/courses/${session.course_run_id}/workspace#course-schedule`,
   );
   expect(screen.getByText(/GMT\+2/)).toHaveAttribute(
     "datetime",

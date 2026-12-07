@@ -514,7 +514,29 @@ const pairs: Record<string, [string, string]> = {
   workspaceCourseGroup: ["Kurs & Materialien", "Course & materials"],
   workspaceAssessmentGroup: ["Lernen & Bewertung", "Learning & assessment"],
   workspaceManagementGroup: ["Organisation", "Administration"],
+  workspaceSchedule: ["Kurstermine", "Course dates"],
   workspaceMaterials: ["Materialien", "Materials"],
+  workspaceEnrolments: ["Einschreibungen", "Enrolments"],
+  workspaceInstructors: ["Lehrteam", "Teaching team"],
+  workspaceLessonLog: ["Klassenbuch", "Class log"],
+  workspaceNoParticipants: [
+    "Noch keine Teilnehmenden eingeschrieben.",
+    "No participants are enrolled yet.",
+  ],
+  workspaceExamSetup: [
+    "Klausur erstellen und planen",
+    "Create and schedule exam",
+  ],
+  workspaceExamReview: ["Klausuren korrigieren", "Mark exams"],
+  workspaceResults: ["Klausurergebnisse", "Exam results"],
+  workspaceTextExamReviewHelp: [
+    "Abgaben prüfen und Ergebnisse freigeben.",
+    "Review submissions and release grades.",
+  ],
+  workspaceTextExamResultsHelp: [
+    "Freigegebene Punkte und Rückmeldungen ansehen.",
+    "View released scores and feedback.",
+  ],
   courseClassHeading: ["Schulklasse", "Class"],
   courseClassEdit: ["Schulklasse zuordnen", "Assign a class"],
   courseClassSelect: ["Schulklasse auswählen", "Select class"],
@@ -531,8 +553,8 @@ const pairs: Record<string, [string, string]> = {
   workspaceExams: ["Klausuren", "Exams"],
   workspaceOpenExams: ["Zu den Klausuren", "Open exams"],
   workspaceTextExamAuthorHelp: [
-    "Aufgaben und Bearbeitungszeit festlegen, veröffentlichen und Antworten bewerten.",
-    "Set questions and timing, publish the exam and grade responses.",
+    "Aufgaben und Bearbeitungszeit festlegen und die Klausur veröffentlichen.",
+    "Set questions and timing and publish the exam.",
   ],
   workspaceTextExamHelp: [
     "Antworten online eingeben, speichern und verbindlich abgeben.",
@@ -540,8 +562,8 @@ const pairs: Record<string, [string, string]> = {
   ],
   workspacePdfExam: ["PDF-Klausur", "PDF exam"],
   workspacePdfExamAuthorHelp: [
-    "Zeitfenster planen, Aufgabenblatt freigeben und Abgaben auswerten.",
-    "Schedule the exam, release the paper and grade submissions.",
+    "Zeitfenster planen und das Aufgabenblatt freigeben.",
+    "Schedule the exam and release the paper.",
   ],
   workspacePdfExamHelp: [
     "Aufgabenblatt im Zeitfenster öffnen und die bearbeitete Datei abgeben.",
@@ -663,7 +685,7 @@ const pairs: Record<string, [string, string]> = {
     "Kursinformationen, Termine, Vorbereitung und freigegebene Dateien.",
     "Course information, dates, preparation and shared files.",
   ],
-  courseOverview: ["Kursübersicht & Termine", "Course overview & dates"],
+  courseOverview: ["Kursübersicht", "Course overview"],
   courseTimeline: ["Kurszeitleiste", "Course timeline"],
   premiumOff: [
     "Das Lernmodul dieses Unternehmens ist derzeit deaktiviert. Kursstammdaten und Termine bleiben verfügbar; Lerninhalte, Teilnehmendenfunktionen und Materialien sind gesperrt.",

@@ -47,6 +47,7 @@ const pairs: Record<string, [string, string]> = {
     "Open your courses and learning materials.",
   ],
   learningWorkspace: ["Lernbereich", "Learning workspace"],
+  lms: ["LMS", "LMS"],
   examTimeRemaining: ["Noch {{duration}}", "{{duration}} remaining"],
   accounts: ["Konten", "Accounts"],
   staffDirectory: ["Dozierende", "Lecturers"],

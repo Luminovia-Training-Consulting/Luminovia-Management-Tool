@@ -131,20 +131,18 @@ for (const role of actors) {
           }
           if (role.primary === "participant") {
             const courses = page.getByRole("navigation", {
-              name: /Kursbereiche|Course sections/,
+              name: /LMS-Bereiche|LMS sections/,
             });
             await courses
               .getByRole("link", {
                 name: /Dozent:innen bewerten|Review lecturers/,
               })
               .click();
-            await expect(page).toHaveURL(/\/my-reviews$/);
-            const catalogue = courses.getByRole("link", {
-              name: /Meine Kurse|My courses/,
-            });
-            await expect(catalogue).toHaveAttribute("href", "/learning");
+            await expect(page).toHaveURL(/\/lms\?view=reviews$/);
+            const catalogue = courses.getByRole("link", { name: /^(Kurse|Courses)$/ });
+            await expect(catalogue).toHaveAttribute("href", "/lms");
             await catalogue.click();
-            await expect(page).toHaveURL(/\/learning$/);
+            await expect(page).toHaveURL(/\/lms$/);
           }
           await page.goto("/");
           await expect(page).toHaveURL(restricted ? destination : /\/$/);
@@ -377,7 +375,7 @@ for (const role of actors) {
         await expect(page.getByRole("heading", { name: title })).toBeVisible();
         await expect(consent).toHaveCount(0);
         await expect(claim).toHaveCount(0);
-        for (const href of ["/jobs", "/client", "/learning", "/my-reviews"]) {
+        for (const href of ["/jobs", "/client", "/lms"]) {
           await expect(sidebarLink(href)).toHaveCount(1);
         }
       }

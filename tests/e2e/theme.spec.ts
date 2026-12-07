@@ -94,9 +94,16 @@ test("section colours stay distinct and readable across the workspace in both th
 
         await page.goto("/courses");
         const courses = page.getByRole("navigation", { name: "Course sections", exact: true });
-        await expect(courses.getByRole("button", { name: /^Readiness/ })).toHaveCount(0);
-        const courseStripes = await navigationStripes(courses.locator("a, button"), 3);
+        await expect(courses.getByRole("button", { name: /^Readiness/ })).toBeVisible();
+        const courseStripes = await navigationStripes(courses.locator("a, button"), 2);
         await expect(courses.getByRole("button", { name: /^Courses/ })).toHaveAttribute("aria-current", "page");
+
+        await page.goto("/lms");
+        const lms = page.getByRole("navigation", { name: "LMS sections", exact: true });
+        await expect(lms.getByRole("link")).toHaveCount(9);
+        const lmsStripes = await navigationStripes(lms.getByRole("link"), 5);
+        await expect(lms.getByRole("link", { name: "Courses", exact: true })).toHaveAttribute("aria-current", "page");
+        await expectAccessible(page, "LMS", theme);
 
         await page.goto("/assistance");
         const helpSections = page.getByRole("navigation", { name: "Help & support", exact: true });
@@ -116,7 +123,7 @@ test("section colours stay distinct and readable across the workspace in both th
         await expect(page.getByRole("heading", { name: "My tickets", exact: true })).toBeVisible();
         await expect(page.getByRole("button", { name: "Create support ticket", exact: true })).toBeVisible();
         await expectAccessible(page, "Support", theme);
-        snapshots.push([...shortcutStripes, ...adminOverviewStripes, ...adminStripes, ...courseStripes, ...apiStripes]);
+        snapshots.push([...shortcutStripes, ...adminOverviewStripes, ...adminStripes, ...courseStripes, ...lmsStripes, ...apiStripes]);
     }
 
     expect(snapshots[0]).not.toEqual(snapshots[1]);

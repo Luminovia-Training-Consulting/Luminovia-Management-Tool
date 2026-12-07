@@ -3,7 +3,7 @@ import type { GuideModule } from "./guide";
 const lmsHelpGuides: GuideModule[] = [
   {
     id: "lms-learning",
-    path: "/learning",
+    path: "/lms",
     area: "courses",
     title: {
       de: "Meine Kurse und Lernmaterialien",
@@ -15,13 +15,13 @@ const lmsHelpGuides: GuideModule[] = [
     },
     steps: {
       de: [
-        "Öffne Meine Kurse oder den Lernbereich. Bestätige eine offene Unternehmenseinladung mit dem Konto, an das sie gerichtet ist.",
+        "Öffne LMS → Kurse in der Seitenleiste. Bestätige eine offene Unternehmenseinladung mit dem Konto, an das sie gerichtet ist.",
         "Öffne einen eingeschriebenen Kurs. Die Übersicht zeigt die Begrüßung, die Termine und einen freigegebenen Meetinglink.",
         "Lade unter Kursmaterialien die freigegebene Fassung herunter. Nutze den Kurschat für Nachrichten und Anhänge.",
         "Unter Kursinhalte findest du veröffentlichte Module und Lektionen. Öffne Klausuren für Freitextprüfungen, PDF-Aufgabenblätter und freigegebene Ergebnisse. Übungen und Mini-Quiz findest du unter Lernaktivitäten.",
       ],
       en: [
-        "Open My courses or Learning workspace. Accept a pending company invitation with the account it was addressed to.",
+        "Open LMS → Courses in the sidebar. Accept a pending company invitation with the account it was addressed to.",
         "Open a course you are enrolled in. The overview shows the welcome, sessions and a published meeting link.",
         "Download the shared version in Course materials. Use Course chat for messages and attachments.",
         "Find published modules and lessons under Course content. Open Exams for text exams, PDF papers and released results. Find practice tasks and mini quizzes in Learning activities.",
@@ -52,7 +52,7 @@ const lmsHelpGuides: GuideModule[] = [
   },
   {
     id: "lms-teaching",
-    path: "/courses",
+    path: "/lms?view=exams",
     area: "courses",
     title: {
       de: "Unterricht im Kursraum vorbereiten",
@@ -64,15 +64,15 @@ const lmsHelpGuides: GuideModule[] = [
     },
     steps: {
       de: [
-        "Öffne in der Kursübersicht den dir zugewiesenen Kurs. Prüfe die Termine, veröffentliche die Begrüßung und hinterlege bei Bedarf den Meetinglink.",
+        "Wähle unter LMS → Kurse den dir zugewiesenen Kurs. Prüfe die Termine, veröffentliche die Begrüßung und hinterlege bei Bedarf den Meetinglink.",
         "Lade die Unterlagen hoch. Nach der Format- und Inhaltsprüfung gib die richtige Fassung für die gewünschte Gruppe frei. Bei aktiviertem Malware-Schutz erfolgt eine zusätzliche Prüfung vor der Freigabe.",
-        "Gliedere den Kurs in Module und Lektionen und verwende Aufgaben oder Mini-Quiz für Übungen. Öffne Klausuren, um je nach Kursrolle eine Prüfung vorzubereiten oder Abgaben zu bewerten.",
+        "Gliedere den Kurs in Module und Lektionen und verwende Aufgaben oder Mini-Quiz für Übungen. Wähle unter LMS → Prüfungen den Kurs, um eine Klausur vorzubereiten oder Abgaben zu korrigieren. Im Klassenbuch dokumentierst du den Unterricht.",
         "Wähle in der Anwesenheitsliste den Termin und speichere die Einträge.",
       ],
       en: [
-        "Open the assigned course from the course list. Check the sessions, publish a welcome and add a meeting link if needed.",
+        "Choose your assigned course under LMS → Courses. Check the sessions, publish a welcome and add a meeting link if needed.",
         "Upload your materials. After format and content validation, share the correct version with the intended group. Malware scanning also applies if enabled for this installation.",
-        "Organise the course into modules and lessons and use tasks or mini quizzes for practice. Open Exams to prepare a sitting or grade submissions according to your course role.",
+        "Organise the course into modules and lessons and use tasks or mini quizzes for practice. Under LMS → Exams, choose the course to prepare an exam or grade submissions. Record lessons in the Class log.",
         "Select the session in the attendance register and save its entries.",
       ],
     },
@@ -103,7 +103,7 @@ const lmsHelpGuides: GuideModule[] = [
   },
   {
     id: "lms-enrolment",
-    path: "/client",
+    path: "/lms?view=participants",
     area: "courses",
     title: {
       de: "Teilnehmende einladen und einschreiben",
@@ -115,12 +115,12 @@ const lmsHelpGuides: GuideModule[] = [
     },
     steps: {
       de: [
-        "Öffne die Teilnehmendenliste deines Unternehmens. Lade eine Person per E-Mail ein oder frage die Verknüpfung per User-ID an.",
+        "Öffne LMS → Teilnehmende und wähle dein Unternehmen. Lade eine Person per E-Mail ein oder frage die Verknüpfung per User-ID an.",
         "Warte auf die Annahme. Öffne anschließend den Personeneintrag und wähle die vorgesehenen veröffentlichten Kurse.",
         "Bestätige die Einschreibung und prüfe die Kursliste und den Verlauf im Personeneintrag.",
       ],
       en: [
-        "Open your company's participant roster. Invite someone by email or request an association using their user ID.",
+        "Open LMS → Participants and select your company. Invite someone by email or request an association using their user ID.",
         "Wait for them to accept. Then open their participant record and choose the intended published courses.",
         "Confirm enrolment and verify the resulting course list and history in the participant record.",
       ],
@@ -131,11 +131,11 @@ const lmsHelpGuides: GuideModule[] = [
     },
     resolution: {
       de: [
-        "Prüfe die bestätigte Unternehmensverknüpfung und ob Premium LMS für das Unternehmen aktiv ist.",
+        "Prüfe, ob die Person die Verknüpfung zu diesem Unternehmen bestätigt hat.",
         "Kontrolliere die Kursfreigabe und die Gruppengröße. Aktualisiere bei einem Konflikt die Auswahl und bestätige erneut.",
       ],
       en: [
-        "Check the confirmed company association and whether Premium LMS is enabled for the company.",
+        "Check whether the person has accepted the association with this company.",
         "Check that the course is published and has room. After a conflict, refresh the selection and confirm again.",
       ],
     },

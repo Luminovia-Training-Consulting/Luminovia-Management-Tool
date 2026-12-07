@@ -18,6 +18,7 @@ import { courseWorkspaceKey } from "../learning/api";
 import { PublishedExamResults } from "../learning/timed-exam";
 import { attendanceRegistersKey } from "../learning/attendance-api";
 import { CompanyParticipantCourseAssignment } from "./company-participant-course-assignment";
+import { setCompanyParticipantClass } from "./company-participant-roster-api";
 import { ParticipantClassPicker } from "./participant-placement-fields";
 import {
   type CompanyParticipant,
@@ -128,16 +129,13 @@ export function CompanyParticipantDetails({
     onError: () => void cache.invalidateQueries({ queryKey: membershipKey }),
   });
   const changeClass = useMutation({
-    mutationFn: async (edit: { value: string; version: number }) => {
-      requireOnline();
-      const { error } = await db().rpc("set_company_participant_class", {
-        p_organisation_id: organisationId,
-        p_user_id: participant.user_id,
-        p_class_id: edit.value || null,
-        p_expected_version: edit.version,
-      });
-      if (error) throw error;
-    },
+    mutationFn: (edit: { value: string; version: number }) =>
+      setCompanyParticipantClass(
+        organisationId,
+        participant.user_id,
+        edit.value || null,
+        edit.version,
+      ),
     onSuccess: async () => {
       await cache.invalidateQueries({ queryKey: membershipKey });
       setClassDraft(null);

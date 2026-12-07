@@ -79,15 +79,15 @@ vi.mock("./learning-program-api", () => ({
   enrolLearningProgram: vi.fn(),
 }));
 
-function mount(program?: string) {
+function mount(program?: string, create = false) {
   render(
     <QueryClientProvider client={new QueryClient()}>
       <MemoryRouter
         initialEntries={[
-          `/learning?view=programmes${program ? `&program=${program}` : ""}`,
+          `/learning?view=programmes${create ? "&action=create" : ""}${program ? `&program=${program}` : ""}`,
         ]}
       >
-        <LearningPrograms actor={id} />
+        <LearningPrograms actor={id} allowCourseTemplates />
       </MemoryRouter>
     </QueryClientProvider>,
   );
@@ -422,4 +422,22 @@ it("saves the existing membership version when changing a learner's class", asyn
       expect.anything(),
     ),
   );
+});
+
+it("opens programme authoring directly and keeps the editor open when selecting a course template", async () => {
+  mount(undefined, true);
+  const template = await screen.findByRole("link", {
+    name: /Kurs aus Vorlage/,
+  });
+  expect(template).toHaveAttribute(
+    "href",
+    `/courses?tab=templates&company=${organisation}`,
+  );
+  expect(template).toHaveAttribute("target", "_blank");
+  fireEvent.click(
+    screen.getByRole("button", { name: /Übersicht|Schließen|Zurück/ }),
+  );
+  expect(
+    await screen.findByRole("button", { name: "Programm anlegen" }),
+  ).toBeVisible();
 });

@@ -12,21 +12,22 @@ import { db } from "../../lib/supabase";
 import { CompanyParticipantDetails } from "./company-participant-detail";
 import { CompanyParticipantHistory } from "./company-participant-history";
 import { ParticipantClassPicker } from "./participant-placement-fields";
+import type { CompanyParticipant } from "./company-participant-schema";
 import {
-  type CompanyParticipant,
-  companyParticipantsSchema,
-} from "./company-participant-schema";
+  companyParticipantAccessQuery,
+  companyParticipantsQuery,
+} from "./company-participant-roster-api";
 import "./i18n";
-
-type ParticipantAccess = { organisation_id: string; standard_enabled: boolean };
 
 /** Give the caller only the participant directory and invitation controls for one selected company. */
 export function CompanyParticipantsPanel({
   actor,
   organisationId,
+  initialClassId,
 }: {
   actor: string;
   organisationId: string;
+  initialClassId?: string;
 }) {
   const { t } = useTranslation("operations");
   const online = useOnline();
@@ -36,7 +37,7 @@ export function CompanyParticipantsPanel({
   const [userId, setUserId] = useState("");
   const [email, setEmail] = useState("");
   const [displayName, setDisplayName] = useState("");
-  const [classId, setClassId] = useState("");
+  const [classId, setClassId] = useState(initialClassId ?? "");
   const invitationKey = useRequestKey();
   const [historyOpen, setHistoryOpen] = useState(false);
   const [detailsTarget, setDetailsTarget] = useState<{
@@ -54,26 +55,11 @@ export function CompanyParticipantsPanel({
       queryKey: ["company-participant-history", actor, organisationId],
     });
   const access = useQuery({
-    queryKey: ["company-participant-access", actor, organisationId],
-    queryFn: async () => {
-      const { data, error } = await db().rpc("company_participant_access", {
-        p_organisation_id: organisationId,
-      });
-      if (error) throw error;
-      return data as ParticipantAccess;
-    },
+    ...companyParticipantAccessQuery(actor, organisationId),
     enabled: online && Boolean(organisationId),
-    refetchInterval: 15_000,
   });
   const participants = useQuery({
-    queryKey: ["company-participants", actor, organisationId],
-    queryFn: async () => {
-      const { data, error } = await db().rpc("company_participants", {
-        p_organisation_id: organisationId,
-      });
-      if (error) throw error;
-      return companyParticipantsSchema.parse(data ?? []);
-    },
+    ...companyParticipantsQuery(actor, organisationId),
     enabled: online && access.data?.standard_enabled === true,
   });
   const requestLink = useMutation({
@@ -114,7 +100,7 @@ export function CompanyParticipantsPanel({
     onSuccess: () => {
       setEmail("");
       setDisplayName("");
-      setClassId("");
+      setClassId(initialClassId ?? "");
       invitationKey.clear();
       setNotice("invited");
       void refreshHistory();

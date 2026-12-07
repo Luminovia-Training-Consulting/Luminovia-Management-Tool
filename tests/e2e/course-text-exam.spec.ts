@@ -229,8 +229,10 @@ test("a learner recovers private text, submits once and sees only the released g
     ).toBeVisible();
 
     moveFixtureExam(run, "closed");
-    await page.reload();
-    await page.getByText("Freitextprüfung", { exact: true }).click();
+    await page.goto(`/courses/${run}/workspace#course-exam-results`);
+    const staffReview = page.locator("#course-exam-results");
+    await expect(staffReview).toBeFocused();
+    await expect(staffReview.getByLabel("Prüfungstitel")).toHaveCount(0);
     const attempt = page.getByLabel("Abgabe zur Bewertung auswählen", {
       exact: true,
     });
@@ -239,7 +241,7 @@ test("a learner recovers private text, submits once and sees only the released g
       "Fictional text exam learner",
     );
     await expect(
-      staffExam.getByText(/Abgegeben am .* · Unbewertet/),
+      staffReview.getByText(/Abgegeben am .* · Unbewertet/),
     ).toBeVisible();
 
     await expect(page.getByText(answer, { exact: true })).toBeVisible();
@@ -253,7 +255,7 @@ test("a learner recovers private text, submits once and sees only the released g
       page.getByRole("button", { name: "Bewertung freigeben", exact: true }),
     ).toBeVisible();
     expect((await readExam()).review).toBeNull();
-    const importButton = staffExam.getByRole("button", {
+    const importButton = staffReview.getByRole("button", {
       name: "Prüfungsnoten importieren",
     });
     await importButton.press("Enter");
@@ -321,15 +323,15 @@ test("a learner recovers private text, submits once and sees only the released g
       .getByRole("button", { name: "Bewertung freigeben", exact: true })
       .click();
     await expect.poll(async () => (await readExam()).review?.score).toBe(10);
-    await candidate.reload();
-    await candidate.getByText("Freitextprüfung", { exact: true }).click();
+    await candidate.goto(`/courses/${run}/workspace#course-exam-results`);
+    await expect(candidate.locator("#course-exam-results")).toBeFocused();
     await expect(
       candidate.getByText("Bestanden · 10 von 10 Punkten", { exact: true }),
     ).toBeVisible();
     await expect(candidate.getByText(notes, { exact: true })).toBeVisible();
     expect(
       await candidate
-        .locator("#course-exam")
+        .locator("#course-exam-results")
         .evaluate((section) => section.scrollWidth <= section.clientWidth + 1),
     ).toBe(true);
   } finally {

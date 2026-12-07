@@ -96,6 +96,28 @@ for (const edition of ["customer-self-hosted", "customer-managed"]) {
     await action(admin, command("save_exam", "null", 0, paper));
     await action(admin, command("publish", "null", 1, {}));
     await assert.rejects(() => read(absentTeacher), /42501/);
+    const [assignedTeacher, job, claim] = Array.from({ length: 3 }, randomUUID);
+    await sql(`
+      insert into auth.users(id,email,email_confirmed_at)
+        values (${q(assignedTeacher)},'assigned-lecturer@example.invalid',now());
+      insert into public.user_roles(user_id,role) values (${q(assignedTeacher)},'lecturer');
+      insert into public.jobs(id,course_run_id,title,customer_name,delivery_type,status,amount,currency,rate_unit,total_amount,terms)
+        values (${q(job)},${q(run)},'Fictional teaching job','Fictional Academy','online','filled',0,'EUR','fixed_total',0,'Teaching');
+      insert into public.job_claims(id,job_id,lecturer_id,idempotency_key,amount,currency,rate_unit,total_amount,terms,terms_version)
+        values (${q(claim)},${q(job)},${q(assignedTeacher)},${q(randomUUID())},0,'EUR','fixed_total',0,'Teaching',1);
+      insert into private.academy_course_instructors(course_id,instructor_id,claim_id,assigned_by,request_id)
+        values (${q(run)},${q(assignedTeacher)},${q(claim)},${q(admin)},${q(randomUUID())});
+    `);
+    assert.equal((await read(assignedTeacher)).staff, true);
+    assert.equal((await read(assignedTeacher)).can_author, false);
+    await assert.rejects(
+      () => action(assignedTeacher, command("save_exam", "null", 1, paper)),
+      /42501/,
+    );
+    await assert.rejects(
+      () => action(assignedTeacher, command("publish", "null", 1, {})),
+      /42501/,
+    );
     const extraTime = (expected, extra_minutes) =>
       command("set_extra_time", 1, expected, {
         learner_id: learner,

@@ -226,7 +226,7 @@ async function sessionEvent(event: AuthChangeEvent, actor: string) {
 
 it("clears real Shell local search state when a native Auth event changes actor without sign-out", async () => {
   const client = setup();
-  await screen.findByText("Fictional workspace");
+  await screen.findByText("Fictional workspace", {}, { timeout: 5000 });
   const search = screen
     .getByRole("banner")
     .querySelector<HTMLInputElement>("#portal-global-search")!;
@@ -239,13 +239,13 @@ it("clears real Shell local search state when a native Auth event changes actor 
     "Previously authorised private query",
   );
   await sessionEvent("SIGNED_IN", "actor-b");
-  await screen.findByText("Fictional workspace");
+  await screen.findByText("Fictional workspace", {}, { timeout: 5000 });
   expect(client.getQueryData(["private", "actor-a"])).toBeUndefined();
   expect(document.querySelector("#portal-global-search")).toHaveValue("");
-});
+}, 15000);
 it("preserves protected local drafts on same-actor token refresh and rerenders", async () => {
   setup();
-  await screen.findByText("Fictional workspace");
+  await screen.findByText("Fictional workspace", {}, { timeout: 5000 });
   const search = screen
     .getByRole("banner")
     .querySelector<HTMLInputElement>("#portal-global-search")!;
@@ -303,10 +303,14 @@ it.each([
   async (role, path) => {
     state.roles = [role];
     setup(path);
-    const heading = await screen.findByRole("heading", {
-      name: /Diese Seite wurde nicht gefunden|This page could not be found/,
-    });
-    expect(heading).toHaveFocus();
+    const heading = await screen.findByRole(
+      "heading",
+      {
+        name: /Diese Seite wurde nicht gefunden|This page could not be found/,
+      },
+      { timeout: 5000 },
+    );
+    await waitFor(() => expect(heading).toHaveFocus());
     expect(screen.getByLabelText("Current location")).toHaveTextContent(path);
     expect(
       within(screen.getByRole("main")).getByRole("link", {
@@ -325,6 +329,7 @@ it.each([
       screen.queryByRole("heading", { name: /^(Verwaltung|Administration)$/ }),
     ).not.toBeInTheDocument();
   },
+  10000,
 );
 
 it.each([
@@ -412,7 +417,7 @@ it.each(["lecturer", "senior_lecturer"])(
       await screen.findByRole(
         "heading",
         { name: "Meine Kurse" },
-        { timeout: 5000 },
+        { timeout: 10000 },
       ),
     ).toBeVisible();
     expect(screen.getByLabelText("Current location")).toHaveTextContent(
@@ -421,24 +426,33 @@ it.each(["lecturer", "senior_lecturer"])(
 
     const hub = () =>
       within(screen.getByRole("navigation", { name: "Kursbereiche" }));
+    await user.click(hub().getByRole("button", { name: /^Kursbereitschaft/ }));
     expect(
-      hub().queryByText("Kursbereitschaft", { exact: true }),
+      await screen.findByRole("heading", {
+        name: "Fictional course readiness",
+      }),
+    ).toBeVisible();
+    expect(
+      hub().queryByText("Klassenbuch", { exact: true }),
     ).not.toBeInTheDocument();
-    await user.click(hub().getByRole("button", { name: /^Klassenbuch/ }));
+    const sidebar = within(screen.getByRole("complementary", { name: "Menü" }));
+    await user.click(sidebar.getByRole("link", { name: "LMS" }));
+    const lms = within(
+      await screen.findByRole("navigation", { name: "LMS-Bereiche" }),
+    );
+    await user.click(lms.getByRole("link", { name: "Klassenbuch" }));
     expect(
       await screen.findByRole("heading", { name: "Fictional course delivery" }),
     ).toBeVisible();
     expect(screen.getByLabelText("Current location")).toHaveTextContent(
-      /^\/courses\?section=delivery$/,
+      /^\/lms\?view=classLog$/,
     );
-    await user.click(
-      hub().getByRole("button", { name: /^Kurse Durchführungen/ }),
-    );
+    await user.click(sidebar.getByRole("link", { name: "Meine Kurse" }));
     expect(
       await screen.findByRole(
         "heading",
         { name: "Meine Kurse" },
-        { timeout: 5000 },
+        { timeout: 10000 },
       ),
     ).toBeVisible();
     await user.click(
@@ -454,7 +468,7 @@ it.each(["lecturer", "senior_lecturer"])(
       /^\/learning\?view=materials$/,
     );
   },
-  12000,
+  20000,
 );
 
 it("unmounts the programme view when a course manager loses permission", async () => {
@@ -477,28 +491,49 @@ it("unmounts the programme view when a course manager loses permission", async (
   expect(screen.queryByText("Fictional learner workspace")).toBeNull();
 });
 
-it("keeps participant course links in the learning and review routes", async () => {
+it("keeps legacy participant review URLs and connects reviews to the LMS catalogue", async () => {
   state.roles = ["participant"];
-  setup("/my-reviews");
-  await screen.findByRole("heading", { name: "Fictional course reviews" });
-  const sections = within(
-    screen.getByRole("navigation", { name: "Kursbereiche" }),
+  setup("/courses?section=reviews");
+  await screen.findByRole(
+    "heading",
+    { name: "Fictional course reviews" },
+    { timeout: 5000 },
   );
-  const reviews = sections.getByRole("link", {
-    name: /^Dozent:innen bewerten/,
-  });
-  expect(reviews).toHaveAttribute("href", "/my-reviews");
+  expect(screen.getByLabelText("Current location")).toHaveTextContent(
+    /^\/my-reviews$/,
+  );
+  const sections = within(
+    screen.getByRole("navigation", { name: "LMS-Bereiche" }),
+  );
+  const reviews = sections.getByRole("link", { name: "Dozent:innen bewerten" });
+  expect(reviews).toHaveAttribute("href", "/lms?view=reviews");
   expect(reviews).toHaveAttribute("aria-current", "page");
   await userEvent.click(reviews);
   expect(
     screen.getByRole("heading", { name: "Fictional course reviews" }),
   ).toBeVisible();
-  const catalogue = sections.getByRole("link", { name: /^Meine Kurse/ });
-  expect(catalogue).toHaveAttribute("href", "/learning");
+  const catalogue = sections.getByRole("link", { name: "Kurse" });
+  expect(catalogue).toHaveAttribute("href", "/lms");
   await userEvent.click(catalogue);
+  expect(await screen.findByRole("heading", { name: "LMS" })).toBeVisible();
+  expect(screen.getByLabelText("Current location")).toHaveTextContent(
+    /^\/lms$/,
+  );
+});
+
+it("opens the previous class-log tab as a direct link and preserves its selected record", async () => {
+  const record = "2c7584ea-4b73-49a1-91a6-f0c2b70e2804";
+  setup(`/courses?section=delivery&session=${record}`);
   expect(
-    await screen.findByRole("heading", { name: "Fictional learner workspace" }),
+    await screen.findByRole(
+      "heading",
+      { name: "Fictional course delivery" },
+      { timeout: 5000 },
+    ),
   ).toBeVisible();
+  expect(screen.getByLabelText("Current location")).toHaveTextContent(
+    `/delivery?session=${record}`,
+  );
 });
 
 it("preserves course review access through an independently assigned learner role", async () => {

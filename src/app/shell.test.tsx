@@ -261,6 +261,7 @@ function setup(
               <Route path="jobs/:id" element={<p>Live job detail route</p>} />
               <Route path="finance" element={<p>Live finance route</p>} />
               <Route path="learning" element={<p>Live learning route</p>} />
+              <Route path="lms" element={<p>Live LMS route</p>} />
               <Route path="search" element={<SearchTarget />} />
             </Route>
             <Route path="/login" element={<p>Login screen</p>} />
@@ -803,9 +804,10 @@ it("lets participant-only accounts open their own profile without opening operat
   access.roles = ["participant"];
   setup("/profile", false);
   const sidebar = screen.getByRole("complementary", { name: "Menü" });
-  expect(
-    within(sidebar).getByRole("link", { name: "Meine Kurse" }),
-  ).toHaveAttribute("href", "/learning");
+  expect(within(sidebar).getByRole("link", { name: "LMS" })).toHaveAttribute(
+    "href",
+    "/lms",
+  );
   expect(
     within(sidebar).getByRole("link", { name: "Benachrichtigungen" }),
   ).toHaveAttribute("href", "/notifications");
@@ -906,12 +908,13 @@ it("combines enterprise, participant and teaching navigation on one account", ()
   expect(
     within(sidebar).getByRole("link", { name: "Unternehmensportal" }),
   ).toHaveAttribute("href", "/client");
+  expect(within(sidebar).getByRole("link", { name: "LMS" })).toHaveAttribute(
+    "href",
+    "/lms",
+  );
   expect(
-    within(sidebar).getByRole("link", { name: "Lernbereich" }),
-  ).toHaveAttribute("href", "/learning");
-  expect(
-    within(sidebar).getByRole("link", { name: "Kursbewertungen" }),
-  ).toHaveAttribute("href", "/my-reviews");
+    within(sidebar).queryByRole("link", { name: "Kursbewertungen" }),
+  ).not.toBeInTheDocument();
   expect(
     within(sidebar).getByRole("link", { name: "Meine Finanzen" }),
   ).toHaveAttribute("href", "/finance");

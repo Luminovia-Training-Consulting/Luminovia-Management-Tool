@@ -304,7 +304,7 @@ function ConnectedLearningHub({ academy }: { academy?: "active" | "grace" }) {
       {!premium && (portfolio || results) ? (
         <Notice>{t("premiumOff")}</Notice>
       ) : programmes ? (
-        <LearningPrograms actor={actor} />
+        <LearningPrograms actor={actor} allowCourseTemplates={!academy} />
       ) : portfolio ? (
         <Suspense fallback={<Loading />}>
           <PersonalPortfolio actor={actor} readOnly={academy === "grace"} />

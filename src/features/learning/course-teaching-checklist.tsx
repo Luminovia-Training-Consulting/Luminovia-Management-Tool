@@ -1,4 +1,4 @@
-import { Link } from "react-router-dom";
+import { Link, useLocation } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import type { CourseWorkspace } from "./api";
 
@@ -10,8 +10,13 @@ export function CourseTeachingChecklist({
   classroom: string | null;
 }) {
   const { t } = useTranslation("learning");
+  const { search } = useLocation();
   const steps = [
-    { label: "teachingChecklistSchedule", ready: course.sessions.length > 0 },
+    {
+      label: "teachingChecklistSchedule",
+      ready: course.sessions.length > 0,
+      target: "#course-schedule",
+    },
     {
       label:
         course.delivery_type === "online"
@@ -54,10 +59,8 @@ export function CourseTeachingChecklist({
       <ul className="teaching-checklist">
         {steps.map(({ label, ready, target }) => (
           <li key={label}>
-            {target === "#teaching-preparation" ? (
-              <a href={target}>{t(label)}</a>
-            ) : target ? (
-              <Link to={target}>{t(label)}</Link>
+            {target ? (
+              <Link to={{ search, hash: target }}>{t(label)}</Link>
             ) : (
               <span>{t(label)}</span>
             )}
@@ -71,7 +74,9 @@ export function CourseTeachingChecklist({
         ))}
       </ul>
       {course.sessions.length > 0 && (
-        <Link to="#course-register">{t("workspaceRegister")}</Link>
+        <Link to={{ search, hash: "#course-register" }}>
+          {t("workspaceRegister")}
+        </Link>
       )}
     </section>
   );

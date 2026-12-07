@@ -17,9 +17,13 @@ export const lessonLogKey = (actor: string) =>
   ["course-lesson-log", actor] as const;
 
 /** Continue the exact current portfolio at its last scheduled interval/ID. */
-export const lessonLogListQuery = (actor: string, scope: LessonLogScope) =>
+export const lessonLogListQuery = (
+  actor: string,
+  scope: LessonLogScope,
+  courseRunId?: string,
+) =>
   infiniteQueryOptions({
-    queryKey: [...lessonLogKey(actor), "list", scope],
+    queryKey: [...lessonLogKey(actor), "list", scope, courseRunId ?? null],
     initialPageParam: undefined as Cursor | undefined,
     queryFn: async ({ signal, pageParam }) => {
       const { data, error } = await db()
@@ -28,6 +32,7 @@ export const lessonLogListQuery = (actor: string, scope: LessonLogScope) =>
           p_before_at: pageParam?.scheduled_start ?? null,
           p_before_id: pageParam?.session_id ?? null,
           p_limit: 25,
+          ...(courseRunId && { p_course_run_id: courseRunId }),
         })
         .abortSignal(signal);
       if (error) throw error;

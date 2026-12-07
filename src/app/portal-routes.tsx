@@ -87,9 +87,9 @@ const StandaloneSwagger = lazy(() =>
   })),
 );
 
-const DeliveryPage = lazy(() =>
-  import("../features/changes/delivery").then((module) => ({
-    default: module.DeliveryPage,
+const PortalLms = lazy(() =>
+  import("../features/learning/portal-lms").then((module) => ({
+    default: module.PortalLms,
   })),
 );
 const AnnouncementsPage = lazy(() =>
@@ -181,12 +181,6 @@ const PeopleDirectory = lazy(() =>
 const PersonProfile = lazy(() =>
   import("../features/people/people").then((module) => ({
     default: module.PersonProfile,
-  })),
-);
-
-const MyCourseReviews = lazy(() =>
-  import("../features/people/reviews").then((module) => ({
-    default: module.MyCourseReviews,
   })),
 );
 
@@ -357,6 +351,7 @@ function PortalAudience({
   }
   if (area === "learning") {
     if (roles.data.includes("participant")) return <Outlet />;
+    if (programmeView && roles.data.includes("client")) return <Outlet />;
     if (materialView && canOpenPortalMaterials(roles.data, undefined))
       return <Outlet />;
     // Older teaching links used the learner entry point for the course list.
@@ -439,14 +434,8 @@ export default function PortalRoutes() {
           <Route element={<PortalAudience area="company" />}>
             <Route path="client" element={<ClientPortalPage />} />
           </Route>
-          <Route
-            path="my-reviews"
-            element={
-              <SectionHub kind="courses" current="reviews">
-                <MyCourseReviews />
-              </SectionHub>
-            }
-          />
+          <Route path="lms" element={<PortalLms />} />
+          <Route path="my-reviews" element={<PortalLms legacy="reviews" />} />
           <Route path="courses" element={<SectionHub kind="courses" />} />
           <Route
             path="readiness"
@@ -464,14 +453,7 @@ export default function PortalRoutes() {
               </SectionHub>
             }
           />
-          <Route
-            path="delivery"
-            element={
-              <SectionHub kind="courses" current="delivery">
-                <DeliveryPage />
-              </SectionHub>
-            }
-          />
+          <Route path="delivery" element={<PortalLms legacy="classLog" />} />
           <Route
             path="support"
             element={

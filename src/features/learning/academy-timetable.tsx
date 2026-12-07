@@ -70,7 +70,7 @@ function Session({
     <li className="panel academy-timetable-session">
       <h3>
         <Link
-          to={`/courses/${session.course_run_id}/workspace#course-overview`}
+          to={`/courses/${session.course_run_id}/workspace#course-schedule`}
         >
           {session.course_title}
         </Link>

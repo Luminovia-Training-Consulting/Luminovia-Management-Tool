@@ -693,29 +693,51 @@ it("previews the exact branded session's CSV and imports it only on confirmation
 
 it("opens the course hub without activating the full edition and reuses scoped active workspaces", async () => {
   open("/");
-  const course = await screen.findByRole("link", {
-    name: "Fictional course room",
-  });
+  const course = await screen.findByRole(
+    "link",
+    {
+      name: "Fictional course room",
+    },
+    { timeout: 5000 },
+  );
   await userEvent.click(course);
   expect(
-    await screen.findByRole("heading", { name: "Fictional course room" }),
+    await screen.findByRole(
+      "heading",
+      { name: "Fictional course room", level: 1 },
+      { timeout: 5000 },
+    ),
   ).toBeVisible();
-  expect(await screen.findByText("Scanned workbook.pdf")).toBeVisible();
   expect(
     await screen.findByRole("button", { name: "Edit welcome content" }),
   ).toBeVisible();
   expect(
     screen.getByRole("button", { name: "Edit meeting link" }),
   ).toBeVisible();
+  expect(screen.getByRole("button", { name: /acknowledge/i })).toBeVisible();
+  const navigation = screen.getByRole("navigation", {
+    name: "Course workspace sections",
+  });
+  await userEvent.click(
+    within(navigation).getByRole("link", {
+      name: "Teaching team",
+      exact: true,
+    }),
+  );
   expect(
-    screen.getByRole("heading", { name: "Assign instructors" }),
+    await screen.findByRole("heading", { name: "Assign instructors" }),
   ).toBeVisible();
   expect(
     screen.getByText(
       "Assign every course session to an active instructor in this academy.",
     ),
   ).toBeVisible();
+  await userEvent.click(
+    within(navigation).getByRole("link", { name: "Course chat", exact: true }),
+  );
   expect(await screen.findByRole("textbox", { name: "Message" })).toBeVisible();
+  const chatPicker = screen.getByLabelText("Attach file");
+  expect(chatPicker).toBeVisible();
   expect(
     screen.getByRole("link", { name: "Fictional Academy" }),
   ).toHaveAttribute("href", "/learning");
@@ -724,14 +746,19 @@ it("opens the course hub without activating the full edition and reuses scoped a
       name: /contracts|marketplace|readiness|manage course/i,
     }),
   ).toBeNull();
-  expect(screen.getByRole("button", { name: /acknowledge/i })).toBeVisible();
+  await userEvent.click(
+    within(navigation).getByRole("link", { name: "Materials", exact: true }),
+  );
+  expect(await screen.findByText("Scanned workbook.pdf")).toBeVisible();
   expect(screen.queryByRole("button", { name: /unshare/i })).toBeNull();
-  const chatPicker = screen.getByLabelText("Attach file");
   const materialPicker = screen.getByLabelText("Choose file");
-  const participantImportPicker = screen.getByLabelText("CSV or XLSX file");
-  expect(participantImportPicker).toHaveAttribute("accept", ".csv,.xlsx");
-  expect(chatPicker).toBeVisible();
   expect(materialPicker).toBeVisible();
+  await userEvent.click(
+    within(navigation).getByRole("link", { name: "Enrolments", exact: true }),
+  );
+  const participantImportPicker =
+    await screen.findByLabelText("CSV or XLSX file");
+  expect(participantImportPicker).toHaveAttribute("accept", ".csv,.xlsx");
   expect([...document.querySelectorAll('input[type="file"]')]).toEqual([
     materialPicker,
     participantImportPicker,
@@ -788,15 +815,22 @@ it("keeps German staff access for the managed Academy on a course deep link", as
   fake.language = "de";
   fake.publication = { published: false, capacity: null };
   await i18n.changeLanguage("de");
-  open(`/courses/${id}/workspace`);
+  open(`/courses/${id}/workspace#course-instructors`);
   expect(
-    await screen.findByRole("heading", { name: "Lehrteam zuweisen" }),
+    await screen.findByRole(
+      "heading",
+      { name: "Lehrteam zuweisen" },
+      { timeout: 5000 },
+    ),
   ).toBeVisible();
   expect(
     screen.getByText(
       "Weise alle Kurstermine einer aktiven Lehrkraft dieser Akademie zu.",
     ),
   ).toBeVisible();
+  await userEvent.click(
+    screen.getByRole("link", { name: "Kursübersicht", exact: true }),
+  );
   expect(
     await screen.findByRole("heading", { name: "Kursfreigabe" }),
   ).toBeVisible();

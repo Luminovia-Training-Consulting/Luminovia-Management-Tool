@@ -252,6 +252,17 @@
   background: color-mix(in srgb, var(--mint) 25%, var(--surface));
 }
 
+.course-workspace-sessions li > div {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.3rem 0.65rem;
+}
+
+.course-workspace-sessions li > div > :not(strong, time) {
+  flex-basis: 100%;
+}
+
 .course-chat-messages {
   display: grid;
   gap: 0.65rem;
@@ -441,6 +452,8 @@
 .course-room-title h1 {
   margin: 0 0 0.55rem;
   font-size: clamp(1.55rem, 4vw, 2.3rem);
+  hyphens: auto;
+  overflow-wrap: anywhere;
 }
 
 .course-room-meta,
@@ -485,19 +498,27 @@
   padding: 0.15rem;
 }
 
-.course-room-navigation summary {
-  min-block-size: 44px;
-  padding: 0.6rem 0.65rem;
-  font-weight: 650;
+.course-room-nav-group {
+  padding: 0.3rem 0.3rem 0.45rem;
+  border: 1px solid var(--line);
+  border-block-start: 2px solid
+    color-mix(in srgb, var(--section-accent) 65%, var(--line));
+  border-radius: 0.85rem;
+  background: var(--surface);
+}
+
+.course-room-nav-group > p {
+  margin: 0;
+  padding: 0.45rem 0.45rem 0.55rem;
+  font-weight: 700;
   overflow-wrap: anywhere;
-  cursor: pointer;
 }
 
 .course-room-navigation ul {
   display: grid;
   gap: 0.35rem;
   margin: 0;
-  padding: 0 0 0.2rem 0.45rem;
+  padding: 0 0.18rem 0.2rem;
   list-style: none;
 }
 
@@ -512,11 +533,21 @@
 
 .course-room-navigation a[aria-current="location"] {
   font-weight: 700;
+  border-color: color-mix(in srgb, var(--section-accent) 42%, var(--line));
 }
 
+.course-workspace-anchor,
 .course-room-section,
-.course-room #course-chat {
+.course-room :is(#course-chat, #teaching-preparation) {
   scroll-margin-block-start: 5rem;
+}
+
+.course-workspace-anchor:focus,
+.course-room-section[tabindex]:focus,
+.course-room :is(#course-chat, #teaching-preparation):focus {
+  outline: 2px solid color-mix(in srgb, var(--focus-ring) 72%, var(--line));
+  outline-offset: 2px;
+  border-radius: 0.85rem;
 }
 
 .course-room-mobile-navigation {
@@ -576,8 +607,19 @@
   }
 
   .course-room-navigation {
-    position: static;
-    scroll-margin-block-start: 4.5rem;
+    z-index: 1;
+    inset-block-start: 0;
+    padding: 0.45rem 0;
+    background: var(--surface);
+    border-block-end: 1px solid var(--line);
+  }
+
+  .course-room-mobile-navigation .field {
+    margin: 0;
+  }
+
+  .course-room-mobile-navigation select {
+    min-block-size: 44px;
   }
 
   .course-room-desktop-navigation {
@@ -590,8 +632,8 @@
   }
 
   .course-room-section,
-  .course-room #course-chat {
-    scroll-margin-block-start: 4.5rem;
+  .course-room :is(#course-chat, #teaching-preparation) {
+    scroll-margin-block-start: 6rem;
   }
 }
 .course-welcome-content,

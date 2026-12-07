@@ -6,6 +6,9 @@ i18n.addResourceBundle("de", "learningPrograms", {
     "Mehrere Kursdurchläufe als gemeinsames Programm anbieten und den Fortschritt verfolgen.",
   empty: "Für dieses Konto sind keine Lernprogramme verfügbar.",
   create: "Programm anlegen",
+  openTemplate: "Kurs aus Vorlage anlegen (neuer Tab)",
+  openTemplateHint:
+    "Nach der Veröffentlichung kannst du den Kurs hier hinzufügen.",
   edit: "Programm bearbeiten",
   close: "Zurück zu den Programmen",
   name: "Programmtitel",
@@ -173,6 +176,8 @@ i18n.addResourceBundle("en", "learningPrograms", {
     "Offer several course runs as one programme and track overall progress.",
   empty: "No learning programmes are available for this account.",
   create: "Create programme",
+  openTemplate: "Create a course from a template (new tab)",
+  openTemplateHint: "Once published, you can add the course here.",
   edit: "Edit programme",
   close: "Back to programmes",
   name: "Programme title",

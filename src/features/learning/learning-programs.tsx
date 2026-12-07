@@ -39,7 +39,7 @@ const ProgrammeGradeReport = lazy(() =>
 );
 
 const programUrl = (id: string) =>
-  `/learning?view=programmes&program=${encodeURIComponent(id)}`;
+  `?view=programmes&program=${encodeURIComponent(id)}`;
 
 type PickerOption = { id: string; name: string };
 type Module = { course_id: string | null; title: string };
@@ -48,11 +48,13 @@ function ProgramEditor({
   actor,
   organisations,
   program,
+  allowCourseTemplates = false,
   saved,
 }: {
   actor: string;
   organisations: PickerOption[];
   program?: LearningProgramDetail;
+  allowCourseTemplates?: boolean;
   saved: (id: string) => void;
 }) {
   const { t, i18n } = useTranslation("learningPrograms");
@@ -172,6 +174,18 @@ function ProgramEditor({
             }}
           />
         </Field>
+        {allowCourseTemplates && organisation && !orderLocked && (
+          <p>
+            <Link
+              to={`/courses?tab=templates&company=${encodeURIComponent(organisation)}`}
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              {t("openTemplate")}
+            </Link>{" "}
+            {t("openTemplateHint")}
+          </p>
+        )}
         {courses.isError ? (
           <ErrorState retry={() => void courses.refetch()} />
         ) : organisation && courses.isPending ? (
@@ -940,13 +954,19 @@ function LearnerProgram({
   );
 }
 
-export function LearningPrograms({ actor }: { actor: string }) {
+export function LearningPrograms({
+  actor,
+  allowCourseTemplates = false,
+}: {
+  actor: string;
+  allowCourseTemplates?: boolean;
+}) {
   const { t } = useTranslation("learningPrograms");
   const cache = useQueryClient();
   const [params, setParams] = useSearchParams();
   const parsed = learningProgramId.safeParse(params.get("program"));
   const id = parsed.success ? parsed.data : undefined;
-  const [creating, setCreating] = useState(false);
+  const creating = params.get("action") === "create";
   const query = useQuery({
     ...learningProgramsQuery(actor, {
       p_program_id: id,
@@ -967,7 +987,7 @@ export function LearningPrograms({ actor }: { actor: string }) {
       <section className="programme-layout">
         <div>
           <Button asChild variant="secondary">
-            <Link to="/learning?view=programmes">{t("close")}</Link>
+            <Link to="?view=programmes">{t("close")}</Link>
           </Button>
         </div>
         <div>
@@ -1020,20 +1040,37 @@ export function LearningPrograms({ actor }: { actor: string }) {
         <h2>{t("title")}</h2>
         <p>{t("intro")}</p>
       </div>
-      {organisations.length > 0 &&
+      {writable &&
+        organisations.length > 0 &&
         (creating ? (
-          <ProgramEditor
-            actor={actor}
-            organisations={organisations}
-            saved={(createdId) => {
-              refresh();
-              setCreating(false);
-              setParams({ view: "programmes", program: createdId });
-            }}
-          />
+          <>
+            <div>
+              <Button
+                variant="secondary"
+                onClick={() => setParams({ view: "programmes" })}
+              >
+                {t("close")}
+              </Button>
+            </div>
+            <ProgramEditor
+              allowCourseTemplates={allowCourseTemplates}
+              actor={actor}
+              organisations={organisations}
+              saved={(createdId) => {
+                refresh();
+                setParams({ view: "programmes", program: createdId });
+              }}
+            />
+          </>
         ) : (
           <div>
-            <Button onClick={() => setCreating(true)}>{t("create")}</Button>
+            <Button
+              onClick={() =>
+                setParams({ view: "programmes", action: "create" })
+              }
+            >
+              {t("create")}
+            </Button>
           </div>
         ))}
       {programs.length === 0 ? (

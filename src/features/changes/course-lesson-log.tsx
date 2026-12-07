@@ -7,7 +7,7 @@ import {
   useQueryClient,
 } from "@tanstack/react-query";
 import { ArrowLeft, BookOpen, CheckCircle2 } from "lucide-react";
-import { Link } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import { z } from "zod";
 import {
@@ -37,6 +37,7 @@ import type {
   SignedLesson,
 } from "./course-lesson-log-schema";
 import "./course-lesson-log-i18n";
+import "./delivery.css";
 
 const descriptions = {
   own: "listDescription",
@@ -102,15 +103,17 @@ function LessonLogDirectory({ actor }: { actor: string }) {
 }
 
 /** Show individual appointments, including multiple sessions on a single date. */
-function LessonLogList({
+export function LessonLogList({
   actor,
   scope,
+  courseRunId,
 }: {
   actor: string;
   scope: LessonLogScope;
+  courseRunId?: string;
 }) {
   const { t, i18n } = useTranslation("courseLessonLog");
-  const list = useInfiniteQuery(lessonLogListQuery(actor, scope));
+  const list = useInfiniteQuery(lessonLogListQuery(actor, scope, courseRunId));
   if (list.isPending) return <Loading />;
   if (list.isError && !list.data)
     return <ErrorState retry={() => void list.refetch()} />;
@@ -145,7 +148,7 @@ function LessonLogList({
                 </span>
                 <Button asChild variant={item.signed ? "secondary" : "default"}>
                   <Link
-                    to={`/delivery?log=${item.session_id}`}
+                    to={`/delivery?log=${item.session_id}${courseRunId ? "&course=" + encodeURIComponent(courseRunId) : ""}`}
                     aria-label={`${item.signed ? t("open") : t("write")} · ${item.title} · ${dateTime(item.scheduled_start, i18n.language, item.time_zone)}`}
                   >
                     <BookOpen size={16} aria-hidden="true" />
@@ -460,13 +463,21 @@ export function CourseLessonLog({
   selected: string | null;
 }) {
   const { t } = useTranslation("courseLessonLog");
+  const [params] = useSearchParams();
   if (selected === null) return <LessonLogDirectory actor={actor} />;
   const parsed = z.uuid().safeParse(selected);
+  const course = z.uuid().safeParse(params.get("course"));
   return (
     <div className="delivery-stack">
       <PageHeading title={t("title")} tone="mint" />
       <Button asChild variant="ghost" className="lesson-log-back">
-        <Link to="/delivery">
+        <Link
+          to={
+            course.success
+              ? `/courses/${course.data}/workspace#course-lesson-log`
+              : "/delivery"
+          }
+        >
           <ArrowLeft size={16} aria-hidden="true" />
           {t("overview")}
         </Link>

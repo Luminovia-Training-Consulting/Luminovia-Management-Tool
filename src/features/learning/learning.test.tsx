@@ -857,26 +857,36 @@ describe("connected course workspace", () => {
       lms_enabled: true,
     };
     const user = userEvent.setup();
-    setup("#course-chat");
+    setup("?legacy=learning#course-chat");
     const nav = await screen.findByRole("navigation", {
       name: "Bereiche im Kursraum",
     });
     const mobileSelect = nav.querySelector("select")!;
     expect(mobileSelect).toHaveValue("course-chat");
+    await waitFor(() =>
+      expect(document.getElementById("course-chat")).toHaveFocus(),
+    );
     expect(nav.querySelector('[href$="#course-chat"]')).toHaveAttribute(
       "aria-current",
       "location",
     );
     expect(nav.querySelector('[href$="#course-exam"]')).toBeInTheDocument();
     expect(nav.querySelector('[href$="#course-register"]')).toBeNull();
+    expect(nav.querySelector('[href$="#course-participants"]')).toBeNull();
+    expect(nav.querySelector('[href$="#course-enrolments"]')).toBeNull();
+    expect(nav.querySelector('[href$="#course-lesson-log"]')).toBeNull();
     await user.click(screen.getByRole("link", { name: "Materialien" }));
     expect(nav.querySelector('[href$="#course-materials"]')).toHaveAttribute(
       "aria-current",
       "location",
     );
-    expect(
-      screen.getByRole("heading", { name: "Kursübersicht & Termine" }),
-    ).toBeVisible();
+    expect(nav.querySelector('[href$="#course-materials"]')).toHaveAttribute(
+      "href",
+      "/courses/course-a/workspace?legacy=learning#course-materials",
+    );
+    await waitFor(() =>
+      expect(document.getElementById("course-materials")).toHaveFocus(),
+    );
     expect(document.getElementById("course-chat")).toBeInTheDocument();
     await user.selectOptions(mobileSelect, "course-overview");
     expect(mobileSelect).toHaveValue("course-overview");
@@ -1051,6 +1061,135 @@ describe("connected course workspace", () => {
     expect(within(courseExam).queryByText(/SCORM|H5P/)).not.toBeInTheDocument();
   });
 
+  it("gives a confirmed lecturer exam setup and a separate marking workspace", async () => {
+    fake.workspace.exams = {
+      required: false,
+      version: 0,
+      can_edit: true,
+      documents: [],
+    };
+    const user = userEvent.setup();
+    setup("#course-exam");
+    const section = await screen.findByRole("heading", { name: "Klausuren" });
+    const creation = section.closest("#course-exam") as HTMLElement;
+    expect(creation).toBeVisible();
+    await user.click(
+      within(creation).getByText("Freitextprüfung", { exact: true }),
+    );
+    expect(
+      await within(creation).findByRole("textbox", { name: "Prüfungstitel" }),
+    ).toBeVisible();
+    expect(
+      within(creation).queryByLabelText("Abgabe zur Bewertung auswählen"),
+    ).not.toBeInTheDocument();
+
+    const nav = screen.getByRole("navigation", {
+      name: "Bereiche im Kursraum",
+    });
+    await user.click(
+      within(nav).getByRole("link", { name: "Klausuren korrigieren" }),
+    );
+    const grading = (
+      await screen.findByRole("heading", { name: "Klausuren korrigieren" })
+    ).closest("#course-exam-results") as HTMLElement;
+    await waitFor(() => expect(grading).toHaveFocus());
+    expect(
+      within(grading).queryByRole("textbox", { name: "Prüfungstitel" }),
+    ).not.toBeInTheDocument();
+    expect(creation).toHaveClass("course-room-section-inactive");
+  });
+
+  it("opens the latest published exam in marking when the author has a newer draft", async () => {
+    const version = (
+      revision: number,
+      title: string,
+      published_at: string | null,
+    ) => ({
+      revision,
+      title,
+      published_at,
+      opens_at: "2026-03-10T09:00:00Z",
+      closes_at: "2026-03-10T10:00:00Z",
+      deadline: "2026-03-10T10:00:00Z",
+      pass_percent: 50,
+      questions: [{ prompt: "Explain the fictional exercise", max_points: 10 }],
+    });
+    const draft = version(2, "Unpublished replacement", null);
+    const published = version(1, "Published original", "2026-03-10T08:00:00Z");
+    const state = {
+      ...(fake.learningReads.course_text_exam as object),
+      head_revision: 2,
+      versions: [draft, published].map(({ revision, title, published_at }) => ({
+        revision,
+        title,
+        published_at,
+      })),
+    };
+    const otherwise = fake.rpc.getMockImplementation()!;
+    fake.rpc.mockImplementation(
+      (name: string, args?: { p_revision?: number }) =>
+        name === "course_text_exam"
+          ? {
+              abortSignal: async () => ({
+                data: {
+                  ...state,
+                  exam: args?.p_revision === 1 ? published : draft,
+                },
+                error: null,
+              }),
+            }
+          : otherwise(name, args),
+    );
+    setup("#course-exam-results");
+    expect(
+      await screen.findByRole(
+        "heading",
+        { name: "Published original" },
+        { timeout: 5000 },
+      ),
+    ).toBeVisible();
+    expect(
+      screen.queryByRole("heading", { name: "Unpublished replacement" }),
+    ).toBeNull();
+    expect(fake.rpc).toHaveBeenCalledWith(
+      "course_text_exam",
+      expect.objectContaining({ p_run_id: "course-a", p_revision: 1 }),
+    );
+  });
+
+  it("opens an exact course class-log tab and reads only that run", async () => {
+    fake.workspace.sessions = [
+      {
+        id: "session-a",
+        attendance: null,
+        minutes: null,
+        version: 0,
+        can_check_in: false,
+        can_verify: false,
+        starts_at: "2026-03-10T09:00:00Z",
+        ends_at: "2026-03-10T10:00:00Z",
+        attendance: null,
+        minutes: null,
+        version: 0,
+        can_check_in: false,
+        can_verify: false,
+      },
+    ];
+    fake.learningReads.course_lesson_log_list = { items: [], has_more: false };
+    setup("#course-lesson-log");
+    const heading = await screen.findByRole("heading", { name: "Klassenbuch" });
+    expect(heading.closest("#course-lesson-log")).toBeVisible();
+    await waitFor(() =>
+      expect(fake.rpc).toHaveBeenCalledWith("course_lesson_log_list", {
+        p_scope: "own",
+        p_before_at: null,
+        p_before_id: null,
+        p_limit: 25,
+        p_course_run_id: "course-a",
+      }),
+    );
+  });
+
   it("opens a learner's published text exam without authoring or PDF controls", async () => {
     fake.workspace.access = {
       manager: false,
@@ -1221,10 +1360,12 @@ describe("connected course workspace", () => {
         lms_enabled: premium,
       };
       setup("#course-overview");
-      await waitFor(() =>
-        expect(fake.rpc).toHaveBeenCalledWith("course_readiness", {
-          p_course_run_id: fake.workspace.id,
-        }),
+      await waitFor(
+        () =>
+          expect(fake.rpc).toHaveBeenCalledWith("course_readiness", {
+            p_course_run_id: fake.workspace.id,
+          }),
+        { timeout: 5000 },
       );
     },
   );
@@ -1232,7 +1373,7 @@ describe("connected course workspace", () => {
   it("shows operational course details without retired learner and delivery workflows", async () => {
     setup();
     expect(
-      await screen.findByRole("heading", { name: "Kursübersicht & Termine" }),
+      await screen.findByRole("heading", { name: "Kursübersicht" }),
     ).toBeVisible();
     expect(
       screen.getByRole("link", { name: "Kurs verwalten" }),

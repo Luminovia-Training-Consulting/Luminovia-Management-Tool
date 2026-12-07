@@ -86,6 +86,7 @@ export function CourseChat({
   return (
     <section
       id="course-chat"
+      tabIndex={-1}
       className="panel learning-panel"
       aria-label={t("title")}
     >

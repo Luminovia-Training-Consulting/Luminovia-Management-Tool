@@ -35,6 +35,7 @@ type Props = {
   actor: string;
   course: string;
   zone: string;
+  mode?: "full" | "setup" | "review";
 };
 type Paper = NonNullable<TextExamState["exam"]>;
 type Attempt = NonNullable<TextExamState["attempt"]>;
@@ -85,8 +86,9 @@ function textExamRead(
 /** Load the actor's current exam only after opening the course exam card. */
 export function CourseTextExam({
   description,
+  initiallyOpen,
   ...props
-}: Props & { description?: string }) {
+}: Props & { description?: string; initiallyOpen?: boolean }) {
   const { t } = useTranslation("textExam");
   const [visited, setVisited] = useState(false);
   const workspace = (
@@ -94,7 +96,11 @@ export function CourseTextExam({
   );
   if (description)
     return (
-      <CourseExamCard title={t("title")} description={description}>
+      <CourseExamCard
+        title={t("title")}
+        description={description}
+        initiallyOpen={initiallyOpen}
+      >
         {workspace}
       </CourseExamCard>
     );
@@ -112,7 +118,7 @@ export function CourseTextExam({
   );
 }
 
-function ExamWorkspace({ actor, course, zone }: Props) {
+function ExamWorkspace({ actor, course, zone, mode = "full" }: Props) {
   const { t, i18n } = useTranslation("textExam");
   const id = useId();
   const online = useOnline();
@@ -138,6 +144,17 @@ function ExamWorkspace({ actor, course, zone }: Props) {
       return false;
     },
   });
+  // A new work-in-progress version must not hide the latest published paper
+  // from the correction view.
+  if (
+    mode === "review" &&
+    revision === undefined &&
+    read.data?.staff &&
+    !read.data.exam?.published_at
+  ) {
+    const published = read.data.versions.find((item) => item.published_at);
+    if (published) setRevision(published.revision);
+  }
   const write = useMutation({
     mutationFn: async (action: Action) => {
       requireOnline();
@@ -241,8 +258,14 @@ function ExamWorkspace({ actor, course, zone }: Props) {
   }
 
   const state = read.data;
-  const paper = state.exam;
-  const { versions } = state;
+  const setup = mode !== "review";
+  const review = mode !== "setup";
+  const paper =
+    mode === "review" && !state.exam?.published_at ? null : state.exam;
+  const versions =
+    mode === "review"
+      ? state.versions.filter((item) => item.published_at)
+      : state.versions;
   const day = (iso: string) => dateTime(iso, i18n.language, zone);
   const pending = write.isPending;
   const disabled = pending || !state.can_write || !online;
@@ -270,7 +293,9 @@ function ExamWorkspace({ actor, course, zone }: Props) {
               write.reset();
             }}
           >
-            <option value="">{t("current")}</option>
+            {(mode !== "review" || state.exam?.published_at) && (
+              <option value="">{t("current")}</option>
+            )}
             {versions.map((version) => (
               <option value={version.revision} key={version.revision}>
                 {t("versionLabel", {
@@ -297,7 +322,7 @@ function ExamWorkspace({ actor, course, zone }: Props) {
           )}
         </div>
       )}
-      {state.staff && paper?.published_at && (
+      {review && state.staff && paper?.published_at && (
         <div className="space-y-2">
           <div className="form-actions">
             <Button
@@ -329,7 +354,7 @@ function ExamWorkspace({ actor, course, zone }: Props) {
           {grades.isError && <Notice kind="error">{t("exportFailed")}</Notice>}
         </div>
       )}
-      {state.time_allowances && paper && (
+      {setup && state.time_allowances && paper && (
         <ExamTimeAllowances
           key={paper.revision}
           allowances={state.time_allowances}
@@ -340,8 +365,9 @@ function ExamWorkspace({ actor, course, zone }: Props) {
           run={write.mutateAsync}
         />
       )}
-      {!paper && !state.can_author && <p>{t("noExam")}</p>}
-      {state.can_author &&
+      {!paper && (!setup || !state.can_author) && <p>{t("noExam")}</p>}
+      {setup &&
+        state.can_author &&
         state.head_revision !== null &&
         revision === undefined && (
           <ExamAuthor
@@ -368,7 +394,8 @@ function ExamWorkspace({ actor, course, zone }: Props) {
             </ol>
           </details>
         )}
-      {paper?.published_at &&
+      {review &&
+        paper?.published_at &&
         (state.staff ? (
           <StaffMarking
             state={state}
@@ -385,6 +412,14 @@ function ExamWorkspace({ actor, course, zone }: Props) {
             loadedAt={read.dataUpdatedAt}
             day={day}
           />
+        ) : mode === "review" ? (
+          state.review ? (
+            <ReleasedReview review={state.review} />
+          ) : (
+            <p>
+              {t(state.attempt?.submitted_at ? "awaitingGrade" : "noGradeYet")}
+            </p>
+          )
         ) : (
           <LearnerPaper
             key={paper.revision}

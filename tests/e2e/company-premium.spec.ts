@@ -209,7 +209,7 @@ test("opens the standard course workspace from an assignment when Premium is off
         await courseNavigation.getByRole("link", {name: "Materialien", exact: true}).click();
         await expect(page.locator("#course-materials")).toBeVisible();
         await expect(page.locator("#course-enrolments")).toBeHidden();
-        await courseNavigation.getByRole("link", {name: "Teilnehmende", exact: true}).click();
+        await courseNavigation.getByRole("link", {name: "Einschreibungen", exact: true}).click();
         await expect(page.locator("#course-enrolments")).toBeVisible();
         await expect(page.locator("#course-exam")).toHaveCount(0);
     } finally {

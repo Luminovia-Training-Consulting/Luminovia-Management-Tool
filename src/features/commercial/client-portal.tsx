@@ -1154,13 +1154,15 @@ export function ClientPortalPage() {
             )}
             {access.data.can_request &&
               !access.data.can_manage_gross &&
-              orgs.data.map((org) => (
-                <CompanyParticipantsPanel
-                  key={org.id}
-                  actor={actor}
-                  organisationId={org.id}
-                />
-              ))}
+              orgs.data
+                .filter((org) => !organisation || org.id === organisation)
+                .map((org) => (
+                  <CompanyParticipantsPanel
+                    key={org.id}
+                    actor={actor}
+                    organisationId={org.id}
+                  />
+                ))}
           </div>
         </>
       )}

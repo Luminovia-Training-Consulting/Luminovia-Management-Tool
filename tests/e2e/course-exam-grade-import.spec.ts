@@ -105,7 +105,7 @@ test("reviewed CSV and XLSX changes stay private until the examiner publishes", 
       requireData: true,
     });
   await login(page, manager.email);
-  await page.goto(`/courses/${run}/workspace#course-evaluations`);
+  await page.goto(`/courses/${run}/workspace#course-exam-results`);
   const importButton = page.getByRole("button", {
     name: "Prüfungsnoten importieren",
   });

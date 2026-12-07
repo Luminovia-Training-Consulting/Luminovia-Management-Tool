@@ -1,0 +1,243 @@
+/** Exercise the shared CMS LMS on fictional courses and current per-course authorities. */
+import { cleanup, render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { MemoryRouter } from "react-router-dom";
+import { afterEach, expect, it, vi } from "vitest";
+import i18n from "../../lib/i18n";
+import { PortalLms } from "./portal-lms";
+
+const roles = vi.hoisted(() => ({ value: ["client"] }));
+const permissions = vi.hoisted(() => ({ value: [] as string[] }));
+const workspace = vi.hoisted(() => vi.fn());
+const samples = [
+  {
+    id: "course-one",
+    title: "Fictional cloud foundations",
+    organisation_name: "Fictional company",
+    starts_at: "2027-02-01T08:00:00Z",
+    ends_at: "2027-02-01T13:00:00Z",
+    time_zone: "Europe/Berlin",
+    instructor_names: ["Fictional Lecturer"],
+    session_count: 3,
+    elapsed_session_count: 1,
+  },
+  {
+    id: "course-two",
+    title: "Fictional technical writing",
+    organisation_name: null,
+    starts_at: null,
+    ends_at: null,
+    time_zone: "Europe/Berlin",
+    instructor_names: [],
+  },
+];
+
+vi.mock("../auth/auth-context", () => ({
+  useAuth: () => ({ session: { user: { id: "fixture" } } }),
+}));
+vi.mock("../../lib/queries", () => ({
+  userRolesQuery: () => ({
+    queryKey: ["roles"],
+    queryFn: async () => roles.value,
+  }),
+  permissionsQuery: () => ({
+    queryKey: ["permissions"],
+    queryFn: async () => permissions.value,
+  }),
+}));
+vi.mock("./api", () => ({
+  courseHubQuery: (actor: string) => ({
+    queryKey: ["courses", actor],
+    queryFn: async () => samples,
+  }),
+  courseWorkspaceQuery: (actor: string, id: string) => ({
+    queryKey: ["workspace", actor, id],
+    queryFn: () => workspace(id),
+  }),
+}));
+vi.mock("./learning-programs", () => ({
+  LearningPrograms: ({
+    actor,
+    allowCourseTemplates,
+  }: {
+    actor: string;
+    allowCourseTemplates: boolean;
+  }) => (
+    <p>
+      Programme catalogue for {actor} ·{" "}
+      {allowCourseTemplates ? "Templates available" : "Course selection only"}
+    </p>
+  ),
+}));
+vi.mock("../operations/company-lms-directory", () => ({
+  CompanyLmsDirectory: ({ actor, view }: { actor: string; view: string }) => (
+    <p>
+      Company {view} for {actor}
+    </p>
+  ),
+}));
+vi.mock("./company-invitations", () => ({
+  CompanyInvitations: () => <p>Fictional invitations</p>,
+}));
+
+afterEach(() => {
+  cleanup();
+  roles.value = ["client"];
+  permissions.value = [];
+  workspace.mockReset();
+});
+
+function mount(path = "/lms") {
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+  render(
+    <QueryClientProvider client={client}>
+      <MemoryRouter initialEntries={[path]}>
+        <PortalLms />
+      </MemoryRouter>
+    </QueryClientProvider>,
+  );
+}
+
+it("lists company courses and retains the company-scoped programme catalogue", async () => {
+  await i18n.changeLanguage("en");
+  const user = userEvent.setup();
+  mount();
+  const cards = await screen.findByRole("region", { name: "Courses" });
+  expect(
+    within(cards).getByRole("heading", { name: samples[0].title }),
+  ).toBeVisible();
+  expect(within(cards).getByText("Fictional company")).toBeVisible();
+  expect(
+    within(cards).getByRole("link", { name: /Open course · Fictional cloud/ }),
+  ).toHaveAttribute("href", "/courses/course-one/workspace#course-overview");
+  expect(cards.querySelectorAll("time")).toHaveLength(2);
+  expect(within(cards).getByText(/Fictional Lecturer/)).toBeVisible();
+  expect(within(cards).getByText("No instructor assigned yet")).toBeVisible();
+  expect(
+    within(cards).getByRole("progressbar", { name: "Schedule progress" }),
+  ).toHaveAttribute("aria-valuetext", "1 of 3 scheduled sessions elapsed");
+  expect(workspace).not.toHaveBeenCalled();
+  const navigation = within(
+    screen.getByRole("navigation", { name: "LMS sections" }),
+  );
+  await user.click(
+    navigation.getByRole("link", { name: "Learning programmes" }),
+  );
+  expect(
+    await screen.findByText(
+      "Programme catalogue for fixture · Templates available",
+    ),
+  ).toBeVisible();
+  await user.click(navigation.getByRole("link", { name: "Classes" }));
+  expect(await screen.findByText("Company classes for fixture")).toBeVisible();
+});
+
+it("opens direct class and exam links only when the selected course permits the action", async () => {
+  await i18n.changeLanguage("en");
+  roles.value = ["lecturer", "participant"];
+  workspace.mockImplementation(async (id: string) => ({
+    access: { staff: id === "course-one", learner: id === "course-two" },
+    exams: { can_edit: false, documents: [] },
+    lms_enabled: id === "course-one",
+  }));
+  const user = userEvent.setup();
+  mount("/lms?view=classes");
+  await user.selectOptions(
+    await screen.findByRole("combobox", { name: "Choose a course" }),
+    "course-two",
+  );
+  expect(await screen.findByText(/This section is unavailable/)).toBeVisible();
+  expect(screen.queryByRole("link", { name: "Open class" })).toBeNull();
+  await user.selectOptions(screen.getByRole("combobox"), "course-one");
+  expect(
+    await screen.findByRole("link", { name: "Open class" }),
+  ).toHaveAttribute("href", "/courses/course-one/workspace#course-classes");
+  await user.click(screen.getByRole("link", { name: "Exams" }));
+  await user.selectOptions(await screen.findByRole("combobox"), "course-one");
+  expect(
+    await screen.findByRole("link", { name: "Open exams" }),
+  ).toHaveAttribute("href", "/courses/course-one/workspace#course-exam");
+  expect(
+    screen.getByRole("link", { name: "Open grading and results" }),
+  ).toHaveAttribute(
+    "href",
+    "/courses/course-one/workspace#course-exam-results",
+  );
+  await user.selectOptions(screen.getByRole("combobox"), "course-two");
+  expect(await screen.findByText(/This section is unavailable/)).toBeVisible();
+});
+
+it("shows the authorized syllabus for a company using a Standard course", async () => {
+  await i18n.changeLanguage("en");
+  workspace.mockResolvedValue({
+    access: { client: true },
+    syllabus: "Fictional lesson plan\nTwo practical exercises.",
+    lms_enabled: false,
+  });
+  mount("/lms?view=curriculum");
+  await userEvent.selectOptions(
+    await screen.findByRole("combobox", { name: "Choose a course" }),
+    "course-one",
+  );
+  expect(
+    await screen.findByRole("heading", { name: "Course syllabus" }),
+  ).toBeVisible();
+  expect(screen.getByText(/Two practical exercises/)).toBeVisible();
+  expect(screen.getByRole("link", { name: "Course overview" })).toHaveAttribute(
+    "href",
+    "/courses/course-one/workspace#course-overview",
+  );
+  expect(
+    screen.queryByRole("link", { name: "Open curriculum" }),
+  ).not.toBeInTheDocument();
+});
+
+it.each([
+  ["company", { client: true }, true],
+  ["assigned instructor", { staff: true }, false],
+])(
+  "distinguishes the participants view from enrolment for a %s",
+  async (_role, access, writable) => {
+    await i18n.changeLanguage("en");
+    roles.value = writable ? ["client"] : ["lecturer"];
+    workspace.mockResolvedValue({ access, sessions: [{}], lms_enabled: false });
+    mount("/lms?view=participants");
+    await userEvent.selectOptions(
+      await screen.findByRole("combobox", { name: "Choose a course" }),
+      "course-one",
+    );
+    expect(
+      await screen.findByRole("link", { name: "Open participant list" }),
+    ).toHaveAttribute(
+      "href",
+      "/courses/course-one/workspace#course-participants",
+    );
+    if (writable) {
+      expect(
+        screen.getByRole("link", { name: "Enrol participants" }),
+      ).toHaveAttribute(
+        "href",
+        "/courses/course-one/workspace#course-enrolments",
+      );
+    } else {
+      expect(
+        screen.queryByRole("link", { name: "Enrol participants" }),
+      ).not.toBeInTheDocument();
+    }
+  },
+);
+
+it("does not load management tools for a participant-only account", async () => {
+  await i18n.changeLanguage("en");
+  roles.value = ["participant"];
+  mount("/lms?view=participants");
+  expect(
+    await screen.findByRole("heading", {
+      name: /This page could not be found/,
+    }),
+  ).toBeVisible();
+  expect(workspace).not.toHaveBeenCalled();
+});

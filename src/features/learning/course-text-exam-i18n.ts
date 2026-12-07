@@ -103,6 +103,10 @@ const labels = {
   ],
   submitted: ["Abgegeben am {{date}}", "Submitted on {{date}}"],
   submissions: ["Abgaben", "Submissions"],
+  noGradeYet: [
+    "Für diese Prüfung liegt noch kein Ergebnis vor.",
+    "There is no result for this exam yet.",
+  ],
   noSubmission: [
     "Für diese Prüfung gibt es noch keine Abgaben.",
     "There are no submissions for this exam yet.",

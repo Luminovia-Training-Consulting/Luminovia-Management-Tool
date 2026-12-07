@@ -18,10 +18,7 @@ import {
   isGuestOnly,
   isParticipantOnly,
 } from "../features/auth/guest-navigation";
-import {
-  hasJobStaffRole,
-  hasTeachingRole,
-} from "../features/auth/internal-capabilities";
+import { hasJobStaffRole } from "../features/auth/internal-capabilities";
 import { knowledgeAccessQuery } from "../features/knowledge/api";
 import { permissionsQuery, userRolesQuery } from "../lib/queries";
 
@@ -56,16 +53,6 @@ const ApiTools = lazy(() =>
 const Forum = lazy(() =>
   import("../features/knowledge/forum").then((m) => ({ default: m.ForumPage })),
 );
-const Reviews = lazy(() =>
-  import("../features/people/reviews").then((m) => ({
-    default: m.MyCourseReviews,
-  })),
-);
-const Delivery = lazy(() =>
-  import("../features/changes/delivery").then((m) => ({
-    default: m.DeliveryPage,
-  })),
-);
 const sections = {
   courses: [
     [
@@ -85,24 +72,6 @@ const sections = {
       "Prüfe, was vor dem Kursstart noch offen ist.",
       "Check what is still needed before a course starts.",
       "amber",
-    ],
-    [
-      "delivery",
-      "Klassenbuch",
-      "Class log",
-      Delivery,
-      "Unterricht dokumentieren und unterschriebene Einträge einsehen.",
-      "Record lessons and view signed entries.",
-      "mint",
-    ],
-    [
-      "reviews",
-      "Dozent:innen bewerten",
-      "Review lecturers",
-      Reviews,
-      "Feedback zu abgeschlossenen Kursen abgeben.",
-      "Give feedback on completed courses.",
-      "violet",
     ],
   ],
   assistance: [
@@ -154,42 +123,41 @@ export function SectionHub({
     enabled: kind === "courses",
   });
   const staff = hasJobStaffRole(roles.data);
+  const canPrepare = staff || permissions.data?.includes("courses.manage");
   const de = i18n.language.startsWith("de");
   if (roles.isPending) return <Loading />;
   if (roles.isError) return <ErrorState retry={() => void roles.refetch()} />;
-  const deliveryByRole =
-    hasTeachingRole(roles.data) || roles.data.includes("client");
-  const legacyEvidence =
-    current === "delivery" &&
-    (params.has("session") || params.get("view") === "evidence");
-  const deliveryByPermission =
-    permissions.isSuccess &&
-    permissions.data.some(
-      (permission) =>
-        permission === "courses.manage" ||
-        (legacyEvidence && permission === "finance.manage"),
-    );
   const participantCourses =
     kind === "courses" && isParticipantOnly(roles.data);
-  const items = sections[kind].filter((item) => {
-    if (participantCourses)
-      return item[0] === "catalogue" || item[0] === "reviews";
-    if (isGuestOnly(roles.data))
-      return kind === "assistance" && item[0] === "help";
-    if (item[0] === "readiness") return staff && current === "readiness";
-    if (item[0] === "delivery") return deliveryByRole || deliveryByPermission;
-    return (
-      item[0] !== "reviews" ||
-      roles.data.some((role) =>
-        ["client", "owner", "admin", "participant"].includes(role),
-      )
-    );
+  const items = sections[kind].filter(([id]) => {
+    if (participantCourses) return id === "catalogue";
+    if (isGuestOnly(roles.data)) return kind === "assistance" && id === "help";
+    if (id === "readiness") return canPrepare;
+    return true;
   });
-  // A delegated delivery grant is only known after the permission read.
-  if (kind === "courses" && current === "delivery" && !deliveryByRole) {
+  if (kind === "courses" && current === "readiness" && !staff) {
     if (permissions.isPending) return <Loading />;
     if (permissions.isError && !isDatabasePermissionDenied(permissions.error))
       return <ErrorState retry={() => void permissions.refetch()} />;
+  }
+  // Old course tabs still reach their original working views inside LMS.
+  const oldSection = params.get("section");
+  if (
+    kind === "courses" &&
+    !current &&
+    (oldSection === "delivery" || oldSection === "reviews")
+  ) {
+    const retained = new URLSearchParams(params);
+    retained.delete("section");
+    return (
+      <Navigate
+        to={{
+          pathname: oldSection === "delivery" ? "/delivery" : "/my-reviews",
+          search: retained.toString(),
+        }}
+        replace
+      />
+    );
   }
   // Direct links never mount a page hidden by the hub's audience rules.
   if (current && !items.some(([id]) => id === current)) return <PageNotFound />;
@@ -267,13 +235,7 @@ export function SectionHub({
             <SectionLink
               key={id}
               {...props}
-              to={
-                learnerCatalogue
-                  ? "/learning"
-                  : id === "reviews"
-                    ? "/my-reviews"
-                    : `/${kind}?section=${id}`
-              }
+              to={learnerCatalogue ? "/learning" : `/${kind}?section=${id}`}
             />
           ) : (
             <SectionButton

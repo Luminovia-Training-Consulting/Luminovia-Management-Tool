@@ -123,12 +123,14 @@ export function CompanyDispatchSettings({
   );
 }
 
-function CompanyDispatchEditor({
+export function CompanyDispatchEditor({
   actor,
   organisationId,
+  classesOnly = false,
 }: {
   actor: string;
   organisationId: string;
+  classesOnly?: boolean;
 }) {
   const word = useText();
   const { t } = useTranslation();
@@ -226,69 +228,73 @@ function CompanyDispatchEditor({
 
   return (
     <div className="form">
-      <form
-        className="form"
-        onSubmit={(event) => {
-          event.preventDefault();
-          if (canSave && contactId !== initialSelection)
-            save.mutate({
-              kind: "contact",
-              id:
-                contactId && contactId !== disableAutomatic ? contactId : null,
-            });
-        }}
-      >
-        <Field
-          id={`${id}-contact`}
-          label={word("contact")}
-          hint={automaticContact ? word("automaticHelp") : undefined}
+      {!classesOnly && (
+        <form
+          className="form"
+          onSubmit={(event) => {
+            event.preventDefault();
+            if (canSave && contactId !== initialSelection)
+              save.mutate({
+                kind: "contact",
+                id:
+                  contactId && contactId !== disableAutomatic
+                    ? contactId
+                    : null,
+              });
+          }}
         >
-          <select
+          <Field
             id={`${id}-contact`}
-            value={contactId}
-            disabled={!canSave}
-            onChange={(event) => selectContact(event.currentTarget.value)}
+            label={word("contact")}
+            hint={automaticContact ? word("automaticHelp") : undefined}
           >
-            <option value="">
-              {automaticContact
-                ? `${word("automatic")} · ${automaticContact.name}`
-                : word("noContact")}
-            </option>
-            {current.contacts.map((contact) => (
-              <option key={contact.id} value={contact.id}>
-                {contact.name}
-                {contact.email ? ` · ${contact.email}` : ""}
-              </option>
-            ))}
-            {automaticContact && (
-              <option value={disableAutomatic}>
-                {word("disableAutomatic")}
-              </option>
-            )}
-          </select>
-        </Field>
-        <div className="form-actions">
-          <Button
-            type="submit"
-            disabled={!canSave || contactId === initialSelection}
-          >
-            {t("save")}
-          </Button>
-          {!addingContact && (
-            <Button
-              type="button"
-              variant="secondary"
+            <select
+              id={`${id}-contact`}
+              value={contactId}
               disabled={!canSave}
-              onClick={() => {
-                save.reset();
-                setAddingContact(true);
-              }}
+              onChange={(event) => selectContact(event.currentTarget.value)}
             >
-              {word("addContact")}
+              <option value="">
+                {automaticContact
+                  ? `${word("automatic")} · ${automaticContact.name}`
+                  : word("noContact")}
+              </option>
+              {current.contacts.map((contact) => (
+                <option key={contact.id} value={contact.id}>
+                  {contact.name}
+                  {contact.email ? ` · ${contact.email}` : ""}
+                </option>
+              ))}
+              {automaticContact && (
+                <option value={disableAutomatic}>
+                  {word("disableAutomatic")}
+                </option>
+              )}
+            </select>
+          </Field>
+          <div className="form-actions">
+            <Button
+              type="submit"
+              disabled={!canSave || contactId === initialSelection}
+            >
+              {t("save")}
             </Button>
-          )}
-        </div>
-      </form>
+            {!addingContact && (
+              <Button
+                type="button"
+                variant="secondary"
+                disabled={!canSave}
+                onClick={() => {
+                  save.reset();
+                  setAddingContact(true);
+                }}
+              >
+                {word("addContact")}
+              </Button>
+            )}
+          </div>
+        </form>
+      )}
       {addingContact && (
         <form
           className="form"

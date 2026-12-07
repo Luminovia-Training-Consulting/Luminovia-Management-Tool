@@ -79,10 +79,12 @@ export function CourseClasses({
   courseId,
   actor,
   editor,
+  showEmpty = false,
 }: {
   courseId: string;
   actor: string;
   editor: boolean;
+  showEmpty?: boolean;
 }) {
   const { t } = useTranslation("learning");
   const online = useOnline();
@@ -131,10 +133,10 @@ export function CourseClasses({
       ]);
     },
   });
-  if (!online || (!editor && !options.data?.current)) return null;
+  if (!online || (!showEmpty && !editor && !options.data?.current)) return null;
   const current =
     options.isFetchedAfterMount && !options.isError ? options.data : undefined;
-  if (!editor && !current?.current) return null;
+  if (!showEmpty && !editor && !current?.current) return null;
 
   return (
     <section className="panel learning-panel" aria-labelledby={heading}>

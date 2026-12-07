@@ -53,6 +53,7 @@ import {
   isParticipantOnly,
 } from "../features/auth/guest-navigation";
 import { hasJobStaffRole } from "../features/auth/internal-capabilities";
+import { portalLmsAccess } from "../features/learning/portal-audience";
 import { administrationLinks } from "../features/admin/navigation-links";
 import { useAuth } from "../features/auth/auth-context";
 import { useAuthorizationRefresh } from "../features/auth/authorization-refresh";
@@ -216,7 +217,16 @@ export function Shell() {
   }, [profileDenied, actor]);
   const staff = roles.isSuccess && hasJobStaffRole(roles.data);
   const clientPortalAccess = roles.data?.includes("client") ?? false;
-  const learnerAccess = roles.data?.includes("participant") ?? false;
+  const lms = portalLmsAccess(roles.data, permissions.data);
+  const lmsNavItem = {
+    to: "/lms",
+    icon: GraduationCap,
+    label: "lms",
+    sectionActive:
+      /^\/(?:learning|delivery|my-reviews|courses\/[^/]+\/workspace)\/?$/.test(
+        location.pathname,
+      ),
+  };
   const financeAccess = financeWorkspaceAccess(roles.data, permissions.data);
   const administration = administrationLinks(
     roles.data,
@@ -227,11 +237,7 @@ export function Shell() {
     matchPath({ path: to, end: end ?? false }, location.pathname),
   );
   const navigation = participantOnly
-    ? [
-        { to: "/learning", icon: GraduationCap, label: "myCourses" },
-        { to: "/my-reviews", icon: FileCheck2, label: "myReviews" },
-        { to: "/notifications", icon: Bell, label: "notifications" },
-      ]
+    ? [lmsNavItem, { to: "/notifications", icon: Bell, label: "notifications" }]
     : guestOnly
       ? [
           { to: "/profile", icon: UserRound, label: "profile" },
@@ -253,16 +259,7 @@ export function Shell() {
                 ? "clientCourses"
                 : "myCourses",
           },
-          ...(learnerAccess
-            ? [
-                {
-                  to: "/learning",
-                  icon: GraduationCap,
-                  label: "learningWorkspace",
-                },
-                { to: "/my-reviews", icon: FileCheck2, label: "myReviews" },
-              ]
-            : []),
+          ...(lms.available ? [lmsNavItem] : []),
           ...(!administration.some(({ to }) => to === "/people")
             ? [{ to: "/people", icon: Users, label: "staffDirectory" }]
             : []),
@@ -310,10 +307,14 @@ export function Shell() {
     return <ErrorState retry={() => void roles.refetch()} />;
   if (guestOnly && !guestRouteAllowed(location.pathname))
     return <Navigate to="/profile" replace />;
+  const learnerCourseAlias =
+    matchPath({ path: "/courses", end: true }, location.pathname) &&
+    new URLSearchParams(location.search).get("section") === "reviews";
   // Keep standalone learners out of operational page loaders, including on direct links.
   if (
     participantOnly &&
-    !/^\/(?:learning|my-reviews|notifications|profile|api(?:\/docs)?|auth\/password|courses\/[^/]+\/workspace)\/?$/.test(
+    !learnerCourseAlias &&
+    !/^\/(?:lms|learning|my-reviews|notifications|profile|api(?:\/docs)?|auth\/password|courses\/[^/]+\/workspace)\/?$/.test(
       location.pathname,
     )
   )
