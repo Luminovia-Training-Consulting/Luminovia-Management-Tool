@@ -58,7 +58,7 @@ afterEach(() => {
   rpc.mockReset();
 });
 
-it("uses all recorded marks for the percentage and pages only the participant breakdown", async () => {
+it("excludes excused marks from the percentage and pages only the participant breakdown", async () => {
   await i18n.changeLanguage("en");
   rpc.mockImplementation((_name, args) => ({
     abortSignal: async () => ({
@@ -85,7 +85,7 @@ it("uses all recorded marks for the percentage and pages only the participant br
     name: "Fictional participant one",
   });
   expect(row).toBeVisible();
-  expect(screen.getByText("50%")).toBeVisible();
+  expect(screen.getByText("67%")).toBeVisible();
   const ratings = screen
     .getByRole("heading", { name: "Instructor ratings" })
     .closest("section")!;
@@ -103,11 +103,84 @@ it("uses all recorded marks for the percentage and pages only the participant br
   expect(
     await screen.findByRole("rowheader", { name: "Fictional participant two" }),
   ).toBeVisible();
-  expect(screen.getByText("50%")).toBeVisible();
+  expect(screen.getByText("67%")).toBeVisible();
   expect(rpc).toHaveBeenLastCalledWith("course_statistics", {
     p_run_id: "fixture",
     p_after_user_id: first,
   });
+});
+
+it("resets the cursor on a roster filter and keeps the overall attendance figures", async () => {
+  await i18n.changeLanguage("en");
+  const user = userEvent.setup();
+  let finish: (result: { data: unknown; error: null }) => void = () => {};
+  rpc.mockImplementation((name, args) => ({
+    abortSignal: () =>
+      name === "course_statistics_with_attendance_filter"
+        ? new Promise((resolve) => {
+            finish = resolve;
+          })
+        : Promise.resolve({
+            data: args.p_after_user_id
+              ? {
+                  ...result,
+                  next_after: null,
+                  participants: [
+                    {
+                      user_id: second,
+                      name: "Later participant",
+                      present: 0,
+                      absent: 1,
+                      excused: 1,
+                    },
+                  ],
+                }
+              : result,
+            error: null,
+          }),
+  }));
+  mount();
+  await user.click(
+    await screen.findByRole("button", { name: "More participants" }),
+  );
+  expect(
+    await screen.findByRole("rowheader", { name: "Later participant" }),
+  ).toBeVisible();
+  const filter = screen.getByRole("combobox", { name: "Filter attendance" });
+  await user.selectOptions(filter, "unmarked");
+  expect(rpc).toHaveBeenLastCalledWith(
+    "course_statistics_with_attendance_filter",
+    {
+      p_run_id: "fixture",
+      p_attendance_filter: "unmarked",
+      p_after_user_id: null,
+    },
+  );
+  expect(filter).toHaveFocus();
+  expect(
+    screen.queryByRole("rowheader", { name: "Later participant" }),
+  ).toBeNull();
+  expect(screen.getByText("67%")).toBeVisible();
+  finish({
+    data: {
+      ...result,
+      participants: [
+        {
+          user_id: second,
+          name: "Needs recording",
+          present: 0,
+          absent: 0,
+          excused: 0,
+        },
+      ],
+      next_after: null,
+    },
+    error: null,
+  });
+  const row = (await screen.findByText("Needs recording")).closest("tr")!;
+  expect(within(row).getByText("2 unrecorded sessions")).toBeVisible();
+  expect(filter).toHaveFocus();
+  expect(screen.getByText("67%")).toBeVisible();
 });
 
 it("keeps basic attendance visible in Standard with a clear Premium state", async () => {

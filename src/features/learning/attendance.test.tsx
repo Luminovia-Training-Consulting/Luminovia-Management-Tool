@@ -10,6 +10,7 @@ import {
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { MemoryRouter, useLocation } from "react-router-dom";
 import { AttendancePanel } from "./attendance";
 import type { AttendanceStatus } from "./attendance-api";
 import type { CourseWorkspace } from "./api";
@@ -17,6 +18,7 @@ import type { CourseWorkspace } from "./api";
 const fake = vi.hoisted(() => ({
   save: vi.fn(),
   summary: vi.fn(),
+  registerRead: vi.fn(),
   saveBatch: vi.fn(),
   attach: vi.fn(),
   upload: vi.fn(),
@@ -65,7 +67,10 @@ vi.mock("./attendance-api", () => ({
   ],
   attendanceRegisterQuery: (actor: string, run: string, session: string) => ({
     queryKey: ["attendance-register", actor, run, session],
-    queryFn: async () => fake.register,
+    queryFn: async () => {
+      fake.registerRead(actor, run, session);
+      return fake.register;
+    },
   }),
   saveAttendance: fake.save,
   saveAttendanceBatch: fake.saveBatch,
@@ -107,18 +112,33 @@ const course = {
     },
   ],
 } as CourseWorkspace;
+function CurrentRegisterLocation() {
+  const { pathname, search, hash } = useLocation();
+  return (
+    <span data-testid="register-url" hidden>
+      {pathname}
+      {search}
+      {hash}
+    </span>
+  );
+}
 const view = (
   value = course,
   academy?: "active" | "grace",
   client = new QueryClient({ defaultOptions: { queries: { retry: false } } }),
+  url = "/courses/run/workspace#course-register",
 ) =>
   render(
     <QueryClientProvider client={client}>
-      <AttendancePanel course={value} actor="teacher" academy={academy} />
+      <MemoryRouter initialEntries={[url]}>
+        <AttendancePanel course={value} actor="teacher" academy={academy} />
+        <CurrentRegisterLocation />
+      </MemoryRouter>
     </QueryClientProvider>,
   );
 
 beforeEach(() => {
+  fake.registerRead.mockClear();
   fake.summary.mockReset();
   fake.register.starts_at = new Date(Date.now() - 3_600_000).toISOString();
   fake.register.ends_at = "2026-11-20T10:00:00Z";
@@ -148,6 +168,117 @@ beforeEach(() => {
   fake.download.mockReset().mockResolvedValue(undefined);
   fake.export.mockReset().mockResolvedValue(undefined);
 });
+const testTime = Date.parse("2026-11-20T12:00:00Z");
+function scheduledCourse(dates: [string, number, number][]): CourseWorkspace {
+  return {
+    ...course,
+    sessions: dates.map(([id, start, end]) => ({
+      ...course.sessions[0],
+      id,
+      starts_at: new Date(testTime + start * 3_600_000).toISOString(),
+      ends_at: new Date(testTime + end * 3_600_000).toISOString(),
+    })),
+  };
+}
+it.each([
+  {
+    label: "the latest class still in progress",
+    rows: [
+      ["future", 1, 2],
+      ["now", -2, 1],
+      ["last", -1.5, -1],
+      ["older", -3, 1],
+    ],
+    expected: "now",
+  },
+  {
+    label: "the last completed class before the next uneditable session",
+    rows: [
+      ["future", 24, 25],
+      ["last", -2, -1],
+      ["earlier", -4, -3],
+    ],
+    expected: "last",
+  },
+  {
+    label: "the session ending now across overlapping lessons",
+    rows: [
+      ["overlap", -4, 0],
+      ["later-start", -2, -1],
+    ],
+    expected: "overlap",
+  },
+  {
+    label: "the earliest upcoming class in a course that has not started",
+    rows: [
+      ["later", 48, 49],
+      ["first", 24, 25],
+    ],
+    expected: "first",
+  },
+])(
+  "opens $label without querying another session",
+  async ({ rows, expected }) => {
+    const clock = vi.spyOn(Date, "now").mockReturnValue(testTime);
+    try {
+      view(scheduledCourse(rows as [string, number, number][]));
+      await waitFor(() =>
+        expect(fake.registerRead).toHaveBeenCalledExactlyOnceWith(
+          "teacher",
+          "run",
+          expected,
+        ),
+      );
+      expect(screen.getByLabelText("attendanceSession")).toHaveValue(expected);
+    } finally {
+      clock.mockRestore();
+    }
+  },
+);
+
+it("retains the chosen session in the course URL, restores it on reopen and rejects foreign session IDs", async () => {
+  const dates = scheduledCourse([
+    ["new", 24, 25],
+    ["old", -2, -1],
+  ]);
+  const clock = vi.spyOn(Date, "now").mockReturnValue(testTime);
+  try {
+    const path =
+      "/courses/run/workspace?view=compact&attendanceSession=foreign#course-register";
+    const first = view(dates, undefined, undefined, path);
+    await waitFor(() =>
+      expect(fake.registerRead).toHaveBeenCalledExactlyOnceWith(
+        "teacher",
+        "run",
+        "old",
+      ),
+    );
+    const picker = screen.getByLabelText("attendanceSession");
+    expect(
+      within(picker)
+        .getAllByRole("option")
+        .map((option) => (option as HTMLOptionElement).value),
+    ).toEqual(["old", "new"]);
+    await userEvent.selectOptions(picker, "new");
+    const chosen =
+      "/courses/run/workspace?view=compact&attendanceSession=new#course-register";
+    expect(screen.getByTestId("register-url")).toHaveTextContent(chosen);
+    first.unmount();
+    fake.registerRead.mockClear();
+    view(dates, undefined, undefined, chosen);
+    await waitFor(() =>
+      expect(fake.registerRead).toHaveBeenCalledExactlyOnceWith(
+        "teacher",
+        "run",
+        "new",
+      ),
+    );
+    expect(screen.getByLabelText("attendanceSession")).toHaveValue("new");
+  } finally {
+    clock.mockRestore();
+  }
+});
+
 it("requires a correction reason and interprets arrival in the course time zone", async () => {
   fake.register.rows[0].version = 2;
   view();

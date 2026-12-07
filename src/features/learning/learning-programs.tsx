@@ -44,18 +44,35 @@ const programUrl = (id: string) =>
 type PickerOption = { id: string; name: string };
 type Module = { course_id: string | null; title: string };
 
+function useProgrammeSearch(search: string) {
+  const term = search.trim();
+  const [applied, setApplied] = useState(term);
+  useEffect(() => {
+    if (!term || term === applied) return;
+    const timer = window.setTimeout(() => setApplied(term), 250);
+    return () => window.clearTimeout(timer);
+  }, [term, applied]);
+  return {
+    term,
+    applied: term ? applied : "",
+    ready: !term || term === applied,
+  };
+}
+
 function ProgramEditor({
   actor,
   organisations,
   program,
   allowCourseTemplates = false,
   saved,
+  reload,
 }: {
   actor: string;
   organisations: PickerOption[];
   program?: LearningProgramDetail;
   allowCourseTemplates?: boolean;
   saved: (id: string) => void;
+  reload?: () => void;
 }) {
   const { t, i18n } = useTranslation("learningPrograms");
   const [id] = useState(() => program?.id ?? crypto.randomUUID());
@@ -63,6 +80,9 @@ function ProgramEditor({
     program?.organisation_id ??
       (organisations.length === 1 ? organisations[0].id : ""),
   );
+  const [revision] = useState(program?.version ?? 0);
+  const stale = Boolean(program && revision !== program.version);
+  const cache = useQueryClient();
   const [title, setTitle] = useState(program?.title ?? "");
   const [description, setDescription] = useState(program?.description ?? "");
   const [sequential, setSequential] = useState(program?.sequential ?? true);
@@ -71,22 +91,42 @@ function ProgramEditor({
   const [choice, setChoice] = useState("");
   const hasPathRules = Boolean(Object.keys(program?.path_rules ?? {}).length);
   const orderLocked = hasPathRules || Boolean(program?.curriculum);
+  const searchState = useProgrammeSearch(search);
   const courses = useQuery({
     ...learningProgramsQuery(actor, {
       p_organisation_id: organisation,
-      p_search: search.trim(),
+      p_search: searchState.applied,
     }),
-    enabled: Boolean(organisation),
+    enabled: Boolean(organisation) && !orderLocked && searchState.ready,
   });
   const save = useMutation({
     mutationFn: saveLearningProgram,
     onSuccess: saved,
+    onError: (error) => {
+      if (
+        program &&
+        typeof error === "object" &&
+        error !== null &&
+        "code" in error &&
+        error.code === "PT409"
+      )
+        void cache.invalidateQueries({ queryKey: learningProgramsKey(actor) });
+    },
   });
   const choices =
-    courses.data?.courses.filter(
-      (item) => !modules.some((step) => step.course_id === item.id),
-    ) ?? [];
-  const selected = choices.find((item) => item.id === choice);
+    searchState.ready && courses.isSuccess && !courses.isFetching
+      ? courses.data.courses.filter(
+          (item) => !modules.some((step) => step.course_id === item.id),
+        )
+      : [];
+  const selected =
+    choices.find((item) => item.id === choice) ??
+    (searchState.term && choices.length === 1 ? choices[0] : undefined);
+  const addCourse = () => {
+    if (stale || orderLocked || !selected || modules.length >= 30) return;
+    setModules([...modules, { course_id: selected.id, title: selected.title }]);
+    setChoice("");
+  };
   const move = (index: number, offset: -1 | 1) => {
     setModules((previous) => {
       const next = [...previous];
@@ -97,6 +137,7 @@ function ProgramEditor({
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (stale) return;
     const parsed = saveLearningProgramRequest.safeParse({
       p_program_id: id,
       p_organisation_id: organisation,
@@ -105,7 +146,7 @@ function ProgramEditor({
       p_sequential: sequential,
       p_course_ids: modules.map((item) => item.course_id),
       p_archived: program?.archived ?? false,
-      p_expected_version: program?.version ?? 0,
+      p_expected_version: revision,
     });
     if (parsed.success) save.mutate(parsed.data);
   }
@@ -114,6 +155,14 @@ function ProgramEditor({
     <form className="panel programme-panel" onSubmit={submit}>
       <h3>{t(program ? "edit" : "create")}</h3>
       <fieldset disabled={save.isPending}>
+        {stale && (
+          <Notice kind="error">
+            <span>{t("editorChanged")}</span>{" "}
+            <Button type="button" variant="secondary" onClick={reload}>
+              {t("reloadEditor")}
+            </Button>
+          </Notice>
+        )}
         {!program && (
           <Field id="programme-company" label={t("organisation")}>
             <select
@@ -123,6 +172,7 @@ function ProgramEditor({
               onChange={(event) => {
                 setOrganisation(event.target.value);
                 setModules([]);
+                setSearch("");
                 setChoice("");
               }}
             >
@@ -161,75 +211,90 @@ function ProgramEditor({
           {t("sequential")}
         </label>
         <p>{t("sequentialHint")}</p>
-        <Field id="programme-course-search" label={t("courseSearch")}>
-          <input
-            id="programme-course-search"
-            type="search"
-            maxLength={120}
-            disabled={!organisation}
-            value={search}
-            onChange={(event) => {
-              setSearch(event.target.value);
-              setChoice("");
-            }}
-          />
-        </Field>
-        {allowCourseTemplates && organisation && !orderLocked && (
-          <p>
-            <Link
-              to={`/courses?tab=templates&company=${encodeURIComponent(organisation)}`}
-              target="_blank"
-              rel="noopener noreferrer"
-            >
-              {t("openTemplate")}
-            </Link>{" "}
-            {t("openTemplateHint")}
-          </p>
-        )}
-        {courses.isError ? (
-          <ErrorState retry={() => void courses.refetch()} />
-        ) : organisation && courses.isPending ? (
-          <Loading />
-        ) : (
-          <div className="programme-picker">
-            <Field id="programme-course" label={t("course")}>
-              <select
-                id="programme-course"
-                value={choice}
-                disabled={choices.length === 0}
-                onChange={(event) => setChoice(event.target.value)}
-              >
-                <option value="">{t("selectCourse")}</option>
-                {choices.map((option) => (
-                  <option key={option.id} value={option.id}>
-                    {option.title}
-                    {option.starts_at
-                      ? ` · ${new Date(option.starts_at).toLocaleString(i18n.language)}`
-                      : ""}
-                  </option>
-                ))}
-              </select>
+        {!orderLocked && (
+          <>
+            <Field id="programme-course-search" label={t("courseSearch")}>
+              <input
+                id="programme-course-search"
+                type="search"
+                maxLength={120}
+                disabled={!organisation}
+                value={search}
+                onKeyDown={(event) => {
+                  if (event.key === "Enter" && !event.nativeEvent.isComposing) {
+                    event.preventDefault();
+                    if (searchState.term) addCourse();
+                  }
+                }}
+                onChange={(event) => {
+                  setSearch(event.target.value);
+                  setChoice("");
+                }}
+              />
             </Field>
-            <Button
-              type="button"
-              variant="secondary"
-              disabled={orderLocked || !selected || modules.length >= 30}
-              onClick={() => {
-                if (!selected) return;
-                setModules([
-                  ...modules,
-                  { course_id: selected.id, title: selected.title },
-                ]);
-                setChoice("");
-              }}
-            >
-              {t("addCourse")}
-            </Button>
-          </div>
+            {allowCourseTemplates && organisation && (
+              <p>
+                <Link
+                  to={`/courses?tab=templates&company=${encodeURIComponent(organisation)}`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                >
+                  {t("openTemplate")}
+                </Link>{" "}
+                {t("openTemplateHint")}
+              </p>
+            )}
+            {organisation && !searchState.ready ? (
+              <Loading />
+            ) : courses.isError ? (
+              <ErrorState retry={() => void courses.refetch()} />
+            ) : organisation && (courses.isPending || courses.isFetching) ? (
+              <Loading />
+            ) : (
+              <div className="programme-picker">
+                <Field id="programme-course" label={t("course")}>
+                  <select
+                    id="programme-course"
+                    value={selected?.id ?? ""}
+                    disabled={choices.length === 0}
+                    onChange={(event) => setChoice(event.target.value)}
+                  >
+                    <option value="">{t("selectCourse")}</option>
+                    {choices.map((option) => (
+                      <option key={option.id} value={option.id}>
+                        {option.title}
+                        {option.starts_at
+                          ? ` · ${new Date(option.starts_at).toLocaleString(i18n.language)}`
+                          : ""}
+                      </option>
+                    ))}
+                  </select>
+                </Field>
+                <Button
+                  type="button"
+                  variant="secondary"
+                  disabled={stale || !selected || modules.length >= 30}
+                  onClick={addCourse}
+                >
+                  {t("addCourse")}
+                </Button>
+              </div>
+            )}
+            {organisation &&
+              searchState.ready &&
+              courses.isSuccess &&
+              !courses.isFetching &&
+              !choices.length && (
+                <p role="status">
+                  {t(searchState.term ? "noCourseMatches" : "noCourseOptions")}
+                </p>
+              )}
+          </>
         )}
         {hasPathRules && <p>{t("pathLockedRule")}</p>}
         {program?.curriculum && <p>{t("curriculumLockedOrder")}</p>}
         <h4>{t("selectedCourses")}</h4>
+        <p aria-live="polite">{t("moduleCount", { count: modules.length })}</p>
         <ol className="programme-steps">
           {modules.map((module, index) => (
             <li key={module.course_id ?? `unavailable-${index}`}>
@@ -285,6 +350,7 @@ function ProgramEditor({
         <Button
           type="submit"
           disabled={
+            stale ||
             !organisation ||
             !title.trim() ||
             modules.length < 2 ||
@@ -294,7 +360,9 @@ function ProgramEditor({
           {t("save")}
         </Button>
       </fieldset>
-      {save.isError && <Notice kind="error">{t("saveFailed")}</Notice>}
+      {save.isError && !stale && (
+        <Notice kind="error">{t("saveFailed")}</Notice>
+      )}
     </form>
   );
 }
@@ -496,6 +564,7 @@ function ProgramManager({
   actor,
   program,
   organisations,
+  allowCourseTemplates,
   candidates,
   refresh,
   refreshing,
@@ -504,23 +573,19 @@ function ProgramManager({
   program: LearningProgramDetail;
   candidates: (PickerOption & { reference: string })[];
   organisations: PickerOption[];
+  allowCourseTemplates: boolean;
   refresh: () => void;
   refreshing: boolean;
 }) {
   const { t } = useTranslation("learningPrograms");
   const [editing, setEditing] = useState(false);
+  const [editorEpoch, setEditorEpoch] = useState(0);
   const [editingCurriculum, setEditingCurriculum] = useState(false);
   const [publishedCurriculum, setPublishedCurriculum] = useState(false);
   const [participant, setParticipant] = useState("");
   const [search, setSearch] = useState("");
-  const [appliedSearch, setAppliedSearch] = useState("");
-  const term = search.trim();
-  useEffect(() => {
-    if (!term || term === appliedSearch) return;
-    const timer = window.setTimeout(() => setAppliedSearch(term), 250);
-    return () => window.clearTimeout(timer);
-  }, [appliedSearch, term]);
-  const currentSearch = Boolean(term && term === appliedSearch);
+  const { term, applied: appliedSearch, ready } = useProgrammeSearch(search);
+  const currentSearch = Boolean(term && ready);
   const filtered = useQuery({
     ...learningProgramsQuery(actor, {
       p_program_id: program.id,
@@ -562,9 +627,12 @@ function ProgramManager({
           {t("close")}
         </Button>
         <ProgramEditor
+          key={editorEpoch}
+          reload={() => setEditorEpoch((epoch) => epoch + 1)}
           actor={actor}
           organisations={organisations}
           program={program}
+          allowCourseTemplates={allowCourseTemplates}
           saved={() => {
             setEditing(false);
             refresh();
@@ -1009,6 +1077,7 @@ export function LearningPrograms({
             program={detail}
             candidates={candidates}
             organisations={organisations}
+            allowCourseTemplates={allowCourseTemplates}
             refresh={refresh}
             refreshing={query.fetchStatus !== "idle"}
           />

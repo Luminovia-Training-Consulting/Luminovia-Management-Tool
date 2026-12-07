@@ -2,7 +2,8 @@
 import { AttendanceImportPanel } from "./attendance-import-panel";
 import { AttendanceSummary } from "./attendance-summary";
 import { AttendanceBulkMark } from "./attendance-bulk-mark";
-import { useId, useRef, useState } from "react";
+import { useId, useMemo, useRef, useState } from "react";
+import { useLocation, useNavigate } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { DateTime } from "luxon";
 import { useTranslation } from "react-i18next";
@@ -579,17 +580,24 @@ function AttendanceEvidence({
 }
 
 /** Prefer the current session, then the next session, then the last session of a finished course. */
-function initialAttendanceSession(sessions: CourseWorkspace["sessions"]) {
-  const sorted = [...sessions].sort(
-    (first, second) =>
-      Date.parse(first.starts_at) - Date.parse(second.starts_at),
-  );
-  const now = Date.now();
-  return (
-    sorted.find(({ ends_at }) => Date.parse(ends_at) >= now)?.id ??
-    sorted.at(-1)?.id ??
-    ""
-  );
+function initialAttendanceSession(
+  sessions: CourseWorkspace["sessions"],
+  openedAt: number,
+) {
+  // A class that just ended is still editable. Keep its register available after the lesson.
+  let ongoing: string | undefined;
+  let latestEnd = -Infinity;
+  let recent: string | undefined;
+  for (const session of sessions) {
+    if (Date.parse(session.starts_at) > openedAt) break;
+    const end = Date.parse(session.ends_at);
+    if (end > openedAt) ongoing = session.id;
+    else if (end >= latestEnd) {
+      latestEnd = end;
+      recent = session.id;
+    }
+  }
+  return ongoing ?? recent ?? sessions[0]?.id ?? "";
 }
 
 /** Render only the actor’s attendance. The server decides when a self-report is allowed. */
@@ -691,12 +699,36 @@ export function AttendancePanel({
   const { t, i18n } = useTranslation("learning");
   const online = useOnline();
   const client = useQueryClient();
-  const [selection, setSession] = useState(() =>
-    initialAttendanceSession(course.sessions),
+  const location = useLocation();
+  const navigate = useNavigate();
+  const [openedAt] = useState(Date.now);
+  const sessions = useMemo(
+    () =>
+      [...course.sessions].sort(
+        (a, b) =>
+          Date.parse(a.starts_at) - Date.parse(b.starts_at) ||
+          a.id.localeCompare(b.id),
+      ),
+    [course.sessions],
   );
-  const session = course.sessions.some(({ id }) => id === selection)
-    ? selection
-    : initialAttendanceSession(course.sessions);
+  const selected = new URLSearchParams(location.search).get(
+    "attendanceSession",
+  );
+  const session =
+    sessions.find(({ id }) => id === selected)?.id ??
+    initialAttendanceSession(sessions, openedAt);
+  function selectSession(id: string) {
+    const search = new URLSearchParams(location.search);
+    search.set("attendanceSession", id);
+    void navigate(
+      {
+        pathname: location.pathname,
+        search: search.toString(),
+        hash: location.hash,
+      },
+      { replace: true, preventScrollReset: true, state: location.state },
+    );
+  }
   const filterId = useId();
   const [sessionControl, setSessionControl] =
     useState<HTMLSelectElement | null>(null);
@@ -763,10 +795,10 @@ export function AttendancePanel({
           ref={setSessionControl}
           value={session}
           onChange={(event) => {
-            setSession(event.target.value);
+            selectSession(event.target.value);
           }}
         >
-          {course.sessions.map((item, index) => (
+          {sessions.map((item, index) => (
             <option key={item.id} value={item.id}>
               {t("sessionNumber", { number: index + 1 })} ·{" "}
               {dateTime(item.starts_at, i18n.language, course.time_zone)}

@@ -50,3 +50,22 @@
   white-space: normal;
   overflow-wrap: anywhere;
 }
+
+.company-class-row {
+  flex-wrap: wrap;
+  min-inline-size: 0;
+}
+
+.company-class-row > div {
+  min-inline-size: 0;
+}
+
+.company-class-roster {
+  padding-block-start: 1rem;
+  border-block-start: 1px solid var(--line);
+  scroll-margin-block-start: 6rem;
+}
+
+.company-class-roster > h3 {
+  margin-block: 0;
+}

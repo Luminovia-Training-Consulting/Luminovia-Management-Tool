@@ -19,11 +19,13 @@ export function LearningExportControls({
   actor,
   page,
   period,
+  context,
   refresh,
 }: {
   actor: string;
   page: number;
   period: AnalyticsPeriod;
+  context: string;
   refresh: () => Promise<LearningAnalyticsReport>;
 }) {
   const { t } = useTranslation("learningAnalytics");
@@ -73,8 +75,8 @@ export function LearningExportControls({
   }, [print]);
 
   return (
-    <>
-      <div className="form-actions">
+    <div>
+      <div className="page-actions">
         <Button
           type="button"
           variant="secondary"
@@ -107,6 +109,8 @@ export function LearningExportControls({
       {print && (
         <section className="learning-report-print">
           <h1>{t("title")}</h1>
+          <p>{context}</p>
+          <p>{t("printedPage", { page })}</p>
           <table>
             <thead>
               <tr>
@@ -129,6 +133,6 @@ export function LearningExportControls({
           </table>
         </section>
       )}
-    </>
+    </div>
   );
 }

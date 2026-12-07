@@ -44,7 +44,11 @@ vi.mock("./learning-program-api", () => ({
         courses: [
           { id: first, title: "Foundation", starts_at: null },
           { id: second, title: "Workshop", starts_at: null },
-        ],
+        ].filter((course) =>
+          course.title
+            .toLowerCase()
+            .includes(args.p_search?.toLowerCase() ?? ""),
+        ),
         candidates: [],
         writable: true,
       };
@@ -175,6 +179,105 @@ it("saves an ordered programme of distinct selected course runs", async () => {
         p_archived: false,
         p_expected_version: 0,
       },
+      expect.anything(),
+    ),
+  );
+});
+
+it("queries the settled course search and adds its sole match from the keyboard", async () => {
+  vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
+  try {
+    mount(undefined, true);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(50);
+    });
+    const search = screen.getByRole("searchbox", {
+      name: "Veröffentlichte Kurse suchen",
+    });
+    for (const term of ["F", "Fo", "Foun"]) {
+      fireEvent.change(search, { target: { value: term } });
+      expect(screen.queryByRole("option", { name: "Workshop" })).toBeNull();
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(40);
+      });
+    }
+    expect(fixture.searches).toEqual([]);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(300);
+    });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(10);
+    });
+    expect(fixture.searches).toEqual(["Foun"]);
+    expect(screen.getByLabelText("Kursdurchlauf")).toHaveValue(first);
+    expect(fireEvent.keyDown(search, { key: "Enter" })).toBe(false);
+    expect(
+      screen.getByText("1 ausgewählt · 2 bis 30 Kurse pro Programm"),
+    ).toBeVisible();
+    expect(
+      screen.getByText(/Für diese Suche sind keine weiteren/),
+    ).toBeVisible();
+    expect(fireEvent.keyDown(search, { key: "Enter" })).toBe(false);
+    expect(fixture.save).not.toHaveBeenCalled();
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it("preserves local programme edits after a revision conflict and reloads the reviewed version explicitly", async () => {
+  const prior = {
+    ...learner(),
+    manage: true,
+    can_write: true,
+    can_edit: true,
+    progress: null,
+    steps: [
+      { course_id: first, title: "Foundation" },
+      { course_id: second, title: "Workshop" },
+    ],
+  };
+  fixture.detail = prior;
+  fixture.save.mockImplementationOnce(async () => {
+    fixture.detail = { ...prior, title: "Server revision", version: 2 };
+    throw Object.assign(new Error("conflict"), { code: "PT409" });
+  });
+  mount(id);
+  fireEvent.click(
+    await screen.findByRole("button", { name: "Programm bearbeiten" }),
+  );
+  expect(
+    await screen.findByRole("link", { name: /Kurs aus Vorlage/ }),
+  ).toBeVisible();
+  fireEvent.change(screen.getByLabelText("Programmtitel"), {
+    target: { value: "Local revision" },
+  });
+  const save = screen.getByRole("button", { name: "Programm speichern" });
+  fireEvent.click(save);
+  await screen.findByText(/Das Programm wurde inzwischen geändert/);
+  expect(fixture.save).toHaveBeenCalledWith(
+    expect.objectContaining({
+      p_expected_version: 1,
+      p_title: "Local revision",
+    }),
+    expect.anything(),
+  );
+  expect(screen.getByLabelText("Programmtitel")).toHaveValue("Local revision");
+  expect(save).toBeDisabled();
+  fireEvent.click(
+    screen.getByRole("button", { name: "Aktuellen Stand übernehmen" }),
+  );
+  expect(screen.getByLabelText("Programmtitel")).toHaveValue("Server revision");
+  fireEvent.change(screen.getByLabelText("Beschreibung"), {
+    target: { value: "Updated description" },
+  });
+  fireEvent.click(screen.getByRole("button", { name: "Programm speichern" }));
+  await waitFor(() =>
+    expect(fixture.save).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        p_expected_version: 2,
+        p_title: "Server revision",
+        p_description: "Updated description",
+      }),
       expect.anything(),
     ),
   );

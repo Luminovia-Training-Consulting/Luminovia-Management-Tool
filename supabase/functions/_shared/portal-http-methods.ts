@@ -92,6 +92,7 @@ export const portalHttpMethods: Readonly<Record<string, PortalHttpMethod>> = {
   course_attendance_summary: "GET",
   course_instructor_rating_overview: "GET",
   course_statistics: "GET",
+  course_statistics_with_attendance_filter: "GET",
   course_chat_messages: "GET",
   course_chat_protection: "GET",
   course_chat_rooms: "GET",

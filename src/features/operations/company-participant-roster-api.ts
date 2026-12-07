@@ -1,8 +1,28 @@
+/** Read the participant roster and write its revision-checked class placements. */
 import { queryOptions } from "@tanstack/react-query";
 import { z } from "zod";
 import { requireOnline } from "../../lib/online";
 import { db } from "../../lib/supabase";
-import { companyParticipantsSchema } from "./company-participant-schema";
+import {
+  type CompanyParticipant,
+  companyParticipantsSchema,
+} from "./company-participant-schema";
+
+/** Match the same searchable, company-visible fields in both roster and placement views. */
+export function matchesCompanyParticipant(
+  person: CompanyParticipant,
+  normalizedQuery: string,
+) {
+  return (
+    !normalizedQuery ||
+    [
+      person.display_name,
+      person.luminovia_user_id,
+      person.company_reference,
+      person.class_name,
+    ].some((value) => value?.toLowerCase().includes(normalizedQuery))
+  );
+}
 
 const access = z.object({
   organisation_id: z.uuid(),

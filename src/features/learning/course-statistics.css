@@ -49,6 +49,18 @@
   font-variant-numeric: tabular-nums;
 }
 
+.course-statistics-filter {
+  inline-size: min(100%, 20rem);
+  min-block-size: 44px;
+}
+
+.course-statistics-open-marks {
+  display: block;
+  color: var(--accent-amber);
+  font-size: 0.8rem;
+  font-weight: 500;
+}
+
 .course-statistics-panel {
   container: statistics-panel / inline-size;
 }
@@ -73,6 +85,10 @@
 @container statistics-panel (max-width: 26rem) {
   .course-statistics .course-statistics-table :is(th, td) {
     padding-inline: 0.25rem;
+  }
+
+  .course-statistics-mark-short {
+    white-space: nowrap;
   }
 
   .course-statistics-mark-full {

@@ -29,12 +29,15 @@ export function learningExportRows(
   const headers = [
     t("course"),
     t("company"),
+    t("class"),
     t("status"),
     t("courseStart"),
     t("reportStart"),
     t("reportEnd"),
     t("reportZone"),
-    ...baseFields.map((field) => t(field)),
+    ...baseFields.map((field) =>
+      t(field === "minutes" ? "exportMinutes" : field),
+    ),
     ...(report.assessment
       ? [t("metricVersion"), ...assessmentColumns.map((field) => t(field))]
       : []),
@@ -44,6 +47,7 @@ export function learningExportRows(
     return [
       course.title,
       course.organisation,
+      course.class_name,
       t(course.status),
       course.starts_at ?? null,
       period.from,

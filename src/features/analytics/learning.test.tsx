@@ -1,4 +1,5 @@
 /** Exercise authorization-based report pivots and serialized export bytes. */
+import { portalInternalEdition } from "../../lib/installation-brand";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
   act,
@@ -138,6 +139,17 @@ it("shows scoped metrics and queries the chosen company, date, status, search an
   expect(
     within(table).getByRole("link", { name: "Fictional Linux training" }),
   ).toHaveAttribute("href", `/courses/${course}/workspace`);
+  if (portalInternalEdition) {
+    expect(
+      within(table).getByRole("link", {
+        name: "Course statistics for Fictional Linux training",
+      }),
+    ).toHaveAttribute("href", `/courses/${course}/workspace#course-statistics`);
+  }
+  expect(
+    screen.getByRole("heading", { name: "Metrics for the full selection" }),
+  ).toBeVisible();
+  expect(screen.getByText("Courses on this page · 1 of 26")).toBeVisible();
   expect(within(table).getByText("80%")).toBeInTheDocument();
   expect(screen.getByText("67%", { selector: "dd" })).toBeInTheDocument();
   expect(screen.getByText("2.5 hr", { selector: "dd" })).toBeInTheDocument();
@@ -151,6 +163,14 @@ it("shows scoped metrics and queries the chosen company, date, status, search an
   await user.click(screen.getByText("Filter report", { selector: "summary" }));
   await user.selectOptions(screen.getByLabelText("Report scope"), "personal");
   expect(context).toHaveTextContent("My courses");
+  const personalTable = await screen.findByRole("region", {
+    name: "Metrics by course",
+  });
+  expect(
+    within(personalTable).queryByRole("link", {
+      name: "Course statistics for Fictional Linux training",
+    }),
+  ).toBeNull();
   await user.selectOptions(screen.getByLabelText("Report scope"), "company");
   await user.selectOptions(screen.getByLabelText("Course status"), "finished");
   await user.type(screen.getByRole("searchbox"), "Linux group");
@@ -204,6 +224,26 @@ it("shows scoped metrics and queries the chosen company, date, status, search an
       }),
     ),
   );
+});
+
+it("keeps historical rows visible without linking to an archived workspace or drawing a zero chart", async () => {
+  open(access, () => ({
+    ...report,
+    totals: { ...report.totals, courses: 1 },
+    months: report.months.map((month) => ({ ...month, finished: 0 })),
+    courses: report.courses.map((entry) => ({ ...entry, status: "archived" })),
+  }));
+  const table = await screen.findByRole("region", {
+    name: "Metrics by course",
+  });
+  expect(within(table).getByText("Fictional Linux training")).toBeVisible();
+  expect(within(table).getByText("Archived")).toBeVisible();
+  expect(within(table).queryByRole("link")).toBeNull();
+  expect(
+    screen.queryByRole("heading", {
+      name: "Finished and upcoming courses by month",
+    }),
+  ).toBeNull();
 });
 
 it("does not request a course report when the account has no reporting scope", async () => {
@@ -288,6 +328,11 @@ it("exports a refetched report with safe CSV text, true XLSX numbers and no supp
     name: "Assessments and submissions by course",
   });
   expect(within(table).getByText("82.5")).toBeVisible();
+  expect(
+    within(table).getByRole("link", {
+      name: "Gradebook for =Fictional course & report",
+    }),
+  ).toHaveAttribute("href", `/courses/${course}/workspace#course-gradebook`);
 
   await user.click(screen.getByRole("button", { name: "CSV for this page" }));
   await waitFor(() => expect(saveBlob).toHaveBeenCalledTimes(1));
@@ -297,14 +342,21 @@ it("exports a refetched report with safe CSV text, true XLSX numbers and no supp
     reader.readAsText(blob),
   );
   expect(text).toContain('"Mean percentage grade (%)"');
+  expect(text).toContain('"Scheduled course time (minutes)"');
+  expect(text).toContain('"Class"');
+  expect(text).toContain('"Linux group"');
   expect(text).toContain('"\'=Fictional course & report"');
   expect(text).toContain('"3","","","","","3","8"');
   expect(
     rpc.mock.calls.filter(([name]) => name === "learning_analytics_report"),
   ).toHaveLength(2);
 
-  await user.click(screen.getByRole("button", { name: "XLSX for this page" }));
-  await waitFor(() => expect(saveBlob).toHaveBeenCalledTimes(2));
+  const xlsxButton = screen.getByRole("button", { name: "XLSX for this page" });
+  await waitFor(() => expect(xlsxButton).toBeEnabled());
+  await user.click(xlsxButton);
+  await waitFor(() => expect(saveBlob).toHaveBeenCalledTimes(2), {
+    timeout: 3000,
+  });
   const [workbook, workbookName] = saveBlob.mock.calls[1];
   expect(workbookName).toMatch(/-1\.xlsx$/);
   const buffer = await readReportBlob<ArrayBuffer>(workbook, (reader, blob) =>
@@ -322,7 +374,9 @@ it("exports a refetched report with safe CSV text, true XLSX numbers and no supp
     expect(xml).toContain("=Fictional course &amp; report");
     expect(xml).not.toContain("<f>");
     expect(xml).toContain("<v>82.5</v>");
-    expect(xml).toContain('<c r="AA2"><v>8</v></c>');
+    expect(xml).toContain('<c r="AB2"><v>8</v></c>');
+    expect(xml).toContain("Scheduled course time (minutes)");
+    expect(xml).toContain("Linux group");
   } finally {
     await zip.close();
   }
@@ -441,6 +495,8 @@ it("prints only the fresh report snapshot and removes it after printing", async 
     );
     await waitFor(() => expect(print).toHaveBeenCalledTimes(1));
     const snapshot = document.querySelector(".learning-report-print");
+    expect(snapshot).toHaveTextContent("All accessible companies");
+    expect(snapshot).toHaveTextContent("Course page 1");
     expect(snapshot).toHaveTextContent("Mean best quiz score (%)");
     expect(snapshot).toHaveTextContent("82.5");
     window.dispatchEvent(new Event("afterprint"));

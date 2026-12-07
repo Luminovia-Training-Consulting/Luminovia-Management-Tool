@@ -238,14 +238,14 @@ test("a learner recovers private text, submits once and sees only the released g
     });
     await attempt.selectOption(learner.id);
     await expect(attempt.locator("option:checked")).toHaveText(
-      "Fictional text exam learner",
+      "Fictional text exam learner · Unbewertet",
     );
     await expect(
       staffReview.getByText(/Abgegeben am .* · Unbewertet/),
     ).toBeVisible();
 
     await expect(page.getByText(answer, { exact: true })).toBeVisible();
-    await page.getByLabel("Vergebene Punkte").fill("8");
+    await page.getByLabel("Punkte für Aufgabe 1").fill("8");
     const notes = "The next hop follows the selected default route.";
     await page.getByLabel("Rückmeldung", { exact: true }).fill(notes);
     await page

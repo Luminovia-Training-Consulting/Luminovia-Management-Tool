@@ -1,6 +1,10 @@
+/** Scope the available company classes and primary contact to the selected organisation. */
 import { queryOptions } from "@tanstack/react-query";
 import { z } from "zod";
 import { db } from "../../lib/supabase";
+
+/** Reserved roster filter value, never a class identifier sent to the server. */
+export const unassignedClassFilter = "unassigned";
 
 export const companyClassDirectorySchema = z.object({
   classes: z.array(

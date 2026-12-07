@@ -226,7 +226,10 @@ import {
 } from "./learning-contract.ts";
 import { z } from "zod";
 import { instructorRatingOverviewSchema } from "../learning/instructor-rating-schema.ts";
-import { courseStatisticsSchema } from "../learning/course-statistics-schema.ts";
+import {
+  courseAttendanceFilter,
+  courseStatisticsSchema,
+} from "../learning/course-statistics-schema.ts";
 import { courseWorkspaceNavigationSchema } from "../learning/course-workspace-navigation-schema.ts";
 import {
   calendarColorsSchema,
@@ -5945,6 +5948,19 @@ const nativePaths = {
     "Read attendance and instructor ratings for one course",
     "For internal course management and authorised contacts of the exact company. Attendance totals cover completed sessions and current enrolments in this run. Paginate names and attendance counts with next_after. An active Premium course also returns the current instructors and averages of evaluations after the course ends. Individual scores, comments, notes and evidence are omitted.",
     { ...course, p_after_user_id: nullableUuid },
+    z.toJSONSchema(courseStatisticsSchema),
+    ["p_after_user_id"],
+  ),
+  "/rest/v1/rpc/course_statistics_with_attendance_filter": rpc(
+    "readCourseStatisticsWithAttendanceFilter",
+    "Standard LMS",
+    "Filter participants in a course attendance report",
+    "Uses the same exact-course permissions as course_statistics. Select unmarked for participants with at least one completed session without a mark, absent or excused for matching recorded marks, or all. Filtering applies before pagination and the totals and ratings still cover the whole course. Reset the cursor when changing the filter.",
+    {
+      ...course,
+      p_attendance_filter: z.toJSONSchema(courseAttendanceFilter),
+      p_after_user_id: nullableUuid,
+    },
     z.toJSONSchema(courseStatisticsSchema),
     ["p_after_user_id"],
   ),

@@ -9,7 +9,7 @@ import {
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { MemoryRouter } from "react-router-dom";
+import { MemoryRouter, useSearchParams } from "react-router-dom";
 import i18n from "../../lib/i18n";
 import { CompanyLmsDirectory } from "./company-lms-directory";
 
@@ -26,6 +26,7 @@ vi.mock("../../lib/supabase", () => ({ db: () => fake }));
 const org = "3253abcd-a621-4897-9824-25108da52aef";
 const other = "0cfd2da2-f21b-4817-accc-e37ee9d1743d";
 const person = "8afc1271-d2da-4919-8e92-fcc9f5d01fdb";
+const classMember = "5a1f49fd-d693-4f4d-a703-2d2856925133";
 const room = "dfdba1d4-8de6-4d34-a041-c1c710491f7a";
 const newRoom = "184a7748-d470-4417-a26a-5bac2a49db60";
 const course = "9c03e9cd-5ad6-4f4a-9c2a-ffdb41d7aeb7";
@@ -36,10 +37,22 @@ afterEach(() => {
   vi.clearAllMocks();
 });
 
-async function setup(
-  path: string,
-  view: "classes" | "participants" = "classes",
-) {
+/** Match the portal's view switch while keeping a class or filter change in the same view. */
+function DirectoryRoute() {
+  const [params] = useSearchParams();
+  const view =
+    params.get("view") === "participants" ? "participants" : "classes";
+  return (
+    <CompanyLmsDirectory
+      key={view}
+      actor="actor"
+      view={view}
+      manageOrganisations={false}
+    />
+  );
+}
+
+async function setup(path: string) {
   await i18n.changeLanguage("de");
   const user = userEvent.setup();
   client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -137,7 +150,17 @@ async function setup(
             joined_at: "2026-03-01T10:00:00Z",
             version: revision,
             class_id: memberClass,
-            class_name: memberClass ? "Linux-Gruppe" : null,
+            class_name:
+              classRows.find(({ id }) => id === memberClass)?.name ?? null,
+          },
+          {
+            user_id: classMember,
+            luminovia_user_id: "LUM-002",
+            display_name: "Kim",
+            joined_at: "2026-03-01T10:00:00Z",
+            version: 1,
+            class_id: room,
+            class_name: "Linux-Gruppe",
           },
         ]),
       );
@@ -146,11 +169,7 @@ async function setup(
   render(
     <QueryClientProvider client={client}>
       <MemoryRouter initialEntries={[path]}>
-        <CompanyLmsDirectory
-          actor="actor"
-          view={view}
-          manageOrganisations={false}
-        />
+        <DirectoryRoute />
       </MemoryRouter>
     </QueryClientProvider>,
   );
@@ -172,8 +191,20 @@ it("opens only a current company and adds and removes an existing active member 
     }),
   ).toHaveAttribute(
     "href",
-    `/lms?view=participants&company=${org}&class=${room}`,
+    `/lms?view=participants&company=${org}&class=${room}&action=invite`,
   );
+  const candidates = screen.getByRole("searchbox", {
+    name: /Für Klassenwechsel/,
+  });
+  await user.type(candidates, "LUM-002");
+  expect(
+    screen.queryByRole("option", { name: /Mara/ }),
+  ).not.toBeInTheDocument();
+  expect(
+    screen.getByText("Für diese Suche ist niemand zum Zuordnen verfügbar."),
+  ).toBeVisible();
+  await user.clear(candidates);
+  await user.type(candidates, "LUM-001");
   await user.selectOptions(
     await screen.findByRole("combobox", {
       name: "Person aus dem Unternehmen hinzufügen",
@@ -190,6 +221,9 @@ it("opens only a current company and adds and removes an existing active member 
     p_class_id: room,
     p_expected_version: 2,
   });
+  expect(
+    screen.queryByRole("searchbox", { name: /Für Klassenwechsel/ }),
+  ).toBeNull();
   await user.click(remove);
   await waitFor(() =>
     expect(
@@ -202,6 +236,9 @@ it("opens only a current company and adds and removes an existing active member 
     p_class_id: null,
     p_expected_version: 3,
   });
+  expect(
+    await screen.findByRole("searchbox", { name: /Für Klassenwechsel/ }),
+  ).toHaveValue("");
 });
 it("never loads a class or roster for a company outside the actor's current memberships", async () => {
   const user = await setup("/lms?view=classes&company=" + other);
@@ -222,7 +259,6 @@ it("never loads a class or roster for a company outside the actor's current memb
 it("preselects the invited class only after the current company's directory verifies it", async () => {
   const user = await setup(
     `/lms?view=participants&company=${org}&class=${room}`,
-    "participants",
   );
   expect(await screen.findByRole("combobox", { name: "Klasse" })).toHaveValue(
     room,
@@ -254,10 +290,7 @@ it("preselects the invited class only after the current company's directory veri
   );
 });
 it("refuses a stale or foreign class link without offering to invite to an unverified class", async () => {
-  await setup(
-    `/lms?view=participants&company=${org}&class=${other}`,
-    "participants",
-  );
+  await setup(`/lms?view=participants&company=${org}&class=${other}`);
   expect(
     await screen.findByText(
       "Diese Klasse ist für dieses Unternehmen nicht verfügbar.",
@@ -266,6 +299,10 @@ it("refuses a stale or foreign class link without offering to invite to an unver
   expect(
     screen.queryByRole("button", { name: "Teilnehmende Person einladen" }),
   ).toBeNull();
+  expect(fake.rpc).not.toHaveBeenCalledWith(
+    "company_participants",
+    expect.anything(),
+  );
 });
 
 it("creates a class and offers course enrolment and invitations even when Premium is paused", async () => {
@@ -301,7 +338,7 @@ it("creates a class and offers course enrolment and invitations even when Premiu
 });
 
 it("starts invitation and opens direct course enrolment without fetching the participant's activity first", async () => {
-  const user = await setup("/lms?view=participants", "participants");
+  const user = await setup("/lms?view=participants");
   await user.click(
     await screen.findByRole("button", { name: "Neue Person einladen" }),
   );
@@ -335,4 +372,86 @@ it("starts invitation and opens direct course enrolment without fetching the par
       },
     ),
   );
+});
+
+it("opens a class roster from the class card and keeps that class when moving to enrolment", async () => {
+  const user = await setup("/lms?view=classes");
+  const openRoster = await screen.findByRole("link", {
+    name: "Klassenliste öffnen: Linux-Gruppe",
+  });
+  expect(openRoster).toHaveAttribute(
+    "href",
+    `/lms?view=classes&company=${org}&class=${room}#company-class-roster`,
+  );
+  expect(fake.rpc).not.toHaveBeenCalledWith(
+    "company_participants",
+    expect.anything(),
+  );
+  await user.tab();
+  openRoster.focus();
+  await user.keyboard("{Enter}");
+  const rosterTitle = await screen.findByRole("heading", {
+    name: "Klassenliste · Linux-Gruppe",
+  });
+  expect(rosterTitle).toHaveFocus();
+  expect(
+    await screen.findByRole("button", { name: "Kim aus der Klasse entfernen" }),
+  ).toBeVisible();
+  expect(
+    screen.queryByRole("button", { name: "Mara aus der Klasse entfernen" }),
+  ).not.toBeInTheDocument();
+
+  await user.click(
+    screen.getByRole("link", { name: "Teilnehmende dieser Klasse verwalten" }),
+  );
+  const filter = await screen.findByRole("combobox", {
+    name: "Nach Klasse filtern",
+  });
+  expect(filter).toHaveValue(room);
+  expect(screen.getByRole("article", { name: "Kim" })).toBeVisible();
+  expect(
+    screen.queryByRole("article", { name: "Mara" }),
+  ).not.toBeInTheDocument();
+  expect(
+    screen.getByRole("button", { name: "Kurse zuweisen · Kim" }),
+  ).toBeVisible();
+  expect(screen.getByText("1 von 2 Teilnehmenden")).toBeVisible();
+  expect(screen.getByRole("link", { name: "Zu den Klassen" })).toHaveAttribute(
+    "href",
+    `/lms?view=classes&company=${org}&class=${room}`,
+  );
+});
+
+it("opens a verified class invitation directly and composes class and name filters without altering the draft", async () => {
+  const user = await setup(`/lms?view=classes&company=${org}&class=${room}`);
+  await user.click(
+    await screen.findByRole("link", {
+      name: "Neue Person in diese Klasse einladen",
+    }),
+  );
+  const inviteName = await screen.findByRole("textbox", {
+    name: "Anzeigename",
+  });
+  expect(inviteName).toHaveFocus();
+  await user.type(inviteName, "Fiktiver Neuzugang");
+  const inviteClass = screen.getByRole("combobox", {
+    name: "Klasse",
+  });
+  const filter = screen.getByRole("combobox", { name: "Nach Klasse filtern" });
+  const search = screen.getByRole("searchbox", {
+    name: /Teilnehmende nach Name/,
+  });
+  expect(inviteClass).toHaveValue(room);
+  await user.type(search, "Mara");
+  expect(
+    screen.queryByRole("article", { name: "Mara" }),
+  ).not.toBeInTheDocument();
+  await user.selectOptions(filter, "unassigned");
+  expect(screen.getByRole("article", { name: "Mara" })).toBeVisible();
+  expect(
+    screen.queryByRole("article", { name: "Kim" }),
+  ).not.toBeInTheDocument();
+  expect(inviteName).toHaveValue("Fiktiver Neuzugang");
+  expect(inviteClass).toHaveValue(room);
+  expect(filter).toHaveFocus();
 });

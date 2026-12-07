@@ -75,6 +75,14 @@ i18n.addResourceBundle("de", "learningPrograms", {
   curriculumRemediationTitle: "Voraussetzungen nachholen",
   pathRequired: "Noch benötigte Kursabschlüsse",
   pathAlternatives: "Schließe mindestens einen dieser Kurse ab",
+  editorChanged:
+    "Das Programm wurde inzwischen geändert. Deine Eingaben bleiben hier sichtbar.",
+  reloadEditor: "Aktuellen Stand übernehmen",
+  noCourseMatches:
+    "Für diese Suche sind keine weiteren veröffentlichten Kurse verfügbar.",
+  noCourseOptions:
+    "Für dieses Unternehmen sind keine weiteren veröffentlichten Kurse verfügbar.",
+  moduleCount: "{{count}} ausgewählt · 2 bis 30 Kurse pro Programm",
   courseSearch: "Veröffentlichte Kurse suchen",
   course: "Kursdurchlauf",
   selectCourse: "Kursdurchlauf auswählen",
@@ -242,6 +250,13 @@ i18n.addResourceBundle("en", "learningPrograms", {
   curriculumRemediationTitle: "Complete these prerequisites",
   pathRequired: "Required course completions",
   pathAlternatives: "Complete at least one of these courses",
+  editorChanged:
+    "The programme has changed since you opened it. Your edits are still visible here.",
+  reloadEditor: "Load current version",
+  noCourseMatches: "No additional published courses match this search.",
+  noCourseOptions:
+    "No additional published courses are available for this company.",
+  moduleCount: "{{count}} selected · 2 to 30 courses per programme",
   courseSearch: "Find a published course",
   course: "Course run",
   selectCourse: "Select a course run",

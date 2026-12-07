@@ -46,6 +46,10 @@ const labels = {
     "The date range uses the first course session. Courses without sessions use their creation date. Participant counts show the current state of each course.",
   ],
   courses: ["Kurse", "Courses"],
+  selectionTotals: [
+    "Kennzahlen zur gesamten Auswahl",
+    "Metrics for the full selection",
+  ],
   upcomingCourses: ["Bevorstehende Kurse", "Upcoming courses"],
   participants: ["Eindeutige Teilnehmende", "Unique participants"],
   enrolments: ["Teilnahmen je Kurs", "Enrolments across courses"],
@@ -81,8 +85,22 @@ const labels = {
   month: ["Monat", "Month"],
   data: ["Diagrammdaten als Tabelle", "Chart data table"],
   courseBreakdown: ["Kennzahlen je Kurs", "Metrics by course"],
+  coursePageResults: [
+    "Kurse auf dieser Seite · {{shown}} von {{total}}",
+    "Courses on this page · {{shown}} of {{total}}",
+  ],
   course: ["Kurs", "Course"],
+  class: ["Klasse", "Class"],
   courseStart: ["Kursstart", "Course start"],
+  courseStatistics: ["Kursstatistik", "Course statistics"],
+  courseStatisticsFor: [
+    "Kursstatistik für {{course}}",
+    "Course statistics for {{course}}",
+  ],
+  courseGradebook: [
+    "Notenübersicht für {{course}}",
+    "Gradebook for {{course}}",
+  ],
   empty: [
     "Für diese Auswahl wurden keine Kurse gefunden.",
     "No courses match this selection.",
@@ -94,6 +112,10 @@ const labels = {
   assessmentBasis: [
     "Kennzahlen-Version {{version}}. Jede Kennzahl benötigt mindestens {{minimum}} beitragende Teilnehmende je Kurs. Prozentmittel für Noten zählen nur zuletzt freigegebene Prozentnoten.",
     "Metric version {{version}}. Each measure requires at least {{minimum}} contributing learners per course. The grade average uses the latest published percentage grades only.",
+  ],
+  assessmentPage: [
+    "Die Bewertungen und Abgaben beziehen sich auf dieselbe Kursseite.",
+    "Assessments and submissions use the same course page.",
   ],
   quiz_learners: [
     "Teilnehmende mit Quizversuch",
@@ -138,6 +160,11 @@ const labels = {
   reportStart: ["Beginn der Auswertung", "Report start"],
   reportEnd: ["Ende der Auswertung", "Report end"],
   reportZone: ["Zeitzone", "Time zone"],
+  exportMinutes: [
+    "Geplante Kurszeit (Minuten)",
+    "Scheduled course time (minutes)",
+  ],
+  printedPage: ["Kursseite {{page}}", "Course page {{page}}"],
   metricVersion: ["Kennzahlen-Version", "Metric version"],
   previous: ["Vorherige Seite", "Previous page"],
   next: ["Nächste Seite", "Next page"],

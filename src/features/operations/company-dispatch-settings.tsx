@@ -1,6 +1,8 @@
+/** Edit an organisation’s assignment contacts, class names and default meeting links. */
 import { useId, useState, type FormEvent } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
+import { Link } from "react-router-dom";
 import { Button } from "../../components/ui/button";
 import { ErrorState, Field, Loading, Notice } from "../../components/common";
 import { requireOnline, useOnline } from "../../lib/online";
@@ -13,6 +15,7 @@ import {
 import { contactsQuery } from "./data";
 import { CompanyClassFeedback } from "./company-class-feedback";
 import { refreshCourseContactViews } from "./course-contact-cache";
+import "./company-lms.css";
 
 const messages = {
   heading: ["Standardkontakt und Klassen", "Default contact and classes"],
@@ -43,6 +46,7 @@ const messages = {
   empty: ["Noch keine Klassen vorhanden.", "No classes yet."],
   newClass: ["Klasse anlegen", "Create class"],
   editClass: ["Klasse bearbeiten", "Edit class"],
+  showRoster: ["Klassenliste öffnen", "Open class roster"],
   className: ["Klassenname", "Class name"],
   meeting: ["Standard-Meetinglink", "Default meeting link"],
   noMeeting: ["Kein Meetinglink hinterlegt.", "No meeting link set."],
@@ -127,10 +131,12 @@ export function CompanyDispatchEditor({
   actor,
   organisationId,
   classesOnly = false,
+  rosterLink,
 }: {
   actor: string;
   organisationId: string;
   classesOnly?: boolean;
+  rosterLink?: (classId: string) => string;
 }) {
   const word = useText();
   const { t } = useTranslation();
@@ -345,29 +351,41 @@ export function CompanyDispatchEditor({
         <ul className="form">
           {current.classes.map((entry) => (
             <li key={entry.id}>
-              <div className="section-heading">
+              <div className="section-heading company-class-row">
                 <div>
                   <strong>{entry.name}</strong>
                   <p className="muted break-all">
                     {entry.meeting_url || word("noMeeting")}
                   </p>
                 </div>
-                <Button
-                  variant="secondary"
-                  disabled={!canSave}
-                  aria-label={`${word("editClass")}: ${entry.name}`}
-                  onClick={() => {
-                    save.reset();
-                    setInvalidMeeting(false);
-                    editClass({
-                      id: entry.id,
-                      name: entry.name,
-                      meetingUrl: entry.meeting_url ?? "",
-                    });
-                  }}
-                >
-                  {word("editClass")}
-                </Button>
+                <div className="company-lms-links">
+                  {rosterLink && (
+                    <Button asChild variant="secondary">
+                      <Link
+                        to={rosterLink(entry.id)}
+                        aria-label={`${word("showRoster")}: ${entry.name}`}
+                      >
+                        {word("showRoster")}
+                      </Link>
+                    </Button>
+                  )}
+                  <Button
+                    variant="secondary"
+                    disabled={!canSave}
+                    aria-label={`${word("editClass")}: ${entry.name}`}
+                    onClick={() => {
+                      save.reset();
+                      setInvalidMeeting(false);
+                      editClass({
+                        id: entry.id,
+                        name: entry.name,
+                        meetingUrl: entry.meeting_url ?? "",
+                      });
+                    }}
+                  >
+                    {word("editClass")}
+                  </Button>
+                </div>
               </div>
               <CompanyClassFeedback actor={actor} classId={entry.id} />
             </li>

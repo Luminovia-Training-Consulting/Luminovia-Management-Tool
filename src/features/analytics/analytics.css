@@ -362,6 +362,11 @@
   display: none;
 }
 
+.learning-course-page-navigation {
+  align-items: center;
+  margin-block: 0.75rem;
+}
+
 @page lms-report {
   size: A4 landscape;
   margin: 9mm;
@@ -372,6 +377,10 @@
     :has(.learning-report-print)
     > :not(:has(.learning-report-print), .learning-report-print) {
     display: none !important;
+  }
+
+  .analytics-section-heading:has(.learning-report-print) {
+    display: block;
   }
 
   .learning-report-print {

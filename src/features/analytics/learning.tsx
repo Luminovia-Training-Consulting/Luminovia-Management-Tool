@@ -1,4 +1,5 @@
 /** Course participation, attendance and assessment reporting for authorized portal actors. */
+import { portalInternalEdition } from "../../lib/installation-brand";
 import type { FinanceScope } from "../../app/finance-access";
 import { useState, type FormEvent, type ReactNode } from "react";
 import { hashKey, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -54,6 +55,10 @@ function learningReportPages(total: number) {
   return Math.max(1, Math.ceil(total / coursesPerPage));
 }
 
+function courseWorkspace(id: string) {
+  return `/courses/${id}/workspace`;
+}
+
 /** Assessment rows are already thresholded by the authorized server projection. */
 function LearningAssessment({ report }: { report: LearningAnalyticsReport }) {
   const { t, i18n } = useTranslation("learningAnalytics");
@@ -62,11 +67,14 @@ function LearningAssessment({ report }: { report: LearningAnalyticsReport }) {
   const number = new Intl.NumberFormat(i18n.language, {
     maximumFractionDigits: 2,
   });
-  const courses = new Map(report.courses.map(({ id, title }) => [id, title]));
+  const assessmentsByCourse = new Map(
+    assessment.courses.map((entry) => [entry.course_id, entry]),
+  );
   return (
     <section className="panel">
       <h2>{t("assessment")}</h2>
       <p className="analytics-muted">
+        {t("assessmentPage")}{" "}
         {t("assessmentBasis", {
           version: assessment.metric_version,
           minimum: assessment.minimum_learner_count,
@@ -90,19 +98,36 @@ function LearningAssessment({ report }: { report: LearningAnalyticsReport }) {
             </tr>
           </thead>
           <tbody>
-            {assessment.courses.map((values) => (
-              <tr key={values.course_id}>
-                <th scope="row">{courses.get(values.course_id)}</th>
-                {learningAssessmentFields.map((field) => {
-                  const value = values[field];
-                  return (
-                    <td key={field}>
-                      {value === null ? "—" : number.format(value)}
-                    </td>
-                  );
-                })}
-              </tr>
-            ))}
+            {report.courses.map((course) => {
+              const values = assessmentsByCourse.get(course.id);
+              if (!values) return null;
+              return (
+                <tr key={course.id}>
+                  <th scope="row">
+                    {course.status === "archived" ? (
+                      course.title
+                    ) : (
+                      <Link
+                        to={`${courseWorkspace(course.id)}#course-gradebook`}
+                        aria-label={t("courseGradebook", {
+                          course: course.title,
+                        })}
+                      >
+                        {course.title}
+                      </Link>
+                    )}
+                  </th>
+                  {learningAssessmentFields.map((field) => {
+                    const value = values[field];
+                    return (
+                      <td key={field}>
+                        {value === null ? "—" : number.format(value)}
+                      </td>
+                    );
+                  })}
+                </tr>
+              );
+            })}
           </tbody>
         </table>
       </div>
@@ -112,11 +137,13 @@ function LearningAssessment({ report }: { report: LearningAnalyticsReport }) {
 
 function LearningReport({
   report,
+  scope,
   page,
   setPage,
   exports,
 }: {
   report: LearningAnalyticsReport;
+  scope: AnalyticsScope;
   page: number;
   setPage: (page: number) => void;
   exports: ReactNode;
@@ -141,6 +168,7 @@ function LearningReport({
   );
   const { totals, courses } = report;
   const pages = learningReportPages(totals.courses);
+  const showCourseStatistics = portalInternalEdition && scope !== "personal";
   const counts: ChartSeries[] = [
     {
       name: t("finished"),
@@ -176,74 +204,65 @@ function LearningReport({
     "certificates",
     "sessions",
   ] as const;
+  const showCourseTrend = report.months.some(
+    ({ finished, upcoming }) => finished > 0 || upcoming > 0,
+  );
 
   if (!totals.courses) return <p className="panel">{t("empty")}</p>;
   return (
     <>
-      <Totals
-        items={[
-          ...readings.map((key) => ({
-            label: t(key === "upcoming" ? "upcomingCourses" : key),
-            value: number.format(totals[key]),
-          })),
-          { label: t("minutes"), value: hours.format(totals.minutes / 60) },
-          {
-            label: t("completionRate"),
-            value: rate(totals.completions, totals.enrolments),
-          },
-          {
-            label: t("attendanceRate"),
-            value: rate(totals.present, totals.present + totals.absent),
-          },
-        ]}
-      />
-      <section className="panel">
-        <h2>{t("coursesOverTime")}</h2>
-        <ChartKey series={counts} />
-        <BarChart labels={labels} series={counts} format={number.format} />
-        <ChartTable
-          title={t("data")}
-          month={t("month")}
-          labels={labels}
-          series={counts}
-          format={number.format}
+      <section>
+        <h2>{t("selectionTotals")}</h2>
+        <Totals
+          items={[
+            ...readings.map((key) => ({
+              label: t(key === "upcoming" ? "upcomingCourses" : key),
+              value: number.format(totals[key]),
+            })),
+            { label: t("minutes"), value: hours.format(totals.minutes / 60) },
+            {
+              label: t("completionRate"),
+              value: rate(totals.completions, totals.enrolments),
+            },
+            {
+              label: t("attendanceRate"),
+              value: rate(totals.present, totals.present + totals.absent),
+            },
+          ]}
         />
       </section>
       <section className="panel">
-        <h2>{t("participantsOverTime")}</h2>
-        <ChartKey series={participation} />
-        <LineChart
-          labels={labels}
-          series={participation}
-          format={number.format}
-        />
-        <ChartTable
-          title={t("data")}
-          month={t("month")}
-          labels={labels}
-          series={participation}
-          format={number.format}
-        />
-      </section>
-      <section className="panel">
-        <h2>{t("attendance")}</h2>
-        <TimeDonut
-          past={totals.present}
-          future={totals.absent}
-          pastLabel={t("present")}
-          futureLabel={t("absent")}
-          empty={t("attendanceEmpty")}
-          format={number.format}
-          percent={percent.format}
-        />
-        <p>
-          {t("excused")} · {number.format(totals.excused)}
-        </p>
-        <p className="analytics-muted">{t("attendanceBasis")}</p>
-      </section>
-      <section className="panel">
-        <h2>{t("courseBreakdown")}</h2>
-        {courses.length > 0 && exports}
+        <div className="analytics-section-heading">
+          <div>
+            <h2>{t("courseBreakdown")}</h2>
+            <p className="analytics-muted">
+              {t("coursePageResults", {
+                shown: number.format(courses.length),
+                total: number.format(totals.courses),
+              })}
+            </p>
+          </div>
+          {courses.length > 0 && exports}
+        </div>
+        {pages > 1 && (
+          <div className="page-actions learning-course-page-navigation">
+            <Button
+              variant="secondary"
+              disabled={page === 1}
+              onClick={() => setPage(page - 1)}
+            >
+              {t("previous")}
+            </Button>
+            <span role="status">{t("page", { page, pages })}</span>
+            <Button
+              variant="secondary"
+              disabled={page >= pages}
+              onClick={() => setPage(page + 1)}
+            >
+              {t("next")}
+            </Button>
+          </div>
+        )}
         <div
           className="analytics-scroll analytics-data"
           role="region"
@@ -277,7 +296,7 @@ function LearningReport({
                     {course.status === "archived" ? (
                       course.title
                     ) : (
-                      <Link to={`/courses/${course.id}/workspace`}>
+                      <Link to={courseWorkspace(course.id)}>
                         {course.title}
                       </Link>
                     )}
@@ -285,6 +304,17 @@ function LearningReport({
                       {course.organisation}
                       {course.class_name ? ` · ${course.class_name}` : ""}
                     </div>
+                    {showCourseStatistics && course.status !== "archived" && (
+                      <Link
+                        className="text-link"
+                        to={`${courseWorkspace(course.id)}#course-statistics`}
+                        aria-label={t("courseStatisticsFor", {
+                          course: course.title,
+                        })}
+                      >
+                        {t("courseStatistics")}
+                      </Link>
+                    )}
                   </th>
                   <td>{t(course.status)}</td>
                   <td>
@@ -308,27 +338,54 @@ function LearningReport({
             </tbody>
           </table>
         </div>
-        {pages > 1 && (
-          <div className="form-actions">
-            <Button
-              variant="secondary"
-              disabled={page === 1}
-              onClick={() => setPage(page - 1)}
-            >
-              {t("previous")}
-            </Button>
-            <span role="status">{t("page", { page, pages })}</span>
-            <Button
-              variant="secondary"
-              disabled={page >= pages}
-              onClick={() => setPage(page + 1)}
-            >
-              {t("next")}
-            </Button>
-          </div>
-        )}
       </section>
       <LearningAssessment report={report} />
+      {showCourseTrend && (
+        <section className="panel">
+          <h2>{t("coursesOverTime")}</h2>
+          <ChartKey series={counts} />
+          <BarChart labels={labels} series={counts} format={number.format} />
+          <ChartTable
+            title={t("data")}
+            month={t("month")}
+            labels={labels}
+            series={counts}
+            format={number.format}
+          />
+        </section>
+      )}
+      <section className="panel">
+        <h2>{t("participantsOverTime")}</h2>
+        <ChartKey series={participation} />
+        <LineChart
+          labels={labels}
+          series={participation}
+          format={number.format}
+        />
+        <ChartTable
+          title={t("data")}
+          month={t("month")}
+          labels={labels}
+          series={participation}
+          format={number.format}
+        />
+      </section>
+      <section className="panel">
+        <h2>{t("attendance")}</h2>
+        <TimeDonut
+          past={totals.present}
+          future={totals.absent}
+          pastLabel={t("present")}
+          futureLabel={t("absent")}
+          empty={t("attendanceEmpty")}
+          format={number.format}
+          percent={percent.format}
+        />
+        <p>
+          {t("excused")} · {number.format(totals.excused)}
+        </p>
+        <p className="analytics-muted">{t("attendanceBasis")}</p>
+      </section>
     </>
   );
 }
@@ -394,6 +451,13 @@ function LearningAnalyticsView({
     scope === "personal"
       ? t("personal")
       : (organisation?.name ?? t("allOrganisations"));
+  const reportContext = [
+    reportDateLabel(period, i18n.language),
+    status === "all" ? "" : t(status),
+    search ? t("appliedSearch", { search }) : "",
+  ]
+    .filter(Boolean)
+    .join(" · ");
 
   function searchCourses(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -417,9 +481,7 @@ function LearningAnalyticsView({
       <div className="result-tools">
         <p className="result-filter-context">
           <strong>{reportScope}</strong>
-          {` · ${reportDateLabel(period, i18n.language)}`}
-          {status !== "all" ? ` · ${t(status)}` : ""}
-          {search ? ` · ${t("appliedSearch", { search })}` : ""}
+          {` · ${reportContext}`}
         </p>
         <ResultFilter
           label={t("reportFilters")}
@@ -546,6 +608,7 @@ function LearningAnalyticsView({
       ) : (
         <LearningReport
           report={query.data}
+          scope={scope}
           page={page}
           setPage={setPage}
           exports={
@@ -554,6 +617,7 @@ function LearningAnalyticsView({
               actor={actor}
               page={page}
               period={period}
+              context={`${reportScope} · ${reportContext}`}
               refresh={() => cache.fetchQuery({ ...reportQuery, staleTime: 0 })}
             />
           }

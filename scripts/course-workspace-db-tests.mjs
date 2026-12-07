@@ -166,6 +166,9 @@ await withTestDatabase("course_workspace", async ({sql, actor}) => {
         const statistics = async (who, course = run, after = null) => courseStatisticsSchema.parse(
             await rpc(who, "course_statistics", [q(course), after ? q(after) : "null"]),
         );
+        const filtered = async (who, filter, course = run) => courseStatisticsSchema.parse(
+            await rpc(who, "course_statistics_with_attendance_filter", [q(course), q(filter)]),
+        );
         const standard = randomUUID();
         const otherSession = randomUUID();
         const scheduled = randomUUID();
@@ -190,6 +193,17 @@ await withTestDatabase("course_workspace", async ({sql, actor}) => {
             assert.deepEqual(report.participants.map(({user_id}) => user_id), [learner,second,third].sort());
             assert.equal(report.participants.find(({user_id}) => user_id === third).present, 0);
             assert.equal(report.next_after, null);
+            assert.deepEqual(await filtered(client, "all"), report);
+            for (const [filter, expected] of [["unmarked", [third]],["excused", [second]],["absent", []]]) {
+                const narrowed = await filtered(client, filter);
+                assert.deepEqual(narrowed.participants.map(({user_id}) => user_id), expected);
+                assert.deepEqual(narrowed.totals, report.totals);
+                assert.deepEqual(narrowed.lecturers, report.lecturers);
+            }
+            await assert.rejects(filtered(client, "unknown"), /22023/);
+            await assert.rejects(filtered(client, "unmarked", standard), /42501/);
+            await assert.rejects(filtered(learner, "unmarked"), /42501/);
+
             const after = report.participants[0].user_id;
             const remaining = await statistics(client, run, after);
             assert.deepEqual(remaining.participants, report.participants.slice(1));
@@ -1934,5 +1948,29 @@ await withTestDatabase("course_workspace", async ({sql, actor}) => {
             await assert.rejects(gradebook(teacher), /42501/);
         },
     );
+    await check("Attendance follow-up matches the entire roster before taking the first page", async () => {
+        const course = randomUUID();
+        const lesson = randomUUID();
+        const participantIds = Array.from({length: 51}, (_, index) =>
+            `00000000-0000-4000-8000-${String(index + 1).padStart(12, "0")}`,
+        );
+        await sql(`insert into public.course_runs(id,template_id,organisation_id)
+              values (${q(course)},${q(template)},${q(org)});
+          insert into public.course_sessions(id,course_run_id,starts_at,ends_at)
+              values (${q(lesson)},${q(course)},now()-interval '2 hours',now()-interval '1 hour');
+          insert into auth.users(id,email)
+              values ${participantIds.map((id) => `(${q(id)},${q(id + "@example.invalid")})`).join(",")};
+          insert into public.course_enrolments(course_run_id,user_id,status,enrolled_by)
+              values ${participantIds.map((id) => `(${q(course)},${q(id)},'enrolled',${q(admin)})`).join(",")};
+          insert into private.course_attendance(session_id,user_id,state,register_status)
+              values ${participantIds.slice(0, 50).map((id) => `(${q(lesson)},${q(id)},'attended','present')`).join(",")};`);
+        const unfiltered = await rpc(admin, "course_statistics", [q(course)]);
+        assert.equal(unfiltered.participants.length, 50);
+        assert.equal(unfiltered.next_after, participantIds[49]);
+        const open = await rpc(admin, "course_statistics_with_attendance_filter", [q(course), q("unmarked")]);
+        assert.deepEqual(open.participants.map(({user_id}) => user_id), [participantIds[50]]);
+        assert.equal(open.next_after, null);
+        assert.deepEqual(open.totals, unfiltered.totals);
+    });
     console.log(`Passed ${count} real course workspace PostgreSQL groups.`);
 });

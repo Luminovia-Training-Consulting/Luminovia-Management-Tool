@@ -2,11 +2,16 @@ import { useId, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { Link, useLocation } from "react-router-dom";
-import { ErrorState, Loading, Notice } from "../../components/common";
+import { ErrorState, Field, Loading, Notice } from "../../components/common";
 import { Button } from "../../components/ui/button";
 import { useOnline } from "../../lib/online";
 import { db } from "../../lib/supabase";
-import { courseStatisticsSchema } from "./course-statistics-schema";
+import {
+  courseAttendanceFilter,
+  courseStatisticsSchema,
+  type CourseAttendanceFilter,
+  type CourseStatisticsResponse,
+} from "./course-statistics-schema";
 import { LecturerRating } from "./lecturer-rating";
 import "./course-statistics-i18n";
 import "./course-statistics.css";
@@ -22,20 +27,34 @@ export function CourseStatistics({
 }) {
   const { t, i18n } = useTranslation("courseStatistics");
   const title = useId();
+  const filterId = useId();
   const { search } = useLocation();
   const online = useOnline();
+  const [filter, setFilter] = useState<CourseAttendanceFilter>("all");
   const [cursors, setCursors] = useState<string[]>([]);
   const after = cursors.at(-1) ?? null;
-  const statistics = useQuery({
-    queryKey: ["course-statistics", actor, run, after],
+  const statistics = useQuery<CourseStatisticsResponse>({
+    queryKey: ["course-statistics", actor, run, filter, after],
     enabled: online,
     gcTime: 0,
     retry: false,
     refetchInterval: online ? 15_000 : false,
+    // Whole-course totals do not change with the roster filter. Keep the
+    // selector focused while the new page loads, without showing old rows.
+    placeholderData: (previous, query) =>
+      query?.queryKey[1] === actor && query.queryKey[2] === run
+        ? previous
+        : undefined,
     queryFn: async ({ signal }) => {
-      const { data, error } = await db()
-        .rpc("course_statistics", { p_run_id: run, p_after_user_id: after })
-        .abortSignal(signal);
+      const args = { p_run_id: run, p_after_user_id: after };
+      const request =
+        filter === "all"
+          ? db().rpc("course_statistics", args)
+          : db().rpc("course_statistics_with_attendance_filter", {
+              ...args,
+              p_attendance_filter: filter,
+            });
+      const { data, error } = await request.abortSignal(signal);
       if (error) throw error;
       return courseStatisticsSchema.parse(data);
     },
@@ -43,9 +62,8 @@ export function CourseStatistics({
   const number = new Intl.NumberFormat(i18n.language);
   const percent = new Intl.NumberFormat(i18n.language, { style: "percent" });
   const data = statistics.data;
-  const recorded = data
-    ? data.totals.present + data.totals.absent + data.totals.excused
-    : 0;
+  const counted = data ? data.totals.present + data.totals.absent : 0;
+  const recorded = counted + (data?.totals.excused ?? 0);
   return (
     <section className="course-statistics" aria-labelledby={title}>
       <h2 id={title}>{t("title")}</h2>
@@ -80,8 +98,8 @@ export function CourseStatistics({
               <div>
                 <dt>{t("attendanceRate")}</dt>
                 <dd>
-                  {recorded
-                    ? percent.format(data.totals.present / recorded)
+                  {counted
+                    ? percent.format(data.totals.present / counted)
                     : "—"}
                 </dd>
               </div>
@@ -108,7 +126,32 @@ export function CourseStatistics({
               </div>
             </dl>
             <p className="muted">{t("attendanceBasis")}</p>
-            {data.participants.length > 0 ? (
+            {data.totals.participants > 0 && (
+              <Field id={filterId} label={t("filterAttendance")}>
+                <select
+                  id={filterId}
+                  className="course-statistics-filter"
+                  value={filter}
+                  onChange={(event) => {
+                    const selected = courseAttendanceFilter.safeParse(
+                      event.currentTarget.value,
+                    );
+                    if (!selected.success) return;
+                    setFilter(selected.data);
+                    setCursors([]);
+                  }}
+                >
+                  {courseAttendanceFilter.options.map((value) => (
+                    <option key={value} value={value}>
+                      {t(`filter.${value}`)}
+                    </option>
+                  ))}
+                </select>
+              </Field>
+            )}
+            {statistics.isPlaceholderData ? (
+              <Loading />
+            ) : data.participants.length > 0 ? (
               <div
                 className="attendance-summary-scroll"
                 role="region"
@@ -142,28 +185,42 @@ export function CourseStatistics({
                     </tr>
                   </thead>
                   <tbody>
-                    {data.participants.map((row) => (
-                      <tr key={row.user_id}>
-                        <th scope="row">
-                          {row.name.trim() || t("unnamedParticipant")}
-                        </th>
-                        <td>{number.format(row.present)}</td>
-                        <td>{number.format(row.absent)}</td>
-                        <td>{number.format(row.excused)}</td>
-                      </tr>
-                    ))}
+                    {data.participants.map((row) => {
+                      const missing =
+                        data.totals.elapsed_sessions -
+                        row.present -
+                        row.absent -
+                        row.excused;
+                      return (
+                        <tr key={row.user_id}>
+                          <th scope="row">
+                            {row.name.trim() || t("unnamedParticipant")}
+                            {missing > 0 && (
+                              <span className="course-statistics-open-marks">
+                                {t("openMarks", { count: missing })}
+                              </span>
+                            )}
+                          </th>
+                          <td>{number.format(row.present)}</td>
+                          <td>{number.format(row.absent)}</td>
+                          <td>{number.format(row.excused)}</td>
+                        </tr>
+                      );
+                    })}
                   </tbody>
                 </table>
               </div>
             ) : (
-              !after && <p>{t("emptyRoster")}</p>
+              !after && (
+                <p>{t(filter === "all" ? "emptyRoster" : "emptyFilter")}</p>
+              )
             )}
             {(after || data.next_after) && (
               <div className="form-actions">
                 <Button
                   type="button"
                   variant="secondary"
-                  disabled={!after}
+                  disabled={!after || statistics.isPlaceholderData}
                   onClick={() => setCursors(cursors.slice(0, -1))}
                 >
                   {t("previous")}
@@ -171,7 +228,7 @@ export function CourseStatistics({
                 <Button
                   type="button"
                   variant="secondary"
-                  disabled={!data.next_after}
+                  disabled={!data.next_after || statistics.isPlaceholderData}
                   onClick={() =>
                     data.next_after && setCursors([...cursors, data.next_after])
                   }

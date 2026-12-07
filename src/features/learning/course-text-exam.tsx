@@ -15,6 +15,7 @@ import { ErrorState, Field, Loading, Notice } from "../../components/common";
 import { Button } from "../../components/ui/button";
 import { Dialog } from "../../components/ui/dialog";
 import { dateTime, resolveScheduleWindow } from "../../lib/dates";
+import { isDatabasePermissionDenied } from "../../lib/database-errors";
 import { requireOnline, useOnline } from "../../lib/online";
 import { db } from "../../lib/supabase";
 import { downloadCsv } from "../../lib/csv";
@@ -47,6 +48,15 @@ type LearnerAnswerDraft = {
   paper: number;
   revision: number;
   answers: string[];
+};
+/** Local marks stay bound to the exact candidate, sitting, and reviewed revision. */
+type StaffReviewDraft = {
+  paper: number;
+  learner: string;
+  revision: number;
+  releasedAt: string | null;
+  points: string[];
+  feedback: string;
 };
 
 const TextExamGradeImport = lazy(() =>
@@ -127,6 +137,15 @@ function ExamWorkspace({ actor, course, zone, mode = "full" }: Props) {
   const [learner, setLearner] = useState("");
   const [offset, setOffset] = useState(0);
   const [answerDraft, setAnswerDraft] = useState<LearnerAnswerDraft>();
+  const [reviewDraft, setReviewDraft] = useState<StaffReviewDraft>();
+  const [reviewNavigation, setReviewNavigation] = useState<() => void>();
+  const hasReviewDraft = reviewDraft !== undefined;
+  useEffect(() => {
+    if (!hasReviewDraft) return;
+    const warn = (event: BeforeUnloadEvent) => event.preventDefault();
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [hasReviewDraft]);
   const key = textExamKey(actor, course);
   const read = useQuery({
     ...textExamRead(actor, course, revision, learner || null, offset),
@@ -167,7 +186,18 @@ function ExamWorkspace({ actor, course, zone, mode = "full" }: Props) {
         throw new Error("Unconfirmed text exam action");
       return data;
     },
-    onSuccess: () => client.invalidateQueries({ queryKey: key }),
+    onSuccess: async (_revision, action) => {
+      await client.invalidateQueries({ queryKey: key });
+      if (action.p_action === "save_review") {
+        setReviewDraft((draft) =>
+          draft?.paper === action.p_revision &&
+          draft.learner === action.p_payload.learner_id &&
+          draft.revision === action.p_expected
+            ? undefined
+            : draft,
+        );
+      }
+    },
   });
   const grades = useMutation({
     mutationFn: async (paperRevision: number) => {
@@ -231,11 +261,10 @@ function ExamWorkspace({ actor, course, zone, mode = "full" }: Props) {
   };
   // Keep the local edit above the request fallback. A failed read can hide the
   // paper safely without dropping answers before the learner retries the read.
-  const answerReadDenied =
-    read.error && "code" in read.error && read.error.code === "42501";
+  const readDenied = isDatabasePermissionDenied(read.error);
   if (
     answerDraft &&
-    (answerReadDenied ||
+    (readDenied ||
       (read.isSuccess &&
         (read.data.staff ||
           !read.data.exam?.questions ||
@@ -247,6 +276,19 @@ function ExamWorkspace({ actor, course, zone, mode = "full" }: Props) {
           ))))
   )
     setAnswerDraft(undefined);
+  if (
+    reviewDraft &&
+    (readDenied ||
+      (read.isSuccess &&
+        (!read.data.staff ||
+          !read.data.attempt?.submitted_at ||
+          !read.data.exam?.questions ||
+          read.data.exam.revision !== reviewDraft.paper ||
+          learner !== reviewDraft.learner)))
+  ) {
+    setReviewDraft(undefined);
+    setReviewNavigation(undefined);
+  }
   if (read.isPending)
     return online ? <Loading /> : <p role="status">{t("offline")}</p>;
   if (read.isError) {
@@ -266,6 +308,9 @@ function ExamWorkspace({ actor, course, zone, mode = "full" }: Props) {
     mode === "review"
       ? state.versions.filter((item) => item.published_at)
       : state.versions;
+  const showVersions =
+    versions.length > 1 ||
+    (setup && state.can_author && revision !== undefined);
   const day = (iso: string) => dateTime(iso, i18n.language, zone);
   const pending = write.isPending;
   const disabled = pending || !state.can_write || !online;
@@ -274,23 +319,34 @@ function ExamWorkspace({ actor, course, zone, mode = "full" }: Props) {
     write.error !== null &&
     "code" in write.error &&
     write.error.code === "PT409";
+  function navigateReview(change: () => void) {
+    if (pending) return;
+    const navigate = () => {
+      write.reset();
+      change();
+    };
+    if (reviewDraft) setReviewNavigation(() => navigate);
+    else navigate();
+  }
 
   return (
     <div className="space-y-4" aria-busy={pending}>
       {!online && <p role="status">{t("offline")}</p>}
       {online && !state.can_write && <p role="status">{t("readOnly")}</p>}
-      {versions.length > 1 && (
+      {showVersions && (
         <Field id={id + "-version"} label={t("versionChoice")}>
           <select
             value={revision ?? ""}
             disabled={pending}
             onChange={(event) => {
-              setRevision(
-                event.target.value ? Number(event.target.value) : undefined,
-              );
-              setOffset(0);
-              setLearner("");
-              write.reset();
+              const next = event.target.value
+                ? Number(event.target.value)
+                : undefined;
+              navigateReview(() => {
+                setRevision(next);
+                setOffset(0);
+                setLearner("");
+              });
             }}
           >
             {(mode !== "review" || state.exam?.published_at) && (
@@ -345,7 +401,7 @@ function ExamWorkspace({ actor, course, zone, mode = "full" }: Props) {
                       (question) => question.max_points,
                     )}
                     submissions={state.submissions}
-                    disabled={disabled}
+                    disabled={disabled || hasReviewDraft}
                     refresh={() => client.invalidateQueries({ queryKey: key })}
                   />
                 </Suspense>
@@ -402,12 +458,23 @@ function ExamWorkspace({ actor, course, zone, mode = "full" }: Props) {
             paper={paper}
             learner={learner}
             offset={offset}
-            setLearner={setLearner}
-            page={(next) => {
-              setOffset(next);
-              setLearner("");
-            }}
-            disabled={disabled}
+            setLearner={(next) =>
+              navigateReview(() => {
+                setRevision(paper.revision);
+                setLearner(next);
+              })
+            }
+            page={(next) =>
+              navigateReview(() => {
+                setRevision(paper.revision);
+                setOffset(next);
+                setLearner("");
+              })
+            }
+            disabled={disabled || conflict}
+            navigationDisabled={pending || !online}
+            draft={reviewDraft}
+            setDraft={setReviewDraft}
             run={write.mutateAsync}
             loadedAt={read.dataUpdatedAt}
             day={day}
@@ -444,6 +511,34 @@ function ExamWorkspace({ actor, course, zone, mode = "full" }: Props) {
           )}
         </Notice>
       )}
+      <Dialog
+        open={reviewNavigation !== undefined}
+        onOpenChange={(open) => {
+          if (!open) setReviewNavigation(undefined);
+        }}
+        title={t("discardReview")}
+        description={t("discardReviewHint")}
+      >
+        <div className="flex flex-wrap justify-end gap-2">
+          <Button
+            type="button"
+            variant="secondary"
+            onClick={() => setReviewNavigation(undefined)}
+          >
+            {t("keepReview")}
+          </Button>
+          <Button
+            type="button"
+            onClick={() => {
+              setReviewDraft(undefined);
+              setReviewNavigation(undefined);
+              reviewNavigation?.();
+            }}
+          >
+            {t("discardReview")}
+          </Button>
+        </div>
+      </Dialog>
     </div>
   );
 }
@@ -982,6 +1077,9 @@ function StaffMarking({
   setLearner,
   page,
   disabled,
+  navigationDisabled,
+  draft,
+  setDraft,
   run,
   loadedAt,
   day,
@@ -993,6 +1091,9 @@ function StaffMarking({
   setLearner: (learner: string) => void;
   page: (offset: number) => void;
   disabled: boolean;
+  navigationDisabled: boolean;
+  draft: StaffReviewDraft | undefined;
+  setDraft: (draft: StaffReviewDraft | undefined) => void;
   run: Run;
   loadedAt: number;
   day: (date: string) => string;
@@ -1001,9 +1102,17 @@ function StaffMarking({
   const id = useId();
   const now = useExamClock(state.now, loadedAt);
   const gradingOpen = now >= Date.parse(paper.deadline);
-  const selected = state.submissions.find(
+  const selectedIndex = state.submissions.findIndex(
     (candidate) => candidate.learner_id === learner,
   );
+  const selected = state.submissions[selectedIndex];
+  const nextUngraded =
+    state.submissions
+      .slice(selectedIndex + 1)
+      .find((candidate) => candidate.review_state === "ungraded") ??
+    state.submissions
+      .slice(0, Math.max(0, selectedIndex))
+      .find((candidate) => candidate.review_state === "ungraded");
   return (
     <section className="space-y-3" aria-labelledby={id + "-submissions"}>
       <h4 id={id + "-submissions"} className="font-semibold">
@@ -1013,30 +1122,46 @@ function StaffMarking({
       {state.submissions.length === 0 ? (
         <p>{t("noSubmission")}</p>
       ) : (
-        <Field id={id + "-learner"} label={t("selectLearner")}>
-          <select
-            value={learner}
-            disabled={!gradingOpen}
-            onChange={(event) => setLearner(event.target.value)}
-          >
-            <option value="">{t("selectLearner")}</option>
-            {state.submissions.map((candidate) => {
-              const duplicate = state.submissions.some(
-                (other) =>
-                  other.learner_id !== candidate.learner_id &&
-                  other.name === candidate.name,
-              );
-              const suffix = duplicate
-                ? " · " + candidate.learner_id.slice(0, 8)
-                : "";
-              return (
-                <option value={candidate.learner_id} key={candidate.learner_id}>
-                  {(candidate.name || t("candidate")) + suffix}
-                </option>
-              );
-            })}
-          </select>
-        </Field>
+        <div className="flex flex-wrap items-end gap-2">
+          <Field id={id + "-learner"} label={t("selectLearner")}>
+            <select
+              value={learner}
+              disabled={!gradingOpen || navigationDisabled}
+              onChange={(event) => setLearner(event.target.value)}
+            >
+              <option value="">{t("selectLearner")}</option>
+              {state.submissions.map((candidate) => {
+                const duplicate = state.submissions.some(
+                  (other) =>
+                    other.learner_id !== candidate.learner_id &&
+                    other.name === candidate.name,
+                );
+                const suffix = duplicate
+                  ? " · " + candidate.learner_id.slice(0, 8)
+                  : "";
+                return (
+                  <option
+                    value={candidate.learner_id}
+                    key={candidate.learner_id}
+                  >
+                    {(candidate.name || t("candidate")) + suffix} ·{" "}
+                    {t(candidate.review_state)}
+                  </option>
+                );
+              })}
+            </select>
+          </Field>
+          {nextUngraded && gradingOpen && (
+            <Button
+              type="button"
+              variant="secondary"
+              disabled={navigationDisabled}
+              onClick={() => setLearner(nextUngraded.learner_id)}
+            >
+              {t("nextUngraded")}
+            </Button>
+          )}
+        </div>
       )}
       {selected && (
         <p>
@@ -1049,7 +1174,7 @@ function StaffMarking({
           <Button
             variant="secondary"
             type="button"
-            disabled={offset === 0}
+            disabled={offset === 0 || navigationDisabled}
             onClick={() => page(offset - 25)}
           >
             {t("previous")}
@@ -1057,7 +1182,7 @@ function StaffMarking({
           <Button
             variant="secondary"
             type="button"
-            disabled={!state.has_more}
+            disabled={!state.has_more || navigationDisabled}
             onClick={() => page(offset + 25)}
           >
             {t("next")}
@@ -1066,18 +1191,15 @@ function StaffMarking({
       )}
       {learner && state.attempt && paper.questions && (
         <ReviewForm
-          key={
-            learner +
-            ":" +
-            state.review?.revision +
-            ":" +
-            state.review?.released_at
-          }
+          key={paper.revision + ":" + learner}
           questions={paper.questions}
+          passPercent={paper.pass_percent}
           examRevision={paper.revision}
           attempt={state.attempt}
           review={state.review}
           learner={learner}
+          draft={draft}
+          setDraft={setDraft}
           disabled={disabled || !gradingOpen}
           run={run}
         />
@@ -1088,40 +1210,94 @@ function StaffMarking({
 
 function ReviewForm({
   questions,
+  passPercent,
   examRevision,
   attempt,
   review,
   learner,
+  draft,
+  setDraft,
   disabled,
   run,
 }: {
   questions: NonNullable<Paper["questions"]>;
+  passPercent: number;
   examRevision: number;
   attempt: Attempt;
   review: Review | null;
   learner: string;
+  draft: StaffReviewDraft | undefined;
+  setDraft: (draft: StaffReviewDraft | undefined) => void;
   disabled: boolean;
   run: Run;
 }) {
   const { t } = useTranslation("textExam");
   const id = useId();
-  const [points, setPoints] = useState(() =>
-    questions.map((_, index) => String(review?.points[index] ?? "")),
+  const revision = review?.revision ?? 0;
+  const releasedAt = review?.released_at ?? null;
+  const savedPoints = questions.map((_, index) =>
+    String(review?.points[index] ?? ""),
   );
-  const [feedback, setFeedback] = useState(review?.feedback ?? "");
-  const [dirty, setDirty] = useState(false);
+  const savedFeedback = review?.feedback ?? "";
+  const points = draft?.points ?? savedPoints;
+  const feedback = draft?.feedback ?? savedFeedback;
+  const stale = Boolean(
+    draft && (draft.revision !== revision || draft.releasedAt !== releasedAt),
+  );
+  const complete = points.every(
+    (point, index) =>
+      /^\d+$/.test(point) && Number(point) <= questions[index].max_points,
+  );
+  const score = points.reduce((total, point) => total + Number(point), 0);
+  const max = questions.reduce(
+    (total, question) => total + question.max_points,
+    0,
+  );
+  const editable = !disabled && !stale;
+  function update(values: string[], comment: string) {
+    const matchesSaved =
+      comment === savedFeedback &&
+      values.every((point, index) => point === savedPoints[index]);
+    setDraft(
+      matchesSaved
+        ? undefined
+        : {
+            paper: examRevision,
+            learner,
+            revision: draft?.revision ?? revision,
+            releasedAt: draft ? draft.releasedAt : releasedAt,
+            points: values,
+            feedback: comment,
+          },
+    );
+  }
   return (
     <div className="space-y-3">
       {review?.released_at && <ReleasedReview review={review} />}
+      {stale ? (
+        <Notice kind="error">
+          <p>{t("reviewConflict")}</p>
+          <Button
+            type="button"
+            variant="secondary"
+            disabled={disabled}
+            onClick={() => setDraft(undefined)}
+          >
+            {t("useSavedReview")}
+          </Button>
+        </Notice>
+      ) : (
+        draft && <p>{t("unsavedReview")}</p>
+      )}
       <form
         className="space-y-3"
-        onChange={() => setDirty(true)}
         onSubmit={(event) => {
           event.preventDefault();
+          if (!editable || !draft || !complete) return;
           void run({
             p_action: "save_review",
             p_revision: examRevision,
-            p_expected: review?.revision ?? 0,
+            p_expected: draft.revision,
             p_payload: {
               learner_id: learner,
               points: points.map(Number),
@@ -1130,7 +1306,7 @@ function ReviewForm({
           }).catch(() => undefined);
         }}
       >
-        <fieldset className="space-y-3" disabled={disabled}>
+        <fieldset className="space-y-3">
           {questions.map((question, index) => (
             <fieldset className="space-y-2 rounded-md border p-3" key={index}>
               <legend>{t("number", { number: index + 1 })}</legend>
@@ -1139,17 +1315,21 @@ function ReviewForm({
               <div className="preserve-text rounded-md border p-3">
                 {attempt.answers[index]}
               </div>
-              <Field id={id + "-grade-" + index} label={t("awarded")}>
+              <Field
+                id={id + "-grade-" + index}
+                label={t("awarded", { number: index + 1 })}
+              >
                 <input
                   type="number"
                   min={0}
                   max={question.max_points}
                   value={points[index]}
                   required
+                  readOnly={!editable}
                   onChange={(event) => {
                     const updated = [...points];
                     updated[index] = event.target.value;
-                    setPoints(updated);
+                    update(updated, feedback);
                   }}
                 />
               </Field>
@@ -1160,19 +1340,29 @@ function ReviewForm({
               rows={4}
               maxLength={4000}
               value={feedback}
-              onChange={(event) => setFeedback(event.target.value)}
+              readOnly={!editable}
+              onChange={(event) => update(points, event.target.value)}
             />
           </Field>
-          <Button disabled={!dirty}>{t("saveReview")}</Button>
+          {complete && !stale && (draft || !review?.released_at) && (
+            <p role="status">
+              {t("result", { score, max })} ·{" "}
+              {t(score * 100 >= max * passPercent ? "passed" : "failed")}
+            </p>
+          )}
+          <Button disabled={!editable || !draft || !complete}>
+            {t("saveReview")}
+          </Button>
         </fieldset>
       </form>
       {review &&
         !review.released_at &&
-        !dirty &&
+        !draft &&
         review.can_release === false &&
         !disabled && <p role="status">{t("awaitingSecondReviewer")}</p>}
-      {review && !review.released_at && !dirty && (
+      {review && !review.released_at && !draft && (
         <Confirm
+          key={review.revision}
           label={t("release")}
           details={t("releasePrompt")}
           disabled={disabled || review.can_release === false}

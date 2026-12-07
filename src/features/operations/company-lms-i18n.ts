@@ -19,6 +19,23 @@ const texts = {
   openClasses: ["Zu den Klassen", "Go to classes"],
   openParticipants: ["Zu den Teilnehmenden", "Go to participants"],
   classRoster: ["Teilnehmende einer Klasse", "Class roster"],
+  rosterTitle: ["Klassenlisten", "Class rosters"],
+  rosterFor: ["Klassenliste · {{name}}", "Class roster · {{name}}"],
+  manageClassParticipants: [
+    "Teilnehmende dieser Klasse verwalten",
+    "Manage participants in this class",
+  ],
+  filterClass: ["Nach Klasse filtern", "Filter by class"],
+  allClasses: ["Alle Klassen", "All classes"],
+  unassignedClass: ["Ohne Klasse", "Unassigned"],
+  emptyUnassigned: [
+    "Alle Teilnehmenden sind einer Klasse zugeordnet.",
+    "All participants are assigned to a class.",
+  ],
+  visibleParticipants: [
+    "{{count}} von {{total}} Teilnehmenden",
+    "{{count}} of {{total}} participants",
+  ],
   chooseClass: ["Klasse auswählen", "Choose a class"],
   emptyClass: [
     "Dieser Klasse sind noch keine Teilnehmenden zugeordnet.",
@@ -27,6 +44,14 @@ const texts = {
   addPerson: [
     "Person aus dem Unternehmen hinzufügen",
     "Add someone from the company",
+  ],
+  searchCandidates: [
+    "Für Klassenwechsel nach Name, User-ID, Referenz oder Klasse suchen",
+    "Find participants to move by name, User ID, reference or class",
+  ],
+  emptyCandidates: [
+    "Für diese Suche ist niemand zum Zuordnen verfügbar.",
+    "No participants are available to assign for this search.",
   ],
   choosePerson: ["Person auswählen", "Choose a participant"],
   assign: ["Der Klasse zuordnen", "Assign to class"],

@@ -1,5 +1,14 @@
 import { z } from "zod";
 
+export const courseAttendanceFilter = z.enum([
+  "all",
+  "unmarked",
+  "absent",
+  "excused",
+]);
+
+export type CourseAttendanceFilter = z.infer<typeof courseAttendanceFilter>;
+
 const nonnegative = z.number().int().nonnegative();
 const marks = {
   present: nonnegative,
@@ -28,3 +37,5 @@ export const courseStatisticsSchema = z.strictObject({
     .max(50),
   next_after: z.uuid().nullable(),
 });
+
+export type CourseStatisticsResponse = z.infer<typeof courseStatisticsSchema>;

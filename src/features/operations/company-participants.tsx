@@ -1,5 +1,5 @@
 /** Per-company participant invites, opaque User-ID link requests and membership removal. */
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { accountRequest } from "../accounts/api";
@@ -9,6 +9,7 @@ import { ErrorState, Field, Loading, Notice } from "../../components/common";
 import { useOnline } from "../../lib/online";
 import { useRequestKey } from "../../lib/request-key";
 import { db } from "../../lib/supabase";
+import { unassignedClassFilter } from "./company-class-directory-api";
 import { CompanyParticipantDetails } from "./company-participant-detail";
 import { CompanyParticipantHistory } from "./company-participant-history";
 import { ParticipantClassPicker } from "./participant-placement-fields";
@@ -16,22 +17,33 @@ import type { CompanyParticipant } from "./company-participant-schema";
 import {
   companyParticipantAccessQuery,
   companyParticipantsQuery,
+  matchesCompanyParticipant,
 } from "./company-participant-roster-api";
 import "./i18n";
+import "./company-lms-i18n";
 
 /** Give the caller only the participant directory and invitation controls for one selected company. */
 export function CompanyParticipantsPanel({
   actor,
   organisationId,
   initialClassId,
+  classFilter,
+  focusInvitation = false,
   quickActions = false,
 }: {
   actor: string;
   organisationId: string;
   initialClassId?: string;
+  classFilter?: {
+    available: { id: string; name: string }[];
+    value: string;
+    change: (classId: string) => void;
+  };
+  focusInvitation?: boolean;
   quickActions?: boolean;
 }) {
   const { t } = useTranslation("operations");
+  const { t: lms } = useTranslation("companyLms");
   const online = useOnline();
   const cache = useQueryClient();
   const [participantSearch, setParticipantSearch] = useState("");
@@ -40,7 +52,8 @@ export function CompanyParticipantsPanel({
   const [userId, setUserId] = useState("");
   const [email, setEmail] = useState("");
   const [displayName, setDisplayName] = useState("");
-  const [classId, setClassId] = useState(initialClassId ?? "");
+  const [inviteClass, setInviteClass] = useState<string>();
+  const classId = inviteClass ?? initialClassId ?? "";
   const invitationKey = useRequestKey();
   const [historyOpen, setHistoryOpen] = useState(false);
   const [detailsTarget, setDetailsTarget] = useState<{
@@ -66,6 +79,22 @@ export function CompanyParticipantsPanel({
     ...companyParticipantsQuery(actor, organisationId),
     enabled: online && access.data?.standard_enabled === true,
   });
+  const participantAccess = access.data?.standard_enabled === true;
+  useEffect(() => {
+    if (
+      online &&
+      focusInvitation &&
+      participantAccess &&
+      participants.isSuccess
+    )
+      inviteName.current?.focus();
+  }, [
+    online,
+    focusInvitation,
+    participantAccess,
+    participants.isSuccess,
+    initialClassId,
+  ]);
   const requestLink = useMutation({
     mutationFn: async (value: string) => {
       if (!online) throw new Error("offline");
@@ -104,7 +133,7 @@ export function CompanyParticipantsPanel({
     onSuccess: () => {
       setEmail("");
       setDisplayName("");
-      setClassId(initialClassId ?? "");
+      setInviteClass(undefined);
       invitationKey.clear();
       setNotice("invited");
       void refreshHistory();
@@ -147,16 +176,17 @@ export function CompanyParticipantsPanel({
     (row) => row.user_id === detailsTarget?.userId,
   );
   const term = participantSearch.trim().toLowerCase();
-  const visibleParticipants = term
-    ? participants.data.filter((row) =>
-        [
-          row.display_name,
-          row.luminovia_user_id,
-          row.company_reference,
-          row.class_name,
-        ].some((value) => value?.toLowerCase().includes(term)),
-      )
-    : participants.data;
+  const filter = classFilter?.value;
+  const visibleParticipants = participants.data.filter((person) => {
+    if (filter === unassignedClassFilter && person.class_id) return false;
+    if (
+      filter &&
+      filter !== unassignedClassFilter &&
+      person.class_id !== filter
+    )
+      return false;
+    return matchesCompanyParticipant(person, term);
+  });
 
   return (
     <section
@@ -197,19 +227,44 @@ export function CompanyParticipantsPanel({
         </Notice>
       )}
       <div className="company-participant-list">
-        {!!participants.data.length && (
+        {(classFilter || participants.data.length > 0) && (
           <div className="company-participant-search">
-            <Field
-              id={`participant-search-${organisationId}`}
-              label={t("participantSearch")}
-            >
-              <input
-                ref={searchInput}
-                type="search"
-                value={participantSearch}
-                onChange={(event) => setParticipantSearch(event.target.value)}
-              />
-            </Field>
+            {participants.data.length > 0 && (
+              <Field
+                id={`participant-search-${organisationId}`}
+                label={t("participantSearch")}
+              >
+                <input
+                  ref={searchInput}
+                  type="search"
+                  value={participantSearch}
+                  onChange={(event) => setParticipantSearch(event.target.value)}
+                />
+              </Field>
+            )}
+            {classFilter && (
+              <Field
+                id={`participant-class-filter-${organisationId}`}
+                label={lms("filterClass")}
+              >
+                <select
+                  value={classFilter.value}
+                  onChange={(event) =>
+                    classFilter.change(event.currentTarget.value)
+                  }
+                >
+                  <option value="">{lms("allClasses")}</option>
+                  <option value={unassignedClassFilter}>
+                    {lms("unassignedClass")}
+                  </option>
+                  {classFilter.available.map((entry) => (
+                    <option key={entry.id} value={entry.id}>
+                      {entry.name}
+                    </option>
+                  ))}
+                </select>
+              </Field>
+            )}
             {participantSearch && (
               <Button
                 type="button"
@@ -223,6 +278,14 @@ export function CompanyParticipantsPanel({
               </Button>
             )}
           </div>
+        )}
+        {classFilter && visibleParticipants.length > 0 && (
+          <p className="muted" role="status">
+            {lms("visibleParticipants", {
+              count: visibleParticipants.length,
+              total: participants.data.length,
+            })}
+          </p>
         )}
         {visibleParticipants.length ? (
           visibleParticipants.map((participant) => (
@@ -290,11 +353,17 @@ export function CompanyParticipantsPanel({
           ))
         ) : (
           <p className="muted" role="status">
-            {t(
-              participants.data.length
-                ? "placementNoResults"
-                : "participantListEmpty",
-            )}
+            {filter && !term
+              ? lms(
+                  filter === unassignedClassFilter
+                    ? "emptyUnassigned"
+                    : "emptyClass",
+                )
+              : t(
+                  participants.data.length
+                    ? "placementNoResults"
+                    : "participantListEmpty",
+                )}
           </p>
         )}
       </div>
@@ -354,7 +423,10 @@ export function CompanyParticipantsPanel({
               maxLength={120}
               autoComplete="off"
               disabled={!online || invite.isPending}
-              onChange={(event) => setDisplayName(event.currentTarget.value)}
+              onChange={(event) => {
+                setInviteClass((current) => current ?? classId);
+                setDisplayName(event.currentTarget.value);
+              }}
               required
             />
           </Field>
@@ -369,7 +441,10 @@ export function CompanyParticipantsPanel({
               maxLength={254}
               autoComplete="off"
               disabled={!online || invite.isPending}
-              onChange={(event) => setEmail(event.currentTarget.value)}
+              onChange={(event) => {
+                setInviteClass((current) => current ?? classId);
+                setEmail(event.currentTarget.value);
+              }}
               required
             />
           </Field>
@@ -378,7 +453,7 @@ export function CompanyParticipantsPanel({
             organisationId={organisationId}
             value={classId}
             disabled={!online || invite.isPending}
-            change={setClassId}
+            change={setInviteClass}
           />
           <Button type="submit" disabled={!online || invite.isPending}>
             {t("inviteParticipant")}
