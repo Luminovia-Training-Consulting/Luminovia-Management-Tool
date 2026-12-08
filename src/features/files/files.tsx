@@ -298,14 +298,8 @@ export function FileUpload({
   );
 }
 
-/** Hide the preview during exact access checks and keep any verified bytes tied to its captured version. */
-function Preview({
-  file,
-  authorised,
-}: {
-  file: PortalDocument;
-  authorised: boolean;
-}) {
+/** Hold a Blob URL only while the exact access guard keeps this version mounted. */
+function Preview({ file }: { file: PortalDocument }) {
   const { t } = useTranslation("files");
   const objectUrl = useRef("");
   const [url, setUrl] = useState("");
@@ -319,7 +313,7 @@ function Preview({
     [],
   );
   useEffect(() => {
-    if (!authorised || objectUrl.current) return;
+    if (objectUrl.current) return;
     const controller = new AbortController();
     // The captured name/MIME and bytes belong to the same version.
     void downloadDocument(file.id, file.current_version_id, controller.signal)
@@ -333,8 +327,7 @@ function Preview({
         if (!controller.signal.aborted) setFailure(downloadError(error));
       });
     return () => controller.abort();
-  }, [file.id, file.current_version_id, authorised, attempt]);
-  if (!authorised) return null;
+  }, [file.id, file.current_version_id, attempt]);
   if (failure)
     return (
       <Notice kind="error">
@@ -987,11 +980,12 @@ const DocumentList = memo(function DocumentList({
                       <DocumentDetails file={exact} actor={session!.user.id} />
                     )
                   ) : mode === "preview" ? (
-                    <Preview
-                      key={`${selected.id}:${selected.current_version_id}`}
-                      file={selected}
-                      authorised={authorised}
-                    />
+                    authorised && (
+                      <Preview
+                        key={`${selected.id}:${selected.current_version_id}`}
+                        file={selected}
+                      />
+                    )
                   ) : mode === "versions" ? (
                     authorised && (
                       <Versions file={selected} actor={session!.user.id} />

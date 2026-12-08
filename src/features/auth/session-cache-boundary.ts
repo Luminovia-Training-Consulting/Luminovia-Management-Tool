@@ -1,3 +1,5 @@
+import type { Session } from "@supabase/supabase-js";
+
 /** Local cache partition only. Authorization always comes from the server. */
 export function sessionCacheBoundary(accessToken: string | undefined) {
   try {
@@ -16,4 +18,14 @@ export function sessionCacheBoundary(accessToken: string | undefined) {
     // Session data from an older runtime may have no native cache boundary.
   }
   return null;
+}
+
+/** Keep asynchronous work bound to its account, native session and assurance level. */
+export function matchesNativeSession(before: Session, after: Session | null) {
+  if (after?.user.id !== before.user.id) return false;
+  const boundary = sessionCacheBoundary(before.access_token);
+  // When native claims are unavailable, only the captured token proves continuity.
+  return boundary === null
+    ? after.access_token === before.access_token
+    : sessionCacheBoundary(after.access_token) === boundary;
 }

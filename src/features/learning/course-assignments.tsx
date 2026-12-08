@@ -3,7 +3,9 @@ import "./course-assignments-i18n";
 import { lazy, Suspense, useId, useRef, useState, type FormEvent } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
+import { useLocation, useNavigate } from "react-router-dom";
 import { DateTime } from "luxon";
+import { z } from "zod";
 import { ErrorState, Loading, Notice } from "../../components/common";
 import { Button } from "../../components/ui/button";
 import { zonedInstant, zonedInstantForScheduleEdit } from "../../lib/dates";
@@ -669,16 +671,7 @@ function AssignmentAttemptCard({
   );
 }
 
-/** Bind sensitive results and local drafts to this identity, course, and selection. */
-export function CourseAssignments({
-  actor,
-  course,
-  zone,
-  participants,
-  staff,
-  client = false,
-  readOnly,
-}: {
+type CourseAssignmentsProps = {
   actor: string;
   course: string;
   zone: string;
@@ -686,12 +679,55 @@ export function CourseAssignments({
   staff: boolean;
   client?: boolean;
   readOnly: boolean;
+};
+
+const assignmentId = z.uuid();
+
+/** Load the precise published assignment named in a feedback link. */
+export function CourseAssignments(props: CourseAssignmentsProps) {
+  const { search, hash } = useLocation();
+  const navigate = useNavigate();
+  const params = new URLSearchParams(search);
+  const linkedAssignment = assignmentId
+    .safeParse(params.get("assignment"))
+    .data?.toLowerCase();
+  const updateLink = (next: string | null) => {
+    if (next) params.set("assignment", next);
+    else params.delete("assignment");
+    void navigate({ search: params.toString(), hash }, { replace: true });
+  };
+  return (
+    <CourseAssignmentSelection
+      key={linkedAssignment}
+      {...props}
+      linkedAssignment={linkedAssignment}
+      updateLink={updateLink}
+    />
+  );
+}
+
+/** Bind sensitive results and local drafts to this identity, course, and selection. */
+function CourseAssignmentSelection({
+  actor,
+  course,
+  zone,
+  participants,
+  staff,
+  client = false,
+  readOnly,
+  linkedAssignment,
+  updateLink,
+}: CourseAssignmentsProps & {
+  linkedAssignment: string | undefined;
+  updateLink: (next: string | null) => void;
 }) {
   const { t, i18n } = useTranslation("learning");
   const cache = useQueryClient();
   const online = useOnline();
   const title = useId();
-  const [selected, setSelected] = useState<string | null>(null);
+  const [selected, setSelected] = useState<string | null>(
+    linkedAssignment ?? null,
+  );
   const [creating, setCreating] = useState(false);
   const [offset, setOffset] = useState(0);
   const [openTeams, setOpenTeams] = useState<string | null>(null);
@@ -732,7 +768,14 @@ export function CourseAssignments({
       {!online && <p>{t("submissionOnline")}</p>}
       {online && query.isPending && <Loading />}
       {online && query.isError && (
-        <ErrorState retry={() => void query.refetch()} />
+        <>
+          <ErrorState retry={() => void query.refetch()} />
+          {linkedAssignment && selected === linkedAssignment && (
+            <Button variant="secondary" onClick={() => updateLink(null)}>
+              {t("assignmentsChoose")}
+            </Button>
+          )}
+        </>
       )}
       {data && (
         <>
@@ -745,7 +788,12 @@ export function CourseAssignments({
                 <select
                   value={creating ? "" : (selected ?? "")}
                   onChange={(event) => {
-                    setSelected(event.currentTarget.value || null);
+                    const next = event.currentTarget.value || null;
+                    if (linkedAssignment) {
+                      updateLink(next);
+                      return;
+                    }
+                    setSelected(next);
                     setCreating(false);
                     setOffset(0);
                   }}

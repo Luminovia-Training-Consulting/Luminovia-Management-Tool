@@ -1,3 +1,4 @@
+/** Verify email and push preparation on fictional accounts without external delivery. */
 import assert from "node:assert/strict";
 import {createECDH, randomBytes, randomUUID} from "node:crypto";
 import {quoteSql as q, withTestDatabase} from "./testing/database.mjs";
@@ -162,7 +163,34 @@ await withTestDatabase("web_push_test", async ({sql, actor}) => {
         ),
         null,
     );
+    // A verified, previously opted-in account can keep an active device after
+    // demotion. Neither worker may prepare its already committed receipt.
+    await register();
+    const retiredNotice = randomUUID();
+    await sql(`
+      update auth.users set email_confirmed_at=now() where id=${q(owner)};
+      update private.delivery_preferences set email_enabled=true,version=2 where user_id=${q(owner)};
+      insert into public.notifications(id,user_id,kind,resource_id)
+        values (${q(retiredNotice)}, ${q(owner)}, 'claim_cancelled', ${q(randomUUID())});
+    `);
+    const [guestPush] = await service("lease_notification_push", "1");
+    const [guestMail] = await service("lease_notification_emails", "1");
+    assert.ok(guestPush && guestMail);
+    await sql(`update public.user_roles set role='guest' where user_id=${q(owner)}`);
+    assert.equal(
+        await service("prepare_notification_push", `${q(guestPush.id)},${q(guestPush.lease_token)}`),
+        null,
+    );
+    assert.equal(
+        await service("prepare_notification_email", `${q(guestMail.id)},${q(guestMail.lease_token)}`),
+        null,
+    );
+    for (const channel of ["push", "email"]) {
+        assert.equal(await sql(`select state from private.notification_${channel}_outbox
+          where notification_id=${q(retiredNotice)}`), "suppressed");
+    }
     console.log(
         "PASS push defaults/identity/configuration, endpoints/key validation, foreign/admin isolation, rollback,50worker race, minimal payload, fencing/idempotency,410revocation and queued opt-out",
     );
+    console.log("PASS queued email and push receipts honor the recipient's current operational role");
 });

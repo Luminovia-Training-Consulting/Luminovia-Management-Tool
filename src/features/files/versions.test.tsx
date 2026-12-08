@@ -319,7 +319,7 @@ it("aborts a preview when closed and ignores a late response without creating a 
   await waitFor(() => expect(create).not.toHaveBeenCalled());
 });
 
-it("waits for the fresh file check before requesting preview bytes and hides them during revalidation", async () => {
+it("disposes preview bytes during access revalidation and reopens the exact version after a grant", async () => {
   const user = userEvent.setup();
   let grant!: (value: PortalDocument | null) => void;
   let recheck!: (value: PortalDocument | null) => void;
@@ -343,7 +343,10 @@ it("waits for the fresh file check before requesting preview bytes and hides the
   state.downloadDocument.mockResolvedValue(new Blob(["fictional image"]));
 
   class PreviewURL extends URL {
-    static createObjectURL = vi.fn(() => "blob:checked-preview");
+    static createObjectURL = vi
+      .fn()
+      .mockReturnValueOnce("blob:checked-preview")
+      .mockReturnValueOnce("blob:reopened-preview");
     static revokeObjectURL = vi.fn();
   }
 
@@ -365,9 +368,23 @@ it("waits for the fresh file check before requesting preview bytes and hides the
   expect(
     screen.queryByRole("img", { name: file.original_name }),
   ).not.toBeInTheDocument();
-  await act(async () => recheck(file));
-  await screen.findByRole("img", { name: file.original_name });
+  expect(PreviewURL.revokeObjectURL).toHaveBeenCalledWith(
+    "blob:checked-preview",
+  );
+  expect(state.downloadDocument.mock.calls[0][2]).toMatchObject({
+    aborted: true,
+  });
   expect(state.downloadDocument).toHaveBeenCalledTimes(1);
+  await act(async () => recheck(file));
+  expect(
+    await screen.findByRole("img", { name: file.original_name }),
+  ).toHaveAttribute("src", "blob:reopened-preview");
+  expect(state.downloadDocument).toHaveBeenNthCalledWith(
+    2,
+    file.id,
+    file.current_version_id,
+    expect.any(AbortSignal),
+  );
 
   await act(async () => {
     focusManager.setFocused(false);
@@ -377,15 +394,16 @@ it("waits for the fresh file check before requesting preview bytes and hides the
   expect(
     screen.queryByRole("img", { name: file.original_name }),
   ).not.toBeInTheDocument();
+  expect(PreviewURL.revokeObjectURL).toHaveBeenCalledWith(
+    "blob:reopened-preview",
+  );
 
   await act(async () => deny(null));
   await waitFor(() =>
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument(),
   );
-  expect(PreviewURL.revokeObjectURL).toHaveBeenCalledWith(
-    "blob:checked-preview",
-  );
-  expect(state.downloadDocument).toHaveBeenCalledTimes(1);
+  expect(PreviewURL.revokeObjectURL).toHaveBeenCalledTimes(2);
+  expect(state.downloadDocument).toHaveBeenCalledTimes(2);
 });
 
 it("does not request or render version history if the current file check is denied", async () => {

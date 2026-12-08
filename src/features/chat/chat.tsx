@@ -110,7 +110,6 @@ function ChatDirectory({ actor }: { actor: string }) {
     () => decorateChatRooms(rooms.data ?? [], preferences.data),
     [rooms.data, preferences.data],
   );
-  const directoryFilters = useQuery(chatDirectoryFiltersQuery(actor));
   // The shell owns the profile request; observe its cached zone without initiating another request.
   const profile = useQuery({ ...profileQuery(actor), enabled: false });
   const permissions = useQuery(permissionsQuery(actor));
@@ -120,6 +119,15 @@ function ChatDirectory({ actor }: { actor: string }) {
   const facetTrigger = useRef<HTMLButtonElement>(null);
   const [showIdleCourseRooms, setShowIdleCourseRooms] = useState(false);
   const [filter, setFilter] = useState(() => readDirectory(actor));
+  const category = filter.category;
+  const needle = search.trim().toLocaleLowerCase(i18n.language);
+  // Scanning all visible rooms for facets is only needed for label search or
+  // facet controls. Listing and opening unfiltered rooms use their own query.
+  const needsFacets = showFacets || Boolean(category || needle);
+  const directoryFilters = useQuery({
+    ...chatDirectoryFiltersQuery(actor),
+    enabled: needsFacets,
+  });
   const showArchived = filter.archived;
   function changeFilter(changes: Partial<DirectoryPreference>) {
     const next = { ...filter, ...changes };
@@ -353,12 +361,15 @@ function ChatDirectory({ actor }: { actor: string }) {
       ),
     [decoratedRooms, showArchived],
   );
-  const category = filter.category;
   const key = category ? filter.key : "";
-  const facetRows = directoryFilters.isSuccess
-    ? directoryFilters.data
-    : undefined;
-  const waitingForFacets = Boolean(category && directoryFilters.isPending);
+  const facetRows =
+    needsFacets && directoryFilters.isSuccess
+      ? directoryFilters.data
+      : undefined;
+  const waitingForFacets = Boolean(
+    (category || needle) && directoryFilters.isPending,
+  );
+  const incompleteSearch = Boolean(needle && directoryFilters.isError);
   const failedFacets = Boolean(category && directoryFilters.isError);
   const { facetsByRoom, options } = useMemo(() => {
     const directoryIds = new Set(directoryRooms.map(({ id }) => id));
@@ -375,7 +386,6 @@ function ChatDirectory({ actor }: { actor: string }) {
     return { facetsByRoom, options };
   }, [category, directoryRooms, facetRows]);
   const missingFacet = Boolean(key && !options.has(key));
-  const needle = search.trim().toLocaleLowerCase(i18n.language);
   const filtered = directoryRooms
     .filter((room) => {
       const facets = facetsByRoom.get(room.id) ?? [];
@@ -550,15 +560,20 @@ function ChatDirectory({ actor }: { actor: string }) {
                     </select>
                   </Field>
                 )}
-              {directoryFilters.isError && !failedFacets && (
-                <Button
-                  size="sm"
-                  variant="secondary"
-                  onClick={() => void directoryFilters.refetch()}
-                >
-                  {t("retryFilters")}
-                </Button>
+              {directoryFilters.isPending && !waitingForFacets && (
+                <p role="status">{common("loading")}</p>
               )}
+              {directoryFilters.isError &&
+                !failedFacets &&
+                !incompleteSearch && (
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    onClick={() => void directoryFilters.refetch()}
+                  >
+                    {t("retryFilters")}
+                  </Button>
+                )}
             </div>
             <div
               className="chat-room-tabs"
@@ -628,6 +643,17 @@ function ChatDirectory({ actor }: { actor: string }) {
             )}
             {(pin.isError || movePin.isError) && (
               <Notice kind="error">{t("pinError")}</Notice>
+            )}
+            {incompleteSearch && !failedFacets && (
+              <div className="chat-list-empty">
+                <Notice kind="error">{t("roomLabelSearchUnavailable")}</Notice>
+                <Button
+                  variant="secondary"
+                  onClick={() => void directoryFilters.refetch()}
+                >
+                  {t("retryFilters")}
+                </Button>
+              </div>
             )}
             {rooms.isPending || preferences.isPending ? (
               <Loading />

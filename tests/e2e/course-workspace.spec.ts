@@ -330,7 +330,18 @@ test("the LMS opens one selected course and keeps each tool in its workspace", a
         const menu = nav.getByRole("combobox", {name: "Kursbereich"});
         await expect(menu.locator('optgroup[label="Kurs & Unterricht"]')).toHaveCount(1);
         await expect(menu.locator('optgroup[label="Kursorganisation"]')).toHaveCount(1);
+        // Arrows must browse the native select without triggering navigation.
+        await menu.focus();
+        await page.keyboard.press("ArrowDown");
+        await expect(menu).toHaveValue("course-schedule");
+        await expect(menu).toBeFocused();
+        await page.keyboard.press("ArrowDown");
+        await expect(menu).toHaveValue("course-register");
+        await expect(page).toHaveURL(workspace + "#course-overview");
         await menu.selectOption("course-materials");
+        await page.keyboard.press("Tab");
+        await expect(nav.getByRole("button", {name: "Bereich öffnen", exact: true})).toBeFocused();
+        await page.keyboard.press("Enter");
     } else {
         await expect(nav.getByRole("link", {name: "Teilnehmende", exact: true})).toBeVisible();
         await expect(nav.getByRole("link", {name: "Einschreibungen", exact: true})).toBeVisible();

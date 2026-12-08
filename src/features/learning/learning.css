@@ -690,7 +690,32 @@ nav.course-room-navigation .course-room-nav-group a[aria-current="location"] {
     gap: 0.5rem;
   }
 
+  /* Match the selector's height so the confirmation does not add another row. */
+  .course-room-section-picker {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: end;
+    gap: 0.5rem;
+  }
+
+  .course-room-section-picker > .button {
+    min-block-size: 44px;
+    padding-inline: 0.65rem;
+  }
+
+  /* Standard keeps its stacked desktop layout and a reachable narrow picker. */
+  .standard-room-navigation {
+    position: sticky;
+    z-index: 1;
+    inset-block-start: 0;
+  }
+
+  .standard-room-navigation ~ .course-workspace-anchor {
+    scroll-margin-block-start: 6rem;
+  }
+
   .course-room-section,
+  .course-room .course-workspace-anchor,
   .course-room :is(#course-chat, #teaching-preparation) {
     scroll-margin-block-start: var(--workspace-section-scroll-margin);
   }

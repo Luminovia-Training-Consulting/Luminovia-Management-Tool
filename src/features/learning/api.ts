@@ -1,14 +1,17 @@
 import type { H5pAttribution } from "./h5p-import-schema";
 /** Permission-scoped course DTOs and online mutation/download boundaries for the learning workspace. */
 import { queryOptions, useQuery } from "@tanstack/react-query";
+import type { Session } from "@supabase/supabase-js";
 import { z } from "zod";
 import { saveBlob } from "../../lib/blob-download";
 import { db } from "../../lib/supabase";
 import { throwPagedReadError } from "../../lib/paged-read";
 import { requireOnline, useOnline } from "../../lib/online";
+import { matchesNativeSession } from "../auth/session-cache-boundary";
 import type { WorkspaceAttendanceHistory } from "./attendance-schema";
 import type { CompletionPinnedPolicy } from "./course-completion-policy-schema";
 import type { CourseCurriculum } from "./course-authoring-schema";
+import type { scormCommitPayload } from "./scorm-runtime-schema";
 import { courseWorkspaceNavigationSchema } from "./course-workspace-navigation-schema";
 import {
   gradebookPageSize,
@@ -216,13 +219,13 @@ export const courseHubQuery = (actor: string) =>
     },
     staleTime: 15000,
   });
-/** Requests one currently authorized course and aborts reads when navigation changes. */
+/** Read the current course without the legacy attendance grid. Registers load their own selected session. */
 export const courseWorkspaceQuery = (actor: string, run: string) =>
   queryOptions({
     queryKey: courseWorkspaceKey(actor, run),
     queryFn: async ({ signal }) => {
       const { data, error } = await db()
-        .rpc("course_workspace", { p_run_id: run })
+        .rpc("course_workspace", { p_run_id: run, p_projection: "browser" })
         .abortSignal(signal);
       if (error) throw error;
       return data as CourseWorkspace;
@@ -556,7 +559,7 @@ export type PortalDocumentRequest =
   | { kind: "qualification_passport"; locale: "de" | "en" }
   | { kind: "earnings_statement"; from: string; until: string; all?: boolean };
 
-/** Fetch protected exact bytes and verify the same account is still signed in. */
+/** Fetch protected exact bytes and recheck the initiating native session before release. */
 export async function readPortalDocument(
   request: PortalDocumentRequest,
   signal?: AbortSignal,
@@ -564,8 +567,9 @@ export async function readPortalDocument(
 ) {
   requireOnline();
   const client = db();
-  const before = (await client.auth.getSession()).data.session;
-  if (!before) throw new Error("authentication_required");
+  const initial = await client.auth.getSession();
+  const before = initial.data.session;
+  if (initial.error || !before) throw new Error("authentication_required");
   if (actor && before.user.id !== actor) throw new Error("account_changed");
   const response = await fetch(
     `${import.meta.env.VITE_SUPABASE_URL}/functions/v1/course-documents`,
@@ -590,10 +594,43 @@ export async function readPortalDocument(
     );
   }
   const blob = await response.blob();
-  const after = (await client.auth.getSession()).data.session;
-  if (signal?.aborted || after?.user.id !== before.user.id)
+  const current = await client.auth.getSession();
+  if (
+    signal?.aborted ||
+    current.error ||
+    !matchesNativeSession(before, current.data.session)
+  )
     throw new Error("account_changed");
   return blob;
+}
+
+/** Commit runtime state under the verified launch session and require the next revision. */
+export async function saveCourseScormRuntime(
+  launchSession: Session,
+  input: {
+    p_run_id: string;
+    p_version_id: string;
+    p_item_id: string;
+    p_session_id: string;
+    p_expected_revision: number;
+    p_cmi: z.infer<typeof scormCommitPayload>;
+  },
+  signal: AbortSignal,
+) {
+  const client = db();
+  const { data, error } = await client.auth.getSession();
+  const current = data.session;
+  signal.throwIfAborted();
+  if (error || !current || !matchesNativeSession(launchSession, current))
+    throw new Error("SCORM learner changed");
+  // Dispatch with the checked bearer even when the shared client refreshes or switches sessions.
+  const saved = await client
+    .rpc("save_course_scorm_runtime", input)
+    .setHeader("Authorization", `Bearer ${current.access_token}`)
+    .abortSignal(signal);
+  if (saved.error || saved.data !== input.p_expected_revision + 1)
+    throw new Error("SCORM save not confirmed");
+  return saved.data;
 }
 
 /** Downloads protected exact facts or bytes with a filename chosen by the caller. */

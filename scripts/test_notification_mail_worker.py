@@ -285,14 +285,27 @@ class DeliveryTests(unittest.TestCase):
             ("customer_order_lecturer_confirmed", "en", "lecturer accepted", "review and confirm"),
         ):
             with self.subTest(kind=kind, locale=locale):
-                delivery = {**DELIVERY, "kind": kind, "locale": locale}
+                delivery = {**DELIVERY, "kind": kind, "locale": locale, "customer_order_request_id": TOKEN}
                 self.assertTrue(worker.prepared_valid(delivery, LEASE))
                 message = worker.make_message(self.config, delivery)
                 self.assertEqual(message["To"], DELIVERY["recipient"])
                 self.assertEqual(message["Message-ID"], DELIVERY["message_id"])
                 self.assertIn(subject, message["Subject"])
                 self.assertIn(body_text, message.get_content())
-                self.assertIn("https://portal.example.invalid/client", message.get_content())
+                self.assertIn(f"https://portal.example.invalid/client?request={TOKEN}", message.get_content())
+
+    def test_customer_order_receipt_without_linked_request_opens_company_portal(self):
+        delivery = {**DELIVERY, "kind": "customer_order_lecturer_confirmed"}
+        self.assertTrue(worker.prepared_valid(delivery, LEASE))
+        self.assertTrue(worker.make_message(self.config, delivery).get_content().endswith(
+            "https://portal.example.invalid/client\n"
+        ))
+
+    def test_customer_order_receipt_rejects_non_uuid_target_from_worker_envelope(self):
+        delivery = {**DELIVERY, "kind": "customer_order_submitted"}
+        for invalid in (None, "//foreign.example.invalid", f"{TOKEN}&company=foreign"):
+            with self.subTest(invalid=invalid):
+                self.assertFalse(worker.prepared_valid({**delivery, "customer_order_request_id": invalid}, LEASE))
 
     def test_course_offer_message_is_localized_and_links_to_the_exact_assignment(self):
         delivery = {
@@ -361,14 +374,14 @@ class DeliveryTests(unittest.TestCase):
                 server, connect = self.captured_smtp("accepted")
                 http = ThreadingHTTPServer(("127.0.0.1", 0), CaptureRpcHandler)
                 http.requests = []
-                http.delivery = {**DELIVERY, "kind": kind}
+                http.delivery = {**DELIVERY, "kind": kind, "customer_order_request_id": TOKEN}
                 config = replace(self.config, api_url=f"http://127.0.0.1:{http.server_port}")
                 with server_context(server), server_context(http), patch.object(smtplib, "SMTP", connect):
                     self.assertEqual(worker.run(config)["accepted"], 1)
                 self.assertEqual(len(server.messages), 1)
                 accepted = BytesParser(policy=policy.default).parsebytes(server.messages[0])
                 self.assertEqual(accepted["To"], DELIVERY["recipient"])
-                self.assertIn("https://portal.example.invalid/client", accepted.get_content())
+                self.assertIn(f"https://portal.example.invalid/client?request={TOKEN}", accepted.get_content())
                 self.assertEqual(http.requests[-1][1]["p_outcome"], "accepted")
 
     def test_actual_temporary_recipient_failure_is_safe_retry(self):

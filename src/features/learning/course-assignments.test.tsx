@@ -10,6 +10,7 @@ import {
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { MemoryRouter } from "react-router-dom";
 import i18n from "../../lib/i18n";
 import {
   rubricIsOrdered,
@@ -48,23 +49,26 @@ function mount(
   readOnly = false,
   zone = "Australia/Brisbane",
   client = false,
+  path = "/",
 ) {
   const cache = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
   render(
     <QueryClientProvider client={cache}>
-      <CourseAssignments
-        actor={staff || client ? actor : student}
-        course={course}
-        zone={zone}
-        participants={[
-          { user_id: student, name: "Fictional learner", status: "enrolled" },
-        ]}
-        staff={staff}
-        client={client}
-        readOnly={readOnly}
-      />
+      <MemoryRouter initialEntries={[path]}>
+        <CourseAssignments
+          actor={staff || client ? actor : student}
+          course={course}
+          zone={zone}
+          participants={[
+            { user_id: student, name: "Fictional learner", status: "enrolled" },
+          ]}
+          staff={staff}
+          client={client}
+          readOnly={readOnly}
+        />
+      </MemoryRouter>
     </QueryClientProvider>,
   );
   return cache;
@@ -266,14 +270,51 @@ function reviewedAttempt(): CourseAssignment["attempts"][number] {
   };
 }
 
-it("shows released feedback in grace with no mutation controls or private notes", async () => {
+it("opens the exact assignment feedback link in grace with no mutation controls or private notes", async () => {
   data.attempts = [reviewedAttempt()];
-  mount(false, true);
-  await selectAssignment();
-  expect(screen.getByText("Clear evidence")).toBeVisible();
+  mount(
+    false,
+    true,
+    "Australia/Brisbane",
+    false,
+    `/courses/${course}/workspace?assignment=${assignment}#course-submissions`,
+  );
+  expect(await screen.findByText("Clear evidence")).toBeVisible();
+  expect(rpc).toHaveBeenCalledWith("course_assignments", {
+    p_run_id: course,
+    p_assignment_id: assignment,
+    p_offset: 0,
+  });
   expect(screen.getByText("8 / 8 points")).toBeVisible();
   expect(screen.queryByText("Private course-staff note")).toBeNull();
   expect(screen.queryByRole("button", { name: "Submit file" })).toBeNull();
+});
+
+it("lets the learner browse visible assignments after the linked result becomes unavailable", async () => {
+  const reads = rpc.getMockImplementation()!;
+  rpc.mockImplementation(async (name, args) =>
+    args.p_assignment_id
+      ? { data: null, error: { code: "42501" } }
+      : reads(name, args),
+  );
+  mount(
+    false,
+    false,
+    "Australia/Brisbane",
+    false,
+    `/courses/${course}/workspace?assignment=${assignment}#course-submissions`,
+  );
+  fireEvent.click(
+    await screen.findByRole("button", { name: "Choose assignment" }),
+  );
+  expect(
+    await screen.findByRole("combobox", { name: "Choose assignment" }),
+  ).toHaveValue("");
+  expect(rpc).toHaveBeenLastCalledWith("course_assignments", {
+    p_run_id: course,
+    p_assignment_id: null,
+    p_offset: 0,
+  });
 });
 
 it("keeps released feedback released when a reviewer corrects the text", async () => {

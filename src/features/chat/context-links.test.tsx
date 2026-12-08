@@ -529,6 +529,51 @@ it("keeps the newer room and draft when the lecturer lounge opens slowly", async
   );
 });
 
+it("loads conversation facets only while the controls or label search need them", async () => {
+  await i18n.changeLanguage("en");
+  state.rooms = [
+    {
+      id: "room-with-facet",
+      title: "Fictional group",
+      kind: "dm",
+      job_id: null,
+      owner_id: null,
+      unread_count: 0,
+      muted: false,
+      last_message_at: null,
+    },
+  ];
+  state.facets = [
+    {
+      room_id: "room-with-facet",
+      category: "course",
+      facet_key: "fictional-course",
+      label: "Workshop",
+    },
+  ];
+  const client = renderPage();
+  const user = userEvent.setup();
+
+  expect(await screen.findByText("Fictional group")).toBeVisible();
+  expect(state.loadFacets).not.toHaveBeenCalled();
+
+  const search = screen.getByRole("searchbox", {
+    name: "Search conversations",
+  });
+  await user.type(search, "Workshop");
+  expect(await screen.findByText("Fictional group")).toBeVisible();
+  expect(state.loadFacets).toHaveBeenCalledTimes(1);
+
+  await user.clear(search);
+  await act(() =>
+    client.invalidateQueries({ queryKey: ["directory-filters"] }),
+  );
+  expect(state.loadFacets).toHaveBeenCalledTimes(1);
+
+  await user.click(screen.getByRole("button", { name: "Filters" }));
+  await waitFor(() => expect(state.loadFacets).toHaveBeenCalledTimes(2));
+});
+
 it("keeps an active conversation filter while its metadata fails and is retried", async () => {
   await i18n.changeLanguage("en");
   state.rooms = [

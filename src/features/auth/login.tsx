@@ -26,7 +26,10 @@ const schema = z.object({
 });
 
 /** Use native sign-in and recovery requests with separate form states. */
-export function Login({ footer }: { footer?: ReactNode } = {}) {
+export function Login({
+  footer,
+  returnPath = "/",
+}: { footer?: ReactNode; returnPath?: string } = {}) {
   const brand = useAcademyBrand();
   const { t } = useTranslation();
   const { session, loading } = useAuth();
@@ -44,7 +47,7 @@ export function Login({ footer }: { footer?: ReactNode } = {}) {
     resolver: zodResolver(schema),
   });
   if (loading) return <Loading />;
-  if (session) return <Navigate to="/" replace />;
+  if (session) return <Navigate to={returnPath} replace />;
 
   async function submit(values: z.infer<typeof schema>) {
     setMessage("");

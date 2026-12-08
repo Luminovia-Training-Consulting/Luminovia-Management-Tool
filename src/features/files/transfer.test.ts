@@ -3,6 +3,7 @@
  * versions. Controlled transport does not replace real RLS/Auth/Storage/browser acceptance.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { readPortalDocument } from "../learning/api";
 import {
   downloadDocument,
   downloadCourseScormPackage,
@@ -73,6 +74,21 @@ class Request {
 
 const file = () =>
   new File(["Fictional PDF bytes"], "lesson.pdf", { type: "application/pdf" });
+const nativeSessionId = "bf8e341c-0f96-411f-b73b-1e1c924c0100";
+const otherSessionId = "bf8e341c-0f96-411f-b73b-1e1c924c0101";
+
+/** Fake JWT claims model a refresh, a new native session and assurance changes. */
+function nativeAccessToken(
+  sessionId: string,
+  assurance: "aal1" | "aal2",
+  revision: string,
+) {
+  const claims = btoa(
+    JSON.stringify({ session_id: sessionId, aal: assurance }),
+  );
+  return `fictional.${claims}.${revision}`;
+}
+
 beforeEach(() => {
   Request.requests = [];
   auth.getSession.mockReset().mockResolvedValue({
@@ -823,10 +839,15 @@ describe("online, authenticated document transfers", () => {
       const element = vi
         .spyOn(document, "createElement")
         .mockReturnValue(anchor);
+      const requestToken = nativeAccessToken(
+        nativeSessionId,
+        "aal2",
+        "initial",
+      );
       auth.getSession.mockResolvedValue({
         data: {
           session: {
-            access_token: "fictional-refreshed-token",
+            access_token: requestToken,
             user: { id: "fictional-actor" },
           },
         },
@@ -852,7 +873,7 @@ describe("online, authenticated document transfers", () => {
         {
           method: "POST",
           headers: {
-            Authorization: "Bearer fictional-refreshed-token",
+            Authorization: `Bearer ${requestToken}`,
             apikey: "sb_publishable_fictional",
             "Content-Type": "application/json",
           },
@@ -877,11 +898,11 @@ describe("online, authenticated document transfers", () => {
           cache: "no-store",
         },
       );
-      // Token rotation for the initiating account must not discard the download.
+      // Token rotation within the initiating session keeps the verified bytes usable.
       auth.getSession.mockResolvedValue({
         data: {
           session: {
-            access_token: "fictional-rotated-token",
+            access_token: nativeAccessToken(nativeSessionId, "aal2", "rotated"),
             user: { id: "fictional-actor" },
           },
         },
@@ -906,6 +927,56 @@ describe("online, authenticated document transfers", () => {
       );
     },
   );
+
+  describe.each([
+    [
+      "file preview",
+      () => downloadDocument("fictional-file", "reviewed-version"),
+    ],
+    [
+      "course document",
+      () => readPortalDocument({ kind: "resource", id: "fictional-resource" }),
+    ],
+  ] as const)("in-flight %s session boundary", (_, transfer) => {
+    it.each([
+      ["a different native session", otherSessionId, "aal2", false],
+      ["reduced assurance", nativeSessionId, "aal1", false],
+      ["a token refresh", nativeSessionId, "aal2", true],
+    ] as const)(
+      "checks the boundary after %s",
+      async (_, sessionId, aal, sameSession) => {
+        auth.getSession
+          .mockResolvedValueOnce({
+            data: {
+              session: {
+                access_token: nativeAccessToken(
+                  nativeSessionId,
+                  "aal2",
+                  "initial",
+                ),
+                user: { id: "fictional-actor" },
+              },
+            },
+            error: null,
+          })
+          .mockResolvedValueOnce({
+            data: {
+              session: {
+                access_token: nativeAccessToken(sessionId, aal, "next"),
+                user: { id: "fictional-actor" },
+              },
+            },
+            error: null,
+          });
+        const body = "Fictional protected download";
+        vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(body)));
+
+        const pending = transfer();
+        if (sameSession) expect(await (await pending).text()).toBe(body);
+        else await expect(pending).rejects.toThrow("account_changed");
+      },
+    );
+  });
 
   it.each([
     [

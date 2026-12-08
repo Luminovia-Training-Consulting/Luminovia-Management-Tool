@@ -510,6 +510,12 @@ const pairs: Record<string, [string, string]> = {
   "phaseLabel.completed": ["Termine vergangen", "Sessions ended"],
   "phaseLabel.unscheduled": ["Ohne Termin", "No dates"],
   workspaceSection: ["Kursbereich", "Course section"],
+  workspaceOpenSection: ["Bereich öffnen", "Open section"],
+  workspaceOpenSectionShort: ["Öffnen", "Open"],
+  workspaceExamUnavailable: [
+    "Für diesen Kurs ist derzeit keine Klausur verfügbar.",
+    "No exam is currently available for this course.",
+  ],
   workspaceNavigation: ["Bereiche im Kursraum", "Course workspace sections"],
   lmsCourses: ["LMS-Kurse", "LMS courses"],
   courseStatistics: ["Kursstatistik", "Course statistics"],

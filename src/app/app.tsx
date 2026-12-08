@@ -29,14 +29,45 @@ function usePortalUpdate() {
     if (registration)
       return watchPwaUpdates(registration, () => setRefresh(true));
   }, [registration, setRefresh]);
-  return { registration, refresh, setRefresh, updateServiceWorker };
+
+  const [activation, setActivation] = useState<"working" | "failed">();
+  const activationTimeout = useRef<number | null>(null);
+  useEffect(() => {
+    return () => {
+      if (activationTimeout.current !== null) {
+        window.clearTimeout(activationTimeout.current);
+        activationTimeout.current = null;
+      }
+    };
+  }, []);
+
+  /**
+   * Workbox requests activation and reloads when the new worker takes control.
+   * Sending the request does not confirm the browser actually switched workers.
+   */
+  function activate() {
+    if (activationTimeout.current !== null || !navigator.onLine) return;
+    setActivation("working");
+    function fail() {
+      if (activationTimeout.current !== timer) return;
+      window.clearTimeout(timer);
+      activationTimeout.current = null;
+      setActivation("failed");
+    }
+    const timer = window.setTimeout(fail, 12_000);
+    activationTimeout.current = timer;
+    void updateServiceWorker(true).catch(fail);
+  }
+
+  return { registration, refresh, setRefresh, activation, activate };
 }
 
 /** Expose offline/update state and activate a new service worker only through the visible user action. */
 function AppNotices() {
   const { t } = useTranslation();
   const online = useOnline();
-  const { refresh, setRefresh, updateServiceWorker } = usePortalUpdate();
+  const { refresh, setRefresh, activation, activate } = usePortalUpdate();
+  const activating = activation === "working";
   return (
     <>
       <PwaInstallOffer enabled={online && !refresh} />
@@ -46,14 +77,28 @@ function AppNotices() {
         </div>
       )}
       {refresh && (
-        <div className="update-banner" role="status">
-          <span>{t("updatedApp")}</span>
-          <Button onClick={() => void updateServiceWorker(true)}>
-            {t("update")}
-          </Button>
-          <Button variant="ghost" onClick={() => setRefresh(false)}>
-            {t("later")}
-          </Button>
+        <div className="update-banner">
+          <span role="status">
+            {t(
+              activating
+                ? "updatingApp"
+                : activation === "failed"
+                  ? "updateAppFailed"
+                  : "updatedApp",
+            )}
+          </span>
+          <div className="update-banner-actions">
+            <Button disabled={!online || activating} onClick={activate}>
+              {t(activation === "failed" ? "retry" : "update")}
+            </Button>
+            <Button
+              variant="ghost"
+              disabled={activating}
+              onClick={() => setRefresh(false)}
+            >
+              {t("later")}
+            </Button>
+          </div>
         </div>
       )}
     </>
@@ -75,12 +120,11 @@ export function App() {
 export function RouteLoadFallback() {
   const { t } = useTranslation();
   const online = useOnline();
-  const { registration, refresh, updateServiceWorker } = usePortalUpdate();
-  const [updateFailed, setUpdateFailed] = useState(false);
-  // The normal update banner is unmounted after a route error. A waiting
-  // worker could otherwise keep serving the same old shell on every reload.
+  const { registration, refresh, activation, activate } = usePortalUpdate();
+  const activating = activation === "working";
+  // A waiting worker can otherwise serve the same old shell on every reload.
   const updateReady =
-    !updateFailed &&
+    activation !== "failed" &&
     (refresh || Boolean(registration?.active && registration.waiting));
   const heading = useRef<HTMLHeadingElement>(null);
   useEffect(() => {
@@ -96,21 +140,22 @@ export function RouteLoadFallback() {
           {t(
             !online
               ? "offline"
-              : updateReady
-                ? "updatedApp"
-                : "routeLoadRetryHint",
+              : activating
+                ? "updatingApp"
+                : activation === "failed"
+                  ? "updateAppFailed"
+                  : updateReady
+                    ? "updatedApp"
+                    : "routeLoadRetryHint",
           )}
         </p>
         <div className="page-actions">
           <Button
             type="button"
-            disabled={!online}
+            disabled={!online || activating}
             onClick={() => {
-              if (!updateReady) {
-                window.location.reload();
-                return;
-              }
-              void updateServiceWorker(true).catch(() => setUpdateFailed(true));
+              if (updateReady) activate();
+              else window.location.reload();
             }}
           >
             {t(updateReady ? "update" : "retry")}

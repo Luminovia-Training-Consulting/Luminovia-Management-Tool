@@ -50,6 +50,15 @@ await withTestDatabase("smart_notifications", async ({sql, actor}) => {
         ),
         `true:false:${peer}:true`,
     );
+    assert.equal(
+        await sql(
+            `begin;set local request.jwt.claim.sub=${q(peer)};set local request.jwt.claims=${q(claims)};
+              select private.notification_delivery_allowed(${q(owner)},'claim_cancelled',${q(randomUUID())})||
+                ':'||auth.uid()||':'||(current_setting('request.jwt.claims')=${q(claims)});rollback;`,
+        ),
+        `true:${peer}:true`,
+        "A current recipient can receive a cancellation without a live target; caller claims survive",
+    );
     await sql(
         `begin;create or replace function private.notification_target(p_kind text,p_resource uuid)returns jsonb language plpgsql stable security definer set search_path='' as $test$begin raise exception 'Fictional target failure';end;$test$;set local request.jwt.claim.sub=${q(peer)};set local request.jwt.claims=${q(claims)};do $test$begin begin perform private.notification_delivery_allowed(${q(owner)},'task_due',${q(task)});raise exception 'Expected failure';exception when raise_exception then if auth.uid()<>${q(peer)}::uuid or current_setting('request.jwt.claims')<>${q(claims)} then raise exception 'Claims escaped exception';end if;end;end;$test$;rollback;`,
     );
@@ -183,6 +192,36 @@ await withTestDatabase("smart_notifications", async ({sql, actor}) => {
         `update public.client_organisation_memberships set removed_at=now() where user_id=${q(client)}`,
     );
     assert.equal(await helper(client, "course_preparation_updated", prep), "f");
+    // The company account remains active after the membership is removed.
+    // Both mark-read modes now use the same visible receipt set as the inbox.
+    const hiddenNotice = await sql(`
+      select id from public.notifications where user_id=${q(client)}
+        and kind='course_preparation_updated' and resource_id=${q(prep)}
+    `);
+    const visibleNotice = randomUUID();
+    await sql(`insert into public.notifications(id,user_id,kind)
+      values (${q(visibleNotice)},${q(client)},'activity')`);
+    const companyInbox = JSON.parse(
+        await actor(client, "select public.notification_inbox()"),
+    );
+    assert.ok(companyInbox.items.some(({id}) => id === visibleNotice));
+    assert.ok(!companyInbox.items.some(({id}) => id === hiddenNotice));
+    await assert.rejects(
+        actor(client, `select public.mark_notifications(
+          array[${q(visibleNotice)},${q(hiddenNotice)}]::uuid[],null,true)`),
+        /42501/,
+    );
+    assert.equal(await sql(`select read_at is null from public.notifications
+      where id=${q(visibleNotice)}`), "t");
+    assert.equal(
+        await actor(client,
+            `select public.mark_notifications(null,${q(companyInbox.as_of)},true)`),
+        String(companyInbox.items.length),
+    );
+    assert.equal(await sql(`select read_at is not null from public.notifications
+      where id=${q(visibleNotice)}`), "t");
+    assert.equal(await sql(`select read_at is null from public.notifications
+      where id=${q(hiddenNotice)}`), "t");
     assert.equal(
         await actor(
             peer,
@@ -193,6 +232,7 @@ await withTestDatabase("smart_notifications", async ({sql, actor}) => {
     console.log(
         "PASS Committed course Q&A/preparation events have exact staff/client audiences; current membership revocation hides target",
     );
+    console.log("PASS Selected and bulk mark-read respect the Internal inbox's current company scope");
     const quiz = {
         questions: [
             {

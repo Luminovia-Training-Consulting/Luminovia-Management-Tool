@@ -117,11 +117,34 @@ await withTestDatabase("customer_order_mail", async ({ sql, actor }) => {
     "customer_order_lecturer_confirmed",
     "customer_order_submitted",
   ]);
+  const receiptPath = `/client?request=${request}`;
   assert.ok(
     receipts.every(
-      ({ href, title: heading }) => href === "/client" && heading === title,
+      ({ href, title: heading }) => href === receiptPath && heading === title,
     ),
   );
+  // Keep the catalogue history outside the creation rate-limit window.
+  await sql(`update private.client_course_requests set created_at = now() - interval '2 days'
+    where id = ${q(request)};
+    insert into private.client_course_requests
+      (organisation_id, requested_by, client_id, payload, creation_options, status, created_at)
+    select original.organisation_id, original.requested_by, gen_random_uuid(),
+      original.payload, original.creation_options, 'cancelled', original.created_at + interval '1 day'
+    from private.client_course_requests original cross join generate_series(1, 500)
+    where original.id = ${q(request)};`);
+  const recentOrders = await rpc(
+    requester,
+    `(select jsonb_build_object('count', count(*), 'has_target', bool_or(id = ${q(request)}))
+      from public.client_requests(null))`,
+  );
+  assert.deepEqual(recentOrders, { count: 500, has_target: false });
+  const exactOrder = (who) =>
+    rpc(
+      who,
+      `(select coalesce(jsonb_agg(id), '[]'::jsonb) from public.client_requests(null, ${q(request)}))`,
+    );
+  assert.deepEqual(await exactOrder(requester), [request]);
+  assert.deepEqual(await exactOrder(outsider), []);
 
   const quietTime =
     await sql(`select to_char((now() at time zone 'UTC') - interval '1 hour','HH24:MI')
@@ -154,8 +177,10 @@ await withTestDatabase("customer_order_mail", async ({ sql, actor }) => {
   ]);
   assert.ok(
     prepared.every(
-      ({ recipient, locale }) =>
-        recipient === address(requester) && locale === "en",
+      ({ recipient, locale, customer_order_request_id }) =>
+        recipient === address(requester) &&
+        locale === "en" &&
+        customer_order_request_id === request,
     ),
   );
   const accepted = await Promise.all(

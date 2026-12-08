@@ -377,7 +377,7 @@ await withTestDatabase("course_text_exams", async ({ sql, actor }) => {
   assert.equal((await read(secondLearner)).review, null);
   assert.equal((await weightedEvidence()).score, 70);
   const [receipt] = await gradeNotices(learner);
-  assert.equal(receipt.href, `/courses/${run}/workspace#course-learning`);
+  assert.equal(receipt.href, `/courses/${run}/workspace#course-exam-results`);
   assert.deepEqual(await gradeNotices(secondLearner), []);
   const [firstStatement] = await xapi();
   assert.equal(firstStatement.result.score.raw, 70);

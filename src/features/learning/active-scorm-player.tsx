@@ -6,7 +6,9 @@ import { useTranslation } from "react-i18next";
 import type { z } from "zod";
 import { Field, Loading, Notice } from "../../components/common";
 import { db } from "../../lib/supabase";
+import { useAuth } from "../auth/auth-context";
 import { downloadCourseScormPackage } from "../files/api";
+import { saveCourseScormRuntime } from "./api";
 import type { CourseScormPackage } from "./scorm-course-schema";
 import { scormRuntimeAddress } from "./scorm-runtime-address";
 import { lessonRuntimeState, scormCommitPayload } from "./scorm-runtime-schema";
@@ -81,6 +83,8 @@ function ScormLaunch({
   lesson,
 }: Props & { lesson: { id: string; title: string } }) {
   const { t } = useTranslation("learning");
+  const { session } = useAuth();
+  const [launchSession] = useState(() => session);
   const [launchId] = useState(() => crypto.randomUUID());
   const [runtime] = useState(() =>
     scormRuntimeAddress(launchId, new URL(location.href)),
@@ -176,23 +180,20 @@ function ScormLaunch({
         while (pending && !abort.signal.aborted) {
           const cmi = pending;
           pending = null;
-          const { data: session } = await db().auth.getSession();
-          abort.signal.throwIfAborted();
-          if (session.session?.user.id !== actor)
+          if (launchSession?.user.id !== actor)
             throw new Error("SCORM learner changed");
-          const result = await db()
-            .rpc("save_course_scorm_runtime", {
+          revision = await saveCourseScormRuntime(
+            launchSession,
+            {
               p_run_id: course,
               p_version_id: version,
               p_item_id: item,
               p_session_id: launchId,
               p_expected_revision: revision,
               p_cmi: cmi,
-            })
-            .abortSignal(abort.signal);
-          if (result.error || result.data !== revision + 1)
-            throw new Error("SCORM save not confirmed");
-          revision = result.data;
+            },
+            abort.signal,
+          );
         }
         if (!abort.signal.aborted) setStatus("saved");
       } catch {
@@ -249,6 +250,7 @@ function ScormLaunch({
     item,
     launch.data,
     launchId,
+    launchSession,
     lesson.title,
     ready,
     runtime,

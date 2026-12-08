@@ -100,6 +100,8 @@ for (const edition of ["customer-self-hosted", "customer-managed"]) {
       );
     const workspace = (who, courseId = course) =>
       invoke(who, "course_workspace", q(courseId), "GET").then(JSON.parse);
+    const browserWorkspace = (who) =>
+      invoke(who, "course_workspace", `${q(course)},'browser'`).then(JSON.parse);
     const setExam = (expected = 0) =>
       invoke(
         manager,
@@ -133,6 +135,7 @@ for (const edition of ["customer-self-hosted", "customer-managed"]) {
     assert.equal(standard.lms_enabled, false);
     assert.equal(standard.sessions[0].id, session);
     assert.equal(standard.learner_status, "enrolled");
+    assert.deepEqual(await browserWorkspace(learner), standard);
     const [document, version, target] = Array.from({ length: 3 }, randomUUID);
     const sha = "d".repeat(64);
     await sql(`insert into public.documents(id,owner_id,uploaded_by,scope,kind,original_name,mime_type,size_bytes,status,client_id)
@@ -217,6 +220,13 @@ for (const edition of ["customer-self-hosted", "customer-managed"]) {
     });
     assert.equal((await capabilities()).academy_standard_only, undefined);
     assert.equal((await workspace(learner)).lms_enabled, true);
+    const premiumManager = await workspace(manager);
+    assert.equal(premiumManager.roster[0].sessions.length, 1);
+    assert.deepEqual(await browserWorkspace(manager), {
+      ...premiumManager,
+      attendance_history: [],
+      roster: premiumManager.roster.map((person) => ({ ...person, sessions: [] })),
+    });
     assert.deepEqual(await setExam(), { required: true, version: 1 });
     await action(manager, "quiz_config", quiz);
     const attempt = await action(
@@ -270,6 +280,7 @@ for (const edition of ["customer-self-hosted", "customer-managed"]) {
     );
     assert.equal((await capabilities()).licence_status, "grace");
     assert.equal((await workspace(learner)).learner_status, "completed");
+    assert.deepEqual(await browserWorkspace(learner), await workspace(learner));
     await assert.rejects(
       invoke(
         manager,
@@ -289,6 +300,7 @@ for (const edition of ["customer-self-hosted", "customer-managed"]) {
     );
     assert.equal((await capabilities()).licence_status, "expired");
     await assert.rejects(workspace(learner), /42501/);
+    await assert.rejects(browserWorkspace(learner), /42501/);
 
     console.log(
       `PASS ${edition} signed LMS packages, assessed attempts, retained evidence, reactivation, grace and expiry`,

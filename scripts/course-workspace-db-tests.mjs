@@ -90,6 +90,11 @@ await withTestDatabase("course_workspace", async ({sql, actor}) => {
     ]);
     const workspace = (who, course = run) =>
         rpc(who, "course_workspace", [q(course)]);
+    const browserWorkspace = (who, course = run) => actor(who, `
+        set local request.path='/rpc/course_workspace';
+        set local request.method='POST';
+        select public.require_portal_access();
+        select public.course_workspace(${q(course)},'browser');`).then(JSON.parse);
     const navigation = (who, course = run) =>
         rpc(who, "course_workspace_navigation", [q(course)]);
     const action = (who, name, payload = {}, version = 0, course = run) =>
@@ -779,7 +784,9 @@ await withTestDatabase("course_workspace", async ({sql, actor}) => {
         await assert.rejects(remove(teacher, companyLink), /42501/);
         await remove(client, companyLink);
         assert.equal(await share(client, companyFile, "all"), companyLink);
-        const standardView = (await workspace(companyPeer)).resources;
+        const standardWorkspace = await workspace(companyPeer);
+        const standardView = standardWorkspace.resources;
+        assert.deepEqual(await browserWorkspace(companyPeer), standardWorkspace);
         assert.equal(standardView.find(({id}) => id === companyStaff).can_download, false);
         assert.equal(standardView.find(({id}) => id === companyParticipants).can_remove, true);
         assert.equal(standardView.some(({id}) => id === companyReport), false);
@@ -932,6 +939,32 @@ await withTestDatabase("course_workspace", async ({sql, actor}) => {
                 2,
             );
             assert.equal((await workspace(client)).attendance_history.length, 0);
+        },
+    );
+    await check(
+        "The browser skips legacy attendance data without changing course access or the original RPC",
+        async () => {
+            const sortRoster = (roster) => [...roster].sort((a, b) => a.user_id.localeCompare(b.user_id));
+            for (const who of [admin, teacher, learner, client]) {
+                const compact = await browserWorkspace(who);
+                const full = await workspace(who);
+                assert.deepEqual({ ...compact, roster: sortRoster(compact.roster) }, {
+                    ...full,
+                    attendance_history: [],
+                    roster: sortRoster(full.roster).map((person) => ({ ...person, sessions: [] })),
+                });
+            }
+            const both = await actor(teacher, `select jsonb_build_object(
+              'compact', public.course_workspace(${q(run)}, 'browser'),
+              'legacy', public.course_workspace(${q(run)}))`).then(JSON.parse);
+            assert.deepEqual(both.compact.attendance_history, []);
+            assert.equal(both.legacy.attendance_history.length, 2);
+            assert.equal(both.legacy.roster.find(({user_id}) => user_id === learner).sessions[0].version, 2);
+            assert.equal((await rpc(teacher, "course_session_register", [q(run), q(session)])).rows
+                .find(({user_id}) => user_id === learner).status, "present");
+            await assert.rejects(browserWorkspace(foreign), /42501/);
+            await assert.rejects(rpc(admin, "course_workspace", [q(run), q("unknown")]), /22023/);
+            assert.equal(await sql("select has_function_privilege('anon','public.course_workspace(uuid,text)','execute')"), "f");
         },
     );
     await check(
@@ -2072,6 +2105,8 @@ await withTestDatabase("course_workspace", async ({sql, actor}) => {
             );
             await assert.rejects(workspace(client), /42501/);
             await assert.rejects(workspace(learner), /42501/);
+            await assert.rejects(browserWorkspace(client), /42501/);
+            await assert.rejects(browserWorkspace(learner), /42501/);
             await assert.rejects(navigation(client), /42501/);
             await assert.rejects(navigation(learner), /42501/);
             await assert.rejects(gradebook(learner), /42501/);
@@ -2079,6 +2114,7 @@ await withTestDatabase("course_workspace", async ({sql, actor}) => {
                 `update public.profiles set active=false where id=${q(teacher)}`,
             );
             await assert.rejects(workspace(teacher), /42501/);
+            await assert.rejects(browserWorkspace(teacher), /42501/);
             await assert.rejects(navigation(teacher), /42501/);
             await assert.rejects(gradebook(teacher), /42501/);
         },

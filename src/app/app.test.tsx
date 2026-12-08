@@ -1,13 +1,20 @@
 /** Check recovery from a route error while an installed shell has an update waiting. */
-import { cleanup, render, screen } from "@testing-library/react";
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import i18n from "../lib/i18n";
-import { RouteLoadFallback } from "./app";
+import { App, RouteLoadFallback } from "./app";
 
 const worker = vi.hoisted(() => ({
   registration: undefined as ServiceWorkerRegistration | undefined,
   activate: vi.fn(),
+  ready: false,
 }));
 
 vi.mock("@edition-routes", () => ({ default: () => null }));
@@ -22,7 +29,7 @@ vi.mock("virtual:pwa-register/react", async () => {
         registration?: ServiceWorkerRegistration,
       ) => void;
     }) => {
-      const needRefresh = useState(false);
+      const needRefresh = useState(worker.ready);
       useEffect(() => {
         onRegisteredSW("/sw.js", worker.registration);
       }, [onRegisteredSW]);
@@ -34,6 +41,7 @@ vi.mock("virtual:pwa-register/react", async () => {
 beforeEach(async () => {
   await i18n.changeLanguage("de");
   worker.registration = undefined;
+  worker.ready = false;
   worker.activate.mockReset().mockResolvedValue(undefined);
   vi.spyOn(navigator, "onLine", "get").mockReturnValue(true);
 });
@@ -41,6 +49,7 @@ beforeEach(async () => {
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
+  vi.useRealTimers();
 });
 
 /** Simulate a worker which was waiting before the normal update banner unmounted. */
@@ -99,4 +108,46 @@ it("keeps recovery visible and waits for connectivity before activating an updat
   ).toBeDisabled();
   expect(screen.getByRole("status")).toHaveTextContent("Du bist offline");
   expect(worker.activate).not.toHaveBeenCalled();
+});
+
+it("lets the normal banner retry a failed activation", async () => {
+  worker.ready = true;
+  worker.activate.mockRejectedValueOnce(new Error("Fictional worker failure"));
+  render(<App />);
+
+  await userEvent.click(
+    screen.getByRole("button", { name: "Jetzt aktualisieren" }),
+  );
+  expect(screen.getByRole("status")).toHaveTextContent(
+    "Die Aktualisierung konnte nicht abgeschlossen werden",
+  );
+  await userEvent.click(
+    screen.getByRole("button", { name: "Erneut versuchen" }),
+  );
+  expect(worker.activate).toHaveBeenCalledTimes(2);
+  expect(
+    screen.getByRole("button", { name: "Jetzt aktualisieren" }),
+  ).toBeDisabled();
+});
+
+it("recovers if the activation request resolves but the old shell stays active", async () => {
+  vi.useFakeTimers();
+  offerWaitingWorker();
+  render(<RouteLoadFallback />);
+
+  const update = screen.getByRole("button", { name: "Jetzt aktualisieren" });
+  fireEvent.click(update);
+  expect(update).toBeDisabled();
+  expect(screen.getByRole("status")).toHaveTextContent(
+    "Die neue Version wird aktiviert",
+  );
+  expect(worker.activate).toHaveBeenCalledOnce();
+
+  await act(() => vi.advanceTimersByTimeAsync(12_000));
+  expect(screen.getByRole("status")).toHaveTextContent(
+    "Die Aktualisierung konnte nicht abgeschlossen werden",
+  );
+  expect(
+    screen.getByRole("button", { name: "Erneut versuchen" }),
+  ).toBeEnabled();
 });

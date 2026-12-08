@@ -248,6 +248,7 @@ test("the assigned lecturer can scan, share, describe and withdraw their own cou
             await expect(mobileNavigation).toHaveValue("course-materials");
             await expect(learnerPage.locator("#course-overview")).toBeHidden();
             await mobileNavigation.selectOption("course-overview");
+            await learnerPage.getByRole("button", {name: "Bereich öffnen", exact: true}).click();
             await expect(learnerPage.locator("#course-overview")).toBeVisible();
             await expect(learnerPage.locator("#course-materials")).toBeHidden();
             await learnerPage.locator(".course-room-mobile-navigation").getByRole("link", {name: "Materialien"}).click();

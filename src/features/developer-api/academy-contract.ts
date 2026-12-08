@@ -1229,9 +1229,9 @@ const coursePaths = {
   "/rest/v1/rpc/course_workspace": courseOperation(
     "readAcademyCourseWorkspace",
     "Read a course workspace and its online meeting link",
-    "Returns course details scoped to the caller’s current role. An ongoing online course may have a meeting link. The exam projection contains the recorded requirement and omits its version for learners. Published student papers appear only while an exam is required. Current course staff alone see published answer-key metadata. Course staff can read published keys even when the exam setting is off. Grace clears meeting and exam editing and withdrawal permissions. The repeat_request field is always null in these editions.",
+    "Returns course details scoped to the caller’s current role. An ongoing online course may have a meeting link. The exam projection contains the recorded requirement and omits its version for learners. Published student papers appear only while an exam is required. Current course staff alone see published answer-key metadata. Course staff can read published keys even when the exam setting is off. Grace clears meeting and exam editing and withdrawal permissions. The repeat_request field is always null in these editions. Passing browser as p_projection gives empty legacy attendance history and per-participant session arrays. The top-level schedule and eligible own attendance are still returned.",
     "active-or-grace",
-    record(run),
+    record({ ...run, p_projection: { const: "browser" } }, ["p_run_id"]),
     record({
       ...workspaceResult.properties,
       repeat_request: nil,

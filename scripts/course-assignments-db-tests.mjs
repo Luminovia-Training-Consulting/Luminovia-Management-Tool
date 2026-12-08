@@ -55,6 +55,12 @@ await withTestDatabase("course_assignments", async ({ sql, actor }) => {
     ]);
   const view = (id, detail = true, target = assignment, course = run) =>
     rpc(id, "course_assignments", [q(course), detail ? q(target) : "null", "0"]);
+  const feedbackLinks = async (id) =>
+    (await rpc(id, "notification_inbox", [])).items
+      .filter(({ kind }) => kind === "course_assignment_feedback")
+      .map(({ href }) => href);
+  const feedbackHref = (id) =>
+    `/courses/${run}/workspace?assignment=${id}#course-submissions`;
   const dueAt = new Date(Date.now() + 60_000 * 60).toISOString();
   const rubric = [
     {
@@ -277,6 +283,7 @@ await withTestDatabase("course_assignments", async ({ sql, actor }) => {
   assert.equal(imported.feedback, review.feedback);
   assert.equal(imported.private_note, review.private_note);
   assert.equal((await view(learner)).detail.attempts[0].review, null);
+  assert.deepEqual(await feedbackLinks(learner), []);
   await assert.rejects(
     action(admin, "review", { ...review, state: "revision_requested" }, 0),
     /PT409/,
@@ -287,6 +294,12 @@ await withTestDatabase("course_assignments", async ({ sql, actor }) => {
   assert.equal(resubmissionView.attempts[0].review.feedback, review.feedback);
   assert.equal(resubmissionView.attempts[0].review.private_note, null);
   assert.equal(resubmissionView.can_submit, true);
+  assert.deepEqual(await feedbackLinks(learner), [feedbackHref(assignment)]);
+  await sql(`insert into public.notifications(user_id,kind,resource_id) values
+    (${q(peer)},'course_assignment_feedback',${q(receipt.id)}),
+    (${q(client)},'course_assignment_feedback',${q(receipt.id)});`);
+  assert.deepEqual(await feedbackLinks(peer), []);
+  assert.deepEqual(await feedbackLinks(client), []);
   assert.equal(
     await sql(
       `select count(*) from public.notifications where user_id=${q(learner)} and kind='course_assignment_feedback'`,
@@ -492,6 +505,9 @@ await withTestDatabase("course_assignments", async ({ sql, actor }) => {
     assert.equal(evidence.score, 100);
   }
   assert.equal(await completionEvidence(outsider), "f");
+  for (const member of [learner, peer])
+    assert.ok((await feedbackLinks(member)).includes(feedbackHref(teamAssignment)));
+  assert.deepEqual(await feedbackLinks(outsider), []);
   assert.equal(
     await sql(
       `select count(*) from public.notifications where resource_id=${q(revised.id)} and kind='course_assignment_feedback'`,
@@ -504,6 +520,8 @@ await withTestDatabase("course_assignments", async ({ sql, actor }) => {
   );
   await assert.rejects(view(learner), /42501/);
   await assert.rejects(teamView(learner), /42501/);
+  assert.deepEqual(await feedbackLinks(learner), []);
+  assert.ok((await feedbackLinks(peer)).includes(feedbackHref(teamAssignment)));
   assert.equal(await completionEvidence(learner), "f");
   await assert.rejects(download(learner, otherFile.version_id), /42501/);
   assert.equal((await download(peer, teamFile.version_id)).sha256, digest);

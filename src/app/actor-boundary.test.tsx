@@ -23,6 +23,7 @@ import "../lib/i18n";
 
 const state = vi.hoisted(() => ({
   actor: "actor-a",
+  hasSession: true,
   roles: ["lecturer"],
   permissions: [] as string[],
   callback: null as
@@ -38,9 +39,14 @@ vi.mock("../lib/supabase", () => ({
       },
       getSession: async () => ({
         data: {
-          session: {
-            user: { id: state.actor, email: `${state.actor}@example.invalid` },
-          },
+          session: state.hasSession
+            ? {
+                user: {
+                  id: state.actor,
+                  email: `${state.actor}@example.invalid`,
+                },
+              }
+            : null,
         },
         error: null,
       }),
@@ -170,6 +176,7 @@ afterEach(() => {
   clients.splice(0).forEach((client) => client.clear());
   vi.unstubAllGlobals();
   state.actor = "actor-a";
+  state.hasSession = true;
   state.roles = ["lecturer"];
   state.permissions = [];
   state.callback = null;
@@ -266,6 +273,45 @@ it("keeps the public invitation/recovery callback mounted when Auth establishes 
   expect(screen.getByLabelText("Public callback state")).toHaveValue(
     "Pending native callback continuation",
   );
+});
+
+it.each([
+  { role: "client", heading: /Fictional company workspace/ },
+  {
+    role: "lecturer",
+    heading: /Diese Seite wurde nicht gefunden|This page could not be found/,
+  },
+])(
+  "returns a signed-out $role to the exact order route with their current access",
+  async ({ role, heading }) => {
+    const request = "92b94a28-edd9-4933-bfd3-f4fd9de9643c";
+    const path = `/client?request=${request}`;
+    state.hasSession = false;
+    state.roles = [role];
+    setup(path);
+    await waitFor(() =>
+      expect(screen.getByLabelText("Current location")).toHaveTextContent(
+        "/login",
+      ),
+    );
+    expect(clientPortalPage).not.toHaveBeenCalled();
+    await sessionEvent("SIGNED_IN", "actor-b");
+    expect(await screen.findByRole("heading", { name: heading })).toBeVisible();
+    expect(screen.getByLabelText("Current location")).toHaveTextContent(path);
+  },
+);
+
+it("keeps the default sign-in destination for an invalid order link", async () => {
+  state.hasSession = false;
+  setup("/client?request=//foreign.example.invalid");
+  await waitFor(() =>
+    expect(screen.getByLabelText("Current location")).toHaveTextContent(
+      "/login",
+    ),
+  );
+  await sessionEvent("SIGNED_IN", "actor-b");
+  expect(await screen.findByText("Fictional workspace")).toBeVisible();
+  expect(screen.getByLabelText("Current location").textContent).toBe("/");
 });
 
 it.each([

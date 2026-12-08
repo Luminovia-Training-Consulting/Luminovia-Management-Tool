@@ -15,6 +15,7 @@ import {
   CompanyDecisions,
 } from "./company-decisions";
 import { CompanyContracts } from "../operations/company-contract-trigger";
+import { parseClientRequestId } from "./client-request-link";
 /**
  * Organization-scoped course requests and client spending views. Membership limits available
  * organizations; publication and lecturer allocation remain separate server operations.
@@ -824,10 +825,7 @@ export function ClientPortalPage() {
   const actor = session!.user.id;
   const online = useOnline();
   const [params, setParams] = useSearchParams();
-  const linkedRequest = z
-    .uuid()
-    .safeParse(params.get("request"))
-    .data?.toLowerCase();
+  const linkedRequest = parseClientRequestId(params.get("request"));
   const linkedCompany = z
     .uuid()
     .safeParse(params.get("company"))

@@ -193,7 +193,23 @@ for (const edition of ["customer-self-hosted", "customer-managed"]) {
     assert.deepEqual((await gradeExport(admin)).rows, []);
     await assert.rejects(gradeExport(learner), /42501/);
     await assert.rejects(gradeExport(absentTeacher), /42501/);
+    const gradeNotices = async (who) => {
+      const { items } = JSON.parse(
+        await actor(
+          who,
+          gate("notification_inbox", "GET") +
+            "select public.notification_inbox()",
+        ),
+      );
+      return items.filter(({ kind }) => kind === "course_text_exam_graded");
+    };
+    assert.deepEqual(await gradeNotices(learner), []);
     await action(admin, command("release", 1, 1, { learner_id: learner }));
+    assert.deepEqual(
+      (await gradeNotices(learner)).map(({ href }) => href),
+      [`/courses/${run}/workspace#course-learning`],
+    );
+    assert.deepEqual(await gradeNotices(admin), []);
     const released = await gradeExport(admin);
     assert.equal(released.rows[0].score, 8);
     assert.equal(released.rows[0].learner_id, learner);

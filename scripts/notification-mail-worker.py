@@ -261,6 +261,10 @@ def prepared_valid(value: Any, lease: dict[str, str]) -> bool:
             and isinstance(value.get("kind"), str)
             and value.get("message_id") == f"<luminovia-notification.{lease['id']}@luminovia.org>"
             and (value.get("kind") != "course_offer_published" or course_offer_valid(value.get("offer")))
+            and (
+                "customer_order_request_id" not in value
+                or (value["kind"] in CUSTOMER_ORDER_RECEIPT_COPY and canonical_uuid(value["customer_order_request_id"]))
+            )
     )
 
 
@@ -307,8 +311,10 @@ def make_message(config: Config, delivery: dict[str, Any]) -> EmailMessage:
     customer_order_copy = CUSTOMER_ORDER_RECEIPT_COPY.get(delivery.get("kind"))
     if not config.academy and customer_order_copy:
         subject, body = customer_order_copy[delivery["locale"]]
+        request_id = delivery.get("customer_order_request_id")
+        path = f"/client?request={request_id}" if canonical_uuid(request_id) else "/client"
         message.replace_header("Subject", f"Luminovia: {subject}")
-        message.set_content(f"{body}\n\n{config.portal_url}/client\n", charset="utf-8")
+        message.set_content(f"{body}\n\n{config.portal_url}{path}\n", charset="utf-8")
         return message
     if not config.academy and delivery.get("kind") == "course_offer_published":
         subject, body = course_offer_content(delivery["offer"], config.portal_url, german)

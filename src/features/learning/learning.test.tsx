@@ -1,3 +1,4 @@
+/** Course workspace UI regressions use fictional course and audience projections. */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   act,
@@ -337,7 +338,6 @@ describe("connected course workspace", () => {
     const nav = await screen.findByRole("navigation", {
       name: "Bereiche im Kursraum",
     });
-    const picker = within(nav).getByRole("combobox");
     const panels = [
       ["course-enrolments", "course_enrolments"],
       ["course-classes", "course_class_options"],
@@ -348,7 +348,11 @@ describe("connected course workspace", () => {
     ];
     for (const [section, rpc] of panels) {
       expect(fake.rpc.mock.calls.map(([name]) => name)).not.toContain(rpc);
-      await user.selectOptions(picker, section);
+      await user.selectOptions(within(nav).getByRole("combobox"), section);
+      expect(fake.rpc.mock.calls.map(([name]) => name)).not.toContain(rpc);
+      await user.click(
+        within(nav).getByRole("button", { name: "Bereich öffnen" }),
+      );
       await waitFor(() =>
         expect(fake.rpc.mock.calls.map(([name]) => name)).toContain(rpc),
       );
@@ -949,8 +953,7 @@ describe("connected course workspace", () => {
     const nav = await screen.findByRole("navigation", {
       name: "Bereiche im Kursraum",
     });
-    const mobileSelect = nav.querySelector("select")!;
-    expect(mobileSelect).toHaveValue("course-chat");
+    expect(within(nav).getByRole("combobox")).toHaveValue("course-chat");
     await waitFor(() =>
       expect(document.getElementById("course-chat")).toHaveFocus(),
     );
@@ -976,8 +979,19 @@ describe("connected course workspace", () => {
       expect(document.getElementById("course-materials")).toHaveFocus(),
     );
     expect(document.getElementById("course-chat")).toBeInTheDocument();
-    await user.selectOptions(mobileSelect, "course-overview");
-    expect(mobileSelect).toHaveValue("course-overview");
+    await user.selectOptions(
+      within(nav).getByRole("combobox"),
+      "course-overview",
+    );
+    expect(document.getElementById("course-materials")).not.toHaveClass(
+      "course-room-section-inactive",
+    );
+    await user.click(
+      within(nav).getByRole("button", { name: "Bereich öffnen" }),
+    );
+    await waitFor(() =>
+      expect(document.getElementById("course-overview")).toHaveFocus(),
+    );
     expect(document.getElementById("course-chat")).toHaveClass(
       "course-room-section-inactive",
     );
@@ -1270,6 +1284,45 @@ describe("connected course workspace", () => {
         p_limit: 25,
         p_course_run_id: "course-a",
       }),
+    );
+  });
+
+  it("explains a company exam bookmark with no available exam without offering exam controls", async () => {
+    fake.workspace.access = {
+      manager: false,
+      teacher: false,
+      learner: false,
+      client: true,
+      staff: false,
+      lms_enabled: true,
+    };
+    fake.workspace.exams = {
+      required: false,
+      version: null,
+      can_edit: false,
+      documents: [],
+    };
+    fake.learningReads.course_exam_state = null;
+    setup("#course-exam");
+    const message = await screen.findByText(
+      "Für diesen Kurs ist derzeit keine Klausur verfügbar.",
+    );
+    const area = message.closest<HTMLElement>("#course-exam")!;
+    expect(area).toBeVisible();
+    await waitFor(() => expect(area).toHaveFocus());
+    const nav = screen.getByRole("navigation", {
+      name: "Bereiche im Kursraum",
+    });
+    expect(nav.querySelector('[href$="#course-exam"]')).toBeNull();
+    expect(
+      within(nav).getByRole("link", { name: "Materialien" }),
+    ).toBeVisible();
+    await userEvent.click(
+      within(area).getByRole("link", { name: "Kursübersicht" }),
+    );
+    expect(area).not.toBeInTheDocument();
+    await waitFor(() =>
+      expect(document.getElementById("course-overview")).toHaveFocus(),
     );
   });
 
@@ -2271,10 +2324,19 @@ describe("connected course workspace", () => {
       screen.queryByRole("button", { name: "Unterrichtslink kopieren" }),
     ).not.toBeInTheDocument();
   });
-  it("does not expose a copy control when the server denies workspace access", async () => {
+  it("gives denied course links neutral recovery without exposing course facts or a retry", async () => {
     fake.error = { code: "42501" };
     setup();
-    expect(await screen.findByRole("alert")).toBeVisible();
+    const heading = await screen.findByRole("heading", {
+      name: "Diese Seite wurde nicht gefunden.",
+    });
+    expect(heading).toHaveFocus();
+    expect(screen.getByRole("link", { name: "Zur Übersicht" })).toHaveAttribute(
+      "href",
+      "/",
+    );
+    expect(screen.queryByRole("button")).not.toBeInTheDocument();
+    expect(screen.queryByText(fake.workspace.title)).not.toBeInTheDocument();
     expect(
       screen.queryByRole("button", { name: "Unterrichtslink kopieren" }),
     ).not.toBeInTheDocument();

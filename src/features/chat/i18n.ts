@@ -86,6 +86,10 @@ const pairs: Record<string, [string, string]> = {
   ],
   clearFilters: ["Filter zurücksetzen", "Clear filters"],
   retryFilters: ["Chatfilter erneut laden", "Reload chat filters"],
+  roomLabelSearchUnavailable: [
+    "Die Suche zeigt gerade Treffer im Unterhaltungstitel. Namen und Kurse können nach erneutem Laden wieder durchsucht werden.",
+    "Search currently matches conversation titles. Reload the filters to search names and courses again.",
+  ],
   rooms: ["Unterhaltungen", "Conversations"],
   idleCourseRooms: [
     "Kurschats ohne Nachrichten",

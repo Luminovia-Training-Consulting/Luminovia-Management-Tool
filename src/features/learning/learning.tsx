@@ -26,8 +26,11 @@ import {
 } from "lucide-react";
 import { DateTime } from "luxon";
 import { useAuth } from "../auth/auth-context";
+import { clientRequestPath } from "../commercial/client-request-link";
 import { useOnline } from "../../lib/online";
 import { dateTime, zonedInstant } from "../../lib/dates";
+import { isDatabasePermissionDenied } from "../../lib/database-errors";
+import { PageNotFound } from "../../components/page-not-found";
 import { Button } from "../../components/ui/button";
 import { Dialog } from "../../components/ui/dialog";
 import {
@@ -1187,7 +1190,7 @@ function RepeatBooking({ course }: WorkProps) {
         </Button>
         <Result error={save.isError} success={save.isSuccess} />
         {save.isSuccess && (
-          <Link to={`/client?request=${save.data}`}>{t("viewRequest")}</Link>
+          <Link to={clientRequestPath(save.data)}>{t("viewRequest")}</Link>
         )}
       </form>
     </details>
@@ -1423,6 +1426,58 @@ type RoomGroup = {
   sections: { id: string; label: string }[];
 };
 
+/** Let keyboard users browse every option before a confirmed section change moves focus. */
+function CourseRoomSectionPicker({
+  groups,
+  currentSection,
+  onOpen,
+}: {
+  groups: RoomGroup[];
+  currentSection: string;
+  onOpen: (section: string) => void;
+}) {
+  const { t } = useTranslation("learning");
+  const [picked, setPicked] = useState(currentSection);
+  const available = groups.some(({ sections }) =>
+    sections.some(({ id }) => id === picked),
+  );
+  const selected = available ? picked : currentSection;
+  return (
+    <form
+      className="course-room-section-picker"
+      onSubmit={(event) => {
+        event.preventDefault();
+        if (selected !== currentSection) onOpen(selected);
+      }}
+    >
+      <Field id="course-room-section-select" label={t("workspaceSection")}>
+        <select
+          value={selected}
+          onChange={(event) => setPicked(event.target.value)}
+        >
+          {groups.map(({ label, sections }) => (
+            <optgroup key={label} label={label}>
+              {sections.map(({ id, label }) => (
+                <option key={id} value={id}>
+                  {label}
+                </option>
+              ))}
+            </optgroup>
+          ))}
+        </select>
+      </Field>
+      <Button
+        type="submit"
+        variant="secondary"
+        aria-label={t("workspaceOpenSection")}
+        disabled={selected === currentSection}
+      >
+        {t("workspaceOpenSectionShort")}
+      </Button>
+    </form>
+  );
+}
+
 function CourseRoomNavigation({
   groups,
   currentSection,
@@ -1442,29 +1497,18 @@ function CourseRoomNavigation({
       aria-label={t("workspaceNavigation")}
     >
       <div className="course-room-mobile-navigation">
-        <Field id="course-room-section-select" label={t("workspaceSection")}>
-          <select
-            id="course-room-section-select"
-            value={currentSection}
-            onChange={(event) =>
-              void navigate({
-                pathname: location.pathname,
-                search: location.search,
-                hash: "#" + event.target.value,
-              })
-            }
-          >
-            {groups.map(({ label, sections }) => (
-              <optgroup key={label} label={label}>
-                {sections.map(({ id, label }) => (
-                  <option key={id} value={id}>
-                    {label}
-                  </option>
-                ))}
-              </optgroup>
-            ))}
-          </select>
-        </Field>
+        <CourseRoomSectionPicker
+          key={`${location.key}:${currentSection}`}
+          groups={groups}
+          currentSection={currentSection}
+          onOpen={(section) =>
+            void navigate({
+              pathname: location.pathname,
+              search: location.search,
+              hash: "#" + section,
+            })
+          }
+        />
         {children}
       </div>
       <div className="course-room-desktop-navigation">
@@ -1692,8 +1736,16 @@ function CourseWorkspaceLayout({
     visibleGroups
       .flatMap(({ sections }) => sections)
       .find(({ id }) => id === requested)?.id ?? "course-overview";
-  const deepLinkTarget =
-    location.hash === "#teaching-preparation"
+  // A company bookmark can point to an exam that the course no longer offers.
+  const unavailableCompanyExam =
+    internal &&
+    course.access.client &&
+    !hasTextExam &&
+    !examVisible &&
+    location.hash === "#course-exam";
+  const deepLinkTarget = unavailableCompanyExam
+    ? "course-exam"
+    : location.hash === "#teaching-preparation"
       ? "teaching-preparation"
       : currentSection;
   useCourseSectionScroll(currentSection, deepLinkTarget, legacyExamResults);
@@ -1872,6 +1924,32 @@ function CourseWorkspaceLayout({
             )}
         </CourseRoomNavigation>
         <div className="course-room-content">
+          {unavailableCompanyExam && (
+            <section
+              id="course-exam"
+              className="panel course-workspace-anchor"
+              tabIndex={-1}
+              aria-labelledby="course-exam-unavailable-heading"
+            >
+              <h2 id="course-exam-unavailable-heading">{t("workspaceExam")}</h2>
+              {examState.isPending ? (
+                <Loading />
+              ) : examState.isError ? (
+                <ErrorState retry={() => void examState.refetch()} />
+              ) : (
+                <>
+                  <Notice>{t("workspaceExamUnavailable")}</Notice>
+                  <Button asChild variant="secondary">
+                    <Link
+                      to={{ search: location.search, hash: "#course-overview" }}
+                    >
+                      {t("courseOverview")}
+                    </Link>
+                  </Button>
+                </>
+              )}
+            </section>
+          )}
           <div
             className={sectionClass("course-overview")}
             id="course-overview"
@@ -2973,9 +3051,10 @@ function ConnectedCourseWorkspace({
   const premiumDenied = query.error?.message?.includes(
     "company_premium_lms_off",
   );
+  const permissionDenied = isDatabasePermissionDenied(query.error);
   const revoked =
     premiumDenied ||
-    (query.error && "code" in query.error && query.error.code === "42501") ||
+    permissionDenied ||
     (query.isSuccess && (!query.data.access.staff || academy === "grace"));
   useEffect(() => {
     if (query.isFetchedAfterMount && revoked) clearDraft?.();
@@ -2995,6 +3074,7 @@ function ConnectedCourseWorkspace({
       </section>
     );
   }
+  if (query.isError && permissionDenied) return <PageNotFound />;
   if (query.isError) return <ErrorState retry={() => void query.refetch()} />;
   if (!query.data.lms_enabled)
     return (

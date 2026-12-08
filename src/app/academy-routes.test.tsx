@@ -1622,10 +1622,11 @@ it("withdraws private details after the current workspace's live scope is revoke
   await act(async () =>
     page.client.invalidateQueries({ queryKey: ["course-workspace"] }),
   );
-  await waitFor(() => {
-    expect(screen.getByRole("alert")).toBeVisible();
-    expect(screen.queryByText("Protected course briefing")).toBeNull();
+  const denied = await screen.findByRole("heading", {
+    name: "This page could not be found.",
   });
+  expect(denied).toHaveFocus();
+  expect(screen.queryByText("Protected course briefing")).toBeNull();
 });
 
 it("rejects internal paths in the dedicated app without making protected backend requests", async () => {
@@ -1693,7 +1694,10 @@ it.each([
       },
       { timeout: 5000 },
     );
-    expect(fake.rpc).toHaveBeenCalledWith("course_workspace", { p_run_id: id });
+    expect(fake.rpc).toHaveBeenCalledWith("course_workspace", {
+      p_run_id: id,
+      p_projection: "browser",
+    });
     expect(screen.getByRole("link", { name: link })).toHaveAttribute(
       "aria-current",
       "location",

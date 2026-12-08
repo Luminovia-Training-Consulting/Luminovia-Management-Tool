@@ -8,6 +8,7 @@ import { db } from "../../lib/supabase";
 import { requireOnline } from "../../lib/online";
 import { saveBlob } from "../../lib/blob-download";
 import { queryOptions } from "@tanstack/react-query";
+import { matchesNativeSession } from "../auth/session-cache-boundary";
 
 import type { PortalDocument } from "./schema";
 export type { PortalDocument } from "./schema";
@@ -386,9 +387,8 @@ async function downloadFile(
   const { data, error } = await db().auth.getSession();
   if (signal?.aborted)
     throw new DOMException("The operation was aborted", "AbortError");
-  // Server authorization occurs at request time. The active browser account
-  // can change while the bytes arrive, even though the old request succeeded.
-  if (error || data.session?.user.id !== session.user.id)
+  // A successful server response belongs to the session that sent the request.
+  if (error || !matchesNativeSession(session, data.session))
     throw new Error("account_changed");
   return blob;
 }

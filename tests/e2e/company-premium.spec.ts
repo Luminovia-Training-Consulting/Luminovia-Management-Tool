@@ -217,13 +217,18 @@ test("opens the standard course workspace from an assignment when Premium is off
         await expect(page.locator(".course-workspace-sessions li")).toHaveCount(1);
         const courseNavigation = page.getByRole("navigation", {name: "Bereiche im Kursraum"});
         const mobileSections = courseNavigation.getByRole("combobox", {name: "Kursbereich"});
+        const openSection = courseNavigation.getByRole("button", {name: "Bereich öffnen", exact: true});
         // Both workspace layouts must reach the same Standard sections.
-        if (isMobile) await mobileSections.selectOption({label: "Materialien"});
-        else await courseNavigation.getByRole("link", {name: "Materialien", exact: true}).click();
+        if (isMobile) {
+            await mobileSections.selectOption({label: "Materialien"});
+            await openSection.click();
+        } else await courseNavigation.getByRole("link", {name: "Materialien", exact: true}).click();
         await expect(page.locator("#course-materials")).toBeVisible();
         await expect(page.locator("#course-enrolments")).toBeHidden();
-        if (isMobile) await mobileSections.selectOption({label: "Einschreibungen"});
-        else await courseNavigation.getByRole("link", {name: "Einschreibungen", exact: true}).click();
+        if (isMobile) {
+            await mobileSections.selectOption({label: "Einschreibungen"});
+            await openSection.click();
+        } else await courseNavigation.getByRole("link", {name: "Einschreibungen", exact: true}).click();
         await expect(page.locator("#course-enrolments")).toBeVisible();
         await expect(page.locator("#course-exam")).toHaveCount(0);
     } finally {

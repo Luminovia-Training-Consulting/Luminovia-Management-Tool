@@ -1,7 +1,8 @@
 /** Exercise actual company link request/consent RPCs against migrated PostgreSQL. */
 import assert from "node:assert/strict";
 import { assertLmsResponse } from "./testing/premium-lms-contract.mjs";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
+import { setTimeout as wait } from "node:timers/promises";
 import { quoteSql as q, withTestDatabase } from "./testing/database.mjs";
 
 await withTestDatabase("company_participant_link", async ({ sql, actor }) => {
@@ -270,9 +271,62 @@ await withTestDatabase("company_participant_link", async ({ sql, actor }) => {
     "PASS scoped course candidates, own withdrawal window and committed future cancellation",
   );
 
-  const removed = await call(
+  // The integration requires Premium in the internal edition.
+  await call(admin, `public.set_company_premium(${q(org)},true,0,${q(randomUUID())})`);
+  const [manualRun, integrationRun] = Array.from({ length: 2 }, randomUUID);
+  await sql(`insert into public.course_runs(id,organisation_id,template_id,published) values
+    (${q(manualRun)},${q(org)},${q(template)},true),(${q(integrationRun)},${q(org)},${q(template)},true);`);
+  const integrationKey = await call(
+    admin,
+    `public.issue_scoped_company_integration_key(${q(org)},'Fictional enrolment',now()+interval '1 day',null,null,'enrolments.write')`,
+  );
+  const digest = createHash("sha256")
+    .update(integrationKey.credential.split("_")[2])
+    .digest("hex");
+  const [removalTag, manualTag, integrationTag] = Array.from(
+    { length: 3 },
+    randomUUID,
+  );
+  const removal = actor(
     company,
-    `public.remove_company_participant(${q(org)},${q(learner)},2,${q(randomUUID())})`,
+    `set local application_name=${q(removalTag)};
+    select public.remove_company_participant(${q(org)},${q(learner)},2,${q(randomUUID())});
+    reset role;
+    do $barrier$ declare deadline timestamptz := clock_timestamp()+interval '10 seconds'; begin loop
+      perform pg_stat_clear_snapshot();
+      exit when (select count(*) from pg_stat_activity where datname=current_database()
+        and application_name in (${q(manualTag)},${q(integrationTag)}) and wait_event_type='Lock')=2;
+      if clock_timestamp()>deadline then raise exception 'Both enrolment callers must wait for company removal'; end if;
+      perform pg_sleep(0.03);
+    end loop; end;$barrier$`,
+  ).then(JSON.parse).catch((error) => error);
+  const readinessDeadline = Date.now() + 5_000;
+  while (await sql(`select exists(select 1 from pg_stat_activity where datname=current_database()
+    and application_name=${q(removalTag)} and wait_event='PgSleep')`) !== "t") {
+    assert.ok(
+      Date.now() < readinessDeadline,
+      "Company removal did not reach its transaction barrier",
+    );
+    await wait(25);
+  }
+  const [manualEnrolment, integrationEnrolment] = await Promise.allSettled([
+    actor(company, `set local application_name=${q(manualTag)};set local statement_timeout='15s';
+      select public.manage_course_enrolment(${q(manualRun)},${q(learner)},'enrolled')`),
+    sql(`begin;set local application_name=${q(integrationTag)};set local statement_timeout='15s';set local role service_role;
+      select public.integration_course_operation(${q(integrationKey.id)},${q(digest)},'enrol',${q(integrationRun)},${q(learnerId)});commit;`),
+  ]);
+  const removed = await removal;
+  if (removed instanceof Error) throw removed;
+  assert.equal(manualEnrolment.status, "rejected");
+  assert.match(manualEnrolment.reason.message, /42501/);
+  assert.equal(integrationEnrolment.status, "fulfilled");
+  assert.deepEqual(JSON.parse(integrationEnrolment.value), {
+    status: "not_found",
+  });
+  assert.equal(
+    await sql(`select count(*) from public.course_enrolments
+      where course_run_id in (${q(manualRun)},${q(integrationRun)}) and user_id=${q(learner)}`),
+    "0",
   );
   assertLmsResponse("remove_company_participant", removed);
   assert.deepEqual(removed, {
@@ -281,6 +335,10 @@ await withTestDatabase("company_participant_link", async ({ sql, actor }) => {
     user_id: learner,
     version: 3,
   });
+  await call(
+    admin,
+    `public.set_company_premium(${q(org)},false,1,${q(randomUUID())})`,
+  );
   const recordedActions = (await history(company)).items.map(
     ({ kind }) => kind,
   );
@@ -294,7 +352,7 @@ await withTestDatabase("company_participant_link", async ({ sql, actor }) => {
     1,
   );
   console.log(
-    "PASS company link request, privacy, current authority, idempotent retry and participant consent",
+    "PASS company link request, consent, retained history and concurrent enrolment after membership removal",
   );
 
   await call(
@@ -462,11 +520,6 @@ await withTestDatabase("company_participant_link", async ({ sql, actor }) => {
     "PASS concurrent two-company links stay unique and require independent participant consent",
   );
 
-  await call(admin, `public.set_company_premium(${q(org)},true,0,${q(randomUUID())})`);
-  await call(
-    admin,
-    `public.set_company_premium(${q(org)},false,1,${q(randomUUID())})`,
-  );
   assert.ok((await history(company)).items.length > 0);
   await assert.rejects(history(outsider), /42501/);
   console.log(

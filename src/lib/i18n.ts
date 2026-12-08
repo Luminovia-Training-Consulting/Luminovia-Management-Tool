@@ -733,6 +733,14 @@ const pairs: Record<string, [string, string]> = {
     "Eine neue Version ist verfügbar.",
     "A new version is available.",
   ],
+  updatingApp: [
+    "Die neue Version wird aktiviert …",
+    "Activating the new version …",
+  ],
+  updateAppFailed: [
+    "Die Aktualisierung konnte nicht abgeschlossen werden. Bitte versuche es erneut.",
+    "The update could not be completed. Please try again.",
+  ],
   update: ["Jetzt aktualisieren", "Update now"],
   later: ["Später", "Later"],
   notFound: [

@@ -371,6 +371,37 @@ await withTestDatabase("course_submissions_test", async ({sql, actor}) => {
     await assert.rejects(sql(`begin;set local role anon;${call("published_course_exam_results", null, null, run)};commit;`), denied);
     console.log("PASS course-scoped exam results, exact tenant and actor permissions and compatible history average");
 
+    // Completing a course does not end a current learner's company affiliation.
+    // A withdrawn enrolment, however, cannot appear while the company link remains.
+    const previous = {average: 48, results: [history.results[1]]};
+    const unavailable = {average: null, results: []};
+    assert.deepEqual(await results(unrelated, learner, otherCompany, previousRun), previous);
+    await sql(`update public.course_enrolments set status='removed'
+      where course_run_id=${q(previousRun)} and user_id=${q(learner)}`);
+    assert.deepEqual(await results(unrelated, learner, otherCompany, previousRun), unavailable);
+    await sql(`update public.course_enrolments set status='completed'
+      where course_run_id in (${q(run)},${q(previousRun)}) and user_id=${q(learner)}`);
+    assert.deepEqual(await results(client, learner, company, run), current);
+    assert.deepEqual(await results(client, learner, company), current);
+
+    // The real company-removal command retains a completed enrolment and its
+    // score. The former company loses the result via either public overload.
+    const removal = await rpc(
+        client, "remove_company_participant", company, learner, 1, randomUUID(),
+    );
+    assert.equal(removal.status, "removed");
+    assert.equal(await sql(`select status from public.course_enrolments
+      where course_run_id=${q(run)} and user_id=${q(learner)}`), "completed");
+    assert.equal(await sql(`select score from private.course_exam_results
+      where run_id=${q(run)} and participant_id=${q(learner)}`), "86");
+    assert.deepEqual(await results(client, learner, company, run), unavailable);
+    assert.deepEqual(await results(client, learner, company), unavailable);
+    assert.deepEqual(await results(teacher, learner, company, run), current);
+    assert.deepEqual(await results(admin, learner, company, run), current);
+    assert.deepEqual(await results(unrelated, learner, otherCompany, previousRun), previous);
+    assert.deepEqual(await results(learner), previous);
+    console.log("PASS Company results distinguish current completions, withdrawn enrolments and retained former-participant grades");
+
     const examRequiredVersion = Number(await sql(`select version from private.course_exam_settings where run_id=${q(run)}`));
     await rpc(teacher, "set_course_exam_required", run, false, examRequiredVersion);
     assert.equal((await state(teacher)).required, false);

@@ -145,3 +145,9 @@ Chromium fixtures exercised the shared toolbar, dashboard, course workspace and 
 The monthly outlook fills its own row when four cards cannot fit. Teaching hours and fees retain their labels and each original currency remains visible. Short count cards stay compact. Quick links use two columns down to 320 px.
 
 Chromium used fictional dashboard responses at widths from 320 to 1440 px in German and English and both themes. At 320 px the two-currency outlook no longer stretches the next-session count card, whose height fell from 271–299 px to 56 px. Teaching Day moved up 191–201 px and the shortcut links remained at least 56 px high. The forecast filled the unused row space at 960 px and retained the four-card layout at 1440 px. The eight checked views had no document overflow or scoped axe violations.
+
+## 2026-12-08 — Course section selection and recovery
+
+In Chromium at 320 and 390 px, pressing an arrow key in the mobile selector previously opened the first option immediately and moved focus into its content. Arrow keys now keep focus in the selector until **Öffnen / Open** is activated. Confirming with the keyboard focuses the selected section. The confirmation shares the selector's row and the single-row picker remains 89 px high. The path was also checked in the Academy course workspace.
+
+At 320 px the Standard picker previously scrolled above the viewport on long course content. It now remains at the top after a 550 px scroll and the selected heading stays below it. A company with an older link to an unavailable exam receives a focused explanation and a link back to the course overview. The checks used fictional role and course responses in both languages and both themes, with no overflow or scoped axe violations in the reviewed views.
