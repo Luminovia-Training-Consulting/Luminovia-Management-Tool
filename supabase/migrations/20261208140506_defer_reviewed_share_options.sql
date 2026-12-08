@@ -26,14 +26,18 @@ $migration$;
 create or replace function public.course_workspace(p_run_id uuid, p_projection text)
 returns jsonb language plpgsql stable security invoker
 set search_path = ''
-set portal.course_workspace_projection = 'browser'
 as $$
+declare
+  previous_projection text := current_setting('portal.course_workspace_projection', true);
+  workspace jsonb;
 begin
   if p_projection is null or p_projection not in ('browser', 'browser_compact') then
     raise invalid_parameter_value using message = 'Unknown course workspace projection';
   end if;
   perform set_config('portal.course_workspace_projection', p_projection, true);
-  return public.course_workspace(p_run_id);
+  workspace := public.course_workspace(p_run_id);
+  perform set_config('portal.course_workspace_projection', coalesce(previous_projection, ''), true);
+  return workspace;
 end;
 $$;
 
