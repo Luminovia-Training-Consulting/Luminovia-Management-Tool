@@ -736,17 +736,18 @@ test("admin uses password-only access and publishes a five-session job through t
     await page
         .getByLabel("Konditionen", {exact: true})
         .fill("Fiktive lokale QA-Konditionen.");
-    // The editor now records each session explicitly, including the varied second day.
+    // A standalone offer starts with five date rows. Replace the suggested
+    // dates in those rows, including a different interval on the second day.
+    const schedule = page.getByRole("region", {name: "Termine", exact: true});
+    const year = new Date().getUTCFullYear() + 1;
     const days = [12, 13, 14, 15, 16];
-    const addSession = page.getByRole("button", {name: "Termin ergänzen", exact: true});
+    await expect(schedule.getByLabel(/^Beginn \d+$/)).toHaveCount(days.length);
     for (const [index, day] of days.entries()) {
-        if (index > 0) await addSession.click();
         const start = index === 1 ? "10:30" : "09:00";
         const end = index === 1 ? "16:00" : "17:00";
-        await page.getByLabel(`Beginn ${index + 1}`, {exact: true}).fill(`2028-06-${day}T${start}`);
-        await page.getByLabel(`Ende ${index + 1}`, {exact: true}).fill(`2028-06-${day}T${end}`);
+        await schedule.getByLabel(`Beginn ${index + 1}`, {exact: true}).fill(`${year}-06-${day}T${start}`);
+        await schedule.getByLabel(`Ende ${index + 1}`, {exact: true}).fill(`${year}-06-${day}T${end}`);
     }
-    await expect(page.getByLabel(/^Beginn \d+$/)).toHaveCount(5);
     await page.getByRole("button", {name: "Weiter", exact: true}).click();
     await page.getByLabel("Einheit", {exact: true}).selectOption("per_day");
     await page
@@ -787,11 +788,17 @@ test("admin uses password-only access and publishes a five-session job through t
     expect(jobError).toBeNull();
     expect(job!.id).toBe(publishedId);
     expect(job!.status).toBe("published");
-    expect(job!.job_sessions).toHaveLength(5);
-    const secondDay = job!.job_sessions.find((session) =>
-        new Date(session.starts_at).toISOString().startsWith("2028-06-13"));
-    expect(new Date(secondDay!.starts_at).toISOString()).toBe("2028-06-13T08:30:00.000Z");
-    expect(new Date(secondDay!.ends_at).toISOString()).toBe("2028-06-13T14:00:00.000Z");
+    // June times in Europe/Berlin are UTC+02:00. Compare the whole block
+    // independently of the order PostgREST returns the child rows.
+    expect(job!.job_sessions.map((session) => ({
+        starts_at: new Date(session.starts_at).toISOString(),
+        ends_at: new Date(session.ends_at).toISOString(),
+    })).sort((a, b) => a.starts_at.localeCompare(b.starts_at))).toEqual(
+        days.map((day, index) => ({
+            starts_at: `${year}-06-${day}T${index === 1 ? "08:30" : "07:00"}:00.000Z`,
+            ends_at: `${year}-06-${day}T${index === 1 ? "14:00" : "15:00"}:00.000Z`,
+        })),
+    );
     await page.goto(`/jobs/${publishedId}`);
     await expect(page.getByRole("heading", {name: title, exact: true})).toBeVisible();
     await expect(page.getByRole("heading", {name: "Durchführungszeitraum", exact: true})).toBeVisible();

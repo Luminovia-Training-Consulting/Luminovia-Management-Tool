@@ -324,15 +324,20 @@ test("a learner recovers private text, submits once and sees only the released g
       .click();
     await expect.poll(async () => (await readExam()).review?.score).toBe(10);
     await candidate.goto(`/courses/${run}/workspace#course-exam-results`);
-    await expect(candidate.locator("#course-exam-results")).toBeFocused();
+    const learnerResults = candidate.locator("#course-exam-results");
+    await expect(learnerResults).toBeFocused();
+    // The submission pane stays mounted after navigation. Verify the grade
+    // and feedback in the visible results pane independently of that copy.
+    await expect(learnerExam).toBeHidden();
     await expect(
-      candidate.getByText("Bestanden · 10 von 10 Punkten", { exact: true }),
+      learnerResults.getByText("Bestanden · 10 von 10 Punkten", { exact: true }),
     ).toBeVisible();
-    await expect(candidate.getByText(notes, { exact: true })).toBeVisible();
+    await expect(learnerResults.getByText(notes, { exact: true })).toBeVisible();
+    await expect(learnerResults.getByRole("textbox")).toHaveCount(0);
     expect(
-      await candidate
-        .locator("#course-exam-results")
-        .evaluate((section) => section.scrollWidth <= section.clientWidth + 1),
+      await learnerResults.evaluate(
+        (section) => section.scrollWidth <= section.clientWidth + 1,
+      ),
     ).toBe(true);
   } finally {
     await learnerContext.close();
