@@ -28,7 +28,7 @@ import {
   trainingBlockDepartment,
   trainingBlockReviewLabel,
 } from "./review-labels";
-import templateJson from "./template.json?raw";
+import templateJson from "./template.json";
 
 type Source = Awaited<ReturnType<typeof readTrainingBlockPackage>>;
 const berlin = "Europe/Berlin";
@@ -265,7 +265,9 @@ export function TrainingBlockImportPanel({ actor }: { actor: string }) {
             variant="secondary"
             onClick={() =>
               saveBlob(
-                new Blob([templateJson], { type: "application/json" }),
+                new Blob([JSON.stringify(templateJson, null, 2) + "\n"], {
+                  type: "application/json",
+                }),
                 "luminovia-unterrichtsbloecke-v2-vorlage.json",
               )
             }

@@ -6,7 +6,7 @@ import {
   readTrainingBlockPackage,
   verifyTrainingBlockFiles,
 } from "./package";
-import templateJson from "./template.json?raw";
+import templateJson from "./template.json";
 
 const start = "2027-03-19T08:00:00+01:00";
 const finish = "2027-03-19T11:15:00+01:00";
@@ -87,7 +87,7 @@ function source() {
 describe("training block package", () => {
   it("opens the downloadable fictional template under the production v2 input schema", async () => {
     const file = new File(
-      [templateJson],
+      [JSON.stringify(templateJson, null, 2) + "\n"],
       "luminovia-unterrichtsbloecke-v2-vorlage.json",
       {
         type: "application/json",
