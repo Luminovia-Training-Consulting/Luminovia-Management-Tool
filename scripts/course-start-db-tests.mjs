@@ -1,3 +1,4 @@
+/** Verify course-start requirements, versioned responsibility and alert routing in isolated PostgreSQL. */
 import assert from "node:assert/strict";
 import {randomUUID} from "node:crypto";
 import {quoteSql as q, withTestDatabase} from "./testing/database.mjs";
@@ -23,8 +24,16 @@ await withTestDatabase("course_start", async ({sql, actor}) => {
     const pending = (await plan(owner, null)).items[0];
     assert.equal(pending.status, "pending");
     assert.equal(pending.version, 0);
-    assert.deepEqual(pending.missing, ["delivery", "sessions"]);
+    assert.deepEqual(pending.missing, ["exam", "delivery", "sessions"]);
     await assert.rejects(plan(outsider), /42501/);
+    // Staff can record an explicit no-exam decision before a lecturer is assigned.
+    const confirmNoExam = (who) =>
+        actor(who, `select public.confirm_course_without_exam(${q(course)},0)`);
+    await assert.rejects(confirmNoExam(outsider), /42501/);
+    assert.equal(await confirmNoExam(owner), "1");
+    const withoutExam = (await plan(owner)).items[0];
+    assert.equal(withoutExam.status, "pending");
+    assert.deepEqual(withoutExam.missing, ["delivery", "sessions"]);
     await assert.rejects(save(outsider, owner, backup, 0), /42501/);
     await assert.rejects(save(owner, outsider, backup, 0), /22023/);
     assert.equal(await save(owner, owner, backup, 0), "1");
