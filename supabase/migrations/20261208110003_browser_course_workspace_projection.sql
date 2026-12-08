@@ -25,17 +25,22 @@ $migration$;
 
 -- PostgREST resolves the overload only when the caller supplies p_projection.
 -- It uses the same REST path and invoker as the existing workspace request.
--- PostgreSQL restores the function-local setting when this read returns.
+-- Restore the caller's projection before returning so later reads keep their scope.
 create function public.course_workspace(p_run_id uuid, p_projection text)
 returns jsonb language plpgsql stable security invoker
 set search_path = ''
-set portal.course_workspace_projection = 'browser'
 as $$
+declare
+  previous_projection text := current_setting('portal.course_workspace_projection', true);
+  workspace jsonb;
 begin
   if p_projection is distinct from 'browser' then
     raise invalid_parameter_value using message = 'Unknown course workspace projection';
   end if;
-  return public.course_workspace(p_run_id);
+  perform set_config('portal.course_workspace_projection', p_projection, true);
+  workspace := public.course_workspace(p_run_id);
+  perform set_config('portal.course_workspace_projection', coalesce(previous_projection, ''), true);
+  return workspace;
 end;
 $$;
 revoke all on function public.course_workspace(uuid, text) from public, anon, authenticated, service_role;
