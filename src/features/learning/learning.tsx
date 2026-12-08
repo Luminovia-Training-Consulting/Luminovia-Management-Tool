@@ -1272,6 +1272,12 @@ const StructuredDelivery = lazy(
   () => import("../training/structured-delivery"),
 );
 
+const AuthorizedTrainingBlockCourseDetails = lazy(() =>
+  import("../training-block-import/course").then((module) => ({
+    default: module.AuthorizedTrainingBlockCourseDetails,
+  })),
+);
+
 /** Read and change the actual date plan at the dedicated, shareable schedule. */
 function CourseSchedule({
   course,
@@ -1310,17 +1316,34 @@ function CourseSchedule({
 }
 
 /** Keep non-Premium course facts separate from learning files and interactions. */
-function CourseBasics({ course }: { course: CourseWorkspace }) {
+function CourseBasics({
+  course,
+  actor,
+  internal,
+}: WorkProps & { internal: boolean }) {
   const { t } = useTranslation("learning");
   return (
-    <section className="panel learning-panel">
-      <h2>{t("courseOverview")}</h2>
-      <p className="preserve-text">{course.description}</p>
-      <p className="preserve-text">{course.syllabus}</p>
-      {course.delivery_type !== "online" && course.venue && (
-        <p>{course.venue}</p>
-      )}
-    </section>
+    <>
+      <section className="panel learning-panel">
+        <h2>{t("courseOverview")}</h2>
+        <p className="preserve-text">{course.description}</p>
+        <p className="preserve-text">{course.syllabus}</p>
+        {course.delivery_type !== "online" && course.venue && (
+          <p>{course.venue}</p>
+        )}
+      </section>
+      {internal &&
+        (course.access.manager || course.access.teacher) &&
+        course.training_block_job_id && (
+          <Suspense fallback={null}>
+            <AuthorizedTrainingBlockCourseDetails
+              actor={actor}
+              jobId={course.training_block_job_id}
+              nativeDescription={course.description}
+            />
+          </Suspense>
+        )}
+    </>
   );
 }
 
@@ -2009,7 +2032,7 @@ function CourseWorkspaceLayout({
             {course.access.teacher && (
               <CourseTeachingChecklist course={course} classroom={classroom} />
             )}
-            <CourseBasics course={course} />
+            <CourseBasics course={course} actor={actor} internal={internal} />
             {__PORTAL_INTERNAL_EDITION__ &&
               !academy &&
               course.access.client &&
@@ -2858,7 +2881,11 @@ function StandardCourseWorkspace({
         tabIndex={-1}
         hidden={sectionHidden("course-overview")}
       >
-        <CourseBasics course={course} />
+        <CourseBasics
+          course={course}
+          actor={actor}
+          internal={internal ?? false}
+        />
         {internal &&
           (course.contact ||
             course.meeting_link ||

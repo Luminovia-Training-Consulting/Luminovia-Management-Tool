@@ -595,6 +595,11 @@ export const internalWorkspaceResult = {
       contact_source: {
         enum: ["course", "company_default", "company_single", null],
       },
+      training_block_job_id: {
+        ...uuid,
+        description:
+          "Present for authorised management and the confirmed lecturer of a native training block.",
+      },
       resources: itemList(
         record(
           {

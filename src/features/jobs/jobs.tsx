@@ -184,7 +184,10 @@ export function JobDetail() {
   const ordinaryJob =
     !checkImportedBlock || (importedBlock.isSuccess && !trainingBlock);
   const allowsClaim =
-    canClaim && (ordinaryJob || trainingBlock?.eligibility === "self_claim");
+    canClaim &&
+    (ordinaryJob ||
+      (trainingBlock?.eligibility === "self_claim" &&
+        !trainingBlock.provisional));
   const claimDetail = useQuery({
     ...ownJobClaimQuery(session!.user.id, job?.id ?? ""),
     enabled: jobs.isSuccess && !!job && !job.dispatch_only,

@@ -21,12 +21,14 @@ export function CourseOrderOffer({
   canManage,
   teaching,
   archived,
+  usesTrainingBlockReview = false,
 }: {
   actor: string;
   offer: Offer;
   canManage: boolean;
   teaching: boolean;
   archived: boolean;
+  usesTrainingBlockReview?: boolean;
 }) {
   const { t, i18n } = useTranslation("operations");
   const detail = useQuery({
@@ -37,6 +39,7 @@ export function CourseOrderOffer({
     ...lifecycleQuery(actor, offer.id),
     enabled:
       canManage &&
+      !usesTrainingBlockReview &&
       !archived &&
       (offer.status === "published" || offer.status === "draft"),
   });
@@ -91,6 +94,7 @@ export function CourseOrderOffer({
       )}
       <div className="operations-actions">
         {assignment?.can_manage &&
+          !usesTrainingBlockReview &&
           job &&
           canAssign &&
           !hasConfirmedLecturer && (
@@ -100,16 +104,21 @@ export function CourseOrderOffer({
               published
             />
           )}
-        {canManage && !archived && offer.status === "draft" && (
-          <PublishOfferDraft
-            jobId={offer.id}
-            offerTitle={offer.title}
-            triggerLabel={t("courseReviewPublication")}
-          />
+        {canManage &&
+          !usesTrainingBlockReview &&
+          !archived &&
+          offer.status === "draft" && (
+            <PublishOfferDraft
+              jobId={offer.id}
+              offerTitle={offer.title}
+              triggerLabel={t("courseReviewPublication")}
+            />
+          )}
+        {!usesTrainingBlockReview && (
+          <Button asChild variant="secondary">
+            <Link to={`/jobs/${offer.id}`}>{t("courseOrderOfferDetails")}</Link>
+          </Button>
         )}
-        <Button asChild variant="secondary">
-          <Link to={`/jobs/${offer.id}`}>{t("courseOrderOfferDetails")}</Link>
-        </Button>
       </div>
     </section>
   );

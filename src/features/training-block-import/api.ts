@@ -2,7 +2,7 @@ import { queryOptions } from "@tanstack/react-query";
 import { z } from "zod";
 import { requireOnline } from "../../lib/online";
 import { db } from "../../lib/supabase";
-import type { TrainingBlockPackage } from "./package";
+import type { TrainingBlockDocument, TrainingBlockPackage } from "./package";
 
 const session = z.object({ starts_at: z.string(), ends_at: z.string() });
 const document = z.object({
@@ -50,6 +50,7 @@ const reviewSchema = z.object({
   standard_fee_cents: z.number().int().nullish(),
   currency: z.literal("EUR"),
   contact: z.string(),
+  course_assistance: z.string().nullish(),
   response: z.enum(["none", "interested", "reserved"]),
   eligibility: z.enum(["interest", "reserve", "self_claim", "unavailable"]),
   management: z.boolean(),
@@ -217,6 +218,37 @@ export type TrainingBlockDocumentLink = {
   release_to_lecturers: boolean;
   confirm_current_version?: boolean;
 };
+
+/** Use the native authenticated document index. Only the owner's current, clean version can match. */
+export async function findStoredTrainingBlockPdf(
+  actor: string,
+  { sha256, bytes }: Pick<TrainingBlockDocument, "sha256" | "bytes">,
+) {
+  requireOnline();
+  const { data, error } = await db()
+    .from("documents")
+    .select(
+      "id,current:document_versions!documents_current_version_fk!inner(id,document_id)",
+    )
+    .eq("owner_id", actor)
+    .eq("scope", "personal")
+    .eq("kind", "material")
+    .eq("status", "clean")
+    .is("deleted_at", null)
+    .eq("current.sha256", sha256)
+    .eq("current.size_bytes", bytes)
+    .eq("current.mime_type", "application/pdf")
+    .eq("current.status", "clean")
+    .order("id")
+    .limit(1)
+    .maybeSingle<{
+      id: string;
+      current: { id: string; document_id: string };
+    }>();
+  if (error) throw error;
+  if (!data || data.current.document_id !== data.id) return null;
+  return data.current.id;
+}
 
 export async function bindTrainingBlockInternalDocuments(
   organisation: string,

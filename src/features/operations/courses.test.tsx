@@ -299,6 +299,8 @@ beforeEach(async () => {
       return { abortSignal: async () => ({ data: [], error: null }) };
     if (name === "course_series_for_run")
       return { abortSignal: async () => ({ data: state.series, error: null }) };
+    if (name === "training_block_review")
+      return { abortSignal: async () => ({ data: null, error: null }) };
     if (name === "job_lifecycle")
       return {
         abortSignal: async () => ({ data: protectedLifecycle, error: null }),
@@ -1849,6 +1851,62 @@ it("opens a saved offer draft for editing and publication review", async () => {
   ).toBeVisible();
   expect(
     screen.queryByRole("link", { name: /Ausschreibung öffnen/ }),
+  ).not.toBeInTheDocument();
+});
+
+it("links an imported course to its source review and keeps native course dates", async () => {
+  const respond = state.rpc.getMockImplementation()!;
+  state.rpc.mockImplementation((name: string) => {
+    if (name !== "training_block_review") return respond(name);
+    return {
+      abortSignal: async () => ({
+        error: null,
+        data: {
+          job_id: jobId,
+          version: 2,
+          status: "draft",
+          title: job.title,
+          code: "FIC-42",
+          department: "wirtschaft",
+          description: "Draft source text for staff",
+          provisional: true,
+          document_status: "unavailable",
+          sessions: run.course_sessions,
+          scheduled_minutes: 60,
+          currency: "EUR",
+          contact: "Luminovia Management",
+          response: "none",
+          eligibility: "unavailable",
+          management: true,
+          source_notes: {
+            description_provenance: { nominal_duration_label: "Fünf Kurstage" },
+          },
+        },
+      }),
+    };
+  });
+  renderCourses({
+    permissions: ["courses.manage", "jobs.manage"],
+    runs: [{ ...run, jobs: [{ ...job, status: "draft" }] }],
+  });
+  await userEvent.click(screen.getByRole("button", { name: "Kurs ansehen" }));
+  const order = within(
+    await screen.findByRole("dialog", { name: template.title }),
+  );
+  expect(
+    await order.findByRole("heading", { name: "Lehrblockdaten" }),
+  ).toBeVisible();
+  expect(order.getByText("FIC-42")).toBeVisible();
+  expect(order.getByText(/Fünf Kurstage/)).toBeVisible();
+  expect(
+    order.getByText("60 Minuten geplante Unterrichtszeitfenster"),
+  ).toBeVisible();
+  expect(order.getByText("Draft source text for staff")).toBeVisible();
+  expect(
+    order.getByRole("link", { name: "Lehrblock zur Freigabe prüfen" }),
+  ).toHaveAttribute("href", `/jobs/${job.id}`);
+  expect(
+    order.queryByRole("button", { name: "Veröffentlichung prüfen" }),
   ).not.toBeInTheDocument();
 });
 

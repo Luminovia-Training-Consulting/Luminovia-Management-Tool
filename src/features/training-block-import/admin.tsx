@@ -4,12 +4,14 @@ import { useTranslation } from "react-i18next";
 import { Link } from "react-router-dom";
 import { ErrorState, Field, Loading, Notice } from "../../components/common";
 import { Button } from "../../components/ui/button";
+import { saveBlob } from "../../lib/blob-download";
 import { dateTimeRange } from "../../lib/dates";
 import { useOnline } from "../../lib/online";
 import { saveDownload, uploadDocument } from "../files/api";
 import { orgQuery } from "../operations/data";
 import {
   bindTrainingBlockInternalDocuments,
+  findStoredTrainingBlockPdf,
   importTrainingBlocks,
   previewTrainingBlocks,
   reviewTrainingBlock,
@@ -17,11 +19,16 @@ import {
   trainingBlockInternalScheduleQuery,
   trainingBlockReviewQuery,
 } from "./api";
-import { readTrainingBlockPackage, verifyTrainingBlockFiles } from "./package";
+import {
+  readTrainingBlockPackage,
+  verifyTrainingBlockFiles,
+  type TrainingBlockDocument,
+} from "./package";
 import {
   trainingBlockDepartment,
   trainingBlockReviewLabel,
 } from "./review-labels";
+import templateJson from "./template.json";
 
 type Source = Awaited<ReturnType<typeof readTrainingBlockPackage>>;
 const berlin = "Europe/Berlin";
@@ -88,6 +95,7 @@ export function TrainingBlockImportPanel({ actor }: { actor: string }) {
     mutationFn: async () => {
       if (!source || !commit.data || !organisation)
         throw new Error("import_required");
+      const { files } = source;
       const [imported, planning] = await Promise.all([
         client.fetchQuery(trainingBlockImportsQuery(actor, organisation)),
         client.fetchQuery(
@@ -101,13 +109,7 @@ export function TrainingBlockImportPanel({ actor }: { actor: string }) {
           )
           .map(({ external_id }) => external_id),
       );
-      const ready = new Map<string, string>();
-      for (const row of planning) {
-        for (const doc of row.documents ?? []) {
-          if (doc.sha256 && doc.document_version_id)
-            ready.set(doc.sha256, doc.document_version_id);
-        }
-      }
+      const versions = new Map<string, string | null>();
       const candidates = imported.filter((item) =>
         permitted.has(item.external_id),
       );
@@ -116,25 +118,23 @@ export function TrainingBlockImportPanel({ actor }: { actor: string }) {
           const block = source.payload.jobs.find(
             ({ external_id }) => external_id === item.external_id,
           );
-          const available =
-            block?.documents?.filter(({ sha256 }) =>
-              source.files.has(sha256),
-            ) ?? [];
-          if (!available.length) return null;
+          if (!block?.documents.length) return null;
           const detail = await client.fetchQuery(
             trainingBlockReviewQuery(actor, item.job_id),
           );
-          if (!detail?.management) return null;
-          for (const doc of detail.documents ?? []) {
-            if (doc.sha256 && doc.document_version_id)
-              ready.set(doc.sha256, doc.document_version_id);
-          }
-          return { detail, available };
+          if (!detail?.management || detail.status !== "draft") return null;
+          return { detail, references: block.documents };
         }),
       );
-      async function verifiedVersion(digest: string, file: File) {
-        const existing = ready.get(digest);
-        if (existing) return existing;
+      async function verifiedVersion(reference: TrainingBlockDocument) {
+        const digest = reference.sha256;
+        if (versions.has(digest)) return versions.get(digest) ?? null;
+        const existing = await findStoredTrainingBlockPdf(actor, reference);
+        const file = files.get(digest);
+        if (existing || !file) {
+          versions.set(digest, existing);
+          return existing;
+        }
         const uploaded = await uploadDocument(file, {
           scope: "personal",
           clientId: uploadKey(digest),
@@ -142,23 +142,23 @@ export function TrainingBlockImportPanel({ actor }: { actor: string }) {
         });
         if (uploaded.status !== "clean" || !uploaded.current_version_id)
           throw new Error("document_not_ready");
-        ready.set(digest, uploaded.current_version_id);
+        versions.set(digest, uploaded.current_version_id);
         return uploaded.current_version_id;
       }
       for (const entry of details) {
-        if (!entry || entry.detail.status !== "draft") continue;
-        const { detail, available } = entry;
+        if (!entry) continue;
+        const { detail, references } = entry;
         const links = [];
-        for (const { sha256 } of available) {
+        for (const reference of references) {
+          const { sha256 } = reference;
           if (
             detail.documents?.some(
               (entry) => entry.sha256 === sha256 && entry.document_version_id,
             )
           )
             continue;
-          const file = source.files.get(sha256);
-          if (!file) continue;
-          const version = await verifiedVersion(sha256, file);
+          const version = await verifiedVersion(reference);
+          if (!version) continue;
           links.push({
             sha256,
             document_version_id: version,
@@ -171,20 +171,31 @@ export function TrainingBlockImportPanel({ actor }: { actor: string }) {
           });
       }
       const internalLinks = [];
+      const sourcePlanning = new Map(
+        source.payload.internal_schedule.map((row) => [
+          row.external_id,
+          row.documents,
+        ]),
+      );
       for (const row of planning) {
-        for (const doc of row.documents ?? []) {
-          if (doc.document_version_id || !doc.sha256) continue;
-          const file = source.files.get(doc.sha256);
-          if (!file) continue;
+        for (const reference of sourcePlanning.get(row.external_id) ?? []) {
+          const document = row.documents?.find(
+            ({ sha256 }) => sha256 === reference.sha256,
+          );
+          if (!document || document.document_version_id) continue;
+          const version = await verifiedVersion(reference);
+          if (!version) continue;
           internalLinks.push({
             external_id: row.external_id,
-            sha256: doc.sha256,
-            document_version_id: await verifiedVersion(doc.sha256, file),
+            sha256: reference.sha256,
+            document_version_id: version,
           });
         }
       }
       if (internalLinks.length)
         await bindTrainingBlockInternalDocuments(organisation, internalLinks);
+      return [...versions.values()].filter((version) => version === null)
+        .length;
     },
     onSettled: async () =>
       client.invalidateQueries({ queryKey: ["training-blocks"] }),
@@ -248,6 +259,28 @@ export function TrainingBlockImportPanel({ actor }: { actor: string }) {
             "Review the package first. Confirmation creates drafts and saves internal planning separately.",
           )}
         </p>
+        <div>
+          <Button
+            type="button"
+            variant="secondary"
+            onClick={() =>
+              saveBlob(
+                new Blob([JSON.stringify(templateJson, null, 2) + "\n"], {
+                  type: "application/json",
+                }),
+                "luminovia-unterrichtsbloecke-v2-vorlage.json",
+              )
+            }
+          >
+            {text("JSON-Vorlage herunterladen", "Download JSON template")}
+          </Button>
+          <p className="muted">
+            {text(
+              "Ersetze die fiktiven Beispieldaten, vergib eindeutige Quellschlüssel (source_key) und aktualisiere die Summen. Die Vorlage ist für Unterrichtstermine 2027 in der Zeitzone Europe/Berlin vorgesehen.",
+              "Replace the fictional example data, give each new block a unique source_key and update the totals. This template is for 2027 teaching sessions in the Europe/Berlin time zone.",
+            )}
+          </p>
+        </div>
         {companies.isPending && <Loading />}
         {companies.isError && (
           <ErrorState retry={() => void companies.refetch()} />
@@ -316,8 +349,8 @@ export function TrainingBlockImportPanel({ actor }: { actor: string }) {
                 "Add Building Blocks (PDF)",
               )}
               hint={text(
-                "Bei einer JSON-Datei kannst du die PDFs aus dem Ordner Building Blocks gesammelt auswählen.",
-                "For a JSON package, select the PDFs together from the Building Blocks folder.",
+                "Bei einer JSON-Datei verwendet der Import passende geprüfte PDFs aus deinen persönlichen Dateien. Fehlende PDFs kannst du aus dem Ordner Building Blocks auswählen.",
+                "A JSON import reuses matching verified PDFs from your personal files. Select any missing PDFs from the Building Blocks folder.",
               )}
             >
               <input
@@ -332,8 +365,8 @@ export function TrainingBlockImportPanel({ actor }: { actor: string }) {
             </Field>
             <p>
               {text(
-                `${source.files.size} von ${documents.size} eindeutigen PDFs anhand der Prüfsumme verifiziert.`,
-                `${source.files.size} of ${documents.size} distinct PDFs verified against the manifest.`,
+                `${source.files.size} von ${documents.size} eindeutigen PDFs aus der Dateiauswahl verifiziert.`,
+                `${source.files.size} of ${documents.size} distinct PDFs verified from the selected files.`,
               )}
             </p>
             {supplement.isError && (
@@ -466,7 +499,7 @@ export function TrainingBlockImportPanel({ actor }: { actor: string }) {
                 `${commit.data.imported} new drafts were created.`,
               )}
             </Notice>
-            {!!source?.files.size && (
+            {documents.size > 0 && (
               <Button
                 type="button"
                 variant="secondary"
@@ -481,11 +514,19 @@ export function TrainingBlockImportPanel({ actor }: { actor: string }) {
             )}
           </>
         )}
-        {attach.isSuccess && (
+        {attach.isSuccess && attach.data === 0 && (
           <Notice>
             {text(
               "Die geprüften PDFs sind für berechtigte Verwaltungskonten verknüpft.",
               "Verified PDFs are linked for authorised management accounts.",
+            )}
+          </Notice>
+        )}
+        {attach.isSuccess && attach.data > 0 && (
+          <Notice>
+            {text(
+              `${attach.data} PDFs fehlen noch. Wähle die passenden Dateien aus und verknüpfe sie erneut.`,
+              `${attach.data} PDFs are still missing. Select the matching files and retry the attachment.`,
             )}
           </Notice>
         )}
