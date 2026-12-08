@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import type { Session } from "@supabase/supabase-js";
 import { IDBFactory } from "fake-indexeddb";
 import {
   clearOfflineSchedule,
@@ -10,11 +11,24 @@ import {
 const mocks = vi.hoisted(() => ({
   rpc: vi.fn(),
   getUser: vi.fn(),
+  getSession: vi.fn(),
+  setHeader: vi.fn(),
   online: true,
   signals: [] as AbortSignal[],
 }));
 vi.mock("../../lib/supabase", () => ({
-  db: () => ({ auth: { getUser: mocks.getUser }, rpc: mocks.rpc }),
+  db: () => ({
+    auth: { getUser: mocks.getUser, getSession: mocks.getSession },
+    rpc: (...args: unknown[]) => {
+      const request = mocks.rpc(...args);
+      return {
+        setHeader: (name: string, value: string) => {
+          mocks.setHeader(name, value);
+          return request;
+        },
+      };
+    },
+  }),
 }));
 vi.mock("../../lib/online", () => ({
   requireOnline: () => {
@@ -23,6 +37,28 @@ vi.mock("../../lib/online", () => ({
 }));
 const owner = "11111111-1111-4111-8111-111111111111",
   peer = "22222222-2222-4222-8222-222222222222";
+const ownerSession: Session = {
+  access_token: "fictional-owner-access",
+  refresh_token: "fictional-owner-refresh",
+  expires_in: 3600,
+  token_type: "bearer",
+  user: {
+    id: owner,
+    aud: "authenticated",
+    app_metadata: {},
+    user_metadata: {},
+    created_at: "2026-12-08T00:00:00Z",
+  },
+};
+
+function nativeSession(
+  id: string,
+  aal: "aal1" | "aal2",
+  revision: string,
+): Session {
+  const claims = btoa(JSON.stringify({ session_id: id, aal }));
+  return { ...ownerSession, access_token: `fictional.${claims}.${revision}` };
+}
 class BroadcastChannelFixture {
   static latest: BroadcastChannelFixture | undefined;
   onmessage: ((event: MessageEvent<unknown>) => void) | null = null;
@@ -91,6 +127,10 @@ beforeEach(async () => {
     data: { user: { id: owner } },
     error: null,
   });
+  mocks.getSession.mockReset().mockResolvedValue({
+    data: { session: ownerSession },
+    error: null,
+  });
   response([event]);
   synchronizeOfflineActor(null);
   await clearOfflineSchedule();
@@ -107,7 +147,7 @@ afterEach(async () => {
 it("does not cache anything before explicit opt-in; fresh fetch stores only minimal confirmed teaching", async () => {
   expect(await readOfflineSchedule(owner)).toBeNull();
   expect(mocks.rpc).not.toHaveBeenCalled();
-  const snapshot = await refreshOfflineSchedule(owner);
+  const snapshot = await refreshOfflineSchedule(owner, ownerSession);
   expect(mocks.rpc.mock.calls[0][1].p_include_private).toBe(false);
   expect(Object.keys(snapshot.items[0]).sort()).toEqual([
     "ends_at",
@@ -122,7 +162,7 @@ it("does not cache anything before explicit opt-in; fresh fetch stores only mini
 });
 it("rejects private events rather than persisting them offline", async () => {
   response([{ ...event, kind: "private", title: "PRIVATE APPOINTMENT" }]);
-  await expect(refreshOfflineSchedule(owner)).rejects.toThrow();
+  await expect(refreshOfflineSchedule(owner, ownerSession)).rejects.toThrow();
   expect(await readOfflineSchedule(owner)).toBeNull();
 });
 it("binds fresh export to the server-verified account, not an editable browser user id", async () => {
@@ -130,7 +170,7 @@ it("binds fresh export to the server-verified account, not an editable browser u
     data: { user: { id: peer } },
     error: null,
   });
-  await expect(refreshOfflineSchedule(owner)).rejects.toThrow(
+  await expect(refreshOfflineSchedule(owner, ownerSession)).rejects.toThrow(
     "offline_verified_identity_required",
   );
   expect(mocks.rpc).not.toHaveBeenCalled();
@@ -146,7 +186,7 @@ it("aborts and rejects late old-account HTTP data after an account switch", asyn
       });
     },
   });
-  const saving = refreshOfflineSchedule(owner);
+  const saving = refreshOfflineSchedule(owner, ownerSession);
   await vi.waitFor(() => expect(mocks.signals).toHaveLength(1));
   synchronizeOfflineActor(peer);
   finish({ data: [event], error: null });
@@ -157,7 +197,7 @@ it("aborts and rejects late old-account HTTP data after an account switch", asyn
   expect(await raw()).toBeUndefined();
 });
 it("clears on logout, preserves same-identity use and never exposes a foreign snapshot", async () => {
-  await refreshOfflineSchedule(owner);
+  await refreshOfflineSchedule(owner, ownerSession);
   synchronizeOfflineActor(owner);
   expect((await readOfflineSchedule(owner))?.items).toHaveLength(1);
   expect(await readOfflineSchedule(peer)).toBeNull();
@@ -169,25 +209,86 @@ it("clears on logout, preserves same-identity use and never exposes a foreign sn
 });
 it("cannot load the schedule of a different assurance level or session for the same actor", async () => {
   const native = "f03078ee-adbb-4d4f-a5a3-aaf83d6dc285";
+  const session = nativeSession(native, "aal2", "initial");
   synchronizeOfflineActor(owner, `${native}:aal2`);
-  await refreshOfflineSchedule(owner);
+  mocks.getSession.mockResolvedValue({ data: { session }, error: null });
+  await refreshOfflineSchedule(owner, session);
   expect((await readOfflineSchedule(owner))?.items).toHaveLength(1);
   synchronizeOfflineActor(owner, `${native}:aal1`);
   expect(await readOfflineSchedule(owner)).toBeNull();
   expect(await raw()).toBeUndefined();
 });
+
+it("receives an invalidation in a cold signed-in tab before it sends its own clear", async () => {
+  await refreshOfflineSchedule(owner, ownerSession);
+  const writerChannel = BroadcastChannelFixture.latest;
+  try {
+    vi.resetModules();
+    const reader = await import("./offline-store");
+    reader.synchronizeOfflineActor(owner);
+    expect((await reader.readOfflineSchedule(owner))?.items).toHaveLength(1);
+    const receiver = BroadcastChannelFixture.latest;
+    expect(receiver).toBeDefined();
+    expect(receiver).not.toBe(writerChannel);
+    expect(receiver?.messages).toEqual([]);
+    const invalidate = vi.fn();
+    const unsubscribe = reader.subscribeOfflineSchedule(invalidate);
+    receiver?.emit("clear");
+    unsubscribe();
+    expect(invalidate).toHaveBeenCalledOnce();
+    expect(await reader.readOfflineSchedule(owner)).toBeNull();
+    expect(await raw()).toBeUndefined();
+  } finally {
+    BroadcastChannelFixture.latest = writerChannel;
+  }
+});
+
+it("uses the same refreshed bearer for the SDK identity read and calendar export", async () => {
+  const id = "f03078ee-adbb-4d4f-a5a3-aaf83d6dc285";
+  synchronizeOfflineActor(owner, `${id}:aal2`);
+  const refreshed = nativeSession(id, "aal2", "refreshed");
+  mocks.getSession.mockResolvedValue({
+    data: { session: refreshed },
+    error: null,
+  });
+  await refreshOfflineSchedule(owner, nativeSession(id, "aal2", "initial"));
+  expect(mocks.getUser).toHaveBeenCalledExactlyOnceWith(refreshed.access_token);
+  expect(mocks.setHeader).toHaveBeenCalledExactlyOnceWith(
+    "Authorization",
+    `Bearer ${refreshed.access_token}`,
+  );
+  expect((await readOfflineSchedule(owner))?.items).toHaveLength(1);
+});
+
+it("discards confirmed facts when the native session changes before Auth notifies the tab", async () => {
+  const id = "f03078ee-adbb-4d4f-a5a3-aaf83d6dc285";
+  synchronizeOfflineActor(owner, `${id}:aal2`);
+  const session = nativeSession(id, "aal2", "initial");
+  mocks.getSession
+    .mockResolvedValueOnce({ data: { session }, error: null })
+    .mockResolvedValueOnce({
+      data: { session: nativeSession(peer, "aal2", "new-login") },
+      error: null,
+    });
+  await expect(refreshOfflineSchedule(owner, session)).rejects.toThrow();
+  expect(mocks.setHeader).toHaveBeenCalledExactlyOnceWith(
+    "Authorization",
+    `Bearer ${session.access_token}`,
+  );
+  expect(await raw()).toBeUndefined();
+});
 it("expiry makes the snapshot unreadable and removes its stored data", async () => {
-  await refreshOfflineSchedule(owner);
+  await refreshOfflineSchedule(owner, ownerSession);
   expect(
     await readOfflineSchedule(owner, Date.now() + 8 * 86400000),
   ).toBeNull();
   expect(await raw()).toBeUndefined();
 });
 it("does not clear a fresh save queued while an expired snapshot is being read", async () => {
-  const expired = await refreshOfflineSchedule(owner);
+  const expired = await refreshOfflineSchedule(owner, ownerSession);
   const reading = readOfflineSchedule(owner, Date.parse(expired.expires_at));
   response([{ ...event, title: "Refreshed fictional session" }]);
-  const saving = refreshOfflineSchedule(owner);
+  const saving = refreshOfflineSchedule(owner, ownerSession);
   expect(await reading).toBeNull();
   const fresh = await saving;
   expect(await readOfflineSchedule(owner)).toEqual(fresh);
@@ -203,7 +304,7 @@ it("explicit deletion cancels an in-flight opt-in and prevents its late write", 
       });
     },
   });
-  const saving = refreshOfflineSchedule(owner);
+  const saving = refreshOfflineSchedule(owner, ownerSession);
   await vi.waitFor(() => expect(mocks.signals).toHaveLength(1));
   await clearOfflineSchedule();
   finish({ data: [event], error: null });
@@ -211,7 +312,7 @@ it("explicit deletion cancels an in-flight opt-in and prevents its late write", 
   expect(await raw()).toBeUndefined();
 });
 it("clears other open tabs without broadcasting private schedule data", async () => {
-  await refreshOfflineSchedule(owner);
+  await refreshOfflineSchedule(owner, ownerSession);
   const channel = BroadcastChannelFixture.latest;
   expect(channel).toBeDefined();
   channel?.emit("clear");
@@ -229,7 +330,7 @@ it("cancels a delayed refresh when another tab clears the offline schedule", asy
       });
     },
   });
-  const saving = refreshOfflineSchedule(owner);
+  const saving = refreshOfflineSchedule(owner, ownerSession);
   await vi.waitFor(() => expect(mocks.signals).toHaveLength(1));
   BroadcastChannelFixture.latest?.emit("clear");
   expect(mocks.signals[0].aborted).toBe(true);
@@ -270,7 +371,7 @@ it("checks generation inside a late IDB open callback before creating a write tr
       };
       return facade as unknown as IDBOpenDBRequest;
     });
-  const saving = refreshOfflineSchedule(owner);
+  const saving = refreshOfflineSchedule(owner, ownerSession);
   await held;
   synchronizeOfflineActor(peer);
   release();
@@ -279,8 +380,10 @@ it("checks generation inside a late IDB open callback before creating a write tr
   expect(await raw()).toBeUndefined();
 });
 it("refuses offline refresh even when a valid snapshot already exists", async () => {
-  await refreshOfflineSchedule(owner);
+  await refreshOfflineSchedule(owner, ownerSession);
   mocks.online = false;
-  await expect(refreshOfflineSchedule(owner)).rejects.toThrow("offline");
+  await expect(refreshOfflineSchedule(owner, ownerSession)).rejects.toThrow(
+    "offline",
+  );
   expect((await readOfflineSchedule(owner))?.items).toHaveLength(1);
 });

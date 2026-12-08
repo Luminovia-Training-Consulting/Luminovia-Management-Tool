@@ -4,6 +4,7 @@ import { generateKeyPairSync, randomUUID } from "node:crypto";
 import {
   configureAcademyCourseAccess,
   prepareAcademyInstallation,
+  renewAcademyInstallationLicence,
 } from "./academy-installation.mjs";
 import { signAcademyLicence } from "./academy-licence.mjs";
 import { quoteSql as q, withTestDatabase } from "./testing/database.mjs";
@@ -320,6 +321,83 @@ for (const edition of ["customer-managed", "customer-self-hosted"]) {
       (await prepare(shared)).event.type,
       "course.material_published",
     );
+    const textExam = (action, expected, payload = {}) =>
+      rpc(
+        admin,
+        "course_text_exam_action",
+        [
+          q(course),
+          q(action),
+          "null",
+          expected,
+          q(JSON.stringify(payload)),
+        ].join(","),
+      ).then(Number);
+    const examRevision = await textExam("save_exam", 0, {
+      title: "Fictional Academy exam",
+      opens_at: date(1),
+      closes_at: date(1.05),
+      pass_percent: 60,
+      questions: [{ prompt: "Describe the fictional lesson.", max_points: 10 }],
+    });
+    assert.equal(examRevision, 1);
+    assert.equal(await lease("licence-sync"), null);
+    await textExam("publish", examRevision);
+    const examPending = await lease("licence-sync");
+    assert.equal(
+      (await prepare(examPending)).event.type,
+      "course.exam_published",
+    );
+
+    const standard = {
+      ...upgrade,
+      issued_at: date(-0.5),
+      starts_at: date(-0.25),
+      expires_at: date(14),
+      grace_until: date(16),
+      modules: ["lms-standard"],
+    };
+    const envelope = (licence) => signAcademyLicence(licence, keys.privateKey);
+    await renewAcademyInstallationLicence(
+      {
+        ...options,
+        expected: upgrade,
+        previousEnvelope: envelope(upgrade),
+        envelope: envelope(standard),
+      },
+      sql,
+    );
+    assert.equal(await prepare(examPending), null);
+    assert.equal(
+      (await prepare(shared)).event.type,
+      "course.material_published",
+    );
+    const downgradedHistory = (await list(admin, company)).find(
+      ({ destination }) => destination === "licence-sync",
+    );
+    assert.equal(
+      downgradedHistory.deliveries.find(({ id }) => id === examPending.id)
+        .state,
+      "cancelled",
+    );
+
+    const restored = {
+      ...standard,
+      issued_at: date(-0.125),
+      starts_at: date(-0.0625),
+      modules: ["lms"],
+    };
+    await renewAcademyInstallationLicence(
+      {
+        ...options,
+        expected: upgrade,
+        previousEnvelope: envelope(standard),
+        envelope: envelope(restored),
+      },
+      sql,
+    );
+    assert.equal(await prepare(examPending), null);
+    assert.equal(await lease("licence-sync"), null);
     console.log(
       "PASS",
       edition,

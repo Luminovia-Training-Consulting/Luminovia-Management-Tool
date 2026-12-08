@@ -5,6 +5,10 @@ import { accountRequest } from "../accounts/api";
 import { isDatabasePermissionDenied } from "../../lib/database-errors";
 import { requireOnline } from "../../lib/online";
 import { db } from "../../lib/supabase";
+import {
+  contactChoice,
+  deletionContactChoicesSchema,
+} from "./contact-choices-schema";
 
 const deletionAccessSchema = z.object({
   can_admin: z.boolean(),
@@ -40,9 +44,15 @@ const deletionPreviewSchema = z.object({
   ),
   can_confirm: z.boolean(),
   expires_at: z.string().datetime({ offset: true }),
+  course_reference_links: z
+    .object({
+      support_ticket_ids: z.array(z.uuid()).max(5),
+      enquiry_id: z.uuid().nullable(),
+    })
+    .optional(),
   contact_reassignment: contactReassignmentCounts
     .extend({
-      replacements: z.array(z.object({ id: z.uuid(), name: z.string() })),
+      replacements: z.array(contactChoice).max(100),
       has_more: z.boolean(),
     })
     .optional(),
@@ -146,6 +156,31 @@ export const deletionPreviewQuery = (actor: string, kind: string, id: string) =>
     refetchOnReconnect: false,
   });
 
+/** Browse active replacement names in one current, actor-owned review. */
+export const deletionContactChoicesQuery = (
+  actor: string,
+  planId: string,
+  search: string,
+  after: string | null,
+) =>
+  queryOptions({
+    queryKey: ["deletions", "contact-choices", actor, planId, search, after],
+    queryFn: async ({ signal }) => {
+      requireOnline();
+      signal.throwIfAborted();
+      const { data, error } = await db()
+        .rpc("deletion_contact_choices", {
+          p_plan_id: planId,
+          p_search: search,
+          p_after_id: after,
+        })
+        .abortSignal(signal);
+      if (error) throw error;
+      return deletionContactChoicesSchema.parse(data);
+    },
+    retry: false,
+  });
+
 /** Change only the references reviewed in this contact plan. Deletion needs fresh consent. */
 export async function reassignOrganisationContact(
   plan: DeletionPreview,
@@ -156,9 +191,11 @@ export async function reassignOrganisationContact(
     plan.kind !== "organisation_contact" ||
     !plan.contact_reassignment ||
     (replacementId !== null &&
-      !plan.contact_reassignment.replacements.some(
-        ({ id }) => id === replacementId,
-      ))
+      (!z.uuid().safeParse(replacementId).success ||
+        (!plan.contact_reassignment.has_more &&
+          !plan.contact_reassignment.replacements.some(
+            ({ id }) => id === replacementId,
+          ))))
   )
     throw new Error("invalid_request");
   const { data, error } = await db().rpc("reassign_organisation_contact", {

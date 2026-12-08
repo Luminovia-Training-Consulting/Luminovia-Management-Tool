@@ -189,6 +189,60 @@ async function setupContact(read: () => unknown) {
 }
 
 describe("reassigning a referenced organisation contact", () => {
+  it("finds another replacement by name under the reviewed plan and still asks separately for deletion", async () => {
+    let current: typeof blockedContact | typeof eligibleContact = {
+      ...blockedContact,
+      contact_reassignment: {
+        ...blockedContact.contact_reassignment,
+        has_more: true,
+      },
+    };
+    state.rpc.mockImplementation((name: string) => {
+      if (name === "deletion_contact_choices")
+        return {
+          abortSignal: () =>
+            Promise.resolve({
+              data: { items: [otherReplacement], next_cursor: null },
+              error: null,
+            }),
+        };
+      current = eligibleContact;
+      return Promise.resolve({ data: contactCounts, error: null });
+    });
+    const { dialog, user } = await setupContact(() => current);
+    const search = await dialog.findByRole("searchbox", {
+      name: "Aktive Kontakte nach Namen suchen",
+    });
+    await user.type(search, "alternate");
+    expect(state.rpc).not.toHaveBeenCalled();
+    await user.click(dialog.getByRole("button", { name: "Kontakte suchen" }));
+    const option = await dialog.findByRole("option", {
+      name: otherReplacement.name,
+    });
+    await user.selectOptions(
+      dialog.getByRole("combobox", { name: "Ersatzkontakt" }),
+      option,
+    );
+    expect(state.rpc).toHaveBeenCalledWith("deletion_contact_choices", {
+      p_plan_id: blockedContact.plan_id,
+      p_search: "alternate",
+      p_after_id: null,
+    });
+    await user.click(
+      dialog.getByRole("button", { name: "Zuordnungen übertragen" }),
+    );
+    expect(state.rpc).toHaveBeenCalledWith("reassign_organisation_contact", {
+      p_plan_id: blockedContact.plan_id,
+      p_replacement_id: otherReplacement.id,
+    });
+    expect(await dialog.findByRole("checkbox")).not.toBeChecked();
+    expect(state.request).not.toHaveBeenCalledWith(
+      "deletions/confirm",
+      "POST",
+      expect.anything(),
+    );
+  });
+
   it("suggests the sole replacement, applies reviewed assignments and waits for fresh deletion consent", async () => {
     let current = blockedContact as
       typeof blockedContact | typeof eligibleContact;
@@ -274,9 +328,7 @@ describe("reassigning a referenced organisation contact", () => {
       ).toBeDisabled();
       if (candidates.has_more)
         expect(
-          dialog.getByText(
-            "Additional active contacts are available in company administration.",
-          ),
+          dialog.getByRole("button", { name: "Show more contacts" }),
         ).toBeVisible();
       state.rpc.mockImplementation(async () => {
         resolved = true;

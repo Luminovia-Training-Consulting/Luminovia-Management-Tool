@@ -1,4 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
+import { z } from "zod";
+import { createPortalHttpHandler } from "../../../supabase/functions/portal-api/handler";
 import {
   portalHttpActions,
   portalHttpMethods,
@@ -66,14 +68,89 @@ describe("Portal HTTP aliases", () => {
             methods.add(method);
             expect(item[method]).toMatchObject({
               operationId: `http_${method}_${name}`,
-              responses: (paths[rpcPrefix + name].post as { responses: object })
-                .responses,
+              responses: Object.fromEntries(
+                Object.entries(
+                  (paths[rpcPrefix + name].post as { responses: object })
+                    .responses,
+                ).filter(([status]) => status.startsWith("2")),
+              ),
             });
           }
         }
         expect(methods).toEqual(new Set(["get", "put", "patch", "delete"]));
         expect(paths[rpcPrefix + "course_workspace"]).toHaveProperty("post");
       }
+    },
+  );
+
+  it.each([
+    { auth: true, code: "40001", status: 409, body: { code: "40001" } },
+    { auth: true, code: "54000", status: 500, body: { code: "54000" } },
+    {
+      auth: false,
+      code: "40001",
+      status: 401,
+      body: { error: "authentication_required" },
+    },
+  ])(
+    "documents the sanitized response for HTTP $status",
+    async ({ auth, code, status, body }) => {
+      const operation = "edit_forum_post";
+      const handler = createPortalHttpHandler({
+        backend,
+        publicKey: "fixture",
+        origins: [],
+        operations: portalHttpMethods,
+        putTargets: portalHttpPutTargets,
+        putVersions: portalHttpPutVersions,
+        transport: async (target) =>
+          String(target).endsWith("/auth/v1/user")
+            ? Response.json({ id: run })
+            : Response.json(
+                { code, message: "Fictional provider details" },
+                { status: 500 },
+              ),
+      });
+      const result = await handler(
+        new Request(
+          `${backend}${aliasPrefix}${operation}`.replace("/backend", ""),
+          {
+            method: "PUT",
+            headers: {
+              ...(auth && { Authorization: "Bearer fictional-session" }),
+              "Content-Type": "application/json",
+            },
+            body: JSON.stringify({ p_post_id: run, p_expected_version: 1 }),
+          },
+        ),
+      );
+      const actual = await result.json();
+      const { paths } = portalOpenApi(backend);
+      const alias = paths[aliasPrefix + operation].put as {
+        responses: Record<
+          number,
+          {
+            content: {
+              "application/json": { schema: Record<string, unknown> };
+            };
+          }
+        >;
+      };
+      const json = alias.responses[status].content;
+      expect(result.status).toBe(status);
+      expect(actual).toEqual(body);
+      expect(
+        z.fromJSONSchema(json["application/json"].schema).parse(actual),
+      ).toEqual(body);
+      expect(paths[rpcPrefix + operation].post).toMatchObject({
+        responses: {
+          "409": {
+            content: {
+              "application/json": { schema: { required: ["message", "code"] } },
+            },
+          },
+        },
+      });
     },
   );
 

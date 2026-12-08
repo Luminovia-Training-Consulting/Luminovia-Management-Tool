@@ -38,6 +38,7 @@ const fake = vi.hoisted(() => ({
   actor: "fictional-admin" as string | null,
   returnedInstallation: "c23c5015-398f-4d6a-9dd2-f7bb1d8b27ca",
   foreignCourse: false,
+  initialPassword: false,
   registerAvailable: false,
   attendanceVersion: 0,
   examRequired: false,
@@ -76,10 +77,18 @@ vi.mock("../lib/installation-brand", async (load) => {
 });
 vi.mock("../features/auth/auth-context", () => ({
   useAuth: () => ({
-    session: fake.actor && { user: { id: fake.actor } },
+    session: fake.actor && {
+      user: { id: fake.actor },
+      access_token: "fictional-session",
+    },
     loading: false,
     error: false,
   }),
+}));
+vi.mock("../features/auth/password-api", () => ({
+  saveNativePassword: async () => {
+    fake.initialPassword = false;
+  },
 }));
 vi.mock("../features/learning/course-chat-live", () => ({
   useCourseChatLive: vi.fn(),
@@ -91,6 +100,10 @@ vi.mock("../lib/supabase", () => ({
     from: fake.from,
     auth: {
       signOut: fake.signOut,
+      updateUser: async () => {
+        fake.initialPassword = false;
+        return { error: null };
+      },
       getSession: async () => ({
         error: null,
         data: {
@@ -203,6 +216,7 @@ beforeEach(async () => {
   fake.edition = "customer-self-hosted";
   fake.licence = "active";
   fake.actor = "fictional-admin";
+  fake.initialPassword = false;
   fake.signOut.mockReset().mockResolvedValue({ error: null });
   fake.returnedInstallation = fake.installation;
   fake.foreignCourse = false;
@@ -340,6 +354,7 @@ beforeEach(async () => {
           break;
         case "portal_access":
           if (!fake.profile) error = { code: "42501" };
+          else if (fake.initialPassword) error = { code: "PT428" };
           data = fake.profile;
           break;
         case "my_course_workspaces":
@@ -1883,3 +1898,60 @@ it.each([false, true])(
     );
   },
 );
+
+it("selects the exact course assignment after a signed-out learner authenticates", async () => {
+  const assignment = "ab628193-c26e-46ae-b00c-76c248b2df01";
+  fake.actor = null;
+  const page = open(
+    `/courses/${id}/workspace?assignment=${assignment}#course-submissions`,
+  );
+  expect(
+    await screen.findByRole("heading", { name: "Fictional Academy" }),
+  ).toBeVisible();
+  expect(fake.rpc).not.toHaveBeenCalledWith(
+    "course_workspace",
+    expect.anything(),
+  );
+
+  fake.actor = "fictional-learner";
+  page.rerender();
+  await waitFor(
+    () =>
+      expect(fake.rpc).toHaveBeenCalledWith("course_assignments", {
+        p_run_id: id,
+        p_assignment_id: assignment,
+        p_offset: 0,
+      }),
+    { timeout: 5000 },
+  );
+});
+
+it("opens the requested Academy course section after required password setup", async () => {
+  fake.actor = null;
+  fake.initialPassword = true;
+  const page = open(`/courses/${id}/workspace#course-materials`);
+  expect(
+    await screen.findByRole("heading", { name: "Fictional Academy" }),
+  ).toBeVisible();
+  fake.actor = "fictional-learner";
+  page.rerender();
+  const password = await screen.findByLabelText("New password");
+  expect(fake.rpc).not.toHaveBeenCalledWith(
+    "course_workspace",
+    expect.anything(),
+  );
+
+  const user = userEvent.setup();
+  await user.type(password, "Fictional!Pass427");
+  await user.click(screen.getByRole("button", { name: "Set password" }));
+  await waitFor(
+    () => {
+      const materials = document.getElementById("course-materials");
+      expect(materials).toHaveFocus();
+      expect(
+        within(materials!).getByText("Scanned workbook.pdf"),
+      ).toBeVisible();
+    },
+    { timeout: 5000 },
+  );
+});

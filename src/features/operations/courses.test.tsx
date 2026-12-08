@@ -339,6 +339,25 @@ beforeEach(async () => {
           );
         return query;
       },
+      lte: (column: string, value: string) => {
+        if (table === "course_runs" && column === "created_at")
+          rows = (rows as CourseRun[]).filter(
+            ({ created_at }) => created_at !== undefined && created_at <= value,
+          );
+        return query;
+      },
+      or: (filter: string) => {
+        const match = /^created_at\.lt\.([^,]+),id\.gt\.(.+)$/.exec(filter);
+        if (table !== "course_runs" || !match)
+          throw new Error("Unexpected course directory cursor");
+        const [, time, id] = match;
+        rows = (rows as CourseRun[]).filter(
+          (entry) =>
+            (entry.created_at !== undefined && entry.created_at < time) ||
+            entry.id > id,
+        );
+        return query;
+      },
       range: (from: number, to: number) => ({
         abortSignal: async () =>
           metadata?.() ?? {
@@ -1689,7 +1708,7 @@ it.each([
       );
     });
     const link = await screen.findByRole("link", {
-      name: `Fortschritt für ${template.title} öffnen`,
+      name: `75% Kursbereitschaft 3 von 4 Schritten erledigt – ${template.title}`,
     });
     expect(link).toHaveAttribute("href", `/readiness/${runId}`);
     expect(within(link).getByRole("progressbar")).toHaveAttribute(
@@ -3218,18 +3237,22 @@ describe("course form failure and confirmation boundaries", () => {
   });
 });
 
-it("loads a course beyond the first thousand results within the actor scope", async () => {
-  state.tables.course_runs = Array.from({ length: 1001 }, (_, index) => ({
+it("keeps creation-time ties and fractional precision through every course page", async () => {
+  const fixtures = Array.from({ length: 1001 }, (_, index) => ({
     ...run,
-    id: String(index),
+    id: `c2000000-0000-4000-8000-${String(index).padStart(12, "0")}`,
+    created_at:
+      index < 251
+        ? "2030-04-01T07:00:00.123455+00:00"
+        : "2030-04-01T07:00:00.123454+00:00",
   }));
+  state.tables.course_runs = fixtures;
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
   clients.push(client);
   const result = await client.fetchQuery(runsQuery(actor));
-  expect(result).toHaveLength(1001);
-  expect(result.at(-1)?.id).toBe("1000");
+  expect(result).toEqual(fixtures);
   expect(state.from).toHaveBeenCalledTimes(5);
 });
 
@@ -3685,6 +3708,12 @@ it("prioritizes published courses and makes dated drafts separately filterable",
   expect(
     archive.compareDocumentPosition(remove) & Node.DOCUMENT_POSITION_FOLLOWING,
   ).toBeTruthy();
+  archive.focus();
+  await userEvent.keyboard("{Escape}");
+  expect(card.querySelector(".course-card-more")).not.toHaveAttribute("open");
+  expect(
+    within(card).getByText("Weitere Aktionen", { selector: "summary" }),
+  ).toHaveFocus();
 });
 
 it("still opens a course detail from a bookmark outside the first page", async () => {

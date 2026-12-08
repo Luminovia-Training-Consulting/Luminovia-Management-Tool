@@ -13,7 +13,13 @@ import { OfflineSchedule } from "../calendar/offline";
 import { portalInternalEdition } from "../../lib/installation-brand";
 import type { ReactNode } from "react";
 
-export function PortalAccess({ children }: { children: ReactNode }) {
+export function PortalAccess({
+  children,
+  stayAfterSetup,
+}: {
+  children: ReactNode;
+  stayAfterSetup?: boolean;
+}) {
   const { session } = useAuth();
   const { t, i18n } = useTranslation();
   const online = useOnline();
@@ -46,7 +52,12 @@ export function PortalAccess({ children }: { children: ReactNode }) {
   if (access.isPending) return <Loading />;
   if (access.isError) return <ErrorState retry={() => void access.refetch()} />;
   if (access.data === "password-setup")
-    return <Password onSetupComplete={access.refetch} />;
+    return (
+      <Password
+        onSetupComplete={access.refetch}
+        stayAfterSetup={stayAfterSetup}
+      />
+    );
   if (access.data === "authenticator")
     return <AuthenticatorGate actor={actor} onVerified={access.refetch} />;
   if (!access.data) {

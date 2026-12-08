@@ -20,10 +20,12 @@ export function AcademyCourseAccess({
   actor,
   children,
   onWriteAccessLost,
+  stayAfterSetup,
 }: {
   actor: string;
   children: (access: CourseAccess) => ReactNode;
   onWriteAccessLost?: () => void;
+  stayAfterSetup?: boolean;
 }) {
   const online = useOnline();
   const { i18n } = useTranslation();
@@ -40,6 +42,7 @@ export function AcademyCourseAccess({
       key={actor}
       actor={actor}
       onWriteAccessLost={onWriteAccessLost}
+      stayAfterSetup={stayAfterSetup}
     >
       {children}
     </OnlineAcademyCourseAccess>
@@ -50,10 +53,12 @@ function OnlineAcademyCourseAccess({
   actor,
   children,
   onWriteAccessLost,
+  stayAfterSetup,
 }: {
   actor: string;
   children: (access: CourseAccess) => ReactNode;
   onWriteAccessLost?: () => void;
+  stayAfterSetup?: boolean;
 }) {
   const { i18n } = useTranslation();
   const { session } = useAuth();
@@ -124,7 +129,12 @@ function OnlineAcademyCourseAccess({
     return <Loading />;
   if (query.isError) return <ErrorState retry={() => void query.refetch()} />;
   if (query.data === "password-setup")
-    return <Password onSetupComplete={query.refetch} />;
+    return (
+      <Password
+        onSetupComplete={query.refetch}
+        stayAfterSetup={stayAfterSetup}
+      />
+    );
   if (query.data === "authenticator")
     return <AuthenticatorGate actor={actor} onVerified={query.refetch} />;
   if (!query.data)

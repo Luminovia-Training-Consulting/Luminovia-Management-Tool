@@ -552,6 +552,30 @@ try {
         },
     );
     await check(
+        "Concurrent edits and replies serialize per discussion without losing confirmed versions",
+        async () => {
+            const currentThread = await value(a, "create_forum_thread", [
+                forumCategory, "Fictional concurrent discussion", JSON.stringify(doc("Original question")),
+            ]);
+            const otherPost = await value(b, "add_forum_post", [
+                currentThread, JSON.stringify(doc("Original answer")), randomUUID(),
+            ]);
+            const question = (await rows(a, "forum_posts", [currentThread]))[0];
+            await Promise.all([
+                value(a, "edit_forum_post", [question.id, JSON.stringify(doc("Updated question")), 1]),
+                value(b, "edit_forum_post", [otherPost, JSON.stringify(doc("Updated answer")), 1]),
+            ]);
+            await Promise.all([
+                value(a, "edit_forum_post", [question.id, JSON.stringify(doc("Revised question")), 2]),
+                value(a, "add_forum_post", [currentThread, JSON.stringify(doc("Fictional follow-up")), randomUUID()]),
+            ]);
+            assert.deepEqual(
+                (await rows(a, "forum_posts", [currentThread])).map(({version}) => version),
+                [3, 2, 1],
+            );
+        },
+    );
+    await check(
         "Reports are private to reporter/moderator, idempotent and resolvable only with permission",
         async () => {
             const post = (await rows(b, "forum_posts", [thread])).find(
@@ -572,6 +596,31 @@ try {
             assert.equal((await rows(admin, "forum_reports", [], "aal1")).length, 1);
             await value(admin, "resolve_forum_report", [report, true], "aal1");
             assert.equal((await rows(b, "forum_reports"))[0].status, "resolved");
+        },
+    );
+    await check(
+        "Older open reports remain in the moderation queue ahead of newer resolved history",
+        async () => {
+            const reportedThread = await value(a, "create_forum_thread", [
+                forumCategory, "Fictional older moderation queue", JSON.stringify(doc("Original question")),
+            ]);
+            await sql(`
+                with posts as (
+                    insert into public.forum_posts(thread_id, author_id, client_id, content, content_text, request_hash, created_at)
+                    select '${reportedThread}', '${a}', gen_random_uuid(), ${quote(JSON.stringify(doc("Historical post")))},
+                           'Historical post', 'fixture', clock_timestamp() - make_interval(hours => n)
+                    from generate_series(1, 201) n
+                    returning id, created_at
+                )
+                insert into public.forum_reports(post_id, reporter_id, reason, status, handled_by, created_at)
+                select id, '${b}', 'Historical report',
+                       case when row_number() over(order by created_at) = 1 then 'open' else 'resolved' end,
+                       '${admin}', created_at
+                from posts`);
+            const report = (await rows(admin, "forum_reports")).find(
+                (row) => row.thread_id === reportedThread && row.status === "open",
+            );
+            assert.ok(report, "resolved history must not hide an unresolved report");
         },
     );
     await check(

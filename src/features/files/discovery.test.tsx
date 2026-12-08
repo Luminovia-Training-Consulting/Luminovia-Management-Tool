@@ -381,6 +381,9 @@ it("requests an actual returned tuple cursor and deduplicates a row across loade
     .setup()
     .click(screen.getByRole("button", { name: "Weitere Dateien laden" }));
   expect(await screen.findByText(item(2).original_name)).toBeInTheDocument();
+  await waitFor(() =>
+    expect(screen.getByText(item(2).original_name).closest("li")).toHaveFocus(),
+  );
   expect(screen.getAllByText(item(1).original_name)).toHaveLength(1);
   expect(state.rpc).toHaveBeenLastCalledWith(
     "document_discovery",

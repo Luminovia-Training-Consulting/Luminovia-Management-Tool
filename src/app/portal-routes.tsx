@@ -43,10 +43,7 @@ import { permissionsQuery, userRolesQuery } from "../lib/queries";
 import { hasTeachingRole } from "../features/auth/internal-capabilities";
 import { canOpenPortalMaterials } from "../features/learning/portal-audience";
 import { isDatabasePermissionDenied } from "../lib/database-errors";
-import {
-  clientRequestPath,
-  parseClientRequestId,
-} from "../features/commercial/client-request-link";
+import { portalSignInDestination } from "./sign-in-destination";
 // The shared shell/provider and contextual actions already load this module.
 import { DeletionsPage } from "../features/deletions/deletions";
 
@@ -304,23 +301,17 @@ function Protected() {
   const location = useLocation();
   if (loading) return <Loading />;
   if (error) return <ErrorState />;
-  if (!isConfigured || !session) {
-    const requestId =
-      location.pathname === "/client"
-        ? parseClientRequestId(
-            new URLSearchParams(location.search).get("request"),
-          )
-        : undefined;
-    const path = location.pathname + location.search + location.hash;
-    // Keep only the validated order ID in local history for sign-in.
-    const state =
-      requestId && clientRequestPath(requestId) === path ? { requestId } : null;
-    return <Navigate to="/login" replace state={state} />;
-  }
+  const returnTo = portalSignInDestination(
+    location.pathname + location.search + location.hash,
+  );
+  if (!isConfigured || !session)
+    return (
+      <Navigate to="/login" replace state={returnTo ? { returnTo } : null} />
+    );
   // Auth clears remote queries separately. Remount private local state too
   // when a different account signs in through another tab/native Auth event.
   return (
-    <PortalAccess key={session.user.id}>
+    <PortalAccess key={session.user.id} stayAfterSetup={Boolean(returnTo)}>
       <Outlet />
     </PortalAccess>
   );
@@ -328,13 +319,13 @@ function Protected() {
 
 function PortalLogin() {
   const { state } = useLocation();
-  const requestId = parseClientRequestId(state?.requestId);
+  const returnTo = portalSignInDestination(state?.returnTo);
   return (
     <div className="login-page">
       <div className="login-preferences">
         <Preferences />
       </div>
-      <Login returnPath={requestId ? clientRequestPath(requestId) : "/"} />
+      <Login returnPath={returnTo ?? "/"} />
     </div>
   );
 }

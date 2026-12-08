@@ -128,6 +128,21 @@ for (const edition of ["internal", "customer-managed", "customer-self-hosted"]) 
         await assert.rejects(list(learner, foreignRun), denied);
         assert.equal((await list(learner)).targets.length, 3, "A currently enrolled learner can review after the last session");
         assert.equal((await list(company)).targets.length, 2);
+
+        if (edition === "internal") {
+            const classes = (who) => rpc(who, "course_class_options", run);
+            const restricted = await rpc(admin, "save_assignment_customer_settings", "management_only", 168, 0);
+            assert.equal((await classes(teacher)).current, null);
+            const targets = (await list(teacher)).targets;
+            assert.equal(targets.find(({subject_id}) => subject_id === classId).label, "");
+            assert.ok(!targets.some(({subject_id}) => subject_id === organisation));
+            for (const who of [admin, company, learner]) {
+                assert.equal((await classes(who)).current.name, "Fictional class");
+            }
+            await rpc(admin, "save_assignment_customer_settings", "scheduled", 168, restricted.revision);
+            assert.equal((await classes(teacher)).current.name, "Fictional class");
+            assert.equal((await list(teacher)).targets.find(({subject_id}) => subject_id === classId).label, "Fictional class");
+        }
         assert.deepEqual(new Set((await list(teacher)).targets.map(({subject_id}) => subject_id)), new Set([run, organisation, classId, learner, peerLearner, legacyLearner]));
         await assert.rejects(save(learner, "company", "lecturer", teacher), denied);
         await assert.rejects(save(learner, "learner", "lecturer", foreignTeacher), denied);

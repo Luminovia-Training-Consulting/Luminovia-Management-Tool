@@ -40,6 +40,7 @@ import {
 import { DownloadButton } from "./resources";
 import { uploadAcademyCourseMaterial, uploadDocument } from "../files/api";
 import { courseCompetenciesSchema } from "./competency-schema";
+import { courseOptionLabel, type CourseOption } from "./course-option-label";
 
 const pageSize = 24;
 const categories = ["material", "report"] as const;
@@ -1100,12 +1101,12 @@ export function MaterialLibrary({
   academy: boolean;
   canBrowseCatalogue: boolean;
 }) {
-  const { t } = useTranslation("learning");
+  const { t, i18n } = useTranslation("learning");
   const id = useId();
   const cache = useQueryClient();
   const filter = useRef<HTMLSelectElement>(null);
   const [notice, setNotice] = useState("");
-  const [selection, setSelection] = useState<{ id: string; title: string }>();
+  const [selection, setSelection] = useState<CourseOption & { id: string }>();
   const [search, setSearch] = useState("");
   const [category, setCategory] = useState("");
   const activeCategory =
@@ -1185,13 +1186,13 @@ export function MaterialLibrary({
           >
             <option value="">{t("materialAllCourses")}</option>
             {selection && !courses.some((course) => course.id === courseId) && (
-              <option value={courseId}>{selection.title}</option>
+              <option value={courseId}>
+                {courseOptionLabel(selection, i18n.language)}
+              </option>
             )}
             {courses.map((course) => (
               <option key={course.id} value={course.id}>
-                {[course.title, course.organisation_name]
-                  .filter(Boolean)
-                  .join(" · ")}
+                {courseOptionLabel(course, i18n.language)}
               </option>
             ))}
           </select>
@@ -1280,7 +1281,13 @@ export function MaterialLibrary({
                     type="button"
                     variant="secondary"
                     onClick={() =>
-                      setSelection({ id: run, title: first.course_title })
+                      setSelection(
+                        courses.find(({ id: course }) => course === run) ?? {
+                          id: run,
+                          title: first.course_title,
+                          organisation_name: first.organisation_name,
+                        },
+                      )
                     }
                   >
                     {t("materialOnlyThisCourse")}

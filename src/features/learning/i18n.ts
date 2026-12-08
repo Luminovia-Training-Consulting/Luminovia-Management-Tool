@@ -540,6 +540,10 @@ const pairs: Record<string, [string, string]> = {
   ],
   workspaceExamReview: ["Klausuren korrigieren", "Mark exams"],
   workspaceResults: ["Klausurergebnisse", "Exam results"],
+  workspaceExamResultsPending: [
+    "Für diesen Kurs wurden noch keine Klausurergebnisse freigegeben.",
+    "No exam results have been released yet for this course.",
+  ],
   workspaceTextExamReviewHelp: [
     "Abgaben prüfen und Ergebnisse freigeben.",
     "Review submissions and release grades.",
@@ -1528,6 +1532,36 @@ const pairs: Record<string, [string, string]> = {
   answer: ["Antwort des Lehrteams", "Teaching team answer"],
   saveAnswer: ["Antwort speichern", "Save answer"],
   unanswered: ["Noch nicht beantwortet", "Not answered yet"],
+  courseQuestionsAll: ["Alle Kursfragen anzeigen", "Show all course questions"],
+  courseQuestionsEmpty: [
+    "Noch keine Kursfragen.",
+    "There are no course questions yet.",
+  ],
+  courseQuestionUnavailable: [
+    "Diese Kursfrage ist nicht verfügbar.",
+    "This course question is unavailable.",
+  ],
+  courseQuestionsMore: [
+    "Weitere Kursfragen laden",
+    "Load more course questions",
+  ],
+  courseQuestionsOffline: [
+    "Kursfragen sind nur online verfügbar.",
+    "Course questions are available online.",
+  ],
+  courseQuestionEditAnswer: [
+    "Antwort verfassen oder bearbeiten",
+    "Write or edit answer",
+  ],
+  courseQuestionCloseAnswer: ["Antwortformular schließen", "Close answer form"],
+  courseQuestionChanged: [
+    "Die Antwort wurde geändert. Prüfe den aktuellen Stand und öffne das Formular erneut.",
+    "The answer changed. Review the current answer and reopen the form.",
+  ],
+  courseQuestionFailed: [
+    "Speichern fehlgeschlagen. Dein Text bleibt im Formular.",
+    "Saving failed. Your text remains in the form.",
+  ],
   feedback: ["Kursfeedback & Qualität", "Course feedback & quality"],
   feedbackPolicy: [
     "Nach Kursende kannst du Feedback abgeben. Die Berechtigungsprüfung speichert deine Identität geschützt. Die normale Auswertung zeigt erst ab drei Rückmeldungen Durchschnitt und Kommentare ohne Namen oder Zeitstempel. Freitext kann dich selbst erkennbar machen; vermeide persönliche Angaben.",

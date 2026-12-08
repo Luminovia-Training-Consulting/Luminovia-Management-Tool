@@ -4,6 +4,7 @@
  */
 import { afterEach, expect, it, vi } from "vitest";
 import {
+  act,
   cleanup,
   fireEvent,
   render,
@@ -258,6 +259,68 @@ it("keeps optional publication planning beside the draft's offer actions", async
     }),
   ).toBeVisible();
 });
+it("confirms a reopened draft publication explicitly with the reviewed version", async () => {
+  await i18n.changeLanguage("en");
+  setup({ ...empty, version: 7 }, undefined, { ...job, status: "draft" });
+  const user = userEvent.setup();
+  const review = await screen.findByRole("button", {
+    name: "Review publication",
+  });
+  await user.click(review);
+  const dialog = screen.getByRole("dialog", { name: "Review publication" });
+  expect(within(dialog).getByText(job.title)).toBeVisible();
+  expect(
+    state.rpc.mock.calls.some(([name]) => name === "manage_job_offer"),
+  ).toBe(false);
+
+  await user.keyboard("{Escape}");
+  expect(dialog).not.toBeInTheDocument();
+  expect(review).toHaveFocus();
+  expect(
+    state.rpc.mock.calls.some(([name]) => name === "manage_job_offer"),
+  ).toBe(false);
+
+  await user.click(review);
+  await user.click(
+    within(screen.getByRole("dialog")).getByRole("button", { name: "Publish" }),
+  );
+  await waitFor(() =>
+    expect(state.rpc).toHaveBeenCalledWith(
+      "manage_job_offer",
+      expect.objectContaining({
+        p_job_id: job.id,
+        p_action: "published",
+        p_expected_version: 7,
+      }),
+    ),
+  );
+});
+
+it("requires reviewing the latest draft after another edit changes its version", async () => {
+  await i18n.changeLanguage("en");
+  const client = setup(empty, undefined, { ...job, status: "draft" });
+  const user = userEvent.setup();
+  await user.click(
+    await screen.findByRole("button", { name: "Review publication" }),
+  );
+  act(() =>
+    client.setQueryData(["job-lifecycle", "actor", job.id], {
+      ...empty,
+      version: 2,
+    }),
+  );
+  const dialog = screen.getByRole("dialog", { name: "Review publication" });
+  await waitFor(() =>
+    expect(
+      within(dialog).getByRole("button", { name: "Publish" }),
+    ).toBeDisabled(),
+  );
+  expect(within(dialog).getByText(/This offer changed/)).toBeVisible();
+  expect(
+    state.rpc.mock.calls.some(([name]) => name === "manage_job_offer"),
+  ).toBe(false);
+});
+
 it.each([
   {
     status: "published",

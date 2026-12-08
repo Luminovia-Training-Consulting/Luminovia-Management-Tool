@@ -733,7 +733,13 @@ const DocumentList = memo(function DocumentList({
       )}
       <ul className="document-list">
         {visibleFiles.map((file) => (
-          <li key={file.id}>
+          <li
+            key={file.id}
+            tabIndex={verificationEpoch === undefined ? undefined : -1}
+            data-document-row={
+              verificationEpoch === undefined ? undefined : file.id
+            }
+          >
             <div className="file-icon">
               <FolderOpen size={23} />
             </div>

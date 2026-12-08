@@ -94,6 +94,25 @@ await withTestDatabase("course_lesson_log", async ({actor, sql}) => {
     assert.equal(await sql("select count(*) from private.delivery_records"), "0");
     console.log("PASS immutable revisions, input-bound retries, own-company sharing and retained-only evidence");
 
+    // Signed revisions remain immutable regardless of which parent is selected.
+    // The preview detects them before creating a destructive execution receipt.
+    for (const [kind, target] of [
+        ["course_run", run], ["assignment", claim], ["job", job],
+        ["organisation", org], ["account", teacher],
+    ]) {
+        const plan = await rpc(admin, "deletion_preview", [q(kind), q(target)]);
+        assert.equal(plan.can_confirm, false, kind);
+        assert.equal(plan.counts["private.course_lesson_log_versions"] ?? 0, 0, kind);
+        assert.ok(plan.blockers.some(({kind, count}) =>
+            kind === "private.course_lesson_log_versions" && count === 2));
+        await assert.rejects(rpc(admin, "deletion_confirm", [
+            q(plan.plan_id), q(randomUUID()), q("DELETE"),
+        ]), /23503/);
+    }
+    assert.equal(await sql("select count(*) from private.deletion_operations"), "0");
+    assert.equal(await sql("select count(*) from private.course_lesson_log_versions"), "2");
+    console.log("PASS signed lesson history blocks every affected deletion before confirmation");
+
     const extraRun = randomUUID(), extraJob = randomUUID(), extraClaim = randomUUID(), extraSession = randomUUID();
     await sql(`
         insert into public.course_runs(id,template_id,organisation_id)

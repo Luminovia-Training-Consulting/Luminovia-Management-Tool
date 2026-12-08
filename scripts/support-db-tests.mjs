@@ -171,6 +171,42 @@ await withTestDatabase("support_test", async ({sql, actor}) => {
         },
     );
     await check(
+        "Public ticket activity notifies the current assignee or falls back to the current support team",
+        async () => {
+            const nextAssignee = randomUUID();
+            await sql(`insert into auth.users(id,email) values (${q(nextAssignee)},${q(`${nextAssignee}@example.invalid`)});
+                insert into public.user_roles values (${q(nextAssignee)},'lecturer')`);
+            const focused = await create(owner, {...payload, title: "Fictional support recipient handoff"});
+            const clear = () => sql(`update public.notifications set read_at=clock_timestamp()
+                where kind='support_update' and resource_id=${q(focused)}`);
+            const unread = async () => JSON.parse(await sql(`select coalesce(jsonb_agg(user_id order by user_id),'[]')
+                from public.notifications where kind='support_update' and resource_id=${q(focused)} and read_at is null`));
+            const assign = (userId, version) => change(admin, focused, "assign", {user_id: userId}, version);
+
+            await assign(support, 1);
+            await clear();
+            await assign(nextAssignee, 2);
+            assert.equal((await get(admin, focused)).assigned_to, nextAssignee);
+            assert.deepEqual(await unread(), [owner, nextAssignee].sort());
+
+            await clear();
+            await assign(null, 3);
+            assert.equal((await get(admin, focused)).assigned_to, null);
+            assert.deepEqual(await unread(), [owner, support, nextAssignee].sort());
+
+            await assign(nextAssignee, 4);
+            await clear();
+            await sql(`delete from public.user_roles where user_id=${q(nextAssignee)}`);
+            await assert.rejects(get(nextAssignee, focused), /Support access denied/);
+            await change(owner, focused, "reply", {body: "Fictional public follow-up"}, 5);
+            assert.equal((await get(admin, focused)).assigned_to, nextAssignee);
+            assert.deepEqual(await unread(), [admin, support].sort());
+            await clear();
+            await change(admin, focused, "internal_note", {body: "Fictional private note"}, 6);
+            assert.deepEqual(await unread(), []);
+        },
+    );
+    await check(
         "Partial support links preserve hidden references and legacy updates retain full-replacement semantics",
         async () => {
             const editor = randomUUID(), organisation = randomUUID(),

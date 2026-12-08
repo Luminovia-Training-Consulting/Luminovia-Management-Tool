@@ -65,6 +65,7 @@ function AuditReader({ actor, zone }: { actor: string; zone: string }) {
     id = useId();
   const cache = useQueryClient();
   const appliedSummary = useRef<HTMLDivElement>(null);
+  const pageSummary = useRef<HTMLSpanElement>(null);
   const [draft, setDraft] = useState(() => auditDraft(zone));
   const [filter, setFilter] = useState<AuditFilter>(() => ({
       ...draft,
@@ -291,6 +292,60 @@ function AuditReader({ actor, zone }: { actor: string; zone: string }) {
           </form>
         </ResultFilter>
       </div>
+      <div className="audit-pages">
+        <span ref={pageSummary} role="status" tabIndex={-1}>
+          {page.isError || (!online && !page.data)
+            ? t("pageUnavailable", { page: pageIndex + 1 })
+            : page.data
+              ? t("page", {
+                  page: pageIndex + 1,
+                  count: page.data.items.length,
+                })
+              : t("pageLoading", { page: pageIndex + 1 })}
+        </span>
+        <div className="audit-page-actions">
+          <Button
+            type="button"
+            variant="secondary"
+            disabled={!online || pageIndex === 0 || page.isFetching}
+            onClick={() => {
+              // Keep the new page position in focus while private rows are replaced.
+              pageSummary.current?.focus();
+              if (page.data) setActions(page.data.actions);
+              setPageIndex((value) => value - 1);
+            }}
+          >
+            {t("previous")}
+          </Button>
+          <Button
+            type="button"
+            variant="secondary"
+            disabled={
+              !online ||
+              page.isError ||
+              !page.data?.has_more ||
+              !page.data.next_cursor ||
+              page.isFetching
+            }
+            onClick={() => {
+              const reviewed = page.data;
+              if (!reviewed?.next_cursor) return;
+              pageSummary.current?.focus();
+              setActions(reviewed.actions);
+              // Use the exact server window for the entire cursor traversal.
+              if (pageIndex === 0)
+                setFilter({ ...filter, from: reviewed.from, to: reviewed.to });
+              setCursors([
+                ...cursors.slice(0, pageIndex + 1),
+                reviewed.next_cursor,
+              ]);
+              setPageIndex((value) => value + 1);
+            }}
+          >
+            {t("next")}
+          </Button>
+        </div>
+      </div>
       {!online && !page.data ? null : page.isError ? (
         <ErrorState retry={() => void page.refetch()} />
       ) : page.isPending ? (
@@ -359,50 +414,6 @@ function AuditReader({ actor, zone }: { actor: string; zone: string }) {
               ))}
             </ol>
           )}
-          <div className="audit-pages">
-            <Button
-              variant="secondary"
-              disabled={!online || pageIndex === 0 || page.isFetching}
-              onClick={() => {
-                setActions(page.data.actions);
-                setPageIndex((value) => value - 1);
-              }}
-            >
-              {t("previous")}
-            </Button>
-            <span aria-live="polite">
-              {t("page", {
-                page: pageIndex + 1,
-                count: page.data.items.length,
-              })}
-            </span>
-            <Button
-              variant="secondary"
-              disabled={
-                !online ||
-                !page.data.has_more ||
-                !page.data.next_cursor ||
-                page.isFetching
-              }
-              onClick={() => {
-                const cursor = page.data.next_cursor;
-                if (!cursor) return;
-                setActions(page.data.actions);
-                // Reuse the server's exact bounds; the tuple cursor avoids
-                // offset-based skips when newer events arrive between pages.
-                if (pageIndex === 0)
-                  setFilter({
-                    ...filter,
-                    from: page.data.from,
-                    to: page.data.to,
-                  });
-                setCursors([...cursors.slice(0, pageIndex + 1), cursor]);
-                setPageIndex((value) => value + 1);
-              }}
-            >
-              {t("next")}
-            </Button>
-          </div>
         </>
       )}
       <div className="audit-toolbar">

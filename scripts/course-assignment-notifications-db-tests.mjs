@@ -120,7 +120,10 @@ await withTestDatabase("course_assignment_notices", async ({ sql, actor }) => {
     const [item, extra] = await inbox(recipient);
     assert.equal(extra, undefined);
     assert.equal(item.title, definition.title);
-    assert.equal(item.href, `/courses/${run}/workspace#course-submissions`);
+    assert.equal(
+      item.href,
+      `/courses/${run}/workspace?assignment=${assignment}#course-submissions`,
+    );
     assert.equal(item.read_at, null);
     const serialized = JSON.stringify(item);
     assert.equal(serialized.includes(definition.instructions), false);

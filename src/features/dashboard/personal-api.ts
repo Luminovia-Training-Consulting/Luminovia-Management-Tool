@@ -2,6 +2,7 @@
 import { queryOptions } from "@tanstack/react-query";
 import { db } from "../../lib/supabase";
 import { requireOnline } from "../../lib/online";
+import { dashboardNextCoursePreparationSchema } from "../readiness/schema";
 import {
   dashboardPreferencesSchema,
   preparationSchema,
@@ -61,6 +62,28 @@ export const teachingDayQuery = (actor: string) =>
       return teachingDaySchema.parse(data);
     },
     staleTime: 15000,
+    retry: false,
+  });
+
+/** Read one assignment's next check using the shared readiness invalidation prefix. */
+export const dashboardNextCoursePreparationQuery = (
+  actor: string,
+  job: string,
+) =>
+  queryOptions({
+    queryKey: ["readiness", actor, "dashboard-next", job],
+    queryFn: async ({ signal }) => {
+      const { data, error } = await db()
+        .rpc(
+          "dashboard_next_course_preparation",
+          { p_job_id: job },
+          { get: true },
+        )
+        .abortSignal(signal);
+      if (error) throw error;
+      return dashboardNextCoursePreparationSchema.parse(data);
+    },
+    staleTime: 10000,
     retry: false,
   });
 

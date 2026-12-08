@@ -138,6 +138,7 @@ function mount(path = `/readiness/${run}`) {
     <QueryClientProvider client={client}>
       <MemoryRouter initialEntries={[path]}>
         <Routes>
+          <Route path="/lms" element={<CourseReadinessPage />} />
           <Route path="/readiness" element={<CourseReadinessPage />} />
           <Route path="/readiness/:id" element={<CourseReadinessPage />} />
         </Routes>
@@ -262,7 +263,7 @@ it("opens the readiness ring and switches between open and completed checks by k
   mount("/readiness");
   const user = userEvent.setup();
   const entry = await screen.findByRole("link", {
-    name: `Fortschritt für ${data[0].title} öffnen`,
+    name: `75% 3 von 4 Schritten erledigt – ${data[0].title}`,
   });
   expect(
     within(entry).getByRole("progressbar", {
@@ -316,6 +317,20 @@ it("opens the readiness ring and switches between open and completed checks by k
         name === "course_readiness" || name === "course_start_planning",
     ),
   ).toBe(true);
+});
+
+it("returns to the chosen LMS readiness tab and the same visible progress link", async () => {
+  mount("/lms?view=readiness");
+  const user = userEvent.setup();
+  const name = `75% 3 von 4 Schritten erledigt – ${data[0].title}`;
+  await user.click(await screen.findByRole("link", { name }));
+  const overview = await screen.findByRole("link", {
+    name: "Alle Vorbereitungen",
+  });
+  expect(overview).toHaveAttribute("href", "/lms?view=readiness");
+  await user.click(overview);
+  const opener = await screen.findByRole("link", { name });
+  await waitFor(() => expect(opener).toHaveFocus());
 });
 
 it("selects checklist filters by rotation without treating the drag as another click", async () => {

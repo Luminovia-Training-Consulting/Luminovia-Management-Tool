@@ -23,6 +23,8 @@ import {
 import { useOnline } from "../../lib/online";
 import { useAuth } from "./auth-context";
 import { AuthenticatorGate } from "./authenticator";
+import { checkedMutationSession } from "./mutation-session";
+import { saveNativePassword } from "./password-api";
 import { sessionCacheBoundary } from "./session-cache-boundary";
 
 /** Validate form input locally; the server independently enforces permissions, references and business-state constraints. */
@@ -66,15 +68,18 @@ export function PasswordRecovery() {
   return <Password />;
 }
 
-/** Change the current session's password and confirm only the successful SDK response. */
+/** Confirm the native password response under the initiating session before continuing. */
 export function Password({
   onSetupComplete,
+  stayAfterSetup = false,
 }: {
   onSetupComplete?: () => Promise<unknown>;
+  stayAfterSetup?: boolean;
 }) {
   const { t } = useTranslation();
   const navigate = useNavigate();
   const online = useOnline();
+  const { session } = useAuth();
   const [message, setMessage] = useState("");
   const [failed, setFailed] = useState(false);
   const {
@@ -97,14 +102,15 @@ export function Password({
           setMessage("");
           setFailed(false);
           try {
-            const { error } = await db().auth.updateUser(values);
-            if (!error && onSetupComplete) {
+            if (!session) throw new Error("account_changed");
+            await saveNativePassword(session, values.password);
+            if (onSetupComplete) {
               await onSetupComplete();
-              navigate("/", { replace: true });
+              await checkedMutationSession(session.user.id, session);
+              if (!stayAfterSetup) navigate("/", { replace: true });
               return;
             }
-            setFailed(Boolean(error));
-            setMessage(error ? "error" : "passwordSaved");
+            setMessage("passwordSaved");
           } catch {
             setFailed(true);
             setMessage("error");

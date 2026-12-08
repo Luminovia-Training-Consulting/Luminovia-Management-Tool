@@ -33,6 +33,7 @@ import {
 } from "lucide-react";
 import { useAuth } from "../auth/auth-context";
 import { isDatabasePermissionDenied } from "../../lib/database-errors";
+import { dateTime } from "../../lib/dates";
 import { db } from "../../lib/supabase";
 import { requireOnline, useOnline } from "../../lib/online";
 import { profileQuery } from "../../lib/queries";
@@ -424,11 +425,7 @@ function ForumPostView({
           <strong>{post.author_name}</strong>
           <small>
             <time dateTime={post.created_at}>
-              {new Intl.DateTimeFormat(i18n.language, {
-                dateStyle: "medium",
-                timeStyle: "short",
-                timeZone: zone,
-              }).format(new Date(post.created_at))}
+              {dateTime(post.created_at, i18n.language, zone)}
             </time>
             {post.edited_at ? ` · ${t("postEdited")}` : ""}
           </small>
@@ -621,7 +618,7 @@ function ForumPostView({
   );
 }
 
-/** Combine thread, paginated posts and confirmed subscription/moderation actions. */
+/** Refresh post bodies when the thread revision changes and preserve ongoing drafts. */
 function ForumThreadView({
   actor,
   thread: value,
@@ -637,10 +634,18 @@ function ForumThreadView({
   const online = useOnline();
   const client = useQueryClient();
   const { id } = value;
-  const posts = useQuery({
-    ...forumPostsQuery(actor, id),
-    refetchInterval: 10000,
-  });
+  const postsOptions = forumPostsQuery(actor, id);
+  const posts = useQuery(postsOptions);
+  const observedRevision = useRef(value.updated_at);
+  useEffect(() => {
+    if (observedRevision.current !== value.updated_at) {
+      observedRevision.current = value.updated_at;
+      void client.invalidateQueries({
+        queryKey: forumPostsQuery(actor, id).queryKey,
+        exact: true,
+      });
+    }
+  }, [actor, client, id, value.updated_at]);
   const profile = useQuery(profileQuery(actor));
   const [moderating, setModerating] = useState(false);
   const [replyPending, setReplyPending] = useState(false);
@@ -655,16 +660,15 @@ function ForumThreadView({
   const quote = useMutation({
     mutationFn: async (postId: string) => {
       requireOnline();
-      const { data, error } = await db().rpc("forum_posts", {
-        p_thread_id: id,
-      });
-      if (error || !Array.isArray(data))
-        throw error ?? new Error("unavailable");
-      const current = (data as ForumPost[]).find(
-        (post) => post.id === postId && !post.deleted_at,
-      );
-      if (!current) throw new Error("unavailable");
-      const text = documentText(current.content).trim();
+      const { data, error } = await db()
+        .from("forum_posts")
+        .select("content")
+        .eq("thread_id", id)
+        .eq("id", postId)
+        .is("deleted_at", null)
+        .maybeSingle();
+      if (error || !data) throw error ?? new Error("unavailable");
+      const text = documentText(data.content).trim();
       if (!text) throw new Error("unavailable");
       return text;
     },

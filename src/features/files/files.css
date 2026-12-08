@@ -145,6 +145,14 @@
   margin-top: 18px;
 }
 
+/* Deliberate list paging preserves a visible position after the action moves. */
+.file-discovery-pages > [role="status"]:focus-visible,
+.document-list > [data-document-row]:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: 3px;
+  border-radius: 0.375rem;
+}
+
 .file-organisation-form {
   display: grid;
   gap: 16px;

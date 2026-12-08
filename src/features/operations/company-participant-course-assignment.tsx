@@ -1,3 +1,4 @@
+/** Select individual authorised courses and return focus when a selection is removed. */
 import { useInfiniteQuery } from "@tanstack/react-query";
 import { useEffect, useId, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -34,6 +35,7 @@ export function CompanyParticipantCourseAssignment({
   const { t, i18n } = useTranslation("operations");
   const id = useId();
   const input = useRef<HTMLInputElement>(null);
+  const checkboxes = useRef(new Map<string, HTMLInputElement>());
   const [search, setSearch] = useState("");
   const [submittedSearch, setSubmittedSearch] = useState("");
   const [selection, setSelection] = useState<AssignableCompanyCourse[]>([]);
@@ -144,6 +146,11 @@ export function CompanyParticipantCourseAssignment({
                 <label>
                   <input
                     type="checkbox"
+                    ref={(element) => {
+                      if (element)
+                        checkboxes.current.set(course.run_id, element);
+                      else checkboxes.current.delete(course.run_id);
+                    }}
                     checked={checked}
                     disabled={pending || (atLimit && !checked)}
                     onChange={() => {
@@ -207,7 +214,14 @@ export function CompanyParticipantCourseAssignment({
                   aria-label={t("participantAssignDeselect", {
                     title: course.title,
                   })}
-                  onClick={() => remove(course.run_id)}
+                  onClick={() => {
+                    // This selection button disappears. Restore the original
+                    // checkbox if the current course search still shows it.
+                    (
+                      checkboxes.current.get(course.run_id) ?? input.current
+                    )?.focus();
+                    remove(course.run_id);
+                  }}
                 >
                   {t("remove", { ns: "translation" })}
                 </Button>

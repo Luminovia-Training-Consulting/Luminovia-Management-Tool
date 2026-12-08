@@ -412,6 +412,16 @@ try {
                 where pubname='supabase_realtime' and schemaname='public' and tablename='messages'`),
                 "{id,room_id}",
             );
+            assert.deepEqual(
+                JSON.parse(await sql(`select json_build_array(pubinsert,pubupdate,pubdelete,pubtruncate)
+                    from pg_publication where pubname='supabase_realtime'`)),
+                [true, true, false, false],
+            );
+            assert.deepEqual(
+                JSON.parse(await sql(`select json_agg(schemaname||'.'||tablename order by schemaname,tablename)
+                    from pg_publication_tables where pubname='supabase_realtime'`)),
+                ["public.chat_members", "public.course_chat_activity", "public.message_reactions", "public.messages"],
+            );
         },
     );
     await check(

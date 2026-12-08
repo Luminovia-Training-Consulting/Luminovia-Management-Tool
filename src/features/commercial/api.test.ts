@@ -92,6 +92,8 @@ describe("scoped commercial exports and totals", () => {
         ["EUR", 12.5],
       ]),
     ).toBe('\uFEFF"Währung","Betrag"\r\n"EUR","12.5"');
+    expect(csvCell(-12.5)).toBe('"-12.5"');
+    expect(csvCell("-12.5")).toBe(`"'-12.5"`);
   });
   it("keeps original currencies and stages separate with cent arithmetic", () => {
     expect(

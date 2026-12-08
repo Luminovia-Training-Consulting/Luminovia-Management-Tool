@@ -29,6 +29,7 @@ import { courseCardAccents } from "../../components/course-card-accent";
 import "../../components/course-card.css";
 import { useOnline } from "../../lib/online";
 import { dateTime } from "../../lib/dates";
+import { courseOptionLabel } from "./course-option-label";
 import { isDatabasePermissionDenied } from "../../lib/database-errors";
 import { permissionsQuery, userRolesQuery } from "../../lib/queries";
 import { useAuth } from "../auth/auth-context";
@@ -266,18 +267,7 @@ function CourseToolPicker({
               <option value="">{t("course")}</option>
               {courses.map((course) => (
                 <option key={course.id} value={course.id}>
-                  {[
-                    course.title,
-                    course.organisation_name,
-                    course.starts_at &&
-                      dateTime(
-                        course.starts_at,
-                        i18n.language,
-                        course.time_zone,
-                      ),
-                  ]
-                    .filter(Boolean)
-                    .join(" · ")}
+                  {courseOptionLabel(course, i18n.language)}
                 </option>
               ))}
             </select>

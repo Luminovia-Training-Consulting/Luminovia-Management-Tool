@@ -402,6 +402,7 @@ try {
         "timeout 1 bash -c '</dev/tcp/127.0.0.1/8000'",
     ]);
     const auth = compose.services.auth.environment;
+    assert.equal(auth.GOTRUE_LOG_LEVEL, "warn");
     assert.equal(auth.GOTRUE_DISABLE_SIGNUP, "true");
     assert.equal(auth.GOTRUE_PASSWORD_MIN_LENGTH, "8");
     // Docker Compose canonical output doubles literal dollar signs for safe re-evaluation.

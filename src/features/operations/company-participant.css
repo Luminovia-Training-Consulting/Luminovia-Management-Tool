@@ -167,14 +167,18 @@
     flex-basis: 100%;
   }
 
-  .dialog-content:has(.company-course-assignment) {
-    scroll-padding-block-end: 7rem;
+  /* The dialog body scrolls behind the two action rows on phones. */
+  .dialog-content:has(.company-course-assignment) > .dialog-body {
+    scroll-padding-block-end: 8rem;
   }
 
   .company-course-actions {
     position: sticky;
-    inset-block-end: 0;
-    padding-block-end: 0.25rem;
+    inset-block-end: calc(-1 * var(--dialog-inline-padding));
+    margin-inline: calc(-1 * var(--dialog-inline-padding));
+    margin-block-end: calc(-1 * var(--dialog-inline-padding));
+    padding-inline: var(--dialog-inline-padding);
+    padding-block-end: var(--dialog-inline-padding);
     background: var(--surface);
   }
 

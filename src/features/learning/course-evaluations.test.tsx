@@ -21,6 +21,12 @@ const difficulty: EvaluationTarget = {
   rater_role: "lecturer",
   label: "Fictional course",
 };
+const unnamedClass: EvaluationTarget = {
+  subject_kind: "class",
+  subject_id: "2577667a-5311-406d-b816-77a602f55d8a",
+  rater_role: "lecturer",
+  label: "",
+};
 const result = (data: unknown) => ({ data, error: null });
 const clients: QueryClient[] = [];
 
@@ -68,7 +74,7 @@ it("publishes the server-selected instructor rating and edits the confirmed vers
             result({
               completed: true,
               writable: true,
-              targets: [instructor, difficulty],
+              targets: [instructor, difficulty, unnamedClass],
               mine,
               summaries: [
                 {
@@ -95,6 +101,9 @@ it("publishes the server-selected instructor rating and edits the confirmed vers
   );
   const user = userEvent.setup();
   renderEvaluations();
+  expect(
+    await screen.findByRole("option", { name: "Class · as Instructors" }),
+  ).toHaveValue(`lecturer/class/${unnamedClass.subject_id}`);
   await user.click(await screen.findByRole("radio", { name: "4 stars" }));
   await user.type(
     screen.getByLabelText("Comment (optional)"),

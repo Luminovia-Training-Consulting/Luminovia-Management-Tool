@@ -141,6 +141,49 @@ test("customer events preserve the signed invoice ID and reject unrelated fields
   assert.deepEqual(inbox.rows(), [recorded]);
 });
 
+test("a retained receipt accepts an equivalent offset and preserves sub-millisecond precision", async (t) => {
+  const inbox = await fixture(t);
+  const previous = await inbox.listen();
+  const original = event({ occurred_at: "2026-03-01T10:00:00.123456+01:00" });
+  assert.equal(
+    (await deliver(previous.url, signedWebhook(original, secret))).status,
+    204,
+  );
+  await previous.close();
+
+  const { url } = await inbox.listen();
+  const offsetRetry = {
+    ...original,
+    occurred_at: "2026-03-01T09:00:00.123456+00:00",
+  };
+  assert.equal(
+    (await deliver(url, signedWebhook(offsetRetry, secret))).status,
+    204,
+  );
+  const wrongTime = {
+    ...offsetRetry,
+    occurred_at: "2026-03-01T09:00:00.123457+00:00",
+  };
+  assert.equal(
+    (await deliver(url, signedWebhook(wrongTime, secret))).status,
+    409,
+  );
+  const wrongResource = { ...offsetRetry, course_id: randomUUID() };
+  assert.equal(
+    (await deliver(url, signedWebhook(wrongResource, secret))).status,
+    409,
+  );
+  const invalidDate = {
+    ...offsetRetry,
+    occurred_at: "2026-02-29T09:00:00.123456+00:00",
+  };
+  assert.equal(
+    (await deliver(url, signedWebhook(invalidDate, secret))).status,
+    409,
+  );
+  assert.deepEqual(inbox.rows(), [original]);
+});
+
 test("parallel deliveries and a restart leave one durable receipt per event", async (t) => {
   const inbox = await fixture(t);
   const left = await inbox.listen();

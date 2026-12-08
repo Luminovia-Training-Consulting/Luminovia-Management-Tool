@@ -430,6 +430,63 @@ await withTestDatabase("permanent_deletion", async ({sql, actor}) => {
         assert.equal(await sql(`select count(*) from public.document_versions where id=${q(file.version_id)}`), "1");
         assert.equal(await sql(`select count(*) from public.personal_events where user_id=${q(owner)} and title=${q(day.title)} and import_key is not null`), "1");
     });
+
+    await check("Confirmed course deletion fences exact material links before workers remove them", async () => {
+        const [client, company, template, run, sibling, clientLink, hiddenLink, staffLink, siblingLink] =
+            Array.from({length: 9}, randomUUID);
+        await sql(`
+          insert into auth.users(id,email) values (${q(client)},'material-company@example.invalid');
+          insert into public.user_roles(user_id,role) values (${q(client)},'client');
+          insert into public.organisations(id,name) values (${q(company)},'Fictional material company');
+          insert into public.client_organisation_memberships(user_id,organisation_id) values (${q(client)},${q(company)});
+          insert into public.course_templates(id,title) values (${q(template)},'Fictional material course');
+          insert into public.course_runs(id,template_id,organisation_id)
+          values (${q(run)},${q(template)},${q(company)}),(${q(sibling)},${q(template)},${q(company)});
+        `);
+        const cleanMaterial = async (uploader, name) => {
+            const [file, version, request] = Array.from({length: 3}, randomUUID);
+            await sql(`
+              insert into public.documents(id,owner_id,uploaded_by,scope,kind,original_name,mime_type,size_bytes,status,client_id)
+              values (${q(file)},${q(uploader)},${q(uploader)},'personal','material',${q(name)},'text/plain',3,'clean',${q(request)});
+              insert into public.document_versions
+                (id,document_id,uploaded_by,client_id,version,object_path,original_name,mime_type,size_bytes,status,sha256)
+              values (${q(version)},${q(file)},${q(uploader)},${q(request)},1,
+                ${q(`${uploader}/${file}/${version}`)},${q(name)},'text/plain',3,'clean',${q("a".repeat(64))});
+              update public.documents set current_version_id=${q(version)} where id=${q(file)};
+            `);
+            return {file, version};
+        };
+        const customer = await cleanMaterial(client, "Fictional company material.txt");
+        const staff = await cleanMaterial(admin, "Fictional staff material.txt");
+        await sql(`
+          insert into private.course_resources(id,run_id,version_id,audience,category,created_by,ownership_kind)
+          values (${q(clientLink)},${q(run)},${q(customer.version)},'client','material',${q(client)},'company'),
+            (${q(hiddenLink)},${q(run)},${q(customer.version)},'participants','material',${q(client)},'company'),
+            (${q(staffLink)},${q(run)},${q(staff.version)},'staff','material',${q(admin)},'staff'),
+            (${q(siblingLink)},${q(sibling)},${q(staff.version)},'staff','material',${q(admin)},'staff');
+        `);
+        const customerWorkspace = () => call(client, "course_workspace", q(run));
+        const access = (who, resource) => call(who, "course_document_access", `'resource',${q(resource)}`);
+        const reuseTargets = (resource) => call(admin, "course_material_reuse_targets", `${q(resource)},''`);
+        assert.equal((await access(client, clientLink)).id, customer.version);
+        assert.equal((await customerWorkspace()).resources.find(({id}) => id === hiddenLink).version_id, null);
+        assert.ok((await reuseTargets(siblingLink)).some(({id}) => id === run));
+        assert.ok((await reuseTargets(staffLink)).some(({id}) => id === sibling));
+        const preview = await plan("course_run", run);
+        assert.equal(preview.can_confirm, true);
+        const operation = await confirm(preview);
+        assert.equal(operation.status, "pending");
+        assert.deepEqual((await customerWorkspace()).resources, []);
+        await expectCode(access(client, clientLink), "42501");
+        await expectCode(reuseTargets(staffLink), "42501");
+        assert.ok(!(await reuseTargets(siblingLink)).some(({id}) => id === run));
+        await expectCode(call(admin, "reuse_course_material", `${q(siblingLink)},${q(run)},false`), "42501");
+        assert.equal((await access(admin, siblingLink)).id, staff.version);
+        assert.equal(await actor(client, `select current_version_id from public.documents where id=${q(customer.file)}`), customer.version);
+        const execution = await permit(operation);
+        await worker("apply", key(operation, execution));
+        assert.equal((await worker("complete", `${key(operation, execution)},true,true`)).status, "completed");
+    });
     await check("Approved course deletion includes unused weighted grading policies and preserves used evidence", async () => {
         const [template, unused, sibling, reviewed, released, excused] = Array.from({length: 6}, randomUUID);
         const policy = (run, version = 1) => `insert into private.course_weighted_policies

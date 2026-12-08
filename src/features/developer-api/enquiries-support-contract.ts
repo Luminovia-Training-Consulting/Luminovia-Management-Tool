@@ -81,6 +81,7 @@ const enquiryCommands = {
         .optional(),
     }),
   ]),
+  unlink_course: z.strictObject({ run_id: id, reason: text(4000) }),
   note: z.strictObject({ note: text(4000) }),
 } satisfies Record<EnquiryAction, z.ZodType>;
 
@@ -252,7 +253,7 @@ export const enquiriesSupportPaths = {
     "readInstitutionEnquiry",
     "Institution enquiries",
     "Read an institution enquiry and its history",
-    "Requires current organisation management to see original contact, consent and enquiry history. The linked course run ID is null for callers without current course-management authority.",
+    "Requires current organisation management to see original contact, consent and enquiry history. The linked course run ID is null for callers without current course-management authority. The unlink flag identifies an unused, unpublished course that can return to enquiry review.",
     z.strictObject({ p_enquiry_id: id }),
     enquiryDetailSchema,
   ),
@@ -260,7 +261,7 @@ export const enquiriesSupportPaths = {
     "manageInstitutionEnquiry",
     "Institution enquiries",
     "Apply a reviewed enquiry action",
-    "Requires current organisation management. Conversion additionally requires course management, an already linked customer and a valid non-overlapping schedule in an IANA time zone. Conversion creates an unpublished course. Send a template ID or reviewed draft text. If neither is provided, the original topic and message become the draft. Every action returns the enquiry ID. Read the detail for the linked course ID. Reuse the request ID only for the identical action, payload and reviewed version.",
+    "Requires current organisation management. Conversion additionally requires course management, an already linked customer and a valid non-overlapping schedule in an IANA time zone. Conversion creates an unpublished course. Send a template ID or reviewed draft text. If neither is provided, the original topic and message become the draft. Unlink also requires course management, the exact unused unpublished course and a reason. It retains the enquiry and returns it to review. Every action returns the enquiry ID. Read the detail for the linked course ID. Reuse the request ID only for the identical action, payload and reviewed version.",
     commands("p_enquiry_id", enquiryCommands),
     id,
     { conflict: true, budget: "The enquiry version limit has been reached." },

@@ -15,7 +15,10 @@ const { rpc, auth } = vi.hoisted(() => ({
   rpc: vi.fn(),
   auth: { session: { user: { id: "taxonomy-actor" } } },
 }));
-vi.mock("../../lib/supabase", () => ({ db: () => ({ rpc }) }));
+const { topics } = vi.hoisted(() => ({ topics: vi.fn() }));
+vi.mock("../../lib/supabase", () => ({
+  db: () => ({ rpc, from: topics }),
+}));
 vi.mock("../auth/auth-context", () => ({ useAuth: () => auth }));
 const original: TaxonomyTopic = {
   id: "00000000-0000-0000-0000-000000000001",
@@ -31,7 +34,8 @@ const original: TaxonomyTopic = {
   related_courses: [{ id: "course-id", title: "Zugänglicher Kurs" }],
 };
 let manage = false,
-  rows: TaxonomyTopic[] = [];
+  rows: TaxonomyTopic[] = [],
+  parentRows: TaxonomyTopic[] = [];
 
 /** Model an awaitable SDK response with its chain method; this fixture makes no backend request. */
 function response(data: unknown, error: unknown = null) {
@@ -60,6 +64,29 @@ beforeEach(async () => {
   await i18n.changeLanguage("de");
   manage = false;
   rows = [original];
+  parentRows = [original];
+  topics.mockReset();
+  topics.mockImplementation(() => {
+    let count = 500;
+    let after: string | undefined;
+    const request = {
+      select: () => request,
+      order: () => request,
+      limit: (size: number) => {
+        count = size;
+        return request;
+      },
+      gt: (_field: string, value: string) => {
+        after = value;
+        return request;
+      },
+      abortSignal: () =>
+        response(
+          parentRows.filter(({ id }) => !after || id > after).slice(0, count),
+        ),
+    };
+    return request;
+  });
   rpc.mockReset();
   rpc.mockImplementation((name, args) => {
     if (name === "get_my_permissions")
@@ -166,7 +193,7 @@ describe("connected taxonomy screen", () => {
       await screen.findByRole("button", { name: "Eintrag erstellen" }),
     );
     await user.type(
-      screen.getByLabelText("Bezeichnung (Deutsch)"),
+      await screen.findByLabelText("Bezeichnung (Deutsch)"),
       "Neues Thema",
     );
     await user.type(
@@ -217,6 +244,31 @@ describe("connected taxonomy screen", () => {
       p_version: 0,
     });
   });
+  it("keeps a saved parent selectable beyond the first lightweight page", async () => {
+    manage = true;
+    const parent = {
+      ...original,
+      id: "00000000-0000-0000-0000-000000000999",
+      label_de: "Später übergeordneter Eintrag",
+    };
+    rows = [{ ...original, parent_id: parent.id }];
+    parentRows = [
+      ...Array.from({ length: 500 }, (_, index) => ({
+        ...original,
+        id: `00000000-0000-0000-0000-${String(index + 1).padStart(12, "0")}`,
+      })),
+      parent,
+    ];
+    const user = userEvent.setup();
+    mount();
+    await user.click(await screen.findByRole("button", { name: "Bearbeiten" }));
+    const field = await screen.findByLabelText("Übergeordneter Eintrag");
+    expect(field).toHaveValue(parent.id);
+    expect(screen.getByRole("option", { name: parent.label_de })).toBeVisible();
+    expect(topics).toHaveBeenLastCalledWith("topics");
+    expect(topics).toHaveBeenCalledTimes(2);
+  });
+
   it("keeps an unsaved edit visible after a real stale-version error", async () => {
     manage = true;
     const user = userEvent.setup();
@@ -228,7 +280,7 @@ describe("connected taxonomy screen", () => {
         ? response(null, { code: "40001" })
         : previous(name, args),
     );
-    await user.clear(screen.getByLabelText("Bezeichnung (Deutsch)"));
+    await user.clear(await screen.findByLabelText("Bezeichnung (Deutsch)"));
     await user.type(
       screen.getByLabelText("Bezeichnung (Deutsch)"),
       "Mein Entwurf",

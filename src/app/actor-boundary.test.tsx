@@ -24,6 +24,7 @@ import "../lib/i18n";
 const state = vi.hoisted(() => ({
   actor: "actor-a",
   hasSession: true,
+  initialPassword: false,
   roles: ["lecturer"],
   permissions: [] as string[],
   callback: null as
@@ -53,6 +54,21 @@ vi.mock("../lib/supabase", () => ({
     },
   },
   db: () => ({
+    auth: {
+      getSession: async () => ({
+        data: {
+          session: {
+            user: { id: state.actor },
+            access_token: `fictional-${state.actor}`,
+          },
+        },
+        error: null,
+      }),
+      updateUser: async () => {
+        state.initialPassword = false;
+        return { error: null };
+      },
+    },
     rpc: async (name: string) => ({
       data:
         name === "portal_access"
@@ -62,7 +78,10 @@ vi.mock("../lib/supabase", () => ({
             : name === "knowledge_access"
               ? { can_author: !state.roles.includes("client") }
               : [],
-      error: null,
+      error:
+        name === "portal_access" && state.initialPassword
+          ? { code: "PT428" }
+          : null,
     }),
     from: (table: string) => {
       const builder: Record<string, unknown> = {};
@@ -94,6 +113,11 @@ vi.mock("../lib/supabase", () => ({
       return builder;
     },
   }),
+}));
+vi.mock("../features/auth/password-api", () => ({
+  saveNativePassword: async () => {
+    state.initialPassword = false;
+  },
 }));
 vi.mock("virtual:pwa-register/react", () => ({
   useRegisterSW: () => ({
@@ -177,6 +201,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
   state.actor = "actor-a";
   state.hasSession = true;
+  state.initialPassword = false;
   state.roles = ["lecturer"];
   state.permissions = [];
   state.callback = null;
@@ -189,8 +214,10 @@ afterEach(() => {
 
 /** Observe the Router URL without exposing it in the real recovery page. */
 function CurrentLocation() {
-  const { pathname, search } = useLocation();
-  return <output aria-label="Current location">{pathname + search}</output>;
+  const { pathname, search, hash } = useLocation();
+  return (
+    <output aria-label="Current location">{pathname + search + hash}</output>
+  );
 }
 
 /** Render the subject with local provider/router fixtures and an isolated QueryClient. */
@@ -300,6 +327,52 @@ it.each([
     expect(screen.getByLabelText("Current location")).toHaveTextContent(path);
   },
 );
+
+it.each([`/jobs/${readinessCourse}`, "/notifications"])(
+  "resumes the exact signed-out notification destination %s",
+  async (path) => {
+    state.hasSession = false;
+    setup(path);
+    await waitFor(() =>
+      expect(screen.getByLabelText("Current location").textContent).toBe(
+        "/login",
+      ),
+    );
+    await sessionEvent("SIGNED_IN", "actor-b");
+    await waitFor(() =>
+      expect(screen.getByLabelText("Current location").textContent).toBe(path),
+    );
+  },
+);
+
+it("opens the exact company receipt only after completing a required password setup", async () => {
+  const path = `/client?request=${readinessCourse}`;
+  state.hasSession = false;
+  state.initialPassword = true;
+  state.roles = ["client"];
+  setup(path);
+  await waitFor(() =>
+    expect(screen.getByLabelText("Current location").textContent).toBe(
+      "/login",
+    ),
+  );
+  await sessionEvent("SIGNED_IN", "actor-b");
+  const password = await screen.findByLabelText(
+    /^(Neues Passwort|New password)$/,
+  );
+  expect(clientPortalPage).not.toHaveBeenCalled();
+  expect(screen.getByLabelText("Current location").textContent).toBe(path);
+
+  const user = userEvent.setup();
+  await user.type(password, "Fictional!Pass427");
+  await user.click(
+    screen.getByRole("button", { name: /^(Passwort festlegen|Set password)$/ }),
+  );
+  expect(
+    await screen.findByRole("heading", { name: "Fictional company workspace" }),
+  ).toBeVisible();
+  expect(screen.getByLabelText("Current location").textContent).toBe(path);
+});
 
 it("keeps the default sign-in destination for an invalid order link", async () => {
   state.hasSession = false;

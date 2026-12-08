@@ -7,6 +7,7 @@ import { Button } from "../../components/ui/button";
 import { Loading, Notice } from "../../components/common";
 import { dateTime } from "../../lib/dates";
 import { useOnline } from "../../lib/online";
+import { useAuth } from "../auth/auth-context";
 import {
   clearOfflineSchedule,
   offlineScheduleRevision,
@@ -30,6 +31,7 @@ export function OfflineSchedule({
 }) {
   const { t, i18n } = useTranslation("calendarSubscriptions"),
     online = useOnline();
+  const { session } = useAuth();
   const version = useSyncExternalStore(
     subscribeOfflineSchedule,
     offlineScheduleRevision,
@@ -69,7 +71,9 @@ export function OfflineSchedule({
     );
     return () => window.clearTimeout(timer);
   }, [snapshot]);
-  const save = useMutation({ mutationFn: () => refreshOfflineSchedule(actor) }),
+  const save = useMutation({
+      mutationFn: () => refreshOfflineSchedule(actor, session),
+    }),
     clear = useMutation({ mutationFn: clearOfflineSchedule });
   const content = (
     <>

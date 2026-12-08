@@ -96,7 +96,17 @@ await withTestDatabase("session_attendance", async ({sql, actor}) => {
     assert.equal((await register(admin)).rows[0].status,"excused");
     assert.equal(await sql(`select state from private.course_attendance
       where session_id=${q(session)} and user_id=${q(participant)}`),"absent");
-    assert.equal((await register(company)).history.length,2);
+    const companyRegister = await register(company);
+    assert.deepEqual(companyRegister.history, []);
+    assert.equal(companyRegister.rows[0].status, "excused");
+    assert.equal(companyRegister.rows[0].version, 2);
+    for (const staff of [teacher, admin]) {
+        const {history} = await register(staff);
+        assert.equal(history.length, 2);
+        assert.equal(history[0].actor_id, company);
+        assert.equal(history[0].reason, "Medical excuse");
+        assert.equal(history[0].old_state.staff_note, "Arrived on time");
+    }
     await rpc(teacher,"course_workspace_action",[q(run),q("attendance_verify"),
         q(JSON.stringify({session_id:session,user_id:participant,state:"attended",minutes:60,reason:"Legacy correction"})),"2"]);
     assert.equal((await register(company)).rows[0].status,"present");

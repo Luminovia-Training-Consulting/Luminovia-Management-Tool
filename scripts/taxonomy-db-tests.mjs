@@ -487,3 +487,46 @@ await withTestDatabase(
     },
     {migrationsThrough: "20261115180559"},
 );
+await withTestDatabase("taxonomy_current_scope", async ({ sql, actor }) => {
+    const [company, otherCompany, manager, learner, template, run, topic] =
+        Array.from({ length: 7 }, () => randomUUID());
+    await sql(`
+        insert into auth.users(id, email, email_confirmed_at)
+        values (${q(manager)}, 'fictional-manager@example.invalid', now()),
+               (${q(learner)}, 'fictional-learner@example.invalid', now());
+        insert into public.user_roles(user_id, role)
+        values (${q(manager)}, 'admin'), (${q(learner)}, 'client'), (${q(learner)}, 'participant');
+        insert into public.organisations(id, name)
+        values (${q(company)}, 'Fictional template tenant'), (${q(otherCompany)}, 'Other fictional tenant');
+        insert into public.client_organisation_memberships(user_id, organisation_id)
+        values (${q(learner)}, ${q(company)});
+        insert into public.course_templates(id, title)
+        values (${q(template)}, 'Fictional shared template');
+        insert into public.course_runs(id, template_id, organisation_id)
+        values (${q(run)}, ${q(template)}, ${q(company)}),
+               (gen_random_uuid(), ${q(template)}, ${q(otherCompany)});
+        insert into public.course_enrolments(course_run_id, user_id, enrolled_by) values (${q(run)}, ${q(learner)}, ${q(manager)});
+        insert into public.topics(id, label_de, label_en, kind)
+        values (${q(topic)}, 'Fiktionales Mandantenthema', 'Fictional tenant topic', 'topic');
+        insert into public.course_template_topics(template_id, topic_id) values (${q(template)}, ${q(topic)});
+    `);
+    const readableTemplate = () => actor(
+        learner,
+        `select count(*) from public.course_templates where id = ${q(template)}`,
+    );
+    const links = async () => JSON.parse(await actor(
+        learner,
+        `select public.taxonomy_catalogue('Fictional tenant topic')->0->'related_courses'`,
+    ));
+    assert.equal(await readableTemplate(), "0");
+    assert.deepEqual(await links(), []);
+
+    await actor(manager, `select public.set_company_premium(${q(company)}, true, 0, ${q(randomUUID())})`);
+    assert.equal(await readableTemplate(), "1");
+    assert.deepEqual((await links()).map(({ id }) => id), [template]);
+
+    await sql(`update public.course_enrolments set status = 'removed' where course_run_id = ${q(run)} and user_id = ${q(learner)}`);
+    assert.equal(await readableTemplate(), "0");
+    assert.deepEqual(await links(), []);
+    console.log("PASS Taxonomy links agree with current native course-template scope for Standard, Premium and removal");
+});

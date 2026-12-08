@@ -187,6 +187,23 @@ it("blocks the whole selection before making any deletion request when a course 
   expect(confirmations()).toHaveLength(0);
 });
 
+it("lets the operator request a fresh narrower review before any deletion", async () => {
+  const { user } = setup({ blockedId: courses[1].id });
+  const dialog = await review(user);
+  await user.click(
+    await dialog.findByRole("button", {
+      name: "Review eligible courses again (1)",
+    }),
+  );
+  await dialog.findByRole("checkbox");
+  expect(dialog.queryByText(courses[1].title)).not.toBeInTheDocument();
+  expect(dialog.getByRole("checkbox")).not.toBeChecked();
+  expect(confirmations()).toHaveLength(0);
+  await confirm(user, dialog);
+  await waitFor(() => expect(confirmations()).toHaveLength(1));
+  expect(confirmations()[0][2].plan_id).toBe(`plan-${courses[0].id}`);
+});
+
 it("keeps pending receipts and completes only the courses confirmed before a stop", async () => {
   const { client, onCompleted, user } = setup({
     pendingId: courses[1].id,

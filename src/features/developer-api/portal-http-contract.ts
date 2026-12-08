@@ -31,6 +31,40 @@ type HttpPaths = Record<
   Record<string, RpcPost & { parameters?: object[] }>
 >;
 
+/** The HTTP gateway drops provider messages, details and hints from every rejection. */
+function sanitizedGatewayResponse(description: string) {
+  return {
+    description,
+    content: {
+      "application/json": {
+        schema: {
+          oneOf: [
+            {
+              type: "object",
+              required: ["code"],
+              properties: {
+                code: {
+                  type: "string",
+                  pattern: "^(?:[A-Z0-9]{5}|PGRST[0-9]{3})$",
+                },
+              },
+              additionalProperties: false,
+            },
+            {
+              type: "object",
+              required: ["error"],
+              properties: {
+                error: { type: "string", pattern: "^[a-z][a-z0-9_]*$" },
+              },
+              additionalProperties: false,
+            },
+          ],
+        },
+      },
+    },
+  };
+}
+
 function gatewayError(description: string, code: string) {
   return {
     description,
@@ -40,9 +74,33 @@ function gatewayError(description: string, code: string) {
           type: "object",
           required: ["error"],
           properties: { error: { const: code } },
+          additionalProperties: false,
         },
       },
     },
+  };
+}
+
+/** Keep successful RPC projections and describe the actual redacted failure wire format. */
+function gatewayResponses(responses: RpcPost["responses"]) {
+  const unexpectedRejection = sanitizedGatewayResponse("Request rejected");
+  return {
+    "500": unexpectedRejection,
+    default: unexpectedRejection,
+    ...Object.fromEntries(
+      Object.entries(responses).map(([status, response]) => {
+        if (/^[23]/.test(status)) return [status, response];
+        const sanitized = sanitizedGatewayResponse(response.description);
+        return [
+          status,
+          {
+            ...response,
+            // Dedicated installations also document the ingress' text errors.
+            content: { ...response.content, ...sanitized.content },
+          },
+        ];
+      }),
+    ),
   };
 }
 
@@ -132,7 +190,7 @@ export function withPortalHttpAliases<T extends Paths>(
       ...source,
       operationId: `http_${verb}_${name}`,
       responses: {
-        ...source.responses,
+        ...gatewayResponses(source.responses),
         "405": {
           ...gatewayError(
             "Method is not enabled for this operation",
@@ -167,9 +225,8 @@ export function withPortalHttpAliases<T extends Paths>(
                 "unsupported_media_type",
               ),
             }),
-        "502": gatewayError(
-          "The native operation did not return JSON",
-          "upstream_unavailable",
+        "502": sanitizedGatewayResponse(
+          "The upstream service rejected the request or did not return JSON",
         ),
       },
       description: [

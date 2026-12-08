@@ -446,14 +446,16 @@ function CompanyClassRoster({
                         aria-label={t("removeName", {
                           name: person.display_name,
                         })}
-                        onClick={() =>
+                        onClick={() => {
+                          // This row may leave the roster after confirmation.
+                          heading.current?.focus();
                           mutation.mutate({
                             user: person.user_id,
                             target: null,
                             version: person.version,
                             roster: active.id,
-                          })
-                        }
+                          });
+                        }}
                       >
                         {t("remove")}
                       </Button>

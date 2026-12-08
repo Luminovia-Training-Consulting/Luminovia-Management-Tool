@@ -40,4 +40,17 @@ await withTestDatabase("retired_account_alias", async ({sql, actor}) => {
         await sql("select public.reserve_login_attempt(repeat('a',64))");
     assert.equal(await sql("select public.reserve_login_attempt(repeat('a',64))"), "f");
     console.log("PASS retired username operations, own display name and retained login throttling");
+
+    await sql(`insert into private.login_attempt_budget(identifier_hash,window_start,attempts)
+        select lpad(to_hex(i),64,'0'), now()-interval '2 hours', 1 from generate_series(1,5001) i;
+        insert into private.login_attempt_budget(identifier_hash,window_start,attempts)
+        values (repeat('b',64), now()-interval '30 minutes', 1);`);
+    assert.equal(await sql("select private.prune_login_attempt_budget()"), "5000");
+    assert.equal(await sql("select public.reserve_login_attempt(repeat('a',64))"), "f");
+    assert.equal(await sql("select private.prune_login_attempt_budget()"), "1");
+    assert.equal(await sql("select count(*) from private.login_attempt_budget"), "2");
+    assert.equal(await sql(`select count(*) from unnest(array['anon','authenticated','service_role']) role_name
+        where has_function_privilege(role_name,'private.prune_login_attempt_budget()','execute')
+           or has_function_privilege(role_name,'private.ensure_login_attempt_retention_schedule()','execute')`), "0");
+    console.log("PASS bounded cleanup removes aged login counters and preserves current quotas and role boundaries");
 });

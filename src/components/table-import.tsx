@@ -1,8 +1,12 @@
-import { useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
+import type { Session } from "@supabase/supabase-js";
 import { useTranslation } from "react-i18next";
 import { saveBlob } from "../lib/blob-download";
 import { downloadCsv } from "../lib/csv";
 import { useOnline } from "../lib/online";
+import { db } from "../lib/supabase";
+import { useAuth } from "../features/auth/auth-context";
+import { matchesNativeSession } from "../features/auth/session-cache-boundary";
 import {
   AttendanceImportError,
   readSpreadsheetCsv,
@@ -67,6 +71,15 @@ export function TableImport<T>({
   const { i18n } = useTranslation();
   const de = i18n.language.startsWith("de");
   const online = useOnline();
+  const { session } = useAuth();
+  const active = useRef(true);
+  const reviewSession = useRef<Session | null>(null);
+  useEffect(() => {
+    active.current = true;
+    return () => {
+      active.current = false;
+    };
+  }, []);
   const id = useId();
   const [rows, setRows] = useState<
     {
@@ -127,6 +140,7 @@ export function TableImport<T>({
   const [trigger, setTrigger] = useState<HTMLButtonElement | null>(null);
 
   async function prepare(file: File) {
+    reviewSession.current = session;
     setBusy(true);
     setRows([]);
     setCompleted(0);
@@ -190,15 +204,46 @@ export function TableImport<T>({
     }
   }
 
+  /** Each newly submitted row belongs to the account that prepared the preview. */
   async function confirm() {
     if (invalid || !online || busy) return;
+    const initial = reviewSession.current;
+    const isCurrent = async () => {
+      if (!active.current || !initial) return false;
+      try {
+        const { data, error } = await db().auth.getSession();
+        return (
+          active.current &&
+          !error &&
+          matchesNativeSession(initial, data.session)
+        );
+      } catch {
+        return false;
+      }
+    };
+    const retire = () => {
+      if (!active.current) return;
+      setRows([]);
+      setCompleted(0);
+      setFailed(null);
+      setBatchFailure(null);
+      setRepairable(new Set());
+      setError(true);
+      setStatus(
+        de
+          ? "Die Sitzung hat sich geändert. Wähle die Datei für eine neue Prüfung erneut aus."
+          : "The session changed. Select the file again to review it.",
+      );
+    };
     setBusy(true);
     setStatus("");
     setError(false);
     let confirmed = completed;
     try {
       if (saveBatch) {
+        if (!(await isCurrent())) return retire();
         const outcome = await saveBatch(rows.map(parsedValue));
+        if (!(await isCurrent())) return retire();
         setRows([]);
         setStatus(
           de
@@ -208,16 +253,20 @@ export function TableImport<T>({
         return;
       }
       for (const row of rows.slice(confirmed)) {
+        if (!(await isCurrent())) return retire();
         await save(parsedValue(row), row.key);
+        if (!active.current) return;
         setFailed(null);
         setCompleted(++confirmed);
       }
+      if (!(await isCurrent())) return retire();
       setStatus(
         de
           ? `${confirmed} Einträge angelegt.`
           : `Created ${confirmed} records.`,
       );
     } catch (cause) {
+      if (!(await isCurrent())) return retire();
       setError(true);
       if (saveBatch) {
         setBatchFailure(
@@ -240,16 +289,17 @@ export function TableImport<T>({
       }
     } finally {
       try {
-        await refresh();
+        if (await isCurrent()) await refresh();
       } catch {
-        setStatus((current) => {
-          const note = de
-            ? "Die Ansicht konnte nicht aktualisiert werden."
-            : "The view could not be refreshed.";
-          return current ? `${current} ${note}` : note;
-        });
+        if (active.current)
+          setStatus((current) => {
+            const note = de
+              ? "Die Ansicht konnte nicht aktualisiert werden."
+              : "The view could not be refreshed.";
+            return current ? `${current} ${note}` : note;
+          });
       }
-      setBusy(false);
+      if (active.current) setBusy(false);
     }
   }
 

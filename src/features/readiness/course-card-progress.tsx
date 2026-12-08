@@ -17,7 +17,11 @@ export function CourseCardProgress({ course }: { course: CourseReadiness }) {
     <Link
       className="course-preparation-entry"
       to={`/readiness/${course.id}`}
-      aria-label={t("openProgress", { title: course.title })}
+      aria-label={t("openProgress", {
+        percent: course.percentage,
+        progress: [t("title"), progress].join(" "),
+        title: course.title,
+      })}
     >
       <ProgressRing
         value={course.percentage}
@@ -25,8 +29,7 @@ export function CourseCardProgress({ course }: { course: CourseReadiness }) {
         valueText={progress}
       />
       <span>
-        <strong>{t("title")}</strong>
-        <small>{progress}</small>
+        <strong>{t("title")}</strong> <small>{progress}</small>
       </span>
       <ArrowUpRight size={16} aria-hidden="true" />
     </Link>

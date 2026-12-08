@@ -10,6 +10,28 @@ import {
   webhookBodyLimit,
 } from "./verify-company-course-webhook.mjs";
 
+// Date.parse truncates sub-millisecond digits. Compare the full fractional
+// part too so a repeated event ID cannot hide a different occurrence time.
+const webhookDateTime =
+  /^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2})(?:\.(\d{1,9}))?(Z|[+-]\d{2}:\d{2})$/;
+
+function occurrenceTime(value) {
+  const match = webhookDateTime.exec(value);
+  if (!match) return null;
+  const [, local, fraction = "", zone] = match;
+  const wallTime = new Date(local + "Z");
+  // JavaScript can roll invalid calendar dates into the next month.
+  if (
+    !Number.isFinite(+wallTime) ||
+    wallTime.toISOString().slice(0, 19) !== local
+  )
+    return null;
+  const second = Date.parse(local + zone);
+  return Number.isFinite(second)
+    ? second + "/" + fraction.padEnd(9, "0")
+    : null;
+}
+
 /**
  * A single committed row is both the receipt and the queued work. Each event ID
  * has one row even when deliveries overlap or the receiver restarts.
@@ -47,10 +69,18 @@ function openInbox(databasePath) {
             ? { course_id: event.course_id }
             : { invoice_id: event.invoice_id }),
         });
-        return (
-          insert.run(id, envelope, received).changes === 1 ||
-          existing.get(id)?.event_json === envelope
-        );
+        if (insert.run(id, envelope, received).changes === 1) return true;
+        const previous = existing.get(id)?.event_json;
+        if (!previous) return false;
+        if (previous === envelope) return true;
+        const retained = JSON.parse(previous);
+        // Older senders could render the same instant using another zone.
+        if (retained.occurred_at !== occurred_at) {
+          const time = occurrenceTime(occurred_at);
+          if (time === null || time !== occurrenceTime(retained.occurred_at))
+            return false;
+        }
+        return JSON.stringify({ ...retained, occurred_at }) === envelope;
       },
       close: () => database.close(),
     };

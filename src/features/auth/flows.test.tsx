@@ -5,7 +5,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { FunctionsHttpError } from "@supabase/supabase-js";
+import { FunctionsHttpError, type Session } from "@supabase/supabase-js";
 import { MemoryRouter } from "react-router-dom";
 import { Login } from "./login";
 import { Password } from "./password";
@@ -15,12 +15,16 @@ const fake = vi.hoisted(() => ({
   invoke: vi.fn(),
   setSession: vi.fn(),
   resetPasswordForEmail: vi.fn(),
-  updateUser: vi.fn(),
+  saveNativePassword: vi.fn(),
   verifyOtp: vi.fn(),
 }));
 const language = vi.hoisted(() => ({ prefix: "" }));
+const authState = vi.hoisted(() => ({ session: null as Session | null }));
 vi.mock("./auth-context", () => ({
-  useAuth: () => ({ session: null, loading: false, error: null }),
+  useAuth: () => ({ session: authState.session, loading: false, error: null }),
+}));
+vi.mock("./password-api", () => ({
+  saveNativePassword: fake.saveNativePassword,
 }));
 vi.mock("../../lib/supabase", () => ({
   isConfigured: true,
@@ -30,12 +34,28 @@ vi.mock("react-i18next", () => ({
   useTranslation: () => ({ t: (key: string) => `${language.prefix}${key}` }),
 }));
 
+const existingSession: Session = {
+  access_token: "fictional-access-token",
+  refresh_token: "fictional-refresh-token",
+  expires_in: 3600,
+  token_type: "bearer",
+  user: {
+    id: "51125d97-cd1f-44a6-a5c6-3988cffea101",
+    aud: "authenticated",
+    app_metadata: {},
+    user_metadata: {},
+    created_at: "2026-12-08T00:00:00Z",
+  },
+};
+
 beforeEach(() => {
   language.prefix = "";
+  authState.session = null;
   Object.values(fake).forEach((method) => method.mockReset());
   Object.values(fake).forEach((method) =>
     method.mockResolvedValue({ data: {}, error: null }),
   );
+  fake.saveNativePassword.mockResolvedValue(undefined);
   fake.invoke.mockResolvedValue({
     data: { access_token: "access", refresh_token: "refresh" },
     error: null,
@@ -87,6 +107,7 @@ describe("recoverable Auth request failures", () => {
     expect(fake.resetPasswordForEmail).not.toHaveBeenCalled();
   });
   it("translates the saved-password notice after language switching without repeating the mutation", async () => {
+    authState.session = existingSession;
     const page = view(<Password />);
     await userEvent.type(
       screen.getByLabelText("newPassword"),
@@ -103,22 +124,27 @@ describe("recoverable Auth request failures", () => {
       </MemoryRouter>,
     );
     expect(screen.getByRole("status")).toHaveTextContent("en:passwordSaved");
-    expect(fake.updateUser).toHaveBeenCalledTimes(1);
+    expect(fake.saveNativePassword).toHaveBeenCalledTimes(1);
   });
   it("rejects a seven-character password without calling Auth", async () => {
+    authState.session = existingSession;
     view(<Password />);
     await userEvent.type(screen.getByLabelText("newPassword"), "Aa1!aaa");
     await userEvent.click(screen.getByRole("button", { name: "setPassword" }));
-    expect(fake.updateUser).not.toHaveBeenCalled();
+    expect(fake.saveNativePassword).not.toHaveBeenCalled();
   });
   it("accepts an eight-character password through the password setup form", async () => {
+    authState.session = existingSession;
     view(<Password />);
     await userEvent.type(screen.getByLabelText("newPassword"), "Aa1!aaaa");
     await userEvent.click(screen.getByRole("button", { name: "setPassword" }));
     expect(await screen.findByRole("status")).toHaveTextContent(
       "passwordSaved",
     );
-    expect(fake.updateUser).toHaveBeenCalledWith({ password: "Aa1!aaaa" });
+    expect(fake.saveNativePassword).toHaveBeenCalledWith(
+      existingSession,
+      "Aa1!aaaa",
+    );
   });
   it("does not impose the new-password minimum on existing-account sign-in", async () => {
     view(<Login />);
@@ -240,6 +266,7 @@ describe("recoverable Auth request failures", () => {
   });
 
   it("clears an old password success before a rejected subsequent request", async () => {
+    authState.session = existingSession;
     view(<Password />);
     await userEvent.type(
       screen.getByLabelText("newPassword"),
@@ -249,12 +276,29 @@ describe("recoverable Auth request failures", () => {
     expect(await screen.findByRole("status")).toHaveTextContent(
       "passwordSaved",
     );
-    fake.updateUser.mockRejectedValueOnce(new Error("Transport unavailable"));
+    fake.saveNativePassword.mockRejectedValueOnce(
+      new Error("Transport unavailable"),
+    );
     await userEvent.click(screen.getByRole("button", { name: "setPassword" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("error");
     expect(screen.queryByRole("status")).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "setPassword" })).toBeEnabled();
   });
+
+  it.each([
+    "?code=unexchanged-code",
+    "?error_code=otp_expired",
+    "#error=access_denied",
+  ])(
+    "does not mistake an existing session for a completed callback (%s)",
+    (suffix) => {
+      authState.session = existingSession;
+      window.history.replaceState(null, "", `/auth/callback${suffix}`);
+      view(<AuthCallback />);
+      expect(screen.getByRole("alert")).toHaveTextContent("inviteInvalid");
+      expect(fake.verifyOtp).not.toHaveBeenCalled();
+    },
+  );
 
   it("redeems the account setup recovery token only after confirmation", async () => {
     const token = "B".repeat(32);

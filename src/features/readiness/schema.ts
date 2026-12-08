@@ -61,6 +61,38 @@ const readinessTaskSchema = z.object({
   version: z.number().int().positive(),
   can_complete: z.boolean(),
 });
+const readinessCheckCode = z.enum([
+  "lecturer",
+  "agreement",
+  "qualification",
+  "materials",
+  "delivery",
+  "customer",
+  "contact",
+  "sessions",
+  "instructions",
+  "access",
+  "teaching_outline",
+  "exam",
+  "tasks",
+]);
+const readinessResponsible = z.enum([
+  "management",
+  "company",
+  "lecturer",
+  "assignee",
+]);
+
+/** Small dashboard projection for one own confirmed assignment and its next check. */
+export const dashboardNextCoursePreparationSchema = z
+  .object({
+    id: uuid,
+    step: z
+      .object({ code: readinessCheckCode, responsible: readinessResponsible })
+      .nullable(),
+  })
+  .nullable();
+
 const readinessSchema = z.object({
   id: uuid,
   title: z.string(),
@@ -134,25 +166,11 @@ const readinessSchema = z.object({
   settings: readinessSettingsSchema,
   checks: z.array(
     z.object({
-      code: z.enum([
-        "lecturer",
-        "agreement",
-        "qualification",
-        "materials",
-        "delivery",
-        "customer",
-        "contact",
-        "sessions",
-        "instructions",
-        "access",
-        "teaching_outline",
-        "exam",
-        "tasks",
-      ]),
+      code: readinessCheckCode,
       applicable: z.boolean(),
       complete: z.boolean(),
       blocking: z.boolean(),
-      responsible: z.enum(["management", "company", "lecturer", "assignee"]),
+      responsible: readinessResponsible,
       href: localPath.nullable(),
     }),
   ),

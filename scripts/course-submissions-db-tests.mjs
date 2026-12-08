@@ -45,7 +45,7 @@ await withTestDatabase("course_submissions_test", async ({sql, actor}) => {
     const value = (item) => item === null ? "null" : typeof item === "string" ? q(item) : String(item);
     const call = (name, ...args) => `select to_jsonb(public.${name}(${args.map(value).join(",")}))`;
     const rpc = (who, name, ...args) => actor(who, call(name, ...args)).then(JSON.parse);
-    const list = (who, runId = run) => rpc(who, "course_submissions", runId, null);
+    const list = (who, runId = run, after = null) => rpc(who, "course_submissions", runId, after);
     const access = (who, version, runId = run, audit = false) => rpc(who, "course_submission_access", runId, version, audit);
     const reserve = (who, key, sha = digest, runId = run) =>
         rpc(who, "reserve_course_submission", runId, "lab.txt", "text/plain", 12, key, sha);
@@ -135,6 +135,12 @@ await withTestDatabase("course_submissions_test", async ({sql, actor}) => {
     assert.equal((await access(learner, draft.version_id)).version_id, draft.version_id);
     await assert.rejects(withdraw(learner, draft), denied);
     await enable(admin, true);
+    // Keep an ordinary file alongside the later timed exam so both
+    // projections exercise the same actual company membership removal.
+    const retainedOrdinary = await reserve(learner, randomUUID());
+    const retainedLease = await scan(retainedOrdinary, "begin", null, digest);
+    await scan(retainedOrdinary, "clean", retainedLease, digest, "Luminovia file format validation v1");
+    await scan(retainedOrdinary, "end", retainedLease);
     const removedDraft = await reserve(learner, randomUUID());
     const removedLease = await scan(removedDraft, "begin", null, digest);
     await sql(`update public.course_enrolments set status='completed' where course_run_id=${q(run)} and user_id=${q(learner)}`);
@@ -144,7 +150,7 @@ await withTestDatabase("course_submissions_test", async ({sql, actor}) => {
     await sql(`update public.course_enrolments set status='enrolled' where course_run_id=${q(run)} and user_id=${q(learner)}`);
     assert.equal(await withdraw(learner, draft), true);
     await assert.rejects(access(teacher, draft.version_id), denied);
-    assert.equal((await list(client)).entries.length, 0);
+    assert.deepEqual((await list(client)).entries.map(({version_id}) => version_id), [retainedOrdinary.version_id]);
     const retry = await scan(inFlight, "begin", null, digest);
     await rpc(admin, "set_company_premium", company, false, 1, randomUUID());
     await assert.rejects(scan(inFlight, "clean", retry, digest, "Luminovia file format validation v1"), denied);
@@ -173,7 +179,7 @@ await withTestDatabase("course_submissions_test", async ({sql, actor}) => {
         select to_jsonb(public.save_course_exam_schedule(${q(run)},'Timed exam',
           now()+interval ${q(visible)},now()+interval ${q(start)},now()+interval ${q(end)},60,${version}))
     `).then(JSON.parse);
-    const state = (who) => actor(who, call("course_exam_state", run)).then((raw) => raw ? JSON.parse(raw) : null);
+    const state = (who, runId = run) => actor(who, call("course_exam_state", runId)).then((raw) => raw ? JSON.parse(raw) : null);
     const examReserve = (who) => rpc(who, "reserve_course_exam_submission", run, "filled.txt", "text/plain", 12, randomUUID(), digest);
     let paperShare;
     const paperAccess = (who) => rpc(who, "course_document_access", "exam", paperShare);
@@ -326,6 +332,7 @@ await withTestDatabase("course_submissions_test", async ({sql, actor}) => {
     assert.deepEqual(await results(client, learner, company), {average: null, results: []});
     assert.deepEqual(await results(learner, null, null, run), {average: null, results: []});
     assert.equal(await grades(teacher, {}, 5, true), true);
+    assert.equal(await submit(learner, timed), submittedAt);
     await assert.rejects(importGrades(teacher, [reviewedGrade(learner, 86, 99)], 6), /PT409/);
     for (const result of [await results(learner), await results(teacher, learner), await results(client, learner, company)]) {
         assert.equal(result.average, 86);
@@ -376,13 +383,33 @@ await withTestDatabase("course_submissions_test", async ({sql, actor}) => {
     const previous = {average: 48, results: [history.results[1]]};
     const unavailable = {average: null, results: []};
     assert.deepEqual(await results(unrelated, learner, otherCompany, previousRun), previous);
+    const companyRow = (exam) => exam.rows.find(({participant_id}) => participant_id === learner);
+    assert.equal(companyRow(await state(unrelated, previousRun)).score, 48);
     await sql(`update public.course_enrolments set status='removed'
       where course_run_id=${q(previousRun)} and user_id=${q(learner)}`);
     assert.deepEqual(await results(unrelated, learner, otherCompany, previousRun), unavailable);
+    assert.equal(companyRow(await state(unrelated, previousRun)), undefined);
     await sql(`update public.course_enrolments set status='completed'
       where course_run_id in (${q(run)},${q(previousRun)}) and user_id=${q(learner)}`);
     assert.deepEqual(await results(client, learner, company, run), current);
     assert.deepEqual(await results(client, learner, company), current);
+    const companyCompletion = companyRow(await state(client));
+    assert.equal(companyCompletion.score, 86);
+    assert.equal(companyCompletion.file_name, null);
+    assert.equal(companyCompletion.version_id, null);
+    for (const who of [learner, teacher, client, admin]) {
+        assert.equal((await access(who, retainedOrdinary.version_id)).version_id, retainedOrdinary.version_id);
+    }
+    assert.equal((await list(client)).entries[0].can_withdraw, true);
+    assert.deepEqual((await list(client, run, retainedOrdinary.version_id)).entries, []);
+    // A withdrawn course row is distinct from an active company association.
+    await sql(`update public.course_enrolments set status='removed'
+      where course_run_id=${q(run)} and user_id=${q(learner)}`);
+    assert.deepEqual((await list(client)).entries, []);
+    await assert.rejects(withdraw(client, retainedOrdinary), denied);
+    await assert.rejects(access(teacher, retainedOrdinary.version_id), denied);
+    await sql(`update public.course_enrolments set status='completed'
+      where course_run_id=${q(run)} and user_id=${q(learner)}`);
 
     // The real company-removal command retains a completed enrolment and its
     // score. The former company loses the result via either public overload.
@@ -399,6 +426,20 @@ await withTestDatabase("course_submissions_test", async ({sql, actor}) => {
     assert.deepEqual(await results(teacher, learner, company, run), current);
     assert.deepEqual(await results(admin, learner, company, run), current);
     assert.deepEqual(await results(unrelated, learner, otherCompany, previousRun), previous);
+    assert.equal(companyRow(await state(client)), undefined);
+    assert.equal(companyRow(await state(unrelated, previousRun)).score, 48);
+    for (const who of [teacher, admin]) {
+        assert.equal(companyRow(await state(who)).score, 86);
+    }
+    for (const who of [client, teacher]) {
+        assert.deepEqual((await list(who)).entries, []);
+        await assert.rejects(list(who, run, retainedOrdinary.version_id), denied);
+        await assert.rejects(access(who, retainedOrdinary.version_id, run, true), denied);
+    }
+    await assert.rejects(access(unrelated, retainedOrdinary.version_id, previousRun), denied);
+    await assert.rejects(withdraw(client, retainedOrdinary), denied);
+    assert.equal((await list(admin)).entries[0].version_id, retainedOrdinary.version_id);
+    assert.equal((await access(admin, retainedOrdinary.version_id)).version_id, retainedOrdinary.version_id);
     assert.deepEqual(await results(learner), previous);
     console.log("PASS Company results distinguish current completions, withdrawn enrolments and retained former-participant grades");
 

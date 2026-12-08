@@ -1,5 +1,5 @@
 /** In-course management and self-withdrawal using the live Premium enrolment RPCs. */
-import { useId, useState } from "react";
+import { useId, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { useNavigate } from "react-router-dom";
@@ -53,11 +53,13 @@ export function CourseEnrolmentsPanel({
   const queryClient = useQueryClient();
   const online = useOnline();
   const fieldId = useId();
+  const heading = useRef<HTMLHeadingElement>(null);
   const [adding, setAdding] = useState(false);
   const [search, setSearch] = useState("");
   const [searchInput, setSearchInput] = useState("");
   const [selection, setSelection] = useState("");
   const [change, setChange] = useState<Change | null>(null);
+  const [returnFocusTo, setReturnFocusTo] = useState<HTMLElement | null>(null);
   const allowed = course.access.manager || course.access.client;
   const enrolmentsKey = ["course-enrolments", actor, course.id];
   const candidatesKey = ["course-enrolment-candidates", actor, course.id];
@@ -118,6 +120,8 @@ export function CourseEnrolmentsPanel({
     mutationFn: ({ participant, status }: Change) =>
       saveEnrolment(participant.user_id, status),
     onSuccess: async () => {
+      // The confirmed action can remove or disable the original control.
+      setReturnFocusTo(heading.current);
       setChange(null);
       setSelection("");
       await refreshEnrolments();
@@ -137,6 +141,7 @@ export function CourseEnrolmentsPanel({
   /** Reset the prior mutation result whenever a different command is reviewed. */
   const review = (intent: Change) => {
     save.reset();
+    setReturnFocusTo(null);
     setChange(intent);
   };
 
@@ -146,7 +151,9 @@ export function CourseEnrolmentsPanel({
       className="panel learning-panel course-enrolments"
       aria-labelledby={`${fieldId}-title`}
     >
-      <h2 id={`${fieldId}-title`}>{t("enrolmentAdmin")}</h2>
+      <h2 id={`${fieldId}-title`} ref={heading} tabIndex={-1}>
+        {t("enrolmentAdmin")}
+      </h2>
       {!online ? (
         <Notice>{t("enrolmentOffline")}</Notice>
       ) : (
@@ -322,6 +329,8 @@ export function CourseEnrolmentsPanel({
       <Dialog
         title={t("enrolmentAdmin")}
         open={change !== null}
+        closeDisabled={save.isPending}
+        returnFocusTo={returnFocusTo}
         onOpenChange={(open) => {
           if (!open && !save.isPending) setChange(null);
         }}

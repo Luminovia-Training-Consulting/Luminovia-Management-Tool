@@ -850,6 +850,10 @@ const pairs: Record<string, [string, string]> = {
     "The unpublished copy was created.",
   ],
   activeRunOrder: ["Aktiver Auftrag", "Active assignment"],
+  courseCompanyLocked: [
+    "Dieser Kurs gehört bereits zu einem Unternehmen. Sobald Kursdaten vorliegen, lässt sich die Zuordnung nicht mehr ändern.",
+    "This course already has records for its company. Its company assignment can no longer change.",
+  ],
   linkedRunConflict: [
     "Der verknüpfte Auftrag hat sich geändert oder schützt diese Angaben. Öffne die Kursbearbeitung erneut, um den aktuellen Stand zu laden.",
     "The linked assignment changed or protects these details. Reopen the course editor to load the current version.",

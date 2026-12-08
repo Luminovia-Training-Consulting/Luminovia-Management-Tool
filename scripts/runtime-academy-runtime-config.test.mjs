@@ -282,6 +282,7 @@ test(
         "api-gw": gateway,
         "api-ingress": ingress,
       } = withProfiles.services;
+      assert.equal(auth.environment.GOTRUE_LOG_LEVEL, "warn");
       assert.equal(auth.environment.GOTRUE_SITE_URL, identity.portal_origin);
       assert.equal(auth.environment.GOTRUE_SMTP_HOST, "127.0.0.1");
       assert.equal(

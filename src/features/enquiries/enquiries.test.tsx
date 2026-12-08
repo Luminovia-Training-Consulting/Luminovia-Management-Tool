@@ -1,5 +1,12 @@
 /** Component authority, consent/version and privacy regressions; actual SQL/HTTP are separate. */
-import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
+import {
+  act,
+  cleanup,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
@@ -289,6 +296,58 @@ describe("private connected website enquiry management", () => {
     await act(() => finish({ data: null, error: { code: "42501" } }));
     expect(await screen.findByText(/Anfragen erfordern/)).toBeInTheDocument();
     expect(screen.getByRole("dialog")).toBeInTheDocument();
+  });
+  it("allows explicit detachment of the reviewed draft and preserves the original enquiry", async () => {
+    const run = "44444444-4444-4444-8444-444444444444";
+    const original = enquiry.payload;
+    active = {
+      ...enquiry,
+      status: "converted",
+      version: 3,
+      course_run_id: run,
+    };
+    state.rpc.mockImplementation((name) => {
+      if (name === "enquiry_context") return response(context);
+      if (name === "enquiry_detail")
+        return response({
+          ...active,
+          can_unlink_course: Boolean(active.course_run_id),
+        });
+      if (name === "manage_enquiry") {
+        active = {
+          ...active,
+          course_run_id: null,
+          status: "reviewing",
+          version: 4,
+        };
+        return response(id);
+      }
+      return response(id);
+    });
+    mount();
+    const user = userEvent.setup();
+    await user.click(
+      await screen.findByRole("button", { name: "Kurszuordnung entfernen" }),
+    );
+    const dialog = screen.getByRole("dialog");
+    expect(dialog).toHaveTextContent(/Ursprüngliche Angaben/);
+    const submit = within(dialog).getByRole("button", {
+      name: "Kurszuordnung entfernen",
+    });
+    expect(submit).toBeDisabled();
+    await user.type(screen.getByLabelText("Begründung"), "Fictional reason");
+    await user.click(submit);
+    await screen.findByText("Der Server hat diese Aktion bestätigt.");
+    expect(screen.getByText(original.message)).toBeVisible();
+    expect(state.rpc).toHaveBeenCalledWith(
+      "manage_enquiry",
+      expect.objectContaining({
+        p_enquiry_id: id,
+        p_action: "unlink_course",
+        p_expected_version: 3,
+        p_payload: { run_id: run, reason: "Fictional reason" },
+      }),
+    );
   });
   it("keeps the original reviewed version through a background refresh and preserves a rejected draft", async () => {
     const { client } = mount();

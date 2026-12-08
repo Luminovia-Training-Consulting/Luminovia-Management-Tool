@@ -30,8 +30,11 @@ function targetRequest(target: EvaluationTarget) {
 
 function useEvaluationLabels() {
   const { t } = useTranslation("learning");
-  return (target: EvaluationTarget) =>
-    `${t(`evaluationKind.${target.subject_kind}`)} · ${target.label || t("evaluationFormerSubject")}`;
+  return (target: EvaluationTarget) => {
+    const kind = t(`evaluationKind.${target.subject_kind}`);
+    if (target.subject_kind === "class" && !target.label) return kind;
+    return `${kind} · ${target.label || t("evaluationFormerSubject")}`;
+  };
 }
 
 function EvaluationForm({

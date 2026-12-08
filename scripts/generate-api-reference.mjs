@@ -113,7 +113,7 @@ Send POST /functions/v1/human-login with JSON fields identifier and password. Th
 
 Paths below are relative to the configured Supabase API URL, not necessarily the website origin. Local development normally uses \`http://127.0.0.1:54321\`; a selfhost gateway can expose the API beneath \`/backend\`. Read \`VITE_SUPABASE_URL\` from the approved environment rather than hard-coding a deployment hostname.
 
-Use Supabase Auth for invitation-only password login, recovery, sessions and password/email changes. Protected operations check the current active account, database role and resource scope. Authenticated API requests carry the public \`apikey\` and \`Authorization: Bearer <user-access-token>\`. Service-role keys are server-only. Database roles, active status and current resource membership remain authoritative on every operation; neither user metadata nor a submitted user ID grants access.
+Use Supabase Auth for invitation-only password login, recovery, sessions and password/email changes. The portal submits authenticated password changes with the initiating account's native session and validates the returned account before updating the screen. Protected operations check the current active account, database role and resource scope. Authenticated API requests carry the public \`apikey\` and \`Authorization: Bearer <user-access-token>\`. Service-role keys are server-only. Database roles, active status and current resource membership remain authoritative on every operation; neither user metadata nor a submitted user ID grants access.
 
 ## HTTP methods for Portal workflows
 
@@ -310,7 +310,7 @@ Enrolment and reports require Premium LMS enabled for the internal company or an
 
 ## Company course webhooks
 
-The [worker and receiver contract](scripts/examples/README.md) describes scoped subscriptions, exact signed JSON, timestamp validation, delivery attempts and deduplication. The downloadable OpenAPI document includes the webhook receiver contract. Subscription creation returns a signing key once and is excluded from interactive Swagger requests.
+The [worker and receiver contract](scripts/examples/README.md) describes scoped subscriptions, exact signed JSON, timestamp validation, delivery attempts and deduplication. The downloadable OpenAPI document includes the webhook receiver contract. Subscription creation returns a signing key once and is excluded from interactive Swagger requests. Publishing a text-exam revision and changing a published course title enqueue the existing exam and course events. Retries serialize timestamps consistently in UTC. Scheduled maintenance and the delivery worker remove expired course webhook history. After an Academy downgrade, pending Premium exam and formal-completion events no longer deliver.
 
 The internal download also includes the customer accounting receiver contract and the explicitly authorised \`company_accounting_webhook_subscribe\` operation. Each accounting event carries its customer invoice ID, occurrence time, version and event ID. Amounts and documents remain available through authorised portal accounting views.
 

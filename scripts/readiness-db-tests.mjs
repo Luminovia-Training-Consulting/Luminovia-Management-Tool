@@ -263,6 +263,24 @@ await withTestDatabase("course_readiness", async ({sql, actor}) => {
         return {job, run, organisation, claim: claim?.claim_id, document};
     };
 
+    await check("Dashboard reads the exact current assignment's first outstanding readiness check", async () => {
+        const {job, run, claim} = await create({prepared: false, configured: false});
+        const next = async (who, selected = job) => JSON.parse(await actor(who,
+            `select coalesce(public.dashboard_next_course_preparation(${quoteSql(selected)}),'null'::jsonb)`,
+        ));
+        const incomplete = (await snap(run, teacher)).checks.filter(({applicable, complete}) => applicable && !complete);
+        const first = incomplete.find(({blocking}) => blocking) ?? incomplete[0];
+        assert.ok(first);
+        assert.deepEqual(await next(teacher), {id: run, step: {code: first.code, responsible: first.responsible}});
+        assert.equal(await next(peer), null);
+        assert.equal(await next(admin), null);
+        assert.equal(await next(teacher, randomUUID()), null);
+        const ready = await create();
+        assert.deepEqual(await next(teacher, ready.job), {id: ready.run, step: null});
+        await sql(`update public.assignment_sessions set released_at=now() where claim_id=${quoteSql(claim)}`);
+        assert.equal(await next(teacher), null);
+    });
+
     await check(
         "Mandatory defaults never mark an unassigned or unconfirmed course ready",
         async () => {

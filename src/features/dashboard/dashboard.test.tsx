@@ -146,7 +146,7 @@ beforeEach(async () => {
       as_of: ahead(0),
     },
     get_my_permissions: [],
-    course_readiness: [],
+    dashboard_next_course_preparation: null,
     analytics_report: {
       time_zone: "Australia/Brisbane",
       can_model_pipeline: false,
@@ -541,54 +541,10 @@ describe("role-aware dashboard previews", () => {
         ends_at: ahead(2.1),
       },
     ];
-    fake.rpcData.course_readiness = [
-      {
-        id: courseId,
-        title: "Fictional confirmed class",
-        organisation_name: "Fictional customer",
-        time_zone: "Europe/Berlin",
-        delivery_type: "online",
-        venue: "",
-        meeting_url: "",
-        starts_at: ahead(1),
-        ends_at: ahead(2.1),
-        status: "blocked",
-        percentage: 0,
-        applicable_count: 1,
-        completed_count: 0,
-        can_manage: false,
-        can_acknowledge: false,
-        settings: {
-          version: 1,
-          materials_required: true,
-          customer_required: false,
-          contact_required: false,
-          agreement_required: false,
-          instructions_required: false,
-          instructions: "",
-          instruction_version: 1,
-          meeting_url: "",
-          preparation_deadline: null,
-          sessions_confirmed: false,
-        },
-        checks: [
-          {
-            code: "delivery",
-            applicable: true,
-            complete: false,
-            blocking: true,
-            responsible: "company",
-            href: null,
-          },
-        ],
-        tasks: [],
-        lecturers: [],
-        responsible_people: [],
-        documents: [],
-        jobs: [assignment.job],
-        as_of: ahead(0),
-      },
-    ];
+    fake.rpcData.dashboard_next_course_preparation = {
+      id: courseId,
+      step: { code: "delivery", responsible: "company" },
+    };
     setup();
     const next = await screen.findByRole("region", {
       name: "Meine nächsten Einsätze",
@@ -605,6 +561,13 @@ describe("role-aware dashboard previews", () => {
     expect(
       within(next).getByRole("link", { name: "Vorbereitung öffnen" }),
     ).toHaveAttribute("href", `/readiness/${courseId}`);
+    expect(fake.rpc).toHaveBeenCalledWith(
+      "dashboard_next_course_preparation",
+      { p_job_id: jobId },
+      { get: true },
+    );
+    expect(rpcCalls("dashboard_next_course_preparation")).toHaveLength(1);
+    expect(rpcCalls("course_readiness")).toHaveLength(0);
   });
 
   it("expires the last confirmed session on an open dashboard without refetching", async () => {

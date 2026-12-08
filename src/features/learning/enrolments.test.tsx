@@ -1,6 +1,12 @@
 /** Component regressions for live course enrolment commands and own withdrawal. */
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, render, screen, within } from "@testing-library/react";
+import {
+  cleanup,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ReactNode } from "react";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
@@ -148,6 +154,7 @@ describe("Premium course enrolment management", () => {
     );
     await user.click(within(dialog).getByRole("button", { name: "Confirm" }));
     expect(await screen.findByText("Enrolled")).toBeVisible();
+    await waitFor(() => expect(management.getByRole("heading")).toHaveFocus());
     await user.click(
       await screen.findByText("Import, export or attach attendance evidence"),
     );

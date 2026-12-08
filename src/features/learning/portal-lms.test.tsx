@@ -170,6 +170,14 @@ it("opens a bookmarked class only for the selected authorised course", async () 
     await screen.findByRole("combobox", { name: "Choose a course" }),
     "course-two",
   );
+  expect(
+    screen.getByRole("option", {
+      name: /^2\/1\/27, 9:00 AM · Fictional cloud/,
+    }),
+  ).toHaveValue("course-one");
+  expect(
+    screen.getByRole("option", { name: "Fictional technical writing" }),
+  ).toHaveValue("course-two");
   expect(await screen.findByText(/This section is unavailable/)).toBeVisible();
   expect(screen.queryByRole("link", { name: "Open class" })).toBeNull();
   await user.selectOptions(

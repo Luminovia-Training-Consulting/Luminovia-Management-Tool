@@ -91,6 +91,38 @@ export const taxonomyQuery = (
     staleTime: 15000,
   });
 
+/** Lightweight historical label used by the hierarchy display and parent field. */
+export type TaxonomyParent = Pick<
+  TaxonomyTopic,
+  "id" | "label_de" | "label_en" | "archived_at"
+>;
+
+/** Read every authorized parent choice without the richer catalogue's 500-result cap. */
+export const taxonomyParentsQuery = (actor: string) =>
+  queryOptions({
+    queryKey: ["taxonomy", actor, "parents"],
+    queryFn: async ({ signal }) => {
+      const pageSize = 500;
+      const parents: TaxonomyParent[] = [];
+      let after: string | undefined;
+      do {
+        let request = db()
+          .from("topics")
+          .select("id,label_de,label_en,archived_at")
+          .order("id")
+          .limit(pageSize);
+        if (after) request = request.gt("id", after);
+        const { data, error } = await request.abortSignal(signal);
+        if (error) throw error;
+        const page = (data ?? []) as TaxonomyParent[];
+        parents.push(...page);
+        after = page.length === pageSize ? page.at(-1)?.id : undefined;
+      } while (after);
+      return parents;
+    },
+    staleTime: 15000,
+  });
+
 /** Submit a new or versioned existing entry to the permission-checked RPC. */
 export async function saveTaxonomyTopic(
   topic: TaxonomyTopic | null,

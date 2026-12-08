@@ -51,6 +51,9 @@ const en = {
   createAction: "Create company and contact",
   convertAction: "Open course draft from enquiry",
   continueOffer: "Prepare teaching offer",
+  unlinkCourseAction: "Remove course link",
+  unlinkCourseHelp:
+    "The enquiry returns to review. Its original details, linked company and history are kept. You can review deletion of the course separately afterwards.",
   noteAction: "Add management note",
   reason: "Reason",
   note: "Management note",
@@ -74,6 +77,7 @@ const en = {
   event_link_customer: "Company linked",
   event_create_customer: "Company and contact created",
   event_convert: "Course run created",
+  event_unlink_course: "Course link removed",
   event_note: "Management note added",
 };
 const de: typeof en = {
@@ -127,6 +131,9 @@ const de: typeof en = {
   createAction: "Unternehmen und Kontakt anlegen",
   convertAction: "Kursentwurf aus Anfrage öffnen",
   continueOffer: "Lehrauftrag vorbereiten",
+  unlinkCourseAction: "Kurszuordnung entfernen",
+  unlinkCourseHelp:
+    "Die Anfrage geht zurück in die Prüfung. Ursprüngliche Angaben, Unternehmen und Verlauf bleiben erhalten. Danach kannst du die Löschung des Kurses separat prüfen.",
   noteAction: "Verwaltungsnotiz ergänzen",
   reason: "Begründung",
   note: "Verwaltungsnotiz",
@@ -150,6 +157,7 @@ const de: typeof en = {
   event_link_customer: "Unternehmen zugeordnet",
   event_create_customer: "Unternehmen und Kontakt angelegt",
   event_convert: "Kursdurchlauf erstellt",
+  event_unlink_course: "Kurszuordnung entfernt",
   event_note: "Verwaltungsnotiz ergänzt",
 };
 i18n.addResourceBundle("en", "enquiries", en, true, true);

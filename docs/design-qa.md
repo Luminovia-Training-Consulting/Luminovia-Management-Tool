@@ -1,5 +1,14 @@
 # Design QA — operational portal revision
 
+## 2026-12-08 — Course navigation and keyboard workflows
+
+The activity log keeps page controls above the results and moves focus to the refreshed count. Loading more files points keyboard users to the first newly shown row. Closing a course-card menu with Escape returns focus to its action trigger.
+
+In the course enrolment dialog, the sticky footer fills the dialog width and leaves space for each focused course above it. Course selectors show the scheduled start so runs with an identical title and company can be distinguished. The company exam link stays on the results section before publication and shows released results there when they become available. Returning from a readiness card keeps the LMS view and applied filters.
+
+Twenty-six local Chromium cases verified keyboard behavior and layout at 320, 390 and 1440 pixels in German and English, across light and dark themes. The exercised sections fit their viewports and passed scoped axe checks with fictional course and file projections. Native PostgreSQL separately verifies current access, participation and publication policies.
+
+
 ## 2026-12-08 — Assignment schedule validation
 
 The standalone assignment wizard brings the first invalid start or end field into view and associates it with the relevant message. A schedule conflict focuses the date group. Removing a date returns focus to the start field in the next remaining row, or to the preceding row if the final date was removed. The smallest layout puts start and end on separate lines so the native controls display both date and time.

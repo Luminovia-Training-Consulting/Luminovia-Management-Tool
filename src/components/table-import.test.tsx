@@ -1,11 +1,32 @@
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { afterEach, expect, it, vi } from "vitest";
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { TableImport } from "./table-import";
 
 vi.mock("react-i18next", () => ({
   useTranslation: () => ({ i18n: { language: "en" } }),
 }));
 vi.mock("../lib/online", () => ({ useOnline: () => true }));
+
+const auth = vi.hoisted(() => ({ getSession: vi.fn() }));
+const session = {
+  user: { id: "fictional-importer" },
+  access_token: "fixture-token",
+};
+vi.mock("../features/auth/auth-context", () => ({
+  useAuth: () => ({ session }),
+}));
+vi.mock("../lib/supabase", () => ({ db: () => ({ auth }) }));
+
+beforeEach(() => {
+  auth.getSession.mockResolvedValue({ data: { session }, error: null });
+});
 
 afterEach(cleanup);
 
@@ -138,3 +159,46 @@ it("corrects rejected rows in place and never resubmits an already confirmed row
   ]);
   expect(save.mock.calls[1][1]).not.toBe(save.mock.calls[2][1]);
 });
+
+it.each(["navigation", "account change"])(
+  "stops a pending import after %s",
+  async (exit) => {
+    let releaseFirst!: () => void;
+    const first = new Promise<void>((resolve) => {
+      releaseFirst = resolve;
+    });
+    const save = vi.fn(async () => first);
+    const refresh = vi.fn(async () => undefined);
+    const view = render(
+      <TableImport
+        label="Import"
+        filename="records"
+        columns={["name"]}
+        example={["Example"]}
+        parse={({ name }) => name}
+        save={save}
+        refresh={refresh}
+      />,
+    );
+    fireEvent.click(screen.getByText("Import"));
+    selectCsv("name\nFirst\nSecond");
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Create 2 records" }),
+    );
+    await waitFor(() => expect(save).toHaveBeenCalledOnce());
+    if (exit === "navigation") view.unmount();
+    else
+      auth.getSession.mockResolvedValue({
+        data: {
+          session: { ...session, user: { id: "another-fictional-account" } },
+        },
+        error: null,
+      });
+    await act(async () => releaseFirst());
+    if (exit === "account change") {
+      expect(await screen.findByText(/The session changed/)).toBeVisible();
+    }
+    expect(save).toHaveBeenCalledOnce();
+    expect(refresh).not.toHaveBeenCalled();
+  },
+);

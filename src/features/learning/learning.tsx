@@ -117,6 +117,11 @@ const CourseAssignments = lazy(() =>
     default: module.CourseAssignments,
   })),
 );
+const CourseQuestions = lazy(() =>
+  import("./course-questions").then((module) => ({
+    default: module.CourseQuestions,
+  })),
+);
 const CourseCompetencies = lazy(() =>
   import("./competencies").then((module) => ({
     default: module.CourseCompetencies,
@@ -1622,10 +1627,20 @@ function CourseWorkspaceLayout({
   const hasActivities = learner || editor;
   const hasSubmissions = course.lms_enabled && hasActivities;
   const hasEvaluations = course.lms_enabled && course.ended && hasActivities;
+  // A company arriving from the LMS results link keeps that exact section
+  // through loading and release. A grader or an individual learner follows
+  // the existing assessment controls for their own course role.
+  const companyResults =
+    course.access.client && !course.access.staff && !learner;
+  const showCompanyResults =
+    companyResults &&
+    (course.exams.required || location.hash === "#course-exam-results");
   const hasExamGrades = Boolean(
-    exam?.required && (exam.can_grade || exam.published || exam.rows.length),
+    exam?.required &&
+    (exam.published ||
+      (!companyResults && (exam.can_grade || exam.rows.length))),
   );
-  const hasExamResults = hasExamGrades || hasTextExam;
+  const hasExamResults = hasExamGrades || hasTextExam || showCompanyResults;
   const canMarkExams = course.access.staff && !learner && canEdit;
   const examResultsLabel = t(
     canMarkExams ? "workspaceExamReview" : "workspaceResults",
@@ -2377,6 +2392,18 @@ function CourseWorkspaceLayout({
               id="course-learning"
               tabIndex={-1}
             >
+              {internal &&
+                course.lms_enabled &&
+                (course.access.staff || learner) &&
+                currentSection === "course-learning" && (
+                  <Suspense fallback={<Loading />}>
+                    <CourseQuestions
+                      key={course.id}
+                      actor={actor}
+                      course={course.id}
+                    />
+                  </Suspense>
+                )}
               {academy && (learner || course.access.staff) && (
                 <AcademyNotebook
                   key={`notebook:${actor}:${course.id}:${course.notebook?.version ?? 0}`}
@@ -2527,6 +2554,23 @@ function CourseWorkspaceLayout({
                 ) : (
                   <ExamGrades actor={actor} run={course.id} exam={exam} />
                 ))}
+              {showCompanyResults && !hasExamGrades && (
+                <section className="panel learning-panel">
+                  {examState.isPending ? (
+                    <Loading />
+                  ) : examState.isError ? (
+                    <ErrorState retry={() => void examState.refetch()} />
+                  ) : (
+                    <p className="muted" role="status">
+                      {t(
+                        course.exams.required || exam?.required
+                          ? "workspaceExamResultsPending"
+                          : "workspaceExamUnavailable",
+                      )}
+                    </p>
+                  )}
+                </section>
+              )}
             </div>
           )}
           {hasEvaluations && visited("course-evaluations") && (

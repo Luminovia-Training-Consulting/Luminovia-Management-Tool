@@ -38,6 +38,7 @@ export const enquiryDetailSchema = z.object({
   responsible_id: z.uuid().nullable(),
   organisation_id: z.uuid().nullable(),
   course_run_id: z.uuid().nullable(),
+  can_unlink_course: z.boolean().optional(),
   version: z.number().int().positive(),
   received_at: instant,
   updated_at: instant,
@@ -75,4 +76,5 @@ export type EnquiryAction =
   | "link_customer"
   | "create_customer"
   | "convert"
+  | "unlink_course"
   | "note";

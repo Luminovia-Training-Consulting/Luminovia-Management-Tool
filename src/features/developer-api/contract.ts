@@ -248,6 +248,7 @@ import {
   createPersonalSeriesInput,
   personalSeriesReceipt,
 } from "../calendar/personal-series-schema.ts";
+import { deletionContactChoicesSchema } from "../deletions/contact-choices-schema.ts";
 import { courseDestinationsSchema } from "../learning/destinations-schema.ts";
 import {
   attendanceRegisterSchema,
@@ -262,6 +263,7 @@ import {
   assignmentActionResult,
   courseAssignmentsProjection,
 } from "../learning/course-assignment-schema.ts";
+import { courseQuestionPage } from "../learning/course-questions-schema.ts";
 import { courseSubmissionPage } from "../learning/course-submission-schema.ts";
 import { courseChatProtectionSchema } from "../learning/course-chat-protection-schema.ts";
 import {
@@ -275,6 +277,7 @@ import {
   courseCloseoutResponse,
 } from "../learning/course-closeout-schema.ts";
 import {
+  dashboardNextCoursePreparationSchema,
   readinessListSchema,
   readinessReceiptSchema,
   readinessSettingsInputSchema,
@@ -1805,6 +1808,19 @@ const nativePaths = {
     },
     uuid,
   ),
+  "/rest/v1/rpc/deletion_contact_choices": rpc(
+    "native_deletion_contact_choices",
+    "Organisations",
+    "Find replacement contacts for a reviewed deletion",
+    "Requires the caller's own unexpired organisation-contact preview offering assignment transfer and current permission. Returns active same-company names and IDs. Search matches names literally after case folding. For more results, pass next_cursor as p_after_id with the same search. Transfer and subsequent deletion are separate operations.",
+    {
+      p_plan_id: uuid,
+      p_search: { ...text, maxLength: 120, default: "" },
+      p_after_id: nullableUuid,
+    },
+    z.toJSONSchema(deletionContactChoicesSchema),
+    ["p_search", "p_after_id"],
+  ),
   "/rest/v1/rpc/reassign_organisation_contact": rpc(
     "native_reassign_organisation_contact",
     "Organisations",
@@ -1837,7 +1853,7 @@ const nativePaths = {
     "readCourseClass",
     "Courses",
     "Read the school class of a course",
-    "Requires access to the course. Course managers and scoped company contacts can also see their permitted class options and grouped courses.",
+    "Requires access to the course. Course managers and scoped company contacts can also see their permitted class options and grouped courses. A lecturer sees the class identity under the current company disclosure rules.",
     { p_course_id: uuid },
     z.toJSONSchema(courseClassOptions),
   ),
@@ -3153,7 +3169,7 @@ const nativePaths = {
     "saveCourseRun",
     "Courses",
     "Create or update a scheduled course",
-    "Use a null ID for a new run. On the internal edition, active company members can only create unpublished drafts using an active template owned by their organisation. Sessions use explicit offsets and must not overlap. Select de or en to require that teaching language in the lecturer profile, or use an empty string for no language requirement. The course language is fixed once an offer is linked. Course managers can edit venues on linked runs. Prospective lecturers discover live offers through the marketplace. Course access follows assignment. Direct changes to shared planning require the current job_lifecycle version, an idempotency key and the applicable permission on the sole linked offer. Accepted work uses the assignment amendment workflow.",
+    "Use a null ID for a new run. On the internal edition, active company members can only create unpublished drafts using an active template owned by their organisation. Sessions use explicit offsets and must not overlap. Select de or en to require that teaching language in the lecturer profile, or use an empty string for no language requirement. The course language is fixed once an offer is linked. Course managers can edit venues on linked runs. An unused standalone draft can change company. Company-linked teaching, enrolment or authored course records keep their original company. A refused company change returns HTTP 409. Prospective lecturers discover live offers through the marketplace. Course access follows assignment. Direct changes to shared planning require the current job_lifecycle version, an idempotency key and the applicable permission on the sole linked offer. Accepted work uses the assignment amendment workflow.",
     {
       p_id: nullableUuid,
       p_payload: {
@@ -3322,6 +3338,14 @@ const nativePaths = {
     "Requires current course management. Both people must currently manage courses. Submit the last read version. A null backup selects the management fallback.",
     z.toJSONSchema(courseStartInput).properties!,
     { type: "integer", minimum: 1 },
+  ),
+  "/rest/v1/rpc/dashboard_next_course_preparation": rpc(
+    "native_dashboard_next_course_preparation",
+    "Course readiness",
+    "Read the next preparation step for your assignment",
+    "Internal portal only. Requires the caller's own confirmed course-linked teaching allocation, an ongoing or future unreleased session, and current access to the course and job. The result is null when that context is unavailable. An eligible course with all checks complete has a null step.",
+    { p_job_id: uuid },
+    z.toJSONSchema(dashboardNextCoursePreparationSchema),
   ),
   "/rest/v1/rpc/course_readiness": rpc(
     "courseReadiness",
@@ -5224,7 +5248,7 @@ const nativePaths = {
     "native_forum_reports",
     "Knowledge",
     "List the caller's reports or the moderation queue",
-    "Requires current Knowledge staff access. Staff see their own reports. Forum moderators can see the queue. Returns up to 200 latest reports first.",
+    "Requires current Knowledge staff access. Staff see their own reports. Forum moderators can see the queue. Returns up to 200 reports. The oldest open reports appear first, followed by recent resolved reports.",
     {},
     {
       type: "array",
@@ -5854,6 +5878,20 @@ const nativePaths = {
     course,
     courseGradebookExportResult,
   ),
+  "/rest/v1/rpc/course_questions": rpc(
+    "readCourseQuestions",
+    "Premium LMS",
+    "Read questions and answers in an internal Premium course",
+    "Current enrolled participants and teaching staff can read up to 50 questions or one exact question of the selected course. Pass both next_cursor fields to continue. Only teaching staff receive the answer capability. Use course_workspace_action for versioned answers and new questions.",
+    {
+      ...course,
+      p_after_at: nullableDateTime,
+      p_after_id: nullableUuid,
+      p_question_id: nullableUuid,
+    },
+    z.toJSONSchema(courseQuestionPage),
+    ["p_after_at", "p_after_id", "p_question_id"],
+  ),
   "/rest/v1/rpc/course_assignments": rpc(
     "courseAssignments",
     "Premium LMS",
@@ -6043,7 +6081,7 @@ const nativePaths = {
     "courseSessionRegister",
     "Standard LMS",
     "Read an exact course session attendance register",
-    "Requires this course's management, teaching or company contact access. Returns enrolled or completed participants for the requested session, with current versions and correction history. Retained PDF evidence requires Premium in the internal portal. Historical verification receipts have only state and minutes. Register receipts include the recorded status, arrival, departure and note. Learners cannot call this staff and company register.",
+    "Requires this course's management, teaching or company contact access. Returns enrolled or completed participants for the requested session with current versions. In the internal portal, the correction history is available to teaching staff and course managers. Retained PDF evidence requires Premium in the internal portal. Historical verification receipts have only state and minutes. Register receipts include the recorded status, arrival, departure and note. Learners cannot call this staff and company register.",
     { ...course, p_session_id: uuid },
     z.toJSONSchema(attendanceRegisterSchema),
   ),

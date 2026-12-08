@@ -1,10 +1,15 @@
 // Explicitly opted-in teaching snapshots contain only titles, instants and zones.
 // Auth generations and transaction cancellation prevent cross-account persistence.
 import { DateTime } from "luxon";
+import type { Session } from "@supabase/supabase-js";
 import { z } from "zod";
-import { db } from "../../lib/supabase";
 import { requireOnline } from "../../lib/online";
 import { validZone } from "../../lib/dates";
+import { checkedMutationSession } from "../auth/mutation-session";
+import {
+  matchesNativeSession,
+  sessionCacheBoundary,
+} from "../auth/session-cache-boundary";
 import { calendarExportSchema } from "./ical";
 
 const eventSchema = z
@@ -40,16 +45,26 @@ function announce() {
   for (const listener of listeners) listener();
 }
 
-/** Do not send schedule data: only invalidate another tab's in-memory view. */
+/** A cold reader must receive clears before it ever sends one. */
+function offlineSynchronization() {
+  if (!synchronization && typeof BroadcastChannel !== "undefined") {
+    try {
+      synchronization = new BroadcastChannel("luminovia-offline-schedule");
+      synchronization.onmessage = (event: MessageEvent<unknown>) => {
+        if (event.data !== "clear") return;
+        invalidatePendingWork();
+        void enqueue(() => stored(null)).catch(() => {});
+      };
+    } catch {
+      // The local snapshot remains usable when cross-tab messaging is unavailable.
+    }
+  }
+  return synchronization;
+}
+
+/** Send only invalidation, without sharing schedule or identity data. */
 function invalidateOtherTabs() {
-  if (typeof BroadcastChannel === "undefined") return;
-  synchronization ??= new BroadcastChannel("luminovia-offline-schedule");
-  synchronization.onmessage = (event: MessageEvent<unknown>) => {
-    if (event.data !== "clear") return;
-    invalidatePendingWork();
-    void enqueue(() => stored(null)).catch(() => {});
-  };
-  synchronization.postMessage("clear");
+  offlineSynchronization()?.postMessage("clear");
 }
 
 function invalidatePendingWork() {
@@ -143,6 +158,7 @@ export function synchronizeOfflineActor(
   sessionBoundary = nextSession;
   invalidatePendingWork();
   if (typeof indexedDB === "undefined") return;
+  offlineSynchronization();
   if (!initial || actor === null) {
     invalidateOtherTabs();
     void enqueue(() => stored(null)).catch(() => {});
@@ -193,15 +209,27 @@ export async function clearOfflineSchedule() {
   await clearing;
 }
 
-/** Verify the server identity and fetch afresh before storing the strict whitelist. */
-export async function refreshOfflineSchedule(actor: string) {
+/** Fetch and persist only the initiating native session's fresh teaching snapshot. */
+export async function refreshOfflineSchedule(
+  actor: string,
+  expected: Session | null,
+) {
   requireOnline();
   if (identity !== actor) throw new Error("offline_actor_changed");
   const stamp = generation;
   const controller = new AbortController();
   requests.add(controller);
   try {
-    const verified = await db().auth.getUser();
+    const { client, session } = await checkedMutationSession(actor, expected);
+    if (
+      (sessionCacheBoundary(session.access_token) ?? undefined) !==
+        sessionBoundary ||
+      controller.signal.aborted ||
+      identity !== actor ||
+      stamp !== generation
+    )
+      throw new Error("offline_actor_changed");
+    const verified = await client.auth.getUser(session.access_token);
     if (
       verified.error ||
       verified.data.user?.id !== actor ||
@@ -211,12 +239,13 @@ export async function refreshOfflineSchedule(actor: string) {
     )
       throw new Error("offline_verified_identity_required");
     const start = DateTime.utc().startOf("day");
-    const { data, error } = await db()
+    const { data, error } = await client
       .rpc("export_my_calendar", {
         p_from: start.toISO(),
         p_until: start.plus({ days: 30 }).toISO(),
         p_include_private: false,
       })
+      .setHeader("Authorization", `Bearer ${session.access_token}`)
       .abortSignal(controller.signal);
     if (error) throw error;
     if (controller.signal.aborted || identity !== actor || stamp !== generation)
@@ -238,7 +267,11 @@ export async function refreshOfflineSchedule(actor: string) {
       })),
     });
     await enqueue(async () => {
+      // Auth storage can change in another tab before its event arrives here.
+      const latest = await client.auth.getSession();
       if (
+        latest.error ||
+        !matchesNativeSession(session, latest.data.session) ||
         controller.signal.aborted ||
         identity !== actor ||
         stamp !== generation

@@ -1367,7 +1367,7 @@ describe("connected course workspace", () => {
       documents: [],
     };
     const stamp = "2026-03-10T10:00:00Z";
-    fake.learningReads.course_exam_state = {
+    const released = {
       title: "Fictional published exam",
       visible_from: stamp,
       starts_at: stamp,
@@ -1384,6 +1384,20 @@ describe("connected course workspace", () => {
       draft: null,
       rows: [],
     };
+    fake.learningReads.course_exam_state = {
+      ...released,
+      published: false,
+      rows: [
+        {
+          participant_id: "cccccccc-1234-4789-a000-000000000001",
+          name: "Fictional unpublished roster entry",
+          submitted_at: stamp,
+          version_id: null,
+          file_name: null,
+          score: 75,
+        },
+      ],
+    };
     fake.learningReads.course_evaluations = {
       completed: true,
       writable: true,
@@ -1391,7 +1405,7 @@ describe("connected course workspace", () => {
       summaries: [],
       mine: [],
     };
-    setup("#course-exam-results");
+    const client = setup("#course-exam-results");
     const nav = await screen.findByRole("navigation", {
       name: "Bereiche im Kursraum",
     });
@@ -1399,6 +1413,22 @@ describe("connected course workspace", () => {
       name: "Klausurergebnisse",
     });
     expect(results).toHaveAttribute("aria-current", "location");
+    expect(
+      await screen.findByText(/noch keine Klausurergebnisse freigegeben/),
+    ).toBeVisible();
+    const targetSection = document.getElementById("course-exam-results");
+    await waitFor(() => expect(targetSection).toHaveFocus());
+    expect(screen.queryByText("Fictional unpublished roster entry")).toBeNull();
+    fake.learningReads.course_exam_state = released;
+    await act(async () => {
+      await client.invalidateQueries({ queryKey: ["timed-exam"] });
+    });
+    await waitFor(() =>
+      expect(
+        screen.queryByText(/noch keine Klausurergebnisse freigegeben/),
+      ).toBeNull(),
+    );
+    expect(targetSection).toHaveFocus();
     expect(
       within(nav).queryByRole("link", { name: "Klausuren korrigieren" }),
     ).toBeNull();

@@ -425,6 +425,7 @@ await withTestDatabase("course_text_exams", async ({ sql, actor }) => {
     set opens_at=clock_timestamp()-interval '1 minute', closes_at=clock_timestamp()+interval '5 minutes'
     where run_id=${q(run)} and revision=2`);
   assert.equal(await action(learner, "submit", 2, 0, { answers }), 1);
+  assert.equal(await action(secondLearner, "submit", 2, 0, { answers }), 1);
   await sql(`update private.course_text_exam_versions set closes_at=clock_timestamp()-interval '1 second'
     where run_id=${q(run)} and revision=2`);
   assert.equal(
@@ -442,6 +443,30 @@ await withTestDatabase("course_text_exams", async ({ sql, actor }) => {
     1,
   );
   assert.equal((await read(learner, 2)).review.score, 9);
+
+  // Current completions stay in the examiner's roster. Withdrawing the
+  // enrolment or ending company membership hides both the row and its details.
+  const rosterIds = async (viewer) =>
+    (await read(viewer, 2)).submissions.map(({ learner_id }) => learner_id);
+  await sql(`update public.course_enrolments set status='completed'
+    where course_run_id=${q(run)} and user_id=${q(learner)}`);
+  assert.ok((await rosterIds(teacher)).includes(learner));
+  assert.equal((await read(teacher, 2, q(learner))).review.score, 9);
+  await sql(`update public.course_enrolments set status='removed'
+    where course_run_id=${q(run)} and user_id=${q(learner)}`);
+  assert.deepEqual(await rosterIds(teacher), [secondLearner]);
+  assert.equal((await read(teacher, 2, q(learner))).attempt, null);
+  await sql(`update public.course_enrolments set status='completed'
+    where course_run_id=${q(run)} and user_id=${q(learner)}`);
+  const removed = await rpc(
+    admin, "remove_company_participant", q(company), q(learner), 1, q(randomUUID()),
+  );
+  assert.equal(removed.status, "removed");
+  assert.deepEqual(await rosterIds(teacher), [secondLearner]);
+  assert.equal((await read(teacher, 2, q(learner))).attempt, null);
+  assert.equal((await read(teacher, 2, q(learner))).review, null);
+  assert.equal((await read(admin, 2, q(learner))).review.score, 9);
+  assert.equal((await read(secondLearner, 2)).attempt.revision, 1);
 
   // Losing the last confirmed assignment revokes authoring on the same course.
   await sql(

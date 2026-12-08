@@ -103,25 +103,33 @@ function BulkCourseDeletionDialog({
   const online = useOnline();
   const client = useQueryClient();
   const fieldId = useId();
+  const [currentCourses, setCurrentCourses] = useState(courses);
   const [text, setText] = useState("");
   const [acknowledged, setAcknowledged] = useState(false);
   const [expired, setExpired] = useState(false);
   const running = useRef<AbortController | null>(null);
+  const focusFirstCourse = useRef(false);
+  const firstCourse = useRef<HTMLElement>(null);
   useEffect(() => () => running.current?.abort(), []);
   const review = useQuery({
     queryKey: [
       "deletions",
       "bulk-course-preview",
       actor,
-      courses.map(({ id }) => id),
+      currentCourses.map(({ id }) => id),
     ],
-    queryFn: ({ signal }) => reviewCourses(courses, signal),
+    queryFn: ({ signal }) => reviewCourses(currentCourses, signal),
     enabled: online,
     retry: false,
     refetchOnMount: "always",
     refetchOnWindowFocus: false,
     refetchOnReconnect: false,
   });
+  useEffect(() => {
+    if (!focusFirstCourse.current || review.isFetching || !review.data) return;
+    focusFirstCourse.current = false;
+    firstCourse.current?.focus();
+  }, [review.data, review.isFetching]);
   const plans =
     review.data?.flatMap(({ plan }) =>
       plan?.can_confirm && !plan.blockers.length ? [plan] : [],
@@ -144,13 +152,22 @@ function BulkCourseDeletionDialog({
   });
   const stopped = save.data?.stopped;
   const completed = save.data?.completed ?? [];
-  const blocked = plans.length !== courses.length;
-  const refreshReview = () => {
+  const blocked = plans.length !== currentCourses.length;
+  const resetConfirmation = () => {
     setText("");
     setAcknowledged(false);
     setExpired(false);
     save.reset();
+  };
+  const refreshReview = () => {
+    resetConfirmation();
     void review.refetch();
+  };
+  const reviewEligible = () => {
+    const eligible = new Set(plans.map(({ id }) => id));
+    resetConfirmation();
+    focusFirstCourse.current = true;
+    setCurrentCourses(currentCourses.filter(({ id }) => eligible.has(id)));
   };
 
   return (
@@ -176,8 +193,8 @@ function BulkCourseDeletionDialog({
                 <p>
                   {t("bulkCourseStopped", {
                     name:
-                      courses.find(({ id }) => id === stopped.id)?.title ??
-                      t("course_run"),
+                      currentCourses.find(({ id }) => id === stopped.id)
+                        ?.title ?? t("course_run"),
                   })}
                 </p>
                 <p>{t("bulkCourseResume")}</p>
@@ -202,9 +219,14 @@ function BulkCourseDeletionDialog({
             {review.data && (
               <SessionScroll label={t("impact")}>
                 <ul className="deletion-bulk-courses">
-                  {review.data.map(({ course, plan }) => (
+                  {review.data.map(({ course, plan }, index) => (
                     <li key={course.id}>
-                      <strong>{course.title}</strong>
+                      <strong
+                        ref={index === 0 ? firstCourse : null}
+                        tabIndex={index === 0 ? -1 : undefined}
+                      >
+                        {course.title}
+                      </strong>
                       <small className="muted">
                         {course.organisation_name}
                       </small>
@@ -232,6 +254,15 @@ function BulkCourseDeletionDialog({
                 >
                   {common("retry")}
                 </Button>
+                {blocked && plans.length > 0 && (
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    onClick={reviewEligible}
+                  >
+                    {t("bulkCourseReviewEligible", { count: plans.length })}
+                  </Button>
+                )}
               </>
             ) : (
               <>

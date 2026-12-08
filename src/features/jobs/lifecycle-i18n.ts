@@ -91,6 +91,9 @@ const en = {
     "This offer changed while you were editing. Close the form, refresh and review it again.",
   draft: "Unpublish",
   published: "Publish",
+  reviewPublication: "Review publication",
+  reviewPublicationHint:
+    "Publishing makes the saved teaching offer visible to its eligible audience. Confirm when the offer is ready.",
   publishMarketplace: "Publish in the marketplace",
   archived: "Archive",
   save: "Save offer",
@@ -190,6 +193,9 @@ const de: typeof en = {
     "Der Auftrag wurde während der Bearbeitung geändert. Schließe das Formular, aktualisiere und prüfe ihn erneut.",
   draft: "Veröffentlichung zurücknehmen",
   published: "Veröffentlichen",
+  reviewPublication: "Veröffentlichung prüfen",
+  reviewPublicationHint:
+    "Mit der Veröffentlichung wird das gespeicherte Angebot für die berechtigte Zielgruppe sichtbar. Bestätige, wenn das Angebot bereit ist.",
   publishMarketplace: "In der Stellenbörse veröffentlichen",
   archived: "Archivieren",
   save: "Auftrag speichern",

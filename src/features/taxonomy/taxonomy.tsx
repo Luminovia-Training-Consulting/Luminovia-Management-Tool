@@ -2,7 +2,7 @@
  * Shared catalogue search, detail and versioned maintenance. Conflicts require explicit
  * reloading instead of silently overwriting drafts or historical references.
  */
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -27,6 +27,8 @@ import {
   saveTaxonomyTopic,
   setTaxonomyArchived,
   taxonomyFormSchema,
+  taxonomyParentsQuery,
+  type TaxonomyParent,
   taxonomyPayload,
   type TaxonomyFormValues,
   taxonomyQuery,
@@ -54,13 +56,22 @@ function TopicEditor({
   onClose,
 }: {
   topic: TaxonomyTopic | null;
-  parents: TaxonomyTopic[];
+  parents: TaxonomyParent[];
   onSave: () => Promise<void>;
   onRefresh: () => Promise<void>;
   onClose: () => void;
 }) {
   const { t, i18n } = useTranslation("taxonomy");
   const online = useOnline();
+  const language = i18n.language.startsWith("de") ? "label_de" : "label_en";
+  const choices = useMemo(() => {
+    const collator = new Intl.Collator(i18n.language);
+    return parents
+      .filter((parent) => parent.id !== topic?.id && !parent.archived_at)
+      .sort((left, right) => collator.compare(left[language], right[language]));
+  }, [i18n.language, language, parents, topic?.id]);
+  const currentParentAbsent =
+    topic?.parent_id && !choices.some(({ id }) => id === topic.parent_id);
   const [invalid, setInvalid] = useState(false);
   const {
     register,
@@ -122,15 +133,16 @@ function TopicEditor({
         <Field id="taxonomy-parent" label={t("parent")}>
           <select {...register("parent_id")}>
             <option value="">{t("noParent")}</option>
-            {parents
-              .filter((parent) => parent.id !== topic?.id)
-              .map((parent) => (
-                <option key={parent.id} value={parent.id}>
-                  {i18n.language.startsWith("de")
-                    ? parent.label_de
-                    : parent.label_en}
-                </option>
-              ))}
+            {currentParentAbsent && (
+              <option value={topic.parent_id!}>
+                {t("currentParentUnavailable")}
+              </option>
+            )}
+            {choices.map((parent) => (
+              <option key={parent.id} value={parent.id}>
+                {parent[language]}
+              </option>
+            ))}
           </select>
         </Field>
       </div>
@@ -217,7 +229,16 @@ export function TaxonomyPage() {
   const catalogue = useQuery(
     taxonomyQuery(actor, querySearch, kind, canEdit && includeArchived),
   );
-  const parents = useQuery(taxonomyQuery(actor));
+  const parents = useQuery({
+    ...taxonomyParentsQuery(actor),
+    enabled:
+      (canEdit && editor !== undefined) ||
+      Boolean(catalogue.data?.some(({ parent_id }) => parent_id)),
+  });
+  const parentsById = useMemo(
+    () => new Map(parents.data?.map((row) => [row.id, row])),
+    [parents.data],
+  );
   const refreshQueries = async () => {
     await Promise.all([
       client.invalidateQueries({ queryKey: ["taxonomy"] }),
@@ -241,15 +262,13 @@ export function TaxonomyPage() {
       setArchive(undefined);
     },
   });
-  if (permissions.isPending || catalogue.isPending || parents.isPending)
-    return <Loading />;
-  if (permissions.isError || catalogue.isError || parents.isError)
+  if (permissions.isPending || catalogue.isPending) return <Loading />;
+  if (permissions.isError || catalogue.isError)
     return (
       <ErrorState
         retry={() => {
           void permissions.refetch();
           void catalogue.refetch();
-          void parents.refetch();
         }}
       />
     );
@@ -340,9 +359,9 @@ export function TaxonomyPage() {
       ) : (
         <div className="taxonomy-grid">
           {catalogue.data.map((topic) => {
-            const parent = parents.data.find(
-              (item) => item.id === topic.parent_id,
-            );
+            const parent = topic.parent_id
+              ? parentsById.get(topic.parent_id)
+              : undefined;
             return (
               <article className="panel taxonomy-card" key={topic.id}>
                 <div className="taxonomy-actions">
@@ -440,14 +459,20 @@ export function TaxonomyPage() {
           title={t(editor ? "editTitle" : "createTitle")}
           description={t("help")}
         >
-          <TopicEditor
-            key={editor ? `${editor.id}:${editor.version}` : "new"}
-            topic={editor}
-            parents={parents.data}
-            onSave={refresh}
-            onRefresh={refreshQueries}
-            onClose={() => setEditor(undefined)}
-          />
+          {parents.isPending ? (
+            <Loading />
+          ) : parents.isError ? (
+            <ErrorState retry={() => void parents.refetch()} />
+          ) : (
+            <TopicEditor
+              key={editor ? `${editor.id}:${editor.version}` : "new"}
+              topic={editor}
+              parents={parents.data}
+              onSave={refresh}
+              onRefresh={refreshQueries}
+              onClose={() => setEditor(undefined)}
+            />
+          )}
         </Dialog>
       )}
       {archive && canEdit && (

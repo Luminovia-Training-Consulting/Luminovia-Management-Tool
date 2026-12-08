@@ -190,6 +190,108 @@ await withTestDatabase("operations_authority", async (fixture) => {
         })));
         assert.equal(await sql(`select private.company_premium_enabled(${q(standardId)})`), "f");
     });
+
+    await check("Standalone course ownership follows the draft until tenant records exist", async () => {
+        const [sourceClient, destinationClient, learner, sourceCompany, destinationCompany, template] =
+            Array.from({length: 6}, randomUUID);
+        await sql(`
+          insert into auth.users(id,email,email_confirmed_at) values
+            ${[sourceClient, destinationClient, learner].map((id) => `(${q(id)},${q(id + "@example.invalid")},now())`).join(",")};
+          insert into public.user_roles(user_id,role) values
+            (${q(sourceClient)},'client'),(${q(destinationClient)},'client'),(${q(learner)},'participant');
+          insert into public.organisations(id,name) values
+            (${q(sourceCompany)},'Fictional originating company'),(${q(destinationCompany)},'Fictional receiving company');
+          insert into public.client_organisation_memberships(user_id,organisation_id) values
+            (${q(sourceClient)},${q(sourceCompany)}),(${q(destinationClient)},${q(destinationCompany)});
+          insert into public.course_templates(id,title) values (${q(template)},'Fictional standalone course');
+        `);
+        for (const company of [sourceCompany, destinationCompany]) {
+            const link = randomUUID();
+            await sql(`
+              insert into private.company_participant_link_requests
+                (id,organisation_id,requested_by,request_id,luminovia_user_id,target_user_id,status,expires_at)
+              select ${q(link)},${q(company)},${q(admin)},${q(randomUUID())},luminovia_user_id,id,'accepted',now()+interval '1 day'
+                from public.profiles where id=${q(learner)};
+              insert into private.company_participant_memberships
+                (organisation_id,user_id,status,link_request_id,invited_by,joined_at)
+              values (${q(company)},${q(learner)},'active',${q(link)},${q(admin)},now());
+            `);
+            await adminCall(`public.set_company_premium(${q(company)},true,0,${q(randomUUID())})`);
+        }
+        const planning = {
+            template_id: template,
+            organisation_id: sourceCompany,
+            time_zone: "UTC",
+            delivery_type: "online",
+            venue: "",
+            published: false,
+            exam_required: true,
+            sessions: [{starts_at: "2062-06-05T10:00:00Z", ends_at: "2062-06-05T12:00:00Z"}],
+        };
+        const save = (id, patch = {}) =>
+            `public.save_course_run(${id ? q(id) : "null"},${q(JSON.stringify({...planning, ...patch}))}::jsonb)`;
+        const companyOf = (run) => sql(`select organisation_id from public.course_runs where id=${q(run)}`);
+        const sessionOf = (run) => sql(`select id from public.course_sessions where course_run_id=${q(run)}`);
+        const draft = await adminCall(save(null));
+        const firstSession = await sessionOf(draft);
+        assert.equal(await adminCall(save(draft, {organisation_id: destinationCompany})), draft);
+        assert.equal(await companyOf(draft), destinationCompany);
+        assert.equal(await sessionOf(draft), firstSession);
+
+        const used = await adminCall(save(null));
+        const [document, version, request] = Array.from({length: 3}, randomUUID);
+        const fileName = "Fictional company material.txt";
+        await sql(`
+          insert into public.documents(id,owner_id,uploaded_by,scope,kind,original_name,mime_type,size_bytes,status,client_id)
+          values (${q(document)},${q(sourceClient)},${q(sourceClient)},'personal','material',${q(fileName)},'text/plain',3,'clean',${q(request)});
+          insert into public.document_versions
+            (id,document_id,uploaded_by,client_id,version,object_path,original_name,mime_type,size_bytes,status,sha256)
+          values (${q(version)},${q(document)},${q(sourceClient)},${q(request)},1,
+            ${q(`${sourceClient}/${document}/${version}`)},${q(fileName)},'text/plain',3,'clean',${q("a".repeat(64))});
+          update public.documents set current_version_id=${q(version)} where id=${q(document)};
+        `);
+        const {id: share} = await json(sourceClient, `public.course_workspace_action(
+          ${q(used)},'resource_share',${q(JSON.stringify({version_id: version, category: "material", audience: "client"}))},0
+        )`);
+        const access = (who) => json(who, `public.course_document_access('resource',${q(share)})`);
+        assert.equal((await access(sourceClient)).id, version);
+        const keptSession = await sessionOf(used);
+        assert.equal(await adminCall(save(used, {venue: "Updated fictional room"})), used);
+        assert.equal(await sql(`select venue from public.course_runs where id=${q(used)}`), "Updated fictional room");
+        await assert.rejects(adminCall(save(used, {organisation_id: destinationCompany})), /PT409.*course_company_locked/);
+        assert.equal(await companyOf(used), sourceCompany);
+        assert.equal(await sessionOf(used), keptSession);
+        assert.equal((await access(sourceClient)).id, version);
+        await assert.rejects(access(destinationClient), /42501/);
+
+        // A waiting single enrolment must use the company after the planner's
+        // lock. The fictional learner remains eligible in both companies.
+        const waitingCourse = await adminCall(save(null));
+        const move = save(waitingCourse, {organisation_id: destinationCompany, published: true});
+        const holder = await hold(fixture, `
+          set local role authenticated;
+          set local request.jwt.claims=${q(JSON.stringify({sub: admin, aal: "aal1", role: "authenticated"}))};
+          select ${move};
+          reset role
+        `);
+        const enrol = (who) => call(who, `public.manage_course_enrolment(${q(waitingCourse)},${q(learner)},'enrolled')`);
+        const waiting = assert.rejects(enrol(sourceClient), /42501/).then(
+            () => ({error: null}),
+            (error) => ({error}),
+        );
+        try {
+            await waitBlocked(sql, waitingCourse, holder.pid);
+        } finally {
+            await holder.finish();
+        }
+        const outcome = await waiting;
+        if (outcome.error) throw outcome.error;
+        assert.equal(await companyOf(waitingCourse), destinationCompany);
+        assert.equal(await sql(`select count(*) from public.course_enrolments where course_run_id=${q(waitingCourse)}`), "0");
+        await enrol(destinationClient);
+        assert.equal(await sql(`select status from public.course_enrolments
+          where course_run_id=${q(waitingCourse)} and user_id=${q(learner)}`), "enrolled");
+    });
     const roles = (who, role) =>
         `public.set_account_roles(${q(who)},array[${q(role)}]::text[])`;
     const status = (who, active) => `public.set_user_active(${q(who)},${active})`;

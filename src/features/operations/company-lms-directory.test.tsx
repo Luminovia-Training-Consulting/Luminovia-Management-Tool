@@ -305,6 +305,9 @@ it("opens only a current company and adds and removes an existing active member 
       screen.queryByRole("button", { name: "Mara aus der Klasse entfernen" }),
     ).toBeNull(),
   );
+  expect(
+    screen.getByRole("heading", { name: "Klassenliste · Linux-Gruppe" }),
+  ).toHaveFocus();
   expect(fake.rpc).toHaveBeenCalledWith("set_company_participant_class", {
     p_organisation_id: org,
     p_user_id: person,
@@ -549,11 +552,18 @@ it("starts invitation and opens direct course enrolment without fetching the par
     name: "Kurse zuweisen · Mara",
   });
   expect(within(enrolment).getByRole("searchbox")).toHaveFocus();
+  const courseOption = await within(enrolment).findByRole("checkbox", {
+    name: /Fiktiver Einstiegskurs/,
+  });
+  await user.click(courseOption);
+  await user.click(within(enrolment).getByText("Ausgewählte Kurse (1)"));
   await user.click(
-    await within(enrolment).findByRole("checkbox", {
-      name: /Fiktiver Einstiegskurs/,
+    within(enrolment).getByRole("button", {
+      name: "Fiktiver Einstiegskurs aus Auswahl entfernen",
     }),
   );
+  expect(courseOption).toHaveFocus();
+  await user.click(courseOption);
   expect(fake.rpc).not.toHaveBeenCalledWith(
     "company_participant_overview",
     expect.anything(),

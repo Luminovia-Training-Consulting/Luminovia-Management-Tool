@@ -10,7 +10,7 @@ import { useDeadlineClock } from "../../lib/deadline-clock";
 import { ownJobClaimQuery } from "../../lib/queries";
 import { jobDashboardQuery } from "../jobs/discovery-api";
 import type { jobDashboardSchema } from "../jobs/discovery-schema";
-import { readinessQuery } from "../readiness/api";
+import { dashboardNextCoursePreparationQuery } from "./personal-api";
 import "../readiness/i18n";
 import type { z } from "zod";
 
@@ -36,21 +36,13 @@ function AssignmentFee({ actor, job }: { actor: string; job: string }) {
 /** Join only an already-confirmed assignment to the actor's current course projection. */
 function NextPreparation({ actor, job }: { actor: string; job: string }) {
   const { t } = useTranslation(["dashboard", "readiness"]);
-  const readiness = useQuery({
-    ...readinessQuery(actor),
-    refetchInterval: false,
-  });
+  const readiness = useQuery(dashboardNextCoursePreparationQuery(actor, job));
   if (readiness.isPending) return null;
   if (readiness.isError)
     return <ErrorState retry={() => void readiness.refetch()} />;
-  const course = readiness.data.find(({ jobs }) =>
-    jobs.some(({ id }) => id === job),
-  );
+  const course = readiness.data;
   if (!course) return null;
-  const outstanding = course.checks.filter(
-    ({ applicable, complete }) => applicable && !complete,
-  );
-  const step = outstanding.find(({ blocking }) => blocking) ?? outstanding[0];
+  const { step } = course;
   return (
     <div className="dashboard-next-preparation">
       <h3>{t("nextPreparation")}</h3>

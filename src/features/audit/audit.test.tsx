@@ -382,6 +382,7 @@ describe("connected administration audit reader", () => {
     const user = userEvent.setup();
     await user.click(screen.getByRole("button", { name: "Ältere Seite" }));
     expect(await screen.findByText("Older actor")).toBeInTheDocument();
+    expect(screen.getByText("Seite 2 · 1 Ereignis")).toHaveFocus();
     expect(state.rpc).toHaveBeenLastCalledWith(
       "admin_audit_events",
       expect.objectContaining({

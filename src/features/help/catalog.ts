@@ -705,12 +705,12 @@ const guideModules: GuideModule[] = [
       de: [
         "Suche zuerst nach einer vorhandenen Organisation, um Doppelanlagen zu vermeiden.",
         "Pflege die benötigten Geschäftsdaten und Kontakte.",
-        "Speichere und prüfe verknüpfte Kurse; interne Notizen sind keine öffentliche Kursbeschreibung.",
+        "Prüfe verknüpfte Kurse. Wenn du einen verwendeten Unternehmenskontakt löschen möchtest, wähle in der Löschvorschau zuerst einen Ersatz aus derselben Firma oder entferne seine Zuordnungen.",
       ],
       en: [
         "Search for an existing organisation before creating a duplicate.",
         "Maintain the required business details and contacts.",
-        "Save and review linked courses; internal notes are not public course descriptions.",
+        "Review linked courses. To remove an assigned business contact, use the deletion preview to choose a replacement from the same company or clear the links first.",
       ],
     },
     problem: {

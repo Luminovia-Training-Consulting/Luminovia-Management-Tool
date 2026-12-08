@@ -1,3 +1,4 @@
+/** Discover current authorised documents and keep explicit paging within the file list. */
 import { isDatabasePermissionDenied } from "../../lib/database-errors";
 import {
   type ReactNode,
@@ -65,6 +66,12 @@ export function DocumentExplorer({
     folder: null,
   }));
   const searchInput = useRef<HTMLInputElement>(null);
+  const list = useRef<HTMLDivElement>(null);
+  const resultCount = useRef<HTMLSpanElement>(null);
+  const appendFocus = useRef<{
+    key: string;
+    alreadyVisible: Set<string>;
+  } | null>(null);
   const hasDraft = Boolean(search || tag || folder || unfiled);
   const activeFilters =
     Number(Boolean(filters.tag)) + Number(filters.folder !== null);
@@ -97,11 +104,39 @@ export function DocumentExplorer({
   const pages = query.data?.pages;
   const rows = useMemo(() => discoveredDocuments(pages), [pages]);
   const retryNext = canRetryNextPage(query);
+  const key = JSON.stringify(options.queryKey);
+  useEffect(() => {
+    const request = appendFocus.current;
+    if (!request || query.isFetchingNextPage) return;
+    appendFocus.current = null;
+    if (request.key !== key || document.activeElement !== resultCount.current)
+      return;
+    // Choose only an actually visible appended row. The file list can discard
+    // independently revoked items, even if they are present in a cached page.
+    const appended = Array.from(
+      list.current?.querySelectorAll<HTMLElement>("[data-document-row]") ?? [],
+    ).find(
+      (element) => !request.alreadyVisible.has(element.dataset.documentRow!),
+    );
+    appended?.focus();
+  }, [key, query.isFetchingNextPage, rows]);
+
+  function loadMore() {
+    // The paging button can disappear on a short final page. Keep focus in
+    // the list until that response arrives, unless the operator moves away.
+    resultCount.current?.focus();
+    appendFocus.current = {
+      key,
+      alreadyVisible: new Set(rows.map(({ id }) => id)),
+    };
+    void query.fetchNextPage({ cancelRefetch: false });
+  }
+
   // Query-state counters advance even if structurally shared data or the clock
   // stays equal. A pending key is not a successful authorisation epoch.
   const state = client.getQueryState(options.queryKey);
   const epoch = query.isSuccess
-    ? `${JSON.stringify(options.queryKey)}:${state?.dataUpdateCount}`
+    ? `${key}:${state?.dataUpdateCount}`
     : undefined;
   // A cached key transition or appended page has not revalidated the cached
   // prefix. Only a full response since this observer mounted may renew a row.
@@ -213,34 +248,32 @@ export function DocumentExplorer({
           {/* Keep captured dialogs mounted while this filter loads, without
               retaining rows from a different query key. Errors above still
               unmount the entire child and discard protected metadata. */}
-          {children(
-            rows,
-            query.isPending,
-            epoch,
-            renewalEpoch,
-            isFiltered ? t("noMatches") : undefined,
-          )}
+          <div ref={list}>
+            {children(
+              rows,
+              query.isPending,
+              epoch,
+              renewalEpoch,
+              isFiltered ? t("noMatches") : undefined,
+            )}
+          </div>
           {query.isPending ? (
             <Loading />
           ) : (
             <div className="file-discovery-pages">
-              <span role="status">
+              <span ref={resultCount} role="status" tabIndex={-1}>
                 {t("loadedFiles", { count: rows.length })}
               </span>
               {retryNext ? (
                 <NextPageError
-                  retry={() =>
-                    void query.fetchNextPage({ cancelRefetch: false })
-                  }
+                  retry={loadMore}
                   disabled={!online || query.isFetching}
                 />
               ) : (
                 query.hasNextPage && (
                   <Button
                     disabled={!online || query.isFetching}
-                    onClick={() =>
-                      void query.fetchNextPage({ cancelRefetch: false })
-                    }
+                    onClick={loadMore}
                   >
                     {t(
                       query.isFetchingNextPage

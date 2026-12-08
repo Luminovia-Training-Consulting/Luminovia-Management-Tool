@@ -28,6 +28,7 @@ import {
   deletionAccessQuery,
   type DeletionAttempt,
   deletionAttemptsQuery,
+  deletionContactChoicesQuery,
   deletionDenied,
   type DeletionOperation,
   type DeletionPreview,
@@ -389,6 +390,41 @@ function DeletionBlockers({ plan }: { plan: DeletionPreview }) {
   );
 }
 
+/** Open only the independent cases that the server permits this actor to review. */
+function CourseReferenceLinks({
+  references,
+  close,
+}: {
+  references: NonNullable<DeletionPreview["course_reference_links"]>;
+  close: () => void;
+}) {
+  const { t } = useTranslation("deletions");
+  return (
+    <section className="deletion-reference-links">
+      <h4>{t("courseReferenceTitle")}</h4>
+      <p>{t("courseReferenceHelp")}</p>
+      <ul>
+        {references.support_ticket_ids.map((id, index) => (
+          <li key={id}>
+            <Link to={`/admin/platform/support/${id}`} onClick={close}>
+              {references.support_ticket_ids.length === 1
+                ? t("courseReferenceSupport")
+                : t("courseReferenceSupportNumber", { number: index + 1 })}
+            </Link>
+          </li>
+        ))}
+        {references.enquiry_id && (
+          <li>
+            <Link to={`/enquiries/${references.enquiry_id}`} onClick={close}>
+              {t("courseReferenceEnquiry")}
+            </Link>
+          </li>
+        )}
+      </ul>
+    </section>
+  );
+}
+
 /** Show the server's per-course impact after its blockers inside a batch review. */
 export function DeletionImpactList({ plan }: { plan: DeletionPreview }) {
   const { t } = useTranslation("deletions");
@@ -426,10 +462,14 @@ const clearContactChoice = "clear";
 
 /** Present the exact assignments and the candidates included with the reviewed plan. */
 function ContactReassignment({
+  actor,
+  planId,
   impact,
   disabled,
   apply,
 }: {
+  actor: string;
+  planId: string;
   impact: ContactAssignmentImpact;
   disabled: boolean;
   apply: (replacementId: string | null) => void;
@@ -441,7 +481,38 @@ function ContactReassignment({
       ? impact.replacements[0].id
       : "",
   );
-  const replacement = impact.replacements.find(({ id }) => id === choice);
+  const [search, setSearch] = useState("");
+  const [page, setPage] = useState({
+    search: "",
+    after: null as string | null,
+  });
+  const fetchChoices = impact.has_more && Boolean(page.search || page.after);
+  const choices = useQuery({
+    ...deletionContactChoicesQuery(actor, planId, page.search, page.after),
+    enabled: fetchChoices && !disabled,
+  });
+  const options = fetchChoices
+    ? (choices.data?.items ?? [])
+    : impact.replacements;
+  const next = fetchChoices
+    ? choices.data?.next_cursor
+    : impact.has_more
+      ? options.at(-1)?.id
+      : null;
+  const replacement = options.find(({ id }) => id === choice);
+  const loading = fetchChoices && choices.isFetching;
+  const select = useRef<HTMLSelectElement>(null);
+  const reviewNewChoices = useRef(false);
+  useEffect(() => {
+    if (!reviewNewChoices.current || loading || disabled) return;
+    reviewNewChoices.current = false;
+    select.current?.focus();
+  }, [page, loading, disabled]);
+  const setChoicePage = (nextPage: typeof page) => {
+    reviewNewChoices.current = true;
+    setChoice("");
+    setPage(nextPage);
+  };
   const clearing = choice === clearContactChoice;
   const counts = {
     courses: impact.course_count,
@@ -454,18 +525,45 @@ function ContactReassignment({
     >
       <h4 id={field + "-heading"}>{t("contactReassignmentTitle")}</h4>
       <p>{t("contactReassignmentImpact", counts)}</p>
+      {impact.has_more && (
+        <form
+          className="deletion-contact-filter"
+          onSubmit={(event) => {
+            event.preventDefault();
+            setChoicePage({ search: search.trim(), after: null });
+          }}
+        >
+          <Field id={field + "-search"} label={t("contactSearch")}>
+            <input
+              type="search"
+              maxLength={120}
+              value={search}
+              disabled={disabled}
+              onChange={(event) => setSearch(event.currentTarget.value)}
+            />
+          </Field>
+          <Button
+            type="submit"
+            variant="secondary"
+            disabled={disabled || loading}
+          >
+            {t("contactSearchAction")}
+          </Button>
+        </form>
+      )}
       <Field
         id={field}
         label={t("contactReplacement")}
         hint={t("contactReplacementHelp")}
       >
         <select
+          ref={select}
           value={choice}
           onChange={(event) => setChoice(event.currentTarget.value)}
-          disabled={disabled}
+          disabled={disabled || loading}
         >
           <option value="">{t("contactSelectReplacement")}</option>
-          {impact.replacements.map(({ id, name }) => (
+          {options.map(({ id, name }) => (
             <option key={id} value={id}>
               {name}
             </option>
@@ -473,13 +571,45 @@ function ContactReassignment({
           <option value={clearContactChoice}>{t("contactClearOption")}</option>
         </select>
       </Field>
-      {impact.has_more && (
-        <p className="muted">{t("contactReplacementsLimited")}</p>
+      {fetchChoices && !loading && choices.isError && (
+        <Notice kind="error">{t("contactSearchError")}</Notice>
+      )}
+      {fetchChoices && choices.isSuccess && options.length === 0 && (
+        <p role="status">{t("contactSearchEmpty")}</p>
+      )}
+      {(next || page.search || page.after) && (
+        <div className="page-actions">
+          {(page.search || page.after) && (
+            <Button
+              type="button"
+              variant="secondary"
+              disabled={disabled || loading}
+              onClick={() => {
+                setSearch("");
+                setChoicePage({ search: "", after: null });
+              }}
+            >
+              {t("contactShowFirst")}
+            </Button>
+          )}
+          {next && (
+            <Button
+              type="button"
+              variant="secondary"
+              disabled={disabled || loading}
+              onClick={() =>
+                setChoicePage({ search: page.search, after: next })
+              }
+            >
+              {t("contactShowMore")}
+            </Button>
+          )}
+        </div>
       )}
       <Button
         type="button"
         variant="secondary"
-        disabled={disabled || (!clearing && !replacement)}
+        disabled={disabled || loading || (!clearing && !replacement)}
         onClick={() => {
           if (clearing) apply(null);
           else if (replacement) apply(replacement.id);
@@ -790,6 +920,8 @@ function DeletionDialog({
               preview.data.contact_reassignment && (
                 <ContactReassignment
                   key={preview.data.plan_id}
+                  actor={actor}
+                  planId={preview.data.plan_id}
                   impact={preview.data.contact_reassignment}
                   disabled={!online || busy || expired || reassignment.isError}
                   apply={(replacementId) => {
@@ -804,6 +936,12 @@ function DeletionDialog({
                   }}
                 />
               )}
+            {preview.data.course_reference_links && (
+              <CourseReferenceLinks
+                references={preview.data.course_reference_links}
+                close={close}
+              />
+            )}
             {target.kind === "course_run" &&
               preview.data.can_confirm &&
               (preview.data.counts["public.job_claims"] > 0 ||

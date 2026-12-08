@@ -120,13 +120,26 @@
   margin-block-end: 0;
 }
 
-/* Explicit page navigation rather than silently loading the entire history. */
+/* Keep the current position above the records, including while a page loads. */
 .audit-pages {
   display: flex;
   justify-content: space-between;
-  gap: 14px;
   align-items: center;
   flex-wrap: wrap;
+  gap: 0.5rem 1rem;
+  margin-block: var(--flow-gap);
+}
+
+.audit-page-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.audit-pages [role="status"]:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: 4px;
+  border-radius: 2px;
 }
 
 @media (max-width: 760px) {

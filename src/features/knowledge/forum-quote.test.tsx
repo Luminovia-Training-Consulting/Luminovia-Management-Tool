@@ -18,12 +18,18 @@ import { ForumPage } from "./forum";
 
 const fake = vi.hoisted(() => ({
   rpc: vi.fn(),
+  from: vi.fn(),
+  select: vi.fn(),
+  eq: vi.fn(),
+  is: vi.fn(),
   current: "visible",
   threadAccess: "visible",
   initialDeleted: false,
   canModerate: false,
 }));
-vi.mock("../../lib/supabase", () => ({ db: () => ({ rpc: fake.rpc }) }));
+vi.mock("../../lib/supabase", () => ({
+  db: () => ({ rpc: fake.rpc, from: fake.from }),
+}));
 vi.mock("../auth/auth-context", () => ({
   useAuth: () => ({ session: { user: { id: "actor" } } }),
 }));
@@ -98,7 +104,26 @@ beforeEach(async () => {
   fake.threadAccess = "visible";
   fake.initialDeleted = false;
   fake.canModerate = false;
-  let reads = 0;
+  const exactPost = {
+    select: fake.select,
+    eq: fake.eq,
+    is: fake.is,
+    maybeSingle: async () => ({
+      data:
+        fake.current === "visible"
+          ? {
+              content: textDoc(
+                "Current literal <script>alert(1)</script> javascript:alert(2)",
+              ),
+            }
+          : null,
+      error: fake.current === "revoked" ? { code: "42501" } : null,
+    }),
+  };
+  fake.from.mockReturnValue(exactPost);
+  fake.select.mockReturnValue(exactPost);
+  fake.eq.mockReturnValue(exactPost);
+  fake.is.mockReturnValue(exactPost);
   fake.rpc.mockImplementation(async (name: string) => {
     switch (name) {
       case "knowledge_access":
@@ -116,39 +141,17 @@ beforeEach(async () => {
           error: fake.threadAccess === "denied" ? { code: "42501" } : null,
         };
       case "forum_posts":
-        reads++;
         return {
-          data:
-            reads === 1
-              ? [
-                  fake.initialDeleted
-                    ? {
-                        ...post,
-                        deleted_at: "2035-01-02T00:00:00Z",
-                        content: textDoc(""),
-                      }
-                    : post,
-                ]
-              : fake.current === "revoked"
-                ? null
-                : fake.current === "deleted"
-                  ? [
-                      {
-                        ...post,
-                        deleted_at: "2035-01-02T00:00:00Z",
-                        content: textDoc(""),
-                      },
-                    ]
-                  : [
-                      {
-                        ...post,
-                        content: textDoc(
-                          "Current literal <script>alert(1)</script> javascript:alert(2)",
-                        ),
-                      },
-                    ],
-          error:
-            fake.current === "revoked" && reads > 1 ? { code: "42501" } : null,
+          data: [
+            fake.initialDeleted
+              ? {
+                  ...post,
+                  deleted_at: "2035-01-02T00:00:00Z",
+                  content: textDoc(""),
+                }
+              : post,
+          ],
+          error: null,
         };
       case "add_forum_post":
         return { data: "saved", error: null };
@@ -255,6 +258,14 @@ it("copies only freshly authorized literal text as a blockquote and retains the 
   const updated = await screen.findByRole("textbox", {
     name: "Antwort schreiben",
   });
+  expect(fake.from).toHaveBeenCalledWith("forum_posts");
+  expect(fake.select).toHaveBeenCalledWith("content");
+  expect(fake.eq).toHaveBeenCalledWith("thread_id", thread.id);
+  expect(fake.eq).toHaveBeenCalledWith("id", post.id);
+  expect(fake.is).toHaveBeenCalledWith("deleted_at", null);
+  expect(
+    fake.rpc.mock.calls.filter(([name]) => name === "forum_posts"),
+  ).toHaveLength(1);
   expect((updated as HTMLTextAreaElement).value).toContain(
     "Own draft survives",
   );

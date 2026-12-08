@@ -1,4 +1,4 @@
-/** Prepare and save a local ICS export for the current actor and selected civil month. */
+/** Prepare and save a local ICS export for the current actor and selected civil dates. */
 import { useEffect, useRef, useState } from "react";
 import { useMutation } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
@@ -26,6 +26,17 @@ export function CalendarExport({
   const [month, setMonth] = useState(() =>
     DateTime.now().setZone(zone).toFormat("yyyy-MM"),
   );
+  const [range, setRange] = useState<{ from: string; through: string } | null>(
+    null,
+  );
+  const monthStart = DateTime.fromFormat(month, "yyyy-MM", { zone: "UTC" });
+  const firstDay = monthStart.toISODate() ?? "";
+  const lastDay = monthStart.endOf("month").toISODate() ?? "";
+  const validRange =
+    !range ||
+    (range.from >= firstDay &&
+      range.through <= lastDay &&
+      range.from <= range.through);
   const [includePrivate, setIncludePrivate] = useState(false);
   const pending = useRef<AbortController | null>(null);
   useEffect(
@@ -39,19 +50,23 @@ export function CalendarExport({
     mutationKey: ["calendar-export", actor],
     mutationFn: async () => {
       requireOnline();
-      // Calculate civil month boundaries independently. A DST gap at the
-      // first midnight can shift the start to 01:00 in the display zone.
-      const firstDay = DateTime.fromFormat(month, "yyyy-MM", { zone: "UTC" });
-      if (!firstDay.isValid || firstDay.toFormat("yyyy-MM") !== month)
-        throw new Error("Invalid export month");
+      if (!firstDay || monthStart.toFormat("yyyy-MM") !== month || !validRange)
+        throw new Error("Invalid export dates");
+      const from = range
+        ? DateTime.fromISO(range.from, { zone: "UTC" })
+        : monthStart;
+      const until = range
+        ? DateTime.fromISO(range.through, { zone: "UTC" }).plus({ days: 1 })
+        : monthStart.plus({ months: 1 });
+      // Resolve both local day boundaries independently through DST changes.
       const start = firstLocalInstant(
-        firstDay.setZone(zone, { keepLocalTime: true }),
+        from.setZone(zone, { keepLocalTime: true }),
       );
       const end = firstLocalInstant(
-        firstDay.plus({ months: 1 }).setZone(zone, { keepLocalTime: true }),
+        until.setZone(zone, { keepLocalTime: true }),
       );
-      if (!start.isValid || !end.isValid)
-        throw new Error("Invalid export time zone");
+      if (!start.isValid || !end.isValid || start >= end)
+        throw new Error("Invalid export time range");
       pending.current?.abort();
       const controller = new AbortController();
       pending.current = controller;
@@ -75,7 +90,7 @@ export function CalendarExport({
       );
       saveBlob(
         new Blob([file], { type: "text/calendar;charset=utf-8" }),
-        `luminovia-${month}.ics`,
+        `luminovia-${range ? `${range.from}_${range.through}` : month}.ics`,
       );
     },
   });
@@ -83,7 +98,7 @@ export function CalendarExport({
     <form
       onSubmit={(event) => {
         event.preventDefault();
-        exportFile.mutate();
+        if (firstDay && validRange) exportFile.mutate();
       }}
     >
       <p>{t("help")}</p>
@@ -95,10 +110,63 @@ export function CalendarExport({
           disabled={exportFile.isPending}
           onChange={(event) => {
             setMonth(event.target.value);
+            setRange(null);
             exportFile.reset();
           }}
         />
       </Field>
+      <label className="notification-preference">
+        <input
+          type="checkbox"
+          checked={range !== null}
+          disabled={!firstDay || exportFile.isPending}
+          onChange={(event) => {
+            setRange(
+              event.target.checked
+                ? { from: firstDay, through: lastDay }
+                : null,
+            );
+            exportFile.reset();
+          }}
+        />
+        <span>{t("limitDates")}</span>
+      </label>
+      {range && (
+        <>
+          <Field id="calendar-export-from" label={t("from")}>
+            <input
+              id="calendar-export-from"
+              type="date"
+              min={firstDay}
+              max={lastDay}
+              value={range.from}
+              disabled={exportFile.isPending}
+              onChange={(event) => {
+                setRange({ ...range, from: event.target.value });
+                exportFile.reset();
+              }}
+            />
+          </Field>
+          <Field
+            id="calendar-export-through"
+            label={t("through")}
+            error={!validRange && t("invalidRange")}
+          >
+            <input
+              id="calendar-export-through"
+              type="date"
+              min={firstDay}
+              max={lastDay}
+              value={range.through}
+              disabled={exportFile.isPending}
+              onChange={(event) => {
+                setRange({ ...range, through: event.target.value });
+                exportFile.reset();
+              }}
+            />
+          </Field>
+        </>
+      )}
       <label className="notification-preference">
         <input
           type="checkbox"
@@ -116,11 +184,22 @@ export function CalendarExport({
         !(
           exportFile.error instanceof DOMException &&
           exportFile.error.name === "AbortError"
-        ) && <Notice kind="error">{t("error")}</Notice>}
+        ) && (
+          <Notice kind="error">
+            {t(
+              typeof exportFile.error === "object" &&
+                exportFile.error !== null &&
+                "code" in exportFile.error &&
+                exportFile.error.code === "54000"
+                ? "tooManyEvents"
+                : "error",
+            )}
+          </Notice>
+        )}
       {exportFile.isSuccess && <Notice>{t("downloaded")}</Notice>}
       <Button
         type="submit"
-        disabled={!online || exportFile.isPending || !month}
+        disabled={!online || exportFile.isPending || !firstDay || !validRange}
       >
         {t("download")}
       </Button>

@@ -499,9 +499,35 @@ const pairs: Record<string, [string, string]> = {
   ],
   contactConfirmReplacement: ["Zuordnungen übertragen", "Transfer assignments"],
   contactConfirmClear: ["Zuordnungen entfernen", "Clear assignments"],
-  contactReplacementsLimited: [
-    "Weitere aktive Kontakte sind in der Unternehmensverwaltung verfügbar.",
-    "Additional active contacts are available in company administration.",
+  contactSearch: [
+    "Aktive Kontakte nach Namen suchen",
+    "Find active contacts by name",
+  ],
+  contactSearchAction: ["Kontakte suchen", "Search contacts"],
+  contactShowFirst: ["Zur ersten Auswahl", "Back to first contact page"],
+  contactShowMore: ["Weitere Kontakte anzeigen", "Show more contacts"],
+  contactSearchEmpty: [
+    "Keine passenden Kontakte gefunden.",
+    "No matching contacts found.",
+  ],
+  contactSearchError: [
+    "Die Kontakte konnten nicht geladen werden. Lade die Löschvorschau erneut.",
+    "The contacts could not be loaded. Reload the deletion preview.",
+  ],
+  courseReferenceTitle: ["Verknüpfte Vorgänge", "Linked cases"],
+  courseReferenceHelp: [
+    "Prüfe die Kurszuordnung im jeweiligen Vorgang. Sobald sie dort entfernt wurde, lade die Löschvorschau erneut.",
+    "Review the course link in each case. After removing the link there, reload the deletion preview.",
+  ],
+  courseReferenceSupport: ["Supportticket öffnen", "Open support ticket"],
+  courseReferenceSupportNumber: [
+    "Supportticket {{number}} öffnen",
+    "Open support ticket {{number}}",
+  ],
+  courseReferenceEnquiry: ["Website-Anfrage öffnen", "Open website enquiry"],
+  bulkCourseReviewEligible: [
+    "Löschbare Kurse erneut prüfen ({{count}})",
+    "Review eligible courses again ({{count}})",
   ],
   contactReassignmentSaving: [
     "Kontaktzuordnungen werden aktualisiert …",

@@ -50,10 +50,11 @@ await withTestDatabase("company_course_webhooks", async ({ actor, sql }) => {
         `select coalesce(public.lease_company_course_webhook(array[${q(organisation + "/" + alias)}]), 'null')`,
       ),
     );
-  const prepare = async (row) =>
+  const prepare = async (row, zone = "UTC") =>
     JSON.parse(
       await service(
-        `select coalesce(public.prepare_company_course_webhook(${q(row.id)},${q(row.token)}),'null')`,
+        `set timezone to ${q(zone)};
+        select coalesce(public.prepare_company_course_webhook(${q(row.id)},${q(row.token)}),'null')`,
       ),
     );
   const finish = (row, status) =>
@@ -104,6 +105,11 @@ await withTestDatabase("company_course_webhooks", async ({ actor, sql }) => {
     "type",
     "version",
   ]);
+
+  assert.deepEqual(
+    (await prepare(first, "Europe/Berlin")).event,
+    prepared.event,
+  );
 
   await finish(first, "retry");
   assert.equal(await lease(), null);
@@ -189,9 +195,47 @@ await withTestDatabase("company_course_webhooks", async ({ actor, sql }) => {
     (await prepare(enrolment)).event.type,
     "course.enrolment_changed",
   );
-  await sql(`update private.company_premium_settings set enabled=false,version=2 where organisation_id=${q(company)};
-    update private.company_premium_settings set enabled=true,version=3 where organisation_id=${q(company)}`);
+  const configurePremium = (field, enabled, version) =>
+    actor(
+      admin,
+      `select public.set_company_lms_activation(${q(company)},${q(field)},${enabled},${version})`,
+    ).then(JSON.parse);
+  const delegated = await configurePremium("delegation", true, 1);
+  assert.equal(delegated.delegated, true);
+  assert.equal(delegated.active, true);
+  assert.equal(
+    (await prepare(enrolment)).event.type,
+    "course.enrolment_changed",
+  );
+
+  const paused = await configurePremium("activation", false, delegated.version);
+  assert.equal(paused.active, false);
   assert.equal(await prepare(enrolment), null);
+  const enrolmentEventsCount = () =>
+    sql(`select count(*) from private.company_course_webhook_deliveries
+      where course_id=${q(course)} and event_type='course.enrolment_changed'`);
+  assert.equal(await enrolmentEventsCount(), "1");
+  await sql(`update public.course_enrolments set status='removed'
+    where course_run_id=${q(course)} and user_id=${q(learner)}`);
+  assert.equal(await enrolmentEventsCount(), "1");
+  const enabled = await configurePremium("activation", true, paused.version);
+  assert.equal(await prepare(enrolment), null);
+  await sql(`update public.course_enrolments set status='enrolled'
+    where course_run_id=${q(course)} and user_id=${q(learner)}`);
+  const afterReactivation = await leasePremium();
+  assert.equal(
+    (await prepare(afterReactivation)).event.type,
+    "course.enrolment_changed",
+  );
+  await actor(
+    admin,
+    `select public.set_company_premium(${q(company)},false,${enabled.version},${q(randomUUID())})`,
+  );
+  await actor(
+    admin,
+    `select public.set_company_premium(${q(company)},true,${enabled.version + 1},${q(randomUUID())})`,
+  );
+  assert.equal(await prepare(afterReactivation), null);
 
   await sql(`
     insert into public.documents(id,owner_id,uploaded_by,client_id,scope,kind,original_name,mime_type,size_bytes,status)
@@ -237,6 +281,105 @@ await withTestDatabase("company_course_webhooks", async ({ actor, sql }) => {
   await finish(attendance, "delivered");
   console.log(
     "PASS Premium opt-in, entitlement epochs, scanned-only publication and bulk change coalescing",
+  );
+
+  const textExam = (action, expected, payload = {}) =>
+    actor(
+      admin,
+      `select public.course_text_exam_action(${q(course)},${q(action)},null,${expected},${q(JSON.stringify(payload))})`,
+    ).then(Number);
+  const opens = Date.now() + 2 * 86_400_000;
+  const textRevision = await textExam("save_exam", 0, {
+    title: "Fictional written exam",
+    opens_at: new Date(opens).toISOString(),
+    closes_at: new Date(opens + 60 * 60_000).toISOString(),
+    pass_percent: 60,
+    questions: [{ prompt: "Describe the fictional lesson.", max_points: 10 }],
+  });
+  assert.equal(textRevision, 1);
+  assert.equal(await leasePremium(), null);
+  assert.equal(await textExam("publish", textRevision), textRevision);
+  assert.equal(await textExam("publish", textRevision), textRevision);
+  const textPublication = await leasePremium();
+  assert.equal(
+    (await prepare(textPublication)).event.type,
+    "course.exam_published",
+  );
+  assert.equal((await prepare(textPublication)).event.course_id, course);
+  assert.equal(await leasePremium(), null);
+  assert.equal(await lease(company, "ordinary-sync"), null);
+  await finish(textPublication, "delivered");
+
+  const externalKey = JSON.parse(await issue(other));
+  await actor(
+    admin,
+    `select public.company_course_webhook_subscribe(${q(other)},${q(externalKey.id)},'other-sync')`,
+  );
+  const rename = (title) =>
+    `select public.save_course_template(${q(template)},${q(JSON.stringify({ title }))})`;
+  await actor(
+    admin,
+    `${rename("Intermediate title")}; ${rename("Final fictional title")};`,
+  );
+  await actor(admin, rename("Final fictional title"));
+  const [ownTitle, otherTitle] = await Promise.all([
+    lease(company, "ordinary-sync"),
+    lease(other, "other-sync"),
+  ]);
+  assert.equal((await prepare(ownTitle)).event.type, "course.updated");
+  assert.equal((await prepare(ownTitle)).event.course_id, course);
+  assert.equal((await prepare(otherTitle)).event.course_id, foreignCourse);
+  assert.equal(await lease(company, "ordinary-sync"), null);
+  assert.equal(await lease(other, "other-sync"), null);
+  await finish(ownTitle, "delivered");
+  await finish(otherTitle, "delivered");
+  assert.equal(
+    await sql(
+      `select title from public.course_templates where id=${q(template)}`,
+    ),
+    "Final fictional title",
+  );
+
+  const stale = JSON.parse(
+    await actor(
+      admin,
+      `select public.company_course_webhook_subscribe(${q(company)},${q(premiumKey.id)},'stale-sync')`,
+    ),
+  );
+  await sql(
+    `update public.course_runs set time_zone='UTC' where id=${q(course)}`,
+  );
+  const oldDelivery = await lease(company, "stale-sync");
+  await finish(oldDelivery, "delivered");
+  await sql(`update private.company_course_webhook_deliveries
+    set occurred_at=statement_timestamp()-interval '31 days' where id=${q(oldDelivery.id)}`);
+  // History expires without a running worker. The maintenance job then
+  // removes the row and leaves fresh delivery history in place.
+  assert.deepEqual(
+    (await subscriptionList()).find(({ id }) => id === stale.id).deliveries,
+    [],
+  );
+  await assert.rejects(
+    actor(admin, "select private.prune_company_course_webhook_deliveries()"),
+    /42501/,
+  );
+  assert.equal(
+    await sql("select private.prune_company_course_webhook_deliveries()"),
+    "1",
+  );
+  assert.equal(
+    await sql(
+      `select count(*) from private.company_course_webhook_deliveries where id=${q(oldDelivery.id)}`,
+    ),
+    "0",
+  );
+  assert.ok(
+    (await subscriptionList()).some(({ deliveries }) =>
+      deliveries.some(({ id }) => id === textPublication.id),
+    ),
+  );
+  console.log(
+    "PASS text exams and current catalogues enqueue scoped events, and retained history expires without the worker",
   );
 
   const [httpCourse, revokedCourse] = [randomUUID(), randomUUID()];

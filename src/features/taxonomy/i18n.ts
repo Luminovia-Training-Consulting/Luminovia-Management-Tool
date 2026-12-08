@@ -30,6 +30,7 @@ const de = {
     "Bis zu 20 alternative Suchbegriffe mit jeweils höchstens 120 Zeichen.",
   parent: "Übergeordneter Eintrag",
   noParent: "Kein übergeordneter Eintrag",
+  currentParentUnavailable: "Aktueller übergeordneter Eintrag",
   archive: "Archivieren",
   restore: "Wiederherstellen",
   archiveHelp:
@@ -81,6 +82,7 @@ const en: Record<keyof typeof de, string> = {
     "Up to 20 alternative search terms, each at most 120 characters.",
   parent: "Parent entry",
   noParent: "No parent entry",
+  currentParentUnavailable: "Current parent entry",
   archive: "Archive",
   restore: "Restore",
   archiveHelp:

@@ -31,7 +31,10 @@ const de = {
   empty: "Keine passenden Verwaltungsereignisse im gewählten Zeitraum.",
   rangeError:
     "Wähle einen gültigen Zeitraum mit höchstens 93 Kalendertagen und einer gültigen IANA-Zeitzone.",
-  page: "Seite {{page}} · {{count}} Ereignisse",
+  page_one: "Seite {{page}} · {{count}} Ereignis",
+  page_other: "Seite {{page}} · {{count}} Ereignisse",
+  pageLoading: "Seite {{page}} wird geladen …",
+  pageUnavailable: "Seite {{page}} ist derzeit nicht verfügbar.",
   window: "{{from}} bis {{to}} einschließlich · {{zone}}",
   resource: "Ressourcenkennung",
   noResource: "Keine Ressourcenkennung",
@@ -255,7 +258,10 @@ const en = {
   empty: "No matching administrative events in the selected window.",
   rangeError:
     "Choose a valid window of at most 93 calendar days and a valid IANA time zone.",
-  page: "Page {{page}} · {{count}} events",
+  page_one: "Page {{page}} · {{count}} event",
+  page_other: "Page {{page}} · {{count}} events",
+  pageLoading: "Loading page {{page}}…",
+  pageUnavailable: "Page {{page}} is currently unavailable.",
   window: "{{from}} through {{to}} · {{zone}}",
   resource: "Resource identifier",
   noResource: "No resource identifier",

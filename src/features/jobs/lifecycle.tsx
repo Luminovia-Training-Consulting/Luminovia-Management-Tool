@@ -104,6 +104,10 @@ export function JobLifecyclePanel({
     ),
   });
   const [confirmation, setConfirmation] = useState<Confirmation | null>(null);
+  const [publication, setPublication] = useState<{
+    title: string;
+    version: number;
+  } | null>(null);
   const [reason, setReason] = useState("");
   const [reopenDeadline, setReopenDeadline] = useState("");
   const [reopenDeadlineOriginal, setReopenDeadlineOriginal] = useState<{
@@ -127,6 +131,7 @@ export function JobLifecyclePanel({
     },
     onSuccess: async (result, input) => {
       setConfirmation(null);
+      setPublication(null);
       setEditing(false);
       if ("action" in input && input.action === "duplicate")
         navigate(`/jobs/${result}`);
@@ -175,6 +180,11 @@ export function JobLifecyclePanel({
     cancelled && !hasConfirmedLecturer && job.status !== "published";
   const canChangeStatus =
     !hasConfirmedLecturer && (!cancelled || job.status !== "archived");
+  const canReviewPublication =
+    info.can_manage && job.status === "draft" && !cancelled && canChangeStatus;
+  const publicationChanged =
+    publication !== null &&
+    (!canReviewPublication || publication.version !== info.version);
   const hasOfferActions =
     canDelete ||
     (info.can_manage &&
@@ -481,15 +491,30 @@ export function JobLifecyclePanel({
                           key={action}
                           variant="secondary"
                           disabled={!online || change.isPending}
-                          onClick={() =>
+                          onClick={() => {
+                            if (
+                              action === "published" &&
+                              canReviewPublication
+                            ) {
+                              change.reset();
+                              setPublication({
+                                title: job.title,
+                                version: info.version,
+                              });
+                              return;
+                            }
                             change.mutate({
                               job: job.id,
                               action,
                               version: info.version,
-                            })
-                          }
+                            });
+                          }}
                         >
-                          {t(action)}
+                          {t(
+                            action === "published" && canReviewPublication
+                              ? "reviewPublication"
+                              : action,
+                          )}
                         </Button>
                       ))}
                 {cancelled && canChangeStatus && (
@@ -527,6 +552,37 @@ export function JobLifecyclePanel({
       ) : (
         publicationOptions
       )}
+      <Dialog
+        open={publication !== null}
+        onOpenChange={(open) => {
+          if (!open) setPublication(null);
+        }}
+        closeDisabled={change.isPending}
+        title={t("reviewPublication")}
+        description={t("reviewPublicationHint")}
+      >
+        <p>
+          <strong>{publication?.title}</strong>
+        </p>
+        {publicationChanged && <Notice kind="error">{t("stale")}</Notice>}
+        {change.isError && <Notice kind="error">{t("failed")}</Notice>}
+        <Button
+          type="button"
+          disabled={
+            !publication || publicationChanged || !online || change.isPending
+          }
+          onClick={() => {
+            if (publication && !publicationChanged)
+              change.mutate({
+                job: job.id,
+                action: "published",
+                version: publication.version,
+              });
+          }}
+        >
+          {t("published")}
+        </Button>
+      </Dialog>
       <Dialog
         open={Boolean(confirmation)}
         onOpenChange={(open) => {

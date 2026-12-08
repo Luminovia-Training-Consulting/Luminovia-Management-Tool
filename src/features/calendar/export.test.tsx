@@ -104,6 +104,63 @@ it("does not carry a midnight clock jump to the next month's export boundary", a
   });
 });
 
+it("recovers from a full month by exporting an inclusive range in the calendar zone", async () => {
+  const user = userEvent.setup();
+  fake.rpc
+    .mockReturnValueOnce({
+      abortSignal: () =>
+        Promise.resolve({ error: { code: "54000" }, data: null }),
+    })
+    .mockReturnValueOnce({
+      abortSignal: () => Promise.resolve({ error: null, data: [] }),
+    });
+  const click = vi
+    .spyOn(HTMLAnchorElement.prototype, "click")
+    .mockImplementation(() => undefined);
+  render(view("actor-a", "America/Asuncion"));
+  await user.click(screen.getByText("Kalenderdatei exportieren"));
+  fireEvent.change(screen.getByLabelText("Exportmonat"), {
+    target: { value: "2023-10" },
+  });
+  const download = screen.getByRole("button", {
+    name: "ICS-Datei herunterladen",
+  });
+  await user.click(download);
+  expect(
+    await screen.findByText(/Dieser Zeitraum enthält mehr als 500 Termine/),
+  ).toBeVisible();
+  expect(createUrl).not.toHaveBeenCalled();
+
+  await user.click(screen.getByLabelText("Zeitraum eingrenzen"));
+  fireEvent.change(screen.getByLabelText("Letzter Tag"), {
+    target: { value: "2023-10-02" },
+  });
+  fireEvent.change(screen.getByLabelText("Erster Tag"), {
+    target: { value: "2023-10-03" },
+  });
+  expect(download).toBeDisabled();
+  expect(fake.rpc).toHaveBeenCalledOnce();
+  fireEvent.change(screen.getByLabelText("Erster Tag"), {
+    target: { value: "2023-10-01" },
+  });
+  await user.click(download);
+  expect(
+    await screen.findByText(
+      "Die Kalenderdatei wurde zum Download bereitgestellt.",
+      { exact: true },
+    ),
+  ).toBeVisible();
+  expect(fake.rpc).toHaveBeenLastCalledWith("export_my_calendar", {
+    p_from: "2023-10-01T04:00:00.000Z",
+    p_until: "2023-10-03T03:00:00.000Z",
+    p_include_private: false,
+  });
+  expect(click.mock.contexts[0]).toHaveProperty(
+    "download",
+    "luminovia-2023-10-01_2023-10-02.ics",
+  );
+});
+
 it.each(["unmount", "actor transition"] as const)(
   "aborts a delayed private export on %s and suppresses even a late successful response",
   async (transition) => {

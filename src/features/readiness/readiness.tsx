@@ -1162,14 +1162,29 @@ function Overview({
   courses,
   privateSearch,
   actor,
+  returnFocus,
 }: {
   courses: CourseReadiness[];
   privateSearch: string;
   actor: string;
+  returnFocus: string | null;
 }) {
   const { t, i18n } = useTranslation("readiness");
+  const { pathname } = useLocation();
+  const searchField = useRef<HTMLInputElement>(null);
+  const resultSummary = useRef<HTMLParagraphElement>(null);
   const accents = useMemo(() => courseCardAccents(courses), [courses]);
   const [filters, setFilters] = useSearchParams();
+  useEffect(() => {
+    if (!returnFocus) return;
+    const frame = window.requestAnimationFrame(() => {
+      if (document.activeElement === document.body)
+        (
+          document.getElementById(returnFocus) ?? resultSummary.current
+        )?.focus();
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [returnFocus]);
   const statuses = [
     "ready",
     "attention_required",
@@ -1228,7 +1243,11 @@ function Overview({
   return (
     <>
       <div className="result-tools">
-        <p className="result-filter-context">
+        <p
+          className="result-filter-context readiness-result-summary"
+          ref={resultSummary}
+          tabIndex={-1}
+        >
           {t("matchingCourses", { count: filtered.length })}
         </p>
         <ResultFilter label={t("listFilters")} activeCount={activeCount}>
@@ -1237,6 +1256,7 @@ function Overview({
               <input
                 type="search"
                 id="readiness-search"
+                ref={searchField}
                 value={search}
                 onChange={(event) => setFilter("q", event.target.value)}
               />
@@ -1281,7 +1301,7 @@ function Overview({
               <Button
                 variant="ghost"
                 className="readiness-clear-filters"
-                onClick={() =>
+                onClick={() => {
                   setFilters(
                     (previous) => {
                       const next = new URLSearchParams(previous);
@@ -1290,8 +1310,9 @@ function Overview({
                       return next;
                     },
                     { replace: true, state: null },
-                  )
-                }
+                  );
+                  searchField.current?.focus();
+                }}
               >
                 {t("clearFilters")}
               </Button>
@@ -1314,9 +1335,19 @@ function Overview({
               pathname: `/readiness/${course.id}`,
               search: detailSearch,
             };
-            const detailState = search
-              ? { readinessSearch: { actor, value: search } }
-              : undefined;
+            const detailState = (entry: "title" | "progress") => ({
+              readinessSearch: search ? { actor, value: search } : undefined,
+              readinessOrigin: {
+                actor,
+                course: course.id,
+                lms: pathname === "/lms",
+                entry,
+              },
+            });
+            const progress = t("progress", {
+              complete: course.completed_count,
+              total: course.applicable_count,
+            });
             return (
               <article
                 className="panel course-card-surface readiness-card"
@@ -1328,7 +1359,11 @@ function Overview({
                   <Status value={course.status} />
                 </div>
                 <h2>
-                  <Link to={detailRoute} state={detailState}>
+                  <Link
+                    id={readinessLinkId(course.id, "title")}
+                    to={detailRoute}
+                    state={detailState("title")}
+                  >
                     {course.title}
                   </Link>
                 </h2>
@@ -1346,17 +1381,17 @@ function Overview({
                 </p>
                 <Link
                   className="readiness-progress"
+                  id={readinessLinkId(course.id, "progress")}
                   to={detailRoute}
-                  state={detailState}
-                  aria-label={t("openProgress", { title: course.title })}
+                  state={detailState("progress")}
+                  aria-label={t("openProgress", {
+                    percent: course.percentage,
+                    progress,
+                    title: course.title,
+                  })}
                 >
                   <CourseProgressRing course={course} />
-                  <span>
-                    {t("progress", {
-                      complete: course.completed_count,
-                      total: course.applicable_count,
-                    })}
-                  </span>
+                  <span>{progress}</span>
                 </Link>
                 <ul className="readiness-missing-preview">
                   {course.checks
@@ -1393,6 +1428,11 @@ function Overview({
       )}
     </>
   );
+}
+
+/** Target the opener inside the currently permitted overview after back navigation. */
+function readinessLinkId(course: string, entry: "title" | "progress") {
+  return `readiness-card-${course}-${entry}`;
 }
 
 /** Mount the authoritative preparation list in the course detail with the same access boundary as the legacy route. */
@@ -1432,6 +1472,17 @@ export function CourseReadinessPage() {
     state?.readinessSearch?.actor === actor && typeof savedSearch === "string"
       ? savedSearch
       : "";
+  const origin = state?.readinessOrigin;
+  const openedFromOverview =
+    id &&
+    origin?.actor === actor &&
+    origin.course === id &&
+    (origin.entry === "title" || origin.entry === "progress");
+  const returnToLms = openedFromOverview && origin.lms === true;
+  const overviewParams = new URLSearchParams(search);
+  overviewParams.delete("q");
+  if (returnToLms) overviewParams.set("view", "readiness");
+  const returnFocus = state?.readinessReturnFocus;
   const valid = !id || z.string().uuid().safeParse(id).success;
   const online = useOnline();
   const courses = useQuery({
@@ -1442,12 +1493,18 @@ export function CourseReadinessPage() {
   const overviewLink = (
     <Link
       className="text-link readiness-back"
-      to={{ pathname: "/readiness", search }}
-      state={
-        privateSearch
-          ? { readinessSearch: { actor, value: privateSearch } }
-          : undefined
-      }
+      to={{
+        pathname: returnToLms ? "/lms" : "/readiness",
+        search: overviewParams.toString(),
+      }}
+      state={{
+        readinessSearch: privateSearch
+          ? { actor, value: privateSearch }
+          : undefined,
+        readinessReturnFocus: openedFromOverview
+          ? { actor, course: id, entry: origin.entry }
+          : undefined,
+      }}
     >
       <ArrowLeft size={16} aria-hidden="true" />
       {t("overview")}
@@ -1499,6 +1556,13 @@ export function CourseReadinessPage() {
           courses={courses.data}
           privateSearch={privateSearch}
           actor={actor}
+          returnFocus={
+            returnFocus?.actor === actor &&
+            z.string().uuid().safeParse(returnFocus.course).success &&
+            (returnFocus.entry === "title" || returnFocus.entry === "progress")
+              ? readinessLinkId(returnFocus.course, returnFocus.entry)
+              : null
+          }
         />
       )}
     </>

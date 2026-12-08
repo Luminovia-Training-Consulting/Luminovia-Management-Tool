@@ -4,6 +4,7 @@ import {generateKeyPairSync, randomUUID} from "node:crypto";
 import {z} from "zod";
 import {courseXapiArchiveSchema} from "../src/features/learning/xapi-schema.ts";
 import {courseStatisticsSchema} from "../src/features/learning/course-statistics-schema.ts";
+import {courseQuestionPage} from "../src/features/learning/course-questions-schema.ts";
 import {courseWorkspaceNavigationSchema} from "../src/features/learning/course-workspace-navigation-schema.ts";
 import {portalOpenApi} from "../src/features/developer-api/contract.ts";
 import {quoteSql as q, withTestDatabase} from "./testing/database.mjs";
@@ -883,6 +884,43 @@ await withTestDatabase("course_workspace", async ({sql, actor}) => {
                 "Use least privilege.",
             );
             assert.equal((await workspace(client)).questions.length, 0);
+            const readQuestions = async (who, ...args) => courseQuestionPage.parse(
+                await rpc(who, "course_questions", [q(run), ...args]),
+            );
+            const exact = await readQuestions(learner, "null", "null", q(question));
+            assert.equal(exact.can_answer, false);
+            assert.equal(exact.items[0].answer, "Use least privilege.");
+            assert.equal(exact.items[0].version, 2);
+            assert.deepEqual(Object.keys(exact.items[0]).sort(), ["answer", "body", "created_at", "id", "version"]);
+            assert.equal((await readQuestions(teacher)).can_answer, true);
+            await assert.rejects(readQuestions(client), /42501/);
+            await assert.rejects(readQuestions(foreign), /42501/);
+            await assert.rejects(action(learner, "answer", {id: question, answer: "Unauthorised"}, 2), /42501/);
+            await assert.rejects(action(teacher, "answer", {id: question, answer: "Stale"}, 1), /40001|PT409/);
+            await assert.rejects(readQuestions(learner, "now()"), /22023/);
+            assert.equal((await rpc(learner, "notification_inbox")).items.find(({kind}) => kind === "course_answer")?.href,
+                `/courses/${run}/workspace?question=${question}#course-learning`);
+            await sql(`insert into private.course_questions(run_id,author_id,body,created_at)
+                select ${q(run)},${q(learner)},'Fictional page question '||n,now() from generate_series(1,55) n`);
+            const first = await readQuestions(learner);
+            assert.equal(first.items.length, 50);
+            assert.ok(first.next_cursor);
+            const next = await readQuestions(learner, q(first.next_cursor.at), q(first.next_cursor.id));
+            assert.equal(next.items.length, 6);
+            assert.equal(next.next_cursor, null);
+            assert.equal(new Set([...first.items, ...next.items].map(({id}) => id)).size, 56);
+            assert.equal((await readQuestions(learner, "null", "null", q(question))).items[0].id, question);
+            assert.equal(await sql("select has_function_privilege('anon','public.course_questions(uuid,timestamptz,uuid,uuid)','execute')"), "f");
+            const questionRequest = (method, headers = "{}") => actor(learner, `
+                set local request.path='/rpc/course_questions';
+                set local request.method=${q(method)};
+                set local request.headers=${q(headers)};
+                select public.require_portal_access();
+                select jsonb_array_length(public.course_questions(${q(run)})->'items');`);
+            assert.equal(await questionRequest("GET"), "50");
+            await assert.rejects(questionRequest("DELETE"), /42501/);
+            await assert.rejects(questionRequest("GET", '{"accept-profile":"private"}'), /42501/);
+
         },
     );
     await check(
@@ -951,6 +989,7 @@ await withTestDatabase("course_workspace", async ({sql, actor}) => {
                 assert.deepEqual({ ...compact, roster: sortRoster(compact.roster) }, {
                     ...full,
                     attendance_history: [],
+                    questions: [],
                     roster: sortRoster(full.roster).map((person) => ({ ...person, sessions: [] })),
                 });
             }
@@ -958,6 +997,8 @@ await withTestDatabase("course_workspace", async ({sql, actor}) => {
               'compact', public.course_workspace(${q(run)}, 'browser'),
               'legacy', public.course_workspace(${q(run)}))`).then(JSON.parse);
             assert.deepEqual(both.compact.attendance_history, []);
+            assert.deepEqual(both.compact.questions, []);
+            assert.equal(both.legacy.questions.length, 56);
             assert.equal(both.legacy.attendance_history.length, 2);
             assert.equal(both.legacy.roster.find(({user_id}) => user_id === learner).sessions[0].version, 2);
             assert.equal((await rpc(teacher, "course_session_register", [q(run), q(session)])).rows
@@ -1539,6 +1580,20 @@ await withTestDatabase("course_workspace", async ({sql, actor}) => {
         }
         await assert.rejects(readFile(teacher, share, 1, true, file.version_id), /42501/);
         await assert.rejects(readFile(teacher, share, 2, true, other.version_id), /42501/);
+        // The company restriction leaves the named share and contract in
+        // history while removing its instructor's live evidence authority.
+        const restrict = (blocked, version) =>
+            rpc(client, "set_company_lecturer_block", [q(org), q(teacher), blocked, version]);
+        assert.equal((await restrict(true, 0)).blocked, true);
+        assert.equal(await sql(`select status from public.job_claims where id=${q(claim)}`), "confirmed");
+        await assert.rejects(readFile(teacher, share, 2, true, file.version_id), /42501/);
+        assert.ok(!(await view(learner, null)).targets.some(({course_id, teacher_id}) => course_id === run && teacher_id === teacher));
+        assert.ok((await view(learner, null)).entries.find((entry) => entry.id === id).shares.some((receipt) => receipt.id === share));
+        assert.equal((await readFile(learner, id, 2, false, file.version_id)).name, filename);
+        await assert.rejects(edit(learner, "share", recipient, 2), /42501/);
+        assert.equal((await restrict(false, 1)).blocked, false);
+        assert.equal((await readFile(teacher, share, 2, true, file.version_id)).sha256, hash);
+
 
         await edit(learner, "save", {...text, body: "Edited text retains evidence"}, 2);
         assert.equal((await readFile(learner, id, 3, false, file.version_id)).name, filename);

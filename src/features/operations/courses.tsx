@@ -281,7 +281,17 @@ function CourseActionDisclosure({
 }) {
   const { t } = useTranslation("operations");
   return (
-    <details className="course-card-more">
+    <details
+      className="course-card-more"
+      onKeyDown={(event) => {
+        const disclosure = event.currentTarget;
+        if (event.key !== "Escape" || !disclosure.open) return;
+        event.preventDefault();
+        event.stopPropagation();
+        disclosure.open = false;
+        disclosure.querySelector("summary")?.focus();
+      }}
+    >
       <summary
         className={
           compact ? "button button-ghost button-icon" : "button button-ghost"

@@ -77,6 +77,13 @@ const deletionPreviewFields = {
 };
 const deletionPreview = record({
     ...deletionPreviewFields,
+    course_reference_links: {
+        ...record({
+            support_ticket_ids: {...list(uuid), maxItems: 5},
+            enquiry_id: {type: ["string", "null"], format: "uuid"},
+        }),
+        description: "Links to independent cases that the current operator can review separately.",
+    },
     contact_reassignment: {
         ...record({
             course_count: count,
@@ -85,7 +92,7 @@ const deletionPreview = record({
             has_more: boolean,
         }),
         description:
-            "An eligible organisation_contact preview includes the affected direct links and up to 100 active replacement contacts from the same company. has_more indicates additional eligible contacts.",
+            "An eligible organisation_contact preview includes the affected direct links and up to 100 active replacement contacts from the same company. has_more indicates additional eligible contacts. Page or search further names through deletion_contact_choices with this plan ID.",
     },
 }, Object.keys(deletionPreviewFields));
 const deletionReceipt = {operation_id: uuid, kind: deletionKind, id: uuid};

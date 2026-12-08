@@ -75,6 +75,16 @@ services:
             if psql -wXqAt -U supabase_admin -c 'select private.ensure_chat_retention_schedule()' 2>/dev/null | grep -qx t; then
               touch /tmp/portal-chat-retention-schedule;
             fi;
+          fi;
+          if [ ! -f /tmp/portal-login-attempt-retention-schedule ]; then
+            if psql -wXqAt -U supabase_admin -c 'select private.ensure_login_attempt_retention_schedule()' 2>/dev/null | grep -qx t; then
+              touch /tmp/portal-login-attempt-retention-schedule;
+            fi;
+          fi;
+          if [ ! -f /tmp/portal-company-course-webhook-retention-schedule ]; then
+            if psql -wXqAt -U supabase_admin -c 'select private.ensure_company_course_webhook_retention_schedule()' 2>/dev/null | grep -qx t; then
+              touch /tmp/portal-company-course-webhook-retention-schedule;
+            fi;
           fi
       interval: 30s
       timeout: 5s
@@ -141,7 +151,7 @@ services:
     environment:
       GOTRUE_API_HOST: 0.0.0.0
       GOTRUE_API_PORT: 9999
-      LOG_LEVEL: warn
+      GOTRUE_LOG_LEVEL: warn
       API_EXTERNAL_URL: ${API_EXTERNAL_URL}
       GOTRUE_DB_DRIVER: postgres
       GOTRUE_DB_DATABASE_URL: postgres://supabase_auth_admin:${POSTGRES_PASSWORD}@${POSTGRES_HOST}:${POSTGRES_PORT}/${POSTGRES_DB}

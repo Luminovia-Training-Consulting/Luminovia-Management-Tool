@@ -49,6 +49,7 @@ import {
 import "../features/analytics/learning-i18n";
 import "../features/learning/academy-timetable-i18n";
 import "./academy-routes.css";
+import { academySignInDestination } from "./sign-in-destination";
 
 // Public sign-in and the learning entry do not need the administration or help screens.
 const HelpCenter = lazy(() =>
@@ -95,8 +96,6 @@ const StandaloneSwagger = lazy(() =>
 
 const courseId =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const courseReturnRoute =
-  /^(?:\/administration(?:\/(?:mail|audit))?|\/timetable|\/support\/access|\/analytics\/learning|\/notifications|\/settings|\/api(?:\/(?:docs|swagger))?|\/courses\/[0-9a-f-]{36}\/workspace(?:#course-(?:overview|schedule|participants|classes|instructors|materials|chat|enrolments|register|exam|exam-results|learning|submissions|evaluations|curriculum|gradebook|weighted-gradebook|portfolio|lti))?)$/i;
 
 const AcademyAuditPage = lazy(() =>
   import("../features/audit/audit").then((module) => ({
@@ -121,16 +120,8 @@ const AdminMailPage = lazy(() =>
 function AcademyLogin() {
   const { session } = useAuth();
   const location = useLocation();
-  const path = location.state?.returnTo;
-  if (session)
-    return (
-      <Navigate
-        to={
-          typeof path === "string" && courseReturnRoute.test(path) ? path : "/"
-        }
-        replace
-      />
-    );
+  const returnTo = academySignInDestination(location.state?.returnTo);
+  if (session) return <Navigate to={returnTo ?? "/"} replace />;
   return (
     <div className="login-page">
       <div className="login-preferences">
@@ -147,14 +138,14 @@ function AcademySession() {
   const location = useLocation();
   if (loading) return <Loading />;
   if (error) return <ErrorState />;
-  if (!isConfigured || !session)
-    return (
-      <Navigate
-        to="/login"
-        replace
-        state={{ returnTo: location.pathname + location.hash }}
-      />
+  if (!isConfigured || !session) {
+    const returnTo = academySignInDestination(
+      location.pathname + location.search + location.hash,
     );
+    return (
+      <Navigate to="/login" replace state={returnTo ? { returnTo } : null} />
+    );
+  }
   return <Outlet key={session.user.id} />;
 }
 
@@ -178,9 +169,12 @@ function AcademyCourseProfile() {
 function AcademyCourseProfileGate({ actor }: { actor: string }) {
   const swagger = useMatch("/api/swagger");
   const clearDraft = useContext(ClearCourseDraftContext);
+  const { pathname, search, hash } = useLocation();
+  const returnTo = academySignInDestination(pathname + search + hash);
   return (
     <AcademyCourseAccess
       actor={actor}
+      stayAfterSetup={Boolean(returnTo)}
       onWriteAccessLost={clearDraft ?? undefined}
     >
       {(access) =>

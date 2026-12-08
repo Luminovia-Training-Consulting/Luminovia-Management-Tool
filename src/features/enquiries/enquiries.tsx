@@ -47,6 +47,7 @@ function actionLabel(action: TriageAction) {
     assign: "assignAction",
     link_customer: "linkAction",
     create_customer: "createAction",
+    unlink_course: "unlinkCourseAction",
     note: "noteAction",
   }[action];
 }
@@ -188,6 +189,8 @@ function EnquiryForm({
   const [organisation, setOrganisation] = useState(
     enquiry.organisation_id ?? "",
   );
+  const reasonRequired =
+    action === "status" || action === "note" || action === "unlink_course";
   const retry = useRequestKey();
   const save = useMutation({
     mutationFn: async () => {
@@ -201,7 +204,9 @@ function EnquiryForm({
               ? { user_id: assignee }
               : action === "link_customer"
                 ? { organisation_id: organisation }
-                : {};
+                : action === "unlink_course"
+                  ? { run_id: enquiry.course_run_id, reason }
+                  : {};
       // An uncertain retry of unchanged decisions retains its identity. Changed
       // fields receive a fresh key, while the captured reviewed version stays fixed.
       const signature = JSON.stringify(payload);
@@ -224,6 +229,7 @@ function EnquiryForm({
       }}
     >
       {action === "create_customer" && <p>{t("createHelp")}</p>}
+      {action === "unlink_course" && <p>{t("unlinkCourseHelp")}</p>}
       {action === "status" && (
         <Field id="enquiry-status" label={t("status")}>
           <select
@@ -239,7 +245,7 @@ function EnquiryForm({
           </select>
         </Field>
       )}
-      {(action === "status" || action === "note") && (
+      {reasonRequired && (
         <Field
           id="enquiry-reason"
           label={t(action === "note" ? "note" : "reason")}
@@ -291,11 +297,11 @@ function EnquiryForm({
         disabled={
           !online ||
           save.isPending ||
-          ((action === "status" || action === "note") && !reason.trim()) ||
+          (reasonRequired && !reason.trim()) ||
           (action === "link_customer" && !organisation)
         }
       >
-        {t("save")}
+        {t(action === "unlink_course" ? "unlinkCourseAction" : "save")}
       </Button>
       {save.isError && (
         <Notice kind="error">{t(enquiryError(save.error))}</Notice>
@@ -370,6 +376,9 @@ function EnquiryDetail({
     ...(nextEnquiryStatuses(row.status).length ? ["status" as const] : []),
     ...(!row.course_run_id ? ["link_customer" as const] : []),
     ...(!row.organisation_id ? ["create_customer" as const] : []),
+    ...(row.can_unlink_course && row.course_run_id && context.can_convert
+      ? ["unlink_course" as const]
+      : []),
   ];
   return (
     <>
@@ -437,7 +446,9 @@ function EnquiryDetail({
         <div className="enquiry-actions">
           {row.organisation_id &&
             !row.course_run_id &&
-            row.status !== "closed" &&
+            (row.status === "received" ||
+              row.status === "reviewing" ||
+              row.status === "awaiting_customer") &&
             context.can_convert && (
               <Button
                 type="button"

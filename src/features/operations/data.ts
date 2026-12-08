@@ -261,7 +261,7 @@ export const templatePlanningBudgetQuery = (actor: string, template?: string) =>
       return courseTemplatePlanningBudgetSchema.nullable().parse(data);
     },
   });
-/** Read course_runs through the native client, propagate access/read failures and scope cached data to the actor and requested resource. */
+/** Load the permitted directory in stable creation order and keep the database's full cursor precision. */
 export const runsQuery = (
   actor: string,
   withAssignments = false,
@@ -277,8 +277,12 @@ export const runsQuery = (
       ...(withCatalogueMetadata ? ["catalogue-metadata"] : []),
       ...(withOwnClaim ? ["own-claim"] : []),
     ],
-    queryFn: ({ signal }) =>
-      readDirectoryPages<CourseRun>((from, to) => {
+    queryFn: async ({ signal }) => {
+      const pageSize = 250;
+      const runs: CourseRun[] = [];
+      for (;;) {
+        signal.throwIfAborted();
+        const cursor = runs.at(-1);
         const query = db()
           .from("course_runs")
           .select(
@@ -304,8 +308,26 @@ export const runsQuery = (
           query
             .eq("jobs.own_claim.lecturer_id", actor)
             .eq("jobs.own_claim.status", "confirmed");
-        return query.range(from, to).abortSignal(signal);
-      }),
+        // After the inclusive time bound, a row qualifies if its timestamp is
+        // older or its equal-time ID follows the last row of the previous page.
+        if (cursor) {
+          const time = cursor.created_at;
+          if (typeof time !== "string" || !time)
+            throw new Error("Missing course directory cursor timestamp");
+          query
+            .lte("created_at", time)
+            .or(`created_at.lt.${time},id.gt.${cursor.id}`);
+        }
+        // The PostgREST type parser cannot infer the conditional relationship list.
+        const { data, error }: { data: unknown[] | null; error: unknown } =
+          await query.range(0, pageSize - 1).abortSignal(signal);
+        signal.throwIfAborted();
+        if (error) throw error;
+        const page = (data ?? []) as CourseRun[];
+        runs.push(...page);
+        if (page.length < pageSize) return runs;
+      }
+    },
   });
 
 /** Load the published schedule for the current actor's visible calendar window. */

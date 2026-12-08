@@ -21,6 +21,19 @@ export function AuthCallback() {
   const { session, loading, error } = useAuth();
   const navigate = useNavigate();
   const online = useOnline();
+  // Native PKCE removes the code after successful exchange. A retained code
+  // or provider error cannot use another already signed-in account instead.
+  const search = new URLSearchParams(window.location.search);
+  const fragment = new URLSearchParams(window.location.hash.slice(1));
+  const unresolved = [
+    "code",
+    "error",
+    "error_code",
+    "error_description",
+    "token_hash",
+    "access_token",
+    "refresh_token",
+  ].some((key) => search.has(key) || fragment.has(key));
   const [invite] = useState(() => {
     const params = new URLSearchParams(window.location.search);
     const hash = params.get("token_hash");
@@ -57,7 +70,8 @@ export function AuthCallback() {
   }
 
   if (!invite && loading) return <Loading />;
-  if (!invite && session) return <Navigate to="/auth/password" replace />;
+  if (!invite && session && !unresolved)
+    return <Navigate to="/auth/password" replace />;
   const setup = invite?.type === "recovery";
   const action = setup ? "setPassword" : "acceptInvite";
   return (
