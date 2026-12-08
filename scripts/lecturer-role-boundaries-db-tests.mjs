@@ -42,7 +42,8 @@ await withTestDatabase("lecturer_role_boundary", async ({ sql, actor }) => {
             )
             .join(",")};`);
 
-    await takeoverLecturerFixtures(sql, Object.keys(grants).filter((role) => grants[role].some((grant) => grant === "lecturer" || grant === "senior_lecturer")).map((role) => accounts[role]));
+    const lecturerRoles = ["lecturer", "senior_lecturer", "client_lecturer", "manager_lecturer"];
+    await takeoverLecturerFixtures(sql, lecturerRoles.map((role) => accounts[role]));
     const assignedCourse = randomUUID();
     const template = randomUUID();
     const courseCompany = randomUUID();
@@ -51,13 +52,19 @@ await withTestDatabase("lecturer_role_boundary", async ({ sql, actor }) => {
           insert into public.course_templates(id,title) values (${q(template)},'Assigned instruction');
           insert into public.course_runs(id,template_id,organisation_id,delivery_type,time_zone)
           values (${q(assignedCourse)},${q(template)},${q(courseCompany)},'online','UTC');`);
-    const offer = randomUUID();
+    // Each permitted claimer needs a separate single-position offer so role
+    // eligibility is tested independently of another actor's reservation.
+    const offers = Object.fromEntries(["admin", ...lecturerRoles].map((role) => [role, randomUUID()]));
     await sql(`insert into public.jobs(id,title,customer_name,delivery_type,status,amount,total_amount,currency,rate_unit,terms,capacity,capacity_basis,requires_contract,course_run_id)
-        values (${q(offer)},'Fictional instruction','Fictional company','online','published',200,200,'EUR','fixed_total','Fictional terms',5,'per_position',false,${q(assignedCourse)});
+        values ${Object.entries(offers).map(([role, offer]) =>
+            `(${q(offer)},'Fictional instruction','Fictional company','online','published',200,200,'EUR','fixed_total','Fictional terms',1,'per_position',false,${role === "client_lecturer" ? q(assignedCourse) : "null"})`,
+        ).join(",")};
         insert into public.job_sessions(job_id, starts_at, ends_at)
-        values (${q(offer)},now()+interval '2 days',now()+interval '2 days 1 hour');`);
+        values ${Object.values(offers).map((offer) =>
+            `(${q(offer)},now()+interval '2 days',now()+interval '2 days 1 hour')`,
+        ).join(",")};`);
 
-    const claim = async (who) =>
+    const claim = async (who, offer = offers.admin) =>
         JSON.parse(
             await actor(
                 who,
@@ -102,7 +109,7 @@ await withTestDatabase("lecturer_role_boundary", async ({ sql, actor }) => {
     assert.equal(
         await sql(
             `select coalesce(string_agg(lecturer_id::text, ','), '')
-             from public.job_claims where job_id = ${q(offer)} and status = 'confirmed'`,
+             from public.job_claims where job_id = ${q(offers.admin)} and status = 'confirmed'`,
         ),
         accounts.admin,
     );
@@ -152,14 +159,9 @@ await withTestDatabase("lecturer_role_boundary", async ({ sql, actor }) => {
         accounts.management,
     );
 
-    for (const role of [
-        "lecturer",
-        "senior_lecturer",
-        "client_lecturer",
-        "manager_lecturer",
-    ]) {
+    for (const role of lecturerRoles) {
         const who = accounts[role];
-        assert.equal((await claim(who)).status, "confirmed", role);
+        assert.equal((await claim(who, offers[role])).status, "confirmed", role);
         assert.equal((await eligibility(who)).can_submit_invoice, true, role);
         assert.equal(
             (await reserve(who, randomUUID())).status,
@@ -196,7 +198,7 @@ await withTestDatabase("lecturer_role_boundary", async ({ sql, actor }) => {
     );
     assert.equal(
       await sql(
-        `select count(*) from public.job_claims where job_id = ${q(offer)} and lecturer_id = ${q(companyLecturer)} and status = 'confirmed'`,
+        `select count(*) from public.job_claims where job_id = ${q(offers.client_lecturer)} and lecturer_id = ${q(companyLecturer)} and status = 'confirmed'`,
       ),
       "1",
     );

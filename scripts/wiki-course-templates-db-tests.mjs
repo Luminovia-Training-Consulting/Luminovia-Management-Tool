@@ -127,6 +127,11 @@ await withTestDatabase("wiki_course_templates", async ({sql, actor}) => {
         `select public.manage_wiki_course_template(${q(companyPage)},${revision},${q(target)},${remove},${company ? q(company) : "null"})`);
     const scopedList = async (who, company) => references.parse(JSON.parse(await actor(who,
         `select public.wiki_course_templates(${q(companyPage)},${company ? q(company) : "null"})`)));
+    // Explicit wiki scope does not grant catalogue access to a company identity
+    // with more than one active LMS membership.
+    const catalogueCount = () => actor(author,
+        `select count(*) from public.course_templates where id in (${q(templateA)},${q(templateB)})`);
+    assert.equal(await catalogueCount(), "0");
     await assert.rejects(link(templateB, companyA), /42501/);
     await assert.rejects(link(templateB, null), /42501/);
     await assert.rejects(link(templateA, companyC), /42501/);
@@ -145,6 +150,7 @@ await withTestDatabase("wiki_course_templates", async ({sql, actor}) => {
     await sql(`update public.client_organisation_memberships set removed_at=now() where user_id=${q(author)} and organisation_id=${q(companyB)}`);
     await assert.rejects(link(templateB, companyB, true, revision), /42501/);
     await assert.rejects(scopedList(author, companyB), /42501/);
+    assert.equal(await catalogueCount(), "1");
     assert.deepEqual((await scopedList(manager, null)).map(({template_id}) => template_id), [templateA, templateB]);
     console.log("PASS wiki template references: caller visibility, draft revision CAS, immutable published snapshot, archive and delete boundaries");
 });
