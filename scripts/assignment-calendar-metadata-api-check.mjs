@@ -25,12 +25,22 @@ await withApiFixture(async ({actor, sql, checked, defer, service}) => {
         new Set([f.linked, f.manual]),
     );
     assert.equal(rows.find((x) => x.id === f.linked).topics.length, 2);
+    assert.equal(rows.find((x) => x.id === f.linked).course_run_id, f.run);
+    assert.equal(rows.find((x) => x.id === f.manual).course_run_id, null);
     assert.deepEqual(Object.keys(rows[0]).sort(), [
+        "course_run_id",
         "id",
         "organisation_id",
         "organisation_name",
         "title",
         "topics",
+    ]);
+    const restricted = await checked(
+        peer.client.rpc("assignment_calendar_metadata", args),
+        "Read own upcoming assignment with restricted course details",
+    );
+    assert.deepEqual(restricted.map(({id, course_run_id}) => ({id, course_run_id})), [
+        {id: f.foreign, course_run_id: null},
     ]);
     assert.deepEqual(
         await checked(
