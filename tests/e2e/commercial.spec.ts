@@ -768,7 +768,8 @@ test("finance can revoke an exceptional approval after reloading the portal", as
         await review.getByLabel("Geprüfter Betrag (EUR)").fill("90,25");
         await review.getByLabel("Vereinbarte Fälligkeit").fill(DateTime.utc().plus({days: 7}).toISODate()!);
         await review.getByRole("button", {name: "Schlussrechnung zur Einreichung freigeben"}).click();
-        await expect(review.getByRole("button", {name: "Freigabe verwalten"})).toBeVisible();
+        const approval = review.getByRole("group", {name: "Zur Einreichung freigegeben", exact: true});
+        await expect(approval.getByText(/90,25\s*€/)).toBeVisible();
 
         await page.goto("/notifications");
         const approvalNotice = page.locator(".inbox-list > .notification-row").filter({
@@ -783,10 +784,11 @@ test("finance can revoke an exceptional approval after reloading the portal", as
         await expect(ready.getByRole("button", {name: "Ausnahmerechnung einreichen"})).toBeVisible();
 
         await financePage.reload();
-        await review.getByRole("button", {name: "Freigabe verwalten"}).click();
-        await expect(review.getByText(/90,25\s*€/)).toBeVisible();
-        await review.getByLabel("Widerrufsgrund (mindestens 10 Zeichen)").fill("Fiktive Korrektur vor der Rechnungseinreichung.");
-        await review.getByRole("button", {name: "Einreichungsfreigabe widerrufen"}).click();
+        await expect(financePage).toHaveURL(target);
+        await review.getByRole("button", {name: "Ausnahmeabrechnung vorbereiten", exact: true}).click();
+        await expect(approval.getByText(/90,25\s*€/)).toBeVisible();
+        await approval.getByLabel("Widerrufsgrund (mindestens 10 Zeichen)").fill("Fiktive Korrektur vor der Rechnungseinreichung.");
+        await approval.getByRole("button", {name: "Einreichungsfreigabe widerrufen"}).click();
         await expect(review.getByRole("button", {name: "Ausnahmeabrechnung vorbereiten"})).toBeVisible();
 
         await page.goto("/notifications");
