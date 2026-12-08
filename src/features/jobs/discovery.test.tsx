@@ -139,7 +139,8 @@ function setup({
               },
               error: null,
             })
-          : name === "job_substitutions"
+          : name === "job_substitutions" ||
+              name === "list_training_block_offers"
             ? Promise.resolve({ data: [], error: null })
             : name === "saved_job_views"
               ? (readViews?.() ?? Promise.resolve({ data: views, error: null }))

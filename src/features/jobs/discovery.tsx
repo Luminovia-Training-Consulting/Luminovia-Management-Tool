@@ -12,6 +12,7 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import {
   useInfiniteQuery,
   useMutation,
+  useQueries,
   useQuery,
   useQueryClient,
 } from "@tanstack/react-query";
@@ -35,6 +36,7 @@ import {
 } from "../../components/common";
 import { selectableTopics } from "../taxonomy/selection";
 import { JobCard } from "./card";
+import { trainingBlockOffersQuery } from "../training-block-import/api";
 import {
   defaultJobFilters,
   filterDraftFromParams,
@@ -50,6 +52,8 @@ import {
 } from "./discovery-api";
 import "./discovery-i18n";
 import "./discovery.css";
+
+declare const __PORTAL_INTERNAL_EDITION__: boolean;
 
 /** Keep dependent criteria in the same removable chip so URL edits stay valid. */
 function activeFilterGroups(filters: JobFilters) {
@@ -570,6 +574,7 @@ export function JobDiscovery() {
     common = useTranslation().t,
     actor = useAuth().session!.user.id;
   const roles = useQuery(userRolesQuery(actor));
+  const online = useOnline();
   const staff = roles.isSuccess && hasJobStaffRole(roles.data);
   const [params, setParams] = useSearchParams();
   const search = params.toString();
@@ -620,6 +625,24 @@ export function JobDiscovery() {
   const items = useMemo(
     () => mergeCursorItems(pages, { preferLast: true }),
     [pages],
+  );
+  const trainingOffers = useQueries({
+    queries:
+      __PORTAL_INTERNAL_EDITION__ && staff && online && !query.isError
+        ? (pages ?? []).map((page) =>
+            trainingBlockOffersQuery(
+              actor,
+              page.items.map(({ id }) => id),
+            ),
+          )
+        : [],
+  });
+  const trainingByJob = new Map(
+    trainingOffers.flatMap((page) =>
+      page.isSuccess
+        ? page.data.map((offer) => [offer.job_id, offer] as const)
+        : [],
+    ),
   );
   const active = filters ? activeFilterGroups(filters) : [];
   if (roles.isPending) return <Loading />;
@@ -714,7 +737,12 @@ export function JobDiscovery() {
           {items.length ? (
             <div className="jobs-grid">
               {items.map((job, index) => (
-                <JobCard key={job.id} job={job} index={index} />
+                <JobCard
+                  key={job.id}
+                  job={job}
+                  index={index}
+                  trainingBlock={trainingByJob.get(job.id)}
+                />
               ))}
             </div>
           ) : (

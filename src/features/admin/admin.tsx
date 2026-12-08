@@ -77,7 +77,12 @@ import "../jobs/briefing-i18n";
 import "../taxonomy/i18n";
 import { selectableTopics } from "../taxonomy/selection";
 import { useAuth } from "../auth/auth-context";
-import { permissionsQuery, profileQuery, topicsQuery } from "../../lib/queries";
+import {
+  permissionsQuery,
+  profileQuery,
+  topicsQuery,
+  userRolesQuery,
+} from "../../lib/queries";
 import { db } from "../../lib/supabase";
 import { dateTime, money, validZone, zonedInstant } from "../../lib/dates";
 import { requireOnline, useOnline } from "../../lib/online";
@@ -104,6 +109,11 @@ const RemovalAppealsPanel = lazy(async () => {
   return { default: RemovalAppealsPanel };
 });
 const OfferCreatorDrafts = lazy(() => import("./offer-creator-drafts"));
+const TrainingBlockImportPanel = lazy(async () => {
+  const { TrainingBlockImportPanel } =
+    await import("../training-block-import/admin");
+  return { default: TrainingBlockImportPanel };
+});
 
 type CourseOfferSource = CourseRunJobDefaults & {
   planningBudget?: CourseTemplatePlanningBudget;
@@ -1604,6 +1614,14 @@ export function AdminPage() {
   const permissions = useQuery(permissionsQuery(session!.user.id));
   const [params] = useSearchParams();
   const runId = params.get("courseRun") ?? "";
+  const roles = useQuery({
+    ...userRolesQuery(session!.user.id),
+    enabled: __PORTAL_INTERNAL_EDITION__,
+  });
+  const canImport =
+    __PORTAL_INTERNAL_EDITION__ &&
+    roles.isSuccess &&
+    roles.data.includes("admin");
   const [draftPending, setDraftPending] = useState(false);
   const { blocker } = useDraftNavigation(draftPending);
   if (permissions.isPending) return <Loading />;
@@ -1660,6 +1678,16 @@ export function AdminPage() {
             />
           )}
         </div>
+      ) : params.get("view") === "training-import" ? (
+        canImport ? (
+          <Suspense fallback={<Loading />}>
+            <TrainingBlockImportPanel actor={session!.user.id} />
+          </Suspense>
+        ) : __PORTAL_INTERNAL_EDITION__ && roles.isPending ? (
+          <Loading />
+        ) : (
+          <Notice kind="error">{t("noAccess")}</Notice>
+        )
       ) : params.get("view") === "appeals" ? (
         <div className="section-stack">
           <Link to="/admin/assignments">
@@ -1710,6 +1738,15 @@ export function AdminPage() {
                 : "Open and publish assignments and allocate lecturers for complete teaching blocks."}
             </p>
             <div className="form-actions">
+              {canImport && (
+                <Button asChild variant="secondary">
+                  <Link to="/admin/assignments?view=training-import">
+                    {de
+                      ? "Unterrichtsblöcke importieren"
+                      : "Import teaching blocks"}
+                  </Link>
+                </Button>
+              )}
               <Button asChild variant="secondary">
                 <Link to="/admin/assignments?view=appeals">
                   {de ? "Einsprüche prüfen" : "Review appeals"}

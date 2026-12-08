@@ -25,6 +25,7 @@ node scripts/person-rating-db-tests.mjs
 node scripts/chat-retention-db-tests.mjs
 node scripts/job-publication-window-db-tests.mjs
 node scripts/training-course-reuse-db-tests.mjs
+node scripts/training-block-import-db-tests.mjs
 node scripts/jobs-capacity-db-tests.mjs
 node scripts/partial-replacement-db-tests.mjs
 node scripts/company-lecturer-access-db-tests.mjs

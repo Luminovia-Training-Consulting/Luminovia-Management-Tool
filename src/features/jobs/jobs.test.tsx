@@ -102,6 +102,10 @@ function setup(
     defaultOptions: { queries: { retry: false, staleTime: Infinity } },
   });
   client.setQueryData(["jobs", "detail", "lecturer-a", "job-a"], offer);
+  client.setQueryData(
+    ["training-blocks", "review", "lecturer-a", job.id],
+    null,
+  );
   client.setQueryData(["permissions", "lecturer-a"], permissions);
   client.setQueryData(["job-lifecycle", "lecturer-a", "job-a"], {
     version: 1,

@@ -89,3 +89,29 @@ it("describes the redacted customer while leaving the offer available", async ()
   ).toBeVisible();
   expect(screen.getByRole("link", { name: job.title })).toBeVisible();
 });
+
+it("shows the reviewed teaching dates and actual day count across Berlin's time change", async () => {
+  await i18n.changeLanguage("de");
+  render(
+    <MemoryRouter>
+      <JobCard
+        job={job}
+        trainingBlock={{
+          job_id: job.id,
+          code: "EX1",
+          department: "Beispielfach",
+          session_count: 7,
+          scheduled_minutes: 1995,
+          starts_at: "2027-03-26T08:00:00+01:00",
+          ends_at: "2027-04-02T11:15:00+02:00",
+        }}
+      />
+    </MemoryRouter>,
+  );
+  expect(
+    screen.getByRole("link", { name: `EX1 · ${job.title}` }),
+  ).toBeVisible();
+  expect(screen.getByText("Beispielfach")).toBeVisible();
+  expect(screen.getByText(/08:00.*11:15/)).toBeVisible();
+  expect(screen.getByText(/7 Unterrichtstage/)).toBeVisible();
+});

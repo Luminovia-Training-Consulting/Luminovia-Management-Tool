@@ -232,6 +232,16 @@ node scripts/course-draft-inventory.mjs .local/private-inventory.json .local/new
 
 The script works offline and creates a new owner-readable report. It lists every input draft, exact candidate bookings and portal rows, and confirmed bookings without an exact portal entry. Linked course and assignment records are considered one group for duplicate detection. A missing match is a review result. Confirm the underlying booking and all dependencies before any record changes. Keep both files out of Git and public tickets.
 
+## Import and review external teaching blocks
+
+In **Kurse und Aufträge / Courses and assignments**, open the training-block import and select the existing company. Choose the v2 JSON or the ZIP containing its JSON and verified PDFs. A JSON-only preview can be paired with the matching local PDF files. The browser checks the archive path, filename, length and SHA-256. The private document gateway still verifies and scans any files explicitly uploaded later.
+
+Review the preview before importing. New external rows create separate drafts with their actual session intervals. An exact native match stays in the review list. Shared session times with a different title can represent parallel courses and appear as a warning. A repeated import preserves edited fields and confirmed assignments. The separate internal schedule is visible in the management workflow and creates no additional offers. Scheduled session-window minutes describe the calendar intervals. The billing basis and teaching-unit counts come from approved terms.
+
+Review each draft's title and code, description, session schedule, delivery, course status and exact EUR-cent offer. Keep the company-side plan values private. Confirm the archive's current edition and distribution rights before linking and releasing a document to a lecturer. An explicit, reasoned review is required to remove a planning condition or withdraw an offer. First teaching blocks can be reserved by module-qualified lecturers and need management confirmation. Documenting a completed first assignment permits later eligible claims of the same module. The ordinary assignment receipt retains its agreed terms.
+
+For local or authorised staging acceptance, start an isolated test stack with fictional accounts, enable no real outbound provider, then run the migration and the training-block SQL workflow test. In the UI, preview and confirm the same fictional package twice. Check the management and lecturer views independently, including direct authenticated/anonymous requests. Publish and withdraw only fictional offers. If the feature needs to be rolled back, withdraw open offers through the audited workflow and retain confirmed assignments, recorded terms and migration history. Import and publication of real planning records require a separate release decision.
+
 <a id="section-user-guide-find-and-claim-teaching-jobs"></a>
 
 ## Find and claim teaching jobs
