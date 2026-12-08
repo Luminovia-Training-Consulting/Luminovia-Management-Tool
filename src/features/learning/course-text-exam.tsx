@@ -37,6 +37,7 @@ type Props = {
   course: string;
   zone: string;
   mode?: "full" | "setup" | "review";
+  active?: boolean;
 };
 type Paper = NonNullable<TextExamState["exam"]>;
 type Attempt = NonNullable<TextExamState["attempt"]>;
@@ -128,7 +129,13 @@ export function CourseTextExam({
   );
 }
 
-function ExamWorkspace({ actor, course, zone, mode = "full" }: Props) {
+function ExamWorkspace({
+  actor,
+  course,
+  zone,
+  mode = "full",
+  active = true,
+}: Props) {
   const { t, i18n } = useTranslation("textExam");
   const id = useId();
   const online = useOnline();
@@ -149,7 +156,10 @@ function ExamWorkspace({ actor, course, zone, mode = "full" }: Props) {
   const key = textExamKey(actor, course);
   const read = useQuery({
     ...textExamRead(actor, course, revision, learner || null, offset),
-    enabled: online,
+    // Opening results must recheck the release even if setup read the same
+    // actor's data moments ago. Inactive sections can retain their local drafts.
+    enabled: online && active,
+    ...(mode === "review" && { staleTime: 0 }),
     refetchInterval: (query) => {
       const data = query.state.data;
       if (!data?.exam) return false;

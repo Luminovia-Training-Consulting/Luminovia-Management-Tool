@@ -638,6 +638,16 @@ const checkCourseAccess = async ({ sql, actor }, edition) => {
     date(-7).slice(0, 10),
     date(30).slice(0, 10),
   ]);
+  // The documented rating report passes the same gate and response schema as
+  // other Academy reads. The fixture has no completed courses to include yet.
+  assert.deepEqual(
+    await call(admin, "course_instructor_rating_overview", [org]).then(JSON.parse),
+    [],
+  );
+  await assert.rejects(
+    call(participant, "course_instructor_rating_overview", [org]),
+    /42501/,
+  );
   assert.deepEqual(adminView.meeting_link, {
     url: null,
     can_edit: true,

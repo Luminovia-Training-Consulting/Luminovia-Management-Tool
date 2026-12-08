@@ -186,5 +186,5 @@ test("LMS help filters course guides, supports keyboard reading and links to the
     .press("Enter");
   await expect(
     page.getByRole("link", { name: "Open section in the portal" }),
-  ).toHaveAttribute("href", "/learning");
+  ).toHaveAttribute("href", "/lms");
 });

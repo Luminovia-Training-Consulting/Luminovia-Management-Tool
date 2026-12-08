@@ -2,7 +2,13 @@
  * Shared desktop/mobile shell for navigation, search, notifications and preferences.
  * Loaded capabilities shape visible actions and guidance; the backend authorizes access.
  */
-import { Suspense, useEffect, useRef, useState } from "react";
+import {
+  Suspense,
+  useEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
 import { createPortal } from "react-dom";
 import {
   matchPath,
@@ -98,6 +104,21 @@ const financeNavItem = {
   label: "myFinance",
 };
 
+// Match the breakpoint where the workspace toolbar wraps the search field.
+const mobileHeaderQuery = "(max-width: 760px)";
+
+/** Subscribe only to changes across the toolbar breakpoint. */
+function subscribeToMobileHeader(callback: () => void) {
+  const media = window.matchMedia?.(mobileHeaderQuery);
+  media?.addEventListener?.("change", callback);
+  return () => media?.removeEventListener?.("change", callback);
+}
+
+/** Match CSS layout during the initial render as well as after a resize. */
+function isMobileHeader() {
+  return window.matchMedia?.(mobileHeaderQuery).matches ?? false;
+}
+
 export function Shell() {
   const { t } = useTranslation();
   const { session } = useAuth();
@@ -106,6 +127,11 @@ export function Shell() {
   const navigate = useNavigate();
   const location = useLocation();
   const navigationType = useNavigationType();
+  const mobileHeader = useSyncExternalStore(
+    subscribeToMobileHeader,
+    isMobileHeader,
+    () => false,
+  );
   const jobsPath = useMatch("/jobs/*");
   const jobDetailPath = useMatch("/jobs/:id");
   const replacementsPath = useMatch("/replacements");
@@ -326,6 +352,47 @@ export function Shell() {
     if (!staff && !companyJobDetail && (jobsPath || replacementsPath))
       return <Navigate to={clientPortalAccess ? "/client" : "/"} replace />;
   }
+  // Keep the search form keyed to the actor across layout changes so its
+  // uncontrolled entry stays intact while the DOM order follows the two rows.
+  const headerSearch = !limitedAccount && (
+    <form
+      key={actor}
+      className="header-global-search"
+      role="search"
+      onSubmit={(event) => {
+        event.preventDefault();
+        const q = String(new FormData(event.currentTarget).get("q") ?? "")
+          .trim()
+          .slice(0, 100);
+        setSearch({ q, kind: "" });
+        navigate("/search", {
+          replace: location.pathname === "/search",
+        });
+      }}
+    >
+      <label htmlFor="portal-global-search" className="sr-only">
+        {t("portalSearch")}
+      </label>
+      <input
+        id="portal-global-search"
+        name="q"
+        type="search"
+        enterKeyHint="search"
+        autoComplete="off"
+        maxLength={100}
+        placeholder={t("portalSearch")}
+      />
+      <Button
+        type="submit"
+        variant="ghost"
+        size="icon"
+        aria-label={t("portalSearchSubmit")}
+        title={t("portalSearchSubmit")}
+      >
+        <Search size={20} aria-hidden="true" />
+      </Button>
+    </form>
+  );
   return (
     <div className={`app-shell ${collapsed ? "is-collapsed" : ""}`}>
       <a className="skip-link" href="#main">
@@ -351,48 +418,8 @@ export function Shell() {
               <Home size={20} aria-hidden="true" />
             </NavLink>
           )}
-          {!limitedAccount && (
-            <form
-              key={actor}
-              className="header-global-search"
-              role="search"
-              onSubmit={(event) => {
-                event.preventDefault();
-                const q = String(
-                  new FormData(event.currentTarget).get("q") ?? "",
-                )
-                  .trim()
-                  .slice(0, 100);
-                setSearch({ q, kind: "" });
-                navigate("/search", {
-                  replace: location.pathname === "/search",
-                });
-              }}
-            >
-              <label htmlFor="portal-global-search" className="sr-only">
-                {t("portalSearch")}
-              </label>
-              <input
-                id="portal-global-search"
-                name="q"
-                type="search"
-                enterKeyHint="search"
-                autoComplete="off"
-                maxLength={100}
-                placeholder={t("portalSearch")}
-              />
-              <Button
-                type="submit"
-                variant="ghost"
-                size="icon"
-                aria-label={t("portalSearchSubmit")}
-                title={t("portalSearchSubmit")}
-              >
-                <Search size={20} aria-hidden="true" />
-              </Button>
-            </form>
-          )}
-          <div className="topbar-actions">
+          {!mobileHeader && headerSearch}
+          <div className="topbar-actions" key="header-actions">
             {profile.data?.active && online && !guestOnly && (
               <NotificationsMenu id={actor} zone={profile.data.time_zone} />
             )}
@@ -464,6 +491,7 @@ export function Shell() {
               </div>
             </details>
           </div>
+          {mobileHeader && headerSearch}
         </header>
         <main id="main" className="main-content" tabIndex={-1}>
           {signoutFailed && (

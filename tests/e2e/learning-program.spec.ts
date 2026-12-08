@@ -91,10 +91,9 @@ test("a complete learning programme unlocks its next course and produces whole-p
   await login(page, manager.email);
   await page.goto("/learning?view=programmes");
   await page.getByRole("button", { name: "Programm anlegen" }).click();
-  if (await page.getByLabel("Unternehmen", { exact: true }).isVisible())
-    await page
-      .getByLabel("Unternehmen", { exact: true })
-      .selectOption(organisation);
+  // The staff editor mounts after navigation and needs the programme company
+  // before it can load that company’s published courses.
+  await page.getByLabel("Unternehmen", { exact: true }).selectOption(organisation);
   await page.getByLabel("Programmtitel").fill(name);
   for (const course of courses) {
     await page

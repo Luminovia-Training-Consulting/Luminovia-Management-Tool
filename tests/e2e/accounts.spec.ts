@@ -349,7 +349,9 @@ test("creates a company from Companies and links direct and invited accounts", a
 
     await page.goto("/admin/clients");
     await page.getByRole("button", {name: directName, exact: true}).click();
-    await page.getByRole("link", {name: "Unternehmenskonto hinzufügen"}).click();
+    const employees = page.getByRole("region", {name: "Mitarbeitendenkonten", exact: true});
+    await expect(employees.getByText(directEmail, {exact: true})).toBeVisible();
+    await employees.getByRole("link", {name: "Mitarbeitendenkonto anlegen", exact: true}).click();
     await expect(dialog.getByLabel("Zugeordnetes Unternehmen").locator("option:checked")).toHaveText(directName);
     await expect(dialog.getByLabel("Name der Organisation")).toHaveCount(0);
 });

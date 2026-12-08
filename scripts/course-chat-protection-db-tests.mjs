@@ -1,3 +1,4 @@
+/** Verify course-wide chat protection and current authority in isolated fictional installations. */
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
@@ -142,6 +143,26 @@ for (const edition of [
     await assert.rejects(read(client, null), /42501/);
     await assert.rejects(toggle(client, true, true, 0), /42501/);
     await assert.rejects(toggle(foreign, false, true, 0), /42501/);
+
+    // The internal LMS requires an unambiguous company. Dedicated editions
+    // keep their per-company checks and existing licence boundary.
+    await sql(`insert into public.client_organisation_memberships(user_id, organisation_id)
+      values (${q(client)}, ${q(other)})`);
+    for (const target of [course, separate]) {
+      if (edition === "internal") {
+        await assert.rejects(read(client, target), /42501/);
+        await assert.rejects(toggle(client, false, true, 0, target), /42501/);
+      } else {
+        assert.deepEqual((await read(client, target)).company, off);
+        assert.deepEqual((await toggle(client, false, false, 0, target)).company, off);
+      }
+      assert.deepEqual((await read(admin, target)).company, off);
+    }
+    await sql(`update public.client_organisation_memberships set removed_at=now()
+      where user_id=${q(client)} and organisation_id=${q(other)}`);
+    assert.deepEqual((await read(client)).company, off);
+    await assert.rejects(read(client, separate), /42501/);
+
     for (const role of ["anon", "service_role"])
       await assert.rejects(
         sql(

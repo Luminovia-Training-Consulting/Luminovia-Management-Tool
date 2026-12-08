@@ -195,6 +195,59 @@ it("fetches on disclosure, shows the course zone and keeps unopened questions pr
   });
 });
 
+it("refreshes the learner's released result as they enter and revisit the results section", async () => {
+  const submitted: TextExamState = {
+    ...beforeOpening,
+    attempt: {
+      revision: 1,
+      answers: ["Fictional answer"],
+      submitted_at: submittedAt,
+    },
+  };
+  const client = new QueryClient({
+    defaultOptions: { queries: { staleTime: 15_000 } },
+  });
+  // The learner's setup pane cached the exam before the grader released the result.
+  client.setQueryData(
+    ["course-text-exam", "learner", run, null, null, 0],
+    submitted,
+  );
+  backend({
+    ...submitted,
+    review: {
+      ...reviewSnapshot(1, [20]),
+      released_at: "2026-11-26T07:00:00+00:00",
+    },
+  });
+  const results = (active: boolean) => (
+    <QueryClientProvider client={client}>
+      <CourseTextExam
+        actor="learner"
+        course={run}
+        zone="Australia/Brisbane"
+        mode="review"
+        description="Released points and feedback"
+        initiallyOpen
+        active={active}
+      />
+    </QueryClientProvider>
+  );
+  const { rerender } = render(results(true));
+  expect(await screen.findByText("Passed · 20 out of 20 points")).toBeVisible();
+  rerender(results(false));
+  backend({
+    ...submitted,
+    review: {
+      ...reviewSnapshot(2, [19]),
+      released_at: "2026-11-26T07:05:00+00:00",
+    },
+  });
+  expect(fake.rpc).toHaveBeenCalledTimes(1);
+  rerender(results(true));
+  expect(await screen.findByText("Passed · 19 out of 20 points")).toBeVisible();
+  expect(fake.rpc).toHaveBeenCalledTimes(2);
+});
+
 it("allows reading an active exam during licence grace and disables editing", async () => {
   backend({
     ...beforeOpening,

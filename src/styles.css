@@ -3109,6 +3109,14 @@ legend {
   padding-top: 8px;
 }
 
+/* Keep footer text and icons readable over the sidebar's brand artwork. */
+.sidebar-bottom .portal-version {
+  inline-size: fit-content;
+  border-radius: 6px;
+  background-color: var(--navy);
+  color: #d6e0f2;
+}
+
 .sidebar-bottom .preferences {
   display: grid;
   gap: 5px;
@@ -3131,6 +3139,7 @@ legend {
   min-height: 44px;
   justify-content: flex-start;
   gap: 12px;
+  background-color: var(--navy);
   color: #d1dcef;
 }
 
@@ -3822,6 +3831,7 @@ tr + tr td {
     content: none;
   }
 
+  /* Shell also places this second row after the mobile controls in the DOM. */
   .header-global-search {
     order: 2;
     flex: 1 0 100%;

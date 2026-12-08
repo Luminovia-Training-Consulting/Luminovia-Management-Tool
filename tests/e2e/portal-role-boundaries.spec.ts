@@ -235,7 +235,7 @@ for (const role of actors) {
             : page.locator(".sidebar nav");
           const main = page.getByRole("main");
           for (const destination of [
-            "/calendar", "/courses", "/chats", "/files", "/finance",
+            "/calendar", "/courses", "/chats", "/finance",
             "/changes", "/people", "/assistance",
           ]) {
             if (isMobile) await page.locator(".mobile-more > summary").click();
@@ -250,6 +250,11 @@ for (const role of actors) {
               }),
             ).toHaveCount(0);
           }
+          const accountMenu = page.locator(".topbar .account-menu");
+          await accountMenu.locator(":scope > summary").click();
+          await accountMenu.getByRole("link", { name: /^(Meine Dateien|My files)$/ }).click();
+          await expect(page).toHaveURL((url) => url.pathname === "/files");
+          await expect(main.getByRole("heading", { name: /^(Dateizentrale|File centre)$/ })).toBeVisible();
           if (isMobile) {
             await page.locator(".mobile-dashboard-link").click();
             await expect(page).toHaveURL((url) => url.pathname === "/");

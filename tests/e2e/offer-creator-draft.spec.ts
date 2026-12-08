@@ -159,7 +159,8 @@ test("recovers a lost offer save receipt, restores newer edits and confirms once
       ),
     ).toBe(true);
   } finally {
-    // Only this run's fictional draft and unpublished assignment are removed.
+    // Remove the fictional commercial draft's linked request and commission
+    // first so their restricting foreign keys do not mask the browser outcome.
     execFileSync(
       "docker",
       [
@@ -180,6 +181,12 @@ test("recovers a lost offer save receipt, restores newer edits and confirms once
         input: `begin;
         delete from private.training_offer_creator_drafts where owner_id='${manager.id}';
         delete from private.job_lifecycle_requests where actor_id='${manager.id}';
+        delete from private.client_course_requests where job_id in (
+          select id from public.jobs where created_by='${manager.id}' and title='${title}'
+        );
+        delete from private.job_commission_offers where job_id in (
+          select id from public.jobs where created_by='${manager.id}' and title='${title}'
+        );
         delete from public.jobs where created_by='${manager.id}' and title='${title}';
         commit;`,
       },

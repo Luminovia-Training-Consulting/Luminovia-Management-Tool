@@ -187,7 +187,7 @@ test("only an actual admin can confirm Premium ON/OFF and inspect retained cours
     }
 });
 
-test("opens the standard course workspace from an assignment when Premium is off", async ({page}) => {
+test("opens the standard course workspace from an assignment when Premium is off", async ({page, isMobile}) => {
     const admin = await actor("Fictional standard course admin", "admin");
     const service = api(process.env.SUPABASE_SERVICE_ROLE_KEY!);
     const organisation = randomUUID(), template = randomUUID(),
@@ -216,10 +216,14 @@ test("opens the standard course workspace from an assignment when Premium is off
         await expect(page.getByRole("button", {name: "Modul hinzufügen"})).toHaveCount(0);
         await expect(page.locator(".course-workspace-sessions li")).toHaveCount(1);
         const courseNavigation = page.getByRole("navigation", {name: "Bereiche im Kursraum"});
-        await courseNavigation.getByRole("link", {name: "Materialien", exact: true}).click();
+        const mobileSections = courseNavigation.getByRole("combobox", {name: "Kursbereich"});
+        // Both workspace layouts must reach the same Standard sections.
+        if (isMobile) await mobileSections.selectOption({label: "Materialien"});
+        else await courseNavigation.getByRole("link", {name: "Materialien", exact: true}).click();
         await expect(page.locator("#course-materials")).toBeVisible();
         await expect(page.locator("#course-enrolments")).toBeHidden();
-        await courseNavigation.getByRole("link", {name: "Einschreibungen", exact: true}).click();
+        if (isMobile) await mobileSections.selectOption({label: "Einschreibungen"});
+        else await courseNavigation.getByRole("link", {name: "Einschreibungen", exact: true}).click();
         await expect(page.locator("#course-enrolments")).toBeVisible();
         await expect(page.locator("#course-exam")).toHaveCount(0);
     } finally {

@@ -89,7 +89,8 @@ await withTestDatabase("training_control", async ({ actor, sql }) => {
     initial.operations.issues.filter((item) => item.code === "delivery").length,
     1,
   );
-  // Management and company preparation starts before a lecturer is assigned.
+  // Management and company preparation starts before a lecturer is assigned,
+  // including an explicit exam decision owned by management in the meantime.
   const preparation = initial.operations.issues.filter(
     (item) => item.code === "preparation",
   );
@@ -101,8 +102,13 @@ await withTestDatabase("training_control", async ({ actor, sql }) => {
     unassignedReadiness.checks
       .filter(({ applicable, complete, responsible }) => applicable && !complete && responsible !== "lecturer")
       .map(({ code }) => code).sort(),
-    ["contact", "delivery", "sessions"],
+    ["contact", "delivery", "exam", "sessions"],
   );
+  assert.equal(
+    unassignedReadiness.checks.find(({ code }) => code === "exam").responsible,
+    "management",
+  );
+  assert.equal(unassignedReadiness.exam_decision.state, "undecided");
   assert.equal(
     unassignedReadiness.checks.some(({ applicable, responsible }) => applicable && responsible === "lecturer"),
     false,

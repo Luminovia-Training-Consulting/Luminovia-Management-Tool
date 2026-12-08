@@ -70,10 +70,13 @@ test("course draft import corrects a rejected row and does not duplicate the fir
   const importName = "Kursentwürfe mit einem Termin importieren";
   const importDialog = page.getByRole("dialog", { name: importName });
   await expect(importDialog).toBeHidden();
-  const tools = page.locator(".course-tools");
-  await expect(tools).not.toHaveAttribute("open", "");
+  // The catalogue exposes plan and import actions through its disclosure button.
+  const planning = page.getByRole("button", { name: "Planung und Import" });
+  const tools = page.getByRole("region", { name: "Planung und Import" });
+  await expect(planning).toHaveAttribute("aria-expanded", "false");
   await expect(page.getByRole("button", { name: importName })).toBeHidden();
-  await tools.locator("summary").click();
+  await planning.click();
+  await expect(planning).toHaveAttribute("aria-expanded", "true");
   await tools.getByRole("button", { name: importName }).click();
   await expect(importDialog).toBeVisible();
   await importDialog.getByLabel("CSV- oder XLSX-Datei").setInputFiles({

@@ -377,7 +377,7 @@ try {
             assert.equal(service.network_mode, "service:auth");
             assert.equal(
                 service.image,
-                "python:3.13.11-slim-bookworm@sha256:20080e807bfc404f8450b185cf0fc95d553462673598549613735f70a5b4d5d0",
+                "python:3.13.18-alpine3.25@sha256:db8e2df4e2c2fda5756b27db844d5e68876ea07635c67f0a38b42db3a8c396b8",
             );
             assert.equal(service.read_only, true);
             assert.equal(service.user, "10001:10001");

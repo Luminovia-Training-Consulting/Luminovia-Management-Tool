@@ -131,3 +131,11 @@ A scoped Chromium sweep used fictional management, admin, lecturer, participant 
 The three LMS groups show the current destination in its section colour. In the compact layout, a single native selector lists the same destinations with the same course selection. Fictional Chromium sessions covered management, administration, teaching, company and learner views. The 320 px admin navigation measured 90 px after the change, down from 471 px. At 1440 px, management could see 16 grouped tools without horizontal overflow. Checks included long German labels, keyboard focus and the accessible name of the selector.
 
 A learner joined the attendance view from the LMS on a Standard course at 320 px and on a Premium course at 390 px. Focus landed on the personal section. The tested view showed the learner’s own status and offered no roster or edit action. Disposable PostgreSQL tests verified the role and company boundaries independently. The authenticated Playwright spec also exercises the LMS entry and the existing import and export journey.
+
+## 2026-12-08 — Keyboard order and course form errors
+
+The mobile toolbar follows the visible order from Home through the notifications, account and More controls to the search field and its submit button. The search field retains its value and focus when the toolbar changes layout. Course validation returns to the first field with an error and expands the description group when it contains that field.
+
+The desktop sidebar's sign-out button and version label have a solid background where the brand artwork crosses the footer. The footer text retains its contrast over the artwork in both themes.
+
+Chromium fixtures exercised the shared toolbar, dashboard, course workspace and course form at 320, 390 and 1440 px in German and English, with light and dark themes. The reviewed views fit their containers and passed scoped axe checks. The archived GitHub browser traces also confirmed that the management course cards show the course, schedule, assignment status and lecturer in desktop and mobile layouts.

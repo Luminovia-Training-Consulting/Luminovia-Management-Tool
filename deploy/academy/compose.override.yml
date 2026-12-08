@@ -6,7 +6,7 @@ services:
     environment:
       PORTAL_MAIL_RELAY_ACADEMY_NOTIFICATIONS: "true"
   notification-mail:
-    image: python:3.13.11-slim-bookworm@sha256:20080e807bfc404f8450b185cf0fc95d553462673598549613735f70a5b4d5d0
+    image: python:3.13.18-alpine3.25@sha256:db8e2df4e2c2fda5756b27db844d5e68876ea07635c67f0a38b42db3a8c396b8
     profiles: ["notification-mail"]
     restart: on-failure
     user: "10001:10001"

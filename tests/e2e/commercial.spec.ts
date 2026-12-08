@@ -1482,9 +1482,13 @@ test("course-wide schedule change preserves the agreement through corrected hist
         await review.goto(companionUrl);
         await consent(review, 1);
         await page.goto(target);
-        await expect(
-            page.getByText(originalTerms, {exact: true}),
-        ).toBeVisible();
+        // The schedule-only review shows both dates. The accepted conditions
+        // stay on the original agreement and are verified before and after consent.
+        const dates = page.getByRole("row", {name: /^Vorgeschlagene Unterrichtstermine/});
+        await expect(dates.getByRole("cell")).toHaveCount(2);
+        await expect(dates.getByRole("cell").first()).toContainText(starts.toFormat("dd.MM.yyyy"));
+        await expect(dates.getByRole("cell").last()).toContainText(rescheduled.toFormat("dd.MM.yyyy"));
+        await expect(page.getByRole("rowheader", {name: "Auftragsbedingungen", exact: true})).toHaveCount(0);
         await consent(page, 2);
         await review.goto(target);
         await expect(

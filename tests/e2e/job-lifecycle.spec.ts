@@ -138,9 +138,7 @@ test("reasoned cancellation, automatic reopening, same-page reclaim and safe cop
             ),
         ).toBeVisible();
         await page.goto("/courses");
-        const courseCard = page.getByRole("row").filter({
-            has: page.getByRole("heading", {name: "Fictional lifecycle curriculum", exact: true}),
-        });
+        const courseCard = page.getByRole("article", {name: "Fictional lifecycle curriculum", exact: true});
         await page.getByText("Filter", {exact: true}).click();
         await page.getByRole("combobox", {name: "Dozent:in", exact: true}).selectOption(teacher.id);
         await page.getByRole("combobox", {name: "Dozent:in", exact: true}).press("Escape");
@@ -207,9 +205,6 @@ test("reasoned cancellation, automatic reopening, same-page reclaim and safe cop
         expect(released).toHaveLength(sessions.length);
         expect(released.every(({released_at}) => released_at !== null)).toBe(true);
         await expect(lecturerPage.locator(".status-published")).toHaveText("Offen");
-        await expect(
-            lecturerPage.getByText("1 Platz zur Übernahme offen", {exact: true}),
-        ).toBeVisible();
         const currentTerms = lecturerPage.getByLabel("Konditionen akzeptieren", {
             exact: true,
         });

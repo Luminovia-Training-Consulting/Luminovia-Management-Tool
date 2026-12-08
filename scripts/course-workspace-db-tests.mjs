@@ -123,6 +123,66 @@ await withTestDatabase("course_workspace", async ({sql, actor}) => {
             assert.equal((await rpc(foreign, "my_course_workspaces")).length, 0);
         },
     );
+    await check("The internal catalogue uses one current company and keeps independent course roles", async () => {
+        const [ownedTemplate, foreignTemplate, foreignRun, foreignSession] =
+            Array.from({length: 4}, randomUUID);
+        const courseIds = [run, foreignRun].map(q).join(",");
+        const sessionIds = [session, foreignSession].map(q).join(",");
+        const templateIds = [template, ownedTemplate, foreignTemplate].map(q).join(",");
+        // Read through the same RLS policies as the catalogue and calendar.
+        const catalogue = (who) => actor(who, `
+          select jsonb_build_object(
+            'runs', array(select id from public.course_runs where id in (${courseIds}) order by id),
+            'sessions', array(select id from public.course_sessions where id in (${sessionIds}) order by id),
+            'templates', array(select id from public.course_templates where id in (${templateIds}) order by id)
+          )`).then(JSON.parse);
+        const searchCourses = async () => {
+            const result = await rpc(client, "unified_search", [q("Fictional practical Linux"), q("courses")]);
+            return result.items.map(({id}) => id).sort();
+        };
+        await sql(`
+          insert into public.course_templates(id,title,owner_organisation_id) values
+            (${q(ownedTemplate)}, 'Fictional company planning', ${q(org)}),
+            (${q(foreignTemplate)}, 'Fictional foreign planning', ${q(otherorg)});
+          insert into public.course_runs(id,template_id,organisation_id)
+            values (${q(foreignRun)},${q(foreignTemplate)},${q(otherorg)});
+          insert into public.course_sessions(id,course_run_id,starts_at,ends_at)
+            values (${q(foreignSession)},${q(foreignRun)},now()-interval '2 hours',now()-interval '1 hour');
+        `);
+        try {
+            const companyCatalogue = {
+                runs: [run],
+                sessions: [session],
+                templates: [template, ownedTemplate].sort(),
+            };
+            assert.deepEqual(await catalogue(client), companyCatalogue);
+            assert.deepEqual(await searchCourses(), [run, current].sort());
+            await sql(`insert into public.client_organisation_memberships(user_id, organisation_id)
+              values (${q(client)}, ${q(otherorg)})`);
+            assert.deepEqual(await catalogue(client), {runs: [], sessions: [], templates: []});
+            assert.deepEqual(await searchCourses(), []);
+            assert.deepEqual(await catalogue(admin), {
+                runs: [run, foreignRun].sort(),
+                sessions: [session, foreignSession].sort(),
+                templates: [template, ownedTemplate, foreignTemplate].sort(),
+            });
+            assert.deepEqual((await catalogue(teacher)).sessions, [session]);
+            // Participant accounts reach their course through the learner workspace.
+            assert.equal((await workspace(learner)).access.learner, true);
+            await assert.rejects(workspace(learner, foreignRun), /42501/);
+            await sql(`update public.client_organisation_memberships set removed_at=now()
+              where user_id=${q(client)} and organisation_id=${q(otherorg)}`);
+            assert.deepEqual(await catalogue(client), companyCatalogue);
+        } finally {
+            await sql(`
+              delete from public.course_sessions where id=${q(foreignSession)};
+              delete from public.course_runs where id=${q(foreignRun)};
+              delete from public.course_templates where id in (${[ownedTemplate, foreignTemplate].map(q).join(",")});
+              delete from public.client_organisation_memberships
+                where user_id=${q(client)} and organisation_id=${q(otherorg)};
+            `);
+        }
+    });
     await check("Course navigation matches current workspace role and feature flags without loading its content", async () => {
         const empty = randomUUID();
         await sql(`insert into public.course_runs(id,template_id,organisation_id)

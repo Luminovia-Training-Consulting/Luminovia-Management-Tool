@@ -372,9 +372,10 @@ test("lecturer course navigation opens the scoped list, materials and standard c
     await page.getByRole("main").getByRole("link", {name: "Kursmaterialien", exact: true}).click();
     await expect(page).toHaveURL(/\/learning\?view=materials$/);
     await expect(page.getByRole("heading", {name: "Kursübersicht", exact: true})).toBeVisible();
-    await page.getByRole("link", {name: "LMS-Kurse", exact: true}).click();
-    await expect(page).toHaveURL(/\/lms$/);
-    await page.goto("/courses");
+    // The materials library returns lecturers to their own course catalogue.
+    await page.getByRole("link", {name: "Alle Kurse", exact: true}).click();
+    await expect(page).toHaveURL(/\/courses$/);
+    await expect(course).toBeVisible();
 
     await course.getByRole("button", {name: "Kurs ansehen", exact: true}).click();
     await page.getByRole("dialog").getByRole("link", {
@@ -1797,7 +1798,7 @@ test("scoped LMS assessment exports protect small cohorts and company views", as
     await expect(printReport).toBeHidden();
     await page.emulateMedia({ media: "print" });
     await expect(printReport).toBeVisible();
-    await expect(printReport.getByText(f.title)).toBeVisible();
+    await expect(printReport.getByRole("cell", {name: f.title, exact: true})).toBeVisible();
     await expect(assessment).toBeHidden();
     expect((await page.pdf({preferCSSPageSize: true})).subarray(0, 5).toString("ascii")).toBe("%PDF-");
     await page.evaluate(() => window.dispatchEvent(new Event("afterprint")));

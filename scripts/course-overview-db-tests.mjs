@@ -75,7 +75,10 @@ await withTestDatabase("course_overview", async ({ actor, sql }) => {
   assert.equal(upcoming.elapsed_session_count, 1);
   assert.equal(upcoming.session_count, 2);
   assert.equal(completed.elapsed_session_count, completed.session_count);
-  assert.deepEqual((await list(teacher)).map((row) => row.id), [runA]);
+  assert.deepEqual(
+    (await list(teacher)).map((row) => row.id),
+    [runA],
+  );
   assert.equal(
     Date.parse(upcoming.next_start_at),
     Date.parse(
@@ -114,7 +117,47 @@ await withTestDatabase("course_overview", async ({ actor, sql }) => {
     (await list(admin)).find(({ id }) => id === runA).lms_enabled,
     false,
   );
+
+  // The list ranks by the first session. Pick the first 200 authorised runs
+  // before compiling their schedules, even when a cutoff falls on equal dates.
+  const unscheduled = randomUUID();
+  await sql(`insert into public.course_runs(id,template_id,organisation_id)
+    values (${q(unscheduled)},${q(template)},${q(a)})`);
+  const last = (await list(admin)).at(-1);
+  assert.equal(last.id, unscheduled);
+  assert.equal(last.starts_at, null);
+  assert.equal(last.ends_at, null);
+  assert.equal(last.next_start_at, null);
+  assert.equal(last.session_count, 0);
+  assert.equal(last.elapsed_session_count, 0);
+
+  const newer = Array.from({ length: 205 }, randomUUID).sort();
+  await sql(`
+    insert into public.course_runs(id,template_id,organisation_id)
+    select id,${q(template)},${q(a)} from unnest(array[${newer.map(q).join(",")}]::uuid[]) fixture(id);
+    insert into public.course_sessions(course_run_id,starts_at,ends_at)
+    select id, statement_timestamp()+interval '10 days', statement_timestamp()+interval '10 days 1 hour'
+    from public.course_runs where id = any(array[${newer.map(q).join(",")}]::uuid[]);
+    update public.course_runs set archived_at=now() where id=${q(newer[0])};
+    insert into public.course_sessions(course_run_id,starts_at,ends_at)
+    values (${q(runA)},now()+interval '30 days',now()+interval '30 days 1 hour');
+  `);
+  const newest = await list(admin);
+  assert.deepEqual(
+    newest.map(({ id }) => id),
+    newer.slice(1, 201),
+  );
+  assert.equal(newest[0].session_count, 1);
+  assert.equal(newest[0].elapsed_session_count, 0);
+  assert.deepEqual(
+    (await list(teacher)).map(({ id }) => id),
+    [runA],
+  );
+  assert.deepEqual(
+    (await list(learner)).map(({ id }) => id),
+    [runB],
+  );
   console.log(
-    "PASS live organisation names and next sessions with retained Standard courses and exact company membership revocation",
+    "PASS bounded course catalogue, schedule totals, retained Standard courses and current membership scope",
   );
 });

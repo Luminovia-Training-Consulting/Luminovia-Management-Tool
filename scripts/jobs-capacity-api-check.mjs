@@ -389,7 +389,8 @@ await withApiFixture(
             "fifty concurrent HTTP calls confirm one lecturer for both intervals and send a single notification",
         );
 
-        // Checks totals and client reports independently against confirmed positions and original currencies.
+        // Check client spending and the finance report independently. The report
+        // includes an offer row when no position is currently accepted.
         const summary = async (expectedIds) => {
                 const rows = await checked(
                         client.client.rpc("client_spend_summary"),
@@ -424,33 +425,33 @@ await withApiFixture(
                 );
                 assert.equal(requests[0].assigned_lecturers.length, expectedIds.length);
             },
-            report = async (expectedIds) => {
+            checkReport = async (expectedClaimId, expectedLecturerId) => {
                 const rows = (
                     await checked(
                         admin.client.rpc("commission_report", {
                             p_organisation_id: organisation,
                         }),
-                        "Actual immutable accepted revenue report",
+                        "Actual offered and accepted revenue report",
                     )
                 ).filter((row) => row.job_id === job);
-                assert.equal(rows.length, expectedIds.length);
-                assert.deepEqual(
-                    new Set(rows.map((row) => row.lecturer_id)),
-                    new Set(expectedIds),
-                );
-                for (const row of rows) {
-                    assert.equal(row.capacity, 1);
-                    assert.equal(row.pricing_model, "commission");
-                    assert.equal(Number(row.gross_total_amount), 100.01);
-                    assert.equal(Number(row.platform_percent), expectedPlatformPercent);
-                    // The personal default applies; the residual remains exact in cents.
-                    assert.equal(Number(row.platform_total_amount), expectedPlatform);
-                    assert.equal(Number(row.lecturer_net_total_amount), expectedNet);
+                assert.equal(rows.length, 1);
+                const [row] = rows;
+                assert.equal(row.capacity, 1);
+                assert.equal(row.pricing_model, "commission");
+                assert.equal(Number(row.gross_total_amount), 100.01);
+                assert.equal(row.claim_id, expectedClaimId);
+                assert.equal(row.lecturer_id, expectedLecturerId);
+                if (expectedClaimId === null) {
+                    assert.equal(row.accepted_at, null);
+                    return;
                 }
-                return rows;
+                assert.equal(Number(row.platform_percent), expectedPlatformPercent);
+                // Accepted shares follow the captured lecturer policy and preserve exact cents.
+                assert.equal(Number(row.platform_total_amount), expectedPlatform);
+                assert.equal(Number(row.lecturer_net_total_amount), expectedNet);
             };
         await summary(winnerIds);
-        const originalReport = await report(winnerIds);
+        await checkReport(claims[0].id, winnerIds[0]);
         assert.equal(
             (
                 await admin.client.rpc("set_job_commission", {
@@ -538,9 +539,8 @@ await withApiFixture(
             history.events.find((event) => event.type === "cancelled").reason,
             cancellation.p_reason,
         );
-        const retainedIds = winnerIds.filter((id) => id !== cancelled.who.id);
-        await summary(retainedIds);
-        await report(retainedIds);
+        await summary([]);
+        await checkReport(null, null);
         const substitute = teachers.find(
                 (teacher) => !winnerIds.includes(teacher.id),
             ),
@@ -593,16 +593,8 @@ await withApiFixture(
             "Replacement lecturer claims the full released position",
         );
         assert.equal(replacement.status, "confirmed");
-        const currentIds = [...retainedIds, substitute.id];
-        await summary(currentIds);
-        const currentReport = await report(currentIds);
-        for (const retained of originalReport.filter(
-            (row) => row.lecturer_id !== cancelled.who.id,
-        ))
-            assert.deepEqual(
-                currentReport.find((row) => row.claim_id === retained.claim_id),
-                retained,
-            );
+        await summary([substitute.id]);
+        await checkReport(replacement.claim_id, substitute.id);
         assert.deepEqual(
             await checked(
                 cancelled.who.client

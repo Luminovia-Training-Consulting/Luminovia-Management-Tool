@@ -756,7 +756,7 @@ it("opens the exact course schedule from a blocked deletion and focuses its date
   const editor = within(
     await screen.findByRole("dialog", { name: "Bearbeiten" }),
   );
-  const dates = editor.getByRole("group", { name: "Termine" });
+  const dates = await editor.findByRole("group", { name: "Termine" });
   await waitFor(() => expect(dates).toHaveFocus());
   expect(within(dates).getByLabelText("Beginn 1")).toHaveValue(
     "2030-04-01T09:00",
@@ -2143,6 +2143,51 @@ it("saves only reusable fields from the shared form without requiring dates", as
     ],
   ]);
 });
+
+// Review is directly reachable from the step buttons. Correcting a field must
+// preserve the entered schedule and make no save request while it is invalid.
+it.each(["Titel", "Beschreibung"])(
+  "returns from review to the invalid course content field %s",
+  async (label) => {
+    renderCourses({ templates: [] });
+    const editor = await newRun(false);
+    const dialog = within(editor);
+    if (label === "Beschreibung") {
+      await userEvent.click(
+        dialog.getByText(
+          "Beschreibung, Lehrplan und Voraussetzungen (optional)",
+        ),
+      );
+      fireEvent.change(dialog.getByLabelText("Titel", { exact: true }), {
+        target: { value: "Fictional training" },
+      });
+      fireEvent.change(dialog.getByLabelText(label, { exact: true }), {
+        target: { value: "x".repeat(12001) },
+      });
+      await userEvent.click(
+        dialog.getByText(
+          "Beschreibung, Lehrplan und Voraussetzungen (optional)",
+        ),
+      );
+    }
+    await courseStep(dialog, "Termine");
+    interval(editor, "2030-04-01T09:00", "2030-04-01T10:00");
+    await courseStep(dialog, "Prüfen und speichern");
+
+    await userEvent.click(
+      dialog.getByRole("button", { name: "Entwurf speichern" }),
+    );
+
+    const invalid = dialog.getByRole("textbox", { name: label });
+    await waitFor(() => expect(invalid).toHaveFocus());
+    expect(invalid).toHaveAttribute("aria-invalid", "true");
+    expect(invalid).toHaveAccessibleDescription();
+    expect(state.rpc).not.toHaveBeenCalled();
+    await courseStep(dialog, "Termine");
+    expect(dialog.getByLabelText("Beginn 1")).toHaveValue("2030-04-01T09:00");
+    expect(dialog.getByLabelText("Ende 1")).toHaveValue("2030-04-01T10:00");
+  },
+);
 
 it("saves a new run as a draft and retries a failed run without duplicating the template", async () => {
   renderCourses({ templates: [] });

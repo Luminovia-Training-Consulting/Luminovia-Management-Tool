@@ -2430,6 +2430,7 @@ function CourseWorkspaceLayout({
                     course={course.id}
                     zone={course.time_zone}
                     mode="review"
+                    active={currentSection === "course-exam-results"}
                     initiallyOpen={
                       currentSection === "course-exam-results" && !hasExamGrades
                     }

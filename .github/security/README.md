@@ -16,3 +16,20 @@ bash scripts/security-scan.sh
 Pass `source`, `dependencies` or `images` to run a single check. `source` accepts an optional second argument with the full ancestor SHA. The image log distinguishes an incomplete scan from advisory findings on each image. Record the source commit, scanner version, time and result when using a scan as acceptance evidence. Verify relevant advisories against maintained vendor records before deciding on image replacements.
 
 `secret-fixtures.json` records specifically reviewed fictional test credentials, example values and provenance checksums. An entry binds the scanner rule and file path to the SHA-256 of the entire lines that produced its finding. A changed value or an additional finding must be reviewed again. Do not add a real credential as an exception. Rotate any confirmed exposure using the appropriate provider and record the affected commit without reproducing the value.
+
+## Runtime image review on 8 December 2026
+
+The 7 December image scan completed all ten image scans on `d28855ea`. Nine images reported findings that fail the gate. PostgREST reported zero HIGH or CRITICAL findings. The source and dependency jobs passed in the same workflow run. [Image scan log](https://github.com/Luminovia-Training-Consulting/Luminovia-Management-Tool/actions/runs/47864634083/job/146787531013)
+
+The Hostinger and Academy Compose files now pin the same official Python 3.13.18 Alpine 3.25 image for the mail relay and Academy notification worker. Both run Python standard-library code. The comparison below used Trivy 0.77.0, its 7 December 2026 vulnerability database and the immutable Linux amd64 images. Counts represent package/advisory matches.
+
+| Python image variant                | HIGH | CRITICAL |
+| ----------------------------------- | ---: | -------: |
+| 3.13.11 slim Bookworm, previous pin |   54 |        9 |
+| 3.13.18 slim Bookworm               |   33 |        2 |
+| 3.13.18 slim Trixie                 |   59 |        0 |
+| 3.13.18 Alpine 3.25, selected pin   |    5 |        0 |
+
+The selected image passed all 59 existing mail relay and notification worker tests on its verified amd64 filesystem in a private loopback network. This rehearsal also passed the default CA trust store, verified TLS, SMTP authentication, relay HTTP health and notification worker CLI checks. Full retained-data and same-stack acceptance remains part of the existing deployment review. [Python security release](https://www.python.org/downloads/release/python-31318/) · [Official Docker image](https://hub.docker.com/_/python)
+
+The image audit still reports five HIGH findings for Python packages bundled with the selected image, plus findings in eight other runtime images. The current Caddy and Envoy release tags resolve to the already pinned digests. Mailpit v1.34.1 retains all seven reported HIGH matches. Further image changes require verified upstream artifacts and retained-data acceptance. [Maintenance procedure](../../deploy/hostinger/maintenance/README.md)

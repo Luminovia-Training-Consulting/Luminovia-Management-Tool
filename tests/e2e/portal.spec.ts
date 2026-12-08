@@ -736,15 +736,17 @@ test("admin uses password-only access and publishes a five-session job through t
     await page
         .getByLabel("Konditionen", {exact: true})
         .fill("Fiktive lokale QA-Konditionen.");
-    await page.getByLabel("Erster Tag", {exact: true}).fill("2028-06-12");
-    await page.getByLabel("Letzter Tag", {exact: true}).fill("2028-06-16");
-    await page.getByRole("button", {name: "Zeitraum übernehmen", exact: true}).click();
-    const starts = page.getByLabel(/^Beginn \d+$/);
-    const ends = page.getByLabel(/^Ende \d+$/);
-    await expect(starts).toHaveCount(5);
-    await expect(starts.first()).toHaveValue("2028-06-12T09:00");
-    await starts.nth(1).fill("2028-06-13T10:30");
-    await ends.nth(1).fill("2028-06-13T16:00");
+    // The editor now records each session explicitly, including the varied second day.
+    const days = [12, 13, 14, 15, 16];
+    const addSession = page.getByRole("button", {name: "Termin ergänzen", exact: true});
+    for (const [index, day] of days.entries()) {
+        if (index > 0) await addSession.click();
+        const start = index === 1 ? "10:30" : "09:00";
+        const end = index === 1 ? "16:00" : "17:00";
+        await page.getByLabel(`Beginn ${index + 1}`, {exact: true}).fill(`2028-06-${day}T${start}`);
+        await page.getByLabel(`Ende ${index + 1}`, {exact: true}).fill(`2028-06-${day}T${end}`);
+    }
+    await expect(page.getByLabel(/^Beginn \d+$/)).toHaveCount(5);
     await page.getByRole("button", {name: "Weiter", exact: true}).click();
     await page.getByLabel("Einheit", {exact: true}).selectOption("per_day");
     await page

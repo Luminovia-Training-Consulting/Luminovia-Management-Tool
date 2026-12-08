@@ -226,9 +226,12 @@ test("retained course editing preserves exact timestamps and reviewed schedule c
         ]);
 
 
-        await page.goto(`/courses/${runId}/workspace`);
-        await page.getByText("Edit venues and meeting links", {exact: true}).press("Enter");
-        const delivery = page.locator(".training-delivery-disclosure");
+        // Delivery settings belong to the dates section of the course room.
+        await page.goto(`/courses/${runId}/workspace#course-schedule`);
+        const schedule = page.locator("#course-schedule");
+        await expect(schedule).toBeFocused();
+        const delivery = schedule.locator(".training-delivery-disclosure");
+        await delivery.getByText("Edit venues and meeting links", {exact: true}).press("Enter");
         await delivery.getByLabel("Delivery format", {exact: true}).selectOption("online");
         await delivery.getByLabel("Joining link", {exact: true}).fill("https://training.example.invalid/live");
         await delivery.getByRole("button", {name: "Save delivery", exact: true}).click();

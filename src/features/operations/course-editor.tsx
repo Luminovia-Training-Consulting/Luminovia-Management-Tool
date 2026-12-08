@@ -1,3 +1,4 @@
+/** Course template and run editors, including shared draft, schedule and review steps. */
 import {
   lazy,
   Suspense,
@@ -85,6 +86,11 @@ const OperationalPresetPicker = lazy(() =>
 );
 
 type TemplateValues = z.infer<typeof templateSchema>;
+const courseContentDetailFields = [
+  "description",
+  "syllabus",
+  "prerequisites",
+] as const;
 type PlanningOrganisation = Pick<Organisation, "id" | "name"> &
   Partial<Pick<Organisation, "archived_at">>;
 const sessionFields = runSchema.shape.sessions.element;
@@ -208,9 +214,7 @@ function CourseContentFields({
     if (!errors.title) invalidDetail.ref?.focus?.();
   }, [errors.title, invalidDetail]);
 
-  const detailFields = (
-    ["description", "syllabus", "prerequisites"] as const
-  ).map((key) => (
+  const detailFields = courseContentDetailFields.map((key) => (
     <Field
       key={key}
       id={`template-${key}`}
@@ -616,13 +620,15 @@ export function RunForm({
   const stepHeadings = useRef<Partial<Record<CourseStep, HTMLHeadingElement>>>(
     {},
   );
-  const pendingStepFocus = useRef<CourseStep | "schedule-error" | undefined>(
-    undefined,
-  );
-  function goToStep(next: CourseStep) {
-    if (next === step) stepHeadings.current[next]?.focus();
+  const pendingStepFocus = useRef<(() => void) | undefined>(undefined);
+  /** Apply focus after the target step is visible and its controls can receive focus. */
+  function goToStep(
+    next: CourseStep,
+    focus = () => stepHeadings.current[next]?.focus(),
+  ) {
+    if (next === step) focus();
     else {
-      pendingStepFocus.current = next;
+      pendingStepFocus.current = focus;
       setStep(next);
     }
   }
@@ -733,17 +739,13 @@ export function RunForm({
   ).length;
   const schedule = useRef<HTMLFieldSetElement>(null);
   function focusScheduleError() {
-    if (original || step === "schedule") schedule.current?.focus();
-    else {
-      pendingStepFocus.current = "schedule-error";
-      setStep("schedule");
-    }
+    if (original) schedule.current?.focus();
+    else goToStep("schedule", () => schedule.current?.focus());
   }
   useLayoutEffect(() => {
-    const target = pendingStepFocus.current;
+    const focus = pendingStepFocus.current;
     pendingStepFocus.current = undefined;
-    if (target === "schedule-error") schedule.current?.focus();
-    else if (target) stepHeadings.current[target]?.focus();
+    focus?.();
   }, [step]);
   useEffect(() => {
     if (!focusTarget) return;
@@ -1089,10 +1091,20 @@ export function RunForm({
       async (values) => {
         if (save.isPending || (offer && !activeOrganisation)) return;
         const draft = !values.template_id
-          ? await content.trigger(undefined, { shouldFocus: true })
+          ? await content.trigger(undefined, { shouldFocus: Boolean(original) })
           : true;
         if (!draft) {
-          if (!original) goToStep("information");
+          if (!original) {
+            // The review step hides the content controls. Focus the first
+            // invalid field once Information and any invalid details reopen.
+            const invalidField = (
+              ["title", ...courseContentDetailFields] as const
+            ).find((field) => content.getFieldState(field).invalid);
+            goToStep(
+              "information",
+              invalidField ? () => content.setFocus(invalidField) : undefined,
+            );
+          }
           return;
         }
         const fields = !values.template_id

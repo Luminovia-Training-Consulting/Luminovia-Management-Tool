@@ -1,3 +1,4 @@
+/** Real keyboard and viewport checks for the authenticated mobile header. */
 import { expect, test, type Locator } from "@playwright/test";
 import { actor, api, checked, login } from "./helpers/accounts-support";
 
@@ -32,8 +33,12 @@ test("mobile header panels fit a wrapped toolbar and return keyboard focus", asy
     await expect(page.locator("main#main")).toBeFocused();
     const header = page.locator(".topbar");
     const account = header.locator(".account-menu");
-    const language = account.getByRole("combobox", { name: /^(Sprache|Language)$/ });
-    const theme = account.getByRole("combobox", { name: /^(Farbschema|Theme)$/ });
+    const language = account.getByRole("combobox", {
+      name: /^(Sprache|Language)$/,
+    });
+    const theme = account.getByRole("combobox", {
+      name: /^(Farbschema|Theme)$/,
+    });
     const more = header.locator(".mobile-more");
     const bell = header.locator(".notification-menu");
 
@@ -93,7 +98,47 @@ test("mobile header panels fit a wrapped toolbar and return keyboard focus", asy
       await page.keyboard.press("Escape");
       await expect(more).toHaveJSProperty("open", false);
       await expect(more.locator("summary")).toBeFocused();
+
+      // Tab follows the toolbar row into the full-width search row.
+      const search = header.getByRole("search");
+      const input = search.getByRole("searchbox");
+      const home = header.getByRole("link", {
+        name: /^(Zur Übersicht|Go to dashboard)$/,
+      });
+      const searchBounds = await search.boundingBox();
+      const homeBounds = await home.boundingBox();
+      expect(searchBounds!.y).toBeGreaterThanOrEqual(
+        homeBounds!.y + homeBounds!.height,
+      );
+      await home.focus();
+      for (const control of [
+        bell.locator("summary"),
+        accountTrigger,
+        more.locator("summary"),
+        input,
+        search.getByRole("button"),
+      ]) {
+        await page.keyboard.press("Tab");
+        await expect(control).toBeFocused();
+      }
     }
+
+    // A rotating device can cross both sides of the toolbar breakpoint. Keep
+    // the same focused input and draft query while rearranging its siblings.
+    const searchInput = header.getByRole("searchbox");
+    await searchInput.fill("Fictional search");
+    await page.setViewportSize({ width: 800, height: 600 });
+    await expect(
+      header.locator(".header-global-search + .topbar-actions"),
+    ).toBeVisible();
+    await expect(searchInput).toBeFocused();
+    await expect(searchInput).toHaveValue("Fictional search");
+    await page.setViewportSize({ width: 320, height: 600 });
+    await expect(
+      header.locator(".topbar-actions + .header-global-search"),
+    ).toBeVisible();
+    await expect(searchInput).toBeFocused();
+    await expect(searchInput).toHaveValue("Fictional search");
 
     await page.setViewportSize({ width: 320, height: 240 });
     await more.locator("summary").click();

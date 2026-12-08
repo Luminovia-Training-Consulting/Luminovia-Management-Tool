@@ -12,21 +12,24 @@ await withTestDatabase("job_publication_window", async ({ sql, actor }) => {
     outsider,
     cancelled,
     priority,
+    unclaimedPriority,
     deferred,
     stale,
     privateOnly,
     revokedPlan,
     reviewer,
-  ] = Array.from({ length: 11 }, randomUUID);
+  ] = Array.from({ length: 12 }, randomUUID);
   const lecturers = [invitee, outsider, cancelled];
-  const jobs = [priority, deferred, stale, privateOnly, revokedPlan];
+  const jobs = [
+    priority, unclaimedPriority, deferred, stale, privateOnly, revokedPlan,
+  ];
   await sql(`
     insert into auth.users(id,email,email_confirmed_at) values
       ${[admin, guest, reviewer, ...lecturers].map((id) => `(${q(id)},${q(id + "@example.invalid")},now())`).join(",")};
     insert into public.user_roles(user_id,role) values (${q(admin)},'admin'),(${q(guest)},'participant'),(${q(reviewer)},'management'),
       ${lecturers.map((id) => `(${q(id)},'lecturer')`).join(",")};
     insert into public.jobs(id,title,customer_name,delivery_type,status,amount,total_amount,currency,rate_unit,terms,capacity,capacity_basis,claim_deadline,created_by)
-      values ${jobs.map((id) => `(${q(id)},'Fictional priority offer','Fictional College','online','draft',100,100,'EUR','fixed_total','Fictional assignment terms',2,'per_position','2040-01-03T01:00Z',${q(admin)})`).join(",")};
+      values ${jobs.map((id) => `(${q(id)},'Fictional priority offer','Fictional College','online','draft',100,100,'EUR','fixed_total','Fictional assignment terms',1,'per_position','2040-01-03T01:00Z',${q(admin)})`).join(",")};
     insert into public.job_sessions(job_id,starts_at,ends_at) values
       ${jobs.map((id, index) => `(${q(id)},'2040-01-0${index + 4}T09:00Z','2040-01-0${index + 4}T10:00Z')`).join(",")};
   `);
@@ -90,6 +93,12 @@ await withTestDatabase("job_publication_window", async ({ sql, actor }) => {
     (await rpc(invitee, "claim_job", priority, randomUUID(), 1)).status,
     "confirmed",
   );
+  // Only an unclaimed priority offer remains available after wider release.
+  assert.equal(
+    (await action(unclaimedPriority, "schedule", 1, plan)).state,
+    "active",
+  );
+  assert.equal(await ownsOffer(outsider, unclaimedPriority), false);
 
   const deferredInput = {
     audience: "marketplace",
@@ -119,21 +128,24 @@ await withTestDatabase("job_publication_window", async ({ sql, actor }) => {
     update private.job_publication_plans set opens_at = clock_timestamp() - interval '1 minute'
     where job_id in (${q(deferred)},${q(stale)});
     update private.job_publication_plans set opens_at = clock_timestamp() - interval '2 minutes',
-      selection_ends_at = clock_timestamp() - interval '1 minute' where job_id = ${q(priority)};`);
+      selection_ends_at = clock_timestamp() - interval '1 minute'
+    where job_id in (${q(priority)},${q(unclaimedPriority)});`);
   await assert.rejects(
     () => actor(admin, "select private.run_scheduled_job_publications()"),
     /42501/,
   );
   assert.equal(
     await sql("select private.run_scheduled_job_publications()"),
-    "2",
+    "3",
   );
   assert.equal((await projection(stale)).state, "blocked");
   assert.equal(await ownsOffer(outsider, stale), false);
   assert.equal((await projection(deferred)).state, "released");
   assert.equal(await ownsOffer(outsider, deferred), true);
   assert.equal((await projection(priority)).state, "released");
-  assert.equal(await ownsOffer(outsider, priority), true);
+  assert.equal(await ownsOffer(outsider, priority), false);
+  assert.equal((await projection(unclaimedPriority)).state, "released");
+  assert.equal(await ownsOffer(outsider, unclaimedPriority), true);
   assert.equal(
     await sql("select private.run_scheduled_job_publications()"),
     "0",
