@@ -17,6 +17,7 @@ from zipfile import ZipFile
 
 import offboard
 import recovery
+from test_recovery import generate_x25519_fixture_identity
 
 AGE = shutil.which("age")
 AGE_KEYGEN = shutil.which("age-keygen")
@@ -93,9 +94,7 @@ class Offboarding(unittest.TestCase):
         settings.start()
         self.addCleanup(settings.stop)
         self.key = self.root.parent / "export.agekey"
-        subprocess.run([AGE_KEYGEN, "-o", self.key], check=True, capture_output=True)
-        self.recipient = subprocess.run([AGE_KEYGEN, "-y", self.key], check=True,
-                                        capture_output=True, text=True).stdout.strip()
+        self.recipient = generate_x25519_fixture_identity(self.key)
 
         for name in ("backups", "browser", "data", "data/postgres", "data/storage"):
             (self.root / name).mkdir(mode=0o700)

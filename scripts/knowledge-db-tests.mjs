@@ -650,6 +650,16 @@ try {
                 "aal1",
             );
             await assert.rejects(value(b, "forum_thread", [thread]), /access denied/);
+            assert.equal(
+                (await rows(a, "forum_threads_list")).some((entry) => entry.id === thread),
+                false,
+            );
+            for (const who of [a, admin]) {
+                const withArchived = await rows(who, "forum_threads_list", ["", null, true]);
+                assert.equal(withArchived.find((entry) => entry.id === thread)?.archived, true);
+            }
+            const otherStaff = await rows(b, "forum_threads_list", ["", null, true]);
+            assert.equal(otherStaff.some((entry) => entry.id === thread), false);
             await value(
                 admin,
                 "moderate_forum_thread",

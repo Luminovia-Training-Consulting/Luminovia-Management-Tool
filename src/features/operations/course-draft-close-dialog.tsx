@@ -8,12 +8,14 @@ export function CourseDraftCloseDialog({
   open,
   pending,
   offer = false,
+  manualEdit = false,
   onResume,
   onClose,
 }: {
   open: boolean;
   pending: boolean;
   offer?: boolean;
+  manualEdit?: boolean;
   onResume: () => void;
   onClose: () => void;
 }) {
@@ -24,8 +26,20 @@ export function CourseDraftCloseDialog({
       onOpenChange={(next) => {
         if (!next) onResume();
       }}
-      title={t(offer ? "closeOfferDraftTitle" : "closeDraftTitle")}
-      description={t(pending ? "closeUnsavedDraft" : "closeSavedDraft")}
+      title={t(
+        manualEdit
+          ? "discardCourseEditTitle"
+          : offer
+            ? "closeOfferDraftTitle"
+            : "closeDraftTitle",
+      )}
+      description={t(
+        manualEdit
+          ? "discardCourseEditDescription"
+          : pending
+            ? "closeUnsavedDraft"
+            : "closeSavedDraft",
+      )}
     >
       <div className="form-actions">
         <Button type="button" variant="secondary" onClick={onResume}>
@@ -37,7 +51,13 @@ export function CourseDraftCloseDialog({
           onClick={onClose}
         >
           {t(
-            pending ? "closeAnyway" : offer ? "closeOfferDraft" : "closeDraft",
+            manualEdit
+              ? "discardUnsaved"
+              : pending
+                ? "closeAnyway"
+                : offer
+                  ? "closeOfferDraft"
+                  : "closeDraft",
           )}
         </Button>
       </div>

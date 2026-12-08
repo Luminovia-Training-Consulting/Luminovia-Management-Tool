@@ -107,6 +107,7 @@ import {
   type CourseOfferGroup,
 } from "./course-offer-status";
 import { CourseDraftCloseDialog } from "./course-draft-close-dialog";
+import { useDraftNavigation } from "./use-draft-navigation";
 import {
   courseCreatorDraftId,
   courseCreatorDraftsQuery,
@@ -394,6 +395,8 @@ export function CoursesPage() {
   const [seriesResults, setSeriesResults] = useState<string[]>([]);
   const [runEdit, setRunEdit] = useState<CourseRun | null | undefined>();
   const [runSaving, setRunSaving] = useState(false);
+  const [runEditDirty, setRunEditDirty] = useState(false);
+  const [confirmRunClose, setConfirmRunClose] = useState(false);
   const [creatorPending, setCreatorPending] = useState(false);
   const [creatorToClose, setCreatorToClose] = useState<string>();
   const [offerPending, setOfferPending] = useState(false);
@@ -702,9 +705,14 @@ export function CoursesPage() {
       !template.building_block_id &&
       !template.building_block_source_id);
   const navigate = useNavigate();
+  const draftPending = creatorPending || offerPending || runEditDirty;
+  const { blocker: draftBlocker, leave: leaveDraft } =
+    useDraftNavigation(draftPending);
   const closeCreator = () => {
     setCreatorToClose(undefined);
-    setCourseView(tab === "templates" ? { tab: "templates" } : {}, true);
+    leaveDraft(() =>
+      setCourseView(tab === "templates" ? { tab: "templates" } : {}, true),
+    );
   };
   const startCreator = () =>
     setCourseView({ creator: crypto.randomUUID(), startCreator: "1" });
@@ -729,12 +737,20 @@ export function CoursesPage() {
     runEdit !== undefined
       ? runEdit
       : runs.data?.find((run) => run.id === editId && !run.archived_at);
+  const closeRunEditor = () => {
+    setConfirmRunClose(false);
+    setRunEdit(undefined);
+    leaveDraft(() => {
+      if (editId) setCourseView({ run: editId }, true);
+      else if (calendarPlan) setCourseView({}, true);
+    });
+  };
 
   const offerRunId = canPrepareOffer ? params.get("offer") : null;
   function closeOffer() {
     if (!offerRunId) return;
     setOfferToClose(undefined);
-    setCourseView({}, true);
+    leaveDraft(() => setCourseView({}, true));
   }
   const unavailableRunLink =
     !offerRunId &&
@@ -769,7 +785,6 @@ export function CoursesPage() {
     setRunEdit(run);
   };
   const reviewSchedule = (run: CourseRun) => {
-    setCourseView({}, true);
     editRun(run, "schedule");
   };
   const templateRunAction = t("createRunFromTemplate");
@@ -1149,10 +1164,7 @@ export function CoursesPage() {
         type="button"
         variant="secondary"
         disabled={!online}
-        onClick={() => {
-          if (detail) setCourseView({}, true);
-          editRun(run, "organisation");
-        }}
+        onClick={() => editRun(run, "organisation")}
       >
         {t("assignOrganisationForOffer")}
       </Button>
@@ -1547,8 +1559,8 @@ export function CoursesPage() {
                             sessions: [{ starts_at, ends_at }],
                           };
                         }}
-                        save={(row, key) =>
-                          importTableRow(key, "course-draft", row)
+                        save={(row, key, accessToken) =>
+                          importTableRow(accessToken, key, "course-draft", row)
                         }
                         refresh={() =>
                           client.invalidateQueries({ queryKey: ["operations"] })
@@ -1598,8 +1610,8 @@ export function CoursesPage() {
                           archived: false,
                         })
                       }
-                      save={(row, key) =>
-                        importTableRow(key, "course-template", row)
+                      save={(row, key, accessToken) =>
+                        importTableRow(accessToken, key, "course-template", row)
                       }
                       refresh={() =>
                         client.invalidateQueries({ queryKey: ["operations"] })
@@ -2383,12 +2395,14 @@ export function CoursesPage() {
                     });
                   }
                   if (run) setSavedRun(run);
-                  setCourseView(
-                    offer
-                      ? { offer, offerStep: "compensation" }
-                      : run
-                        ? { run }
-                        : {},
+                  leaveDraft(() =>
+                    setCourseView(
+                      offer
+                        ? { offer, offerStep: "compensation" }
+                        : run
+                          ? { run }
+                          : {},
+                    ),
                   );
                   if (!offer) setMessage(t("courseDraftCreated"));
                 }}
@@ -2410,11 +2424,9 @@ export function CoursesPage() {
           (editedRun !== undefined || Boolean(calendarPlan && !creatorRoute))
         }
         onOpenChange={(open) => {
-          if (!open && !runSaving) {
-            setRunEdit(undefined);
-            if (editId) setCourseView({ run: editId }, true);
-            else if (calendarPlan) setCourseView({}, true);
-          }
+          if (open || runSaving) return;
+          if (runEditDirty) setConfirmRunClose(true);
+          else closeRunEditor();
         }}
         closeDisabled={runSaving}
         title={t(editedRun ? "edit" : "newCourse")}
@@ -2442,28 +2454,37 @@ export function CoursesPage() {
             }
             canPrepareOffer={canPrepareOffer}
             onBusy={setRunSaving}
+            onEditDirtyChange={editedRun ? setRunEditDirty : undefined}
             onDone={(result, offerRun, savedId) => {
               setRunEdit(undefined);
               setSavedRun(savedId);
-              if (editId && !offerRun)
-                setCourseView({ run: savedId ?? editId }, true);
-              if (offerRun) {
-                navigate(`/courses?offer=${encodeURIComponent(offerRun)}`);
-                return;
-              }
-              if (!editId)
-                setCourseView(
-                  savedId
-                    ? { run: savedId }
-                    : result === "template"
-                      ? { tab: "templates" }
-                      : {},
-                );
-              setMessage(t("saved"));
+              leaveDraft(() => {
+                if (offerRun) {
+                  navigate(`/courses?offer=${encodeURIComponent(offerRun)}`);
+                  return;
+                }
+                if (editId) setCourseView({ run: savedId ?? editId }, true);
+                else if (savedId !== requestedRun)
+                  setCourseView(
+                    savedId
+                      ? { run: savedId }
+                      : result === "template"
+                        ? { tab: "templates" }
+                        : {},
+                  );
+                setMessage(t("saved"));
+              });
             }}
           />
         </Suspense>
       </Dialog>
+      <CourseDraftCloseDialog
+        open={confirmRunClose}
+        pending
+        manualEdit
+        onResume={() => setConfirmRunClose(false)}
+        onClose={closeRunEditor}
+      />
       <Dialog
         open={Boolean(templateDetail)}
         onOpenChange={(open) => {
@@ -2607,6 +2628,19 @@ export function CoursesPage() {
           </Suspense>
         )}
       </Dialog>
+      {draftBlocker.state === "blocked" && (
+        <CourseDraftCloseDialog
+          open
+          pending={draftPending}
+          offer={Boolean(offerRunId)}
+          manualEdit={runEditDirty}
+          onResume={draftBlocker.reset}
+          onClose={() => {
+            if (runEditDirty) setRunEdit(undefined);
+            draftBlocker.proceed();
+          }}
+        />
+      )}
       <CourseDraftCloseDialog
         open={Boolean(offerRunId) && offerToClose === offerRunId}
         pending={offerPending}
@@ -2663,13 +2697,7 @@ export function CoursesPage() {
             <p>{organisationName(detail.organisation_id) ?? t("noCustomer")}</p>
             <div className="page-actions course-record-actions">
               {manage && !detail.archived_at && (
-                <Button
-                  disabled={!online}
-                  onClick={() => {
-                    setCourseView({}, true);
-                    editRun(detail);
-                  }}
-                >
+                <Button disabled={!online} onClick={() => editRun(detail)}>
                   {t("edit")}
                 </Button>
               )}
@@ -2716,10 +2744,7 @@ export function CoursesPage() {
                   <Button
                     variant="secondary"
                     disabled={!online}
-                    onClick={() => {
-                      setCourseView({}, true);
-                      editRun(detail, "schedule");
-                    }}
+                    onClick={() => reviewSchedule(detail)}
                   >
                     {t("coursePlanDates")}
                   </Button>

@@ -9,6 +9,7 @@ import { humanAuthPaths } from "./human-auth-contract";
 
 const backend = "https://academy.example.invalid/backend";
 const id = "c23c5015-398f-4d6a-9dd2-f7bb1d8b27ca";
+const workspaceResponse = z.object({ oneOf: z.array(z.looseObject({})) });
 const readPaths = [
   "/rest/v1/rpc/my_course_workspaces",
   "/rest/v1/rpc/course_workspace",
@@ -30,6 +31,7 @@ const readPaths = [
   "/rest/v1/rpc/search_course_materials",
   "/rest/v1/rpc/course_material_metadata_history",
   "/rest/v1/rpc/course_curriculum_catalogue",
+  "/rest/v1/rpc/course_content_studio",
   "/rest/v1/rpc/course_material_reuse_targets",
   "/rest/v1/rpc/course_attendance_summary",
   "/rest/v1/rpc/course_instructor_rating_overview",
@@ -74,6 +76,7 @@ const writePaths = [
   "/rest/v1/rpc/academy_publish_course",
   "/rest/v1/rpc/academy_set_course_capacity",
   "/rest/v1/rpc/academy_learning_action",
+  "/rest/v1/rpc/course_content_action",
   "/rest/v1/rpc/remove_course_exam_pdf",
   "/rest/v1/rpc/send_course_chat_attachment",
   "/rest/v1/rpc/attach_course_session_evidence",
@@ -341,7 +344,7 @@ for (const edition of ["customer-self-hosted", "customer-managed"] as const) {
       };
       const maintenance =
         "Kurze Wartung. Bitte gleich erneut versuchen. / Brief maintenance. Please try again shortly.";
-      expect(spec.info.version).toBe("1.39.0");
+      expect(spec.info.version).toBe("1.40.0");
       for (const methods of Object.values(spec.paths)) {
         for (const { responses } of Object.values(methods)) {
           expect(responses["429"]).toMatchObject({
@@ -513,6 +516,40 @@ for (const edition of ["customer-self-hosted", "customer-managed"] as const) {
           p_organisation_id: null,
         }).success,
       ).toBe(true);
+    });
+
+    it("documents verified course archive and peer feedback transfers", () => {
+      const files = spec.paths[upload].post;
+      const downloads = z.fromJSONSchema(
+        files.requestBody.content["application/json"].schema as Parameters<
+          typeof z.fromJSONSchema
+        >[0],
+      );
+      for (const action of ["course_scorm_download", "course_h5p_download"])
+        expect(
+          downloads.safeParse({ action, run_id: id, version_id: id }).success,
+        ).toBe(true);
+      expect(
+        downloads.safeParse({
+          action: "course_peer_feedback_download",
+          run_id: id,
+          round: 2,
+          version_id: id,
+        }).success,
+      ).toBe(true);
+      expect(files.responses["200"].content).toHaveProperty("application/zip");
+      expect(
+        files.requestBody.content["multipart/form-data"].schema.oneOf,
+      ).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            required: ["scorm_course_id", "client_id", "file"],
+          }),
+          expect.objectContaining({
+            required: ["h5p_course_id", "client_id", "file"],
+          }),
+        ]),
+      );
     });
 
     it("keeps the scanner-bound logo contract public for read and admin-only for deletion", () => {
@@ -694,9 +731,11 @@ for (const edition of ["customer-self-hosted", "customer-managed"] as const) {
         required: ["p_run_id", "p_required", "p_expected_version"],
       });
       expect(
-        spec.paths[readPaths[1]].post.responses["200"].content[
-          "application/json"
-        ].schema,
+        workspaceResponse.parse(
+          spec.paths[readPaths[1]].post.responses["200"].content[
+            "application/json"
+          ].schema,
+        ).oneOf[1],
       ).toMatchObject({
         properties: {
           exams: {
@@ -873,6 +912,11 @@ for (const edition of ["customer-self-hosted", "customer-managed"] as const) {
                 "assignment-submission",
                 "portfolio-evidence",
                 "exam-submission",
+                "scorm-package",
+                "h5p-package",
+                "scorm-download",
+                "h5p-download",
+                "peer-feedback-download",
               ],
             },
           },
@@ -897,6 +941,8 @@ for (const edition of ["customer-self-hosted", "customer-managed"] as const) {
                     additionalProperties: false,
                     required: ["icon_192", "icon_512", "maskable_512"],
                   },
+                  { required: ["scorm_course_id", "client_id", "file"] },
+                  { required: ["h5p_course_id", "client_id", "file"] },
                   {
                     additionalProperties: false,
                     required: ["client_id", "file"],
@@ -993,13 +1039,22 @@ for (const edition of ["customer-self-hosted", "customer-managed"] as const) {
           },
         },
       });
-      expect(
+      const workspaces = workspaceResponse.parse(
         spec.paths[readPaths[1]].post.responses["200"].content[
           "application/json"
         ].schema,
-      ).toMatchObject({
-        additionalProperties: false,
-        properties: { repeat_request: { type: "null" } },
+      ).oneOf;
+      expect(workspaces).toHaveLength(2);
+      for (const workspace of workspaces)
+        expect(workspace).toMatchObject({
+          additionalProperties: false,
+          properties: { repeat_request: { type: "null" } },
+        });
+      expect(workspaces[0]).toMatchObject({
+        properties: {
+          lms_enabled: { const: false },
+          access: { properties: { lms_enabled: { const: false } } },
+        },
       });
       expect(
         spec.paths["/rest/v1/rpc/send_course_chat_attachment"].post.requestBody

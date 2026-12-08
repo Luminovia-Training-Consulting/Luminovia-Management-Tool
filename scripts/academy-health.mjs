@@ -40,6 +40,7 @@ const backupReceiptSchema = z.strictObject({
   release: z.string().regex(/^[a-f0-9]{40}$/),
   bundle: z.string().max(400),
   sha256: z.string().regex(digest),
+  captured_at: z.iso.datetime({ offset: true }).optional(),
 });
 // Deliberately project a small subset. Raw inspect also contains environment
 // values and recent healthcheck output, neither of which belongs here.
@@ -183,7 +184,8 @@ async function backupState(
         before.size <= BigInt(header.length)
       )
         return { state: "invalid_archive" };
-      const age = now - Number(before.mtimeMs);
+      if (!receipt.captured_at) return { state: "capture_time_unverified" };
+      const age = now - Date.parse(receipt.captured_at);
       if (age < 0) return { state: "invalid_time" };
       const ageMinutes = Math.floor(age / 60_000);
       if (age > maxBackupAgeHours * hour)

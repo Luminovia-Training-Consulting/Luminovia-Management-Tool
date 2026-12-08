@@ -8,7 +8,16 @@ const copy = {
     "Open a course to find its teaching, assignments and administration.",
   ],
   sections: ["LMS-Bereiche", "LMS sections"],
+  section: ["LMS-Bereich", "LMS section"],
+  openSection: ["LMS-Bereich öffnen", "Open LMS section"],
+  openSectionShort: ["Öffnen", "Open"],
   searchCourses: ["Kurse suchen", "Search courses"],
+  loadMoreCourses: ["Weitere Kurse laden", "Load more courses"],
+  loadingMoreCourses: ["Weitere Kurse werden geladen", "Loading more courses"],
+  retryMoreCourses: [
+    "Weitere Kurse erneut laden",
+    "Retry loading more courses",
+  ],
   planCourses: ["Kursplanung", "Course planning"],
   noMatchingCourses: [
     "Keine passenden Kurse gefunden.",

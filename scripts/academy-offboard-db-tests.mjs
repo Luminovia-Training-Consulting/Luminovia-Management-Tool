@@ -45,8 +45,8 @@ await withTestDatabase("academy_offboard", async ({ sql }) => {
     evidenceVersion,
     evidenceId,
     cohort,
-    submissionDocument, submissionVersion, withdrawnDocument, withdrawnVersion,
-  ] = Array.from({ length: 23 }, randomUUID);
+    submissionDocument, submissionVersion, withdrawnDocument, withdrawnVersion, onsiteCourse,
+  ] = Array.from({ length: 24 }, randomUUID);
   const roster = Buffer.from("%PDF-1.4\nFictional roster\x00\xff\n");
   const rosterHash = createHash("sha256").update(roster).digest("hex");
   const edition = "customer-managed";
@@ -82,8 +82,9 @@ await withTestDatabase("academy_offboard", async ({ sql }) => {
     insert into public.organisations(id,name) values(${q(organisation)},'Fictional academy');
     insert into public.course_templates(id,title,syllabus)
       values(${q(template)},'Practical fixture','Line 1 & Ä\nLine 2');
-    insert into public.course_runs(id,template_id,organisation_id)
-      values(${q(course)},${q(template)},${q(organisation)});
+    insert into public.course_runs(id,template_id,organisation_id,delivery_type,venue)
+      values(${q(course)},${q(template)},${q(organisation)},'online','https://meeting.example.invalid/fictional-test'),
+        (${q(onsiteCourse)},${q(template)},${q(organisation)},'onsite','Fictional classroom 3');
     insert into public.course_sessions(id,course_run_id,starts_at,ends_at)
       values(${q(session)},${q(course)},now()-interval '24 hours',now()-interval '23 hours');
     insert into private.course_classes(id,organisation_id,name)
@@ -110,6 +111,8 @@ await withTestDatabase("academy_offboard", async ({ sql }) => {
       (${q(quarantineVersion)},${q(quarantineFile)},${q(admin)},gen_random_uuid(),1,${q(`${admin}/${quarantineFile}/${quarantineVersion}`)},'Held.pdf','application/pdf',25,null,'quarantined');
     insert into private.course_resources(id,run_id,version_id,audience,category,created_by)
       values(${q(share)},${q(course)},${q(cleanVersion)},'participants','material',${q(admin)});
+    insert into private.course_resources(run_id,version_id,audience,category,created_by,removed_at)
+      values(${q(course)},${q(personalVersion)},'participants','material',${q(admin)},now());
     insert into public.documents(id,owner_id,uploaded_by,scope,kind,original_name,mime_type,size_bytes,status,client_id)
       values(${q(evidenceFile)},${q(admin)},${q(admin)},'personal','material','Direct roster.pdf','application/pdf',${roster.length},'clean',gen_random_uuid());
     insert into public.document_versions(
@@ -155,7 +158,8 @@ await withTestDatabase("academy_offboard", async ({ sql }) => {
     records.get("participants").map(({ id, email }) => ({ id, email })),
     [{ id: participant, email: "learner@example.invalid" }],
   );
-  assert.equal(records.get("courses")[0].id, course);
+  assert.equal(records.get("courses").find(({ id }) => id === course).venue, "");
+  assert.equal(records.get("courses").find(({ id }) => id === onsiteCourse).venue, "Fictional classroom 3");
   assert.deepEqual(
     records.get("templates").map(({ id, syllabus }) => ({ id, syllabus })),
     [{ id: template, syllabus: "Line 1 & Ä\nLine 2" }],
@@ -178,15 +182,16 @@ await withTestDatabase("academy_offboard", async ({ sql }) => {
     .find(({ id }) => id === evidenceVersion);
   assert.equal(directFile.sha256, rosterHash);
   assert.equal(directFile.size_bytes, roster.length);
-  assert.deepEqual(
-    records.get("file_links").map(({ version_id }) => version_id),
-    [cleanVersion],
-  );
+  const fileLinks = records.get("file_links");
+  assert.equal(fileLinks.length, 2);
+  assert.equal(fileLinks.find(({version_id}) => version_id === cleanVersion).removed_at, null);
+  assert.ok(fileLinks.find(({version_id}) => version_id === personalVersion).removed_at);
   assert.deepEqual(records.get("course_submission_links").map(({run_id, owner_id, version_id}) => ({run_id, owner_id, version_id})), [
     {run_id: course, owner_id: participant, version_id: submissionVersion},
   ]);
   assert.deepEqual(records.get("complete"), []);
   for (const excluded of [
+    "https://meeting.example.invalid/fictional-test",
     "fixture-password-hash",
     "fixture-private-notebook",
     "fixture-staff-internal-note",

@@ -8,7 +8,11 @@ import {
   within,
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { MemoryRouter } from "react-router-dom";
+import {
+  createMemoryRouter,
+  MemoryRouter,
+  RouterProvider,
+} from "react-router-dom";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import i18n from "../../lib/i18n";
 import {
@@ -71,6 +75,49 @@ const firstInvitation = {
   revision: 2,
   response: "pending",
 };
+
+it("reopens and focuses a different exact invitation after the panel was collapsed", async () => {
+  const other = {
+    ...firstInvitation,
+    event_id: "6776807f-7e64-47f3-8711-26a6e444fadf",
+    title: "Fictional later invitation",
+  };
+  mock.rpc.mockImplementation((_, args) =>
+    query({
+      items: args.p_event_id === other.event_id ? [other] : [firstInvitation],
+      next_cursor: null,
+    }),
+  );
+  client = new QueryClient();
+  const router = createMemoryRouter(
+    [{ path: "*", element: <CalendarInvitationOverview actor="actor" /> }],
+    {
+      initialEntries: [
+        `/calendar?invitation=${firstInvitation.event_id}#calendar-invitations`,
+      ],
+    },
+  );
+  render(
+    <QueryClientProvider client={client}>
+      <RouterProvider router={router} />
+    </QueryClientProvider>,
+  );
+  const first = await screen.findByRole("heading", {
+    name: firstInvitation.title,
+  });
+  await waitFor(() => expect(first).toHaveFocus());
+  const disclosure = first.closest("details")!;
+  disclosure.open = false;
+  first.blur();
+  await act(() =>
+    router.navigate(
+      `/calendar?invitation=${other.event_id}#calendar-invitations`,
+    ),
+  );
+  const next = await screen.findByRole("heading", { name: other.title });
+  await waitFor(() => expect(next).toHaveFocus());
+  expect(disclosure).toHaveAttribute("open");
+});
 
 it("confirms a response only after submitting the exact displayed invitation revision", async () => {
   const invitation = { ...firstInvitation };

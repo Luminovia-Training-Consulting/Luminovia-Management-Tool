@@ -85,6 +85,16 @@ await withTestDatabase("course_lesson_log", async ({actor, sql}) => {
     assert.deepEqual((await detail(teacher)).history, [firstSignature]);
     assert.deepEqual((await detail(admin)).history, [firstSignature]);
     assert.deepEqual((await detail(company)).history, [firstSignature]);
+
+    await rpc(company, "set_company_lecturer_block", [q(org), q(teacher), "true", "0"]);
+    assert.equal((await detail(teacher)).can_sign, false);
+    assert.deepEqual((await detail(teacher)).history, [firstSignature]);
+    assert.deepEqual(await sign({key}), firstSignature);
+    assert.deepEqual((await list(teacher, "own")).items.map((item) => item.session_id), [first]);
+    assert.deepEqual((await detail(company)).history, [firstSignature]);
+    await assert.rejects(sign({revision: 2}), /42501/);
+    await rpc(company, "set_company_lecturer_block", [q(org), q(teacher), "false", "1"]);
+    assert.equal((await detail(teacher)).can_sign, true);
     assert.equal(await sql("select count(*) from public.audit_events where action='course_lesson_log.signed'"), "2");
     assert.equal(await sql("select count(*) from private.delivery_submissions"), "0");
     await assert.rejects(actor(teacher, `select public.delivery_session(${q(first)})`), /42501/);

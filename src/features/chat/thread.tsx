@@ -46,7 +46,7 @@ import {
   NextPageError,
   Notice,
 } from "../../components/common";
-import { chatKeys, chatMessagesQuery } from "./api";
+import { chatHistoryContextQuery, chatKeys, chatMessagesQuery } from "./api";
 import { MessageComposer } from "./composer";
 import { GroupSettings } from "./group-settings";
 
@@ -200,6 +200,24 @@ export function ChatThread({
     () => orderedCursorRows(messages.data?.pages, "ascending"),
     [messages.data?.pages],
   );
+  const visibleReply =
+    replyId && !historyUnavailable
+      ? ordered.find((message) => message.id === replyId)
+      : undefined;
+  const checkReply =
+    online &&
+    !revoked &&
+    !historyUnavailable &&
+    Boolean(replyId && !visibleReply);
+  const exactReply = useQuery({
+    ...chatHistoryContextQuery(actor, room.id, replyId ?? ""),
+    enabled: checkReply,
+  });
+  const replyTarget =
+    visibleReply ??
+    (checkReply && exactReply.isFetchedAfterMount && exactReply.isSuccess
+      ? exactReply.data?.[0]
+      : undefined);
   const editExpiry = useMemo(() => {
     let earliest = Infinity;
     for (const message of ordered) {
@@ -716,11 +734,8 @@ export function ChatThread({
         draft={draft}
         onDraftChange={onDraftChange}
         replyId={replyId}
-        replyTarget={
-          replyId && !historyUnavailable
-            ? ordered.find((item) => item.id === replyId)
-            : undefined
-        }
+        replyTarget={replyTarget}
+        replyTargetPending={checkReply && exactReply.isFetching && !replyTarget}
         onCancelReply={() => setReplyId(null)}
       />
       {settingsOpen && (

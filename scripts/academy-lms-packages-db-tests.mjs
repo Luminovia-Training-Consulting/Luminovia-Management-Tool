@@ -19,13 +19,14 @@ for (const edition of ["customer-self-hosted", "customer-managed"]) {
       learner,
       outsider,
       contact,
+      courseCompanyContact,
       org,
       other,
       template,
       course,
       session,
       link,
-    ] = Array.from({ length: 11 }, randomUUID);
+    ] = Array.from({ length: 12 }, randomUUID);
     const terms = {
       installation_id: installation,
       release_commit: "bb".repeat(20),
@@ -58,11 +59,11 @@ for (const edition of ["customer-self-hosted", "customer-managed"]) {
       `select private.configure_academy_course_access(${q(installation)},${q(terms.release_commit)},true);`,
     );
     await sql(`insert into auth.users(id,email,email_confirmed_at) values
-      ${[manager, learner, outsider, contact].map((id) => `(${q(id)},${q(id + "@example.invalid")},now())`).join(",")};
+      ${[manager, learner, outsider, contact, courseCompanyContact].map((id) => `(${q(id)},${q(id + "@example.invalid")},now())`).join(",")};
       insert into public.user_roles(user_id,role) values
-        (${q(manager)},'admin'),(${q(learner)},'participant'),(${q(outsider)},'participant'),(${q(contact)},'client');
+        (${q(manager)},'admin'),(${q(learner)},'participant'),(${q(outsider)},'participant'),(${q(contact)},'client'),(${q(courseCompanyContact)},'client');
       insert into public.organisations(id,name) values (${q(org)},'Example training'),(${q(other)},'Other fictional company');
-      insert into public.client_organisation_memberships(user_id, organisation_id) values (${q(contact)},${q(other)});
+      insert into public.client_organisation_memberships(user_id, organisation_id) values (${q(contact)},${q(other)}),(${q(courseCompanyContact)},${q(org)});
       insert into public.course_templates(id,title,owner_organisation_id) values (${q(template)},'Fictional practical course',${q(org)});
       insert into public.course_runs(id,template_id,organisation_id,published) values (${q(course)},${q(template)},${q(org)},true);
       insert into public.course_sessions(id,course_run_id,starts_at,ends_at)
@@ -98,10 +99,35 @@ for (const edition of ["customer-self-hosted", "customer-managed"]) {
         `set local request.path=${q("/rpc/" + operation)};set local request.method=${q(request)};
        select public.require_portal_access();select public.${operation}(${args});`,
       );
+    const responseSchema = (name) =>
+      z.fromJSONSchema(
+        api.paths["/rest/v1/rpc/" + name].post.responses["200"].content[
+          "application/json"
+        ].schema,
+      );
+    const workspaceSchema = responseSchema("course_workspace");
+    const catalogueSchema = responseSchema("my_course_workspaces");
     const workspace = (who, courseId = course) =>
-      invoke(who, "course_workspace", q(courseId), "GET").then(JSON.parse);
+      invoke(who, "course_workspace", q(courseId), "GET")
+        .then(JSON.parse)
+        .then((result) => workspaceSchema.parse(result));
     const browserWorkspace = (who) =>
-      invoke(who, "course_workspace", `${q(course)},'browser'`).then(JSON.parse);
+      invoke(who, "course_workspace", `${q(course)},'browser'`)
+        .then(JSON.parse)
+        .then((result) => workspaceSchema.parse(result));
+    const catalogue = (who) =>
+      invoke(who, "my_course_workspaces", "")
+        .then(JSON.parse)
+        .then((result) => catalogueSchema.parse(result));
+    async function expectCourseInCatalogue(who, premium) {
+      const entries = await catalogue(who);
+      assert.deepEqual(
+        entries.map(({ id, lms_enabled }) => ({ id, lms_enabled })),
+        [{ id: course, lms_enabled: premium }],
+      );
+    }
+    const cataloguePage = (who, method = "POST") =>
+      invoke(who, "my_course_workspaces", "null,null,null", method).then(JSON.parse);
     const setExam = (expected = 0) =>
       invoke(
         manager,
@@ -136,6 +162,18 @@ for (const edition of ["customer-self-hosted", "customer-managed"]) {
     assert.equal(standard.sessions[0].id, session);
     assert.equal(standard.learner_status, "enrolled");
     assert.deepEqual(await browserWorkspace(learner), standard);
+    for (const who of [manager, courseCompanyContact, learner])
+      await expectCourseInCatalogue(who, false);
+    assert.deepEqual(await catalogue(outsider), []);
+    assert.deepEqual(await catalogue(contact), []);
+    for (const who of [manager, courseCompanyContact, learner]) {
+      const page = await cataloguePage(who);
+      assert.deepEqual(page.items.map(({ id }) => id), [course]);
+      assert.equal(page.items[0].lms_enabled, false);
+      assert.equal(page.next_cursor, null);
+    }
+    assert.deepEqual((await cataloguePage(outsider)).items, []);
+    assert.deepEqual((await cataloguePage(contact)).items, []);
     const [document, version, target] = Array.from({ length: 3 }, randomUUID);
     const sha = "d".repeat(64);
     await sql(`insert into public.documents(id,owner_id,uploaded_by,scope,kind,original_name,mime_type,size_bytes,status,client_id)
@@ -220,12 +258,16 @@ for (const edition of ["customer-self-hosted", "customer-managed"]) {
     });
     assert.equal((await capabilities()).academy_standard_only, undefined);
     assert.equal((await workspace(learner)).lms_enabled, true);
+    await expectCourseInCatalogue(learner, true);
     const premiumManager = await workspace(manager);
     assert.equal(premiumManager.roster[0].sessions.length, 1);
     assert.deepEqual(await browserWorkspace(manager), {
       ...premiumManager,
       attendance_history: [],
-      roster: premiumManager.roster.map((person) => ({ ...person, sessions: [] })),
+      roster: premiumManager.roster.map((person) => ({
+        ...person,
+        sessions: [],
+      })),
     });
     assert.deepEqual(await setExam(), { required: true, version: 1 });
     await action(manager, "quiz_config", quiz);
@@ -279,6 +321,8 @@ for (const edition of ["customer-self-hosted", "customer-managed"]) {
       })});`,
     );
     assert.equal((await capabilities()).licence_status, "grace");
+    assert.equal((await cataloguePage(learner, "GET")).items[0].id, course);
+    await expectCourseInCatalogue(learner, false);
     assert.equal((await workspace(learner)).learner_status, "completed");
     assert.deepEqual(await browserWorkspace(learner), await workspace(learner));
     await assert.rejects(
@@ -301,6 +345,8 @@ for (const edition of ["customer-self-hosted", "customer-managed"]) {
     assert.equal((await capabilities()).licence_status, "expired");
     await assert.rejects(workspace(learner), /42501/);
     await assert.rejects(browserWorkspace(learner), /42501/);
+    await assert.rejects(catalogue(learner), /42501/);
+    await assert.rejects(cataloguePage(learner), /42501/);
 
     console.log(
       `PASS ${edition} signed LMS packages, assessed attempts, retained evidence, reactivation, grace and expiry`,

@@ -181,7 +181,13 @@ class NoRedirect(HTTPRedirectHandler):
 class RpcClient:
     def __init__(self, config: Config):
         self.config = config
-        self.opener = build_opener(ProxyHandler({}), NoRedirect()) if config.academy else build_opener(NoRedirect())
+        local_rpc = urlsplit(config.api_url).hostname
+        try:
+            use_direct_route = config.academy or ipaddress.ip_address(local_rpc).is_loopback
+        except ValueError:
+            use_direct_route = False
+        handlers = [ProxyHandler({}), NoRedirect()] if use_direct_route else [NoRedirect()]
+        self.opener = build_opener(*handlers)
 
     def call(self, name: str, payload: dict[str, Any]) -> Any:
         if name not in {

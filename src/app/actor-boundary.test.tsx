@@ -15,10 +15,14 @@ import {
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { MemoryRouter, useLocation } from "react-router-dom";
+import {
+  createMemoryRouter,
+  RouterProvider,
+  useLocation,
+} from "react-router-dom";
 import type { AuthChangeEvent, Session } from "@supabase/supabase-js";
 import { AuthProvider } from "../features/auth/auth-context";
-import { App } from "./app";
+import { App, PortalUpdateProvider } from "./app";
 import "../lib/i18n";
 
 const state = vi.hoisted(() => ({
@@ -234,15 +238,28 @@ function setup(path = "/") {
     defaultOptions: { queries: { retry: false, staleTime: Infinity } },
   });
   clients.push(client);
+  const router = createMemoryRouter(
+    [
+      {
+        path: "*",
+        element: (
+          <>
+            <CurrentLocation />
+            <AuthProvider>
+              <App />
+            </AuthProvider>
+          </>
+        ),
+      },
+    ],
+    { initialEntries: [path] },
+  );
   render(
-    <QueryClientProvider client={client}>
-      <MemoryRouter initialEntries={[path]}>
-        <CurrentLocation />
-        <AuthProvider>
-          <App />
-        </AuthProvider>
-      </MemoryRouter>
-    </QueryClientProvider>,
+    <PortalUpdateProvider>
+      <QueryClientProvider client={client}>
+        <RouterProvider router={router} />
+      </QueryClientProvider>
+    </PortalUpdateProvider>,
   );
   return client;
 }

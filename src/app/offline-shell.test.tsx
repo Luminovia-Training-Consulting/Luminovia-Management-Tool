@@ -58,7 +58,7 @@ const clients: QueryClient[] = [];
 async function seed() {
   const now = Date.now();
   await new Promise<void>((resolve, reject) => {
-    const open = indexedDB.open("luminovia-offline-schedule", 1);
+    const open = indexedDB.open("luminovia-offline-schedule", 2);
     open.onupgradeneeded = () => open.result.createObjectStore("snapshot");
     open.onerror = reject;
     open.onsuccess = () => {

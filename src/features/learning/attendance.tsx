@@ -691,10 +691,12 @@ export function AttendancePanel({
   course,
   actor,
   academy,
+  active = true,
 }: {
   course: CourseWorkspace;
   actor: string;
   academy?: "active" | "grace";
+  active?: boolean;
 }) {
   const { t, i18n } = useTranslation("learning");
   const online = useOnline();
@@ -744,10 +746,11 @@ export function AttendancePanel({
     course.access.manager || course.access.teacher || course.access.client;
   const query = useQuery({
     ...attendanceRegisterQuery(actor, course.id, session, Boolean(academy)),
-    enabled: allowed && Boolean(session) && (!academy || online),
+    // Keep filters and edits while the section is hidden without polling its roster.
+    enabled: active && allowed && Boolean(session) && (!academy || online),
     ...(academy && { refetchOnMount: "always" }),
     refetchInterval: ({ state }) => {
-      if (!online) return false;
+      if (!active || !online) return false;
       if (academy) return 10_000;
       if (state.status !== "success") return false;
       const start = Date.parse(state.data?.starts_at ?? "");

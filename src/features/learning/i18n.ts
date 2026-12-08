@@ -1211,6 +1211,10 @@ const pairs: Record<string, [string, string]> = {
     "Share an existing file version",
   ],
   reviewedVersion: ["Geprüfte Dateifassung", "Reviewed file version"],
+  noReviewedVersions: [
+    "Keine freigabefähigen Dateifassungen vorhanden.",
+    "No reviewed file versions are available to share.",
+  ],
   audience: ["Sichtbarkeit", "Audience"],
   category: ["Dokumentart", "Document category"],
   choose: ["Bitte auswählen", "Choose"],

@@ -138,6 +138,7 @@ describe("personal dashboard", () => {
         },
       ],
       course_resource_count: 12,
+      document_count: 3,
     });
     fake.responses.teaching_day = payload;
     mount(<TeachingDayWidget actor="actor-a" />);
@@ -162,11 +163,19 @@ describe("personal dashboard", () => {
       "Agreed original V1.pdf",
     );
     expect(
-      screen.getByRole("link", { name: /kursbereich und alle/i }),
-    ).toHaveAttribute("href", `/courses/${run}/workspace`);
+      screen.getByRole("link", {
+        name: "Alle freigegebenen Kursunterlagen öffnen",
+      }),
+    ).toHaveAttribute("href", `/courses/${run}/workspace#course-materials`);
     expect(
-      screen.getByText("11 weitere freigegebene Fassung(en) im Kursbereich."),
+      screen.getByText("11 weitere freigegebene Fassungen im Kursbereich."),
     ).toBeVisible();
+    expect(
+      screen.getByRole("link", { name: "Weitere Auftragsunterlagen öffnen" }),
+    ).toHaveAttribute(
+      "href",
+      `/jobs/${payload.sessions[0].job_id}#job-documents`,
+    );
     expect(
       screen.getByRole("checkbox", {
         name: "Unterlagen geprüft und vorbereitet",
@@ -401,5 +410,51 @@ it("refreshes the preparation version after a conflict so the lecturer can retry
       p_done: true,
       p_expected_version: 1,
     }),
+  );
+});
+
+it("refreshes the teaching day at the profile-zone midnight after a clock change", async () => {
+  vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
+  try {
+    vi.setSystemTime(new Date("2030-10-27T22:59:59Z"));
+    fake.responses.teaching_day = {
+      day: "2030-10-27",
+      time_zone: "Europe/Berlin",
+      sessions: [],
+    };
+    mount(<TeachingDayWidget actor="actor-a" />);
+    await act(() => vi.advanceTimersByTimeAsync(50));
+    expect(screen.getByText("2030-10-27 · Europe/Berlin")).toBeVisible();
+    fake.responses.teaching_day = {
+      day: "2030-10-28",
+      time_zone: "Europe/Berlin",
+      sessions: [],
+    };
+    await act(() => vi.advanceTimersByTimeAsync(1100));
+    expect(screen.getByText("2030-10-28 · Europe/Berlin")).toBeVisible();
+    expect(
+      fake.rpc.mock.calls.filter(([name]) => name === "teaching_day"),
+    ).toHaveLength(2);
+  } finally {
+    cleanup();
+    vi.useRealTimers();
+  }
+});
+
+it("distinguishes both teaching instants inside the repeated hour", async () => {
+  const payload = day();
+  payload.day = "2030-10-27";
+  payload.sessions[0].starts_at = "2030-10-27T00:45:00Z";
+  payload.sessions[0].ends_at = "2030-10-27T01:15:00Z";
+  payload.sessions[0].time_zone = "UTC";
+  fake.responses.teaching_day = payload;
+  mount(<TeachingDayWidget actor="actor-a" />);
+  expect(await screen.findByText(/02:45 UTC\+02:00/)).toHaveAttribute(
+    "datetime",
+    payload.sessions[0].starts_at,
+  );
+  expect(screen.getByText(/02:15 UTC\+01:00/)).toHaveAttribute(
+    "datetime",
+    payload.sessions[0].ends_at,
   );
 });

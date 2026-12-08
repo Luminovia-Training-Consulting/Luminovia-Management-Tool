@@ -23,6 +23,7 @@ import {
   peerReadRound,
 } from "./peer-feedback-contract.ts";
 import {
+  courseContentOperationDocumentation,
   curriculumCatalogueParameters,
   curriculumCatalogueResult,
 } from "./course-content-operation-documentation.ts";
@@ -173,7 +174,8 @@ import {
   courseWelcomeWrite,
   meetingLinkResult,
   meetingUrl,
-  myWorkspacesResult,
+  courseDirectoryPost,
+  courseDirectoryResult,
   importRowParameters,
   importRowResult,
   materialHistoryParameters,
@@ -190,6 +192,7 @@ import {
   materialSearchResult,
   workspaceActionRequest,
   workspaceActionResult,
+  standardWorkspaceResult,
   workspaceResult,
 } from "./learning-contract.ts";
 
@@ -339,12 +342,14 @@ const materialUploadResult = record({
           "chat",
           "participant_submission",
           "portfolio_evidence",
+          "scorm_package",
+          "h5p_package",
         ],
       },
       room_id: nullable(uuid),
       job_id: nil,
       original_name: { ...string, minLength: 1, maxLength: 200 },
-      mime_type: { enum: fileMediaTypes },
+      mime_type: { enum: [...fileMediaTypes, "application/zip"] },
       size_bytes: { type: "integer", minimum: 1, maximum: materialBytes },
       status: { const: "clean" },
       current_version_id: uuid,
@@ -358,7 +363,13 @@ const materialUploadResult = record({
         properties: {
           scope: { const: "personal" },
           kind: {
-            enum: ["material", "participant_submission", "portfolio_evidence"],
+            enum: [
+              "material",
+              "participant_submission",
+              "portfolio_evidence",
+              "scorm_package",
+              "h5p_package",
+            ],
           },
           room_id: nil,
         },
@@ -392,6 +403,14 @@ const pwaMultipart = record(
   ),
   [...pwaVariants],
 );
+
+const academyFileResponse = ok({
+  anyOf: [
+    materialUploadResult,
+    z.toJSONSchema(academyPublicLogo),
+    z.toJSONSchema(academyPwaIcon),
+  ],
+});
 
 const materialUpload = {
   get: {
@@ -463,8 +482,8 @@ const materialUpload = {
     operationId: "uploadAcademyCourseMaterial",
     tags: ["Licensed course profile"],
     summary:
-      "Upload and verify course files, assessments, attendance evidence, chat attachments or the academy logo",
-    description: `${writeAccess} Send one file of up to 10 MiB from an allowlisted Origin. Use academy-material to upload course material as a current course manager, assigned lecturer or authorised contact of the exact course company. Use academy-student-exam to upload a PDF as an assigned lecturer, authorised course staff member or contact for the course company while the exam is required. Retry an interrupted upload with the same mode, client ID, course, name and bytes. Use academy-answer-key for a restricted PDF as a currently assigned lecturer or course manager while the exam is required. The response confirms format and integrity checks for the exact stored version. Academy uploads use format validation without a malware scan. Pass document.current_version_id to publishAcademyCourseMaterial or to publishAcademyStudentExamPdf with the matching audience. An answer-key upload never publishes to students. Use academy-course-chat with academy_room_id for a draft in a current participant-room membership. Submit the exact file and version IDs through sendAcademyCourseChatAttachment to publish it with one message. Use academy-attendance with academy_session_id for a PDF attendance record and attachAcademyAttendanceEvidence with the exact verified version. Use course-submission with course_run_id for an enrolled participant to submit a private file to an explicitly open course. Use exam-submission with course_run_id to verify an enrolled participant’s draft during the current exam window, then call submit_course_exam to confirm the exact version. Set assignment-submission with course_run_id and assignment_id to verify an assignment draft; confirm the exact version with course_assignment_action. Use portfolio-evidence with only file and client_id for a verified portfolio version. Link it with changeLearningPortfolio. In academy-logo mode send canonical RGB/RGBA PNG bytes (256 KiB and 512 pixels per edge) as image/png with expected_version and the current local administrator session. The PNG replaces the public logo only after format validation. Use academy-pwa-icon with expected_version and the three named PNG variants. All three are verified before the active local administrator publishes one replacement.`,
+      "Upload verified Academy files or download exact course packages and peer attachments",
+    description: `Uploads require an operator-enabled course profile for the exact release, active licence and current course authority. Send one file of up to 10 MiB from an allowlisted Origin. Use academy-material to upload course material as a current course manager, assigned lecturer or authorised contact of the exact course company. Use academy-student-exam to upload a PDF as an assigned lecturer, authorised course staff member or contact for the course company while the exam is required. Retry an interrupted upload with the same mode, client ID, course, name and bytes. Use academy-answer-key for a restricted PDF as a currently assigned lecturer or course manager while the exam is required. The response confirms format and integrity checks for the exact stored version. Academy uploads use format validation without a malware scan. Pass document.current_version_id to publishAcademyCourseMaterial or to publishAcademyStudentExamPdf with the matching audience. An answer-key upload never publishes to students. Use academy-course-chat with academy_room_id for a draft in a current participant-room membership. Submit the exact file and version IDs through sendAcademyCourseChatAttachment to publish it with one message. Use academy-attendance with academy_session_id for a PDF attendance record and attachAcademyAttendanceEvidence with the exact verified version. Use course-submission with course_run_id for an enrolled participant to submit a private file to an explicitly open course. Use exam-submission with course_run_id to verify an enrolled participant’s draft during the current exam window, then call submit_course_exam to confirm the exact version. Set assignment-submission with course_run_id and assignment_id to verify an assignment draft; confirm the exact version with course_assignment_action. Use portfolio-evidence with only file and client_id for a verified portfolio version. Link it with changeLearningPortfolio. In academy-logo mode send canonical RGB/RGBA PNG bytes (256 KiB and 512 pixels per edge) as image/png with expected_version and the current local administrator session. The PNG replaces the public logo only after format validation. Use academy-pwa-icon with expected_version and the three named PNG variants. All three are verified before the active local administrator publishes one replacement. For scorm-package or h5p-package, send file, client_id and scorm_course_id or h5p_course_id respectively. SCORM archives must use .zip and H5P archives .h5p. The upload returns the exact verified version for publication. Protected downloads support an active or grace-period licence, subject to current course and exact-version access. Use scorm-download with action course_scorm_download, h5p-download with action course_h5p_download, or peer-feedback-download with action course_peer_feedback_download. Include run_id and version_id, and the reviewed round number for peer attachments.`,
     security: credentials,
     "x-portal-licence": "active",
     parameters: [
@@ -486,6 +505,11 @@ const materialUpload = {
             "assignment-submission",
             "portfolio-evidence",
             "exam-submission",
+            "scorm-package",
+            "h5p-package",
+            "scorm-download",
+            "h5p-download",
+            "peer-feedback-download",
           ],
         },
       },
@@ -503,6 +527,23 @@ const materialUpload = {
     requestBody: {
       required: true,
       content: {
+        ...content({
+          oneOf: [
+            record({
+              action: {
+                enum: ["course_scorm_download", "course_h5p_download"],
+              },
+              run_id: uuid,
+              version_id: uuid,
+            }),
+            record({
+              action: { const: "course_peer_feedback_download" },
+              run_id: uuid,
+              round: { type: "integer", minimum: 1, maximum: 999999999 },
+              version_id: uuid,
+            }),
+          ],
+        }),
         "image/png": {
           schema: {
             type: "string",
@@ -558,6 +599,16 @@ const materialUpload = {
               },
               pwaMultipart,
               record({
+                scorm_course_id: uuid,
+                client_id: uuid,
+                file: { ...string, format: "binary" },
+              }),
+              record({
+                h5p_course_id: uuid,
+                client_id: uuid,
+                file: { ...string, format: "binary" },
+              }),
+              record({
                 client_id: uuid,
                 file: {
                   ...string,
@@ -568,18 +619,30 @@ const materialUpload = {
               }),
             ],
           },
-          encoding: { file: { contentType: fileMediaTypes.join(", ") } },
+          encoding: {
+            file: {
+              contentType: [
+                ...fileMediaTypes,
+                "application/zip",
+                "application/x-zip-compressed",
+                "application/octet-stream",
+                "application/x-h5p",
+              ].join(", "),
+            },
+          },
         },
       },
     },
     responses: {
-      "200": ok({
-        anyOf: [
-          materialUploadResult,
-          z.toJSONSchema(academyPublicLogo),
-          z.toJSONSchema(academyPwaIcon),
-        ],
-      }),
+      "200": {
+        ...academyFileResponse,
+        content: {
+          ...academyFileResponse.content,
+          "application/zip": fileByteContent["text/plain"],
+          "application/pdf": fileByteContent["application/pdf"],
+          "text/plain": fileByteContent["text/plain"],
+        },
+      },
       ...commonDocumentErrors,
       "403": documentGatewayError(
         "Origin, current course access, exam setting or licence denied",
@@ -787,7 +850,7 @@ const coursePaths = {
   "/rest/v1/rpc/course_workspace_entitlement": courseOperation(
     "readAcademyCourseWorkspaceEntitlement",
     "Check access to a course workspace",
-    "Checks the current session's relationship to the course. The licensed academy course profile includes Premium LMS without an organisation switch.",
+    "Checks whether Premium LMS is available for the course and caller. Standard course access is available through the scoped course workspace.",
     "active-or-grace",
     record({ p_run_id: uuid }),
     record({ lms_enabled: boolean }),
@@ -1170,6 +1233,27 @@ const coursePaths = {
     record(materialHistoryParameters),
     materialHistoryResult,
   ),
+  "/rest/v1/rpc/course_content_studio": courseOperation(
+    "readAcademyCourseContentStudio",
+    courseContentOperationDocumentation.course_content_studio.summary,
+    courseContentOperationDocumentation.course_content_studio.description,
+    "active-or-grace",
+    record(
+      courseContentOperationDocumentation.course_content_studio.parameters,
+    ),
+    courseContentOperationDocumentation.course_content_studio.result,
+  ),
+  "/rest/v1/rpc/course_content_action": courseOperation(
+    "changeAcademyCourseContent",
+    courseContentOperationDocumentation.course_content_action.summary,
+    courseContentOperationDocumentation.course_content_action.description,
+    "active",
+    record(
+      courseContentOperationDocumentation.course_content_action.parameters,
+    ),
+    courseContentOperationDocumentation.course_content_action.result,
+    true,
+  ),
   "/rest/v1/rpc/course_curriculum_catalogue": courseOperation(
     "browseAcademyPublishedLessons",
     "Browse published lessons for reuse in another course",
@@ -1206,17 +1290,10 @@ const coursePaths = {
   "/rest/v1/rpc/my_course_workspaces": courseOperation(
     "listAcademyCourseWorkspaces",
     "List my course workspaces",
-    "Returns up to 200 current courses visible to this account. Participants see only courses in which they are enrolled or have completed.",
+    "The existing empty request returns up to 200 current courses with a Standard or Premium licence. To search or page through all visible courses, send all three named JSON parameters. Start with null for both cursor fields, then reuse next_cursor. Each page contains up to 40 currently authorised courses. Participants see their own current enrolments. The lms_enabled flag identifies Premium access.",
     "active-or-grace",
-    record({}),
-    {
-      ...myWorkspacesResult,
-      maxItems: 200,
-      items: record({
-        ...myWorkspacesResult.items.properties,
-        lms_enabled: { const: true },
-      }),
-    },
+    courseDirectoryPost,
+    courseDirectoryResult,
   ),
   "/rest/v1/rpc/course_timeline": courseOperation(
     "readAcademyCourseTimeline",
@@ -1228,27 +1305,41 @@ const coursePaths = {
   ),
   "/rest/v1/rpc/course_workspace": courseOperation(
     "readAcademyCourseWorkspace",
-    "Read a course workspace and its online meeting link",
-    "Returns course details scoped to the caller’s current role. An ongoing online course may have a meeting link. The exam projection contains the recorded requirement and omits its version for learners. Published student papers appear only while an exam is required. Current course staff alone see published answer-key metadata. Course staff can read published keys even when the exam setting is off. Grace clears meeting and exam editing and withdrawal permissions. The repeat_request field is always null in these editions. Passing browser as p_projection gives empty legacy attendance history and per-participant session arrays. The top-level schedule and eligible own attendance are still returned.",
+    "Read a Standard or Premium course workspace",
+    "Returns course details scoped to the caller’s current role. Standard courses include schedule, permitted materials and the caller’s own enrolment and attendance where applicable. An ongoing Premium online course may have a meeting link. The exam projection contains the recorded requirement and omits its version for learners. Published student papers appear only while an exam is required. Current course staff alone see published answer-key metadata. Course staff can read published keys even when the exam setting is off. Grace clears meeting and exam editing and withdrawal permissions. The repeat_request field is always null in these editions. Both browser projections return the course schedule and eligible own attendance with empty legacy attendance arrays. browser_compact also returns an empty share_options list. Use browser to load the currently eligible file versions for a reviewed share.",
     "active-or-grace",
-    record({ ...run, p_projection: { const: "browser" } }, ["p_run_id"]),
-    record({
-      ...workspaceResult.properties,
-      repeat_request: nil,
-      exams: record({
-        ...workspaceResult.properties.exams.properties,
-        documents: list(
-          record({
-            id: uuid,
-            name: string,
-            version_id: uuid,
-            version: expectedVersion,
-            audience: { type: "string", enum: ["students", "exam_staff"] },
-            can_remove: boolean,
+    record(
+      {
+        ...run,
+        p_projection: { type: "string", enum: ["browser", "browser_compact"] },
+      },
+      ["p_run_id"],
+    ),
+    {
+      oneOf: [
+        record({
+          ...standardWorkspaceResult.properties,
+          repeat_request: nil,
+        }),
+        record({
+          ...workspaceResult.properties,
+          repeat_request: nil,
+          exams: record({
+            ...workspaceResult.properties.exams.properties,
+            documents: list(
+              record({
+                id: uuid,
+                name: string,
+                version_id: uuid,
+                version: expectedVersion,
+                audience: { type: "string", enum: ["students", "exam_staff"] },
+                can_remove: boolean,
+              }),
+            ),
           }),
-        ),
-      }),
-    }),
+        }),
+      ],
+    },
   ),
   "/rest/v1/rpc/start_course_quiz_pool": courseOperation(
     "startAcademyCourseQuizPool",
@@ -1819,7 +1910,7 @@ export function academyOpenApi(backend: string, brand: AcademyIdentity) {
     openapi: "3.1.0",
     info: {
       title: `${brand.name} API`,
-      version: "1.39.0",
+      version: "1.40.0",
       description:
         "This catalogue covers the dedicated edition’s operator-enabled course profile for the exact licensed release. The installation readiness marker remains false. An active licence permits authorised reads and writes. A grace-period licence permits authorised reads only. A disabled profile, a mismatched release, or an unlicensed, scheduled or expired licence denies course access. Capability bootstrap remains available.",
     },

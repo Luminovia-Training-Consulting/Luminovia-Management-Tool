@@ -9,7 +9,7 @@ import { useTranslation } from "react-i18next";
 import { Download } from "lucide-react";
 import { Button } from "../../components/ui/button";
 import { Dialog } from "../../components/ui/dialog";
-import { Field, Notice } from "../../components/common";
+import { ErrorState, Field, Loading, Notice } from "../../components/common";
 import { useOnline } from "../../lib/online";
 import { useAuth } from "../auth/auth-context";
 import { checkedMutationSession } from "../auth/mutation-session";
@@ -21,6 +21,7 @@ import {
 } from "../files/api";
 import {
   courseAction,
+  courseShareOptionsQuery,
   type CourseWorkspace,
   courseWorkspaceKey,
   courseMaterialLibraryKey,
@@ -178,6 +179,14 @@ export function Resources({
   const [category, setCategory] = useState("material");
   const [reviewedAudience, setReviewedAudience] = useState("all");
   const [reviewedCategory, setReviewedCategory] = useState("material");
+  const [reviewedOpen, setReviewedOpen] = useState(false);
+  const canShareReviewed = !readOnly && course.access.manager;
+  const reviewedOptions = useQuery({
+    ...courseShareOptionsQuery(actor, course.id),
+    enabled: canShareReviewed && reviewedOpen && online,
+  });
+  const versions = reviewedOptions.data ?? [];
+  const currentVersion = versions.some((option) => option.id === version);
   const refresh = () =>
     Promise.all([
       client.invalidateQueries({
@@ -427,62 +436,82 @@ export function Resources({
           )}
         </form>
       )}
-      {!readOnly &&
-        course.access.manager &&
-        course.share_options.length > 0 && (
-          <details className="mt-4">
-            <summary>{t("shareReviewedVersion")}</summary>
-            <form
-              onSubmit={(event) => {
-                event.preventDefault();
-                if (!online || save.isPending || upload.isPending || !version)
-                  return;
-                save.mutate({
-                  action: "resource_share",
-                  payload: {
-                    version_id: version,
-                    audience: reviewedAudience,
-                    category: reviewedCategory,
-                  },
-                });
-              }}
-            >
-              <Field id="share-version" label={t("reviewedVersion")}>
-                <select
-                  id="share-version"
-                  value={version}
-                  required
-                  disabled={save.isPending}
-                  onChange={(event) => setVersion(event.target.value)}
-                >
-                  <option value="">{t("choose")}</option>
-                  {course.share_options.map((item) => (
-                    <option key={item.id} value={item.id}>
-                      {item.name} · {item.version}
-                    </option>
-                  ))}
-                </select>
-              </Field>
-              <ResourceShareFields
-                standard={standard}
-                idPrefix="resource"
-                audience={reviewedAudience}
-                category={reviewedCategory}
-                onAudience={setReviewedAudience}
-                onCategory={setReviewedCategory}
-                disabled={save.isPending}
-              />
-              <Button
-                type="submit"
-                disabled={
-                  !online || save.isPending || upload.isPending || !version
-                }
+      {canShareReviewed && (
+        <details
+          className="mt-4"
+          onToggle={(event) => setReviewedOpen(event.currentTarget.open)}
+        >
+          <summary>{t("shareReviewedVersion")}</summary>
+          {reviewedOpen &&
+            (!online ? (
+              <Notice>{t("translation:offline")}</Notice>
+            ) : reviewedOptions.isError ? (
+              <ErrorState retry={() => void reviewedOptions.refetch()} />
+            ) : reviewedOptions.isPending || reviewedOptions.isFetching ? (
+              <Loading />
+            ) : !versions.length ? (
+              <p className="muted">{t("noReviewedVersions")}</p>
+            ) : (
+              <form
+                onSubmit={(event) => {
+                  event.preventDefault();
+                  if (
+                    !online ||
+                    save.isPending ||
+                    upload.isPending ||
+                    !currentVersion
+                  )
+                    return;
+                  save.mutate({
+                    action: "resource_share",
+                    payload: {
+                      version_id: version,
+                      audience: reviewedAudience,
+                      category: reviewedCategory,
+                    },
+                  });
+                }}
               >
-                {t("share")}
-              </Button>
-            </form>
-          </details>
-        )}
+                <Field id="share-version" label={t("reviewedVersion")}>
+                  <select
+                    id="share-version"
+                    value={version}
+                    required
+                    disabled={save.isPending}
+                    onChange={(event) => setVersion(event.target.value)}
+                  >
+                    <option value="">{t("choose")}</option>
+                    {versions.map((item) => (
+                      <option key={item.id} value={item.id}>
+                        {item.name} · {item.version}
+                      </option>
+                    ))}
+                  </select>
+                </Field>
+                <ResourceShareFields
+                  standard={standard}
+                  idPrefix="resource"
+                  audience={reviewedAudience}
+                  category={reviewedCategory}
+                  onAudience={setReviewedAudience}
+                  onCategory={setReviewedCategory}
+                  disabled={save.isPending}
+                />
+                <Button
+                  type="submit"
+                  disabled={
+                    !online ||
+                    save.isPending ||
+                    upload.isPending ||
+                    !currentVersion
+                  }
+                >
+                  {t("share")}
+                </Button>
+              </form>
+            ))}
+        </details>
+      )}
       {save.isError && !removing && (
         <Notice kind="error">{t("saveError")}</Notice>
       )}

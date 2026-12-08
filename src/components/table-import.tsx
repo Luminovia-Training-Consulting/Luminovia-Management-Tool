@@ -1,3 +1,4 @@
+/** Review spreadsheet rows and keep confirmed entries and retry receipts bound to one session. */
 import { useEffect, useId, useRef, useState } from "react";
 import type { Session } from "@supabase/supabase-js";
 import { useTranslation } from "react-i18next";
@@ -43,6 +44,23 @@ function saveFailureReason(cause: unknown, de: boolean) {
     : "The server did not confirm the operation.";
 }
 
+/** A temporarily unavailable Auth client does not prove that the reviewer changed. */
+async function readImportSession(initial: Session | null) {
+  if (!initial) return { state: "changed" } as const;
+  try {
+    const { data, error } = await db().auth.getSession();
+    if (error) return { state: "unavailable" } as const;
+    if (!data.session || !matchesNativeSession(initial, data.session))
+      return { state: "changed" } as const;
+    return { state: "current", session: data.session } as const;
+  } catch {
+    return { state: "unavailable" } as const;
+  }
+}
+
+type ImportReceipt = { created: number; skipped: number };
+
+/** Save handlers receive the checked native bearer for the scoped write. */
 export function TableImport<T>({
   label,
   filename,
@@ -62,10 +80,13 @@ export function TableImport<T>({
   parse: (values: Record<string, string>) => T;
   refresh: () => Promise<unknown>;
 } & (
-  | { save: (row: T, key: string) => Promise<unknown>; saveBatch?: never }
+  | {
+      save: (row: T, key: string, accessToken: string) => Promise<unknown>;
+      saveBatch?: never;
+    }
   | {
       save?: never;
-      saveBatch: (rows: T[]) => Promise<{ created: number; skipped: number }>;
+      saveBatch: (rows: T[], accessToken: string) => Promise<ImportReceipt>;
     }
 )) {
   const { i18n } = useTranslation();
@@ -99,8 +120,17 @@ export function TableImport<T>({
   const [batchFailure, setBatchFailure] = useState<
     "rejected" | "unconfirmed" | null
   >(null);
+  const [batchReceipt, setBatchReceipt] = useState<ImportReceipt | null>(null);
+  const [verificationPending, setVerificationPending] = useState(false);
   const [repairable, setRepairable] = useState<Set<number>>(new Set());
   const invalid = rows.some((row) => !row.parsed.valid);
+  const checkingOnly =
+    verificationPending && (batchReceipt !== null || completed === rows.length);
+  // An unconfirmed write may have succeeded. Moving it to a new workbook
+  // would assign a new key and could create a second record on re-import.
+  const portableRows = failed
+    ? rows.slice(completed + (failed.editable ? 0 : 1))
+    : [];
 
   function parseCells(cells: string[]): (typeof rows)[number]["parsed"] {
     try {
@@ -146,6 +176,8 @@ export function TableImport<T>({
     setCompleted(0);
     setFailed(null);
     setBatchFailure(null);
+    setBatchReceipt(null);
+    setVerificationPending(false);
     setRepairable(new Set());
     setStatus("");
     setError(false);
@@ -156,6 +188,7 @@ export function TableImport<T>({
             await import("../features/learning/attendance-xlsx")
           ).readSpreadsheetXlsx(file, columns)
         : await readSpreadsheetCsv(file, columns);
+      if (!active.current) return;
       if (!records.length) throw new AttendanceImportError(2);
       setRows(
         records.map(({ rowNumber, columns: cells }) => {
@@ -169,6 +202,7 @@ export function TableImport<T>({
         }),
       );
     } catch (cause) {
+      if (!active.current) return;
       if (cause instanceof AttendanceImportError) row = cause.row;
       setError(true);
       setStatus(
@@ -177,101 +211,136 @@ export function TableImport<T>({
           : `Check the file format and row ${row}.`,
       );
     } finally {
-      setBusy(false);
+      if (active.current) setBusy(false);
     }
   }
 
-  async function downloadWorkbook() {
+  function retireReview() {
+    reviewSession.current = null;
+    setRows([]);
+    setCompleted(0);
+    setFailed(null);
+    setBatchFailure(null);
+    setBatchReceipt(null);
+    setVerificationPending(false);
+    setRepairable(new Set());
+    setError(true);
+    setStatus(
+      de
+        ? "Die Sitzung hat sich geändert. Wähle die Datei für eine neue Prüfung erneut aus."
+        : "The session changed. Select the file again to review it.",
+    );
+  }
+
+  async function checkReview(initial: Session | null) {
+    if (!active.current) return null;
+    const result = await readImportSession(initial);
+    if (!active.current) return null;
+    if (result.state === "current") return result.session;
+    if (result.state === "changed") retireReview();
+    else {
+      setVerificationPending(true);
+      setError(true);
+      setStatus(
+        de
+          ? "Die Sitzung konnte vorübergehend nicht geprüft werden. Deine Vorschau und der bisherige Fortschritt bleiben erhalten. Versuche es erneut."
+          : "The session could not be verified right now. Your preview and progress are retained. Try again.",
+      );
+    }
+    return null;
+  }
+
+  /** A literal workbook preserves text such as international telephone numbers. */
+  async function downloadWorkbook(pendingRows = false) {
+    const initial = reviewSession.current;
     setBusy(true);
-    setError(false);
-    setStatus("");
+    if (!pendingRows) {
+      setError(false);
+      setStatus("");
+    }
     try {
       const { spreadsheetXlsxTemplate } =
         await import("../features/learning/attendance-xlsx");
-      saveBlob(
-        await spreadsheetXlsxTemplate(columns, [example]),
-        `${filename}.xlsx`,
-      );
+      const values = pendingRows
+        ? portableRows.map(({ cells }) => cells)
+        : [example];
+      const blob = await spreadsheetXlsxTemplate(columns, values);
+      if (pendingRows && !(await checkReview(initial))) return;
+      if (active.current)
+        saveBlob(blob, `${filename}${pendingRows ? "-pending" : ""}.xlsx`);
     } catch {
+      if (!active.current) return;
       setError(true);
       setStatus(
         de
-          ? "XLSX-Vorlage konnte nicht erstellt werden."
-          : "Could not create the XLSX template.",
+          ? "Die XLSX-Datei konnte nicht erstellt werden."
+          : "Could not create the XLSX file.",
       );
     } finally {
-      setBusy(false);
+      if (active.current) setBusy(false);
     }
   }
 
-  /** Each newly submitted row belongs to the account that prepared the preview. */
+  /** Resume at the first unanswered receipt, or verify a known result without writing again. */
   async function confirm() {
     if (invalid || !online || busy) return;
     const initial = reviewSession.current;
-    const isCurrent = async () => {
-      if (!active.current || !initial) return false;
-      try {
-        const { data, error } = await db().auth.getSession();
-        return (
-          active.current &&
-          !error &&
-          matchesNativeSession(initial, data.session)
-        );
-      } catch {
-        return false;
-      }
-    };
-    const retire = () => {
-      if (!active.current) return;
-      setRows([]);
-      setCompleted(0);
-      setFailed(null);
-      setBatchFailure(null);
-      setRepairable(new Set());
-      setError(true);
-      setStatus(
-        de
-          ? "Die Sitzung hat sich geändert. Wähle die Datei für eine neue Prüfung erneut aus."
-          : "The session changed. Select the file again to review it.",
-      );
-    };
     setBusy(true);
     setStatus("");
     setError(false);
+    setVerificationPending(false);
     let confirmed = completed;
+    let verifiedForRefresh = false;
     try {
       if (saveBatch) {
-        if (!(await isCurrent())) return retire();
-        const outcome = await saveBatch(rows.map(parsedValue));
-        if (!(await isCurrent())) return retire();
+        let outcome = batchReceipt;
+        if (!outcome) {
+          const checked = await checkReview(initial);
+          if (!checked) return;
+          outcome = await saveBatch(
+            rows.map(parsedValue),
+            checked.access_token,
+          );
+          if (!active.current) return;
+          setBatchFailure(null);
+          setBatchReceipt(outcome);
+        }
+        if (!(await checkReview(initial))) return;
         setRows([]);
+        setBatchReceipt(null);
         setStatus(
           de
             ? `${outcome.created} angelegt, ${outcome.skipped} vorhandene übersprungen.`
             : `Created ${outcome.created}, skipped ${outcome.skipped} existing records.`,
         );
-        return;
+      } else {
+        for (const row of rows.slice(confirmed)) {
+          const checked = await checkReview(initial);
+          if (!checked) return;
+          await save(parsedValue(row), row.key, checked.access_token);
+          if (!active.current) return;
+          setFailed(null);
+          setCompleted(++confirmed);
+        }
+        if (!(await checkReview(initial))) return;
+        setStatus(
+          de
+            ? `${confirmed} Einträge angelegt.`
+            : `Created ${confirmed} records.`,
+        );
       }
-      for (const row of rows.slice(confirmed)) {
-        if (!(await isCurrent())) return retire();
-        await save(parsedValue(row), row.key);
-        if (!active.current) return;
-        setFailed(null);
-        setCompleted(++confirmed);
-      }
-      if (!(await isCurrent())) return retire();
-      setStatus(
-        de
-          ? `${confirmed} Einträge angelegt.`
-          : `Created ${confirmed} records.`,
-      );
+      verifiedForRefresh = true;
     } catch (cause) {
-      if (!(await isCurrent())) return retire();
+      if (!active.current) return;
+      const rejected = definitivelyRejected(cause);
+      // Record the uncertain write before checking Auth. A transient Auth
+      // failure must not make this row exportable or change its retry key.
+      if (saveBatch) setBatchFailure(rejected ? "rejected" : "unconfirmed");
+      else setFailed({ number: rows[confirmed].number, editable: rejected });
+      if (!(await checkReview(initial))) return;
+      verifiedForRefresh = true;
       setError(true);
       if (saveBatch) {
-        setBatchFailure(
-          definitivelyRejected(cause) ? "rejected" : "unconfirmed",
-        );
         setStatus(
           de
             ? "Der Import wurde nicht bestätigt."
@@ -279,7 +348,6 @@ export function TableImport<T>({
         );
       } else {
         const row = rows[confirmed].number;
-        setFailed({ number: row, editable: definitivelyRejected(cause) });
         const reason = saveFailureReason(cause, de);
         setStatus(
           de
@@ -289,7 +357,7 @@ export function TableImport<T>({
       }
     } finally {
       try {
-        if (await isCurrent()) await refresh();
+        if (verifiedForRefresh && active.current) await refresh();
       } catch {
         if (active.current)
           setStatus((current) => {
@@ -413,36 +481,42 @@ export function TableImport<T>({
               ))}
             </ul>
           </details>
-          {failed !== null && (
+          {portableRows.length > 0 && (
             <Button
               type="button"
               variant="secondary"
               disabled={busy}
-              onClick={() =>
-                downloadCsv(`${filename}-pending.csv`, [
-                  [...columns],
-                  ...rows.slice(completed).map(({ cells }) => cells),
-                ])
-              }
+              onClick={() => void downloadWorkbook(true)}
             >
               {de
-                ? "Offene Zeilen zur Prüfung exportieren"
-                : "Export pending rows for review"}
+                ? "Nicht gespeicherte Zeilen als XLSX exportieren"
+                : "Export unsaved rows as XLSX"}
             </Button>
           )}
-          {completed < rows.length && (
+          {failed !== null && !failed.editable && (
+            <p className="muted">
+              {de
+                ? "Wiederhole die unbestätigte Zeile in dieser Vorschau. Der Export enthält nur sicher nicht gespeicherte Zeilen."
+                : "Retry the unconfirmed row in this preview. The export only contains rows known to be unsaved."}
+            </p>
+          )}
+          {(completed < rows.length || checkingOnly) && (
             <Button
               type="button"
               disabled={!online || busy || invalid}
               onClick={() => void confirm()}
             >
-              {failed !== null
+              {checkingOnly
                 ? de
-                  ? "Offene Zeilen erneut versuchen"
-                  : "Retry pending rows"
-                : de
-                  ? `${rows.length} Einträge anlegen`
-                  : `Create ${rows.length} records`}
+                  ? "Importabschluss prüfen"
+                  : "Verify import completion"
+                : failed || batchFailure || verificationPending
+                  ? de
+                    ? "Offene Zeilen erneut versuchen"
+                    : "Retry pending rows"
+                  : de
+                    ? `${rows.length} Einträge anlegen`
+                    : `Create ${rows.length} records`}
             </Button>
           )}
         </>

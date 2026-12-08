@@ -559,6 +559,10 @@ await withTestDatabase("company_premium_test", async ({sql, actor}) => {
             assert.ok(managerWorkspace.share_options.some((item) => item.id === learnerResourceVersion));
             assert.ok(!managerWorkspace.share_options.some((item) => item.id === examPaperVersion));
             assertLmsResponse("course_workspace", managerWorkspace);
+            const oldBrowser = await rpc(admin, "course_workspace", [runA, "browser"]);
+            const compactBrowser = await rpc(admin, "course_workspace", [runA, "browser_compact"]);
+            assert.ok(oldBrowser.share_options.some((item) => item.id === learnerResourceVersion));
+            assert.deepEqual(compactBrowser, { ...oldBrowser, share_options: [] });
             await assert.rejects(rpc(client, "course_document_access", ["resource", learnerResource]), /42501/);
             await assert.rejects(rpc(participant, "course_document_access", ["completion", learnerCompletion]), /42501/);
             await assert.rejects(

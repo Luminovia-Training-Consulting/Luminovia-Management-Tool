@@ -41,6 +41,16 @@ const texts = {
     "{{count}} von {{total}} Teilnehmenden",
     "{{count}} of {{total}} participants",
   ],
+  participantPageNavigation: [
+    "Seiten der Teilnehmerliste",
+    "Participant list pages",
+  ],
+  participantPreviousPage: ["Vorherige Seite", "Previous page"],
+  participantNextPage: ["Nächste Seite", "Next page"],
+  participantPageRange: [
+    "{{first}}–{{last}} von {{total}}",
+    "{{first}}–{{last}} of {{total}}",
+  ],
   chooseClass: ["Klasse auswählen", "Choose a class"],
   emptyClass: [
     "Dieser Klasse sind noch keine Teilnehmenden zugeordnet.",

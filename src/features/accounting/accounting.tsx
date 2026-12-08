@@ -338,7 +338,11 @@ function CustomerInvoiceForm({
       {(upload.isError || save.isError) && (
         <Notice kind="error">
           {t(
-            save.error?.message === "accounting_invalid" ? "invalid" : "error",
+            save.error?.message === "customer_staffing_already_billed"
+              ? "staffingAlreadyBilled"
+              : save.error?.message === "accounting_invalid"
+                ? "invalid"
+                : "error",
           )}
         </Notice>
       )}
@@ -510,7 +514,11 @@ function CustomerPaymentForm({
       {write.isError && (
         <Notice kind="error">
           {t(
-            write.error?.message === "accounting_invalid" ? "invalid" : "error",
+            write.error?.message === "payment_already_recorded"
+              ? "duplicatePayment"
+              : write.error?.message === "accounting_invalid"
+                ? "invalid"
+                : "error",
           )}
         </Notice>
       )}

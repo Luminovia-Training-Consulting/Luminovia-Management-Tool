@@ -630,6 +630,18 @@ function SearchTarget() {
   );
 }
 
+it("skips to main without replacing the open section in the URL", async () => {
+  access.roles = ["lecturer"];
+  const { user } = setup("/calendar#calendar-invitations");
+  const skip = await screen.findByRole("link", { name: "Zum Inhalt springen" });
+  skip.focus();
+  await user.keyboard("{Enter}");
+  expect(screen.getByRole("main")).toHaveFocus();
+  expect(screen.getByLabelText("Fixture location")).toHaveTextContent(
+    "/calendar#calendar-invitations",
+  );
+});
+
 describe("mobile header navigation", () => {
   it("returns to the dashboard directly from a subpage", async () => {
     access.roles = ["lecturer"];

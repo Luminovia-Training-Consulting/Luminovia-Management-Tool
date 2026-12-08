@@ -17,6 +17,7 @@ interface Dependencies {
     download: (path: string) => Promise<ReadableStream<Uint8Array>>;
     wikiPath?: (id: string, version: string) => Promise<string | null>;
     retainedPath?: (version: string, sha256: string) => Promise<string | null>;
+    portfolioPath?: (version: string, sha256: string) => Promise<string | null>;
     submissionPath?: (course: string, version: string) => Promise<string | null>;
     render: (kind: string, facts: Record<string, unknown>) => Promise<Uint8Array>;
 }
@@ -261,6 +262,8 @@ export function createCourseDocumentHandler(dependencies: Dependencies) {
                     }
                     objectPath = (submission
                         ? await dependencies.submissionPath?.(fileId, first.data.version_id)
+                        : portfolioEvidence
+                        ? await dependencies.portfolioPath?.(first.data.version_id, first.data.sha256)
                         : await dependencies.retainedPath?.(first.data.version_id, first.data.sha256)) ?? null;
                 } else if (kind === "wiki_resource") {
                     if (!uuid(first.data.version_id) || !dependencies.wikiPath)

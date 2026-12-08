@@ -1,5 +1,11 @@
 # Design QA — operational portal revision
 
+## 2026-12-08 — LMS navigation, course lists and safe handoffs
+
+At 320 px, the LMS section selector and its confirmation occupy approximately 94 px. The previous row of links wrapped to 304 px. Keyboard selection keeps the current view until **Öffnen / Open** is activated. Focus then moves to that section. The 1440 px layout keeps the visible, colour-accented navigation. Teachers and course managers can reach their readiness checklist from this navigation.
+
+Local Chromium with native Auth and PostgreSQL displayed eight rounded course cards with distinct accents in light and dark themes. The 320 and 1440 px views kept their content within the viewport and passed scoped axe checks. Additional Chromium checks covered explicit publication confirmation, returning to a saved draft, exact calendar and exam links, course-editor focus, comma-decimal payment, and retained chat replies. A two-tab update retained the second tab's open appointment editor. A fresh Academy Standard production build showed the authorised course from the catalogue and its direct link.
+
 ## 2026-12-08 — Course navigation and keyboard workflows
 
 The activity log keeps page controls above the results and moves focus to the refreshed count. Loading more files points keyboard users to the first newly shown row. Closing a course-card menu with Escape returns focus to its action trigger.

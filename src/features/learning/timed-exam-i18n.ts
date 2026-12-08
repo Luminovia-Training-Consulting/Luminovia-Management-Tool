@@ -2,12 +2,22 @@ import i18n from "../../lib/i18n";
 
 const copy = {
   title: ["Klausur planen", "Schedule exam"],
+  schedule: ["Klausurzeitplan", "Exam schedule"],
   paperName: ["Klausurname", "Exam name"],
   visible: ["Ankündigung sichtbar ab", "Show announcement from"],
   starts: ["Bearbeitung beginnt", "Exam opens"],
   ends: ["Abgabeschluss", "Submission deadline"],
   pass: ["Bestanden ab (%)", "Pass threshold (%)"],
   save: ["Zeitfenster speichern", "Save exam schedule"],
+  scheduleConflict: [
+    "Der Zeitplan oder der Stand der Klausur wurde geändert. Beim Laden des aktuellen Plans werden deine Eingaben verworfen.",
+    "The schedule or exam activity has changed. Loading the current schedule discards your unsaved edits.",
+  ],
+  reloadSchedule: ["Aktuellen Zeitplan laden", "Load current schedule"],
+  invalidScheduleTime: [
+    "Gib gültige Uhrzeiten ein. Beim Wechsel der Sommerzeit können einzelne Uhrzeiten ausfallen oder doppelt vorkommen.",
+    "Enter valid local times. Some times can be skipped or repeated during a daylight saving transition.",
+  ],
   hint: [
     "Das PDF und die Abgabe sind erst zwischen Start und Abgabeschluss verfügbar. Start und Ende müssen in den Kurstagen liegen.",
     "The PDF and submission are available between the start and deadline. Both must be within the course dates.",

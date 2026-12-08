@@ -61,6 +61,8 @@ function CloseoutReview({
       cache.setQueryData(key, data);
     },
   });
+  const conflict =
+    save.error && "code" in save.error && save.error.code === "40001";
   return (
     <>
       <p>{words.intro}</p>
@@ -117,7 +119,21 @@ function CloseoutReview({
           </section>
         );
       })}
-      {save.isError && <Notice kind="error">{words.error}</Notice>}
+      {save.isError && (
+        <Notice kind="error">{conflict ? words.conflict : words.error}</Notice>
+      )}
+      {conflict && (
+        <Button
+          type="button"
+          variant="secondary"
+          onClick={async () => {
+            await cache.invalidateQueries({ queryKey: key });
+            save.reset();
+          }}
+        >
+          {words.reload}
+        </Button>
+      )}
       {review.can_close && !review.confirmed_at && (
         <div className="page-actions">
           <Button
@@ -125,6 +141,7 @@ function CloseoutReview({
             disabled={
               !online ||
               save.isPending ||
+              Boolean(conflict) ||
               outstanding.some((kind) => !assignees[kind])
             }
             onClick={() => save.mutate()}

@@ -9,6 +9,7 @@ import {
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { MemoryRouter } from "react-router-dom";
 import i18n from "../../lib/i18n";
 import { deletionAccessQuery, deletionReceiptsQuery } from "./api";
 import { BulkCourseDeleteAction } from "./bulk-course-deletion";
@@ -19,6 +20,7 @@ vi.mock("../auth/auth-context", () => ({
   useAuth: () => ({ session: { user: { id: "manager" } } }),
 }));
 
+const supportTicket = "0c737b90-d28d-448c-9e03-3be2224b0623";
 const courses = [
   {
     id: "run-a",
@@ -83,6 +85,12 @@ function setup({
             ? [{ kind: "public.payment_records", code: "protected", count: 1 }]
             : [],
           can_confirm: !blocked,
+          ...(blocked && {
+            course_reference_links: {
+              support_ticket_ids: [supportTicket],
+              enquiry_id: null,
+            },
+          }),
           expires_at: "2099-01-01T00:00:00Z",
         };
       }
@@ -105,7 +113,12 @@ function setup({
   const onCompleted = vi.fn();
   render(
     <QueryClientProvider client={client}>
-      <BulkCourseDeleteAction selection={selection} onCompleted={onCompleted} />
+      <MemoryRouter>
+        <BulkCourseDeleteAction
+          selection={selection}
+          onCompleted={onCompleted}
+        />
+      </MemoryRouter>
     </QueryClientProvider>,
   );
   return { client, onCompleted, user: userEvent.setup() };
@@ -176,6 +189,20 @@ it("blocks the whole selection before making any deletion request when a course 
   const { user } = setup({ blockedId: courses[1].id });
   const dialog = await review(user);
   const blocker = await dialog.findByText("Payments: 1");
+  const repair = dialog.getByRole("link", { name: "Open support ticket" });
+  expect(repair).toHaveAttribute(
+    "href",
+    `/admin/platform/support/${supportTicket}`,
+  );
+  window.addEventListener("click", (event) => event.preventDefault(), {
+    once: true,
+  });
+  await user.keyboard("{Control>}");
+  await user.click(repair);
+  await user.keyboard("{/Control}");
+  expect(
+    screen.getByRole("dialog", { name: "Delete selected courses" }),
+  ).toBeVisible();
   const impact = dialog.getByText("Planned deletion impact");
   expect(
     blocker.compareDocumentPosition(impact) & Node.DOCUMENT_POSITION_FOLLOWING,
@@ -184,6 +211,10 @@ it("blocks the whole selection before making any deletion request when a course 
     name: "Delete selected courses",
   });
   expect(submit).toBeNull();
+  await user.click(repair);
+  expect(
+    screen.queryByRole("dialog", { name: "Delete selected courses" }),
+  ).toBeNull();
   expect(confirmations()).toHaveLength(0);
 });
 

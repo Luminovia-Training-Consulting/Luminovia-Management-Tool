@@ -419,8 +419,13 @@ function ClientWorkspace({
                 "",
               ]}
               parse={(row) => orgSchema.parse({ ...row, archived: false })}
-              save={(row, key) =>
-                importTableRow(key, "company", organisationPayload(row))
+              save={(row, key, accessToken) =>
+                importTableRow(
+                  accessToken,
+                  key,
+                  "company",
+                  organisationPayload(row),
+                )
               }
               refresh={refresh}
             />
@@ -606,8 +611,14 @@ function ClientWorkspace({
                     parse={(row) =>
                       contactSchema.parse({ ...row, archived: false })
                     }
-                    save={(row, key) =>
-                      importTableRow(key, "contact", row, organisation.id)
+                    save={(row, key, accessToken) =>
+                      importTableRow(
+                        accessToken,
+                        key,
+                        "contact",
+                        row,
+                        organisation.id,
+                      )
                     }
                     refresh={async () => {
                       await Promise.all([

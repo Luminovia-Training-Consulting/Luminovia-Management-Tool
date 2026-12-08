@@ -14,6 +14,7 @@ import {
 import { useQuery } from "@tanstack/react-query";
 import { lazy, Suspense, useContext } from "react";
 import { useTranslation } from "react-i18next";
+import { SkipToContent } from "../components/skip-to-content";
 import { PageNotFound } from "../components/page-not-found";
 import { ErrorState, Loading, Notice } from "../components/common";
 import { Preferences } from "../components/preferences";
@@ -213,9 +214,7 @@ function AcademyWorkspaceFrame({
       : null;
   return (
     <>
-      <a href="#academy-main" className="skip-link">
-        {t("skip")}
-      </a>
+      <SkipToContent targetId="academy-main" />
       <header className="academy-header">
         <Link to="/learning" className="academy-brand">
           <AcademyBrandImage fallback={brand.mark} alt="" />

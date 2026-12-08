@@ -89,9 +89,9 @@ const pairs: Record<string, [string, string]> = {
     "Freigegebener Unternehmenskontakt",
     "Shared company contact",
   ],
-  noSelectedCourseContact: [
-    "Für diesen Kurs wurde noch kein Kontakt freigegeben.",
-    "No contact has been selected for this course.",
+  noCourseContact: [
+    "Keine Kurskontaktperson verfügbar.",
+    "No course contact is available.",
   ],
   sharedPreparation: [
     "Gemeinsame Kursvorbereitung",
@@ -119,13 +119,17 @@ const pairs: Record<string, [string, string]> = {
   ],
   sharedMaterial: ["Material", "Material"],
   sharedReport: ["Bericht", "Report"],
-  moreSharedResources: [
-    "{{count}} weitere freigegebene Fassung(en) im Kursbereich.",
-    "{{count}} more shared version(s) in the course workspace.",
+  moreSharedResources_one: [
+    "{{count}} weitere freigegebene Fassung im Kursbereich.",
+    "{{count}} more shared version in the course workspace.",
   ],
-  openCourseWorkspace: [
-    "Kursbereich und alle freigegebenen Fassungen öffnen",
-    "Open course workspace and all shared versions",
+  moreSharedResources_other: [
+    "{{count}} weitere freigegebene Fassungen im Kursbereich.",
+    "{{count}} more shared versions in the course workspace.",
+  ],
+  openCourseMaterials: [
+    "Alle freigegebenen Kursunterlagen öffnen",
+    "Open all shared course materials",
   ],
   moreJobDocuments: [
     "Weitere Auftragsunterlagen öffnen",
@@ -136,8 +140,8 @@ const pairs: Record<string, [string, string]> = {
     "Assignment files (preview)",
   ],
   noCourseDocuments: [
-    "Keine freigegebenen Kursdateien vorhanden.",
-    "No available course files.",
+    "Keine Auftragsunterlagen verfügbar.",
+    "No assignment files are available.",
   ],
   personalPreparation: ["Meine Vorbereitung", "My preparation"],
   personalPreparationHint: [

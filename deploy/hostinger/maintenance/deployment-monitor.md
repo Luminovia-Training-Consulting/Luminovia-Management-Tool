@@ -1,7 +1,7 @@
 # Development CMS deployment monitor
 
 The monitor records the installed SHA, desired current-main SHA, last successful
-installation and independently observed frontend and Auth health. It compares
+installation and independently observed frontend, Auth and database-backed REST health. It compares
 the served HTTPS index with the installed release's local index. The frontend
 build number in the browser can still refer to the version that its PWA loaded.
 
@@ -20,7 +20,7 @@ health while holding the existing host maintenance lock. A persisted attempt
 limits recovery to one restart per incident and a six-hour cooldown across
 incidents. Docker's restart policy still handles process exits. Caddy, Auth,
 database, storage, mail, timer, DNS and firewall changes remain operator work.
-The next probe establishes whether the requested restart restored health.
+A REST-only failure receives its own incident and does not trigger a restart. The next probe establishes whether the requested restart restored health.
 
 ## Activate on the existing development VPS
 

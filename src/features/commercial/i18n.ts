@@ -523,6 +523,10 @@ const pairs: Record<string, [string, string]> = {
     "Record a payment that has already been made. This does not initiate a bank transfer.",
   ],
   paymentAmount: ["Zahlungsbetrag", "Payment amount"],
+  paymentAmountFormat: [
+    "Gib einen Betrag mit höchstens zwei Nachkommastellen ein, zum Beispiel 12,34.",
+    "Enter an amount with at most two decimal places, for example 12.34.",
+  ],
   paymentAt: ["Zahlungszeitpunkt", "Payment date and time"],
   reference: ["Verwendungszweck / Referenz", "Payment reference"],
   paymentSave: ["Zahlung speichern", "Save payment"],
@@ -536,6 +540,14 @@ const pairs: Record<string, [string, string]> = {
   invoiceDateInvalid: [
     "Das Fälligkeitsdatum darf nicht vor dem Rechnungsdatum liegen.",
     "The due date cannot be before the issue date.",
+  ],
+  paymentAlreadyVoided: [
+    "Dieser Zahlungseintrag wurde bereits storniert. Prüfe den Zahlungsverlauf.",
+    "This payment is already voided. Check the payment history.",
+  ],
+  duplicatePayment: [
+    "Diese Zahlung wurde bereits erfasst. Prüfe den Zahlungsverlauf.",
+    "This payment is already recorded. Check the payment history.",
   ],
   paymentInvalid: [
     "Der Betrag muss größer als null sein und darf den offenen Rechnungsbetrag nicht überschreiten.",

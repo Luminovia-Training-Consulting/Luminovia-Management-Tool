@@ -72,6 +72,34 @@ await withTestDatabase("permanent_deletion", async ({sql, actor}) => {
     const document = await reserve();
     const second = await reserve(owner, document.document_id);
 
+    await check("Expired review payloads are pruned and an authorised pending deletion keeps its scope and audit receipt", async () => {
+        const [target, otherEvent] = Array.from({length: 2}, randomUUID);
+        await sql(`insert into public.personal_events(id,user_id,title,starts_at,ends_at) values
+            (${q(target)},${q(owner)},'Fictional reviewed appointment','2040-04-02 09:00Z','2040-04-02 10:00Z'),
+            (${q(otherEvent)},${q(owner)},'Fictional retained appointment','2040-04-03 09:00Z','2040-04-03 10:00Z');`);
+        const stale = await plan("personal_event", otherEvent, owner);
+        const preview = JSON.parse(await actor(owner, `set local timezone to 'Europe/Berlin'; select public.deletion_preview('personal_event',${q(target)})`));
+        const receipt = randomUUID();
+        const operation = JSON.parse(await actor(owner, `set local timezone to 'Australia/Brisbane';
+            select public.deletion_confirm(${q(preview.plan_id)},${q(receipt)},'DELETE')`));
+        const expiredPermit = await permit(operation, owner);
+        const activePermit = await permit(operation, owner);
+        await sql(`update private.deletion_plans set expires_at=statement_timestamp()-interval '1 minute'
+            where id in (${q(stale.plan_id)},${q(preview.plan_id)});
+          update private.deletion_permits set expires_at=statement_timestamp()-interval '1 minute'
+            where id=${q(expiredPermit.permit_id)};`);
+        assert.equal(await sql("select private.prune_administration_activity()"), "0");
+        assert.equal(await sql(`select count(*) from private.deletion_plans where id in (${q(stale.plan_id)},${q(preview.plan_id)})`), "0");
+        assert.equal(await sql(`select count(*) from private.deletion_permits where id in (${q(expiredPermit.permit_id)},${q(activePermit.permit_id)})`), "1");
+        await expectCode(confirm(stale, owner), "22023");
+        assert.equal((await confirm(preview, owner, receipt)).operation_id, operation.operation_id);
+        await worker("apply", key(operation, activePermit));
+        assert.equal((await worker("complete", `${key(operation, activePermit)},true,true`)).status, "completed");
+        assert.equal((await confirm(preview, owner, receipt)).status, "completed");
+        assert.equal(await sql(`select count(*) from public.personal_events where id=${q(otherEvent)}`), "1");
+        assert.equal(await sql(`select count(*) from public.audit_events where actor_id=${q(owner)} and resource_id=${q(target)} and action='resource.deletion.completed'`), "1");
+    });
+
     await check("Organisation managers delete only the reviewed standalone contact and keep live references protected", async () => {
         const company = randomUUID(), standalone = randomUUID(), assigned = randomUUID();
         const template = randomUUID(), run = randomUUID();

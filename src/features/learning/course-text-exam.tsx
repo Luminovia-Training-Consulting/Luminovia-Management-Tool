@@ -38,6 +38,7 @@ type Props = {
   zone: string;
   mode?: "full" | "setup" | "review";
   active?: boolean;
+  initialRevision?: number;
 };
 type Paper = NonNullable<TextExamState["exam"]>;
 type Attempt = NonNullable<TextExamState["attempt"]>;
@@ -97,11 +98,11 @@ function textExamRead(
 /** Load the actor's current exam only after opening the course exam card. */
 export function CourseTextExam({
   description,
-  initiallyOpen,
+  initiallyOpen = false,
   ...props
 }: Props & { description?: string; initiallyOpen?: boolean }) {
   const { t } = useTranslation("textExam");
-  const [visited, setVisited] = useState(false);
+  const [visited, setVisited] = useState(initiallyOpen);
   const workspace = (
     <ExamWorkspace key={props.actor + ":" + props.course} {...props} />
   );
@@ -119,6 +120,7 @@ export function CourseTextExam({
   return (
     <details
       className="panel learning-panel space-y-3"
+      open={initiallyOpen || undefined}
       onToggle={(event) => {
         if (event.currentTarget.open) setVisited(true);
       }}
@@ -135,12 +137,13 @@ function ExamWorkspace({
   zone,
   mode = "full",
   active = true,
+  initialRevision,
 }: Props) {
   const { t, i18n } = useTranslation("textExam");
   const id = useId();
   const online = useOnline();
   const client = useQueryClient();
-  const [revision, setRevision] = useState<number>();
+  const [revision, setRevision] = useState(initialRevision);
   const [learner, setLearner] = useState("");
   const [offset, setOffset] = useState(0);
   const [answerDraft, setAnswerDraft] = useState<LearnerAnswerDraft>();

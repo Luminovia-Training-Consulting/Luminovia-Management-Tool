@@ -1,5 +1,11 @@
 /** Exercise the shared CMS LMS on fictional courses and current per-course authorities. */
-import { cleanup, render, screen, within } from "@testing-library/react";
+import {
+  cleanup,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
@@ -10,6 +16,25 @@ import { PortalLms } from "./portal-lms";
 const roles = vi.hoisted(() => ({ value: ["client"] }));
 const permissions = vi.hoisted(() => ({ value: [] as string[] }));
 const navigationRead = vi.hoisted(() => vi.fn());
+const directoryRead = vi.hoisted(() => vi.fn());
+const pageCursor = { at: "2027-02-01T08:00:00Z", id: "course-one" };
+const olderCourse = {
+  id: "older-course",
+  title: "Older fictional course beyond the first page",
+  time_zone: "Europe/Berlin",
+  organisation_name: "Fictional company",
+};
+function defaultDirectoryRead(search: string) {
+  const term = search.toLowerCase();
+  return {
+    items: samples.filter(({ title, organisation_name, instructor_names }) =>
+      [title, organisation_name, ...instructor_names].some((value) =>
+        value?.toLowerCase().includes(term),
+      ),
+    ),
+    next_cursor: null,
+  };
+}
 const samples = [
   {
     id: "course-one",
@@ -48,6 +73,17 @@ vi.mock("../../lib/queries", () => ({
   }),
 }));
 vi.mock("./api", () => ({
+  courseDirectoryQuery: (actor: string, search: string) => ({
+    queryKey: ["courses", actor, "directory", search],
+    queryFn: ({ pageParam }: { pageParam: typeof pageCursor | null }) =>
+      directoryRead.getMockImplementation()
+        ? directoryRead(search, pageParam)
+        : defaultDirectoryRead(search),
+    initialPageParam: null,
+    getNextPageParam: (page: { next_cursor: typeof pageCursor | null }) =>
+      page.next_cursor ?? undefined,
+    staleTime: 0,
+  }),
   courseHubQuery: (actor: string) => ({
     queryKey: ["courses", actor],
     queryFn: async () => samples,
@@ -83,12 +119,16 @@ vi.mock("../operations/company-lms-directory", () => ({
 vi.mock("./company-invitations", () => ({
   CompanyInvitations: () => <p>Fictional invitations</p>,
 }));
+vi.mock("../readiness/readiness", () => ({
+  CourseReadinessPage: () => <h2>Fictional course checklist</h2>,
+}));
 
 afterEach(() => {
   cleanup();
   roles.value = ["client"];
   permissions.value = [];
   navigationRead.mockReset();
+  directoryRead.mockReset();
 });
 
 function Destination() {
@@ -118,7 +158,7 @@ it("lists company courses and retains the company-scoped programme catalogue", a
   mount();
   const cards = await screen.findByRole("region", { name: "Courses" });
   expect(
-    within(cards).getByRole("heading", { name: samples[0].title }),
+    await within(cards).findByRole("heading", { name: samples[0].title }),
   ).toBeVisible();
   expect(within(cards).getByText("Fictional company")).toBeVisible();
   expect(
@@ -305,6 +345,9 @@ it("keeps own learning programmes available without the participant directory", 
   expect(
     navigation.queryByRole("link", { name: "Participants" }),
   ).not.toBeInTheDocument();
+  expect(
+    navigation.queryByRole("link", { name: "Course readiness" }),
+  ).toBeNull();
 });
 
 it("opens a course group chat only for an accessible Premium workspace", async () => {
@@ -339,21 +382,46 @@ it("lets teaching staff search for a course and open its workspace directly", as
   expect(
     screen.queryByRole("combobox", { name: "Choose a course" }),
   ).toBeNull();
-  expect(screen.queryByRole("link", { name: "Course readiness" })).toBeNull();
+  expect(
+    screen.getByRole("link", { name: "Course readiness" }),
+  ).toHaveAttribute("href", "/lms?view=readiness");
   await user.type(search, "nonexistent");
-  expect(screen.getByRole("status")).toHaveTextContent("No matching courses.");
+  expect(await screen.findByText("No matching courses.")).toBeVisible();
   await user.clear(search);
   await user.type(search, "Fictional Lecturer");
+  const link = await screen.findByRole("link", {
+    name: /Open course · Fictional cloud/,
+  });
   expect(screen.queryByRole("heading", { name: samples[1].title })).toBeNull();
-  await user.click(
-    screen.getByRole("link", { name: /Open course · Fictional cloud/ }),
-  );
+  await user.click(link);
   expect(
     await screen.findByRole("heading", {
       name: "/courses/course-one/workspace#course-overview",
     }),
   ).toBeVisible();
   expect(navigationRead).not.toHaveBeenCalled();
+});
+
+it("keeps the active courses visible until a compact readiness choice is confirmed", async () => {
+  await i18n.changeLanguage("en");
+  roles.value = ["lecturer"];
+  const user = userEvent.setup();
+  mount();
+  const picker = await screen.findByRole("combobox", { name: "LMS section" });
+  expect(picker).toHaveValue("courses");
+  await user.selectOptions(picker, "readiness");
+  expect(
+    await screen.findByRole("heading", { name: samples[0].title }),
+  ).toBeVisible();
+  expect(
+    screen.queryByRole("heading", { name: "Fictional course checklist" }),
+  ).toBeNull();
+  await user.click(screen.getByRole("button", { name: "Open LMS section" }));
+  expect(
+    await screen.findByRole("heading", { name: "Fictional course checklist" }),
+  ).toBeVisible();
+  expect(screen.getByRole("group", { name: "Course readiness" })).toHaveFocus();
+  expect(picker).toHaveValue("readiness");
 });
 
 it.each([
@@ -438,4 +506,47 @@ it("shows the company-wide instructor report to company contacts without grantin
     }),
   ).toBeVisible();
   expect(screen.queryByText("Company ratings for fixture")).toBeNull();
+});
+
+it("opens older courses by the native cursor and finds them directly through search", async () => {
+  await i18n.changeLanguage("en");
+  const user = userEvent.setup();
+  directoryRead.mockImplementation((search, cursor) =>
+    search || cursor
+      ? { items: [olderCourse], next_cursor: null }
+      : { items: [samples[0]], next_cursor: pageCursor },
+  );
+  mount();
+  const more = await screen.findByRole("button", { name: "Load more courses" });
+  expect(screen.queryByRole("heading", { name: olderCourse.title })).toBeNull();
+  await user.click(more);
+  expect(
+    await screen.findByRole("heading", { name: olderCourse.title }),
+  ).toBeVisible();
+  expect(screen.getByRole("heading", { name: samples[0].title })).toBeVisible();
+  const linkName = `Open course · ${olderCourse.title}`;
+  const appended = screen.getByRole("link", { name: linkName });
+  expect(appended).toHaveFocus();
+  const hue = appended.closest("li")?.style.getPropertyValue("--course-hue");
+  expect(hue).toBeTruthy();
+  expect(directoryRead).toHaveBeenCalledWith("", pageCursor);
+  await user.type(
+    screen.getByRole("searchbox", { name: "Search courses" }),
+    "older",
+  );
+  expect(
+    await screen.findByRole("link", {
+      name: `Open course · ${olderCourse.title}`,
+    }),
+  ).toHaveAttribute("href", "/courses/older-course/workspace#course-overview");
+  await waitFor(() =>
+    expect(directoryRead).toHaveBeenCalledWith("older", null),
+  );
+  expect(screen.queryByRole("heading", { name: samples[0].title })).toBeNull();
+  expect(
+    screen
+      .getByRole("link", { name: linkName })
+      .closest("li")
+      ?.style.getPropertyValue("--course-hue"),
+  ).toBe(hue);
 });

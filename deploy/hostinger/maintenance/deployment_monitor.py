@@ -176,7 +176,7 @@ def updater_status(root, option):
     return {"status": obj.get("status"), "commit": commit(obj.get("commit"))}
 
 
-def probe(url, *, key=None):
+def probe(url, *, key=None, limit=MAX_BYTES):
     """Read a bounded successful HTTPS response from a fixed development endpoint."""
     headers = {"Cache-Control": "no-cache", "User-Agent": "Luminovia-Deployment-Monitor/1"}
     if key is not None:
@@ -185,16 +185,26 @@ def probe(url, *, key=None):
         opener = urllib.request.build_opener(NoRedirect())
         with opener.open(urllib.request.Request(url, headers=headers), timeout=8) as response:
             if response.status == 200:
-                body = response.read(MAX_BYTES + 1)
-                if len(body) <= MAX_BYTES:
+                body = response.read(limit + 1)
+                if len(body) <= limit:
                     return body
     except (OSError, ValueError):
         pass
     return None
 
 
+def internal_rest_ready(body):
+    """Recognize the bounded read-only capability projection of the internal CMS."""
+    try:
+        result = json.loads(body)
+    except (TypeError, ValueError, RecursionError):
+        return False
+    return (isinstance(result, dict) and result.get("edition") == "internal"
+            and result.get("licence_status") == "not-required")
+
+
 def health(root, installed):
-    """Check public frontend bytes and the official Auth health route, without a write."""
+    """Check the exact frontend, Auth and the database-backed REST route."""
     body = probe(ORIGIN)
     frontend = "unreachable" if body is None else "unverified"
     if body is not None and installed:
@@ -211,9 +221,12 @@ def health(root, installed):
             raise MonitorError("missing_public_health_configuration")
     except (MonitorError, OSError, UnicodeError):
         api = "unverified"
+        rest = "unverified"
     else:
         api = "ok" if probe(ORIGIN + "/backend/auth/v1/health", key=key) is not None else "unreachable"
-    return {"frontend": frontend, "auth": api}
+        capabilities = probe(ORIGIN + "/backend/rest/v1/rpc/installation_capabilities", key=key, limit=4096)
+        rest = "ok" if internal_rest_ready(capabilities) else "unreachable"
+    return {"frontend": frontend, "auth": api, "rest": rest}
 
 
 def release_state(installed, candidate, updater):
@@ -275,12 +288,16 @@ def maintenance_active(root, updater):
     )
 
 
+def auth_gateway_unreachable(checks):
+    return checks.get("frontend") == "ok" and checks.get("auth") == "unreachable"
+
+
 def recover(root, directory, state, now):
     """Restart the exact unhealthy stateless gateway once under the host lock."""
     if (
         root != ROOT or state["installedCommit"] is None
         or state["status"] not in RECOVERABLE_RELEASE_STATES
-        or state["health"] != {"frontend": "ok", "auth": "unreachable"}
+        or not auth_gateway_unreachable(state["health"])
     ):
         return
     incident_id = state["incident"]["key"] + ":" + state["incident"]["firstSeen"]
@@ -296,7 +313,7 @@ def recover(root, directory, state, now):
         current = updater_status(root, "--installed")
         if current.get("status") != "installed" or current.get("commit") != state["installedCommit"]:
             return
-        if health(root, state["installedCommit"]) != state["health"]:
+        if not auth_gateway_unreachable(health(root, state["installedCommit"])):
             return
         target = unhealthy_gateway()
         if not target:
@@ -365,7 +382,7 @@ def observe(root, previous, now):
     candidate = updater_status(root, "--check") if not fenced else {}
     installed_commit = installed.get("commit") if installed.get("status") == "installed" else None
     release = release_state(installed, candidate, journal)
-    checks = {"frontend": "not_checked", "auth": "not_checked"} if fenced else health(root, installed_commit)
+    checks = {"frontend": "not_checked", "auth": "not_checked", "rest": "not_checked"} if fenced else health(root, installed_commit)
     if fenced and release != "operator_recovery_required":
         release = "maintenance"
     if not fenced and checks["frontend"] == "drift":
@@ -387,6 +404,8 @@ def observe(root, previous, now):
         kind = "frontend_unreachable"
     elif not fenced and checks["auth"] == "unreachable":
         kind = "auth_unreachable"
+    elif not fenced and checks.get("rest") == "unreachable":
+        kind = "rest_unreachable"
     elif not fenced and "unverified" in checks.values() and kind is None:
         kind = "health_unverified"
 

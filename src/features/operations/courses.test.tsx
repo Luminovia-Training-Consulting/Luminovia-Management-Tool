@@ -19,7 +19,11 @@ import {
   QueryClient,
   QueryClientProvider,
 } from "@tanstack/react-query";
-import { MemoryRouter, useLocation } from "react-router-dom";
+import {
+  createMemoryRouter,
+  RouterProvider,
+  useLocation,
+} from "react-router-dom";
 import i18n from "../../lib/i18n";
 import type { Topic } from "../../lib/types";
 import { CoursesPage } from "./courses";
@@ -219,12 +223,23 @@ function renderCourses({
     for (const job of run.jobs ?? [])
       client.setQueryData(["job-lifecycle", actor, job.id], lifecycle);
   client.setQueryData(["changeable-assignments", actor], changeCandidates);
+  const router = createMemoryRouter(
+    [
+      {
+        path: "*",
+        element: (
+          <>
+            <CoursesPage />
+            <LocationProbe />
+          </>
+        ),
+      },
+    ],
+    { initialEntries: [path] },
+  );
   render(
     <QueryClientProvider client={client}>
-      <MemoryRouter initialEntries={[path]}>
-        <CoursesPage />
-        <LocationProbe />
-      </MemoryRouter>
+      <RouterProvider router={router} />
     </QueryClientProvider>,
   );
   return client;
@@ -780,6 +795,47 @@ it("opens the exact course schedule from a blocked deletion and focuses its date
   expect(within(dates).getByLabelText("Beginn 1")).toHaveValue(
     "2030-04-01T09:00",
   );
+  expect(state.rpc).not.toHaveBeenCalledWith(
+    "save_course_run",
+    expect.anything(),
+  );
+});
+
+it("keeps edited dates until dismissal is confirmed and returns to the same course", async () => {
+  const user = userEvent.setup();
+  renderCourses({ runs: [run], path: `/courses?run=${runId}` });
+  const detail = await screen.findByRole("dialog", { name: template.title });
+  const trigger = within(detail).getByRole("button", { name: "Bearbeiten" });
+  await user.click(trigger);
+  const editor = await screen.findByRole("dialog", { name: "Bearbeiten" });
+  const startsAt = within(editor).getByLabelText("Beginn 1");
+  fireEvent.change(startsAt, { target: { value: "2030-04-01T10:00" } });
+
+  await user.keyboard("{Escape}");
+  const confirmation = await screen.findByRole("dialog", {
+    name: "Kursänderungen verwerfen?",
+  });
+  await user.keyboard("{Escape}");
+  expect(confirmation).not.toBeInTheDocument();
+  expect(startsAt).toHaveValue("2030-04-01T10:00");
+
+  await user.keyboard("{Escape}");
+  await user.click(
+    await screen.findByRole("button", {
+      name: "Ungespeicherte Änderungen verwerfen",
+    }),
+  );
+  expect(editor).not.toBeInTheDocument();
+  expect(detail).toBeVisible();
+  await waitFor(() => expect(trigger).toHaveFocus());
+
+  await user.click(trigger);
+  expect(await screen.findByLabelText("Beginn 1")).toHaveValue(
+    "2030-04-01T09:00",
+  );
+  await user.keyboard("{Escape}");
+  expect(screen.queryByRole("dialog", { name: "Bearbeiten" })).toBeNull();
+  expect(detail).toBeVisible();
   expect(state.rpc).not.toHaveBeenCalledWith(
     "save_course_run",
     expect.anything(),

@@ -54,6 +54,13 @@ Deno.serve(withRequestLogging("course-documents",
                 .maybeSingle();
             return result.error ? null : result.data?.object_path ?? null;
         },
+        portfolioPath: async (version, sha256) => {
+            const result = await service.rpc("learning_file_storage_path", {
+                p_kind: "portfolio_evidence", p_version_id: version,
+                p_sha256: sha256, p_run_id: null, p_round_number: null,
+            });
+            return result.error || typeof result.data !== "string" ? null : result.data;
+        },
         submissionPath: async (course, version) => {
             const result = await service.rpc("course_submission_storage_path", {
                 p_run_id: course,

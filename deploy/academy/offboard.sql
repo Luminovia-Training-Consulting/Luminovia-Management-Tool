@@ -38,7 +38,10 @@ select row_to_json(item) from (
 \echo @courses
 select row_to_json(item) from (
   select id, template_id, organisation_id, time_zone, created_at,
-    delivery_type, venue, published, archived_at
+    delivery_type,
+    case when delivery_type = 'online' and private.readiness_https_url(btrim(venue))
+      then '' else venue end as venue,
+    published, archived_at
   from public.course_runs order by id
 ) item;
 
@@ -134,8 +137,8 @@ select row_to_json(item) from (
   where version.status = 'clean' and document.deleted_at is null and (
     exists (select from private.course_submission_offboard submission where submission.version_id = version.id)
     or document.kind = 'material' and (
-    exists (select from private.course_resources resource where resource.version_id = version.id)
-    or exists (select from private.course_exam_documents exam where exam.version_id = version.id)
+    exists (select from private.course_resources resource where resource.version_id = version.id and resource.removed_at is null)
+    or exists (select from private.course_exam_documents exam where exam.version_id = version.id and exam.removed_at is null)
     or exists (
       select from private.course_attendance_evidence evidence
       join public.course_sessions session on session.id = evidence.session_id

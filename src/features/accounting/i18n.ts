@@ -85,6 +85,10 @@ const de = {
   confirmDocument:
     "Ich habe Nummer, Daten, Betrag und Währung mit dieser ausgestellten PDF abgeglichen.",
   saveInvoice: "Rechnung dokumentieren",
+  staffingAlreadyBilled:
+    "Für diesen Auftrag ist bereits eine Kundenrechnung erfasst.",
+  duplicatePayment:
+    "Diese Zahlung wurde bereits erfasst. Prüfe den Zahlungsverlauf.",
   payment: "Zahlung dokumentieren",
   paymentAt: "Tatsächlicher Zahlungszeitpunkt (UTC)",
   reference: "Zahlungsreferenz",
@@ -263,6 +267,10 @@ const en: typeof de = {
   confirmDocument:
     "I checked the number, dates, amount and currency against this issued PDF.",
   saveInvoice: "Record invoice",
+  staffingAlreadyBilled:
+    "A customer invoice has already been recorded for this assignment.",
+  duplicatePayment:
+    "This payment is already recorded. Check the payment history.",
   payment: "Record payment",
   paymentAt: "Actual payment time (UTC)",
   reference: "Payment reference",

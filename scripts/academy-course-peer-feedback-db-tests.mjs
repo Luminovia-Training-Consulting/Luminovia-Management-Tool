@@ -72,6 +72,16 @@ for (const edition of ["customer-self-hosted", "customer-managed"]) {
        set local request.method=${q(method)};
        set local request.headers='{"accept-profile":"public","content-profile":"public"}';
        select public.require_portal_access();`;
+    const worker = (name, args) =>
+      sql(`begin;set local role service_role;${gate(name, "POST")}select public.${name}(${args});commit;`);
+    async function verifyUpload(file, digest) {
+      const target = `${q(file.document_id)},${q(file.version_id)}`;
+      const lease = await worker("learning_upload_scan", `${target},'begin',null,${q(digest)},null`);
+      assert.equal(await worker("learning_upload_scan", `${target},'clean',${q(lease)},${q(digest)},'Luminovia file format validation v1'`), lease);
+      assert.equal(await worker("learning_upload_scan", `${target},'end',${q(lease)},null,null`), lease);
+    }
+    const storagePath = (kind, file, digest, course = null, round = null) =>
+      worker("learning_file_storage_path", `${q(kind)},${q(file.version_id)},${q(digest)},${course === null ? "null" : q(course)},${round ?? "null"}`);
     const read = async (who, withGate = true) =>
       JSON.parse(
         (
@@ -114,12 +124,9 @@ for (const edition of ["customer-self-hosted", "customer-managed"]) {
           `select public.reserve_learning_portfolio_evidence('private-filename.txt','text/plain',12,${q(randomUUID())},${q(attachmentDigest)})`,
       ),
     );
-    await sql(`
-      update public.document_versions set status='clean', sha256=${q(attachmentDigest)}, scanner_version='Luminovia file format validation v1'
-        where id=${q(attachment.version_id)};
-      update public.documents set status='clean', current_version_id=${q(attachment.version_id)}
-        where id=${q(attachment.document_id)};
-    `);
+    assert.equal(await storagePath("portfolio_evidence", attachment, attachmentDigest), "");
+    await verifyUpload(attachment, attachmentDigest);
+    assert.equal(await storagePath("portfolio_evidence", attachment, attachmentDigest), attachment.object_path);
     assert.equal(
       (
         await write(learner, "entry", {
@@ -141,6 +148,11 @@ for (const edition of ["customer-self-hosted", "customer-managed"]) {
     assert.equal((await download(learner)).name, "peer-attachment.txt");
     assert.equal((await download(admin)).sha256, attachmentDigest);
     await assert.rejects(download(absentTeacher), /42501/);
+    assert.equal(await storagePath("peer_feedback", attachment, attachmentDigest, run, 1), attachment.object_path);
+    assert.equal(await storagePath("peer_feedback", attachment, attachmentDigest, run, 2), "");
+    await assert.rejects(sql(`begin;set local role service_role;
+      set local request.path='/document_versions';set local request.method='GET';
+      select public.require_portal_access();commit;`), /42501/);
     assert.equal((await read(admin)).entries.length, 1);
     assert.deepEqual((await read(learner)).entries, []);
     const sha = "a".repeat(64);
@@ -176,14 +188,10 @@ for (const edition of ["customer-self-hosted", "customer-managed"]) {
     };
     assert.equal((await scormRead(learner)).packages.length, 0);
     await assert.rejects(scormWrite(admin, "publish", publish), /42501/);
-    // Seed the already-scanned fixture state here. Native Chromium exercises the scanner.
-    await sql(`
-      update public.document_versions set status='clean', sha256=${q(sha)}, scanner_version='Luminovia file format validation v1'
-        where id=${q(reservation.version_id)};
-      update public.documents set status='clean', current_version_id=${q(reservation.version_id)}
-        where id=(select document_id from public.document_versions where id=${q(reservation.version_id)});
-    `);
+    await verifyUpload(reservation, sha);
     assert.equal((await scormWrite(admin, "publish", publish)).trim(), "t");
+    assert.equal(await storagePath("scorm_package", reservation, sha, run), reservation.object_path);
+    assert.equal(await storagePath("scorm_package", reservation, sha, randomUUID()), "");
     await assert.rejects(scormRead(absentTeacher), /42501/);
     assert.equal(
       (await scormDownload(learner)).version_id,
@@ -201,6 +209,19 @@ for (const edition of ["customer-self-hosted", "customer-managed"]) {
       "first",
     ]);
     assert.deepEqual((await scormRead(admin)).packages[0].completed, []);
+    const h5p = JSON.parse(await actor(admin,
+      gate("reserve_course_h5p_package", "POST") +
+      `select public.reserve_course_h5p_package(${q(run)},'example.h5p',120,${q(randomUUID())},${q(sha)})`,
+    ));
+    await verifyUpload(h5p, sha);
+    const h5pPublication = q(JSON.stringify({title: "A fictional activity", sha256: sha}));
+    assert.equal(await actor(admin, gate("course_h5p_action", "POST") +
+      `select public.course_h5p_action(${q(run)},${q(h5p.version_id)},'publish',${h5pPublication})`), "t");
+    assert.equal(await storagePath("h5p_package", h5p, sha, run), h5p.object_path);
+    assert.equal(await storagePath("h5p_package", h5p, sha, randomUUID()), "");
+    const oversizedPortfolio = gate("reserve_learning_portfolio_evidence", "POST") +
+      `select public.reserve_learning_portfolio_evidence('fixture.txt','text/plain',10000000,${q(randomUUID())},${q(sha)})`;
+    await assert.rejects(actor(learner, oversizedPortfolio), /Global upload quota reached/);
     await sql(`update private.installation_verified_licence set expires_at=now()-interval '1 second'
       where installation_id=${q(installation)}`);
     assert.equal((await read(admin)).can_moderate, false);

@@ -171,6 +171,34 @@ await withTestDatabase("training_delivery", async ({ sql, actor }) => {
   assert.equal(standard.defaults, null);
   assert.equal(standard.sessions[0].effective.meeting_url, room.meeting_url);
   assert.equal(standard.sessions[0].effective.venue.city, publicVenue.city);
+  const deliveryRead = (who, course, method = "GET") => actor(ids[who], `
+    set local request.path='/rpc/training_delivery_view';
+    set local request.method=${quoteSql(method)};
+    set local request.headers='{"accept-profile":"public","content-profile":"public"}';
+    select public.require_portal_access();
+    select public.training_delivery_view(${quoteSql(course)});
+  `).then(JSON.parse);
+  for (const method of ["GET", "HEAD", "POST"])
+    assert.deepEqual(await deliveryRead("learner", ids.run, method), standard);
+
+  const ended = randomUUID();
+  await sql(`insert into public.course_runs(id,template_id,organisation_id)
+      values (${quoteSql(ended)},${id("template")},${id("org")});
+    insert into public.course_sessions(course_run_id,starts_at,ends_at)
+      values (${quoteSql(ended)},now()+interval '1 day',now()+interval '1 day 1 hour');`);
+  await call(`public.save_training_delivery(${quoteSql(ended)},0,${wire({
+    defaults: room, overrides_enabled: false, overrides: {},
+  })})`);
+  await sql(`update public.course_runs set published=true where id=${quoteSql(ended)};
+    insert into public.course_enrolments(course_run_id,user_id,status,enrolled_by)
+      values(${quoteSql(ended)},${id("learner")},'completed',${id("admin")});
+    update public.course_sessions set starts_at=now()-interval '2 days',ends_at=now()-interval '1 day'
+      where course_run_id=${quoteSql(ended)};`);
+  const archivedDetails = (await deliveryRead("learner", ended)).sessions[0].effective;
+  assert.equal(archivedDetails.venue.city, "Logan");
+  assert.equal(archivedDetails.meeting_url, null);
+  assert.equal(archivedDetails.meeting_access, null);
+  assert.equal((await deliveryRead("admin", ended)).sessions[0].effective.meeting_url, room.meeting_url);
   await assert.rejects(
     call(`public.training_delivery_view(${id("run")})`, "unassigned"),
     /42501/,

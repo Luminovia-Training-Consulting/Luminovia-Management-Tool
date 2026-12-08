@@ -1105,7 +1105,7 @@ describe("recorded payment confirmation and validation", () => {
     });
   });
 
-  it("changes the operation identity when a rejected payment amount changes", async () => {
+  it("changes the operation identity when a rejected localized payment amount changes", async () => {
     state.mutate.mockResolvedValue({
       data: null,
       error: { code: "42501", message: "permission_revoked" },
@@ -1115,7 +1115,7 @@ describe("recorded payment confirmation and validation", () => {
     await userEvent.click(submit);
     await fields.findByRole("alert");
     fireEvent.change(fields.getByLabelText("Zahlungsbetrag (EUR)"), {
-      target: { value: "40.25" },
+      target: { value: "40,25" },
     });
     await userEvent.click(submit);
     await waitFor(() =>
@@ -1125,7 +1125,7 @@ describe("recorded payment confirmation and validation", () => {
     expect(second[1].p_client_id).not.toBe(first[1].p_client_id);
     expect(second[1].p_amount).toBe(40.25);
     expect(screen.getByRole("dialog")).toBeVisible();
-    expect(fields.getByLabelText("Zahlungsbetrag (EUR)")).toHaveValue("40.25");
+    expect(fields.getByLabelText("Zahlungsbetrag (EUR)")).toHaveValue("40,25");
   });
 
   it.each(["0", "100.01"])(

@@ -1,6 +1,14 @@
 /** The CMS LMS opens existing tenant-scoped tools directly and leaves course authority to their APIs. */
-import { lazy, Suspense, useId, useState } from "react";
-import { useQuery } from "@tanstack/react-query";
+import {
+  lazy,
+  Suspense,
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
+import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import {
   Armchair,
   ArrowRight,
@@ -13,7 +21,7 @@ import {
   Star,
   Users,
 } from "lucide-react";
-import { Link, useSearchParams } from "react-router-dom";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import {
   ErrorState,
@@ -30,10 +38,12 @@ import "../../components/course-card.css";
 import { useOnline } from "../../lib/online";
 import { dateTime } from "../../lib/dates";
 import { courseOptionLabel } from "./course-option-label";
+import { canRetryNextPage } from "../../lib/paged-read";
 import { isDatabasePermissionDenied } from "../../lib/database-errors";
 import { permissionsQuery, userRolesQuery } from "../../lib/queries";
 import { useAuth } from "../auth/auth-context";
 import {
+  courseDirectoryQuery,
   courseHubQuery,
   courseWorkspaceNavigationQuery,
   type CourseOverview,
@@ -94,6 +104,7 @@ const lmsSections = [
 type LmsSection = (typeof lmsSections)[number][0];
 type CourseTool = keyof typeof courseActions;
 type Action = { label: string; anchor: string };
+const lmsContentId = "portal-lms-current-section";
 
 const courseActions = {
   dates: { label: "openDates", anchor: "course-schedule" },
@@ -320,7 +331,11 @@ function CourseToolPicker({
 }
 
 /** Report scheduled elapsed sessions explicitly, separate from course readiness. */
-function CourseScheduleProgress({ course }: { course: CourseOverview }) {
+function CourseScheduleProgress({
+  course,
+}: {
+  course: Pick<CourseOverview, "session_count" | "elapsed_session_count">;
+}) {
   const { t } = useTranslation("portalLms");
   const total = course.session_count;
   const elapsed = course.elapsed_session_count;
@@ -349,23 +364,55 @@ function CourseDirectory({
   const { t, i18n } = useTranslation("portalLms");
   const field = useId();
   const [search, setSearch] = useState("");
-  const catalogue = useQuery({
-    ...courseHubQuery(actor),
+  const [term, setTerm] = useState("");
+  const [colouredIds, setColouredIds] = useState<Set<string>>(() => new Set());
+  const courseList = useRef<HTMLUListElement>(null);
+  const pagingFrom = useRef<{ term: string; ids: Set<string> } | null>(null);
+  useEffect(() => {
+    const timer = setTimeout(() => setTerm(search.trim()), 250);
+    return () => clearTimeout(timer);
+  }, [search]);
+  const catalogue = useInfiniteQuery({
+    ...courseDirectoryQuery(actor, term),
     refetchOnMount: "always",
   });
-  if (catalogue.isError)
-    return <ErrorState retry={() => void catalogue.refetch()} />;
-  if (catalogue.isPending || !catalogue.isFetchedAfterMount) return <Loading />;
+  const retryNext = canRetryNextPage(catalogue);
+  const pending = catalogue.isPending || !catalogue.isFetchedAfterMount;
+  const failed = catalogue.isError && !retryNext;
+  const pages = catalogue.data?.pages;
+  const courses = useMemo(
+    () =>
+      pending || failed || !pages
+        ? []
+        : Array.from(
+            new Map(
+              pages.flatMap(({ items }) =>
+                items.map((item) => [item.id, item] as const),
+              ),
+            ).values(),
+          ),
+    [failed, pages, pending],
+  );
   const instructors = new Intl.ListFormat(i18n.language);
-  const accents = courseCardAccents(catalogue.data);
-  const term = search.trim().toLocaleLowerCase(i18n.language);
-  const courses = term
-    ? catalogue.data.filter(({ title, organisation_name, instructor_names }) =>
-        [title, organisation_name, ...(instructor_names ?? [])].some((value) =>
-          value?.toLocaleLowerCase(i18n.language).includes(term),
-        ),
-      )
-    : catalogue.data;
+  const uncoloured = courses.filter(({ id }) => !colouredIds.has(id));
+  const colourOrder = uncoloured.length
+    ? new Set([...colouredIds, ...uncoloured.map(({ id }) => id)])
+    : colouredIds;
+  if (colourOrder !== colouredIds) setColouredIds(colourOrder);
+  const accents = courseCardAccents(Array.from(colourOrder, (id) => ({ id })));
+  useEffect(() => {
+    const previous = pagingFrom.current;
+    if (!previous || catalogue.isFetching) return;
+    pagingFrom.current = null;
+    if (previous.term !== term || failed) return;
+    const firstNew = courses.findIndex(({ id }) => !previous.ids.has(id));
+    if (firstNew >= 0)
+      courseList.current?.children.item(firstNew)?.querySelector("a")?.focus();
+  }, [catalogue.isFetching, courses, failed, term]);
+  const fetchNextPage = () => {
+    pagingFrom.current = { term, ids: new Set(courses.map(({ id }) => id)) };
+    void catalogue.fetchNextPage({ cancelRefetch: false });
+  };
   return (
     <section
       className="portal-lms-directory"
@@ -392,10 +439,16 @@ function CourseDirectory({
           )}
         </div>
       </div>
-      {courses.length === 0 && (
-        <p role="status">{t(term ? "noMatchingCourses" : "empty")}</p>
+      {failed ? (
+        <ErrorState retry={() => void catalogue.refetch()} />
+      ) : pending ? (
+        <Loading />
+      ) : (
+        courses.length === 0 && (
+          <p role="status">{t(term ? "noMatchingCourses" : "empty")}</p>
+        )
       )}
-      <ul className="portal-lms-courses">
+      <ul className="portal-lms-courses" ref={courseList}>
         {courses.map((course) => (
           <li
             key={course.id}
@@ -450,6 +503,21 @@ function CourseDirectory({
           </li>
         ))}
       </ul>
+      {!pending && !failed && (catalogue.hasNextPage || retryNext) && (
+        <Button
+          variant="secondary"
+          disabled={catalogue.isFetching}
+          onClick={fetchNextPage}
+        >
+          {t(
+            retryNext
+              ? "retryMoreCourses"
+              : catalogue.isFetchingNextPage
+                ? "loadingMoreCourses"
+                : "loadMoreCourses",
+          )}
+        </Button>
+      )}
     </section>
   );
 }
@@ -459,37 +527,99 @@ function LmsNavigation({
   visible,
   company,
 }: {
-  active: string;
+  active: LmsSection | CourseTool;
   visible: LmsSection[];
   company: string | null;
 }) {
   const { t } = useTranslation("portalLms");
+  const navigate = useNavigate();
+  const selectId = useId();
+  const requested = useRef<LmsSection | null>(null);
+  const [picked, setPicked] = useState<{ from: string; destination: string }>();
+  const choices = lmsSections.flatMap(([section, Icon, tone]) => {
+    if (!visible.includes(section)) return [];
+    const params = new URLSearchParams();
+    if (section !== "courses") params.set("view", section);
+    if (
+      company &&
+      (section === "classes" ||
+        section === "participants" ||
+        section === "instructorRatings")
+    )
+      params.set("company", company);
+    return [
+      { section, Icon, tone, path: params.size ? `/lms?${params}` : "/lms" },
+    ];
+  });
+  const current = choices.find(({ section }) => section === active);
+  const next =
+    picked?.from === active
+      ? choices.find(({ section }) => section === picked.destination)
+      : undefined;
+  useEffect(() => {
+    if (requested.current !== active) return;
+    requested.current = null;
+    document.getElementById(lmsContentId)?.focus();
+  }, [active]);
+  if (!choices.length) return null;
   return (
     <nav className="portal-lms-navigation" aria-label={t("sections")}>
-      {lmsSections.map(([section, Icon, tone]) => {
-        if (!visible.includes(section)) return null;
-        const params = new URLSearchParams();
-        if (section !== "courses") params.set("view", section);
-        if (
-          company &&
-          (section === "classes" ||
-            section === "participants" ||
-            section === "instructorRatings")
-        )
-          params.set("company", company);
-        return (
+      <div className="portal-lms-navigation-links">
+        {choices.map(({ section, Icon, tone, path }) => (
           <Link
             key={section}
             className="tone-card"
             data-tone={tone}
-            to={params.size ? `/lms?${params}` : "/lms"}
+            to={path}
             aria-current={active === section ? "page" : undefined}
           >
             <Icon size={18} aria-hidden="true" />
             {t(section)}
           </Link>
-        );
-      })}
+        ))}
+      </div>
+      <form
+        className="portal-lms-navigation-picker"
+        data-tone={current?.tone}
+        onSubmit={(event) => {
+          event.preventDefault();
+          if (!next || next.section === active) return;
+          requested.current = next.section;
+          setPicked(undefined);
+          void navigate(next.path);
+        }}
+      >
+        <Field id={selectId} label={t("section")}>
+          <select
+            value={next?.section ?? current?.section ?? ""}
+            onChange={(event) =>
+              setPicked({
+                from: active,
+                destination: event.currentTarget.value,
+              })
+            }
+          >
+            {!current && (
+              <option value="" disabled>
+                {t(active)}
+              </option>
+            )}
+            {choices.map(({ section }) => (
+              <option key={section} value={section}>
+                {t(section)}
+              </option>
+            ))}
+          </select>
+        </Field>
+        <Button
+          type="submit"
+          variant="secondary"
+          disabled={!next || next.section === active}
+          aria-label={t("openSection")}
+        >
+          {t("openSectionShort")}
+        </Button>
+      </form>
     </nav>
   );
 }
@@ -540,7 +670,6 @@ export function PortalLms({ legacy }: { legacy?: "classLog" | "reviews" }) {
     });
   const global = availableSections.filter(
     (section) =>
-      section !== "readiness" &&
       section !== "classLog" &&
       (section !== "classes" || access.organisationClasses) &&
       (section !== "participants" || access.organisationParticipants),
@@ -596,73 +725,82 @@ export function PortalLms({ legacy }: { legacy?: "classLog" | "reviews" }) {
         visible={visible}
         company={access.manageOrganisations ? params.get("company") : null}
       />
-      {!online ? (
-        <Notice>{t("offline")}</Notice>
-      ) : (
-        <Suspense fallback={<Loading />}>
-          {tool === "courses" && access.learner && (
-            <Invitations actor={actor} />
-          )}
-          {tool === "courses" && (
-            <CourseDirectory
-              actor={actor}
-              planning={
-                permissions.data?.includes("courses.manage")
-                  ? "manageCourses"
-                  : roles.data?.includes("client")
-                    ? "planCourses"
-                    : undefined
-              }
-            />
-          )}
-          {tool === "readiness" && <Readiness />}
-          {tool === "analytics" && <LearningAnalytics />}
-          {tool === "instructorRatings" && (
-            <CompanyDirectory
-              key={`${actor}:${tool}`}
-              actor={actor}
-              view="ratings"
-              manageOrganisations={manageCompanyRatings}
-            />
-          )}
-          {companyDirectory &&
-            (tool === "classes" || tool === "participants") && (
+      <div
+        className="portal-lms-content"
+        id={lmsContentId}
+        tabIndex={-1}
+        role="group"
+        aria-label={t(tool)}
+      >
+        {!online ? (
+          <Notice>{t("offline")}</Notice>
+        ) : (
+          <Suspense fallback={<Loading />}>
+            {tool === "courses" && access.learner && (
+              <Invitations actor={actor} />
+            )}
+            {tool === "courses" && (
+              <CourseDirectory
+                key={actor}
+                actor={actor}
+                planning={
+                  permissions.data?.includes("courses.manage")
+                    ? "manageCourses"
+                    : roles.data?.includes("client")
+                      ? "planCourses"
+                      : undefined
+                }
+              />
+            )}
+            {tool === "readiness" && <Readiness />}
+            {tool === "analytics" && <LearningAnalytics />}
+            {tool === "instructorRatings" && (
               <CompanyDirectory
                 key={`${actor}:${tool}`}
                 actor={actor}
-                view={tool}
-                manageOrganisations={access.manageOrganisations}
-                canManageParticipants={access.organisationParticipants}
+                view="ratings"
+                manageOrganisations={manageCompanyRatings}
               />
             )}
-          {courseTool && (
-            <CourseToolPicker
-              key={courseTool}
-              actor={actor}
-              tool={courseTool}
-              library={canOpenPortalMaterials(roles.data, permissions.data)}
-            />
-          )}
-          {tool === "classLog" && <Delivery />}
-          {tool === "reviews" && <Reviews />}
-          {tool === "programmes" && (
-            <Programmes
-              actor={actor}
-              audience={
-                permissions.data?.includes("courses.manage")
-                  ? "staff"
-                  : roles.data?.includes("client")
-                    ? "company"
-                    : "participant"
-              }
-              allowCourseTemplates={
-                roles.data?.includes("client") ||
-                permissions.data?.includes("courses.manage")
-              }
-            />
-          )}
-        </Suspense>
-      )}
+            {companyDirectory &&
+              (tool === "classes" || tool === "participants") && (
+                <CompanyDirectory
+                  key={`${actor}:${tool}`}
+                  actor={actor}
+                  view={tool}
+                  manageOrganisations={access.manageOrganisations}
+                  canManageParticipants={access.organisationParticipants}
+                />
+              )}
+            {courseTool && (
+              <CourseToolPicker
+                key={courseTool}
+                actor={actor}
+                tool={courseTool}
+                library={canOpenPortalMaterials(roles.data, permissions.data)}
+              />
+            )}
+            {tool === "classLog" && <Delivery />}
+            {tool === "reviews" && <Reviews />}
+            {tool === "programmes" && (
+              <Programmes
+                actor={actor}
+                audience={
+                  permissions.data?.includes("courses.manage")
+                    ? "staff"
+                    : roles.data?.includes("client")
+                      ? "company"
+                      : "participant"
+                }
+                allowCourseTemplates={
+                  roles.data?.includes("client") ||
+                  permissions.data?.includes("courses.manage")
+                }
+              />
+            )}
+          </Suspense>
+        )}
+      </div>
     </div>
   );
 }

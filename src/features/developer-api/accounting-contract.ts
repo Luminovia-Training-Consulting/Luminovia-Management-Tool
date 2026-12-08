@@ -111,7 +111,7 @@ export const accountingPaths = {
   ),
   "/rest/v1/rpc/accounting_customer_claims": accountingOperation(
     "accounting_customer_claims",
-    "Requires finance.gross.read. Lists uninvoiced accepted customer agreements in their original currencies.",
+    "Requires finance.gross.read. Lists uninvoiced accepted customer agreements in their original currencies. A replacement for a fully released and already invoiced assignment is excluded.",
     noArguments,
     accountingClaimsSchema,
   ),
@@ -144,7 +144,7 @@ export const accountingPaths = {
   ),
   "/rest/v1/rpc/register_customer_invoice": accountingOperation(
     "register_customer_invoice",
-    "Requires finance.gross.read. Select unique, uninvoiced agreements for one customer and one currency. Upload a dedicated clean single-version PDF first. Explain any difference from the accepted charge and use a due date on or after the issue date.",
+    "Requires finance.gross.read. Select unique, uninvoiced agreements for one customer and one currency. Upload a dedicated clean single-version PDF first. Explain any difference from the accepted charge and use a due date on or after the issue date. Staffing changes preserve an existing invoice and its exact original receipt.",
     z.strictObject({
       p_payload: z.strictObject({
         claim_ids: z.array(id).min(1).max(50),
@@ -169,7 +169,7 @@ export const accountingPaths = {
   ),
   "/rest/v1/rpc/record_customer_invoice_payment": accountingOperation(
     "record_customer_invoice_payment",
-    "Requires finance.gross.read. Records an actual payment in the original invoice currency up to the remaining original invoice amount. An incoming payment after a credit may create refundable surplus in the customer settlement.",
+    "Requires finance.gross.read. Records an actual payment in the original invoice currency up to the remaining original invoice amount. An incoming payment after a credit may create refundable surplus in the customer settlement. An exact retry returns the original receipt.",
     z.strictObject({
       p_invoice_id: id,
       p_amount: accountingDecimal.describe(
@@ -182,6 +182,7 @@ export const accountingPaths = {
       p_request_id: requestId,
     }),
     accountingReceiptSchema,
+    "An active payment already records the same amount, instant and bank reference.",
   ),
   "/rest/v1/rpc/accounting_customer_credit_notes": accountingOperation(
     "accounting_customer_credit_notes",

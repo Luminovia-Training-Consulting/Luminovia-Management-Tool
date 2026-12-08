@@ -205,7 +205,8 @@ import {
   enrolmentState,
   meetingLinkResult,
   meetingUrl,
-  myWorkspacesResult,
+  courseDirectoryPost,
+  courseDirectoryResult,
   importRowParameters,
   importRowResult,
   materialHistoryParameters,
@@ -517,7 +518,7 @@ const courseDocuments = {
     tags: ["Premium LMS"],
     summary: "Download an authorized course document or chat attachment",
     description:
-      "Returns protected bytes only after current access and file integrity checks. Request attendance with the course-run ID for a course-wide PDF. Request attendance_session with a session ID for an exact-session PDF or CSV. Current course staff and authorised company contacts can download the selected register. Request uploaded attendance evidence using its course resource ID. Chat requests use the message ID and exact attachment version. Inspecting a retained company chat attachment as an active administrator requires both the organisation and an audit reason. With company Premium turned off, the retained_course_file request requires exact archived exam or material scope and a fresh audit reason. Only a current internal administrator may download retained bytes. For participant_submission use the Premium course ID and exact submission version ID. Only the submitting learner or the current scoped course team can download it. For portfolio_evidence send the exact revision and version_id, with shared=false and the owner entry ID or shared=true and the named share receipt ID.",
+      "Returns protected bytes only after current access and file integrity checks. Request attendance with the course-run ID for a course-wide PDF. Request attendance_session with a session ID for an exact-session PDF or CSV. Current course staff and authorised company contacts can download the selected register. Request attendance_evidence with the evidence ID from the selected register. Chat requests use the message ID and exact attachment version. Inspecting a retained company chat attachment as an active administrator requires both the organisation and an audit reason. With company Premium turned off, the retained_course_file request requires exact archived exam or material scope and a fresh audit reason. Only a current internal administrator may download retained bytes. For participant_submission use the Premium course ID and exact submission version ID. Only the submitting learner or the current scoped course team can download it. For portfolio_evidence send the exact revision and version_id, with shared=false and the owner entry ID or shared=true and the named share receipt ID.",
     parameters: [gatewayOriginHeader],
     requestBody: {
       required: true,
@@ -525,7 +526,13 @@ const courseDocuments = {
         oneOf: [
           object({
             kind: {
-              enum: ["resource", "exam", "completion", "wiki_resource"],
+              enum: [
+                "resource",
+                "exam",
+                "completion",
+                "wiki_resource",
+                "attendance_evidence",
+              ],
             },
             id: uuid,
           }),
@@ -634,7 +641,7 @@ const fileGateway = {
     tags: ["Files"],
     summary: "Upload validated documents or read authorized bytes",
     description:
-      "Use multipart form data to upload up to 100 MiB. The gateway validates supported formats, content signatures, size and exact stored-byte integrity. Installations with required malware scanning release only files with a clean verdict. A successful response identifies the resulting document and exact version. Keep the same client_id and bytes for a retry. To read protected bytes, send the JSON action and current authorized reference. The gateway requires an approved browser Origin and checks permissions, scope and validation status. Use ?mode=course-submission for an enrolled participant to privately submit up to 10 MiB to a Premium course that explicitly accepts submissions. Use ?mode=exam-submission for a format-validated draft during the current exam window, then confirm it with submit_course_exam. Use ?mode=assignment-submission for the current published assignment, with assignment_id as an additional field. Confirm the exact validated version with course_assignment_action. Course and exam submission modes accept only course_run_id, client_id and file. Use ?mode=portfolio-evidence with only file (up to 10 MiB) and client_id. Link the validated version with learning_portfolio_command.",
+      "Use multipart form data to upload up to 100 MiB. The gateway validates supported formats, content signatures, size and exact stored-byte integrity. Installations with required malware scanning release only files with a clean verdict. A successful response identifies the resulting document and exact version. Keep the same client_id and bytes for a retry. To read protected bytes, send the JSON action and current authorized reference. The gateway requires an approved browser Origin and checks permissions, scope and validation status. Use ?mode=course-submission for an enrolled participant to privately submit up to 10 MiB to a Premium course that explicitly accepts submissions. Use ?mode=exam-submission for a format-validated draft during the current exam window, then confirm it with submit_course_exam. Use ?mode=assignment-submission for the current published assignment, with assignment_id as an additional field. Confirm the exact validated version with course_assignment_action. Course and exam submission modes accept only course_run_id, client_id and file. Use ?mode=portfolio-evidence with only file (up to 10 MiB) and client_id. Link the validated version with learning_portfolio_command. For expense-receipt send file and client_id to verify the caller's own receipt up to 10 MiB. For scorm-package or h5p-package send file, client_id and scorm_course_id or h5p_course_id respectively. Use the exact returned version for the corresponding course package operation. The scoped read modes scorm-download, h5p-download and peer-feedback-download take the matching JSON action and exact version.",
     parameters: [
       gatewayOriginHeader,
       {
@@ -647,6 +654,12 @@ const fileGateway = {
             "exam-submission",
             "assignment-submission",
             "portfolio-evidence",
+            "expense-receipt",
+            "scorm-package",
+            "h5p-package",
+            "scorm-download",
+            "h5p-download",
+            "peer-feedback-download",
           ],
           type: "string",
         },
@@ -656,7 +669,17 @@ const fileGateway = {
       required: true,
       content: {
         "multipart/form-data": {
-          encoding: { file: { contentType: fileMediaTypes.join(", ") } },
+          encoding: {
+            file: {
+              contentType: [
+                ...fileMediaTypes,
+                "application/zip",
+                "application/x-zip-compressed",
+                "application/octet-stream",
+                "application/x-h5p",
+              ].join(", "),
+            },
+          },
           schema: {
             type: "object",
             required: ["file", "client_id"],
@@ -671,6 +694,14 @@ const fileGateway = {
                 ...uuid,
                 description:
                   "Required for assignment-submission, course-submission, and exam-submission. Omit for generic transfers.",
+              },
+              scorm_course_id: {
+                ...uuid,
+                description: "Required for scorm-package.",
+              },
+              h5p_course_id: {
+                ...uuid,
+                description: "Required for h5p-package.",
               },
               contract_organisation_id: {
                 ...uuid,
@@ -718,9 +749,24 @@ const fileGateway = {
               },
             },
             additionalProperties: false,
+            dependentRequired: { assignment_id: ["course_run_id"] },
             dependentSchemas: {
-              course_run_id: object({
-                course_run_id: uuid,
+              course_run_id: {
+                ...object({
+                  course_run_id: uuid,
+                  client_id: uuid,
+                  file: { type: "string", format: "binary" },
+                  assignment_id: uuid,
+                }),
+                required: ["course_run_id", "client_id", "file"],
+              },
+              scorm_course_id: object({
+                scorm_course_id: uuid,
+                client_id: uuid,
+                file: { type: "string", format: "binary" },
+              }),
+              h5p_course_id: object({
+                h5p_course_id: uuid,
                 client_id: uuid,
                 file: { type: "string", format: "binary" },
               }),
@@ -739,7 +785,10 @@ const fileGateway = {
               ...object({
                 action: { const: "download" },
                 id: uuid,
-                version_id: nullableUuid,
+                version_id: {
+                  ...uuid,
+                  description: "Omit to read the current clean version.",
+                },
               }),
               required: ["action", "id"],
             },
@@ -764,6 +813,24 @@ const fileGateway = {
               action: { enum: ["job_source_available", "job_source_download"] },
               job_id: uuid,
               source_id: uuid,
+            }),
+            object({
+              action: { const: "expense_receipt_download" },
+              expense_id: uuid,
+              version_id: uuid,
+            }),
+            object({
+              action: { const: "course_peer_feedback_download" },
+              run_id: uuid,
+              round: { type: "integer", minimum: 1, maximum: 999999999 },
+              version_id: uuid,
+            }),
+            object({
+              action: {
+                enum: ["course_scorm_download", "course_h5p_download"],
+              },
+              run_id: uuid,
+              version_id: uuid,
             }),
           ],
         }),
@@ -794,6 +861,7 @@ const fileGateway = {
         content: {
           ...json(z.toJSONSchema(cleanUploadReceipt)),
           ...fileByteContent,
+          "application/zip": fileByteContent["text/plain"],
         },
       },
       ...commonDocumentErrors,
@@ -2194,7 +2262,7 @@ const nativePaths = {
     "recordLecturerInvoicePayment",
     "Finance",
     "Record an actual invoice payment",
-    "Requires finance.manage. Record an amount in the invoice currency, with no more than two decimal places, against an approved unpaid balance. The server rejects overpayment and dates more than five minutes in the future. Full balance marks the invoice paid. Repeat an unchanged payment with its client ID to receive the original payment identifier.",
+    "Requires finance.manage. Record an amount in the invoice currency, with no more than two decimal places, against an approved unpaid balance. The server rejects overpayment, dates more than five minutes in the future and an active payment with the same amount, instant and nonempty reference. Full balance marks the invoice paid. Repeat an unchanged payment with its client ID to receive the original payment identifier.",
     {
       p_invoice_id: uuid,
       p_amount: { type: "number", exclusiveMinimum: 0 },
@@ -2208,7 +2276,7 @@ const nativePaths = {
     "voidLecturerInvoicePayment",
     "Finance",
     "Void a mistaken lecturer invoice payment record",
-    "Requires finance.manage. A reason is required. The history row remains visible and its amount no longer counts. The first successful reversal returns the invoice to approved. Repeating an already completed reversal preserves the first record.",
+    "Requires finance.manage. A reason is required. The history row remains visible and its amount no longer counts. The first successful reversal returns the invoice to approved. The original reviewer can retry the same reason. A different reason or reviewer receives a conflict.",
     {
       p_payment_id: uuid,
       p_reason: {
@@ -2620,7 +2688,7 @@ const nativePaths = {
     "getFinanceForecast",
     "Finance",
     "Read the finance forecast by month and currency",
-    "Requires finance.manage. Dates cover up to 93 days in the caller's time zone, with an exclusive end date. Pipeline estimates use the supplied probability. Unpriced positions have an unknown lecturer cost. Gross and margin fields are null unless the caller has finance.gross.read. Payments are based on recorded lecturer invoice payments.",
+    "Requires finance.manage. Dates cover up to 367 days in the caller's time zone, with an exclusive end date. The confirmed projection includes currencies from accepted assignments. The default full projection uses the supplied pipeline probability and includes recorded lecturer invoice payments. Unpriced positions have an unknown lecturer cost. Gross and margin fields are null unless the caller has finance.gross.read.",
     {
       ...operationsPeriod,
       p_pipeline_probability: {
@@ -2629,9 +2697,14 @@ const nativePaths = {
         maximum: 1,
         default: 0,
       },
+      p_projection: {
+        type: "string",
+        enum: ["full", "confirmed"],
+        default: "full",
+      },
     },
     z.toJSONSchema(forecastSchema),
-    ["p_pipeline_probability"],
+    ["p_pipeline_probability", "p_projection"],
   ),
   "/rest/v1/rpc/control_center": rpc(
     "getControlCenter",
@@ -3026,7 +3099,7 @@ const nativePaths = {
     "getStructuredTrainingDelivery",
     "Courses",
     "Read effective delivery and authorised access details",
-    "The current workspace entitlement controls visibility. Course managers receive the editable defaults. Learners and current assigned lecturers receive access details for their authorised sessions.",
+    "The current workspace entitlement controls visibility. Course managers receive the editable defaults. Learners with current enrolment receive venue details and online joining credentials while the course has an upcoming or live session. Current assigned lecturers receive access details for their authorised sessions.",
     { p_course_run_id: uuid },
     z.toJSONSchema(deliveryView.nullable()),
   ),
@@ -3071,19 +3144,34 @@ const nativePaths = {
     { p_job_id: uuid },
     z.toJSONSchema(offerDelivery.nullable()),
   ),
-  "/rest/v1/rpc/export_my_calendar": rpc(
-    "exportMyCalendar",
-    "Calendar",
-    "Export my calendar snapshot",
-    "The caller can read only their own current confirmed assignments and may opt in to their own private events. Use a period of at most 93 days and shorten it if it contains more than 500 events.",
-    {
-      p_from: calendarInstant,
-      p_until: calendarInstant,
-      p_include_private: { ...boolean, default: false },
-    },
-    z.toJSONSchema(calendarExportSchema),
-    ["p_include_private"],
-  ),
+  "/rest/v1/rpc/export_my_calendar": (() => {
+    const { post } = rpc(
+      "exportMyCalendar",
+      "Calendar",
+      "Export my calendar snapshot",
+      "The caller can read only their own current confirmed assignments and may opt in to their own private events. Use a period of at most 93 days and shorten it if it contains more than 500 events.",
+      {
+        p_from: calendarInstant,
+        p_until: calendarInstant,
+        p_include_private: { ...boolean, default: false },
+      },
+      z.toJSONSchema(calendarExportSchema),
+      ["p_include_private"],
+    );
+    return {
+      post: {
+        ...post,
+        responses: {
+          ...post.responses,
+          "500": {
+            ...error,
+            description:
+              "A range with more than 500 events returns SQLSTATE 54000. Shorten it and retry.",
+          },
+        },
+      },
+    };
+  })(),
   "/rest/v1/rpc/import_my_calendar": rpc(
     "importMyCalendar",
     "Calendar",
@@ -3300,7 +3388,7 @@ const nativePaths = {
     "confirmCourseCloseout",
     "Courses",
     "Confirm course closeout and assign remaining work",
-    "After the last session ends, submit the current review token and one currently authorised assignee per unresolved category. Confirmation and the follow-up tasks commit together. An identical review retry returns the existing result.",
+    "After the last session ends, submit the current review token and one currently authorised assignee per unresolved category. Confirmation and the follow-up tasks commit together. The original reviewer can retry the same token and assignments to receive the confirmation and current follow-up state. A changed review or assignment selection requires reloading the current closeout.",
     z.toJSONSchema(courseCloseoutRequest).properties!,
     z.toJSONSchema(courseCloseoutResponse),
   ),
@@ -4237,35 +4325,47 @@ const nativePaths = {
       requestBody: { required: true, content: json(courseWelcomeWrite) },
     },
   },
-  "/rest/v1/rpc/client_requests": rpc(
-    "native_client_requests",
-    "Courses",
-    "List the current company course requests",
-    "Returns up to 500 requests in the caller's current company or authorised finance scope. An optional organisation ID narrows this scope. To read an exact request before the list limit, supply p_request_id along with p_organisation_id (null searches the caller's entire authorised scope). An unknown or inaccessible request returns an empty array. Amounts refer to the requested or saved company quote, or are null for internal staffing.",
-    { p_organisation_id: nullableUuid, p_request_id: uuid },
-    {
-      type: "array",
-      maxItems: 500,
-      items: object({
-        ...clientRequestFields,
-        gross_amount: { type: ["number", "null"] },
-        gross_total_amount: { type: ["number", "null"] },
-        id: uuid,
-        organisation_id: uuid,
-        organisation_name: text,
-        status: { enum: [...clientRequestStatus.enum, "assigned"] },
-        job_id: nullableUuid,
-        assigned_lecturer_id: nullableUuid,
-        assigned_lecturer_name: { type: ["string", "null"] },
-        assigned_lecturers: {
+  "/rest/v1/rpc/client_requests": {
+    post: {
+      ...rpc(
+        "native_client_requests",
+        "Courses",
+        "List the current company course requests",
+        "Returns up to 500 requests in the caller's current company or authorised finance scope. An optional organisation ID narrows this scope. To read an exact request before the list limit, supply p_request_id along with p_organisation_id (null searches the caller's entire authorised scope). An unknown or inaccessible request returns an empty array. Amounts refer to the requested or saved company quote, or are null for internal staffing.",
+        { p_organisation_id: nullableUuid, p_request_id: uuid },
+        {
           type: "array",
-          items: object({ id: uuid, display_name: text }),
+          maxItems: 500,
+          items: object({
+            ...clientRequestFields,
+            gross_amount: { type: ["number", "null"] },
+            gross_total_amount: { type: ["number", "null"] },
+            id: uuid,
+            organisation_id: uuid,
+            organisation_name: text,
+            status: { enum: [...clientRequestStatus.enum, "assigned"] },
+            job_id: nullableUuid,
+            assigned_lecturer_id: nullableUuid,
+            assigned_lecturer_name: { type: ["string", "null"] },
+            assigned_lecturers: {
+              type: "array",
+              items: object({ id: uuid, display_name: text }),
+            },
+            created_at: sessionInstant,
+          }),
         },
-        created_at: sessionInstant,
-      }),
+        ["p_organisation_id", "p_request_id"],
+      ).post,
+      requestBody: {
+        required: false,
+        content: json({
+          ...object({ p_organisation_id: nullableUuid, p_request_id: uuid }),
+          required: [],
+          dependentRequired: { p_request_id: ["p_organisation_id"] },
+        }),
+      },
     },
-    ["p_organisation_id", "p_request_id"],
-  ),
+  },
   "/rest/v1/rpc/client_request_brief": rpc(
     "native_client_request_brief",
     "Courses",
@@ -4355,19 +4455,18 @@ const nativePaths = {
       companyLecturerRosterSchema,
     ),
   },
-  "/rest/v1/rpc/set_company_lecturer": rpc(
+  "/rest/v1/rpc/set_company_lecturer": voidRpc(
     "native_set_company_lecturer",
     "Companies",
     "Assign or remove a company lecturer",
     "Adding an existing active lecturer requires organisation management. Company contacts may remove a lecturer from their own organisation. This changes membership without granting account roles.",
     { p_organisation_id: uuid, p_lecturer_id: uuid, p_remove: boolean },
-    { type: "null" },
   ),
   "/rest/v1/rpc/create_client_request_with_brief": rpc(
     "native_create_client_request_with_brief",
     "Courses",
     "Submit a company course request with a teaching brief",
-    "Requires a current company contact or finance permission for the selected organisation. The whole request and brief are saved together. Planned sessions must cover the teaching time. The caller can share exact clean material versions. Repeat the same client ID and values to recover the original request.",
+    "Requires a current company contact or finance permission for the selected organisation. The whole request and brief are saved together. Planned sessions must cover the teaching time. The caller can share exact clean material versions. Supply an offset for each session time. Repeat the same client ID and values to recover the original request, including after its sessions have started.",
     {
       p_organisation_id: uuid,
       p_client_id: uuid,
@@ -5518,14 +5617,19 @@ const nativePaths = {
     materialReuseParameters,
     materialReuseResult,
   ),
-  "/rest/v1/rpc/my_course_workspaces": rpc(
-    "myCourseWorkspaces",
-    "Standard LMS",
-    "List my current course workspaces",
-    "Returns at most 200 nonarchived courses in scope. A verified participant sees their enrolled or completed courses in an active company. The company scope applies only when the account has one current company membership. Staff and eligible company contacts can also see scoped base courses with lms_enabled=false.",
-    {},
-    myWorkspacesResult,
-  ),
+  "/rest/v1/rpc/my_course_workspaces": {
+    post: {
+      ...rpc(
+        "myCourseWorkspaces",
+        "Standard LMS",
+        "List my current course workspaces",
+        "The existing empty request returns up to 200 nonarchived courses in scope. To search or page through all current courses, send all three named JSON parameters. Use null for both cursor fields on the first page, then reuse the returned next_cursor values. Each page contains up to 40 courses. Verified learners see their own current enrolments. Staff and eligible company contacts can also see their scoped Standard courses with lms_enabled=false.",
+        {},
+        courseDirectoryResult,
+      ).post,
+      requestBody: { required: false, content: json(courseDirectoryPost) },
+    },
+  },
   "/rest/v1/rpc/course_timeline": rpc(
     "readCourseTimeline",
     "Courses",
@@ -5538,8 +5642,11 @@ const nativePaths = {
     "readCourseWorkspace",
     "Standard LMS",
     "Read an authorised course workspace",
-    "Returns the actor-scoped course. Standard includes course details, sessions and eligible material shares. Company contacts can also manage their company's restricted material and Premium report shares. Those rows have can_download=false and no version ID or checksum. Contact information is available to authorised staff and company readers and can come from the course or its company. Learners also receive their own enrolment status. Active Premium enables the existing additional workspace projections. Learners have no roster, staff audit history, quiz answer indices or exam answer keys. Passing browser as p_projection gives empty legacy attendance history and per-participant session arrays. The top-level schedule and eligible own attendance are still returned.",
-    { ...course, p_projection: { const: "browser" } },
+    "Returns the actor-scoped course. Standard includes course details, sessions and eligible material shares. Company contacts can also manage their company's restricted material and Premium report shares. Those rows have can_download=false and no version ID or checksum. Contact information is available to authorised staff and company readers and can come from the course or its company. Learners also receive their own enrolment status. Active Premium enables the existing additional workspace projections. Learners have no roster, staff audit history, quiz answer indices or exam answer keys. Both browser projections return the schedule and eligible own attendance with empty legacy attendance arrays. browser_compact also returns an empty share_options list. Use browser to load the currently eligible file versions for a reviewed share.",
+    {
+      ...course,
+      p_projection: { type: "string", enum: ["browser", "browser_compact"] },
+    },
     internalWorkspaceResult,
     ["p_projection"],
   ),

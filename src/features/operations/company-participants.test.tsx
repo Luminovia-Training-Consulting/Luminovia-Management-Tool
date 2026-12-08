@@ -102,3 +102,31 @@ it("gives an empty company its own state and keeps invitation available", async 
     screen.getByRole("button", { name: "Teilnehmende Person einladen" }),
   ).toBeVisible();
 });
+
+it("keeps large rosters navigable and searches beyond the displayed page", async () => {
+  const rows = Array.from({ length: 105 }, (_, index) => ({
+    ...roster[0],
+    user_id: `56000000-0000-4000-8000-${String(index).padStart(12, "0")}`,
+    display_name: `Fiktionale Person ${index + 1}`,
+  }));
+  await showRoster(rows);
+  const user = userEvent.setup();
+  expect(screen.getAllByRole("article")).toHaveLength(40);
+  expect(
+    screen.queryByRole("article", { name: "Fiktionale Person 105" }),
+  ).toBeNull();
+  await user.click(screen.getByRole("button", { name: "Nächste Seite" }));
+  expect(screen.getByRole("status")).toHaveTextContent("41–80 von 105");
+  expect(screen.getByRole("status")).toHaveFocus();
+  expect(
+    screen.getByRole("article", { name: "Fiktionale Person 41" }),
+  ).toBeVisible();
+  await user.type(
+    screen.getByRole("searchbox", { name: /^Teilnehmende nach/ }),
+    "Person 105",
+  );
+  expect(screen.getAllByRole("article")).toHaveLength(1);
+  expect(
+    screen.getByRole("article", { name: "Fiktionale Person 105" }),
+  ).toBeVisible();
+});

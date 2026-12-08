@@ -27,6 +27,8 @@ const state = vi.hoisted(() => ({
   saveDownload: vi.fn().mockResolvedValue(undefined),
   hold: false,
   signals: [] as AbortSignal[],
+  pages: null as null | unknown[][],
+  pageFilter: vi.fn(),
 }));
 vi.mock("./api", async (importOriginal) => ({
   ...(await importOriginal<typeof import("./api")>()),
@@ -40,8 +42,12 @@ vi.mock("../../lib/supabase", () => ({
     from: () => {
       let single = false;
       const query: Record<string, unknown> = {};
-      for (const method of ["select", "eq", "is", "order"])
+      for (const method of ["select", "eq", "is", "order", "range", "lte"])
         query[method] = () => query;
+      query.or = (filter: string) => {
+        state.pageFilter(filter);
+        return query;
+      };
       query.maybeSingle = () => {
         single = true;
         return query;
@@ -61,7 +67,11 @@ vi.mock("../../lib/supabase", () => ({
         const response = state.hold
           ? new Promise<never>(() => undefined)
           : Promise.resolve({
-              data: state.error ? null : single ? file : [file],
+              data: state.error
+                ? null
+                : single
+                  ? file
+                  : (state.pages?.shift() ?? [file]),
               error: state.error,
             });
         return response.then(resolve);
@@ -82,6 +92,7 @@ afterEach(() => {
   state.error = null;
   state.signals = [];
   state.hold = false;
+  state.pages = null;
 });
 
 /** Observe the real file-list query so its polling interval is measurable independently of attachment UI. */
@@ -133,6 +144,27 @@ it("shares duplicate attachment metadata and avoids repeated settled-file loads 
   expect(state.read).toHaveBeenCalledTimes(2);
   await advance(40000);
   expect(state.read).toHaveBeenCalledTimes(4);
+});
+it("seeks older scoped files past a full REST page without truncating timestamp ties", async () => {
+  const instant = "2026-03-01T10:00:00.321456+00:00";
+  const first = Array.from({ length: 250 }, (_, index) => ({
+    id: `00000000-0000-4000-8000-${String(251 - index).padStart(12, "0")}`,
+    created_at: instant,
+  }));
+  const older = {
+    id: "00000000-0000-4000-8000-000000000001",
+    created_at: instant,
+  };
+  state.pages = [first, [older]];
+  const client = new QueryClient();
+  clients.push(client);
+  expect(
+    await client.fetchQuery(documentsQuery("actor-a", "owner", "certificate")),
+  ).toEqual([...first, older]);
+  expect(state.pageFilter).toHaveBeenCalledExactlyOnceWith(
+    `created_at.lt.${instant},id.lt.${first.at(-1)?.id}`,
+  );
+  expect(state.signals).toHaveLength(2);
 });
 it("follows an active scan promptly then returns to bounded settled refresh", async () => {
   state.status = "scanning";

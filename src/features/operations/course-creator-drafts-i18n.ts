@@ -52,6 +52,14 @@ const labels = {
     "The saved revision could not be loaded. Your edits are still available in this window.",
   ],
   closeDraftTitle: ["Kursassistent schließen?", "Close the course creator?"],
+  discardCourseEditTitle: [
+    "Kursänderungen verwerfen?",
+    "Discard course edits?",
+  ],
+  discardCourseEditDescription: [
+    "Deine letzten Änderungen an diesem Kurs sind noch nicht gespeichert.",
+    "Your latest changes to this course are still unsaved.",
+  ],
   closeUnsavedDraft: [
     "Die letzten Änderungen sind noch nicht gespeichert. Bleib im Assistenten, bis die automatische Speicherung abgeschlossen ist.",
     "Your latest changes are still unsaved. Stay in the editor until autosave is complete.",

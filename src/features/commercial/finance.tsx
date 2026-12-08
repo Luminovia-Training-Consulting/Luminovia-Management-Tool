@@ -89,7 +89,10 @@ import { FinanceTrendChart } from "./finance-trend";
 import { InvoiceLabels } from "./invoice-labels";
 import { RevenuePanel } from "./revenue";
 import { CompanyFinanceReviews } from "./company-finance-reviews";
-import { resolveInvoiceDueDate } from "./invoice-submission";
+import {
+  parseInvoiceAmountCents,
+  resolveInvoiceDueDate,
+} from "./invoice-submission";
 import "./i18n";
 import "./platform-i18n";
 import "./commercial.css";
@@ -526,9 +529,11 @@ function VoidPayment({
       {save.isError && (
         <Notice kind="error">
           {t(
-            "code" in save.error && save.error.code === "PT409"
-              ? "invoiceSeriesCorrectionLocked"
-              : "failed",
+            save.error.message === "payment_already_voided"
+              ? "paymentAlreadyVoided"
+              : "code" in save.error && save.error.code === "PT409"
+                ? "invoiceSeriesCorrectionLocked"
+                : "failed",
           )}
         </Notice>
       )}
@@ -617,7 +622,7 @@ function PaymentHistory({
 
 /** Validate form input locally; the server independently enforces permissions, references and business-state constraints. */
 const paymentSchema = z.object({
-  amount: z.string().regex(/^\d+(\.\d{1,2})?$/),
+  amount: z.string().refine((value) => parseInvoiceAmountCents(value) !== null),
   paidAt: z.string().min(1),
   reference: z.string().trim().max(200),
 });
@@ -642,10 +647,10 @@ function RecordPayment({
   const [today] = useState(() =>
     DateTime.now().setZone(zone).toFormat("yyyy-MM-dd'T'HH:mm"),
   );
-  const outstanding =
-    (Math.round(Number(invoice.total_amount) * 100) -
-      Math.round(Number(invoice.paid_amount) * 100)) /
-    100;
+  const outstandingCents =
+    Math.round(Number(invoice.total_amount) * 100) -
+    Math.round(Number(invoice.paid_amount) * 100);
+  const outstanding = outstandingCents / 100;
   const form = useForm<z.infer<typeof paymentSchema>>({
     resolver: zodResolver(paymentSchema),
     defaultValues: {
@@ -659,18 +664,19 @@ function RecordPayment({
       requireOnline();
       setInvalid(false);
       const paidAt = zonedInstant(values.paidAt, zone);
-      const amount = Number(values.amount);
+      const amountCents = parseInvoiceAmountCents(values.amount);
       if (
         !paidAt ||
-        amount <= 0 ||
-        Math.round(amount * 100) > Math.round(outstanding * 100)
+        amountCents === null ||
+        amountCents <= 0 ||
+        amountCents > outstandingCents
       ) {
         setInvalid(true);
         throw new Error("invalid_payment");
       }
       const payload = {
         p_invoice_id: invoice.id,
-        p_amount: amount,
+        p_amount: amountCents / 100,
         p_paid_at: paidAt,
         p_reference: values.reference,
       };
@@ -699,6 +705,9 @@ function RecordPayment({
       <Field
         id="payment-amount"
         label={`${t("paymentAmount")} (${invoice.currency})`}
+        hint={
+          form.formState.errors.amount ? t("paymentAmountFormat") : undefined
+        }
         error={Boolean(form.formState.errors.amount)}
       >
         <input
@@ -736,7 +745,15 @@ function RecordPayment({
         <Button disabled={!online || save.isPending}>{t("paymentSave")}</Button>
       </div>
       {save.isError && (
-        <Notice kind="error">{t(invalid ? "paymentInvalid" : "failed")}</Notice>
+        <Notice kind="error">
+          {t(
+            save.error?.message === "payment_already_recorded"
+              ? "duplicatePayment"
+              : invalid
+                ? "paymentInvalid"
+                : "failed",
+          )}
+        </Notice>
       )}
     </form>
   );

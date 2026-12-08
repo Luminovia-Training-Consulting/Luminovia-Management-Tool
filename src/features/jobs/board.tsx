@@ -2,7 +2,7 @@
  * Management Kanban for versioned offer state. Drag and keyboard changes share the server
  * contract; actual claims determine filled state, which is never a manual drop target.
  */
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router-dom";
@@ -21,6 +21,7 @@ import { useAuth } from "../auth/auth-context";
 import { Button } from "../../components/ui/button";
 import { ErrorState, Loading, Notice } from "../../components/common";
 import { manageOffer } from "./lifecycle-api";
+import { PublicationReviewDialog } from "./publication-review-dialog";
 import "./lifecycle-i18n";
 import "./board.css";
 
@@ -28,6 +29,7 @@ import "./board.css";
 const statuses = ["draft", "published", "filled", "archived"] as const;
 /** Four visible board columns; only the permitted subset is manually mutable. */
 type Status = (typeof statuses)[number];
+type Control = "select" | "button";
 
 /** Reduced authorized board projection with version and explicit transition capability. */
 interface BoardOffer {
@@ -47,8 +49,10 @@ function Column({
   status,
   children,
   disabled,
+  empty,
 }: {
   status: Status;
+  empty: boolean;
   children: React.ReactNode;
   disabled: boolean;
 }) {
@@ -63,6 +67,7 @@ function Column({
       className={`offer-column offer-column-${status}${isDropTarget ? " offer-column-target" : ""}`}
       aria-label={t(status)}
       data-board-column={status}
+      data-empty={empty || undefined}
     >
       <h3>{t(status)}</h3>
       {children}
@@ -74,7 +79,11 @@ function Column({
 type CardProps = {
   offer: BoardOffer;
   disabled: boolean;
-  change: (offer: BoardOffer, status: Exclude<Status, "filled">) => void;
+  change: (
+    offer: BoardOffer,
+    status: Exclude<Status, "filled">,
+    control: Control,
+  ) => void;
 };
 
 /** Use the same allowed offer states for keyboard selection and the drag handle. */
@@ -109,7 +118,8 @@ function CardContent({
           value={offer.status}
           disabled={disabled}
           onChange={(e) => {
-            if (mutableStatus(e.target.value)) change(offer, e.target.value);
+            if (mutableStatus(e.target.value))
+              change(offer, e.target.value, "select");
           }}
         >
           {statuses.filter(mutableStatus).map((s) => (
@@ -157,6 +167,24 @@ function Card(props: CardProps) {
   );
 }
 
+type Change = {
+  offer: BoardOffer;
+  status: Exclude<Status, "filled">;
+  request: string;
+  control: Control;
+};
+
+function findBoardControl(board: HTMLElement | null, input: Change) {
+  const card = Array.from(
+    board?.querySelectorAll<HTMLElement>("[data-offer-id]:not([inert])") ?? [],
+  ).find((item) => item.dataset.offerId === input.offer.id);
+  return (
+    card?.querySelector<HTMLElement>(input.control) ??
+    card?.querySelector("a") ??
+    null
+  );
+}
+
 /**
  * Read one server-scoped batch without per-card polling. Confirm versioned publication transitions
  * online without optimistic card moves; dragging never allocates an assignment.
@@ -167,11 +195,13 @@ export function OfferBoard() {
   const lifecycle = useTranslation("jobLifecycle").t;
   const online = useOnline();
   const client = useQueryClient();
-  const [failed, setFailed] = useState<{
-    offer: BoardOffer;
-    status: Exclude<Status, "filled">;
-    request: string;
+  const board = useRef<HTMLElement>(null);
+  const [failed, setFailed] = useState<Change | null>(null);
+  const [review, setReview] = useState<{
+    input: Change;
+    opener: HTMLElement | null;
   } | null>(null);
+  const [focusAfterChange, setFocusAfterChange] = useState<Change | null>(null);
   const offers = useQuery({
     queryKey: ["job-board", session!.user.id],
     queryFn: async ({ signal }) => {
@@ -181,27 +211,46 @@ export function OfferBoard() {
     },
   });
   const mutation = useMutation({
-    mutationFn: async (input: NonNullable<typeof failed>) =>
+    mutationFn: async (input: Change) =>
       manageOffer({
         job: input.offer.id,
         action: input.status,
         version: input.offer.version,
         request: input.request,
       }),
-    onSuccess: async () => {
+    onSuccess: async (_, input) => {
       setFailed(null);
       await Promise.all([
         client.invalidateQueries({ queryKey: ["job-board"] }),
         client.invalidateQueries({ queryKey: ["jobs"] }),
         client.invalidateQueries({ queryKey: ["job-lifecycle"] }),
       ]);
+      setReview(null);
+      setFocusAfterChange(input);
     },
     onError: (_error, input) => setFailed(input),
   });
-  const change = (offer: BoardOffer, status: Exclude<Status, "filled">) => {
+  useEffect(() => {
+    if (!focusAfterChange || mutation.isPending || offers.isFetching) return;
+    // The card mounts in a different column. Let the modal finish closing before
+    // finding and focusing its new control in the confirmed board projection.
+    const frame = requestAnimationFrame(() => {
+      const active = document.activeElement;
+      if (!active || active === document.body || !active.isConnected)
+        findBoardControl(board.current, focusAfterChange)?.focus();
+      setFocusAfterChange(null);
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [focusAfterChange, mutation.isPending, offers.isFetching]);
+  const change = (
+    offer: BoardOffer,
+    status: Exclude<Status, "filled">,
+    control: Control,
+  ) => {
     if (
       !online ||
       mutation.isPending ||
+      review !== null ||
       !offer.can_transition ||
       offer.status === status
     )
@@ -210,13 +259,29 @@ export function OfferBoard() {
       failed?.offer.id === offer.id &&
       failed.status === status &&
       failed.offer.version === offer.version
-        ? failed
-        : { offer, status, request: crypto.randomUUID() };
-    mutation.mutate(input);
+        ? { ...failed, control }
+        : { offer, status, request: crypto.randomUUID(), control };
+    if (status === "published") {
+      mutation.reset();
+      setReview({ input, opener: findBoardControl(board.current, input) });
+    } else mutation.mutate(input);
   };
   const disabled = !online || mutation.isPending || offers.isFetching;
+  const reviewedOffer =
+    review && offers.data?.find(({ id }) => id === review.input.offer.id);
+  const staleReview = Boolean(
+    review &&
+    (offers.isError ||
+      !reviewedOffer?.can_transition ||
+      reviewedOffer.version !== review.input.offer.version ||
+      reviewedOffer.status !== review.input.offer.status),
+  );
   return (
-    <section className="panel offer-board" aria-label={lifecycle("board")}>
+    <section
+      ref={board}
+      className="panel offer-board"
+      aria-label={lifecycle("board")}
+    >
       <div className="section-heading">
         <h2>{lifecycle("board")}</h2>
         <Button
@@ -293,15 +358,23 @@ export function OfferBoard() {
                   (item) => item.id === event.operation.source?.id,
                 ),
                 status = String(event.operation.target.id);
-              if (offer && mutableStatus(status)) change(offer, status);
+              if (offer && mutableStatus(status))
+                change(offer, status, "button");
             }}
           >
             <div className="offer-board-grid">
-              {statuses.map((status) => (
-                <Column key={status} status={status} disabled={disabled}>
-                  {offers.data
-                    .filter((o) => o.status === status)
-                    .map((offer) => (
+              {statuses.map((status) => {
+                const cards = offers.data.filter(
+                  (offer) => offer.status === status,
+                );
+                return (
+                  <Column
+                    key={status}
+                    status={status}
+                    disabled={disabled || review !== null}
+                    empty={!cards.length}
+                  >
+                    {cards.map((offer) => (
                       <Card
                         key={offer.id}
                         offer={offer}
@@ -309,16 +382,32 @@ export function OfferBoard() {
                         change={change}
                       />
                     ))}
-                  {!offers.data.some((o) => o.status === status) && (
-                    <p className="muted">{lifecycle("boardEmpty")}</p>
-                  )}
-                </Column>
-              ))}
+                    {!cards.length && (
+                      <p className="muted">{lifecycle("boardEmpty")}</p>
+                    )}
+                  </Column>
+                );
+              })}
             </div>
           </DragDropProvider>
         </>
       )}
-      {mutation.isError && <Notice kind="error">{lifecycle("failed")}</Notice>}
+      <PublicationReviewDialog
+        title={review?.input.offer.title ?? null}
+        online={online}
+        pending={mutation.isPending}
+        refreshing={offers.isFetching}
+        stale={staleReview}
+        failed={mutation.isError}
+        opener={review?.opener}
+        close={() => setReview(null)}
+        confirm={() => {
+          if (review && !staleReview) mutation.mutate(review.input);
+        }}
+      />
+      {!review && mutation.isError && (
+        <Notice kind="error">{lifecycle("failed")}</Notice>
+      )}
       {mutation.isSuccess && <Notice>{lifecycle("saved")}</Notice>}
     </section>
   );

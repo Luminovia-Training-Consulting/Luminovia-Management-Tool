@@ -74,7 +74,7 @@ export function OfflineSchedule({
   const save = useMutation({
       mutationFn: () => refreshOfflineSchedule(actor, session),
     }),
-    clear = useMutation({ mutationFn: clearOfflineSchedule });
+    clear = useMutation({ mutationFn: () => clearOfflineSchedule(session) });
   const content = (
     <>
       <p>{t("offlineHelp")}</p>
@@ -129,7 +129,9 @@ export function OfflineSchedule({
           )}
         </>
       )}
-      {save.isSuccess && <Notice>{t("offlineSaved")}</Notice>}
+      {snapshot && save.data?.saved_at === snapshot.saved_at && (
+        <Notice>{t("offlineSaved")}</Notice>
+      )}
       {(save.isError || clear.isError) && (
         <Notice kind="error">{t("offlineError")}</Notice>
       )}

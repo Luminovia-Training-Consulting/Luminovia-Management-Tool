@@ -73,6 +73,7 @@ vi.mock("../files/api", () => ({
   uploadAcademyCourseMaterial: fake.academyUpload,
 }));
 vi.mock("./destinations", () => ({ CourseDestinations: () => null }));
+type WorkspaceRpcArguments = { p_action?: string; p_projection?: string };
 const clients: QueryClient[] = [];
 const nativeSession = "848a27f3-38f5-4d29-a41e-747af2355219";
 const replacementSession = "ec2f32aa-b33d-4c16-bd5b-bbfe8029f70b";
@@ -166,7 +167,36 @@ beforeEach(async () => {
   };
   fake.rpc
     .mockReset()
-    .mockImplementation((name: string, args?: { p_action?: string }) => {
+    .mockImplementation((name: string, args?: WorkspaceRpcArguments) => {
+      if (name === "course_workspace" && args?.p_projection === "browser") {
+        return {
+          abortSignal: async () => ({
+            data: { share_options: fake.learningReads.reviewed_options ?? [] },
+            error: null,
+          }),
+        };
+      }
+      if (name === "course_exam_state" && args?.p_projection === "navigation") {
+        const detail = fake.learningReads.course_exam_state as {
+          required: boolean;
+          published: boolean;
+          open: boolean;
+          can_grade: boolean;
+          rows: unknown[];
+        } | null;
+        return {
+          abortSignal: async () => ({
+            data: detail && {
+              required: detail.required,
+              published: detail.published,
+              open: detail.open,
+              can_grade: detail.can_grade,
+              has_rows: detail.rows.length > 0,
+            },
+            error: null,
+          }),
+        };
+      }
       if (name === "course_series_for_run")
         return {
           abortSignal: async () => ({ data: fake.series, error: null }),
@@ -1154,6 +1184,61 @@ describe("connected course workspace", () => {
     expect(await screen.findByText("Published module")).toBeVisible();
   });
 
+  it("defers hidden course panels and only opens full timed exam state when needed", async () => {
+    fake.workspace.access.manager = true;
+    fake.workspace.exams = {
+      required: false,
+      version: 0,
+      can_edit: true,
+      documents: [],
+    };
+    fake.workspace.sessions = [
+      {
+        id: "session-a",
+        starts_at: "2026-03-10T09:00:00Z",
+        ends_at: "2026-03-10T10:00:00Z",
+        attendance: null,
+        minutes: null,
+        version: 0,
+        can_check_in: false,
+        can_verify: false,
+      },
+    ];
+    setup("#course-overview");
+    const navigation = await screen.findByRole("navigation", {
+      name: "Bereiche im Kursraum",
+    });
+    await waitFor(() =>
+      expect(fake.rpc).toHaveBeenCalledWith("course_exam_state", {
+        p_run_id: "course-a",
+        p_projection: "navigation",
+      }),
+    );
+    expect(fake.rpc).not.toHaveBeenCalledWith("course_exam_state", {
+      p_run_id: "course-a",
+    });
+    expect(
+      fake.rpc.mock.calls.some(([name]) =>
+        [
+          "course_session_register",
+          "training_delivery_view",
+          "course_content_studio",
+        ].includes(name),
+      ),
+    ).toBe(false);
+    const link = navigation.querySelector<HTMLAnchorElement>(
+      'a[href$="#course-exam"]',
+    );
+    expect(link).toBeVisible();
+    await userEvent.click(link!);
+    await waitFor(() =>
+      expect(fake.rpc).toHaveBeenCalledWith("course_exam_state", {
+        p_run_id: "course-a",
+      }),
+    );
+    expect(link).toHaveAttribute("aria-current", "location");
+  });
+
   it("offers both native exam formats when an authorised CMS manager opens a new course", async () => {
     fake.workspace.access.manager = true;
     fake.workspace.exams = {
@@ -1760,31 +1845,41 @@ describe("connected course workspace", () => {
     ).not.toBeInTheDocument();
   });
 
-  it("offers only a new upload when there are no reviewed file versions", async () => {
+  it("reports that no existing version can be shared after opening the picker", async () => {
     fake.workspace.access.manager = true;
-    setup();
+    setup("#course-materials");
     expect(
       await screen.findByRole("heading", { name: "Neue Kursdatei freigeben" }),
     ).toBeVisible();
+    expect(fake.rpc).not.toHaveBeenCalledWith("course_workspace", {
+      p_run_id: "course-a",
+      p_projection: "browser",
+    });
+    await userEvent.click(
+      screen.getByText("Vorhandene Dateifassung freigeben"),
+    );
     expect(
-      screen.queryByText("Vorhandene Dateifassung freigeben"),
-    ).not.toBeInTheDocument();
+      await screen.findByText(
+        "Keine freigabefähigen Dateifassungen vorhanden.",
+      ),
+    ).toBeVisible();
   });
 
   it("shares an authorized file version with operational audiences only", async () => {
     fake.workspace.access.manager = true;
-    fake.workspace.share_options = [
-      { id: "clean-version", name: "Course notes", version: 2 },
+    const reviewedVersion = "0a266e55-1719-43a8-87d7-322386a4817e";
+    fake.learningReads.reviewed_options = [
+      { id: reviewedVersion, name: "Course notes", version: 2 },
     ];
     const user = userEvent.setup();
-    setup();
+    setup("#course-materials");
     await user.click(
       await screen.findByText("Vorhandene Dateifassung freigeben"),
     );
     const versions = await screen.findByRole("combobox", {
       name: "Geprüfte Dateifassung",
     });
-    await user.selectOptions(versions, "clean-version");
+    await user.selectOptions(versions, reviewedVersion);
     const audience = document.getElementById(
       "resource-audience",
     ) as HTMLSelectElement;
@@ -1799,7 +1894,7 @@ describe("connected course workspace", () => {
         expect.objectContaining({
           p_action: "resource_share",
           p_payload: expect.objectContaining({
-            version_id: "clean-version",
+            version_id: reviewedVersion,
             audience: "staff",
           }),
         }),
@@ -2580,5 +2675,86 @@ it.each([false, true])(
     } finally {
       connectivity.mockRestore();
     }
+  },
+);
+
+it.each([undefined, "active"] as const)(
+  "keeps exam schedule input and focus across a background revision (%s)",
+  async (academy) => {
+    fake.workspace.exams = {
+      required: true,
+      version: 1,
+      can_edit: true,
+      documents: [],
+    };
+    const exam = {
+      title: "Reviewed schedule",
+      visible_from: "2030-10-25T09:00:31Z",
+      starts_at: "2030-10-26T09:00:31Z",
+      ends_at: "2030-10-26T11:00:31Z",
+      pass_percent: 60,
+      version: 1,
+      required: true,
+      published: false,
+      open: false,
+      grading_open: false,
+      can_submit: false,
+      can_grade: true,
+      submitted_at: null,
+      draft: null,
+      rows: [],
+    };
+    fake.learningReads.course_exam_state = exam;
+    const client = setup("#course-exam", academy);
+    const user = userEvent.setup();
+    const title = await screen.findByRole("textbox", { name: "Klausurname" });
+    await user.clear(title);
+    await user.type(title, "Fictional local draft");
+    expect(title).toHaveValue("Fictional local draft");
+    expect(title).toHaveFocus();
+    fake.learningReads.course_exam_state = {
+      ...exam,
+      version: 2,
+      title: "Another staff schedule",
+    };
+    await act(async () => {
+      await client.invalidateQueries({ queryKey: ["timed-exam"] });
+    });
+    const reload = await screen.findByRole("button", {
+      name: "Aktuellen Zeitplan laden",
+    });
+    expect(title).toHaveFocus();
+    expect(title).toHaveValue("Fictional local draft");
+    const save = screen.getByRole("button", { name: "Zeitfenster speichern" });
+    expect(save).toBeDisabled();
+    await user.click(reload);
+    await waitFor(() => expect(title).toHaveValue("Another staff schedule"));
+    expect(save).toBeEnabled();
+
+    const respond = fake.rpc.getMockImplementation()!;
+    fake.rpc.mockImplementation((name, args, options) => {
+      if (name !== "save_course_exam_schedule")
+        return respond(name, args, options);
+      fake.learningReads.course_exam_state = {
+        ...exam,
+        version: 3,
+        title: args?.p_title,
+      };
+      return Promise.resolve({ data: true, error: null });
+    });
+    await user.clear(title);
+    await user.type(title, "Reviewed new schedule");
+    await user.click(save);
+    await waitFor(() =>
+      expect(fake.rpc).toHaveBeenCalledWith("save_course_exam_schedule", {
+        p_run_id: "course-a",
+        p_title: "Reviewed new schedule",
+        p_visible_from: exam.visible_from,
+        p_starts_at: exam.starts_at,
+        p_ends_at: exam.ends_at,
+        p_pass_percent: exam.pass_percent,
+        p_version: 2,
+      }),
+    );
   },
 );

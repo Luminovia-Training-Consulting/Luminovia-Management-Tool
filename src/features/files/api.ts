@@ -7,6 +7,11 @@ import { isDatabasePermissionDenied } from "../../lib/database-errors";
 import { db } from "../../lib/supabase";
 import { requireOnline } from "../../lib/online";
 import { saveBlob } from "../../lib/blob-download";
+import {
+  protectedDownloadTimeout,
+  transferSessionTimeout,
+  withTransferDeadline,
+} from "../../lib/transfer-timeout";
 import { queryOptions } from "@tanstack/react-query";
 import type { Session } from "@supabase/supabase-js";
 import { matchesNativeSession } from "../auth/session-cache-boundary";
@@ -39,12 +44,13 @@ export const maximumFileSize = 100 * 1024 * 1024;
 
 /** Capture the native session used to authorize a transfer across asynchronous browser work. */
 async function requireSession(signal?: AbortSignal) {
-  if (signal?.aborted)
-    throw new DOMException("The operation was aborted", "AbortError");
   requireOnline();
-  const { data, error } = await db().auth.getSession();
-  if (signal?.aborted)
-    throw new DOMException("The operation was aborted", "AbortError");
+  const { data, error } = await withTransferDeadline(
+    signal,
+    transferSessionTimeout,
+    () => db().auth.getSession(),
+  );
+  signal?.throwIfAborted();
   if (error || !data.session) throw new Error("authentication_required");
   return data.session;
 }
@@ -324,18 +330,51 @@ async function transferUpload(
   return await new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest();
     xhr.open("POST", path);
-    xhr.timeout = 90000;
+    xhr.timeout = 400_000;
     for (const [key, value] of Object.entries(headers))
       xhr.setRequestHeader(key, value);
-    // Transferred bytes do not include server-side validation, so cap progress at
-    // 95% until the server explicitly returns the accepted version.
+    const progressTimeout = 45_000;
+    const validationTimeout = 155_000;
+    let timer: ReturnType<typeof setTimeout>;
+    let finished = false;
+    let validating = false;
+    let sent = 0;
+    function finish() {
+      if (finished) return false;
+      finished = true;
+      clearTimeout(timer);
+      return true;
+    }
+    function fail() {
+      if (finish()) reject(new Error("upload_failed"));
+    }
+    function restartTimeout(delay: number) {
+      clearTimeout(timer);
+      timer = setTimeout(() => {
+        fail();
+        xhr.abort();
+      }, delay);
+    }
+    // Reset the upload idle budget only when bytes move. Verification has its own budget.
     xhr.upload.onprogress = (e) => {
-      if (e.lengthComputable)
+      if (finished || validating) return;
+      if (e.loaded > sent) {
+        sent = e.loaded;
+        restartTimeout(progressTimeout);
+      }
+      if (e.lengthComputable && e.total > 0)
         onProgress?.(Math.min(95, Math.round((e.loaded / e.total) * 95)));
     };
-    xhr.onerror = () => reject(new Error("upload_failed"));
-    xhr.ontimeout = () => reject(new Error("upload_failed"));
+    xhr.upload.onload = () => {
+      if (finished) return;
+      validating = true;
+      restartTimeout(validationTimeout);
+    };
+    xhr.onerror = fail;
+    xhr.ontimeout = fail;
+    xhr.onabort = fail;
     xhr.onload = async () => {
+      if (!finish()) return;
       try {
         const result = JSON.parse(xhr.responseText) as {
           document?: PortalDocument;
@@ -350,7 +389,11 @@ async function transferUpload(
             return;
           }
           // Hand the exact clean version only to the same native session that sent it.
-          const { data, error } = await db().auth.getSession();
+          const { data, error } = await withTransferDeadline(
+            undefined,
+            transferSessionTimeout,
+            () => db().auth.getSession(),
+          );
           if (error || !matchesNativeSession(session, data.session)) {
             reject(new Error("account_changed"));
             return;
@@ -371,53 +414,68 @@ async function transferUpload(
         reject(new Error("upload_failed"));
       }
     };
-    xhr.send(form);
+    restartTimeout(progressTimeout);
+    try {
+      xhr.send(form);
+    } catch {
+      fail();
+    }
   });
 }
 
 /** Fetch authenticated gateway bytes with the exact request context and no browser cache. */
-async function downloadFile(
+function downloadFile(
   body: Record<string, unknown>,
-  signal?: AbortSignal,
+  caller?: AbortSignal,
+  mode?: "scorm-download" | "h5p-download" | "peer-feedback-download",
 ): Promise<Blob> {
-  const session = await requireSession(signal);
-  const response = await fetch(endpoint(), {
-    method: "POST",
-    headers: {
-      ...authHeaders(session.access_token),
-      "Content-Type": "application/json",
+  return withTransferDeadline(
+    caller,
+    protectedDownloadTimeout,
+    async (signal) => {
+      const session = await requireSession(signal);
+      const path = mode ? `${endpoint()}?mode=${mode}` : endpoint();
+      const response = await fetch(path, {
+        method: "POST",
+        headers: {
+          ...authHeaders(session.access_token),
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify(body),
+        cache: "no-store",
+        signal,
+      });
+      if (!response.ok) {
+        let code = "download_failed";
+        try {
+          const payload: unknown = await response.json();
+          if (
+            payload &&
+            typeof payload === "object" &&
+            "error" in payload &&
+            typeof payload.error === "string" &&
+            /^[a-z][a-z0-9_]{0,63}$/.test(payload.error)
+          )
+            code = payload.error;
+        } catch {
+          /* safe fallback */
+        }
+        throw new Error(code);
+      }
+      const blob = await response.blob();
+      signal.throwIfAborted();
+      const { data, error } = await withTransferDeadline(
+        signal,
+        transferSessionTimeout,
+        () => db().auth.getSession(),
+      );
+      signal.throwIfAborted();
+      // A successful server response belongs to the session that sent the request.
+      if (error || !matchesNativeSession(session, data.session))
+        throw new Error("account_changed");
+      return blob;
     },
-    body: JSON.stringify(body),
-    cache: "no-store",
-    signal,
-  });
-  if (!response.ok) {
-    let code = "download_failed";
-    try {
-      const payload: unknown = await response.json();
-      if (
-        payload &&
-        typeof payload === "object" &&
-        "error" in payload &&
-        typeof payload.error === "string" &&
-        /^[a-z][a-z0-9_]{0,63}$/.test(payload.error)
-      )
-        code = payload.error;
-    } catch {
-      /* safe fallback */
-    }
-    throw new Error(code);
-  }
-  const blob = await response.blob();
-  if (signal?.aborted)
-    throw new DOMException("The operation was aborted", "AbortError");
-  const { data, error } = await db().auth.getSession();
-  if (signal?.aborted)
-    throw new DOMException("The operation was aborted", "AbortError");
-  // A successful server response belongs to the session that sent the request.
-  if (error || !matchesNativeSession(session, data.session))
-    throw new Error("account_changed");
-  return blob;
+  );
 }
 
 /** Save the exact moderated attachment under a neutral filename. */
@@ -427,12 +485,16 @@ export async function saveCoursePeerAttachment(
   version: string,
   name: string,
 ) {
-  const blob = await downloadFile({
-    action: "course_peer_feedback_download",
-    run_id: run,
-    round,
-    version_id: version,
-  });
+  const blob = await downloadFile(
+    {
+      action: "course_peer_feedback_download",
+      run_id: run,
+      round,
+      version_id: version,
+    },
+    undefined,
+    "peer-feedback-download",
+  );
   saveBlob(blob, name);
 }
 
@@ -455,6 +517,7 @@ export function downloadCourseArchive(
   return downloadFile(
     { action: `course_${format}_download`, run_id: run, version_id: version },
     signal,
+    `${format}-download`,
   );
 }
 
@@ -638,17 +701,36 @@ export const documentsQuery = (
   queryOptions({
     queryKey: ["documents", actor, owner ?? "", kind ?? "", job ?? ""],
     queryFn: async ({ signal }) => {
-      let query = db()
-        .from("documents")
-        .select("*")
-        .is("deleted_at", null)
-        .order("created_at", { ascending: false });
-      if (owner) query = query.eq("owner_id", owner);
-      if (kind) query = query.eq("kind", kind);
-      if (job) query = query.eq("job_id", job);
-      const { data, error } = await query.abortSignal(signal);
-      if (error) throw error;
-      return data as PortalDocument[];
+      const size = 250;
+      const documents: PortalDocument[] = [];
+      for (;;) {
+        signal.throwIfAborted();
+        const cursor = documents.at(-1);
+        const query = db()
+          .from("documents")
+          .select("*")
+          .is("deleted_at", null)
+          .order("created_at", { ascending: false })
+          .order("id", { ascending: false });
+        if (owner) query.eq("owner_id", owner);
+        if (kind) query.eq("kind", kind);
+        if (job) query.eq("job_id", job);
+        // Keep the database instant unchanged so versions created in the same
+        // millisecond remain available across the REST response limit.
+        if (cursor) {
+          query
+            .lte("created_at", cursor.created_at)
+            .or(`created_at.lt.${cursor.created_at},id.lt.${cursor.id}`);
+        }
+        const { data, error } = await query
+          .range(0, size - 1)
+          .abortSignal(signal);
+        signal.throwIfAborted();
+        if (error) throw error;
+        const page = (data ?? []) as PortalDocument[];
+        documents.push(...page);
+        if (page.length < size) return documents;
+      }
     },
     retry: (attempt, error) =>
       !isDatabasePermissionDenied(error) && attempt < 1,

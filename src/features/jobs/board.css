@@ -100,4 +100,8 @@
   .offer-board-grid {
     grid-template-columns: minmax(0, 1fr);
   }
+
+  .offer-column[data-empty] {
+    min-height: 6.5rem;
+  }
 }

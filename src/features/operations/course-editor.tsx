@@ -570,6 +570,7 @@ export function RunForm({
   canPrepareOffer,
   onDone,
   onBusy,
+  onEditDirtyChange,
   onDraftPendingChange,
   onUnconfirmedSnapshot,
 }: {
@@ -604,6 +605,7 @@ export function RunForm({
     savedRun?: string,
   ) => void;
   onBusy: (busy: boolean) => void;
+  onEditDirtyChange?: (dirty: boolean) => void;
   onDraftPendingChange?: (pending: boolean) => void;
   onUnconfirmedSnapshot?: (snapshot: CourseCreatorSnapshot | null) => void;
 }) {
@@ -726,6 +728,10 @@ export function RunForm({
           ],
     },
   });
+  useLayoutEffect(() => {
+    onEditDirtyChange?.(isDirty);
+  }, [isDirty, onEditDirtyChange]);
+  useLayoutEffect(() => () => onEditDirtyChange?.(false), [onEditDirtyChange]);
   const editedSessions = useWatch({ control, name: "sessions" }) ?? [];
   // Only the creator observes the complete unsaved form. Normal course editing
   // continues to subscribe to the specific fields needed for its existing UI.

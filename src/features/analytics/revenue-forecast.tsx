@@ -50,7 +50,13 @@ export default function RevenueForecast({
   // The RPC still supports explicit scenarios for operating tools. The finance
   // outlook always requests confirmed work and never displays pipeline values.
   const forecast = useQuery(
-    forecastQuery(actor, period, 0, Boolean(period.from && period.until)),
+    forecastQuery(
+      actor,
+      period,
+      0,
+      Boolean(period.from && period.until),
+      "confirmed",
+    ),
   );
   const data = forecast.isSuccess ? forecast.data : undefined;
   const currencies = currencyCodes.filter((code) =>

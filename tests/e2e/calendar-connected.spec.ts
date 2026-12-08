@@ -294,7 +294,7 @@ test("calendar secret links and explicit minimal offline schedule survive reload
             page.evaluate(
                 () =>
                     new Promise<unknown>((resolve, reject) => {
-                        const open = indexedDB.open("luminovia-offline-schedule", 1);
+                        const open = indexedDB.open("luminovia-offline-schedule");
                         open.onerror = reject;
                         open.onsuccess = () => {
                             const database = open.result,

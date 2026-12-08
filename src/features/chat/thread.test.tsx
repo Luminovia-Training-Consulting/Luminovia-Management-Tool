@@ -784,6 +784,78 @@ it("does not clear an empty unread room offline and retries when connectivity re
   client.clear();
 });
 
+it("keeps a reply from search after a scoped read and retracts it on denial", async () => {
+  const user = userEvent.setup();
+  const historical = {
+    ...latestMessage,
+    id: "32820261-547f-446e-8ef2-be6c361d94a6",
+    body: "Fictional older search result",
+  };
+  let release:
+    ((response: { data: ChatMessage[]; error: null }) => void) | undefined;
+  const held = new Promise<{ data: ChatMessage[]; error: null }>((resolve) => {
+    release = resolve;
+  });
+  let allowed = true;
+  rpc.mockImplementation(async (name: string) => {
+    if (name === "chat_history_context")
+      return allowed
+        ? held
+        : { data: null, error: { code: "42501" }, status: 403 };
+    return { data: [], error: null };
+  });
+  const { client, view } = populatedThread();
+  const key = ["chat-messages", "actor", "room"];
+  client.setQueryData([...key, "older"], {
+    pages: [[historical]],
+    pageParams: [null],
+  });
+  await user.click(
+    screen.getByText("Suche, angeheftete Nachrichten & Hinweise"),
+  );
+  const search = screen.getByRole("searchbox", {
+    name: "Nachrichten durchsuchen",
+  });
+  fireEvent.change(search, { target: { value: "older" } });
+  fireEvent.submit(search.closest("form")!);
+  await user.click(
+    await screen.findByRole("button", { name: "Auf Nachricht antworten" }),
+  );
+  expect(screen.getAllByText(historical.body)).toHaveLength(2);
+  expect(rpc).not.toHaveBeenCalledWith(
+    "chat_history_context",
+    expect.anything(),
+  );
+
+  await user.click(screen.getByRole("button", { name: "Suche aufheben" }));
+  const send = screen.getByRole("button", { name: "Nachricht senden" });
+  expect(send).toBeDisabled();
+  expect(screen.queryByText(historical.body)).not.toBeInTheDocument();
+  await waitFor(() =>
+    expect(rpc).toHaveBeenCalledWith("chat_history_context", {
+      p_room_id: "room",
+      p_message_id: historical.id,
+    }),
+  );
+  release?.({ data: [historical], error: null });
+  expect(await screen.findByText(historical.body)).toBeVisible();
+  expect(send).toBeEnabled();
+
+  allowed = false;
+  await act(async () => {
+    await client.refetchQueries({
+      queryKey: [...key, "context", historical.id],
+    });
+  });
+  expect(
+    await screen.findByText("Die ursprüngliche Nachricht ist nicht verfügbar."),
+  ).toBeVisible();
+  expect(screen.queryByText(historical.body)).not.toBeInTheDocument();
+  expect(send).toBeDisabled();
+  view.unmount();
+  client.clear();
+});
+
 it("hides the retained reply target when a refreshed history page is rejected as stale", async () => {
   vi.spyOn(document, "visibilityState", "get").mockReturnValue("visible");
   rpc.mockImplementation(async (name: string) => {

@@ -888,6 +888,21 @@ class OutboxTests(unittest.TestCase):
         with self.assertRaises(worker.RpcError):
             rpc.call("../other", {})
 
+    def test_private_rpc_route_ignores_environment_proxy(self):
+        class PrivateRpc(BaseHTTPRequestHandler):
+            def do_POST(self):
+                self.send_response(200)
+                self.end_headers()
+                self.wfile.write(b"[]")
+
+            def log_message(self, *args):
+                pass
+
+        server = ThreadingHTTPServer(("127.0.0.1", 0), PrivateRpc)
+        config = replace(self.config, api_url=f"http://127.0.0.1:{server.server_port}")
+        with server_context(server), patch.dict(worker.os.environ, {"http_proxy": "http://127.0.0.1:1"}, clear=True):
+            self.assertEqual(worker.RpcClient(config).call("lease_notification_emails", {"p_limit": 1}), [])
+
     def test_rpc_redirect_does_not_leak_service_headers(self):
         class Redirect(BaseHTTPRequestHandler):
             def do_POST(self):

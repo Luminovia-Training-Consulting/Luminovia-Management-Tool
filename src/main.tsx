@@ -12,7 +12,12 @@ import {
   installationBrand,
   portalInternalEdition,
 } from "./lib/installation-brand";
-import { App, ErrorBoundary, RouteLoadFallback } from "./app/app";
+import {
+  App,
+  ErrorBoundary,
+  PortalUpdateProvider,
+  RouteLoadFallback,
+} from "./app/app";
 import { AuthProvider } from "./features/auth/auth-context";
 if (installationBrand.edition !== "internal") {
   document.title = installationBrand.name;
@@ -48,10 +53,12 @@ const router = createBrowserRouter([
 ]);
 ReactDOM.createRoot(document.getElementById("root")!).render(
   <React.StrictMode>
-    <ErrorBoundary>
-      <QueryClientProvider client={client}>
-        <RouterProvider router={router} />
-      </QueryClientProvider>
-    </ErrorBoundary>
+    <PortalUpdateProvider>
+      <ErrorBoundary>
+        <QueryClientProvider client={client}>
+          <RouterProvider router={router} />
+        </QueryClientProvider>
+      </ErrorBoundary>
+    </PortalUpdateProvider>
   </React.StrictMode>,
 );

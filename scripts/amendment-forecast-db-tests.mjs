@@ -221,6 +221,26 @@ insert into public.organisations(id,name)values(${q(org)},'Fictional effective f
             const fixture = await make({scheduleEditable: mode === "current_source"});
             const immutableBefore = await original(fixture);
 
+            if (mode === "current_source") await check(
+                "the confirmed view keeps accepted currencies and skips pipeline-only amounts",
+                async () => {
+                    const open = randomUUID();
+                    await sql(`insert into public.jobs(id,title,customer_name,delivery_type,status,amount,total_amount,currency,rate_unit,terms)
+                        values(${q(open)},'Fictional pipeline','Fictional organisation','online','published',40,40,'USD','fixed_total','Fictional terms');
+                      insert into public.job_sessions(job_id,starts_at,ends_at)
+                        values(${q(open)},'2058-02-01T10:00:00Z','2058-02-01T11:00:00Z');`);
+                    const legacy = await forecast();
+                    assert.ok(legacy.months.some(({currency}) => currency === "USD"));
+                    const received = await json(admin, "public.finance_forecast('2058-01-01','2058-04-01','confirmed'::text)");
+                    assert.deepEqual([...new Set(received.months.map(({currency}) => currency))], ["AUD"]);
+                    assert.equal(received.months[0].accepted_lecturer_cost, 74);
+                    assert.equal(received.months[0].accepted_gross_known, 200);
+                    assert.equal(received.months[0].pipeline_lecturer_cost_known, 0);
+                    await assert.rejects(json(teacher, "public.finance_forecast('2058-01-01','2058-04-01','confirmed'::text)"), /42501/);
+                    await sql(`delete from public.job_sessions where job_id=${q(open)}; delete from public.jobs where id=${q(open)}`);
+                },
+            );
+
             await check(
                 "original accepted fee, currency and original customer charge remain the fallback",
                 async () => {
@@ -294,7 +314,9 @@ insert into public.organisations(id,name)values(${q(org)},'Fictional effective f
                     ]);
                     for (const signature of [
                         "private.forecast_assignment_total(uuid)",
-                        "private.finance_forecast(date,date,numeric)",
+                        mode === "current_source"
+                            ? "private.finance_forecast(date,date,text,numeric)"
+                            : "private.finance_forecast(date,date,numeric)",
                     ])
                         assert.deepEqual(
                             JSON.parse(

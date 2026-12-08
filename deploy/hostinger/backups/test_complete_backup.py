@@ -22,6 +22,7 @@ b = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(b)
 sys.modules.setdefault("complete_backup", b)
 import unpack_complete as recovery
+from create_recovery_key import classic_keygen_options
 
 AGE = os.environ.get("AGE_TEST_BINARY") or shutil.which("age")
 KEYGEN = os.environ.get("AGE_KEYGEN_TEST_BINARY") or shutil.which("age-keygen")
@@ -200,6 +201,25 @@ class BackupSafetyTests(unittest.TestCase):
         self.assertFalse(self.backup.fresh(max_age_hours=24))
         (directory / "database-000.dump.age").write_bytes(b"broken")
         self.assertFalse(self.backup.fresh(max_age_hours=26))
+
+    def test_freshness_verifies_each_candidate_at_most_once_newest_first(self):
+        oldest = synthetic_set(self.destination, 1)
+        previous = synthetic_set(self.destination, 2)
+        newest = synthetic_set(self.destination, 3)
+        with patch.object(b, "verify_complete", wraps=b.verify_complete) as verify:
+            self.assertTrue(self.backup.fresh())
+            self.assertEqual([call.args[0] for call in verify.call_args_list], [newest])
+            verify.reset_mock()
+            (newest / "database-000.dump.age").write_bytes(b"corrupt")
+            self.assertTrue(self.backup.fresh())
+            self.assertEqual([call.args[0] for call in verify.call_args_list], [newest, previous])
+        self.assertTrue(oldest.exists() and newest.exists())
+
+    def test_sufficient_disk_space_needs_no_retention_verification(self):
+        synthetic_set(self.destination, 1)
+        with patch.object(b, "verify_complete") as verify:
+            b.make_room(self.destination, 100, reserve=50, free_bytes=lambda: 150)
+            verify.assert_not_called()
 
     def test_freshness_rejects_malformed_manifest_and_invalid_completion_times(self):
         # An update must treat unreadable, missing, unzoned and future completion evidence as no fresh recovery set.
@@ -477,7 +497,7 @@ class NativeEncryptionTests(unittest.TestCase):
         self.temp = tempfile.TemporaryDirectory(prefix="luminovia-age-test-")
         self.root = Path(self.temp.name)
         self.identity = self.root / "test.agekey"
-        subprocess.run([KEYGEN, "-o", str(self.identity)], check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        subprocess.run([KEYGEN, *classic_keygen_options(KEYGEN), "-o", str(self.identity)], check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         self.recipient = subprocess.check_output([KEYGEN, "-y", str(self.identity)], stderr=subprocess.DEVNULL).decode().strip()
 
     # Remove only temporary resources created by this case.

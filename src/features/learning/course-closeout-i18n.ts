@@ -13,6 +13,9 @@ export const closeoutCopy = {
     confirmed: "Abschluss bestätigt",
     error:
       "Der Abschluss wurde nicht bestätigt. Prüfe den aktuellen Stand und versuche es erneut.",
+    conflict:
+      "Der Kursabschluss hat sich geändert. Lade die aktuelle Prüfung neu.",
+    reload: "Aktuellen Kursabschluss laden",
     open: "Offen",
     doing: "In Arbeit",
     done: "Erledigt",
@@ -32,6 +35,8 @@ export const closeoutCopy = {
     confirmed: "Closeout confirmed",
     error:
       "Closeout was not confirmed. Review the current records and try again.",
+    conflict: "The course closeout changed. Reload the current review.",
+    reload: "Reload current closeout",
     open: "Open",
     doing: "In progress",
     done: "Completed",

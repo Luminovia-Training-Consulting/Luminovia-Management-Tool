@@ -179,9 +179,15 @@ test("single lecturer creation, authorized keyboard/pointer board and whole-job 
     await page.keyboard.press(direction);
     await expect(target).toHaveClass(/offer-column-target/);
     await page.keyboard.press("Space");
+    const review = page.getByRole("dialog", {name: "Veröffentlichung prüfen"});
+    await expect(review.getByText(title, {exact: true})).toBeVisible();
+    expect(requests, "Dropping shows the review without publishing").toBe(0);
+    expect(await committedStatus()).toBe("draft");
+    await review.getByRole("button", {name: "Veröffentlichen", exact: true}).click();
     await expect.poll(committedStatus).toBe("published");
     await expect(card().getByRole("combobox")).toHaveValue("published");
     expect(requests).toBe(1);
+    await expect(handle).toBeFocused();
     // Always retain the ordinary keyboard/select fallback for status changes.
     await card().getByRole("combobox").selectOption("draft");
     await expect(card().getByRole("combobox")).toHaveValue("draft");
@@ -209,9 +215,15 @@ test("single lecturer creation, authorized keyboard/pointer board and whole-job 
         });
         await expect(target).toHaveClass(/offer-column-target/);
         await page.mouse.up();
+        await expect(review.getByText(title, {exact: true})).toBeVisible();
+        expect(await committedStatus()).toBe("draft");
+        await review.getByRole("button", {name: "Veröffentlichen", exact: true}).click();
         await expect(card().getByRole("combobox")).toHaveValue("published");
     } else {
         await card().getByRole("combobox").selectOption("published");
+        await expect(review.getByText(title, {exact: true})).toBeVisible();
+        expect(await committedStatus()).toBe("draft");
+        await review.getByRole("button", {name: "Veröffentlichen", exact: true}).click();
         await expect(card().getByRole("combobox")).toHaveValue("published");
     }
     await expect.poll(committedStatus).toBe("published");

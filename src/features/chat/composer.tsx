@@ -33,6 +33,7 @@ export function MessageComposer({
   draft = "",
   onDraftChange,
   replyTarget,
+  replyTargetPending,
   onCancelReply,
 }: {
   actor: string;
@@ -41,6 +42,7 @@ export function MessageComposer({
   draft?: string;
   onDraftChange?: (text: string, sentText?: string) => void;
   replyTarget?: import("./types").ChatMessage;
+  replyTargetPending?: boolean;
   onCancelReply?: () => void;
 }) {
   const { t } = useTranslation("chat");
@@ -171,10 +173,14 @@ export function MessageComposer({
     >
       {replyId && (
         <div className="chat-reply-draft">
-          <span>
+          <span aria-live="polite">
             {replyTarget && !replyTarget.deleted_at
               ? t("replyingTo", { name: replyTarget.sender_name })
-              : t("replyUnavailable")}
+              : t(
+                  replyTargetPending
+                    ? "translation:loading"
+                    : "replyUnavailable",
+                )}
           </span>
           {replyTarget && !replyTarget.deleted_at && (
             <p>{replyTarget.body.slice(0, 200)}</p>

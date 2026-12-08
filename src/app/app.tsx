@@ -1,8 +1,11 @@
 /** Edition entry point, shared PWA notices and render fallback. */
 import {
   Component,
+  createContext,
   type ReactNode,
   Suspense,
+  useCallback,
+  useContext,
   useEffect,
   useRef,
   useState,
@@ -16,37 +19,74 @@ import { Button } from "../components/ui/button";
 import { useOnline } from "../lib/online";
 import { watchPwaUpdates } from "./pwa-update-check";
 
-/** Share service-worker observation between the normal shell and its fallback. */
-function usePortalUpdate() {
+function usePortalUpdateState() {
   const [registration, setRegistration] = useState<ServiceWorkerRegistration>();
+  const [activatedElsewhere, setActivatedElsewhere] = useState(false);
+  const [offerReload, setOfferReload] = useState(false);
+  const [activation, setActivation] = useState<"working" | "failed">();
+  const activationTimeout = useRef<number | null>(null);
+  const reloading = useRef(false);
+
+  const onNewController = useCallback(() => {
+    if (reloading.current) return;
+    if (activationTimeout.current !== null) {
+      window.clearTimeout(activationTimeout.current);
+      activationTimeout.current = null;
+      reloading.current = true;
+      window.location.reload();
+      return;
+    }
+    setActivation(undefined);
+    setActivatedElsewhere(true);
+    setOfferReload(true);
+  }, []);
+
   const {
-    needRefresh: [refresh, setRefresh],
+    needRefresh: [waiting, setWaiting],
     updateServiceWorker,
   } = useRegisterSW({
     onRegisteredSW: (_, registered) => setRegistration(registered),
+    onNeedReload: onNewController,
   });
   useEffect(() => {
     if (registration)
-      return watchPwaUpdates(registration, () => setRefresh(true));
-  }, [registration, setRefresh]);
+      return watchPwaUpdates(registration, () => setWaiting(true));
+  }, [registration, setWaiting]);
 
-  const [activation, setActivation] = useState<"working" | "failed">();
-  const activationTimeout = useRef<number | null>(null);
   useEffect(() => {
+    const workers = navigator.serviceWorker;
+    let previous = workers?.controller;
+    function controllerChanged() {
+      const current = workers.controller;
+      if (current && previous && current !== previous) onNewController();
+      previous = current;
+    }
+    workers?.addEventListener("controllerchange", controllerChanged);
     return () => {
+      workers?.removeEventListener("controllerchange", controllerChanged);
       if (activationTimeout.current !== null) {
         window.clearTimeout(activationTimeout.current);
         activationTimeout.current = null;
       }
     };
-  }, []);
+  }, [onNewController]);
 
   /**
-   * Workbox requests activation and reloads when the new worker takes control.
-   * Sending the request does not confirm the browser actually switched workers.
+   * Reload only this tab after its explicit request. Another tab may already
+   * have activated the worker while this tab was editing a form.
    */
   function activate() {
-    if (activationTimeout.current !== null || !navigator.onLine) return;
+    if (
+      activationTimeout.current !== null ||
+      reloading.current ||
+      !navigator.onLine
+    )
+      return;
+    if (activatedElsewhere && !registration?.waiting) {
+      reloading.current = true;
+      window.location.reload();
+      return;
+    }
     setActivation("working");
     function fail() {
       if (activationTimeout.current !== timer) return;
@@ -59,14 +99,52 @@ function usePortalUpdate() {
     void updateServiceWorker(true).catch(fail);
   }
 
-  return { registration, refresh, setRefresh, activation, activate };
+  function dismiss() {
+    setWaiting(false);
+    setOfferReload(false);
+  }
+  return {
+    registration,
+    refresh: waiting || offerReload,
+    activatedElsewhere,
+    activation,
+    activate,
+    dismiss,
+  };
+}
+
+const PortalUpdateContext = createContext<ReturnType<
+  typeof usePortalUpdateState
+> | null>(null);
+
+/** Keep one registration alive across route changes and render recovery. */
+export function PortalUpdateProvider({ children }: { children: ReactNode }) {
+  const update = usePortalUpdateState();
+  return (
+    <PortalUpdateContext.Provider value={update}>
+      {children}
+    </PortalUpdateContext.Provider>
+  );
+}
+
+function usePortalUpdate() {
+  const update = useContext(PortalUpdateContext);
+  if (!update) throw new Error("PortalUpdateProvider is required");
+  return update;
 }
 
 /** Expose offline/update state and activate a new service worker only through the visible user action. */
 function AppNotices() {
   const { t } = useTranslation();
   const online = useOnline();
-  const { refresh, setRefresh, activation, activate } = usePortalUpdate();
+  const {
+    refresh,
+    activation,
+    activate,
+    dismiss,
+    activatedElsewhere,
+    registration,
+  } = usePortalUpdate();
   const activating = activation === "working";
   return (
     <>
@@ -84,18 +162,16 @@ function AppNotices() {
                 ? "updatingApp"
                 : activation === "failed"
                   ? "updateAppFailed"
-                  : "updatedApp",
+                  : activatedElsewhere && !registration?.waiting
+                    ? "updateReadyToReload"
+                    : "updatedApp",
             )}
           </span>
           <div className="update-banner-actions">
             <Button disabled={!online || activating} onClick={activate}>
               {t(activation === "failed" ? "retry" : "update")}
             </Button>
-            <Button
-              variant="ghost"
-              disabled={activating}
-              onClick={() => setRefresh(false)}
-            >
+            <Button variant="ghost" disabled={activating} onClick={dismiss}>
               {t("later")}
             </Button>
           </div>
@@ -120,12 +196,15 @@ export function App() {
 export function RouteLoadFallback() {
   const { t } = useTranslation();
   const online = useOnline();
-  const { registration, refresh, activation, activate } = usePortalUpdate();
+  const { registration, refresh, activation, activate, activatedElsewhere } =
+    usePortalUpdate();
   const activating = activation === "working";
   // A waiting worker can otherwise serve the same old shell on every reload.
   const updateReady =
     activation !== "failed" &&
-    (refresh || Boolean(registration?.active && registration.waiting));
+    (refresh ||
+      activatedElsewhere ||
+      Boolean(registration?.active && registration.waiting));
   const heading = useRef<HTMLHeadingElement>(null);
   useEffect(() => {
     heading.current?.focus();

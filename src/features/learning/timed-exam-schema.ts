@@ -58,6 +58,15 @@ export const timedExamSchema = z.object({
   ),
 });
 
+/** The course navigation needs flags without exam details or result rows. */
+export const timedExamNavigationSchema = z.strictObject({
+  required: z.boolean(),
+  published: z.boolean(),
+  open: z.boolean(),
+  can_grade: z.boolean(),
+  has_rows: z.boolean(),
+});
+
 export const examResultsSchema = z.object({
   average: z.number().nullable(),
   results: z.array(

@@ -733,6 +733,10 @@ const pairs: Record<string, [string, string]> = {
     "Eine neue Version ist verfügbar.",
     "A new version is available.",
   ],
+  updateReadyToReload: [
+    "Die neue Version ist bereit. Speichere deine Änderungen, bevor du diese Seite neu lädst.",
+    "The new version is ready. Save your changes before reloading this page.",
+  ],
   updatingApp: [
     "Die neue Version wird aktiviert …",
     "Activating the new version …",

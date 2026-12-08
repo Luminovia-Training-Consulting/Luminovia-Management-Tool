@@ -80,11 +80,16 @@ export function CalendarImport({
     },
     [],
   );
-  async function saveAppointments(events: ImportedAppointment[]) {
+  async function saveAppointments(
+    events: ImportedAppointment[],
+    accessToken?: string,
+  ) {
     requireOnline();
-    const { data, error } = await db().rpc("import_my_calendar", {
-      p_events: events,
-    });
+    const request = db().rpc("import_my_calendar", { p_events: events });
+    // Spreadsheet confirmation supplies the checked initiating session.
+    if (accessToken)
+      request.setHeader("Authorization", `Bearer ${accessToken}`);
+    const { data, error } = await request;
     if (error) throw error;
     return calendarImportReceipt.parse(data);
   }

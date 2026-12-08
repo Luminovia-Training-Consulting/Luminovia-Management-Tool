@@ -64,6 +64,8 @@ import {
 } from "./offer-creator-draft-schema";
 import type { OfferDraftEditor } from "./offer-creator-drafts";
 import { DraftSaveBar } from "../operations/course-creator-drafts";
+import { CourseDraftCloseDialog } from "../operations/course-draft-close-dialog";
+import { useDraftNavigation } from "../operations/use-draft-navigation";
 import {
   defaultClaimDeadline,
   validClaimDeadline,
@@ -107,7 +109,6 @@ type CourseOfferSource = CourseRunJobDefaults & {
   planningBudget?: CourseTemplatePlanningBudget;
   returnToCourse?: boolean;
   startAtCompensation?: boolean;
-  onDraftPendingChange?: (pending: boolean) => void;
 };
 const offerSteps = ["detailsStep", "compensationStep", "reviewStep"] as const;
 type OfferStep = (typeof offerSteps)[number];
@@ -406,6 +407,7 @@ function JobForm({
     return {
       values: {
         ...values,
+        claim_deadline: suggestedDeadline ?? values.claim_deadline,
         claim_deadline_time_zone: validZone(deadlineZone)
           ? deadlineZone
           : undefined,
@@ -602,9 +604,17 @@ function JobForm({
       : undefined,
   );
 
+  // Establish the automatic deadline before the draft bar records its initial
+  // snapshot. An untouched form must not look changed as its zone resolves.
+  const waitingForDeadlineZone =
+    online &&
+    !deadlineOverrideZone &&
+    ((courseCompanyZone.isFetching && !courseCompanyZone.isFetchedAfterMount) ||
+      (!companyZone && profile.isFetching && !profile.isFetchedAfterMount));
   if (
     topics.isPending ||
     pricing.isPending ||
+    waitingForDeadlineZone ||
     (!courseRun && organisations.isPending)
   )
     return <Loading />;
@@ -1366,7 +1376,7 @@ function JobForm({
           saver={draft}
           busy={create.isPending}
           onReload={draft.reload}
-          onPendingChange={courseRun?.onDraftPendingChange}
+          onPendingChange={draft.onPendingChange}
         />
       )}
       {Object.keys(errors).length > 0 && (
@@ -1542,12 +1552,12 @@ export function CourseOfferForm({
   return (
     <OfferEditor
       actor={actor}
+      onDraftPendingChange={onDraftPendingChange}
       course={{
         ...course.data,
         planningBudget: budget.data ?? undefined,
         returnToCourse,
         startAtCompensation,
-        onDraftPendingChange,
       }}
     />
   );
@@ -1557,9 +1567,11 @@ export function CourseOfferForm({
 function OfferEditor({
   actor,
   course,
+  onDraftPendingChange,
 }: {
   actor: string;
   course?: CourseOfferSource;
+  onDraftPendingChange?: (pending: boolean) => void;
 }) {
   const [formKey, setFormKey] = useState(0);
   if (!__PORTAL_INTERNAL_EDITION__) {
@@ -1579,6 +1591,7 @@ function OfferEditor({
         course={course?.course_run_id ?? null}
         Form={JobForm}
         courseRun={course}
+        onDraftPendingChange={onDraftPendingChange}
       />
     </Suspense>
   );
@@ -1591,6 +1604,8 @@ export function AdminPage() {
   const permissions = useQuery(permissionsQuery(session!.user.id));
   const [params] = useSearchParams();
   const runId = params.get("courseRun") ?? "";
+  const [draftPending, setDraftPending] = useState(false);
+  const { blocker } = useDraftNavigation(draftPending);
   if (permissions.isPending) return <Loading />;
   if (permissions.isError)
     return <ErrorState retry={() => void permissions.refetch()} />;
@@ -1625,9 +1640,24 @@ export function AdminPage() {
             </Button>
           </div>
           {runId ? (
-            <CourseOfferForm runId={runId} />
+            <CourseOfferForm
+              runId={runId}
+              onDraftPendingChange={setDraftPending}
+            />
           ) : (
-            <OfferEditor actor={session!.user.id} />
+            <OfferEditor
+              actor={session!.user.id}
+              onDraftPendingChange={setDraftPending}
+            />
+          )}
+          {blocker.state === "blocked" && (
+            <CourseDraftCloseDialog
+              open
+              pending={draftPending}
+              offer
+              onResume={blocker.reset}
+              onClose={blocker.proceed}
+            />
           )}
         </div>
       ) : params.get("view") === "appeals" ? (

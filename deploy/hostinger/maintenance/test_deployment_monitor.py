@@ -121,6 +121,23 @@ class DeploymentMonitor(unittest.TestCase):
             self.health.assert_not_called()
             send.assert_called_once()
 
+    def test_rest_only_outage_alerts_without_gateway_recovery(self):
+        self.health.return_value = {**HEALTHY, "rest": "unreachable"}
+        with patch.object(monitor, "unhealthy_gateway") as gateway, patch.object(
+            monitor, "notify", return_value="journal_only",
+        ) as send:
+            for minute in [0, 5, 10]:
+                result = self.observe(minute, recover=True)
+            self.assertEqual(result["incident"]["kind"], "rest_unreachable")
+            self.assertEqual(result["incident"]["notification"], "journal_only")
+            gateway.assert_not_called()
+            send.assert_called_once()
+
+    def test_rest_shape_must_match_internal_capabilities(self):
+        self.assertTrue(monitor.internal_rest_ready(b'{"edition":"internal","licence_status":"not-required"}'))
+        for response in (None, b"<html>wrong route</html>", b'[]', b'{"edition":"customer-managed"}'):
+            self.assertFalse(monitor.internal_rest_ready(response))
+
     def test_frontend_drift_does_not_restart_the_gateway(self):
         self.health.return_value = {"frontend": "drift", "auth": "ok"}
         with patch.object(monitor, "unhealthy_gateway") as inspect:
@@ -220,10 +237,13 @@ class DeploymentMonitor(unittest.TestCase):
         env = self.private / "selfhost.env"
         env.write_text("OTHER_CREDENTIAL=fictional-private-secret\nSUPABASE_PUBLISHABLE_KEY='sb_publishable_fictional'\n")
         env.chmod(0o600)
-        with patch.object(monitor, "probe", side_effect=[expected, b"{}"]) as probe:
-            self.assertEqual(monitor.health(self.root, CURRENT), HEALTHY)
+        capabilities = b'{"edition":"internal","licence_status":"not-required"}'
+        with patch.object(monitor, "probe", side_effect=[expected, b"{}", capabilities]) as probe:
+            self.assertEqual(monitor.health(self.root, CURRENT), {**HEALTHY, "rest": "ok"})
             probe.assert_any_call(monitor.ORIGIN + "/backend/auth/v1/health", key="sb_publishable_fictional")
-        with patch.object(monitor, "probe", side_effect=[b"<html>different</html>", b"{}"]):
+            probe.assert_any_call(monitor.ORIGIN + "/backend/rest/v1/rpc/installation_capabilities",
+                                  key="sb_publishable_fictional", limit=4096)
+        with patch.object(monitor, "probe", side_effect=[b"<html>different</html>", b"{}", capabilities]):
             self.assertEqual(monitor.health(self.root, CURRENT)["frontend"], "drift")
 
 

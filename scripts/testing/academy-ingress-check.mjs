@@ -58,6 +58,7 @@ const allowedApi = [
   "/functions/v1/files?mode=academy-material",
   "/functions/v1/files?mode=course-submission",
   "/functions/v1/files?mode=exam-submission",
+  "/functions/v1/files?mode=assignment-submission",
   "/functions/v1/files?mode=academy-student-exam",
   "/functions/v1/files?mode=academy-course-chat",
   "/functions/v1/files?mode=academy-attendance",
@@ -95,7 +96,16 @@ const blockedApi = [
 ];
 const invitationRetry =
   "/functions/v1/accounts/v1/academy/invitations/4f252e76-30c0-4890-9b44-351c754ca240/retry";
+const learningFileModes = [
+  "portfolio-evidence", "scorm-package", "h5p-package",
+  "scorm-download", "h5p-download", "peer-feedback-download",
+];
 const apiMethodProbes = [
+  ...learningFileModes.flatMap((mode) => [
+    [`/functions/v1/files?mode=${mode}`, "POST", 200],
+    [`/functions/v1/files?mode=${mode}`, "OPTIONS", 200],
+    [`/functions/v1/files?mode=${mode}`, "GET", 404],
+  ]),
   ["/functions/v1/learning-lti", "POST", 200],
   ["/functions/v1/learning-lti", "OPTIONS", 200],
   ["/functions/v1/learning-lti/jwks", "POST", 404],

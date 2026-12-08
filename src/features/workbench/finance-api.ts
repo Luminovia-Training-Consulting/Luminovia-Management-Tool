@@ -27,19 +27,28 @@ export const forecastQuery = (
   period: FinancePeriod,
   probability: number,
   enabled: boolean,
+  projection?: "confirmed",
 ) =>
   queryOptions({
-    queryKey: ["finance-forecast", actor, period, probability],
+    queryKey: [
+      "finance-forecast",
+      actor,
+      period,
+      probability,
+      ...(projection ? [projection] : []),
+    ],
     enabled,
     queryFn: async ({ signal }) => {
       forecastPeriodSchema.parse(period);
-      const { data, error } = await db()
-        .rpc("finance_forecast", {
-          p_from: period.from,
-          p_until: period.until,
-          p_pipeline_probability: probability,
-        })
-        .abortSignal(signal);
+      const request = {
+        p_from: period.from,
+        p_until: period.until,
+        p_pipeline_probability: probability,
+      };
+      const call = projection
+        ? db().rpc("finance_forecast", { ...request, p_projection: projection })
+        : db().rpc("finance_forecast", request);
+      const { data, error } = await call.abortSignal(signal);
       if (error) throw error;
       return forecastSchema.parse(data);
     },

@@ -30,6 +30,9 @@ const offlineScheduleSchema = z
   })
   .strict();
 export type OfflineScheduleSnapshot = z.infer<typeof offlineScheduleSchema>;
+type SnapshotOwner = Pick<OfflineScheduleSnapshot, "actor" | "session">;
+const databaseName = "luminovia-offline-schedule";
+const databaseVersion = 2;
 let identity: string | null | undefined;
 let sessionBoundary: string | undefined;
 let generation = 0;
@@ -51,9 +54,9 @@ function offlineSynchronization() {
     try {
       synchronization = new BroadcastChannel("luminovia-offline-schedule");
       synchronization.onmessage = (event: MessageEvent<unknown>) => {
-        if (event.data !== "clear") return;
-        invalidatePendingWork();
-        void enqueue(() => stored(null)).catch(() => {});
+        // The sender has already committed. A delayed notice must never
+        // remove, or cancel writing, a subsequent explicit opt-in.
+        if (event.data === "changed" || event.data === "clear") announce();
       };
     } catch {
       // The local snapshot remains usable when cross-tab messaging is unavailable.
@@ -62,9 +65,14 @@ function offlineSynchronization() {
   return synchronization;
 }
 
-/** Send only invalidation, without sharing schedule or identity data. */
-function invalidateOtherTabs() {
-  offlineSynchronization()?.postMessage("clear");
+/** Send only a change signal, after the shared store has committed. */
+function announceCommittedChange() {
+  announce();
+  try {
+    offlineSynchronization()?.postMessage("changed");
+  } catch {
+    // The durable epoch still protects writes when messaging is unavailable.
+  }
 }
 
 function invalidatePendingWork() {
@@ -83,8 +91,12 @@ function invalidatePendingWork() {
 }
 
 export function subscribeOfflineSchedule(listener: () => void) {
+  if (!listeners.size) window.addEventListener("focus", announce);
   listeners.add(listener);
-  return () => listeners.delete(listener);
+  return () => {
+    listeners.delete(listener);
+    if (!listeners.size) window.removeEventListener("focus", announce);
+  };
 }
 
 export const offlineScheduleRevision = () => storeRevision;
@@ -98,52 +110,105 @@ function enqueue<T>(operation: () => Promise<T>): Promise<T> {
   return result;
 }
 
-/** Validate delayed database opens before creating any transaction or write. */
-function stored(
-  value?: OfflineScheduleSnapshot | null,
+const cancelled = () =>
+  new DOMException("Offline storage cancelled", "AbortError");
+
+/** Keep the epoch and snapshot in one transaction on every tab. */
+function inSnapshotStore<T>(
+  mode: IDBTransactionMode,
+  run: (table: IDBObjectStore, result: (value: T) => void) => void,
   valid?: () => boolean,
-  retain?: (input: unknown) => OfflineScheduleSnapshot | null,
-): Promise<OfflineScheduleSnapshot | null> {
+): Promise<T> {
   return new Promise((resolve, reject) => {
-    const open = indexedDB.open("luminovia-offline-schedule", 1);
-    open.onupgradeneeded = () => open.result.createObjectStore("snapshot");
+    const open = indexedDB.open(databaseName, databaseVersion);
+    let blocked = false;
+    open.onupgradeneeded = () => {
+      if (!open.result.objectStoreNames.contains("snapshot"))
+        open.result.createObjectStore("snapshot");
+    };
+    open.onblocked = () => {
+      blocked = true;
+      reject(new Error("offline_storage_unavailable"));
+    };
     open.onerror = () => reject(new Error("offline_storage_unavailable"));
     open.onsuccess = () => {
       const database = open.result;
-      if (valid && !valid()) {
+      database.onversionchange = () => database.close();
+      if (blocked || (valid && !valid())) {
         database.close();
-        reject(new DOMException("Offline storage cancelled", "AbortError"));
+        reject(cancelled());
         return;
       }
-      const transaction = database.transaction("snapshot", "readwrite");
+      const transaction = database.transaction("snapshot", mode);
       transactions.add(transaction);
-      const table = transaction.objectStore("snapshot"),
-        request =
-          value === undefined
-            ? table.get("current")
-            : value === null
-              ? table.clear()
-              : table.put(value, "current");
-      let result: OfflineScheduleSnapshot | null = value ?? null;
-      request.onsuccess = () => {
-        if (value !== undefined || request.result === undefined) return;
-        result = retain?.(request.result) ?? null;
-        // Validate and remove in the same transaction. A stale read must never
-        // delete a newer snapshot written by a refresh or another tab.
-        if (!result) table.delete("current");
-      };
+      let output: T;
       transaction.oncomplete = () => {
         transactions.delete(transaction);
         database.close();
-        resolve(result);
+        resolve(output);
       };
       transaction.onabort = transaction.onerror = () => {
         transactions.delete(transaction);
         database.close();
-        reject(new DOMException("Offline storage cancelled", "AbortError"));
+        reject(cancelled());
       };
+      run(transaction.objectStore("snapshot"), (value) => (output = value));
     };
   });
+}
+
+function sameOwner(left: SnapshotOwner, right: SnapshotOwner) {
+  return left.actor === right.actor && left.session === right.session;
+}
+
+function storageEpoch(valid: () => boolean) {
+  return inSnapshotStore<string | undefined>(
+    "readonly",
+    (table, result) => {
+      const request = table.get("epoch");
+      request.onsuccess = () => result(request.result);
+    },
+    valid,
+  );
+}
+
+function saveSnapshot(
+  snapshot: OfflineScheduleSnapshot,
+  epoch: string | undefined,
+  valid: () => boolean,
+) {
+  return inSnapshotStore<boolean>(
+    "readwrite",
+    (table, result) => {
+      const request = table.get("epoch");
+      request.onsuccess = () => {
+        const current = request.result === epoch && valid();
+        if (current) table.put(snapshot, "current");
+        result(current);
+      };
+    },
+    valid,
+  );
+}
+
+async function clearSnapshot(owner?: SnapshotOwner) {
+  const removed = await inSnapshotStore<boolean>(
+    "readwrite",
+    (table, result) => {
+      const request = table.get("current");
+      request.onsuccess = () => {
+        const snapshot = offlineScheduleSchema.safeParse(request.result);
+        const scoped =
+          !owner || !snapshot.success || sameOwner(snapshot.data, owner);
+        if (scoped) {
+          table.delete("current");
+          table.put(crypto.randomUUID(), "epoch");
+        }
+        result(scoped);
+      };
+    },
+  );
+  if (removed) announceCommittedChange();
 }
 
 /** Called synchronously BEFORE Auth exposes another identity or clears it. */
@@ -153,46 +218,59 @@ export function synchronizeOfflineActor(
 ) {
   const nextSession = session ?? undefined;
   if (identity === actor && sessionBoundary === nextSession) return;
-  const initial = identity === undefined;
+  const previous = identity
+    ? { actor: identity, session: sessionBoundary }
+    : undefined;
   identity = actor;
   sessionBoundary = nextSession;
   invalidatePendingWork();
   if (typeof indexedDB === "undefined") return;
   offlineSynchronization();
-  if (!initial || actor === null) {
-    invalidateOtherTabs();
-    void enqueue(() => stored(null)).catch(() => {});
-    return;
-  }
-  void readOfflineSchedule(actor).catch(() => {});
+  if (previous) void enqueue(() => clearSnapshot(previous)).catch(() => {});
+  if (actor) void readOfflineSchedule(actor).catch(() => {});
 }
 
-/** Return only this actor's unexpired snapshot; corrupt or foreign data is cleared. */
+/** Read the current actor's snapshot without deleting another live session's copy. */
 export async function readOfflineSchedule(
   actor: string,
   now?: number,
 ): Promise<OfflineScheduleSnapshot | null> {
   if (identity !== actor) return null;
   const stamp = generation;
+  const owner = { actor, session: sessionBoundary };
   const valid = () => identity === actor && generation === stamp;
   try {
     const result = await enqueue(() =>
-      stored(undefined, valid, (raw) => {
-        const parsed = offlineScheduleSchema.safeParse(raw);
-        if (!parsed.success) return null;
-        const snapshot = parsed.data;
-        const currentTime = now ?? Date.now();
-        const saved = Date.parse(snapshot.saved_at);
-        const expires = Date.parse(snapshot.expires_at);
-        return snapshot.actor === actor &&
-          snapshot.session === sessionBoundary &&
-          expires > currentTime &&
-          saved <= currentTime + 60000 &&
-          expires > saved &&
-          expires - saved <= 7 * 86400000
-          ? snapshot
-          : null;
-      }),
+      inSnapshotStore<OfflineScheduleSnapshot | null>(
+        "readwrite",
+        (table, finish) => {
+          const request = table.get("current");
+          request.onsuccess = () => {
+            const parsed = offlineScheduleSchema.safeParse(request.result);
+            if (!parsed.success) {
+              if (request.result !== undefined) table.delete("current");
+              finish(null);
+              return;
+            }
+            const snapshot = parsed.data;
+            if (!sameOwner(snapshot, owner)) {
+              finish(null);
+              return;
+            }
+            const currentTime = now ?? Date.now();
+            const saved = Date.parse(snapshot.saved_at);
+            const expires = Date.parse(snapshot.expires_at);
+            const fresh =
+              expires > currentTime &&
+              saved <= currentTime + 60000 &&
+              expires > saved &&
+              expires - saved <= 7 * 86400000;
+            if (!fresh) table.delete("current");
+            finish(fresh ? snapshot : null);
+          };
+        },
+        valid,
+      ),
     );
     return valid() ? result : null;
   } catch (error) {
@@ -201,12 +279,21 @@ export async function readOfflineSchedule(
   }
 }
 
-/** Clear every snapshot and abort pending requests, including while offline. */
-export async function clearOfflineSchedule() {
+/** Clear the current session's snapshot and fence older writes from every tab. */
+export async function clearOfflineSchedule(expected?: Session | null) {
+  if (
+    expected !== undefined &&
+    (!expected ||
+      expected.user.id !== identity ||
+      (sessionCacheBoundary(expected.access_token) ?? undefined) !==
+        sessionBoundary)
+  )
+    return;
+  const owner = identity
+    ? { actor: identity, session: sessionBoundary }
+    : undefined;
   invalidatePendingWork();
-  const clearing = enqueue(() => stored(null));
-  invalidateOtherTabs();
-  await clearing;
+  await enqueue(() => clearSnapshot(owner));
 }
 
 /** Fetch and persist only the initiating native session's fresh teaching snapshot. */
@@ -218,8 +305,11 @@ export async function refreshOfflineSchedule(
   if (identity !== actor) throw new Error("offline_actor_changed");
   const stamp = generation;
   const controller = new AbortController();
+  const valid = () =>
+    !controller.signal.aborted && identity === actor && generation === stamp;
   requests.add(controller);
   try {
+    const epoch = await enqueue(() => storageEpoch(valid));
     const { client, session } = await checkedMutationSession(actor, expected);
     if (
       (sessionCacheBoundary(session.access_token) ?? undefined) !==
@@ -277,13 +367,7 @@ export async function refreshOfflineSchedule(
         stamp !== generation
       )
         throw new DOMException("Offline snapshot cancelled", "AbortError");
-      await stored(
-        snapshot,
-        () =>
-          !controller.signal.aborted &&
-          identity === actor &&
-          stamp === generation,
-      );
+      if (!(await saveSnapshot(snapshot, epoch, valid))) throw cancelled();
       if (
         controller.signal.aborted ||
         identity !== actor ||
@@ -291,7 +375,7 @@ export async function refreshOfflineSchedule(
       )
         throw new DOMException("Offline snapshot cancelled", "AbortError");
     });
-    announce();
+    announceCommittedChange();
     return snapshot;
   } finally {
     requests.delete(controller);

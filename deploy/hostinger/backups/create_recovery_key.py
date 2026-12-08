@@ -7,9 +7,26 @@ import os
 import re
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 from complete_backup import BackupError, private_dir, private_file
+
+
+def classic_keygen_options(keygen):
+    details = subprocess.run([keygen, "--help"], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=10)
+    return ["-pq=false"] if b"-pq=false" in details.stdout else []
+
+
+def derive_recipient(keygen, identity):
+    private_file(identity)
+    result = subprocess.run([keygen, "-y", str(identity)], stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    if result.returncode:
+        raise BackupError("recovery_recipient_derivation_failed")
+    recipient = result.stdout.decode().strip()
+    if not re.fullmatch(r"age1[0-9a-z]{58}", recipient):
+        raise BackupError("unexpected_recovery_recipient")
+    return recipient
 
 
 # Create or verify only an ignored private desktop identity; an existing recipient must match that same identity.
@@ -26,17 +43,19 @@ def create(directory, *, keygen="age-keygen"):
     identity = directory / "recovery.agekey"
     recipient_file = directory / "recipient.txt"
     if not identity.exists():
-        result = subprocess.run([keygen, "--output", str(identity)], stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
-        if result.returncode:
-            raise BackupError("recovery_identity_generation_failed")
-        identity.chmod(0o600)
-    private_file(identity)
-    result = subprocess.run([keygen, "-y", str(identity)], stdout=subprocess.PIPE, stderr=subprocess.PIPE)
-    if result.returncode:
-        raise BackupError("recovery_recipient_derivation_failed")
-    recipient = result.stdout.decode().strip()
-    if not re.fullmatch(r"age1[0-9a-z]{58}", recipient):
-        raise BackupError("unexpected_recovery_recipient")
+        with tempfile.TemporaryDirectory(prefix=".new-identity-", dir=directory) as staging:
+            candidate = Path(staging) / "recovery.agekey"
+            result = subprocess.run([keygen, *classic_keygen_options(keygen), "--output", str(candidate)],
+                                    stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+            if result.returncode:
+                raise BackupError("recovery_identity_generation_failed")
+            candidate.chmod(0o600)
+            derive_recipient(keygen, candidate)
+            try:
+                os.link(candidate, identity)
+            except FileExistsError:
+                pass  # Another invocation installed the identity, which still needs verification.
+    recipient = derive_recipient(keygen, identity)
     if recipient_file.exists():
         private_file(recipient_file)
         if recipient_file.read_text().strip() != recipient:

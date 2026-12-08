@@ -99,7 +99,7 @@ function response(data: unknown) {
 
 async function raw() {
   return new Promise<unknown>((resolve, reject) => {
-    const open = indexedDB.open("luminovia-offline-schedule", 1);
+    const open = indexedDB.open("luminovia-offline-schedule");
     open.onerror = reject;
     open.onsuccess = () => {
       const database = open.result,
@@ -219,6 +219,20 @@ it("cannot load the schedule of a different assurance level or session for the s
   expect(await raw()).toBeUndefined();
 });
 
+it("keeps a fresh schedule when an older session's view asks to clear it", async () => {
+  const first = "f03078ee-adbb-4d4f-a5a3-aaf83d6dc285";
+  const next = "f03078ee-adbb-4d4f-a5a3-aaf83d6dc286";
+  const current = nativeSession(next, "aal1", "new");
+  synchronizeOfflineActor(owner, `${next}:aal1`);
+  mocks.getSession.mockResolvedValue({
+    data: { session: current },
+    error: null,
+  });
+  const saved = await refreshOfflineSchedule(owner, current);
+  await clearOfflineSchedule(nativeSession(first, "aal1", "old"));
+  expect(await readOfflineSchedule(owner)).toEqual(saved);
+});
+
 it("receives an invalidation in a cold signed-in tab before it sends its own clear", async () => {
   await refreshOfflineSchedule(owner, ownerSession);
   const writerChannel = BroadcastChannelFixture.latest;
@@ -233,7 +247,8 @@ it("receives an invalidation in a cold signed-in tab before it sends its own cle
     expect(receiver?.messages).toEqual([]);
     const invalidate = vi.fn();
     const unsubscribe = reader.subscribeOfflineSchedule(invalidate);
-    receiver?.emit("clear");
+    await clearOfflineSchedule();
+    receiver?.emit(writerChannel?.messages.at(-1));
     unsubscribe();
     expect(invalidate).toHaveBeenCalledOnce();
     expect(await reader.readOfflineSchedule(owner)).toBeNull();
@@ -311,16 +326,21 @@ it("explicit deletion cancels an in-flight opt-in and prevents its late write", 
   await expect(saving).rejects.toThrow();
   expect(await raw()).toBeUndefined();
 });
-it("clears other open tabs without broadcasting private schedule data", async () => {
+it("keeps a fresh opt-in after another tab delivers an earlier clear notification", async () => {
   await refreshOfflineSchedule(owner, ownerSession);
   const channel = BroadcastChannelFixture.latest;
   expect(channel).toBeDefined();
-  channel?.emit("clear");
-  await vi.waitFor(async () => expect(await raw()).toBeUndefined());
-  expect(await readOfflineSchedule(owner)).toBeNull();
-  expect(channel?.messages.every((message) => message === "clear")).toBe(true);
+  await clearOfflineSchedule();
+  const earlier = channel?.messages.at(-1);
+  response([{ ...event, title: "New fictional opt-in" }]);
+  const snapshot = await refreshOfflineSchedule(owner, ownerSession);
+  channel?.emit(earlier);
+  expect(await readOfflineSchedule(owner)).toEqual(snapshot);
+  expect(channel?.messages.every((message) => message === "changed")).toBe(
+    true,
+  );
 });
-it("cancels a delayed refresh when another tab clears the offline schedule", async () => {
+it("fences a delayed refresh after another tab clears without delivering a message", async () => {
   let finish: (value: unknown) => void = () => {};
   mocks.rpc.mockReturnValue({
     abortSignal: (signal: AbortSignal) => {
@@ -332,11 +352,30 @@ it("cancels a delayed refresh when another tab clears the offline schedule", asy
   });
   const saving = refreshOfflineSchedule(owner, ownerSession);
   await vi.waitFor(() => expect(mocks.signals).toHaveLength(1));
-  BroadcastChannelFixture.latest?.emit("clear");
-  expect(mocks.signals[0].aborted).toBe(true);
+  const writerChannel = BroadcastChannelFixture.latest;
+  vi.resetModules();
+  const clearingTab = await import("./offline-store");
+  clearingTab.synchronizeOfflineActor(owner);
+  await clearingTab.clearOfflineSchedule();
+  BroadcastChannelFixture.latest = writerChannel;
   finish({ data: [event], error: null });
   await expect(saving).rejects.toThrow();
   expect(await raw()).toBeUndefined();
+});
+it("keeps a valid version-one snapshot when adding the shared epoch", async () => {
+  const snapshot = await refreshOfflineSchedule(owner, ownerSession);
+  vi.stubGlobal("indexedDB", new IDBFactory());
+  await new Promise<void>((resolve, reject) => {
+    const open = indexedDB.open("luminovia-offline-schedule", 1);
+    open.onupgradeneeded = () =>
+      open.result.createObjectStore("snapshot").put(snapshot, "current");
+    open.onerror = reject;
+    open.onsuccess = () => {
+      open.result.close();
+      resolve();
+    };
+  });
+  expect(await readOfflineSchedule(owner)).toEqual(snapshot);
 });
 it("checks generation inside a late IDB open callback before creating a write transaction", async () => {
   const original = indexedDB.open.bind(indexedDB);

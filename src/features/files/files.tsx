@@ -110,6 +110,7 @@ export function FileUpload({
   onDone?: (document: PortalDocument) => void;
 }) {
   const { t } = useTranslation("files");
+  const { session } = useAuth();
   const online = useOnline();
   const client = useQueryClient();
   const inputId = useId();
@@ -127,6 +128,15 @@ export function FileUpload({
     mutationFn: async () => {
       if (!file) throw new Error("file_size");
       requireOnline();
+      const expectedSession = context.expectedSession ?? session;
+      if (!expectedSession) throw new Error("authentication_required");
+      const attempt = {
+        ...context,
+        ...(sourceSha256 && { scope: sourceScope }),
+        clientId: clientId.current,
+        expectedActor: context.expectedActor ?? expectedSession.user.id,
+        expectedSession,
+      };
       if (sourceSha256) {
         const bytes = await crypto.subtle.digest(
           "SHA-256",
@@ -137,15 +147,7 @@ export function FileUpload({
         ).join("");
         if (checksum !== sourceSha256) throw new Error("source_mismatch");
       }
-      return await uploadDocument(
-        file,
-        {
-          ...context,
-          ...(sourceSha256 && { scope: sourceScope }),
-          clientId: clientId.current,
-        },
-        setProgress,
-      );
+      return await uploadDocument(file, attempt, setProgress);
     },
     onSuccess: async (document) => {
       // An initial in-flight list or version read can predate this committed

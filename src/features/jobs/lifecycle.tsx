@@ -31,6 +31,7 @@ import { portalInternalEdition } from "../../lib/installation-brand";
 import type { Job } from "../../lib/types";
 import { Button } from "../../components/ui/button";
 import { Dialog } from "../../components/ui/dialog";
+import { PublicationReviewDialog } from "./publication-review-dialog";
 import { ErrorState, Field, Loading, Notice } from "../../components/common";
 import {
   cancelAssignment,
@@ -181,7 +182,10 @@ export function JobLifecyclePanel({
   const canChangeStatus =
     !hasConfirmedLecturer && (!cancelled || job.status !== "archived");
   const canReviewPublication =
-    info.can_manage && job.status === "draft" && !cancelled && canChangeStatus;
+    info.can_manage &&
+    (job.status === "draft" || job.status === "archived") &&
+    !cancelled &&
+    canChangeStatus;
   const publicationChanged =
     publication !== null &&
     (!canReviewPublication || publication.version !== info.version);
@@ -552,37 +556,22 @@ export function JobLifecyclePanel({
       ) : (
         publicationOptions
       )}
-      <Dialog
-        open={publication !== null}
-        onOpenChange={(open) => {
-          if (!open) setPublication(null);
+      <PublicationReviewDialog
+        title={publication?.title ?? null}
+        online={online}
+        pending={change.isPending}
+        stale={publicationChanged}
+        failed={change.isError}
+        close={() => setPublication(null)}
+        confirm={() => {
+          if (publication && !publicationChanged)
+            change.mutate({
+              job: job.id,
+              action: "published",
+              version: publication.version,
+            });
         }}
-        closeDisabled={change.isPending}
-        title={t("reviewPublication")}
-        description={t("reviewPublicationHint")}
-      >
-        <p>
-          <strong>{publication?.title}</strong>
-        </p>
-        {publicationChanged && <Notice kind="error">{t("stale")}</Notice>}
-        {change.isError && <Notice kind="error">{t("failed")}</Notice>}
-        <Button
-          type="button"
-          disabled={
-            !publication || publicationChanged || !online || change.isPending
-          }
-          onClick={() => {
-            if (publication && !publicationChanged)
-              change.mutate({
-                job: job.id,
-                action: "published",
-                version: publication.version,
-              });
-          }}
-        >
-          {t("published")}
-        </Button>
-      </Dialog>
+      />
       <Dialog
         open={Boolean(confirmation)}
         onOpenChange={(open) => {

@@ -316,8 +316,14 @@ export function CourseEnrolmentsPanel({
                     throw new Error("invalid participant ID");
                   return id;
                 }}
-                save={(id, key) =>
-                  importTableRow(key, "enrolment", { id }, course.id)
+                save={(id, key, accessToken) =>
+                  importTableRow(
+                    accessToken,
+                    key,
+                    "enrolment",
+                    { id },
+                    course.id,
+                  )
                 }
                 refresh={refreshEnrolments}
               />

@@ -199,5 +199,19 @@ await withTestDatabase("job_publication_window", async ({ sql, actor }) => {
     "the worker rechecks reviewer authority",
   );
   assert.equal(await ownsOffer(outsider, revokedPlan), false);
+
+  // An older request transaction may be resumed after a cutoff. The confirmed
+  // allocation must use the current time, including on an already-open offer.
+  await takeoverLecturerFixtures(sql, [outsider]);
+  const timing = JSON.parse((await sql(`begin;
+    update public.jobs set claim_deadline = clock_timestamp() + interval '200 milliseconds'
+    where id=${q(deferred)};
+    set local role authenticated;
+    set local request.jwt.claims=${q(JSON.stringify({sub: outsider, role: "authenticated", aal: "aal1"}))};
+    select pg_sleep(0.25);
+    select public.claim_job(${q(deferred)},${q(randomUUID())},1);
+    commit;`)).trim());
+  assert.equal(timing.status, "unavailable");
+  assert.equal(await sql(`select count(*) from public.job_claims where job_id=${q(deferred)}`), "0");
   console.log("Reviewed publication window SQL checks passed.");
 });

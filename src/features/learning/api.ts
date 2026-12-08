@@ -1,9 +1,18 @@
 import type { H5pAttribution } from "./h5p-import-schema";
 /** Permission-scoped course DTOs and online mutation/download boundaries for the learning workspace. */
-import { queryOptions, useQuery } from "@tanstack/react-query";
+import {
+  infiniteQueryOptions,
+  queryOptions,
+  useQuery,
+} from "@tanstack/react-query";
 import type { Session } from "@supabase/supabase-js";
 import { z } from "zod";
 import { saveBlob } from "../../lib/blob-download";
+import {
+  protectedDownloadTimeout,
+  transferSessionTimeout,
+  withTransferDeadline,
+} from "../../lib/transfer-timeout";
 import { db } from "../../lib/supabase";
 import { throwPagedReadError } from "../../lib/paged-read";
 import { requireOnline, useOnline } from "../../lib/online";
@@ -15,6 +24,7 @@ import type { CourseCurriculum } from "./course-authoring-schema";
 import type { scormCommitPayload } from "./scorm-runtime-schema";
 import type { H5pProgress } from "./h5p-playback-schema";
 import { courseWorkspaceNavigationSchema } from "./course-workspace-navigation-schema";
+import { courseDirectoryPage } from "./course-directory-schema";
 import {
   gradebookPageSize,
   type CourseGradebook,
@@ -221,13 +231,39 @@ export const courseHubQuery = (actor: string) =>
     },
     staleTime: 15000,
   });
-/** Read the current course without the legacy attendance grid. Registers load their own selected session. */
+type CourseDirectoryCursor = z.infer<typeof courseDirectoryPage>["next_cursor"];
+
+/** Page the catalogue, including search, without loading every course and course detail. */
+export const courseDirectoryQuery = (actor: string, search: string) =>
+  infiniteQueryOptions({
+    queryKey: [...courseHubQuery(actor).queryKey, "directory", search],
+    initialPageParam: null as CourseDirectoryCursor,
+    queryFn: async ({ pageParam, signal }) => {
+      const { data, error, status } = await db()
+        .rpc("my_course_workspaces", {
+          p_after_starts_at: pageParam?.at ?? null,
+          p_after_id: pageParam?.id ?? null,
+          p_search: search || null,
+        })
+        .abortSignal(signal);
+      if (error) throwPagedReadError(error, status);
+      return courseDirectoryPage.parse(data);
+    },
+    getNextPageParam: (page) => page.next_cursor ?? undefined,
+    staleTime: 15000,
+    retry: false,
+  });
+
+/** Read the workspace with separate on-demand register and reviewed-file option reads. */
 export const courseWorkspaceQuery = (actor: string, run: string) =>
   queryOptions({
     queryKey: courseWorkspaceKey(actor, run),
     queryFn: async ({ signal }) => {
       const { data, error } = await db()
-        .rpc("course_workspace", { p_run_id: run, p_projection: "browser" })
+        .rpc("course_workspace", {
+          p_run_id: run,
+          p_projection: "browser_compact",
+        })
         .abortSignal(signal);
       if (error) throw error;
       return data as CourseWorkspace;
@@ -235,6 +271,32 @@ export const courseWorkspaceQuery = (actor: string, run: string) =>
     staleTime: 15000,
     retry: false,
   });
+const reviewedShareOptions = z.object({
+  share_options: z.array(
+    z.object({
+      id: z.uuid(),
+      name: z.string(),
+      version: z.number().int().positive(),
+    }),
+  ),
+});
+
+/** Read the current eligible versions only when a manager opens their sharing form. */
+export const courseShareOptionsQuery = (actor: string, run: string) =>
+  queryOptions({
+    queryKey: [...courseWorkspaceKey(actor, run), "share-options"] as const,
+    queryFn: async ({ signal }) => {
+      const { data, error } = await db()
+        .rpc("course_workspace", { p_run_id: run, p_projection: "browser" })
+        .abortSignal(signal);
+      if (error) throw error;
+      return reviewedShareOptions.parse(data).share_options;
+    },
+    gcTime: 0,
+    staleTime: 0,
+    retry: false,
+  });
+
 /** Small, current permission projection for links into the selected course. */
 export const courseWorkspaceNavigationQuery = (actor: string, run: string) =>
   queryOptions({
@@ -556,53 +618,66 @@ export type PortalDocumentRequest =
   | { kind: "earnings_statement"; from: string; until: string; all?: boolean };
 
 /** Fetch protected exact bytes and recheck the initiating native session before release. */
-export async function readPortalDocument(
+export function readPortalDocument(
   request: PortalDocumentRequest,
-  signal?: AbortSignal,
+  caller?: AbortSignal,
   actor?: string,
   expectedSession?: Session,
 ) {
-  requireOnline();
-  const client = db();
-  const initial = await client.auth.getSession();
-  const before = initial.data.session;
-  if (initial.error || !before) throw new Error("authentication_required");
-  if (
-    (actor && before.user.id !== actor) ||
-    (expectedSession && !matchesNativeSession(expectedSession, before))
-  )
-    throw new Error("account_changed");
-  const response = await fetch(
-    `${import.meta.env.VITE_SUPABASE_URL}/functions/v1/course-documents`,
-    {
-      method: "POST",
-      headers: {
-        Authorization: `Bearer ${before.access_token}`,
-        apikey: import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY,
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify(request),
-      cache: "no-store",
-      signal,
+  return withTransferDeadline(
+    caller,
+    protectedDownloadTimeout,
+    async (signal) => {
+      requireOnline();
+      const client = db();
+      const initial = await withTransferDeadline(
+        signal,
+        transferSessionTimeout,
+        () => client.auth.getSession(),
+      );
+      signal.throwIfAborted();
+      const before = initial.data.session;
+      if (initial.error || !before) throw new Error("authentication_required");
+      if (
+        (actor && before.user.id !== actor) ||
+        (expectedSession && !matchesNativeSession(expectedSession, before))
+      )
+        throw new Error("account_changed");
+      const response = await fetch(
+        `${import.meta.env.VITE_SUPABASE_URL}/functions/v1/course-documents`,
+        {
+          method: "POST",
+          headers: {
+            Authorization: `Bearer ${before.access_token}`,
+            apikey: import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY,
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify(request),
+          cache: "no-store",
+          signal,
+        },
+      );
+      if (!response.ok) {
+        const failure = await response.json().catch(() => null);
+        throw new Error(
+          failure?.error === "unsupported_glyph"
+            ? "unsupported_glyph"
+            : "course_document_unavailable",
+        );
+      }
+      const blob = await response.blob();
+      signal.throwIfAborted();
+      const current = await withTransferDeadline(
+        signal,
+        transferSessionTimeout,
+        () => client.auth.getSession(),
+      );
+      signal.throwIfAborted();
+      if (current.error || !matchesNativeSession(before, current.data.session))
+        throw new Error("account_changed");
+      return blob;
     },
   );
-  if (!response.ok) {
-    const failure = await response.json().catch(() => null);
-    throw new Error(
-      failure?.error === "unsupported_glyph"
-        ? "unsupported_glyph"
-        : "course_document_unavailable",
-    );
-  }
-  const blob = await response.blob();
-  const current = await client.auth.getSession();
-  if (
-    signal?.aborted ||
-    current.error ||
-    !matchesNativeSession(before, current.data.session)
-  )
-    throw new Error("account_changed");
-  return blob;
 }
 
 /** Commit runtime state under the verified launch session and require the next revision. */

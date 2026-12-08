@@ -248,6 +248,42 @@ it("refreshes the learner's released result as they enter and revisit the result
   expect(fake.rpc).toHaveBeenCalledTimes(2);
 });
 
+it("opens a released sitting directly without fetching the newest sitting", async () => {
+  backend({
+    ...beforeOpening,
+    versions: [
+      ...beforeOpening.versions,
+      { revision: 2, title: "Later sitting", published_at: now },
+    ],
+    review: {
+      ...reviewSnapshot(2, [17], "Released feedback for the earlier sitting"),
+      released_at: now,
+    },
+  });
+  const client = new QueryClient();
+  render(
+    <QueryClientProvider client={client}>
+      <CourseTextExam
+        actor="learner"
+        course={run}
+        zone="Australia/Brisbane"
+        mode="review"
+        initialRevision={1}
+        initiallyOpen
+      />
+    </QueryClientProvider>,
+  );
+  expect(
+    await screen.findByText("Released feedback for the earlier sitting"),
+  ).toBeVisible();
+  expect(fake.rpc).toHaveBeenCalledExactlyOnceWith("course_text_exam", {
+    p_run_id: run,
+    p_revision: 1,
+    p_learner_id: null,
+    p_offset: 0,
+  });
+});
+
 it("allows reading an active exam during licence grace and disables editing", async () => {
   backend({
     ...beforeOpening,

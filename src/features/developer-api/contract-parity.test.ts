@@ -593,6 +593,11 @@ describe("private calendar contracts", () => {
     expect(requestSchema(prefix + "export_my_calendar")).toMatchObject({
       required: ["p_from", "p_until"],
     });
+    expect(
+      paths[prefix + "export_my_calendar"].post.responses["500"],
+    ).toMatchObject({
+      description: expect.stringContaining("54000"),
+    });
     expect(requestSchema(prefix + "import_my_calendar")).toMatchObject({
       properties: { p_events: { minItems: 1, maxItems: 500 } },
     });
@@ -1114,6 +1119,7 @@ describe("documented Premium course and spending operations", () => {
             schema: {
               required: [],
               properties: { p_request_id: { type: "string", format: "uuid" } },
+              dependentRequired: { p_request_id: ["p_organisation_id"] },
             },
           },
         },
@@ -1131,6 +1137,14 @@ describe("documented Premium course and spending operations", () => {
         },
       },
     });
+    expect(
+      paths["/rest/v1/rpc/set_company_lecturer"].post.responses,
+    ).toMatchObject({
+      "204": { description: expect.any(String) },
+    });
+    expect(
+      paths["/rest/v1/rpc/set_company_lecturer"].post.responses,
+    ).not.toHaveProperty("200");
     expect(paths["/rest/v1/rpc/cancel_client_request"].post).toMatchObject({
       responses: { "204": { description: expect.any(String) } },
     });
@@ -1634,7 +1648,15 @@ describe("documented Premium course and spending operations", () => {
       [
         {
           properties: {
-            kind: { enum: ["resource", "exam", "completion", "wiki_resource"] },
+            kind: {
+              enum: [
+                "resource",
+                "exam",
+                "completion",
+                "wiki_resource",
+                "attendance_evidence",
+              ],
+            },
           },
           required: ["kind", "id"],
         },
@@ -1800,6 +1822,13 @@ describe("documented Premium course and spending operations", () => {
           "multipart/form-data": {
             schema: {
               required: ["file", "client_id"],
+              dependentRequired: { assignment_id: ["course_run_id"] },
+              dependentSchemas: {
+                course_run_id: {
+                  required: ["course_run_id", "client_id", "file"],
+                  properties: { assignment_id: { format: "uuid" } },
+                },
+              },
               properties: {
                 message_only: { const: "true" },
                 course_chat: { const: "true" },

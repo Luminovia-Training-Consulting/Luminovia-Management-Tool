@@ -6,6 +6,7 @@ import {
   examInstant,
   examResultsSchema,
   examScore,
+  timedExamNavigationSchema,
   timedExamSchema,
 } from "../learning/timed-exam-schema.ts";
 
@@ -56,9 +57,12 @@ export function timedExamPaths(academy: boolean) {
     "/rest/v1/rpc/course_exam_state": post(
       "course_exam_state",
       "Read the current examination state",
-      "Shows timed exam metadata within the caller’s scope. For a learner in an open window, student_paper_available confirms whether their current published paper passed the file checks. can_submit also requires current enrolment and write authority. It is false until a paper is available. Participant draft grades and submitted files appear only to authorised graders.",
-      z.strictObject(run),
-      timedExamSchema.nullable(),
+      "Shows timed exam metadata within the caller’s scope. Set p_projection to navigation for availability and grading flags. The default response contains the permitted exam details. For a learner in an open window, student_paper_available confirms whether their current published paper passed the file checks. can_submit also requires current enrolment and write authority. It is false until a paper is available. Participant draft grades and submitted files appear only to authorised graders. GET and HEAD use the same named arguments and course scope.",
+      z.strictObject({
+        ...run,
+        p_projection: z.literal("navigation").optional(),
+      }),
+      z.union([timedExamSchema, timedExamNavigationSchema]).nullable(),
     ),
     "/rest/v1/rpc/save_course_exam_schedule": post(
       "save_course_exam_schedule",
@@ -121,7 +125,7 @@ export function timedExamPaths(academy: boolean) {
     "/rest/v1/rpc/published_course_exam_results": post(
       "published_course_exam_results",
       "Read published examination results",
-      "Use the current account or an explicitly scoped participant. The optional organisation limits the result set. For one course, send its p_run_id and include p_user_id and p_organisation_id with UUIDs or explicit nulls. Returns currently authorised published percentages with the arithmetic mean for the selected scope.",
+      "Use the current account or an explicitly scoped participant. The optional organisation limits the result set. GET and HEAD support the history scope. For one course, send a JSON POST with p_run_id and include p_user_id and p_organisation_id with UUIDs or explicit nulls. Returns currently authorised published percentages with the arithmetic mean for the selected scope.",
       z.union([
         z.strictObject({
           p_user_id: z.uuid().nullish(),

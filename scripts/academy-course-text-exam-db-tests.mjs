@@ -207,7 +207,7 @@ for (const edition of ["customer-self-hosted", "customer-managed"]) {
     await action(admin, command("release", 1, 1, { learner_id: learner }));
     assert.deepEqual(
       (await gradeNotices(learner)).map(({ href }) => href),
-      [`/courses/${run}/workspace#course-learning`],
+      [`/courses/${run}/workspace?textExamRevision=1#course-learning`],
     );
     assert.deepEqual(await gradeNotices(admin), []);
     const released = await gradeExport(admin);

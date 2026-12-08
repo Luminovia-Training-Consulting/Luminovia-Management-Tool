@@ -52,9 +52,24 @@ vi.mock("../../lib/supabase", () => ({
     rpc: state.rpc,
     from: () => {
       let id = "";
+      let size = 1000;
+      let before: string | undefined;
+      let cursorId: string | undefined;
       const chain: Record<string, unknown> = {};
       for (const name of ["select", "is", "eq", "order", "abortSignal"])
         chain[name] = () => chain;
+      chain.range = (start: number, end: number) => {
+        size = end - start + 1;
+        return chain;
+      };
+      chain.lte = (_field: string, value: string) => {
+        before = value;
+        return chain;
+      };
+      chain.or = (filter: string) => {
+        cursorId = filter.split(",id.lt.")[1];
+        return chain;
+      };
       chain.eq = (field: string, value: string) => {
         if (field === "id") id = value;
         return chain;
@@ -63,7 +78,17 @@ vi.mock("../../lib/supabase", () => ({
       chain.then = (resolve: (value: unknown) => unknown) => {
         const result = state.reads();
         return Promise.resolve(
-          result ?? { data: documents.slice(0, 1000), error: null },
+          result ?? {
+            data: documents
+              .filter(
+                (row) =>
+                  !before ||
+                  row.created_at < before ||
+                  (row.created_at === before && cursorId && row.id < cursorId),
+              )
+              .slice(0, size),
+            error: null,
+          },
         ).then(resolve);
       };
       return chain;

@@ -968,7 +968,7 @@ Deno.test("portfolio evidence binds the exact revision and never streams after r
                 size_bytes: payload.byteLength, sha256: hash,
             }, error: null};
         },
-        retainedPath: async (file, checksum) => {
+        portfolioPath: async (file, checksum) => {
             assert(file === version && checksum === hash);
             return "private-test-path";
         },

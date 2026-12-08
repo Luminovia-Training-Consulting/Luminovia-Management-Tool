@@ -165,7 +165,7 @@ export const operationsRpcDocumentation = {
   publish_client_request: {
     summary: "Publish a company request as a role-priced teaching offer",
     description:
-      "Requires finance.gross.read. The request must belong to an active company and contain future sessions. The server creates the course and offer using configured compensation rates or an explicit platform share. Repeat the same publication options for the same job ID while the options and offer still match. Changing the publication terms requires the relevant job workflow.",
+      "Requires finance.gross.read. The request must belong to an active company and contain future sessions. The server creates the course and offer using configured compensation rates or an explicit platform share. For new publications, repeat the original options to recover the same job ID after later changes to the offer. Older publication receipts require matching stored offer values. Changing the publication terms requires the relevant job workflow.",
     parameters: {
       p_request_id: id,
       p_platform_percent: {
@@ -185,7 +185,8 @@ export const operationsRpcDocumentation = {
       p_requires_contract: { type: "boolean", default: true },
       p_claim_deadline: {
         default: null,
-        description: "Optional future deadline with an explicit offset.",
+        description:
+          "Optional deadline with an explicit offset. On first publication it must be in the future and at or before the first session.",
       },
     },
     result: id,

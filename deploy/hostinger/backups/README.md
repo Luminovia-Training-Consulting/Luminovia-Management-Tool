@@ -42,7 +42,7 @@ python3 deploy/hostinger/backups/create_recovery_key.py \
   --directory .local/hostinger/complete-backup-key
 ```
 
-This requires the official `age-keygen` executable. The helper refuses root execution, nonignored destinations, key replacement or a mismatched existing recipient. It prints no key material. `recovery.agekey` and `recipient.txt` have mode 0600; their parent is mode 0700. Preserve an additional independent secure copy of the identity: losing it makes encrypted sets unrecoverable.
+The helper uses classic X25519 with the official `age-keygen` executable, including Age releases whose default generates a hybrid identity. It refuses root execution, nonignored destinations, key replacement or a mismatched existing recipient. If a previous run left an unsupported identity, preserve it and use a new ignored directory. It prints no key material. `recovery.agekey` and `recipient.txt` have mode 0600; their parent is mode 0700. Preserve an additional independent secure copy of the identity: losing it makes encrypted sets unrecoverable.
 
 **Copy only `recipient.txt` to the VPS** at `/opt/luminovia-portal/private/backups/recipient.txt`, root-owned 0600. Never copy `recovery.agekey` to the server, a release artifact, GitHub Actions or an archive. The VPS stores only the public X25519 recipient. Key rotation requires preserving the old identity for old retained backups.
 

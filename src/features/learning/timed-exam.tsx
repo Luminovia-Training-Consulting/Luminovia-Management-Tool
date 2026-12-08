@@ -6,6 +6,7 @@ import { Button } from "../../components/ui/button";
 import { Dialog } from "../../components/ui/dialog";
 import { Field, Notice } from "../../components/common";
 import { dateTime, zonedInstantForScheduleEdit } from "../../lib/dates";
+import { useDeadlineClock } from "../../lib/deadline-clock";
 import { requireOnline, useOnline } from "../../lib/online";
 import { db } from "../../lib/supabase";
 import { acceptedFiles, uploadCourseSubmission } from "../files/api";
@@ -35,40 +36,78 @@ const times = [
   ["ends_at", "ends"],
 ] as const;
 
+type ExamDate = (typeof times)[number][0];
+type ScheduleDraft = {
+  version: number;
+  zone: string;
+  original: Pick<ExamBody, ExamDate> | null;
+  title: string;
+  minimum: string;
+  dates: Record<ExamDate, string>;
+};
+
+/** Preserve the original instants while this reviewer edits their local minutes. */
+function examScheduleDraft(
+  zone: string,
+  exam?: TimedExam | null,
+): ScheduleDraft {
+  const original = exam
+    ? {
+        visible_from: exam.visible_from,
+        starts_at: exam.starts_at,
+        ends_at: exam.ends_at,
+      }
+    : null;
+  const local = (key: ExamDate) =>
+    original
+      ? DateTime.fromISO(original[key], { zone }).toFormat("yyyy-MM-dd'T'HH:mm")
+      : "";
+  return {
+    version: exam?.version ?? 0,
+    zone,
+    original,
+    title: exam?.title ?? "",
+    minimum: String(exam?.pass_percent ?? 50),
+    dates: {
+      visible_from: local("visible_from"),
+      starts_at: local("starts_at"),
+      ends_at: local("ends_at"),
+    },
+  };
+}
+
 export function ExamSchedule({
   actor,
   run,
   zone,
   exam,
+  ready,
 }: {
   actor: string;
   run: string;
   zone: string;
   exam?: TimedExam | null;
+  ready: boolean;
 }) {
   const { t } = useTranslation("timedExam");
   const id = useId();
   const client = useQueryClient();
   const online = useOnline();
-  const [title, setTitle] = useState(exam?.title ?? "");
-  const [minimum, setMinimum] = useState(String(exam?.pass_percent ?? 50));
-  const [dates, setDates] = useState(() =>
-    Object.fromEntries(
-      times.map(([key]) => [
-        key,
-        exam
-          ? DateTime.fromISO(exam[key], { zone }).toFormat("yyyy-MM-dd'T'HH:mm")
-          : "",
-      ]),
-    ),
-  );
+  const [draft, setDraft] = useState<ScheduleDraft>();
+  const form = draft ?? examScheduleDraft(zone, exam);
+  const reload = () =>
+    client.invalidateQueries(
+      { queryKey: timedExamKey(actor, run), exact: true },
+      { throwOnError: true },
+    );
   const save = useMutation({
-    mutationFn: async () => {
+    mutationFn: async (reviewed: ScheduleDraft) => {
       requireOnline();
+      const { dates, original, zone, title, minimum, version } = reviewed;
       const window = Object.fromEntries(
         times.map(([key]) => [
           key,
-          zonedInstantForScheduleEdit(dates[key], zone, exam?.[key], zone),
+          zonedInstantForScheduleEdit(dates[key], zone, original?.[key], zone),
         ]),
       );
       const { visible_from, starts_at, ends_at } = window;
@@ -88,34 +127,59 @@ export function ExamSchedule({
         p_starts_at: input.starts_at,
         p_ends_at: input.ends_at,
         p_pass_percent: input.pass_percent,
-        p_version: exam?.version ?? 0,
+        p_version: version,
       });
       if (error || data !== true) throw error ?? new Error("unconfirmed");
     },
-    onSuccess: () =>
-      Promise.all([
-        client.invalidateQueries({ queryKey: timedExamKey(actor, run) }),
+    onSuccess: async (_result, reviewed) => {
+      await Promise.all([
+        client.invalidateQueries({
+          queryKey: timedExamKey(actor, run),
+          exact: true,
+        }),
         client.invalidateQueries({ queryKey: courseWorkspaceKey(actor, run) }),
-      ]),
+      ]);
+      setDraft((current) => (current === reviewed ? undefined : current));
+    },
   });
+  const review = useMutation({
+    mutationFn: reload,
+    onSuccess: () => {
+      setDraft(undefined);
+      save.reset();
+    },
+  });
+  const stopped = exam?.published === true;
+  const busy = save.isPending || review.isPending;
+  const conflict =
+    (draft !== undefined &&
+      (draft.version !== (exam?.version ?? 0) || draft.zone !== zone)) ||
+    (typeof save.error === "object" &&
+      save.error !== null &&
+      "code" in save.error &&
+      save.error.code === "PT409");
+  const canSave = online && !busy && !conflict && !stopped;
+  if (!ready) return null;
   return (
     <form
       className="panel learning-panel"
       onSubmit={(event) => {
         event.preventDefault();
-        save.mutate();
+        if (canSave) save.mutate(form);
       }}
     >
-      <h2>{t("title")}</h2>
+      <h2>{t(stopped ? "schedule" : "title")}</h2>
       <p>
-        {t("hint")} ({zone})
+        {t("hint")} ({form.zone})
       </p>
+      {stopped && <Notice>{t("published")}</Notice>}
       <Field id={id + "-name"} label={t("paperName")}>
         <input
           required
           maxLength={160}
-          value={title}
-          onChange={(event) => setTitle(event.target.value)}
+          readOnly={stopped || busy}
+          value={form.title}
+          onChange={(event) => setDraft({ ...form, title: event.target.value })}
         />
       </Field>
       <div className="form-row">
@@ -124,12 +188,13 @@ export function ExamSchedule({
             <input
               required
               type="datetime-local"
-              value={dates[key]}
+              readOnly={stopped || busy}
+              value={form.dates[key]}
               onChange={(event) =>
-                setDates((current) => ({
-                  ...current,
-                  [key]: event.target.value,
-                }))
+                setDraft({
+                  ...form,
+                  dates: { ...form.dates, [key]: event.target.value },
+                })
               }
             />
           </Field>
@@ -141,13 +206,39 @@ export function ExamSchedule({
             min={0}
             max={100}
             step={1}
-            value={minimum}
-            onChange={(event) => setMinimum(event.target.value)}
+            readOnly={stopped || busy}
+            value={form.minimum}
+            onChange={(event) =>
+              setDraft({ ...form, minimum: event.target.value })
+            }
           />
         </Field>
       </div>
-      <Button disabled={!online || save.isPending}>{t("save")}</Button>
-      {save.isError && <Notice kind="error">{t("failed")}</Notice>}
+      {!stopped && <Button disabled={!canSave}>{t("save")}</Button>}
+      {conflict && (
+        <Notice kind="error">
+          <p>{t("scheduleConflict")}</p>
+          <Button
+            type="button"
+            variant="secondary"
+            disabled={!online || busy}
+            onClick={() => review.mutate()}
+          >
+            {t("reloadSchedule")}
+          </Button>
+        </Notice>
+      )}
+      {(review.isError || (save.isError && !conflict)) && (
+        <Notice kind="error">
+          {t(
+            save.error instanceof Error &&
+              save.error.message === "invalid_exam_time"
+              ? "invalidScheduleTime"
+              : "failed",
+          )}
+        </Notice>
+      )}
+      {!draft && save.isSuccess && <Notice>{t("saved")}</Notice>}
     </form>
   );
 }
@@ -327,6 +418,7 @@ export function LearnerExam({
   const [prepared, setPrepared] = useState<string>();
   const [receipt, setReceipt] = useState<string>();
   const [confirmation, setConfirmation] = useState<string | null>(null);
+  const [observed, setObserved] = useState(Date.now);
   const refresh = () =>
     client.invalidateQueries({ queryKey: timedExamKey(actor, run) });
   const upload = useMutation({
@@ -361,13 +453,22 @@ export function LearnerExam({
   const submitted = receipt ?? exam.submitted_at;
   const busy = upload.isPending || submit.isPending;
   const deadline = exam.learner_ends_at ?? exam.ends_at;
-  const expired = now >= Date.parse(deadline);
-  const available = online && exam.can_submit && !expired;
-  const waiting = expired
+  const end = Date.parse(deadline);
+  const clock = Math.max(now, observed);
+  const closed = exam.published || clock >= end;
+  const available = online && exam.open && exam.can_submit && !closed;
+  // Match the visible minute countdown and close the form at the exact deadline,
+  // even when a fresh exam or workspace response is still in flight.
+  const remainingMinutes = Math.ceil((end - clock) / 60_000);
+  useDeadlineClock(
+    available && !submitted ? end - (remainingMinutes - 1) * 60_000 : Infinity,
+    setObserved,
+  );
+  const waiting = closed
     ? "ended"
-    : !exam.open
+    : !exam.open && clock < Date.parse(exam.starts_at)
       ? "upcoming"
-      : exam.student_paper_available === false
+      : exam.open && online && exam.student_paper_available === false
         ? "waitForPaper"
         : "submissionUnavailable";
   const reviewed =
@@ -381,14 +482,14 @@ export function LearnerExam({
         {dateTime(deadline, i18n.language, zone)} ({zone})
       </p>
       {available && !submitted && (
-        <ExamTimeRemaining deadline={deadline} now={now} />
+        <ExamTimeRemaining deadline={deadline} now={clock} />
       )}
       {submitted ? (
         <Notice>
           {t("submitted", { date: dateTime(submitted, i18n.language, zone) })}
         </Notice>
       ) : !available ? (
-        <p>{t(waiting)}</p>
+        <p role="status">{t(waiting)}</p>
       ) : (
         <>
           <form

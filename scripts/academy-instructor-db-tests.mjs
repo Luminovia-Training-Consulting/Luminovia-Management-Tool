@@ -509,6 +509,16 @@ const checkCourseAccess = async ({ sql, actor }, edition) => {
     }
   };
   await assertDocumentedGate();
+  const curriculum = JSON.parse(await call(admin, "course_content_studio", [run], "GET"));
+  assert.equal(curriculum.published_version, 0);
+  const curriculumDraft = JSON.parse(await call(admin, "course_content_action", [
+    run, "save_draft", JSON.stringify({
+      published_version: 0,
+      draft_version: 0,
+      content: { modules: [] },
+    }),
+  ]));
+  assert.equal(curriculumDraft.draft_version, 1);
   await assert.rejects(workspaces(guest), /42501/);
   for (const role of ["anon", "service_role"]) {
     await assert.rejects(

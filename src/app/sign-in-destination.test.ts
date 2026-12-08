@@ -55,6 +55,26 @@ it.each([
   expect(academySignInDestination(path)).toBeUndefined();
 });
 
+it("retains an exact text-exam sitting only in the edition's result section", () => {
+  const portal = `/courses/${id}/workspace?textExamRevision=3#course-exam-results`;
+  const academy = `/courses/${id}/workspace?textExamRevision=3#course-learning`;
+  expect(portalSignInDestination(portal)).toBe(portal);
+  expect(academySignInDestination(academy)).toBe(academy);
+  expect(portalSignInDestination(academy)).toBeUndefined();
+  expect(academySignInDestination(portal)).toBeUndefined();
+  for (const invalid of [
+    "0",
+    "-1",
+    "1.5",
+    "01",
+    "2147483648",
+    "1&textExamRevision=2",
+  ])
+    expect(
+      portalSignInDestination(portal.replace("=3", `=${invalid}`)),
+    ).toBeUndefined();
+});
+
 it("keeps Academy admission and administrative routes separate from the internal portal", () => {
   expect(academySignInDestination("/support/access")).toBe("/support/access");
   expect(academySignInDestination("/administration/mail")).toBe(

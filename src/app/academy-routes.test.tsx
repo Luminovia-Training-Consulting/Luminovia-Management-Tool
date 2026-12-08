@@ -16,7 +16,7 @@ import i18n from "../lib/i18n";
 import type { AcademyBrandLinks } from "../features/branding/academy-brand-links-schema";
 import type { AcademyBrandingSettings } from "../features/branding/academy-branding-schema";
 import type { CourseWorkspace } from "../features/learning/api";
-import { App } from "./app";
+import { App, PortalUpdateProvider } from "./app";
 
 vi.mock("@edition-routes", () => import("./academy-routes"));
 vi.mock("@edition-help", () => import("../features/help/academy-catalog"));
@@ -193,7 +193,9 @@ function open(path = "/") {
   const app = () => (
     <QueryClientProvider client={client}>
       <MemoryRouter initialEntries={[path]}>
-        <App />
+        <PortalUpdateProvider>
+          <App />
+        </PortalUpdateProvider>
       </MemoryRouter>
     </QueryClientProvider>
   );
@@ -1711,7 +1713,7 @@ it.each([
     );
     expect(fake.rpc).toHaveBeenCalledWith("course_workspace", {
       p_run_id: id,
-      p_projection: "browser",
+      p_projection: "browser_compact",
     });
     expect(screen.getByRole("link", { name: link })).toHaveAttribute(
       "aria-current",

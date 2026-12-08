@@ -913,10 +913,10 @@ await withTestDatabase("course_test", async ({sql, actor}) => {
                 ],
             }]);
             const rescheduled = await read();
-            assert.notEqual(rescheduled.sessions[1].ends_at, updated.sessions[1].ends_at);
-            const oldSessionIds = new Set(updated.sessions.map(({source_course_session_id}) => source_course_session_id));
-            assert.ok(rescheduled.sessions.every(({source_course_session_id}) =>
-                !oldSessionIds.has(source_course_session_id)));
+            assert.deepEqual(rescheduled.sessions[0], updated.sessions[0]);
+            assert.equal(rescheduled.sessions[1].starts_at, updated.sessions[1].starts_at);
+            assert.equal(Date.parse(rescheduled.sessions[1].ends_at), Date.parse("2060-02-02T15:00:00Z"));
+            assert.notEqual(rescheduled.sessions[1].source_course_session_id, updated.sessions[1].source_course_session_id);
         },
     );
     await check(

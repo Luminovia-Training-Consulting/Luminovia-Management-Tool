@@ -1,7 +1,11 @@
 import { queryOptions } from "@tanstack/react-query";
 import { db } from "../../lib/supabase";
 
-import { timedExamSchema, examResultsSchema } from "./timed-exam-schema";
+import {
+  timedExamSchema,
+  timedExamNavigationSchema,
+  examResultsSchema,
+} from "./timed-exam-schema";
 
 export const timedExamKey = (actor: string, course: string) =>
   ["timed-exam", actor, course] as const;
@@ -11,12 +15,31 @@ export const timedExamQuery = (actor: string, course: string) =>
     gcTime: 0,
     refetchInterval: 5000,
     retry: false,
-    queryFn: async () => {
-      const { data, error } = await db().rpc("course_exam_state", {
-        p_run_id: course,
-      });
+    queryFn: async ({ signal }) => {
+      const { data, error } = await db()
+        .rpc("course_exam_state", { p_run_id: course })
+        .abortSignal(signal);
       if (error) throw error;
       return timedExamSchema.nullable().parse(data);
+    },
+  });
+
+/** Follow eligibility and release changes without reading protected detail off-screen. */
+export const timedExamNavigationQuery = (actor: string, course: string) =>
+  queryOptions({
+    queryKey: [...timedExamKey(actor, course), "navigation"] as const,
+    gcTime: 0,
+    refetchInterval: 5000,
+    retry: false,
+    queryFn: async ({ signal }) => {
+      const { data, error } = await db()
+        .rpc("course_exam_state", {
+          p_run_id: course,
+          p_projection: "navigation",
+        })
+        .abortSignal(signal);
+      if (error) throw error;
+      return timedExamNavigationSchema.nullable().parse(data);
     },
   });
 

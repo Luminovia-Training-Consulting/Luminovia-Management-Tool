@@ -128,8 +128,24 @@ it("uses a single batch and provides a server-confirmed status fallback without 
       name: "Fictional accepted course verschieben",
     }),
   ).not.toBeInTheDocument();
+  select.focus();
   await userEvent.selectOptions(select, "published");
+  const review = screen.getByRole("dialog", {
+    name: "Veröffentlichung prüfen",
+  });
+  expect(within(review).getByText("Fictional open course")).toBeVisible();
   expect(select).toHaveValue("draft");
+  expect(
+    state.rpc.mock.calls.some(([name]) => name === "manage_job_offer"),
+  ).toBe(false);
+  await userEvent.keyboard("{Escape}");
+  await waitFor(() => expect(select).toHaveFocus());
+  await userEvent.selectOptions(select, "published");
+  await userEvent.click(
+    within(screen.getByRole("dialog")).getByRole("button", {
+      name: "Veröffentlichen",
+    }),
+  );
   expect(select).toBeDisabled();
   expect(state.rpc.mock.calls.filter(([n]) => n === "job_board")).toHaveLength(
     1,
@@ -151,6 +167,11 @@ it("uses a single batch and provides a server-confirmed status fallback without 
   expect(state.rpc.mock.calls.filter(([n]) => n === "job_board")).toHaveLength(
     2,
   );
+  await waitFor(() =>
+    expect(
+      screen.getByRole("combobox", { name: "Status: Fictional open course" }),
+    ).toHaveFocus(),
+  );
   expect(state.rpc.mock.calls.some(([n]) => n === "claim_job")).toBe(false);
 });
 it("retains the original state after a refused change and retries the identical idempotency key", async () => {
@@ -164,11 +185,15 @@ it("retains the original state after a refused change and retries the identical 
     name: "Status: Fictional open course",
   });
   await userEvent.selectOptions(select, "published");
+  const confirm = within(screen.getByRole("dialog")).getByRole("button", {
+    name: "Veröffentlichen",
+  });
+  await userEvent.click(confirm);
   await screen.findByText(
     /Die Änderung wurde verweigert|Die Änderung wurde abgelehnt/,
   );
   expect(select).toHaveValue("draft");
-  await userEvent.selectOptions(select, "published");
+  await userEvent.click(confirm);
   await waitFor(() =>
     expect(
       screen.getByRole("combobox", { name: "Status: Fictional open course" }),

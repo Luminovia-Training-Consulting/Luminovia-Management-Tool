@@ -1,6 +1,7 @@
 /** Permanent deletion uses a reviewed server preview and acknowledged resumable operation. */
 import {
   createContext,
+  type MouseEvent,
   type ReactNode,
   useContext,
   useEffect,
@@ -399,6 +400,17 @@ function CourseReferenceLinks({
   close: () => void;
 }) {
   const { t } = useTranslation("deletions");
+  function follow(event: MouseEvent<HTMLAnchorElement>) {
+    if (
+      !event.defaultPrevented &&
+      event.button === 0 &&
+      !event.altKey &&
+      !event.ctrlKey &&
+      !event.metaKey &&
+      !event.shiftKey
+    )
+      close();
+  }
   return (
     <section className="deletion-reference-links">
       <h4>{t("courseReferenceTitle")}</h4>
@@ -406,7 +418,7 @@ function CourseReferenceLinks({
       <ul>
         {references.support_ticket_ids.map((id, index) => (
           <li key={id}>
-            <Link to={`/admin/platform/support/${id}`} onClick={close}>
+            <Link to={`/admin/platform/support/${id}`} onClick={follow}>
               {references.support_ticket_ids.length === 1
                 ? t("courseReferenceSupport")
                 : t("courseReferenceSupportNumber", { number: index + 1 })}
@@ -415,7 +427,7 @@ function CourseReferenceLinks({
         ))}
         {references.enquiry_id && (
           <li>
-            <Link to={`/enquiries/${references.enquiry_id}`} onClick={close}>
+            <Link to={`/enquiries/${references.enquiry_id}`} onClick={follow}>
               {t("courseReferenceEnquiry")}
             </Link>
           </li>
@@ -426,7 +438,13 @@ function CourseReferenceLinks({
 }
 
 /** Show the server's per-course impact after its blockers inside a batch review. */
-export function DeletionImpactList({ plan }: { plan: DeletionPreview }) {
+export function DeletionImpactList({
+  plan,
+  close,
+}: {
+  plan: DeletionPreview;
+  close: () => void;
+}) {
   const { t } = useTranslation("deletions");
   return (
     <>
@@ -441,6 +459,12 @@ export function DeletionImpactList({ plan }: { plan: DeletionPreview }) {
             </li>
           ))}
       </ul>
+      {plan.course_reference_links && (
+        <CourseReferenceLinks
+          references={plan.course_reference_links}
+          close={close}
+        />
+      )}
     </>
   );
 }

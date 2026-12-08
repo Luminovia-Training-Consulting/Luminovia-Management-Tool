@@ -381,13 +381,14 @@ try {
             );
             const original = await reserveMaterial();
             const document = original.document_id;
+            const acquire = (version) =>
+                asService(`select public.deletion_upload_begin('${document}','${version}')`);
+            const markScanning = (version, lease) =>
+                `select public.start_document_upload_scan('${document}','${version}','${lease}')`;
             /** An earlier scanner may hold a lease when a new version becomes current. */
             const startScan = async ({version_id}) => {
-                const lease = await asService(`select public.deletion_upload_begin('${document}','${version_id}')`);
-                await sql(`
-                    update public.documents set status='scanning' where id='${document}' and current_version_id='${version_id}';
-                    update public.document_versions set status='scanning' where id='${version_id}';
-                `);
+                const lease = await acquire(version_id);
+                await asService(markScanning(version_id, lease));
                 return lease;
             };
             const hash = "a".repeat(64);
@@ -443,6 +444,13 @@ try {
             await asService(finish(current, retryLease));
             assert.equal(await status(), `clean:clean:${hash}:${scanner}`);
             assert.equal(await audit(), otherOwner);
+            await asService(`select public.deletion_upload_end('${retryLease}')`);
+            const delayed = await acquire(current);
+            await assert.rejects(asService(markScanning(current, delayed)), /Upload scan state changed/);
+            await assert.rejects(asService(markScanning(original.version_id, oldLease)), /Upload version is no longer current/);
+            await assert.rejects(actor(otherOwner, markScanning(current, delayed)), /permission denied/);
+            assert.equal(await status(), `clean:clean:${hash}:${scanner}`);
+            await asService(`select public.deletion_upload_end('${delayed}')`);
             assert.equal(await sql(`select status from public.document_versions where id='${original.version_id}'`), "scanning");
             const rejected = await reserveMaterial(document);
             const rejectionLease = await startScan(rejected);

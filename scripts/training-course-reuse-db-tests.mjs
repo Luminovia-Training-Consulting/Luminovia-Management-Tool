@@ -105,10 +105,12 @@ await withTestDatabase("training_reuse", async ({ sql, actor }) => {
     plan = options,
     revision = null,
     request = null,
+    zone = "UTC",
   ) =>
     actor(
       person,
-      `select public.copy_training_course('${source}',${quoteSql(action)},${quoteSql(JSON.stringify(plan))},
+      `set local timezone to ${quoteSql(zone)};
+      select public.copy_training_course('${source}',${quoteSql(action)},${quoteSql(JSON.stringify(plan))},
       ${revision ? quoteSql(revision) : "null"},${request ? quoteSql(request) : "null"})`,
     ).then(JSON.parse);
   await assert.rejects(
@@ -116,6 +118,7 @@ await withTestDatabase("training_reuse", async ({ sql, actor }) => {
     /insufficient_privilege|42501/,
   );
   const review = await call(admin, "preview");
+  assert.deepEqual(await call(admin, "preview", options, null, null, "Australia/Brisbane"), review);
   assert.equal(review.title, options.title);
   assert.equal(review.preparation_count, 1);
   assert.equal(review.structured_delivery, true);
@@ -145,7 +148,7 @@ await withTestDatabase("training_reuse", async ({ sql, actor }) => {
   );
   assert.equal(await sql("select count(*) from public.course_runs"), "1");
   const fresh = await call(admin, "preview");
-  const copied = await call(admin, "save", options, fresh.revision, request);
+  const copied = await call(admin, "save", options, fresh.revision, request, "Europe/Berlin");
   assert.deepEqual(
     await call(admin, "save", options, fresh.revision, request),
     copied,

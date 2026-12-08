@@ -144,7 +144,7 @@ await withTestDatabase("calendar_import_inbox", async ({sql, actor}) => {
         own.items.some(
             (item) =>
                 item.kind === "invoice_approved" &&
-                item.href === "/finance" &&
+                item.href === `/finance?invoice=${invoice}` &&
                 item.title === "Fictional-ICS-test",
         ),
     );

@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, render, screen, within } from "@testing-library/react";
+import { act, cleanup, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, expect, it, vi } from "vitest";
 import i18n from "../../lib/i18n";
@@ -511,3 +511,68 @@ it.each(["deadline", "replacement"] as const)(
     }
   },
 );
+
+it("shows a published exam as closed before the individual deadline", async () => {
+  await i18n.changeLanguage("en");
+  const now = Date.now();
+  const { exam } = gradeFixture();
+  render(
+    <QueryClientProvider client={client}>
+      <LearnerExam
+        actor={actor}
+        run={run}
+        zone="Australia/Brisbane"
+        now={now}
+        exam={{
+          ...exam,
+          rows: [],
+          visible_from: new Date(now - 300000).toISOString(),
+          starts_at: new Date(now - 240000).toISOString(),
+          ends_at: new Date(now - 120000).toISOString(),
+          learner_ends_at: new Date(now + 60000).toISOString(),
+          published: true,
+        }}
+      />
+    </QueryClientProvider>,
+  );
+  expect(screen.getByRole("status")).toHaveTextContent(
+    "The exam window has closed.",
+  );
+  expect(screen.queryByLabelText("Completed exam")).toBeNull();
+});
+
+it("closes the submit control at the effective deadline without waiting for the next poll", async () => {
+  await i18n.changeLanguage("en");
+  vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
+  try {
+    const now = Date.now();
+    const { exam } = gradeFixture();
+    render(
+      <QueryClientProvider client={client}>
+        <LearnerExam
+          actor={actor}
+          run={run}
+          zone="Australia/Brisbane"
+          now={now}
+          exam={{
+            ...exam,
+            rows: [],
+            visible_from: new Date(now - 300000).toISOString(),
+            starts_at: new Date(now - 240000).toISOString(),
+            ends_at: new Date(now - 120000).toISOString(),
+            learner_ends_at: new Date(now + 1000).toISOString(),
+            open: true,
+            can_submit: true,
+          }}
+        />
+      </QueryClientProvider>,
+    );
+    expect(screen.getByLabelText("Completed exam")).toBeVisible();
+    await act(() => vi.advanceTimersByTimeAsync(1100));
+    expect(screen.getByText("The exam window has closed.")).toBeVisible();
+    expect(screen.queryByLabelText("Completed exam")).toBeNull();
+  } finally {
+    cleanup();
+    vi.useRealTimers();
+  }
+});

@@ -179,6 +179,8 @@ test("restarts partial and subdivided deliveries from the actual checkpoint file
   }));
   const received = [];
   const attempts = [];
+  const portalUser = randomUUID();
+  let signedInUser = portalUser;
   let rejectSecondStatement = true;
   let exportLimit = Infinity;
   const server = createServer(async (request, response) => {
@@ -196,7 +198,7 @@ test("restarts partial and subdivided deliveries from the actual checkpoint file
           refresh_token: "fictional-refresh",
           expires_in: 1200,
           token_type: "bearer",
-          user: { id: randomUUID() },
+          user: { id: signedInUser },
         }),
       );
     } else if (url.pathname === "/backend/rest/v1/rpc/course_xapi_statements") {
@@ -258,10 +260,35 @@ test("restarts partial and subdivided deliveries from the actual checkpoint file
   assert.ok(attempts.every((request) => request.p_from === from));
   assert.deepEqual(received, [...statements, ...statements]);
   const saved = JSON.parse(await readFile(checkpoint, "utf8"));
+  assert.match(saved.destination, /^[a-f0-9]{64}$/);
   assert.deepEqual(saved, {
     version: 1,
+    destination: saved.destination,
     courses: { [course]: complete.through },
   });
+  const attemptsBeforeMismatch = attempts.length;
+  for (const changed of [
+    { LMS_XAPI_LRS_ENDPOINT: base + "/another-lrs" },
+    { LMS_XAPI_LRS_USERNAME: "another-tenant" },
+  ]) {
+    await assert.rejects(runXapiDispatchCli(config, checkpoint, { ...env, ...changed }),
+      /different source or destination/);
+  }
+  signedInUser = randomUUID();
+  await assert.rejects(runXapiDispatchCli(config, checkpoint, env), /different source or destination/);
+  signedInUser = portalUser;
+  assert.equal(attempts.length, attemptsBeforeMismatch);
+  assert.deepEqual(JSON.parse(await readFile(checkpoint, "utf8")), saved);
+  const legacy = { version: 1, courses: saved.courses };
+  await writeFile(checkpoint, JSON.stringify(legacy));
+  await assert.rejects(runXapiDispatchCli(config, checkpoint, env), /adopting a legacy checkpoint/);
+  assert.deepEqual(JSON.parse(await readFile(checkpoint, "utf8")), legacy);
+  await runXapiDispatchCli(config, checkpoint, {
+    ...env, LMS_XAPI_ADOPT_LEGACY_CHECKPOINT: "1", LMS_XAPI_LRS_ENDPOINT: base + "/xapi/",
+    LMS_XAPI_LRS_PASSWORD: "rotated-fixture-password",
+  }, Date.parse(complete.through) + 5 * 60_000);
+  assert.deepEqual(JSON.parse(await readFile(checkpoint, "utf8")), saved);
+  assert.equal(attempts.length, attemptsBeforeMismatch);
 
   exportLimit = 60_000;
   const denseCheckpoint = join(directory, "dense-checkpoint.json");
@@ -279,6 +306,7 @@ test("restarts partial and subdivided deliveries from the actual checkpoint file
   assert.equal(last.through, expectedThrough);
   assert.deepEqual(JSON.parse(await readFile(denseCheckpoint, "utf8")), {
     version: 1,
+    destination: saved.destination,
     courses: { [course]: expectedThrough },
   });
 });

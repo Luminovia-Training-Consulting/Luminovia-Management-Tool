@@ -11,7 +11,7 @@
 }
 
 /* Keep company-wide destinations compact and leave the course list in view. */
-.portal-lms-navigation {
+.portal-lms-navigation-links {
   display: flex;
   flex-wrap: wrap;
   gap: 0.5rem;
@@ -42,6 +42,44 @@
 .portal-lms-navigation a:is(:hover, [aria-current="page"]) {
   border-color: var(--section-accent, var(--brand));
   background: color-mix(in srgb, var(--ink) 8%, var(--surface));
+}
+
+.portal-lms-navigation-picker {
+  display: none;
+}
+
+.portal-lms-content {
+  display: grid;
+  gap: var(--flow-gap);
+  min-inline-size: 0;
+  scroll-margin-block-start: 1rem;
+}
+
+@container portal-lms (max-width: 39rem) {
+  .portal-lms-navigation-links {
+    display: none;
+  }
+
+  .portal-lms-navigation-picker {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: end;
+    gap: 0.5rem;
+    padding: 0.65rem 0.75rem;
+    border: 1px solid var(--line);
+    border-block-start: 2px solid var(--section-accent, var(--line));
+    border-radius: 0.75rem;
+    background: var(--surface);
+  }
+
+  .portal-lms-navigation-picker > .field {
+    min-inline-size: 0;
+    margin: 0;
+  }
+
+  .portal-lms-navigation-picker :is(select, .button) {
+    min-block-size: 44px;
+  }
 }
 
 .portal-lms-picker {

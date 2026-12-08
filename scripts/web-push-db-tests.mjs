@@ -189,6 +189,77 @@ await withTestDatabase("web_push_test", async ({sql, actor}) => {
         assert.equal(await sql(`select state from private.notification_${channel}_outbox
           where notification_id=${q(retiredNotice)}`), "suppressed");
     }
+    await sql(`update public.user_roles set role='lecturer' where user_id=${q(owner)};
+        delete from private.notification_push_outbox; delete from private.notification_email_outbox`);
+    const renewed = randomUUID();
+    await sql(`insert into public.notifications(id,user_id,kind,resource_id)
+        values(${q(renewed)},${q(owner)},'claim_confirmed',${q(randomUUID())})`);
+    const channels = [
+        {kind: "email", lease: "lease_notification_emails"},
+        {kind: "push", lease: "lease_notification_push"},
+    ];
+    const previous = await Promise.all(channels.map(({lease}) => service(lease, "1")));
+    await sql(`update public.notifications set created_at=created_at+interval '1 second' where id=${q(renewed)}`);
+    for (const [index, {kind, lease}] of channels.entries()) {
+        const table = `private.notification_${kind}_outbox`;
+        const [old] = previous[index];
+        const prepare = (row) => service(`prepare_notification_${kind}`, `${q(row.id)},${q(row.lease_token)}`);
+        assert.equal(await prepare(old), null);
+        assert.equal(await sql(`select state from ${table} where id=${q(old.id)}`), "suppressed");
+        let [current] = await service(lease, "1");
+        for (let retry = 0; retry < 6; retry++) {
+            await sql(`update ${table} set lease_until=now()-interval '1 second' where id=${q(current.id)}`);
+            const [recovered] = await service(lease, "1");
+            assert.equal(recovered.id, current.id);
+            assert.notEqual(recovered.lease_token, current.lease_token);
+            current = recovered;
+        }
+        assert.equal(await sql(`select attempts from ${table} where id=${q(current.id)}`), "1");
+        assert.ok(await prepare(current));
+        await sql(`update ${table} set lease_until=now()-interval '1 second' where id=${q(current.id)}`);
+        assert.deepEqual(await service(lease, "1"), []);
+        assert.equal(await sql(`select state from ${table} where id=${q(current.id)}`), "uncertain");
+    }
+    console.log("PASS both channels suppress replaced occurrences, reuse unprepared leases and fence stale sends");
+    const queuePush = async () => {
+        await sql(`insert into public.notifications(user_id,kind,resource_id)
+            values(${q(owner)},'claim_confirmed',${q(randomUUID())})`);
+        const [leased] = await service("lease_notification_push", "1");
+        return leased;
+    };
+    const liveBinding = (await own(owner, "my_push_devices")).devices[0];
+    const renewConsent = async () => {
+        assert.equal(await own(owner, "remove_push_device", q(id)), true);
+        assert.equal(await own(owner, "register_push_device",
+            `${q(JSON.stringify(subscription))},${q(liveBinding.device_token)},'Fictional device'`), id);
+    };
+    const preparedPush = row => service("prepare_notification_push", `${q(row.id)},${q(row.lease_token)}`);
+    const fromOldConsent = await queuePush();
+    await renewConsent();
+    assert.equal(await preparedPush(fromOldConsent), null);
+    const sending = await queuePush();
+    assert.equal((await preparedPush(sending)).device_token, liveBinding.device_token);
+    await renewConsent();
+    assert.equal(await service("finish_notification_push", `${q(sending.id)},${q(sending.lease_token)},'gone'`), true);
+    assert.equal((await own(owner, "my_push_devices")).devices.length, 1);
+    console.log("PASS queued and in-flight push work stays bound to its original device consent");
+    await register(peer, {
+        ...subscription, endpoint: "https://fcm.googleapis.com/fcm/send/fictional-peer-token",
+    });
+    const [alreadyScanned, neverScanned] = [owner, peer].sort();
+    await sql(`insert into private.notification_preferences(user_id,reminders)
+        values(${q(owner)},true),(${q(peer)},true)
+        on conflict(user_id) do update set reminders=true;
+        update private.push_subscriptions set last_reminder_scan_at =
+          case when user_id=${q(neverScanned)} then null else now()-interval '16 minutes' end
+        where user_id in (${q(owner)},${q(peer)})`);
+    await service("refresh_push_reminders", "1");
+    assert.equal(await sql(`select user_id from private.push_subscriptions
+        where last_reminder_scan_at>now()-interval '1 minute'`), neverScanned);
+    await service("refresh_push_reminders", "1");
+    assert.equal(await sql(`select user_id from private.push_subscriptions
+        where user_id=${q(alreadyScanned)} and last_reminder_scan_at>now()-interval '1 minute'`), alreadyScanned);
+    console.log("PASS a bounded push refresh prioritizes the least recently seen eligible recipient");
     console.log(
         "PASS push defaults/identity/configuration, endpoints/key validation, foreign/admin isolation, rollback,50worker race, minimal payload, fencing/idempotency,410revocation and queued opt-out",
     );

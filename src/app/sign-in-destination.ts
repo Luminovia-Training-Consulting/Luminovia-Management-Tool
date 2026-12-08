@@ -3,6 +3,7 @@ import {
   clientRequestPath,
   parseClientRequestId,
 } from "../features/commercial/client-request-link";
+import { parseTextExamRevision } from "../lib/course-text-exam-link";
 
 const uuid = "[0-9A-Fa-f]{8}(?:-[0-9A-Fa-f]{4}){3}-[0-9A-Fa-f]{12}";
 const courseWorkspace = `/courses/${uuid}/workspace`;
@@ -44,13 +45,28 @@ const academy = exact(
   "/administration(?:/(?:mail|audit))?|/timetable|/support/access|/analytics/learning|/settings|/api(?:/(?:docs|swagger))?",
 );
 
+const portalExam = exact(
+  `${courseWorkspace}\\?textExamRevision=([0-9]+)#course-exam-results`,
+);
+const academyExam = exact(
+  `${courseWorkspace}\\?textExamRevision=([0-9]+)#course-learning`,
+);
+
+function keepsTextExam(value: string, route: RegExp) {
+  return parseTextExamRevision(route.exec(value)?.[1] ?? null) !== undefined;
+}
+
 function isPath(value: unknown): value is string {
   return typeof value === "string" && !/\s/.test(value);
 }
 
 export function portalSignInDestination(value: unknown): string | undefined {
   if (!isPath(value)) return;
-  if (shared.test(value) || portal.some((route) => route.test(value)))
+  if (
+    shared.test(value) ||
+    keepsTextExam(value, portalExam) ||
+    portal.some((route) => route.test(value))
+  )
     return value;
 
   const request = "/client?request=";
@@ -61,6 +77,11 @@ export function portalSignInDestination(value: unknown): string | undefined {
 }
 
 export function academySignInDestination(value: unknown): string | undefined {
-  if (isPath(value) && (shared.test(value) || academy.test(value)))
+  if (
+    isPath(value) &&
+    (shared.test(value) ||
+      keepsTextExam(value, academyExam) ||
+      academy.test(value))
+  )
     return value;
 }

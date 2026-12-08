@@ -231,7 +231,10 @@ function BulkCourseDeletionDialog({
                         {course.organisation_name}
                       </small>
                       {plan ? (
-                        <DeletionImpactList plan={plan} />
+                        <DeletionImpactList
+                          plan={plan}
+                          close={() => close([])}
+                        />
                       ) : (
                         <p className="deletion-bulk-blocker">
                           {t("bulkCourseReviewFailed")}

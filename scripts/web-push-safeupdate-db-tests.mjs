@@ -166,8 +166,17 @@ await withTestDatabase(
                     assert.ok(current);
                     if (prior.active) {
                         assert.equal(current.active, false);
+                        assert.equal(
+                            current.consent_generation,
+                            prior.consent_generation + 1,
+                        );
                         assert.deepEqual(
-                            {...current, active: true, updated_at: prior.updated_at},
+                            {
+                                ...current,
+                                active: true,
+                                updated_at: prior.updated_at,
+                                consent_generation: prior.consent_generation,
+                            },
                             prior,
                         );
                         assert.ok(

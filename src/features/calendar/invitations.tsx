@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import {
   useInfiniteQuery,
   useMutation,
@@ -39,10 +39,10 @@ export function CalendarInvitationOverview({ actor }: { actor: string }) {
   const { t, i18n } = useTranslation("calendarInvitations");
   const online = useOnline();
   const client = useQueryClient();
-  const { hash, search } = useLocation();
+  const { hash, search, key } = useLocation();
   const params = new URLSearchParams(search);
   const requested = z.uuid().safeParse(params.get("invitation"));
-  const eventId = requested.success ? requested.data : null;
+  const eventId = requested.success ? requested.data.toLowerCase() : null;
   const direct = eventId !== null || hash === "#calendar-invitations";
   params.delete("invitation");
   const invitations = useInfiniteQuery({
@@ -50,6 +50,28 @@ export function CalendarInvitationOverview({ actor }: { actor: string }) {
     enabled: online,
   });
   const retryNextPage = canRetryNextPage(invitations);
+  const disclosure = useRef<HTMLDetailsElement>(null);
+  const destination = useRef<HTMLHeadingElement>(null);
+  const handled = useRef<string | null>(null);
+  useLayoutEffect(() => {
+    if (direct && disclosure.current) disclosure.current.open = true;
+  }, [direct, key]);
+  const awaitingInvitation =
+    online && invitations.isPending && invitations.isFetching;
+  useEffect(() => {
+    if (!direct || awaitingInvitation || handled.current === key) return;
+    const frame = requestAnimationFrame(() => {
+      handled.current = key;
+      if (document.activeElement && document.activeElement !== document.body)
+        return;
+      const target =
+        destination.current ?? disclosure.current?.querySelector("summary");
+      target?.focus({ preventScroll: true });
+      target?.scrollIntoView?.({ block: "center" });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [direct, key, awaitingInvitation]);
+
   const reply = useMutation({
     mutationFn: (values: Parameters<typeof replyCalendarInvitation>) =>
       replyCalendarInvitation(...values),
@@ -71,9 +93,9 @@ export function CalendarInvitationOverview({ actor }: { actor: string }) {
 
   return (
     <details
+      ref={disclosure}
       className="panel global-event-management"
       id="calendar-invitations"
-      open={direct || undefined}
     >
       <summary>{t("invitations")}</summary>
       {!online ? (
@@ -101,7 +123,12 @@ export function CalendarInvitationOverview({ actor }: { actor: string }) {
           )}
           {rows.map((event) => (
             <article key={event.event_id}>
-              <h3>{event.title}</h3>
+              <h3
+                ref={eventId === event.event_id ? destination : undefined}
+                tabIndex={eventId === event.event_id ? -1 : undefined}
+              >
+                {event.title}
+              </h3>
               <p>
                 {dateTime(event.starts_at, i18n.language, event.time_zone)} –{" "}
                 {dateTime(event.ends_at, i18n.language, event.time_zone)} ·{" "}

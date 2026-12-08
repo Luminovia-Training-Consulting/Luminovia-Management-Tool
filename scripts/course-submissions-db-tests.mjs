@@ -180,6 +180,15 @@ await withTestDatabase("course_submissions_test", async ({sql, actor}) => {
           now()+interval ${q(visible)},now()+interval ${q(start)},now()+interval ${q(end)},60,${version}))
     `).then(JSON.parse);
     const state = (who, runId = run) => actor(who, call("course_exam_state", runId)).then((raw) => raw ? JSON.parse(raw) : null);
+    const navigation = (who, runId = run, projection = "navigation") => actor(who, `
+      set local request.method='GET';set local request.path='/rpc/course_exam_state';
+      select public.require_portal_access();
+      select public.course_exam_state(${q(runId)},${q(projection)});
+    `).then((raw) => raw ? JSON.parse(raw) : null);
+    const navigationFlags = (detail) => detail && ({
+      required: detail.required, published: detail.published, open: detail.open,
+      can_grade: detail.can_grade, has_rows: detail.rows.length > 0,
+    });
     const examReserve = (who) => rpc(who, "reserve_course_exam_submission", run, "filled.txt", "text/plain", 12, randomUUID(), digest);
     let paperShare;
     const paperAccess = (who) => rpc(who, "course_document_access", "exam", paperShare);
@@ -203,6 +212,11 @@ await withTestDatabase("course_submissions_test", async ({sql, actor}) => {
       starts_at=now()-interval '5 minutes',ends_at=now()+interval '30 minutes'
       where run_id=${q(run)}`);
     const missingPaper = await state(learner);
+    assert.deepEqual(await navigation(learner), navigationFlags(missingPaper));
+    assert.deepEqual(await navigation(teacher), navigationFlags(await state(teacher)));
+    assert.deepEqual(await navigation(client), navigationFlags(await state(client)));
+    await assert.rejects(navigation(unrelated, run), denied);
+    await assert.rejects(navigation(learner, run, "invalid"), /22023/);
     assert.equal(missingPaper.open, true);
     assert.equal(missingPaper.student_paper_available, false);
     assert.equal(missingPaper.can_submit, false);
@@ -332,6 +346,9 @@ await withTestDatabase("course_submissions_test", async ({sql, actor}) => {
     assert.deepEqual(await results(client, learner, company), {average: null, results: []});
     assert.deepEqual(await results(learner, null, null, run), {average: null, results: []});
     assert.equal(await grades(teacher, {}, 5, true), true);
+    assert.deepEqual(await navigation(client), navigationFlags(await state(client)));
+    assert.deepEqual(await navigation(learner), navigationFlags(await state(learner)));
+    await actor(learner, "set local request.method='GET';set local request.path='/rpc/published_course_exam_results';select public.require_portal_access()");
     assert.equal(await submit(learner, timed), submittedAt);
     await assert.rejects(importGrades(teacher, [reviewedGrade(learner, 86, 99)], 6), /PT409/);
     for (const result of [await results(learner), await results(teacher, learner), await results(client, learner, company)]) {

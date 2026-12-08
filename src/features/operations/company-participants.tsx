@@ -22,6 +22,8 @@ import {
 import "./i18n";
 import "./company-lms-i18n";
 
+const participantsPerPage = 40;
+
 /** Give the caller only the participant directory and invitation controls for one selected company. */
 export function CompanyParticipantsPanel({
   actor,
@@ -47,6 +49,12 @@ export function CompanyParticipantsPanel({
   const online = useOnline();
   const cache = useQueryClient();
   const [participantSearch, setParticipantSearch] = useState("");
+  const [rosterPage, setRosterPage] = useState<{
+    term: string;
+    filter?: string;
+    index: number;
+  }>();
+  const rosterPageSummary = useRef<HTMLParagraphElement>(null);
   const searchInput = useRef<HTMLInputElement>(null);
   const inviteName = useRef<HTMLInputElement>(null);
   const [userId, setUserId] = useState("");
@@ -187,6 +195,23 @@ export function CompanyParticipantsPanel({
       return false;
     return matchesCompanyParticipant(person, term);
   });
+  const finalPage = Math.max(
+    0,
+    Math.ceil(visibleParticipants.length / participantsPerPage) - 1,
+  );
+  const page =
+    rosterPage?.term === term && rosterPage.filter === filter
+      ? Math.min(rosterPage.index, finalPage)
+      : 0;
+  const pageStart = page * participantsPerPage;
+  const pageEnd = Math.min(
+    pageStart + participantsPerPage,
+    visibleParticipants.length,
+  );
+  function showPage(index: number) {
+    setRosterPage({ term, filter, index });
+    rosterPageSummary.current?.focus();
+  }
 
   return (
     <section
@@ -238,7 +263,10 @@ export function CompanyParticipantsPanel({
                   ref={searchInput}
                   type="search"
                   value={participantSearch}
-                  onChange={(event) => setParticipantSearch(event.target.value)}
+                  onChange={(event) => {
+                    setParticipantSearch(event.target.value);
+                    setRosterPage(undefined);
+                  }}
                 />
               </Field>
             )}
@@ -249,9 +277,10 @@ export function CompanyParticipantsPanel({
               >
                 <select
                   value={classFilter.value}
-                  onChange={(event) =>
-                    classFilter.change(event.currentTarget.value)
-                  }
+                  onChange={(event) => {
+                    setRosterPage(undefined);
+                    classFilter.change(event.currentTarget.value);
+                  }}
                 >
                   <option value="">{lms("allClasses")}</option>
                   <option value={unassignedClassFilter}>
@@ -271,6 +300,7 @@ export function CompanyParticipantsPanel({
                 variant="secondary"
                 onClick={() => {
                   setParticipantSearch("");
+                  setRosterPage(undefined);
                   searchInput.current?.focus();
                 }}
               >
@@ -287,8 +317,43 @@ export function CompanyParticipantsPanel({
             })}
           </p>
         )}
+        {finalPage > 0 && (
+          <nav
+            className="company-lms-links"
+            aria-label={lms("participantPageNavigation")}
+          >
+            <Button
+              type="button"
+              variant="secondary"
+              disabled={page === 0}
+              onClick={() => showPage(page - 1)}
+            >
+              {lms("participantPreviousPage")}
+            </Button>
+            <p
+              className="muted"
+              ref={rosterPageSummary}
+              role="status"
+              tabIndex={-1}
+            >
+              {lms("participantPageRange", {
+                first: pageStart + 1,
+                last: pageEnd,
+                total: visibleParticipants.length,
+              })}
+            </p>
+            <Button
+              type="button"
+              variant="secondary"
+              disabled={page === finalPage}
+              onClick={() => showPage(page + 1)}
+            >
+              {lms("participantNextPage")}
+            </Button>
+          </nav>
+        )}
         {visibleParticipants.length ? (
-          visibleParticipants.map((participant) => (
+          visibleParticipants.slice(pageStart, pageEnd).map((participant) => (
             <article
               className="company-participant-row"
               aria-label={participant.display_name}

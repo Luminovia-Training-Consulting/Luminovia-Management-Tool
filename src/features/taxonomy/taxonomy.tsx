@@ -297,8 +297,8 @@ export function TaxonomyPage() {
             taxonomyPayload(values);
             return values;
           }}
-          save={(row, key) =>
-            importTableRow(key, "taxonomy", taxonomyPayload(row))
+          save={(row, key, accessToken) =>
+            importTableRow(accessToken, key, "taxonomy", taxonomyPayload(row))
           }
           refresh={refreshQueries}
         />

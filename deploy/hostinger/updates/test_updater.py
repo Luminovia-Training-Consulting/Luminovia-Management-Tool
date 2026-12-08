@@ -1249,6 +1249,8 @@ class InstallationTests(unittest.TestCase):
                 urls.append(value.full_url)
                 if value.full_url.endswith("jwks.json"):
                     response = io.BytesIO(json.dumps({"keys": [{"kty": "EC", "x": "fictional-public-x", "y": "fictional-public-y"}]}).encode())
+                elif value.full_url.endswith("/rest/v1/rpc/installation_capabilities"):
+                    response = io.BytesIO(b'{"edition":"internal","licence_status":"not-required"}')
                 elif value.full_url == env["PORTAL_APP_ORIGIN"]:
                     response = io.BytesIO(b"exact candidate index")
                 else:
@@ -1258,7 +1260,7 @@ class InstallationTests(unittest.TestCase):
 
             with patch.object(u.urllib.request, "urlopen", side_effect=request):
                 updater.health(env, b"exact candidate index", private_api=True)
-            self.assertEqual(urls, ["http://172.19.0.5:8000/auth/v1/health", "http://172.19.0.5:8000/auth/v1/.well-known/jwks.json", "https://cms.luminovia.org"])
+            self.assertEqual(urls, ["http://172.19.0.5:8000/auth/v1/health", "http://172.19.0.5:8000/auth/v1/.well-known/jwks.json", "http://172.19.0.5:8000/rest/v1/rpc/installation_capabilities", "https://cms.luminovia.org"])
             address = "8.8.8.8"
             with self.assertRaisesRegex(u.UpdateError, "unsafe_private_gateway_address"):
                 updater.health(env, private_api=True)
@@ -1270,6 +1272,8 @@ class InstallationTests(unittest.TestCase):
             ("private-address", "unsafe_private_gateway_address", True),
             ("private-api-timeout", "public_api_health_failed", True),
             ("private-jwks-key", "private_signing_material_in_public_jwks", True),
+            ("rest-wrong-content", "public_rest_health_failed", True),
+            ("rest-unavailable", "public_rest_health_failed", False),
             ("release-index", "static_release_health_failed", False),
         ]
         for facet, expected, private_api in cases:
@@ -1301,6 +1305,11 @@ class InstallationTests(unittest.TestCase):
                         if facet == "private-jwks-key":
                             keys[0]["d"] = "fictional-private-key-material"
                         response = io.BytesIO(json.dumps({"keys": keys}).encode())
+                    elif value.full_url.endswith("/rest/v1/rpc/installation_capabilities"):
+                        if facet == "rest-unavailable":
+                            raise TimeoutError("fictional REST timeout")
+                        response = io.BytesIO(b"<html>wrong route</html>" if facet == "rest-wrong-content"
+                                              else b'{"edition":"internal","licence_status":"not-required"}')
                     elif value.full_url == env["PORTAL_APP_ORIGIN"]:
                         response = io.BytesIO(b"different public index" if facet == "release-index" else b"exact candidate index")
                     else:

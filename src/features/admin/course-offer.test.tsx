@@ -14,7 +14,7 @@ import {
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { MemoryRouter } from "react-router-dom";
+import { createMemoryRouter, RouterProvider } from "react-router-dom";
 import { AdminPage, CourseOfferForm } from "./admin";
 import i18n from "../../lib/i18n";
 import type { CourseRunJobDefaults } from "../operations/building-blocks-api";
@@ -292,17 +292,27 @@ afterEach(() => {
 
 /** Render the subject with local provider/router fixtures and an isolated QueryClient. */
 function setup(url = `/admin?courseRun=${source.course_run_id}`) {
-  return render(
-    <QueryClientProvider client={cache}>
-      <MemoryRouter initialEntries={[url]}>
-        {url.startsWith("/courses?offer=") ? (
+  const router = createMemoryRouter(
+    [
+      {
+        path: "*",
+        element: url.startsWith("/courses?offer=") ? (
           <CourseOfferForm runId={source.course_run_id} returnToCourse />
         ) : (
           <AdminPage />
-        )}
-      </MemoryRouter>
-    </QueryClientProvider>,
+        ),
+      },
+    ],
+    { initialEntries: [url] },
   );
+  return {
+    router,
+    ...render(
+      <QueryClientProvider client={cache}>
+        <RouterProvider router={router} />
+      </QueryClientProvider>,
+    ),
+  };
 }
 
 async function nextStep(user: ReturnType<typeof userEvent.setup>) {
@@ -1295,6 +1305,68 @@ it("saves an incomplete offer and restores it from the owned draft library after
     "create_course_run_job",
     expect.anything(),
   );
+});
+
+it("waits for the exact pending offer edit before following ordinary navigation", async () => {
+  const transport = mock.draftRpc.getMockImplementation()!;
+  let acknowledge!: () => void;
+  const receipt = new Promise<void>((resolve) => {
+    acknowledge = resolve;
+  });
+  mock.draftRpc.mockImplementation(async (name, args) => {
+    if (args.p_action === "save") await receipt;
+    return transport(name, args);
+  });
+  const { router } = setup("/admin/assignments?create=job");
+  const input = await screen.findByLabelText("Titel der Stellenanzeige");
+  fireEvent.change(input, {
+    target: { value: "Fictional preserved before navigation" },
+  });
+  await userEvent.click(
+    screen.getByRole("link", { name: "Zur Auftragsübersicht" }),
+  );
+  expect(
+    screen.getByRole("dialog", { name: "Auftragsentwurf schließen?" }),
+  ).toBeVisible();
+  expect(router.state.location.search).toBe("?create=job");
+  expect(input).toHaveValue("Fictional preserved before navigation");
+  acknowledge();
+  await waitFor(() => expect(router.state.location.search).toBe(""));
+  const save = mock.draftRpc.mock.calls.find(
+    ([, args]) => args.p_action === "save",
+  );
+  expect(save?.[1].p_payload.values.title).toBe(
+    "Fictional preserved before navigation",
+  );
+});
+
+it("keeps pending edits when the user cancels starting a different saved draft", async () => {
+  const transport = mock.draftRpc.getMockImplementation()!;
+  mock.draftRpc.mockImplementation(async (name, args) =>
+    args.p_action === "save"
+      ? { data: null, error: { code: "40001" } }
+      : transport(name, args),
+  );
+  setup();
+  const input = await screen.findByLabelText("Titel der Stellenanzeige");
+  fireEvent.change(input, {
+    target: { value: "Fictional local title to keep" },
+  });
+  await userEvent.click(
+    screen.getByRole("button", { name: "Gespeicherte Angebotsentwürfe" }),
+  );
+  await userEvent.click(
+    screen.getByRole("button", { name: "Neuen Entwurf beginnen" }),
+  );
+  const review = screen.getByRole("dialog", {
+    name: "Auftragsentwurf schließen?",
+  });
+  await userEvent.click(
+    within(review).getByRole("button", { name: "Weiterbearbeiten" }),
+  );
+  expect(review).not.toBeInTheDocument();
+  await userEvent.keyboard("{Escape}");
+  expect(input).toHaveValue("Fictional local title to keep");
 });
 
 it("recovers a dropped save receipt before saving newer offer edits", async () => {

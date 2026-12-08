@@ -443,7 +443,10 @@ it("shows only confirmed costs, supports changing the window, and hides the glob
   await waitFor(() =>
     expect(rpc).toHaveBeenCalledWith(
       "finance_forecast",
-      expect.objectContaining({ p_pipeline_probability: 0 }),
+      expect.objectContaining({
+        p_pipeline_probability: 0,
+        p_projection: "confirmed",
+      }),
     ),
   );
   await user.click(screen.getByText("Filter report", { selector: "summary" }));

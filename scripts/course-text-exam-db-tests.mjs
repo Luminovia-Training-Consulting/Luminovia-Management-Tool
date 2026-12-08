@@ -377,7 +377,7 @@ await withTestDatabase("course_text_exams", async ({ sql, actor }) => {
   assert.equal((await read(secondLearner)).review, null);
   assert.equal((await weightedEvidence()).score, 70);
   const [receipt] = await gradeNotices(learner);
-  assert.equal(receipt.href, `/courses/${run}/workspace#course-exam-results`);
+  assert.equal(receipt.href, `/courses/${run}/workspace?textExamRevision=1#course-exam-results`);
   assert.deepEqual(await gradeNotices(secondLearner), []);
   const [firstStatement] = await xapi();
   assert.equal(firstStatement.result.score.raw, 70);
@@ -418,6 +418,7 @@ await withTestDatabase("course_text_exams", async ({ sql, actor }) => {
   );
   assert.equal(await action(admin, "publish", null, 2), 2);
   assert.equal((await read(learner)).exam.revision, 2);
+  assert.equal((await gradeNotices(learner))[0].href, receipt.href);
   assert.equal(await weightedEvidence(), null);
   assert.equal((await read(learner, 1)).review.score, 5);
   assert.equal(await action(learner, "submit", 1, 1, { answers }), 2);
@@ -443,6 +444,10 @@ await withTestDatabase("course_text_exams", async ({ sql, actor }) => {
     1,
   );
   assert.equal((await read(learner, 2)).review.score, 9);
+  const [laterReceipt] = await gradeNotices(learner);
+  assert.equal(laterReceipt.id, receipt.id);
+  assert.equal(laterReceipt.href, `/courses/${run}/workspace?textExamRevision=2#course-exam-results`);
+  assert.deepEqual(await gradeNotices(secondLearner), []);
 
   // Current completions stay in the examiner's roster. Withdrawing the
   // enrolment or ending company membership hides both the row and its details.

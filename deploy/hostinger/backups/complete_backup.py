@@ -330,22 +330,28 @@ def verify_replica(path, *, manifest_sha256, max_age_hours=26, now=None):
     }
 
 
+def backup_set_candidates(destination):
+    return sorted(path for path in Path(destination).iterdir()
+                  if re.fullmatch(r"\d{8}T\d{6}Z-[0-9a-f]{12}", path.name))
+
+
 # Consider only owned, complete, successfully verified sets for retention.
 def retained_sets(destination):
     result = []
-    for path in Path(destination).iterdir():
-        if re.fullmatch(r"\d{8}T\d{6}Z-[0-9a-f]{12}", path.name):
-            try:
-                verify_complete(path)
-                result.append(path)
-            except (BackupError, ValueError, OSError, KeyError):
-                continue  # Corrupt/unknown evidence is never deleted as a valid set.
-    return sorted(result)
+    for path in backup_set_candidates(destination):
+        try:
+            verify_complete(path)
+            result.append(path)
+        except (BackupError, ValueError, OSError, KeyError):
+            continue  # Corrupt/unknown evidence is never deleted as a valid set.
+    return result
 
 
 # Remove only known valid older sets while preserving a last usable recovery set.
 def make_room(destination, required, *, reserve=MIN_FREE, free_bytes=None):
     free_bytes = free_bytes or (lambda: shutil.disk_usage(destination).free)
+    if free_bytes() >= required + reserve:
+        return
     valid = retained_sets(destination)
     while free_bytes() < required + reserve and len(valid) >= 2:
         old = valid.pop(0)
@@ -720,16 +726,18 @@ class CompleteBackup:
     def fresh(self, *, max_age_hours=26):
         if not self.destination.exists():
             return False
-        candidates = retained_sets(self.destination)
-        if not candidates:
-            return False
-        manifest = verify_complete(candidates[-1])
-        try:
-            stamp = dt.datetime.fromisoformat(manifest["completedAt"])
-            age = (dt.datetime.now(dt.timezone.utc) - stamp).total_seconds()
-            return 0 <= age <= max_age_hours * 3600
-        except (KeyError, ValueError, TypeError):
-            return False
+        for path in reversed(backup_set_candidates(self.destination)):
+            try:
+                manifest = verify_complete(path)
+            except (BackupError, ValueError, OSError, KeyError):
+                continue
+            try:
+                stamp = dt.datetime.fromisoformat(manifest["completedAt"])
+                age = (dt.datetime.now(dt.timezone.utc) - stamp).total_seconds()
+                return 0 <= age <= max_age_hours * 3600
+            except (KeyError, ValueError, TypeError):
+                return False
+        return False
 
     # Acquire the global lock before the updater lock; enforce reboot/space gates and resume services even after backup failure.
     def execute(self, *, lock_wait=1800):

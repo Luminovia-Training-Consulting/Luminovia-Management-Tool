@@ -1187,6 +1187,20 @@ class Updater:
                 raise
             except Exception as error:
                 raise UpdateError("public_api_health_failed") from error
+        request = urllib.request.Request(api_url + "/rest/v1/rpc/installation_capabilities", headers={
+            "apikey": env["SUPABASE_PUBLISHABLE_KEY"], "Cache-Control": "no-cache", "Accept": "application/json",
+        })
+        try:
+            with urllib.request.urlopen(request, timeout=8) as response:
+                body = response.read(4097)
+                data = json.loads(body) if response.status == 200 and len(body) <= 4096 else None
+                if (not isinstance(data, dict) or data.get("edition") != "internal"
+                        or data.get("licence_status") != "not-required"):
+                    raise UpdateError("public_rest_health_failed")
+        except UpdateError:
+            raise
+        except Exception as error:
+            raise UpdateError("public_rest_health_failed") from error
         if expected_index is not None:
             request = urllib.request.Request(env["PORTAL_APP_ORIGIN"], headers={"Cache-Control": "no-cache"})
             try:

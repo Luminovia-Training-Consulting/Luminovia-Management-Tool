@@ -22,6 +22,13 @@ PIN = "postgres:17.12@sha256:" + "1" * 64
 STORAGE = "storage:v1@sha256:" + "2" * 64
 
 
+def generate_x25519_fixture_identity(path):
+    help_output = subprocess.run([AGE_KEYGEN, "--help"], stdout=subprocess.PIPE, stderr=subprocess.STDOUT).stdout
+    options = ["-pq=false"] if b"-pq=false" in help_output else []
+    subprocess.run([AGE_KEYGEN, *options, "-o", path], check=True, capture_output=True)
+    return subprocess.run([AGE_KEYGEN, "-y", path], check=True, capture_output=True, text=True).stdout.strip()
+
+
 def digest(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
@@ -77,12 +84,7 @@ class RecoveryRoundTrip(unittest.TestCase):
             self.volumes[kind] = directory
         self.docker = FixtureDocker(self.volumes, self.scratch)
         self.key = self.scratch / "checkpoint.agekey"
-        self.recipient = self.new_identity(self.key)
-
-    def new_identity(self, path):
-        subprocess.run([AGE_KEYGEN, "-o", path], check=True, capture_output=True)
-        return subprocess.run([AGE_KEYGEN, "-y", path], check=True,
-                              capture_output=True, text=True).stdout.strip()
+        self.recipient = generate_x25519_fixture_identity(self.key)
 
     def _write_runtime(self):
         self.root.mkdir(mode=0o700)
@@ -206,7 +208,7 @@ class RecoveryRoundTrip(unittest.TestCase):
     def test_wrong_key_release_and_ciphertext_fail_without_touching_target(self):
         archive = self.snapshot()
         wrong = self.scratch / "wrong.agekey"
-        self.new_identity(wrong)
+        generate_x25519_fixture_identity(wrong)
         with self.assertRaises((recovery.RecoveryError, tarfile.TarError)):
             recovery.restore(self.root, self.expected, archive, wrong, digest(archive), self.docker)
         with self.assertRaisesRegex(recovery.RecoveryError, "different target or release"):

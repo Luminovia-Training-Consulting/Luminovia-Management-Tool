@@ -1,5 +1,5 @@
 /** Advance per-course delivery checkpoints using the existing role-scoped xAPI export. */
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { readFile, rename, rm, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -25,6 +25,7 @@ const courseList = z
   );
 const checkpoint = z.strictObject({
   version: z.literal(1),
+  destination: z.string().regex(/^[a-f0-9]{64}$/).optional(),
   courses: z.record(z.uuid(), timestamp),
   pending: z
     .record(
@@ -203,8 +204,17 @@ export async function runXapiDispatchCli(
     JSON.parse(await readFile(configFile, "utf8")),
   );
   const state = await readCheckpoint(stateFile);
+  const portal = xapiServiceUrl(env.LMS_XAPI_PORTAL_URL);
+  const lrs = {
+    endpoint: xapiServiceUrl(env.LMS_XAPI_LRS_ENDPOINT).href,
+    username: env.LMS_XAPI_LRS_USERNAME,
+    password: env.LMS_XAPI_LRS_PASSWORD,
+  };
+  if (!lrs.username || lrs.username.includes(":") || !lrs.password) {
+    throw new Error("LRS Basic authentication requires a username and password");
+  }
   const supabase = createClient(
-    xapiServiceUrl(env.LMS_XAPI_PORTAL_URL).href,
+    portal.href,
     env.LMS_XAPI_PORTAL_PUBLISHABLE_KEY,
     {
       auth: {
@@ -230,12 +240,24 @@ export async function runXapiDispatchCli(
     email: env.LMS_XAPI_PORTAL_EMAIL,
     password: env.LMS_XAPI_PORTAL_PASSWORD,
   });
-  if (error || !data.session) throw new Error("Portal authentication failed");
-  const lrs = {
-    endpoint: env.LMS_XAPI_LRS_ENDPOINT,
-    username: env.LMS_XAPI_LRS_USERNAME,
-    password: env.LMS_XAPI_LRS_PASSWORD,
-  };
+  const principal = data?.session?.user?.id;
+  if (error || !principal) throw new Error("Portal authentication failed");
+  const destination = createHash("sha256")
+    .update(JSON.stringify([
+      portal.href.replace(/\/+$/, ""), principal,
+      lrs.endpoint.replace(/\/+$/, ""), lrs.username,
+    ]))
+    .digest("hex");
+  if (state.destination && state.destination !== destination) {
+    throw new Error("xAPI checkpoint belongs to a different source or destination");
+  }
+  if (!state.destination && (Object.keys(state.courses).length || Object.keys(state.pending ?? {}).length)) {
+    if (env.LMS_XAPI_ADOPT_LEGACY_CHECKPOINT !== "1") {
+      throw new Error("Verify the original xAPI route before adopting a legacy checkpoint");
+    }
+    await saveCheckpoint(stateFile, { ...state, destination });
+  }
+  state.destination = destination;
   const reports = await dispatchCourseArchives({
     courses,
     state,
@@ -291,7 +313,7 @@ if (
       process.exitCode = 1;
   } catch {
     console.error(
-      "Could not load xAPI dispatch configuration, checkpoint or portal session.",
+      "Could not load xAPI dispatch configuration, checkpoint or portal session. Check the original source and LRS for this checkpoint.",
     );
     process.exitCode = 1;
   }

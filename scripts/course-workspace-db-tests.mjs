@@ -1389,6 +1389,25 @@ await withTestDatabase("course_workspace", async ({sql, actor}) => {
             next_before: null,
         });
         assert.deepEqual((await exportGrades(teacher)).map(({grade}) => grade), [replacementGrade]);
+
+        // A course manager can still review the recorded grades after the
+        // participant leaves the company. The teaching roster stays current.
+        await sql(`update private.company_participant_memberships set status='removed', removed_at=now()
+            where organisation_id=${q(org)} and user_id=${q(learner)}`);
+        try {
+            const current = await gradebook(teacher);
+            assert.equal(current.total, bandPage.total - 1);
+            assert.ok(!current.learners.some(({user_id}) => user_id === learner));
+            assert.deepEqual(await exportGrades(teacher), []);
+            await assert.rejects(readHistory(teacher, learner), /42501/);
+            assert.deepEqual(await readHistory(admin, learner), {
+                revisions: [{...replacementGrade, reason: replace.reason}, corrected, original],
+                next_before: null,
+            });
+        } finally {
+            await sql(`update private.company_participant_memberships set status='active', removed_at=null
+                where organisation_id=${q(org)} and user_id=${q(learner)}`);
+        }
     });
     await check(
         "Client repeat booking creates only a fresh idempotent request with future dates and retained quote",
@@ -2197,6 +2216,61 @@ await withTestDatabase("course_workspace", async ({sql, actor}) => {
         assert.deepEqual(open.participants.map(({user_id}) => user_id), [participantIds[50]]);
         assert.equal(open.next_after, null);
         assert.deepEqual(open.totals, unfiltered.totals);
+    });
+    await check("The course catalogue keeps its legacy shape and pages and searches the entire authorised scope", async () => {
+        const [customer, outside, contact, ordinary, named, privateTemplate] = Array.from({length: 6}, randomUUID);
+        const ids = Array.from({length: 211}, (_, i) =>
+            `a1000000-0000-4000-8000-${String(i + 1).padStart(12, "0")}`,
+        );
+        const foreignId = randomUUID();
+        await sql(`insert into auth.users(id,email) values (${q(contact)},${q(contact + '@example.invalid')});
+          insert into public.user_roles(user_id,role) values (${q(contact)},'client');
+          insert into public.organisations(id,name) values (${q(customer)},'Fictional Catalog Customer'),(${q(outside)},'Foreign Catalog Customer');
+          insert into public.client_organisation_memberships(user_id,organisation_id) values (${q(contact)},${q(customer)});
+          insert into public.course_templates(id,title,description,syllabus) values
+            (${q(ordinary)},'Capital Class','Full course description','Full syllabus'),
+            (${q(named)},'Rare %_ class','Full course description','Full syllabus'),
+            (${q(privateTemplate)},'Rare %_ foreign','Private description','Private syllabus');
+          insert into public.course_runs(id,template_id,organisation_id) values
+            ${ids.map((id, i) => `(${q(id)},${q(i === ids.length - 1 ? named : ordinary)},${q(customer)})`).join(",")},
+            (${q(foreignId)},${q(privateTemplate)},${q(outside)});
+          insert into public.course_sessions(course_run_id,starts_at,ends_at)
+            select id,'2041-03-04 10:11:12.123456+00','2041-03-04 11:30:00+00'
+            from public.course_runs where id in (${ids.slice(0, 120).map(q).join(",")});`);
+        await rpc(admin, "set_company_premium", [q(customer), "true", "0", q(randomUUID())]);
+        const page = (who, cursor = null, search = null) =>
+            rpc(who, "my_course_workspaces", [
+                cursor?.at ? q(cursor.at) : "null", cursor?.id ? q(cursor.id) : "null", search === null ? "null" : q(search),
+            ]);
+        const legacy = await rpc(contact, "my_course_workspaces");
+        assert.equal(legacy.length, 200);
+        assert.equal(legacy[0].syllabus, "Full syllabus");
+        const items = [];
+        let cursor = null;
+        let sawExactTime = false;
+        let sawNullTime = false;
+        do {
+            const loaded = await page(contact, cursor);
+            items.push(...loaded.items);
+            cursor = loaded.next_cursor;
+            if (cursor) {
+                assert.equal(cursor.id, loaded.items.at(-1).id);
+                assert.ok(items.length <= 200);
+                if (cursor.at === null) sawNullTime = true;
+                else if (cursor.at.includes('.123456')) sawExactTime = true;
+            }
+        } while (cursor);
+        assert.equal(sawExactTime, true);
+        assert.equal(sawNullTime, true);
+        assert.deepEqual(items.map(({id}) => id), ids);
+        const detailFields = new Set(["description", "syllabus", "venue", "delivery_type", "participant", "next_start_at"]);
+        assert.deepEqual(items.slice(0, 200), legacy.map((item) =>
+            Object.fromEntries(Object.entries(item).filter(([key]) => !detailFields.has(key))),
+        ));
+        assert.deepEqual((await page(contact, null, "Fictional Catalog Customer")).items.map(({id}) => id), ids.slice(0, 40));
+        assert.deepEqual((await page(contact, null, "RARE %_")).items.map(({id}) => id), [ids.at(-1)]);
+        assert.deepEqual((await page(contact, null, "Foreign Catalog Customer")).items, []);
+        await assert.rejects(page(contact, {at: "2041-03-04T10:11:12Z", id: null}), /22023/);
     });
     console.log(`Passed ${count} real course workspace PostgreSQL groups.`);
 });

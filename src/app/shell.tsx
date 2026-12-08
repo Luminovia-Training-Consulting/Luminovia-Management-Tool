@@ -22,6 +22,7 @@ import {
 } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
+import { SkipToContent } from "../components/skip-to-content";
 import { PermanentDeletionProvider } from "../features/deletions/deletions";
 import { AnnouncementBanners } from "../features/announcements/announcement-banners";
 import {
@@ -239,8 +240,8 @@ export function Shell() {
   // A known inactive/missing profile never falls back to an old snapshot. This
   // clears only the opt-in schedule; native Auth/session semantics stay intact.
   useEffect(() => {
-    if (profileDenied) void clearOfflineSchedule().catch(() => {});
-  }, [profileDenied, actor]);
+    if (profileDenied) void clearOfflineSchedule(session).catch(() => {});
+  }, [profileDenied, session]);
   const staff = roles.isSuccess && hasJobStaffRole(roles.data);
   const clientPortalAccess = roles.data?.includes("client") ?? false;
   const lms = portalLmsAccess(roles.data, permissions.data);
@@ -395,9 +396,7 @@ export function Shell() {
   );
   return (
     <div className={`app-shell ${collapsed ? "is-collapsed" : ""}`}>
-      <a className="skip-link" href="#main">
-        {t("skip")}
-      </a>
+      <SkipToContent targetId="main" />
       <Sidebar
         collapsed={collapsed}
         navigation={navigation}

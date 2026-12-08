@@ -3,6 +3,7 @@
 
 import argparse
 from contextlib import contextmanager, suppress
+from datetime import datetime, timezone
 import fcntl
 import hashlib
 import io
@@ -468,6 +469,7 @@ def backup(root, expected, recipient, docker):
         edition = runtime_configuration(root, expected)
         optional_inputs = optional_runtime_inputs(root)
         images, volumes = docker.backup_state(root)
+        captured_at = datetime.now(timezone.utc).isoformat()
         metadata = bundle_metadata(expected, edition, images, volumes)
         with tempfile.TemporaryDirectory(prefix=".partial-recovery-", dir=backup_root) as staging:
             staging = Path(staging)
@@ -482,7 +484,7 @@ def backup(root, expected, recipient, docker):
             final = backup_root / ("recovery-" + uuid4().hex + ".tar.gz.age")
             publish_encrypted_archive(output, final)
         return {"installation_id": expected["installation_id"], "release": expected["source_revision"],
-                "bundle": str(final), "sha256": ciphertext_digest}
+                "bundle": str(final), "sha256": ciphertext_digest, "captured_at": captured_at}
 
 
 def restore(root, expected, bundle, key, checksum, docker):

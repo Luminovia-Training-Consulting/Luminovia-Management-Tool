@@ -84,6 +84,7 @@ function setup(t, changes = {}) {
     release: target.release_commit,
     bundle,
     sha256: createHash("sha256").update(fixtureText).digest("hex"),
+    captured_at: new Date(now - hour).toISOString(),
   };
   writeFileSync(backupReceipt, JSON.stringify(backup), { mode: 0o600 });
   const bound = (Destination, Source, RW = true) => ({
@@ -341,12 +342,16 @@ test("archive check declines missing receipts, old and mismatched data, symlinks
     (await fixture.monitor({ backupReceipt: undefined })).backup.state,
     "not_configured",
   );
-  utimesSync(
-    fixture.bundle,
-    (now - 26 * hour) / 1000,
-    (now - 26 * hour) / 1000,
-  );
-  assert.equal((await fixture.monitor()).backup.state, "stale");
+  fixture.backup.captured_at = new Date(now - 26 * hour).toISOString();
+  // Copying bytes with a new mtime cannot change the recorded source age.
+  utimesSync(fixture.bundle, now / 1000, now / 1000);
+  writeFileSync(fixture.backupReceipt, JSON.stringify(fixture.backup));
+  assert.equal((await fixture.monitor({ verifyBackup: true })).backup.state, "stale");
+  const legacyReceipt = { ...fixture.backup };
+  delete legacyReceipt.captured_at;
+  writeFileSync(fixture.backupReceipt, JSON.stringify(legacyReceipt));
+  assert.equal((await fixture.monitor()).backup.state, "capture_time_unverified");
+  fixture.backup.captured_at = new Date(now - hour).toISOString();
   fixture.backup.release = "8".repeat(40);
   writeFileSync(fixture.backupReceipt, JSON.stringify(fixture.backup));
   assert.equal((await fixture.monitor()).backup.state, "target_mismatch");

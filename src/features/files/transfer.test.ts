@@ -10,6 +10,7 @@ import {
   learningSubmissionMaxBytes,
   maximumFileSize,
   saveOrganisationContract,
+  saveCoursePeerAttachment,
   saveDownload,
   saveExpenseReceipt,
   saveQualificationEvidence,
@@ -37,9 +38,14 @@ vi.mock("../../lib/supabase", () => ({
 /** Controlled XMLHttpRequest fixture exposing headers, progress and completion events. */
 class Request {
   static requests: Request[] = [];
-  upload = { onprogress: null as null | ((event: ProgressEvent) => void) };
+  upload = {
+    onprogress: null as null | ((event: ProgressEvent) => void),
+    onload: null as null | (() => void),
+  };
   onerror: null | (() => void) = null;
   ontimeout: null | (() => void) = null;
+  onabort: null | (() => void) = null;
+  abort = vi.fn(() => this.onabort?.());
   onload: null | (() => void) = null;
   responseText = "";
   status = 0;
@@ -260,10 +266,10 @@ describe("online, authenticated document transfers", () => {
       downloadCourseScormPackage("course", "checked", signal),
     ).resolves.toBeInstanceOf(Blob);
     expect(fetch).toHaveBeenCalledWith(
-      "https://fictional.example.invalid/backend/functions/v1/files",
+      "https://fictional.example.invalid/backend/functions/v1/files?mode=scorm-download",
       expect.objectContaining({
         method: "POST",
-        signal,
+        signal: expect.any(AbortSignal),
         body: JSON.stringify({
           action: "course_scorm_download",
           run_id: "course",
@@ -271,6 +277,41 @@ describe("online, authenticated document transfers", () => {
         }),
       }),
     );
+  });
+
+  it("uses the dedicated verified peer attachment route", async () => {
+    vi.useFakeTimers();
+    const fetch = vi
+      .fn()
+      .mockResolvedValue(new Response("Fictional group feedback"));
+    vi.stubGlobal("fetch", fetch);
+    vi.stubGlobal(
+      "URL",
+      class extends URL {
+        static createObjectURL = vi.fn(() => "blob:fictional-peer-feedback");
+        static revokeObjectURL = vi.fn();
+      },
+    );
+    vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+    await saveCoursePeerAttachment(
+      "course",
+      2,
+      "reviewed-version",
+      "Feedback.txt",
+    );
+    expect(fetch).toHaveBeenCalledWith(
+      "https://fictional.example.invalid/backend/functions/v1/files?mode=peer-feedback-download",
+      expect.objectContaining({
+        method: "POST",
+        body: JSON.stringify({
+          action: "course_peer_feedback_download",
+          run_id: "course",
+          round: 2,
+          version_id: "reviewed-version",
+        }),
+      }),
+    );
+    await vi.advanceTimersByTimeAsync(1000);
   });
 
   it("scans an assignment submission through the exact course and assignment route", async () => {
@@ -645,6 +686,45 @@ describe("online, authenticated document transfers", () => {
     }
   });
 
+  it("keeps a progressing upload and a separate verification phase alive after ninety seconds", async () => {
+    vi.useFakeTimers();
+    const progress = vi.fn();
+    const { request, promise } = await transfer(progress);
+    for (const transferred of [1, 2, 3]) {
+      await vi.advanceTimersByTimeAsync(35_000);
+      request.progress(transferred, 3);
+    }
+    request.upload.onload?.();
+    await vi.advanceTimersByTimeAsync(90_000);
+    expect(request.abort).not.toHaveBeenCalled();
+    expect(progress).not.toHaveBeenCalledWith(100);
+    request.respond(200, { document: cleanDocument });
+    await expect(promise).resolves.toEqual(cleanDocument);
+    expect(progress).toHaveBeenLastCalledWith(100);
+  });
+
+  it("aborts an upload with no progress and can retry the same file receipt", async () => {
+    vi.useFakeTimers();
+    const clientId = "fictional-retry-receipt";
+    const chosen = file();
+    const context = { scope: "personal", clientId } as const;
+    const pending = uploadDocument(chosen, context);
+    const failure = expect(pending).rejects.toThrow("upload_failed");
+    await vi.waitFor(() => expect(Request.requests).toHaveLength(1));
+    const first = Request.requests[0];
+    await vi.advanceTimersByTimeAsync(40_000);
+    first.progress(0, chosen.size);
+    await vi.advanceTimersByTimeAsync(5_000);
+    await failure;
+    expect(first.abort).toHaveBeenCalledOnce();
+    const retry = uploadDocument(chosen, context);
+    await vi.waitFor(() => expect(Request.requests).toHaveLength(2));
+    const second = Request.requests[1];
+    expect(second.form?.get("client_id")).toBe(first.form?.get("client_id"));
+    second.respond(200, { document: cleanDocument });
+    await expect(retry).resolves.toEqual(cleanDocument);
+  });
+
   it.each(["onerror", "ontimeout"] as const)(
     "rejects %s without claiming a completed upload",
     async (event) => {
@@ -745,9 +825,8 @@ describe("online, authenticated document transfers", () => {
 
     await vi.waitFor(() => expect(auth.getSession).toHaveBeenCalledOnce());
     controller.abort();
-    finishAuth(session);
-
     await expect(pending).rejects.toMatchObject({ name: "AbortError" });
+    finishAuth(session);
     expect(fetch).not.toHaveBeenCalled();
   });
 
@@ -792,14 +871,29 @@ describe("online, authenticated document transfers", () => {
 
     await vi.waitFor(() => expect(auth.getSession).toHaveBeenCalledTimes(2));
     controller.abort();
+    await expect(pending).rejects.toMatchObject({ name: "AbortError" });
     finishFinalAuth({
       data: { session: { user: { id: "fictional-actor" } } },
       error: null,
     });
-
-    await expect(pending).rejects.toMatchObject({ name: "AbortError" });
     expect(create).not.toHaveBeenCalled();
     expect(click).not.toHaveBeenCalled();
+  });
+
+  it("bounds a stalled course document request even when the caller supplied no signal", async () => {
+    vi.useFakeTimers();
+    const fetch = vi.fn(() => new Promise<Response>(() => undefined));
+    vi.stubGlobal("fetch", fetch);
+    const pending = readPortalDocument({
+      kind: "resource",
+      id: "fictional-resource",
+    });
+    const timedOut = expect(pending).rejects.toMatchObject({
+      name: "TimeoutError",
+    });
+    await vi.waitFor(() => expect(fetch).toHaveBeenCalledOnce());
+    await vi.advanceTimersByTimeAsync(10 * 60_000);
+    await timedOut;
   });
 
   it("fetches the reviewed exact version without caching private response bytes", async () => {
@@ -958,6 +1052,7 @@ describe("online, authenticated document transfers", () => {
                   },
           ),
           cache: "no-store",
+          signal: expect.any(AbortSignal),
         },
       );
       // Token rotation within the initiating session keeps the verified bytes usable.

@@ -231,8 +231,37 @@ await withTestDatabase("invoice_session_test", async ({sql, actor}) => {
             }
             assert.equal(await sql(`select status from public.invoices where id=${q(invoice)}`), "approved");
             assert.equal(await sql(`select count(*) from public.payment_records where invoice_id=${q(invoice)}`), "0");
-            const receipt = await rpc(manager, "record_invoice_payment", payment);
-            assert.equal(await rpc(manager, "record_invoice_payment", payment), receipt);
+            const partial = [invoice, 75, paidAt, "Bank transfer AUD-T103", randomUUID()];
+            const partialReceipt = await rpc(manager, "record_invoice_payment", partial);
+            assert.equal(await rpc(manager, "record_invoice_payment", partial), partialReceipt);
+            await assert.rejects(rpc(manager, "record_invoice_payment", [
+                ...partial.slice(0, 3), " bank transfer AUD-t103 ", randomUUID(),
+            ]), /PT409.*payment_already_recorded/);
+            const balance = [invoice, 125, paidAt, "Separate AUD transfer", randomUUID()];
+            const receipt = await rpc(manager, "record_invoice_payment", balance);
+            assert.equal(await rpc(manager, "record_invoice_payment", balance), receipt);
+            const secondManager = randomUUID();
+            await sql(`insert into auth.users(id,email)
+                values(${q(secondManager)},'second-finance@example.invalid');
+              insert into public.user_roles(user_id,role) values(${q(secondManager)},'management')`);
+            const reason = "The original transfer reference was corrected";
+            await rpc(manager, "void_invoice_payment", [partialReceipt, reason]);
+            await rpc(manager, "void_invoice_payment", [partialReceipt, " " + reason + " "]);
+            await assert.rejects(rpc(manager, "void_invoice_payment", [
+                partialReceipt, "Different proposed correction",
+            ]), /PT409.*payment_already_voided/);
+            await assert.rejects(rpc(secondManager, "void_invoice_payment", [
+                partialReceipt, reason,
+            ]), /PT409.*payment_already_voided/);
+            assert.equal(await sql(`select count(*) from public.audit_events
+              where action='invoice.payment_voided' and resource_id=${q(partialReceipt)}`), "1");
+            assert.equal(await sql(`select void_reason from public.payment_records
+              where id=${q(partialReceipt)}`), reason);
+            assert.equal(await sql(`select status from public.invoices where id=${q(invoice)}`), "approved");
+            const reentered = await rpc(secondManager, "record_invoice_payment", [
+                ...partial.slice(0, 4), randomUUID(),
+            ]);
+            assert.notEqual(reentered, partialReceipt);
             assert.equal(await sql(`select status from public.invoices where id=${q(invoice)}`), "paid");
         },
     );

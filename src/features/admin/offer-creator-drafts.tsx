@@ -16,6 +16,7 @@ import {
   type OfferDraftSnapshot,
 } from "./offer-creator-draft-schema";
 import type { CourseRunJobDefaults } from "../operations/building-blocks-api";
+import { CourseDraftCloseDialog } from "../operations/course-draft-close-dialog";
 import "../operations/course-creator-drafts-i18n";
 import "./offer-draft-library.css";
 
@@ -93,6 +94,7 @@ export type OfferDraftEditor = {
   ) => Promise<string | undefined>;
   reload: () => Promise<void>;
   start: () => void;
+  onPendingChange: (pending: boolean) => void;
 };
 
 /** Serialize autosaves and the final receipt so confirmation always uses the accepted revision. */
@@ -105,6 +107,7 @@ function DraftEditor({
   courseRun,
   reload,
   start,
+  onPendingChange,
 }: {
   actor: string;
   course: string | null;
@@ -117,6 +120,7 @@ function DraftEditor({
   courseRun?: CourseRunJobDefaults;
   reload: () => Promise<void>;
   start: () => void;
+  onPendingChange: (pending: boolean) => void;
 }) {
   const cache = useQueryClient();
   const [status, setStatus] = useState<DraftStatus>(
@@ -209,6 +213,7 @@ function DraftEditor({
         write,
         reload,
         start,
+        onPendingChange,
       }}
     />
   );
@@ -220,6 +225,7 @@ export default function OfferCreatorDrafts({
   course,
   Form,
   courseRun,
+  onDraftPendingChange,
 }: {
   actor: string;
   course: string | null;
@@ -228,6 +234,7 @@ export default function OfferCreatorDrafts({
     courseRun?: CourseRunJobDefaults;
   }>;
   courseRun?: CourseRunJobDefaults;
+  onDraftPendingChange?: (pending: boolean) => void;
 }) {
   const { t } = useTranslation("courseCreator");
   const online = useOnline();
@@ -245,6 +252,20 @@ export default function OfferCreatorDrafts({
   const [confirm, setConfirm] = useState<OfferDraft>();
   const [pending, setPending] = useState(false);
   const [failed, setFailed] = useState(false);
+  const [editorPending, setEditorPending] = useState(false);
+  const [switchDraft, setSwitchDraft] = useState<(() => void) | null>(null);
+  const reportPending = useCallback(
+    (pending: boolean) => {
+      setEditorPending(pending);
+      onDraftPendingChange?.(pending);
+    },
+    [onDraftPendingChange],
+  );
+  function beforeSwitch(action: () => void) {
+    if (editorPending) setSwitchDraft(() => action);
+    else action();
+  }
+
   const duplicate = useRef<{ source: string; target: string } | undefined>(
     undefined,
   );
@@ -316,10 +337,12 @@ export default function OfferCreatorDrafts({
             type="button"
             variant="secondary"
             disabled={pending || !online}
-            onClick={() => {
-              start();
-              setOpen(false);
-            }}
+            onClick={() =>
+              beforeSwitch(() => {
+                start();
+                setOpen(false);
+              })
+            }
           >
             {t("newOfferDraft")}
           </Button>
@@ -343,7 +366,7 @@ export default function OfferCreatorDrafts({
                         type="button"
                         variant="secondary"
                         disabled={pending || !online}
-                        onClick={() => restore(item.id)}
+                        onClick={() => beforeSwitch(() => restore(item.id))}
                       >
                         {t("resume")}
                       </Button>
@@ -352,7 +375,9 @@ export default function OfferCreatorDrafts({
                         variant="ghost"
                         disabled={pending || !online}
                         aria-label={t("duplicate")}
-                        onClick={() => void update(item, "duplicate")}
+                        onClick={() =>
+                          beforeSwitch(() => void update(item, "duplicate"))
+                        }
                       >
                         {t("offerCopy")}
                       </Button>
@@ -403,6 +428,16 @@ export default function OfferCreatorDrafts({
           </Button>
         </div>
       </Dialog>
+      <CourseDraftCloseDialog
+        open={switchDraft !== null}
+        pending={editorPending}
+        offer
+        onResume={() => setSwitchDraft(null)}
+        onClose={() => {
+          setSwitchDraft(null);
+          switchDraft?.();
+        }}
+      />
       {target.resume && detail.isPending ? (
         online ? (
           <Loading />
@@ -425,6 +460,7 @@ export default function OfferCreatorDrafts({
           Form={Form}
           courseRun={courseRun}
           start={start}
+          onPendingChange={reportPending}
           reload={async () => {
             const query = draftsQuery(actor, course, target.id);
             // A failed refresh must not replace the revision backing the

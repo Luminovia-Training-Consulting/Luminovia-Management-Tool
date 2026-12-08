@@ -16,6 +16,7 @@ import { useDeadlineClock } from "../../lib/deadline-clock";
 import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
+import { parseTextExamRevision } from "../../lib/course-text-exam-link";
 import {
   CalendarDays,
   CheckCircle2,
@@ -75,7 +76,7 @@ import {
   LearnerExam,
   PublishedExamResults,
 } from "./timed-exam";
-import { timedExamQuery } from "./timed-exam-api";
+import { timedExamNavigationQuery, timedExamQuery } from "./timed-exam-api";
 import { AttendancePanel, PersonalAttendancePanel } from "./attendance";
 import { CourseParticipationReport } from "./course-participation-report";
 import { AcademyInstructors } from "./academy-instructors";
@@ -1574,6 +1575,12 @@ function CourseWorkspaceLayout({
   const queryClient = useQueryClient();
   const online = useOnline();
   const canScheduleExam = course.exams.can_edit && canEdit;
+  const examRevision =
+    location.hash === (academy ? "#course-learning" : "#course-exam-results")
+      ? parseTextExamRevision(
+          new URLSearchParams(location.search).get("textExamRevision"),
+        )
+      : undefined;
   const hasTextExam = internal && (course.access.staff || learner);
   const canAuthorTextExam =
     hasTextExam && (course.access.manager || course.access.teacher) && canEdit;
@@ -1586,19 +1593,45 @@ function CourseWorkspaceLayout({
     location.hash === "#course-exam" ||
     location.hash === "#course-evaluations" ||
     location.hash === "#course-exam-results";
+  const hasActivities = learner || editor;
+  const hasEvaluations = course.lms_enabled && course.ended && hasActivities;
+  const needsExamDetails =
+    location.hash === "#course-exam" ||
+    location.hash === "#course-exam-results" ||
+    (location.hash === "#course-evaluations" && !hasEvaluations);
+  const readExam = course.lms_enabled && online && examAccess;
   const examState = useQuery({
     ...timedExamQuery(actor, course.id),
-    enabled: course.lms_enabled && online && examAccess,
+    enabled: readExam && needsExamDetails,
+  });
+  const examNavigation = useQuery({
+    ...timedExamNavigationQuery(actor, course.id),
+    enabled: readExam && !needsExamDetails,
   });
   const exam = examState.isError ? null : examState.data;
+  const activeExamRead = needsExamDetails ? examState : examNavigation;
+  // Retain the section link while its corresponding read starts. A confirmed
+  // denial or empty result supersedes the earlier navigation state.
+  const navigationExam = activeExamRead.isError
+    ? null
+    : activeExamRead.isSuccess
+      ? activeExamRead.data
+      : needsExamDetails
+        ? examNavigation.data
+        : exam;
+  const examHasRows = navigationExam
+    ? "rows" in navigationExam
+      ? navigationExam.rows.length > 0
+      : navigationExam.has_rows
+    : false;
   const examObservation =
-    !examAccess || !course.lms_enabled || examState.isPending
+    !examAccess || !course.lms_enabled || activeExamRead.isPending
       ? undefined
-      : examState.isError
+      : activeExamRead.isError
         ? "error"
-        : !exam
+        : !navigationExam
           ? "none"
-          : exam.open
+          : navigationExam.open
             ? "open"
             : "closed";
   const observedExam = useRef<{
@@ -1620,13 +1653,16 @@ function CourseWorkspaceLayout({
     });
   }, [actor, course.id, examObservation, learner, online, queryClient]);
   const hasPdfExam = academy
-    ? Boolean(exam || course.exams.required || course.exams.can_edit || editor)
-    : Boolean(canScheduleExam || exam || hasExamPaper);
+    ? Boolean(
+        navigationExam ||
+        course.exams.required ||
+        course.exams.can_edit ||
+        editor,
+      )
+    : Boolean(canScheduleExam || navigationExam || hasExamPaper);
   const examVisible =
     hasPdfExam || canAuthorTextExam || (learner && hasTextExam);
-  const hasActivities = learner || editor;
   const hasSubmissions = course.lms_enabled && hasActivities;
-  const hasEvaluations = course.lms_enabled && course.ended && hasActivities;
   // A company arriving from the LMS results link keeps that exact section
   // through loading and release. A grader or an individual learner follows
   // the existing assessment controls for their own course role.
@@ -1636,9 +1672,9 @@ function CourseWorkspaceLayout({
     companyResults &&
     (course.exams.required || location.hash === "#course-exam-results");
   const hasExamGrades = Boolean(
-    exam?.required &&
-    (exam.published ||
-      (!companyResults && (exam.can_grade || exam.rows.length))),
+    navigationExam?.required &&
+    (navigationExam.published ||
+      (!companyResults && (navigationExam.can_grade || examHasRows))),
   );
   const hasExamResults = hasExamGrades || hasTextExam || showCompanyResults;
   const canMarkExams = course.access.staff && !learner && canEdit;
@@ -1809,21 +1845,21 @@ function CourseWorkspaceLayout({
   );
   const pdfExam = hasPdfExam && (
     <div className="course-room-section">
+      {canScheduleExam && (
+        <ExamSchedule
+          actor={actor}
+          run={course.id}
+          zone={course.time_zone}
+          exam={exam}
+          ready={examState.isSuccess}
+        />
+      )}
       {examState.isError ? (
         <ErrorState retry={() => void examState.refetch()} />
       ) : examState.isPending ? (
         <Loading />
       ) : (
         <>
-          {canScheduleExam && (
-            <ExamSchedule
-              key={exam?.version ?? 0}
-              actor={actor}
-              run={course.id}
-              zone={course.time_zone}
-              exam={exam}
-            />
-          )}
           {canEdit && exam?.can_set_extra_time && (
             <ExamTimeAllowance actor={actor} run={course.id} exam={exam} />
           )}
@@ -2028,13 +2064,15 @@ function CourseWorkspaceLayout({
               />
             )}
           </div>
-          <div
-            className={sectionClass("course-schedule")}
-            id="course-schedule"
-            tabIndex={-1}
-          >
-            <CourseSchedule course={course} writable={canEdit} />
-          </div>
+          {visited("course-schedule") && (
+            <div
+              className={sectionClass("course-schedule")}
+              id="course-schedule"
+              tabIndex={-1}
+            >
+              <CourseSchedule course={course} writable={canEdit} />
+            </div>
+          )}
           {editor && (
             <div
               className={sectionClass("course-participants")}
@@ -2083,7 +2121,7 @@ function CourseWorkspaceLayout({
               )}
             </div>
           )}
-          {hasCurriculum && (
+          {hasCurriculum && visited("course-curriculum") && (
             <div
               className={sectionClass("course-curriculum")}
               id="course-curriculum"
@@ -2239,7 +2277,7 @@ function CourseWorkspaceLayout({
               />
             </div>
           )}
-          {examVisible && (
+          {examVisible && visited("course-exam") && (
             <div
               className={sectionClass("course-exam")}
               id="course-exam"
@@ -2255,6 +2293,7 @@ function CourseWorkspaceLayout({
                         course={course.id}
                         zone={course.time_zone}
                         mode={learner ? "full" : "setup"}
+                        active={currentSection === "course-exam"}
                         description={t(
                           canAuthorTextExam
                             ? "workspaceTextExamAuthorHelp"
@@ -2318,7 +2357,7 @@ function CourseWorkspaceLayout({
               showRegister={hasRegister}
             />
           )}
-          {(hasRegister || ownAttendance) && (
+          {(hasRegister || ownAttendance) && visited("course-register") && (
             <div
               className={sectionClass("course-register")}
               id="course-register"
@@ -2335,6 +2374,7 @@ function CourseWorkspaceLayout({
                   course={course}
                   actor={actor}
                   academy={academy}
+                  active={currentSection === "course-register"}
                 />
               )}
               {academy && editor && (
@@ -2450,9 +2490,15 @@ function CourseWorkspaceLayout({
                 currentSection === "course-learning" && (
                   <Suspense fallback={<Loading />}>
                     <CourseTextExam
+                      key={
+                        examRevision === undefined ? undefined : location.key
+                      }
                       actor={actor}
                       course={course.id}
                       zone={course.time_zone}
+                      initialRevision={examRevision}
+                      initiallyOpen={examRevision !== undefined}
+                      mode={examRevision === undefined ? "full" : "review"}
                     />
                   </Suspense>
                 )}
@@ -2531,13 +2577,16 @@ function CourseWorkspaceLayout({
               {hasTextExam && (
                 <Suspense fallback={<Loading />}>
                   <CourseTextExam
+                    key={examRevision === undefined ? undefined : location.key}
                     actor={actor}
                     course={course.id}
                     zone={course.time_zone}
                     mode="review"
+                    initialRevision={examRevision}
                     active={currentSection === "course-exam-results"}
                     initiallyOpen={
-                      currentSection === "course-exam-results" && !hasExamGrades
+                      currentSection === "course-exam-results" &&
+                      (!hasExamGrades || examRevision !== undefined)
                     }
                     description={t(
                       learner
@@ -2554,7 +2603,11 @@ function CourseWorkspaceLayout({
                 ) : (
                   <ExamGrades actor={actor} run={course.id} exam={exam} />
                 ))}
-              {showCompanyResults && !hasExamGrades && (
+              {hasExamGrades &&
+                !exam &&
+                examState.isPending &&
+                !showCompanyResults && <Loading />}
+              {showCompanyResults && (!hasExamGrades || !exam) && (
                 <section className="panel learning-panel">
                   {examState.isPending ? (
                     <Loading />
@@ -2828,14 +2881,16 @@ function StandardCourseWorkspace({
           />
         )}
       </div>
-      <div
-        id="course-schedule"
-        className="course-workspace-anchor"
-        tabIndex={-1}
-        hidden={sectionHidden("course-schedule")}
-      >
-        <CourseSchedule course={course} writable={writable} />
-      </div>
+      {(!internal || visited("course-schedule")) && (
+        <div
+          id="course-schedule"
+          className="course-workspace-anchor"
+          tabIndex={-1}
+          hidden={sectionHidden("course-schedule")}
+        >
+          <CourseSchedule course={course} writable={writable} />
+        </div>
+      )}
       {(canManageEnrolments || hasRegister) && (
         <div
           id="course-participants"
@@ -3017,20 +3072,26 @@ function StandardCourseWorkspace({
           showRegister={hasRegister}
         />
       )}
-      {(hasRegister || ownAttendance) && (
-        <div
-          id="course-register"
-          className="course-workspace-anchor"
-          tabIndex={-1}
-          hidden={sectionHidden("course-register")}
-        >
-          {ownAttendance ? (
-            <PersonalAttendancePanel actor={actor} course={course} />
-          ) : (
-            <AttendancePanel course={course} actor={actor} academy={academy} />
-          )}
-        </div>
-      )}
+      {(hasRegister || ownAttendance) &&
+        (!internal || visited("course-register")) && (
+          <div
+            id="course-register"
+            className="course-workspace-anchor"
+            tabIndex={-1}
+            hidden={sectionHidden("course-register")}
+          >
+            {ownAttendance ? (
+              <PersonalAttendancePanel actor={actor} course={course} />
+            ) : (
+              <AttendancePanel
+                course={course}
+                actor={actor}
+                academy={academy}
+                active={!sectionHidden("course-register")}
+              />
+            )}
+          </div>
+        )}
       {internal && hasRegister && currentSection === "course-lesson-log" && (
         <div
           id="course-lesson-log"

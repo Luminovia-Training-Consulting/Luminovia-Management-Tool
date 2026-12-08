@@ -17,6 +17,10 @@ import { workspaceAttendanceHistorySchema } from "../learning/attendance-schema.
 import { questionDifficulties } from "../learning/question-bank-schema.ts";
 import { materialMetadataSchema } from "../learning/material-metadata-schema.ts";
 import {
+  courseDirectoryPage,
+  courseDirectoryRequest,
+} from "../learning/course-directory-schema.ts";
+import {
   courseWelcomePublishRequestSchema,
   courseWelcomeRevisionSchema,
 } from "../learning/welcome-content-schema.ts";
@@ -231,6 +235,19 @@ export const myWorkspacesResult = itemList(
     Object.keys(overviewFields) as (keyof typeof overviewFields)[],
   ),
 );
+
+export const courseDirectoryPost = {
+  oneOf: [
+    z.toJSONSchema(z.strictObject({})),
+    z.toJSONSchema(courseDirectoryRequest),
+  ],
+};
+export const courseDirectoryResult = {
+  oneOf: [
+    { ...myWorkspacesResult, maxItems: 200 },
+    z.toJSONSchema(courseDirectoryPage),
+  ],
+};
 
 const options = {
   ...itemList({ ...text, minLength: 1, maxLength: 300 }),
@@ -541,7 +558,7 @@ export const workspaceResult = record({
   ...workspaceFields,
   selected_contact_id: nullable(uuid),
 });
-const standardWorkspaceResult = record({
+export const standardWorkspaceResult = record({
   ...workspaceFields,
   lms_enabled: { const: false },
   access: record({

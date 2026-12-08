@@ -1,5 +1,5 @@
 /** Own dashboard layout and daily teaching context: private checklist stays distinct from scoped shared course facts. */
-import { type ReactNode } from "react";
+import { useCallback, useState, type ReactNode } from "react";
 import {
   useIsMutating,
   useMutation,
@@ -9,10 +9,12 @@ import {
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router-dom";
 import { CalendarCheck } from "lucide-react";
+import { DateTime } from "luxon";
 import { Button } from "../../components/ui/button";
 import { Notice } from "../../components/common";
 import { useOnline } from "../../lib/online";
-import { dateTime } from "../../lib/dates";
+import { dateTime, firstLocalInstant } from "../../lib/dates";
+import { useDeadlineClock } from "../../lib/deadline-clock";
 import {
   dashboardPreferencesQuery,
   defaultDashboardPreferences,
@@ -120,7 +122,7 @@ function Preparation({
   );
 }
 
-/** Show only the explicit selected course contact and exact shared-version preview returned by SQL. */
+/** Show the effective course contact and exact versions returned by the teaching-day read. */
 function TeachingCourseContext({
   session,
 }: {
@@ -131,7 +133,7 @@ function TeachingCourseContext({
   const contact = session.course_contact,
     email = contact ? contactEmailLink(contact.email) : null,
     phone = contact ? contactPhoneLink(contact.phone) : null;
-  const workspace = `/courses/${session.course_run_id}/workspace`;
+  const materials = `/courses/${session.course_run_id}/workspace#course-materials`;
   return (
     <div className="teaching-course-context">
       <h3>{t("courseContact")}</h3>
@@ -146,7 +148,7 @@ function TeachingCourseContext({
           )}
         </address>
       ) : (
-        <p className="muted">{t("noSelectedCourseContact")}</p>
+        <p className="muted">{t("noCourseContact")}</p>
       )}
       <h3>{t("sharedPreparation")}</h3>
       <p>
@@ -190,8 +192,29 @@ function TeachingCourseContext({
           })}
         </p>
       )}
-      <Link to={workspace}>{t("openCourseWorkspace")}</Link>
+      <Link to={materials}>{t("openCourseMaterials")}</Link>
     </div>
+  );
+}
+
+/** Distinguish the repeated local minutes while preserving the original instant. */
+function TeachingTime({
+  instant,
+  language,
+  zone,
+}: {
+  instant: string;
+  language: string;
+  zone: string;
+}) {
+  const local = DateTime.fromISO(instant, { zone });
+  const offset =
+    local.getPossibleOffsets().length > 1 ? ` UTC${local.toFormat("ZZ")}` : "";
+  return (
+    <time dateTime={instant}>
+      {dateTime(instant, language, zone)}
+      {offset}
+    </time>
   );
 }
 
@@ -205,6 +228,25 @@ export function TeachingDayWidget({
 }) {
   const { t, i18n } = useTranslation("dashboard");
   const query = useQuery(teachingDayQuery(actor));
+  const { refetch } = query;
+  const [openedAt] = useState(Date.now);
+  const day = query.data;
+  const rollover = day
+    ? firstLocalInstant(
+        DateTime.fromISO(day.day, { zone: day.time_zone })
+          .plus({ days: 1 })
+          .startOf("day"),
+      ).toMillis()
+    : Infinity;
+  const refreshDay = useCallback(() => void refetch(), [refetch]);
+  // An old cached snapshot needs one catch-up. A newly fetched date that
+  // already preceded this visit needs no second identical request.
+  useDeadlineClock(
+    rollover >= openedAt || rollover > query.dataUpdatedAt
+      ? rollover
+      : Infinity,
+    refreshDay,
+  );
   return (
     <section
       className="panel dashboard-widget dashboard-teaching-day"
@@ -245,17 +287,17 @@ export function TeachingDayWidget({
                     <Link to={`/jobs/${session.job_id}`}>{session.title}</Link>
                     <p>{session.customer_name}</p>
                     <small>
-                      {dateTime(
-                        session.starts_at,
-                        i18n.language,
-                        query.data.time_zone,
-                      )}{" "}
+                      <TeachingTime
+                        instant={session.starts_at}
+                        language={i18n.language}
+                        zone={query.data.time_zone}
+                      />{" "}
                       –{" "}
-                      {dateTime(
-                        session.ends_at,
-                        i18n.language,
-                        query.data.time_zone,
-                      )}
+                      <TeachingTime
+                        instant={session.ends_at}
+                        language={i18n.language}
+                        zone={query.data.time_zone}
+                      />
                     </small>
                     {link ? (
                       <a href={link} target="_blank" rel="noopener noreferrer">
@@ -287,7 +329,7 @@ export function TeachingDayWidget({
                     )}
                     {(session.document_count ?? session.documents.length) >
                       session.documents.length && (
-                      <Link to={`/jobs/${session.job_id}`}>
+                      <Link to={`/jobs/${session.job_id}#job-documents`}>
                         {t("moreJobDocuments")}
                       </Link>
                     )}

@@ -283,7 +283,7 @@ test("built PWA cold offline page reads only its opted-in schedule and purges it
         current.evaluate(
             () =>
                 new Promise<unknown>((resolve, reject) => {
-                    const open = indexedDB.open("luminovia-offline-schedule", 1);
+                    const open = indexedDB.open("luminovia-offline-schedule");
                     open.onerror = reject;
                     open.onsuccess = () => {
                         const db = open.result,

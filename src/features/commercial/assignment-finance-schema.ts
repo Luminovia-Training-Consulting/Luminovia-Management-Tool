@@ -6,6 +6,7 @@ const decimal = z.string().regex(/^-?\d+(?:\.\d+)?$/);
 const optional = decimal.nullable();
 const currency = z.enum(currencyCodes);
 export const assignmentFinanceSchema = z.object({
+  claim_id: z.uuid().optional(),
   currency,
   claim_status: z.string(),
   agreed_lecturer: decimal,

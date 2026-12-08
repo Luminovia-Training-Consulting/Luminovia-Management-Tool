@@ -6,15 +6,17 @@ import {
   render,
   screen,
 } from "@testing-library/react";
+import type { ReactElement, ReactNode } from "react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import i18n from "../lib/i18n";
-import { App, RouteLoadFallback } from "./app";
+import { App, PortalUpdateProvider, RouteLoadFallback } from "./app";
 
 const worker = vi.hoisted(() => ({
   registration: undefined as ServiceWorkerRegistration | undefined,
   activate: vi.fn(),
   ready: false,
+  onNeedReload: undefined as (() => void) | undefined,
 }));
 
 vi.mock("@edition-routes", () => ({ default: () => null }));
@@ -23,12 +25,15 @@ vi.mock("virtual:pwa-register/react", async () => {
   return {
     useRegisterSW: ({
       onRegisteredSW,
+      onNeedReload,
     }: {
       onRegisteredSW: (
         url: string,
         registration?: ServiceWorkerRegistration,
       ) => void;
+      onNeedReload?: () => void;
     }) => {
+      worker.onNeedReload = onNeedReload;
       const needRefresh = useState(worker.ready);
       useEffect(() => {
         onRegisteredSW("/sw.js", worker.registration);
@@ -37,6 +42,14 @@ vi.mock("virtual:pwa-register/react", async () => {
     },
   };
 });
+
+function renderWithUpdates(page: ReactElement) {
+  return render(page, {
+    wrapper: ({ children }: { children: ReactNode }) => (
+      <PortalUpdateProvider>{children}</PortalUpdateProvider>
+    ),
+  });
+}
 
 beforeEach(async () => {
   await i18n.changeLanguage("de");
@@ -60,7 +73,7 @@ function offerWaitingWorker() {
 
 it("keeps recovery focused and offers a user-initiated activation for the waiting shell", async () => {
   offerWaitingWorker();
-  render(<RouteLoadFallback />);
+  renderWithUpdates(<RouteLoadFallback />);
 
   expect(
     screen.getByRole("heading", { name: "Seite konnte nicht geladen werden" }),
@@ -74,7 +87,7 @@ it("keeps recovery focused and offers a user-initiated activation for the waitin
 });
 
 it("offers ordinary reload recovery when there is no waiting shell", () => {
-  render(<RouteLoadFallback />);
+  renderWithUpdates(<RouteLoadFallback />);
 
   expect(
     screen.getByRole("button", { name: "Erneut versuchen" }),
@@ -88,7 +101,7 @@ it("offers ordinary reload recovery when there is no waiting shell", () => {
 it("returns to ordinary recovery after an update activation fails", async () => {
   offerWaitingWorker();
   worker.activate.mockRejectedValueOnce(new Error("Fictional worker failure"));
-  render(<RouteLoadFallback />);
+  renderWithUpdates(<RouteLoadFallback />);
 
   await userEvent.click(
     await screen.findByRole("button", { name: "Jetzt aktualisieren" }),
@@ -101,7 +114,7 @@ it("returns to ordinary recovery after an update activation fails", async () => 
 it("keeps recovery visible and waits for connectivity before activating an update", async () => {
   offerWaitingWorker();
   vi.spyOn(navigator, "onLine", "get").mockReturnValue(false);
-  render(<RouteLoadFallback />);
+  renderWithUpdates(<RouteLoadFallback />);
 
   expect(
     await screen.findByRole("button", { name: "Jetzt aktualisieren" }),
@@ -113,7 +126,7 @@ it("keeps recovery visible and waits for connectivity before activating an updat
 it("lets the normal banner retry a failed activation", async () => {
   worker.ready = true;
   worker.activate.mockRejectedValueOnce(new Error("Fictional worker failure"));
-  render(<App />);
+  renderWithUpdates(<App />);
 
   await userEvent.click(
     screen.getByRole("button", { name: "Jetzt aktualisieren" }),
@@ -133,7 +146,7 @@ it("lets the normal banner retry a failed activation", async () => {
 it("recovers if the activation request resolves but the old shell stays active", async () => {
   vi.useFakeTimers();
   offerWaitingWorker();
-  render(<RouteLoadFallback />);
+  renderWithUpdates(<RouteLoadFallback />);
 
   const update = screen.getByRole("button", { name: "Jetzt aktualisieren" });
   fireEvent.click(update);
@@ -150,4 +163,23 @@ it("recovers if the activation request resolves but the old shell stays active",
   expect(
     screen.getByRole("button", { name: "Erneut versuchen" }),
   ).toBeEnabled();
+});
+
+it("keeps this tab's form when another tab activates an update", async () => {
+  renderWithUpdates(
+    <>
+      <App />
+      <input aria-label="Fictional draft" />
+    </>,
+  );
+  const draft = screen.getByRole("textbox", { name: "Fictional draft" });
+  await userEvent.type(draft, "Keep my pending appointment");
+  act(() => worker.onNeedReload?.());
+  expect(draft).toHaveValue("Keep my pending appointment");
+  expect(draft).toHaveFocus();
+  expect(screen.getByText(/Speichere deine Änderungen/)).toBeVisible();
+  expect(
+    screen.getByRole("button", { name: "Jetzt aktualisieren" }),
+  ).toBeEnabled();
+  expect(worker.activate).not.toHaveBeenCalled();
 });

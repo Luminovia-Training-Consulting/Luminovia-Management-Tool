@@ -105,7 +105,7 @@ async function readCleanObjectStream(
 }
 
 // Each request owns its user client; never share Auth state or other sessions between requests.
-Deno.serve(withRequestLogging("files", async (request: Request) => {
+Deno.serve(withRequestLogging("files", async (request, diagnostic) => {
   const requestUrl = new URL(request.url);
   const publicAsset = await serveAcademyPwaAsset(
     request.method,
@@ -245,6 +245,17 @@ Deno.serve(withRequestLogging("files", async (request: Request) => {
       return json(200, published.data);
     }
     const query = requestUrl.search;
+    const learningReadMode = requestUrl.searchParams.get("mode");
+    const learningReadAction = learningReadMode === "scorm-download"
+      ? "course_scorm_download"
+      : learningReadMode === "h5p-download"
+      ? "course_h5p_download"
+      : learningReadMode === "peer-feedback-download"
+      ? "course_peer_feedback_download"
+      : null;
+    if (learningReadAction && query !== `?mode=${learningReadMode}`) {
+      return json(400, { error: "invalid_request" });
+    }
     const examReservation = query === academyStudentExamQuery
       ? "reserve_academy_student_exam_pdf"
       : query === academyAnswerKeyQuery
@@ -270,10 +281,10 @@ Deno.serve(withRequestLogging("files", async (request: Request) => {
     const multipart =
       request.headers.get("content-type")?.split(";", 1)[0].trim()
         .toLowerCase() === "multipart/form-data";
-    if (scopedIntake && !multipart) {
+    if ((scopedIntake && !multipart) || (learningReadAction && multipart)) {
       return json(400, { error: "invalid_request" });
     }
-    if (scopedIntake) {
+    if (scopedIntake || learningReadAction) {
       const access = await user.rpc("portal_access");
       if (access.error || access.data !== true) {
         throw new Error("access_denied");
@@ -337,7 +348,8 @@ Deno.serve(withRequestLogging("files", async (request: Request) => {
         return json(400, { error: "invalid_request" });
       }
       const protectedUpload = Boolean(
-        materialRun || chatRoom || attendanceSession || submissionRun,
+        materialRun || chatRoom || attendanceSession || submissionRun ||
+          portfolioUpload || archiveRun,
       );
       let file = form.get("file");
       if (!(file instanceof File)) {
@@ -606,30 +618,60 @@ Deno.serve(withRequestLogging("files", async (request: Request) => {
       }
       const currentDocument = async () =>
         scopedStatus ? (await scopedStatus()).document : visible(doc.id);
-      const requestedVersion = scoped
-        ? { data: { sha256: scoped.sha256, status: doc.status }, error: null }
-        : await user.from("document_versions").select("sha256,status").eq(
+      const requestedVersion = () =>
+        user.from("document_versions").select("sha256,status").eq(
           "id",
           reservation.version_id,
         ).eq("document_id", doc.id).maybeSingle();
-      if (requestedVersion.error || !requestedVersion.data) {
-        return json(503, { error: "upload_failed" });
-      }
-      // A retry must not attach different payload bytes to the same reservation.
-      if (
-        requestedVersion.data.sha256 &&
-        requestedVersion.data.sha256 !== incomingDigest
-      ) return json(409, { error: "idempotency_conflict" });
-      if (doc.status === "clean") {
-        if (
-          requestedVersion.data.status !== "clean" ||
-          !requestedVersion.data.sha256
-        ) return json(503, { error: "upload_failed" });
-        return json(200, { document: doc });
-      }
-      if (doc.status === "rejected") {
-        return json(422, { error: "scan_rejected", document_id: doc.id });
-      }
+      const finishClean = async () => {
+        // This deletion is monotonic. A committed clean version never writes
+        // to the same quarantine path again, even if the response is lost.
+        try {
+          const removed = await service.storage.from("portal-quarantine")
+            .remove([reservation.object_path]);
+          if (removed.error) diagnostic("warn", "quarantine_cleanup_pending");
+        } catch {
+          diagnostic("warn", "quarantine_cleanup_pending");
+        }
+        const latest = await currentDocument();
+        if (latest.current_version_id !== reservation.version_id) {
+          return json(409, { error: "version_superseded" });
+        }
+        if (latest.status !== "clean") {
+          return json(503, { error: "upload_failed" });
+        }
+        return json(200, { document: latest });
+      };
+      const terminalUpload = async (
+        current: Document,
+        observed: { sha256: string | null; status: string } | null,
+      ) => {
+        if (current.current_version_id !== reservation.version_id) {
+          return json(409, { error: "version_superseded" });
+        }
+        if (!observed) return json(503, { error: "upload_failed" });
+        // A retry must not attach different payload bytes to the same version.
+        if (observed.sha256 && observed.sha256 !== incomingDigest) {
+          return json(409, { error: "idempotency_conflict" });
+        }
+        if (current.status === "clean") {
+          return observed.status === "clean" && observed.sha256
+            ? await finishClean()
+            : json(503, { error: "upload_failed" });
+        }
+        if (current.status === "rejected") {
+          return json(422, { error: "scan_rejected", document_id: doc.id });
+        }
+        if (["clean", "rejected"].includes(observed.status)) {
+          return json(503, { error: "upload_failed" });
+        }
+        return null;
+      };
+      const initial = scoped
+        ? { sha256: scoped.sha256, status: doc.status }
+        : (await requestedVersion()).data;
+      const alreadySettled = await terminalUpload(doc, initial);
+      if (alreadySettled) return alreadySettled;
       const protectedScan = async (
         action: string,
         lease: string | null,
@@ -639,6 +681,8 @@ Deno.serve(withRequestLogging("files", async (request: Request) => {
         const result = await service.rpc(
           submissionRun
             ? "course_submission_scan"
+            : portfolioUpload || archiveRun
+            ? "learning_upload_scan"
             : "academy_course_material_scan",
           {
             p_document_id: doc.id,
@@ -685,6 +729,18 @@ Deno.serve(withRequestLogging("files", async (request: Request) => {
           if (r.error) throw new Error("deletion_unavailable");
         },
       }, async (writes, lease) => {
+        if (!protectedUpload) {
+          // Another request may have settled this version while this retry
+          // waited to become its only writer. Re-read inside the lease.
+          const current = scopedStatus ? await scopedStatus() : null;
+          const settled = await terminalUpload(
+            current?.document ?? await currentDocument(),
+            current
+              ? { sha256: current.sha256, status: current.document.status }
+              : (await requestedVersion()).data,
+          );
+          if (settled) return settled;
+        }
         // Quarantine is not a download area; upsert:false protects reserved object bytes.
         const quarantineExisting = await service.storage.from(
           "portal-quarantine",
@@ -723,19 +779,16 @@ Deno.serve(withRequestLogging("files", async (request: Request) => {
         if (!storedBytes) return json(409, { error: "idempotency_conflict" });
         const digest = incomingDigest;
         if (!protectedUpload) {
-          const versionStarted = await service.from("document_versions")
-            .update({ status: "scanning" }).eq("id", reservation.version_id);
-          if (versionStarted.error) {
-            return json(503, { error: "upload_failed" });
+          const started = await service.rpc("start_document_upload_scan", {
+            p_document_id: doc.id,
+            p_version_id: reservation.version_id,
+            p_lease_id: lease,
+          });
+          if (started.error?.code === "42501") throw new Error("access_denied");
+          if (started.error?.code === "PT409") {
+            return json(409, { error: "version_superseded" });
           }
-          const documentStarted = await service.from("documents")
-            .update({ status: "scanning" }).eq(
-              "id",
-              doc.id,
-            ).eq("current_version_id", reservation.version_id);
-          if (documentStarted.error) {
-            return json(503, { error: "upload_failed" });
-          }
+          if (started.error) return json(503, { error: "upload_failed" });
         }
         // A scanner failure or confirmed rejection keeps the stored version
         // quarantined. No bytes reach the clean bucket before a clean verdict.
@@ -859,10 +912,7 @@ Deno.serve(withRequestLogging("files", async (request: Request) => {
           }
           if (completed.error) return json(503, { error: "upload_failed" });
         }
-        await service.storage.from("portal-quarantine").remove([
-          reservation.object_path,
-        ]);
-        return json(200, { document: await currentDocument() });
+        return await finishClean();
       });
     }
     const payload = await boundedJson(request, 4096);
@@ -870,6 +920,28 @@ Deno.serve(withRequestLogging("files", async (request: Request) => {
       return json(400, { error: "invalid_request" });
     }
     const data = payload as Record<string, unknown>;
+    if (learningReadAction && data.action !== learningReadAction) {
+      return json(400, { error: "invalid_request" });
+    }
+    const learningFilePath = async (
+      kind: "scorm_package" | "h5p_package" | "peer_feedback",
+      version: string,
+      hash: string,
+      run: string,
+      round: number | null,
+    ) => {
+      const result = await service.rpc("learning_file_storage_path", {
+        p_kind: kind,
+        p_version_id: version,
+        p_sha256: hash,
+        p_run_id: run,
+        p_round_number: round,
+      });
+      if (result.error || typeof result.data !== "string") {
+        throw new Error("access_denied");
+      }
+      return result.data;
+    };
     if (
       data.action === "job_source_available" ||
       data.action === "job_source_download"
@@ -1104,14 +1176,15 @@ Deno.serve(withRequestLogging("files", async (request: Request) => {
         !Number.isSafeInteger(grant.size_bytes) || grant.size_bytes < 1 ||
         grant.size_bytes > academyMaterialMaxBytes
       ) throw new Error("access_denied");
-      const version = await service.from("document_versions").select(
-        "object_path",
-      ).eq("id", id).maybeSingle();
-      if (version.error || !version.data?.object_path) {
-        throw new Error("access_denied");
-      }
+      const objectPath = await learningFilePath(
+        "peer_feedback",
+        id,
+        grant.sha256,
+        run,
+        round,
+      );
       const bytes = await verifiedDownloadBytes(
-        await readCleanObjectStream(version.data.object_path),
+        await readCleanObjectStream(objectPath),
         grant.size_bytes,
         grant.sha256,
       );
@@ -1219,14 +1292,15 @@ Deno.serve(withRequestLogging("files", async (request: Request) => {
         before.data.size_bytes < 4 ||
         before.data.size_bytes > academyMaterialMaxBytes
       ) throw new Error("access_denied");
-      const version = await service.from("document_versions").select(
-        "object_path",
-      ).eq("id", id).maybeSingle();
-      if (version.error || !version.data?.object_path) {
-        throw new Error("access_denied");
-      }
+      const objectPath = await learningFilePath(
+        data.action === "course_h5p_download" ? "h5p_package" : "scorm_package",
+        id,
+        before.data.sha256,
+        run,
+        null,
+      );
       const bytes = await verifiedDownloadBytes(
-        await readCleanObjectStream(version.data.object_path),
+        await readCleanObjectStream(objectPath),
         before.data.size_bytes,
         before.data.sha256,
       );
