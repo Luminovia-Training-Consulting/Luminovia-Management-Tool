@@ -751,8 +751,17 @@ test("finance can revoke an exceptional approval after reloading the portal", as
             hasText: "Prüfung einer Rechnung angefragt",
         }).first();
         await expect(reviewNotice).toBeVisible();
+        const receipt = await service().from("notifications")
+            .select("resource_id")
+            .eq("user_id", administrator.id)
+            .eq("kind", "invoice_review_requested")
+            .single();
+        expect(receipt.error).toBeNull();
+        expect(receipt.data?.resource_id).toBeTruthy();
+        const target = `/admin/finance?reviewRequest=${receipt.data!.resource_id}`;
         await reviewNotice.getByRole("link", {name: "Öffnen", exact: true}).click();
-        await expect(financePage).toHaveURL(/\/finance$/);
+        await expect(financePage).toHaveURL(target);
+        await expect(financePage.locator("article.invoice-review-row")).toHaveCount(1);
         const review = financePage.locator("article.invoice-review-row").filter({hasText: job.title});
         await review.getByRole("button", {name: "Ausnahmeabrechnung vorbereiten"}).click();
         await review.getByLabel("Prüfnotiz (mindestens 10 Zeichen)").fill("Fiktive Prüfung der ausgeführten Vertragsfassung und des Stornobetrags.");

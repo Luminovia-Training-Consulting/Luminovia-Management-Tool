@@ -100,10 +100,34 @@ test("section colours stay distinct and readable across the workspace in both th
 
         await page.goto("/lms");
         const lms = page.getByRole("navigation", { name: "LMS sections", exact: true });
-        await expect(lms.getByRole("link", { name: "Classes", exact: true })).toBeVisible();
-        await expect(lms.getByRole("link", { name: "Exams", exact: true })).toHaveCount(0);
-        const lmsStripes = await navigationStripes(lms.getByRole("link"), 4);
-        await expect(lms.getByRole("link", { name: "Courses", exact: true })).toHaveAttribute("aria-current", "page");
+        let lmsStripes: string[];
+        if (testInfo.project.use.isMobile) {
+            const picker = lms.getByRole("combobox", { name: "LMS section", exact: true });
+            const open = lms.getByRole("button", { name: "Open LMS section", exact: true });
+            await expect(picker).toHaveValue("courses");
+            await expect(open).toBeDisabled();
+            await expect(picker.getByRole("option", { name: "Exams", exact: true })).toHaveCount(0);
+            lmsStripes = [];
+            for (const [view, name] of [
+                ["classes", "Classes"],
+                ["participants", "Participants"],
+                ["programmes", "Learning programmes"],
+                ["courses", "Courses"],
+            ]) {
+                await picker.selectOption({ value: view, label: name });
+                await open.click();
+                await expect(page).toHaveURL(view === "courses" ? "/lms" : `/lms?view=${view}`);
+                await expect(page.getByRole("group", { name, exact: true })).toBeFocused();
+                await expect(open).toBeDisabled();
+                lmsStripes.push(...await navigationStripes(lms.locator("form"), 1));
+            }
+            expect(new Set(lmsStripes).size).toBe(4);
+        } else {
+            await expect(lms.getByRole("link", { name: "Classes", exact: true })).toBeVisible();
+            await expect(lms.getByRole("link", { name: "Exams", exact: true })).toHaveCount(0);
+            lmsStripes = await navigationStripes(lms.getByRole("link"), 4);
+            await expect(lms.getByRole("link", { name: "Courses", exact: true })).toHaveAttribute("aria-current", "page");
+        }
         await expectAccessible(page, "LMS", theme);
 
         await page.goto("/assistance");

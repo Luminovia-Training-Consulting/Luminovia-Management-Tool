@@ -109,7 +109,7 @@ test("administrators and management can inspect redacted activity with role-appr
                 exact: true,
             }),
         ).toBeVisible();
-        const filterTrigger = page.getByText("Filter", {exact: true});
+        const filterTrigger = page.locator("details.result-filter > summary");
         const searchField = page.getByLabel("Im Protokoll suchen", {exact: true});
         await expect(searchField).toBeHidden();
         await filterTrigger.focus();
@@ -130,6 +130,9 @@ test("administrators and management can inspect redacted activity with role-appr
         expect(
             await page.locator("script").filter({hasText: "literal"}).count(),
         ).toBe(0);
+        await searchField.press("Escape");
+        await expect(searchField).toBeHidden();
+        await expect(filterTrigger).toBeFocused();
         await page
             .getByRole("button", {name: "Ältere Seite", exact: true})
             .click();
@@ -138,9 +141,11 @@ test("administrators and management can inspect redacted activity with role-appr
             page.getByRole("button", {name: "Ältere Seite", exact: true}),
         ).toBeDisabled();
         await selectPortalPreference(page, "language", "en");
-        await expect(
-            page.getByLabel("Search audit trail", {exact: true}),
-        ).toHaveValue(suffix);
+        await filterTrigger.click();
+        const englishSearchField = page.getByLabel("Search audit trail", {exact: true});
+        await expect(englishSearchField).toHaveValue(suffix);
+        await englishSearchField.press("Escape");
+        await expect(englishSearchField).toBeHidden();
         await expect(
             page.getByRole("heading", {
                 name: "Activity log",
@@ -177,14 +182,18 @@ test("administrators and management can inspect redacted activity with role-appr
         await login(reader, teacher.email);
         await reader.goto("/admin/audit");
         await expectAuditNotFound(reader, label, secret);
+        await filterTrigger.click();
         await context.setOffline(true);
-        await expect(
-            page.getByRole("button", {name: "Apply filters", exact: true}),
-        ).toBeDisabled();
-        await expect(
-            page.getByRole("button", {name: "Refresh", exact: true}),
-        ).toBeDisabled();
-        await context.setOffline(false);
+        try {
+            await expect(
+                page.getByRole("button", {name: "Apply filters", exact: true}),
+            ).toBeDisabled();
+            await expect(
+                page.getByRole("button", {name: "Refresh", exact: true}),
+            ).toBeDisabled();
+        } finally {
+            await context.setOffline(false);
+        }
         await checked(
             service.from("user_roles").delete().eq("user_id", administrator.id),
         );
@@ -203,7 +212,6 @@ test("administrators and management can inspect redacted activity with role-appr
         await page.reload();
         await expectAuditNotFound(page, label, secret);
     } finally {
-        await context.setOffline(false);
         await readerContext?.close();
         await managerContext?.close();
         for (const user of [administrator, manager, teacher]) {

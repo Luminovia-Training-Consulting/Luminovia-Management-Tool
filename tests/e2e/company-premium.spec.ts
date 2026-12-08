@@ -214,11 +214,17 @@ test("opens the standard course workspace from an assignment when Premium is off
         await expect(page.getByRole("heading", {name: title, exact: true})).toBeVisible();
         await expect(page.getByText(description, {exact: true})).toBeVisible();
         await expect(page.getByRole("button", {name: "Modul hinzufügen"})).toHaveCount(0);
-        await expect(page.locator(".course-workspace-sessions li")).toHaveCount(1);
         const courseNavigation = page.getByRole("navigation", {name: "Bereiche im Kursraum"});
         const mobileSections = courseNavigation.getByRole("combobox", {name: "Kursbereich"});
         const openSection = courseNavigation.getByRole("button", {name: "Bereich öffnen", exact: true});
         // Both workspace layouts must reach the same Standard sections.
+        if (isMobile) {
+            await mobileSections.selectOption({label: "Kurstermine"});
+            await openSection.click();
+        } else await courseNavigation.getByRole("link", {name: "Kurstermine", exact: true}).click();
+        const schedule = page.locator("#course-schedule");
+        await expect(schedule).toBeVisible();
+        await expect(schedule.locator(".course-workspace-sessions li")).toHaveCount(1);
         if (isMobile) {
             await mobileSections.selectOption({label: "Materialien"});
             await openSection.click();

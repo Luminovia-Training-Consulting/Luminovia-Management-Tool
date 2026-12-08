@@ -206,13 +206,35 @@ for (const edition of [
       await assert.rejects(exportCompletion(admin), /42501/);
     }
     const practice = await reserve(admin, digest, randomUUID());
-    await sql(`
-      update public.document_versions set status='clean', sha256=${q(digest)},
-        scanner_version=(select scanner_version from public.document_versions where id=${q(version)})
-        where id=${q(practice.version_id)};
-      update public.documents set status='clean', current_version_id=${q(practice.version_id)}
-        where id=${q(practice.document_id)};
-    `);
+    const scan = (action, {
+      targetDocument = practice.document_id,
+      hash = digest,
+      lease = null,
+      receipt = null,
+    } = {}) => {
+      const inputs = [targetDocument, practice.version_id, action, lease, hash, receipt];
+      const args = inputs.map((value) => value === null ? "null" : q(value));
+      return `select public.learning_upload_scan(${args.join(",")});`;
+    };
+    const worker = (statement) =>
+      sql(`begin;set local role service_role;${gate("learning_upload_scan", "POST")}${statement}commit;`);
+
+    // The scan worker must recheck the owned reservation and current uploader before scanning.
+    await assert.rejects(actor(admin, scan("begin")), /42501/);
+    await assert.rejects(worker(scan("begin", { targetDocument: document })), /42501/);
+    await assert.rejects(worker(scan("begin", { hash: "cd".repeat(32) })), /42501/);
+    await sql(`update public.profiles set active=false where id=${q(admin)};`);
+    await assert.rejects(worker(scan("begin")), /42501/);
+    await sql(`update public.profiles set active=true where id=${q(admin)};`);
+
+    // Standard practice uses the real worker and the exact reservation lease.
+    const lease = await worker(scan("begin"));
+    assert.match(lease, /^[0-9a-f-]{36}$/);
+    const receipt = edition === "internal"
+      ? "Luminovia file format validation v1"
+      : "Academy file validation v1 (no malware scan)";
+    assert.equal(await worker(scan("clean", { lease, receipt })), lease);
+    assert.equal(await worker(scan("end", { lease, hash: null })), lease);
     const practiceCommand = (who, action, data) =>
       command(who, action, data, practice.version_id);
     const practicePublication = { title: "Fictional practice", sha256: digest, practice: true };

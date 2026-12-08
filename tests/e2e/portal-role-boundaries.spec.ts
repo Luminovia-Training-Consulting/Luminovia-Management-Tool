@@ -133,16 +133,28 @@ for (const role of actors) {
             const courses = page.getByRole("navigation", {
               name: /LMS-Bereiche|LMS sections/,
             });
-            await courses
-              .getByRole("link", {
-                name: /Dozent:innen bewerten|Review lecturers/,
-              })
-              .click();
-            await expect(page).toHaveURL(/\/lms\?view=reviews$/);
-            const catalogue = courses.getByRole("link", { name: /^(Kurse|Courses)$/ });
-            await expect(catalogue).toHaveAttribute("href", "/lms");
-            await catalogue.click();
-            await expect(page).toHaveURL(/\/lms$/);
+            await expect(courses).toBeVisible();
+            const picker = courses.getByRole("combobox", { name: /^(LMS-Bereich|LMS section)$/ });
+            const compact = await picker.isVisible();
+            async function openSection(section: "courses" | "reviews") {
+              const isCatalogue = section === "courses";
+              const path = isCatalogue ? "/lms" : "/lms?view=reviews";
+              if (compact) {
+                await picker.selectOption(section);
+                await courses.getByRole("button", {name: /^(LMS-Bereich öffnen|Open LMS section)$/}).click();
+              } else {
+                const link = courses.getByRole("link", {
+                  name: isCatalogue ? /^(Kurse|Courses)$/ : /Dozent:innen bewerten|Review lecturers/,
+                });
+                await expect(link).toHaveAttribute("href", path);
+                await link.click();
+              }
+              await expect(page).toHaveURL((url) => url.pathname + url.search === path);
+            }
+            // The compact picker starts on the already selected legacy reviews section.
+            if (compact) await openSection("courses");
+            await openSection("reviews");
+            await openSection("courses");
           }
           await page.goto("/");
           await expect(page).toHaveURL(restricted ? destination : /\/$/);
@@ -198,15 +210,19 @@ for (const role of actors) {
             await expect
               .poll(() =>
                 metric.evaluate((link) => {
-                  const label = link
-                    .querySelector(":scope > span")
-                    ?.getBoundingClientRect();
+                  const label = link.querySelector(":scope > span");
+                  if (!label) return false;
+                  // The forecast label reserves arrow space as padding. Check text ink, not the span box.
+                  const labelText = document.createRange();
+                  labelText.selectNodeContents(label);
+                  const lines = [...labelText.getClientRects()].filter((line) => line.width > 0);
                   const arrow = link
                     .querySelector(".dashboard-metric-arrow")
                     ?.getBoundingClientRect();
-                  return Boolean(
-                    label?.width && label.right <= link.getBoundingClientRect().right &&
-                    (arrow?.width ? label.right <= arrow.left : window.innerWidth <= 420),
+                  const card = link.getBoundingClientRect();
+                  return lines.length > 0 && lines.every((line) =>
+                    line.left >= card.left && line.right <= card.right &&
+                    (!arrow?.width || line.right <= arrow.left || line.bottom <= arrow.top || line.top >= arrow.bottom),
                   );
                 }),
               )

@@ -290,7 +290,7 @@ test("the assigned lecturer can scan, share, describe and withdraw their own cou
 
         for (const excluded of [{...f.otherLearner, landing: /\/learning$/}, {...f.otherTeacher, landing: /\/$/}]) {
             const excludedPage = await openAs(excluded.email, excluded.landing);
-            await expect(excludedPage.getByRole("alert")).toBeVisible();
+            await expect(excludedPage.getByRole("heading", {name: "Diese Seite wurde nicht gefunden.", exact: true})).toBeVisible();
             await expect(excludedPage.getByRole("heading", {name: f.title, exact: true})).toHaveCount(0);
             await unavailable(excludedPage, (await signIn(excluded.email)).accessToken, participantResource.id);
         }
