@@ -22,8 +22,14 @@ const mocks = vi.hoisted(() => ({
   attach: vi.fn(),
   download: vi.fn(),
   saveBlob: vi.fn(),
+  from: vi.fn(),
+  imported: vi.fn(),
+  planning: vi.fn(),
+  reviewDetail: vi.fn(),
+  bindInternal: vi.fn(),
 }));
 vi.mock("../../lib/blob-download", () => ({ saveBlob: mocks.saveBlob }));
+vi.mock("../../lib/supabase", () => ({ db: () => ({ from: mocks.from }) }));
 vi.mock("./package", () => ({
   readTrainingBlockPackage: mocks.read,
   verifyTrainingBlockFiles: vi.fn(),
@@ -45,17 +51,28 @@ vi.mock("./api", async (load) => ({
   previewTrainingBlocks: mocks.preview,
   importTrainingBlocks: mocks.commit,
   reviewTrainingBlock: mocks.review,
+  bindTrainingBlockInternalDocuments: mocks.bindInternal,
   respondToTrainingBlock: mocks.response,
   trainingBlockImportsQuery: (actor: string, company: string) => ({
     queryKey: ["training-blocks", "imports", actor, company],
-    queryFn: async () => [],
+    queryFn: mocks.imported,
     enabled: Boolean(company),
+  }),
+  trainingBlockInternalScheduleQuery: (actor: string, company: string) => ({
+    queryKey: ["training-blocks", "schedule", actor, company],
+    queryFn: mocks.planning,
+  }),
+  trainingBlockReviewQuery: (actor: string, jobId: string) => ({
+    queryKey: ["training-blocks", "review", actor, jobId],
+    queryFn: mocks.reviewDetail,
   }),
 }));
 
 let client: QueryClient;
 beforeEach(async () => {
   client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  mocks.imported.mockResolvedValue([]);
+  mocks.planning.mockResolvedValue([]);
   await i18n.changeLanguage("de");
 });
 afterEach(() => {
@@ -181,6 +198,126 @@ describe("reviewed training block workflow", () => {
     expect(
       await screen.findByText("1 neue Entwürfe wurden angelegt."),
     ).toBeVisible();
+    expect(mocks.attach).not.toHaveBeenCalled();
+  });
+
+  it("reuses an existing current PDF by exact metadata for both references without local bytes", async () => {
+    const user = userEvent.setup();
+    const document = {
+      sha256: "a".repeat(64),
+      bytes: 42,
+      name: "Beispiel.pdf",
+      path: "Building Blocks/Beispiel.pdf",
+    };
+    const imported = {
+      ...draft,
+      job_id: "job-a",
+      department: "it",
+      status: "draft",
+      provisional: false,
+      session_count: 2,
+      scheduled_minutes: 120,
+      starts_at: "2027-01-12T09:00:00+01:00",
+      ends_at: "2027-01-12T11:00:00+01:00",
+    };
+    mocks.imported.mockResolvedValue([imported]);
+    mocks.planning.mockResolvedValue([
+      { external_id: "planning-a", documents: [document] },
+    ]);
+    mocks.reviewDetail.mockResolvedValue({
+      ...detail,
+      status: "draft",
+      management: true,
+      documents: [document],
+    });
+    mocks.review.mockResolvedValue(detail);
+    mocks.bindInternal.mockResolvedValue(undefined);
+    mocks.read.mockResolvedValue({
+      payload: {
+        jobs: [{ ...draft, documents: [document] }],
+        internal_schedule: [
+          { external_id: "planning-a", documents: [document] },
+        ],
+      },
+      files: new Map(),
+    });
+    mocks.preview.mockResolvedValue(preview);
+    mocks.commit.mockResolvedValue({ ...preview, imported: 1 });
+
+    const readDocuments = {
+      select: vi.fn().mockReturnThis(),
+      eq: vi.fn().mockReturnThis(),
+      is: vi.fn().mockReturnThis(),
+      order: vi.fn().mockReturnThis(),
+      limit: vi.fn().mockReturnThis(),
+      maybeSingle: vi.fn().mockResolvedValue({
+        data: {
+          id: "file-from-another-upload",
+          client_id: "different-client-id",
+          current: {
+            id: "current-clean-version",
+            document_id: "file-from-another-upload",
+          },
+        },
+        error: null,
+      }),
+    };
+    mocks.from.mockReturnValue(readDocuments);
+    show(<TrainingBlockImportPanel actor="admin" />);
+    await user.selectOptions(
+      await screen.findByLabelText("Unternehmen"),
+      "org",
+    );
+    await user.upload(
+      screen.getByLabelText("Portalpaket (JSON oder ZIP)"),
+      new File(["{}"], "sample.json", { type: "application/json" }),
+    );
+    await user.click(
+      await screen.findByRole("button", { name: "Importvorschau prüfen" }),
+    );
+    await user.click(
+      await screen.findByRole("checkbox", { name: /Ich bestätige den Import/ }),
+    );
+    await user.click(screen.getByRole("button", { name: "Import bestätigen" }));
+    await user.click(
+      await screen.findByRole("button", {
+        name: "Geprüfte PDFs privat übernehmen",
+      }),
+    );
+
+    await waitFor(() =>
+      expect(mocks.bindInternal).toHaveBeenCalledWith("org", [
+        {
+          external_id: "planning-a",
+          sha256: document.sha256,
+          document_version_id: "current-clean-version",
+        },
+      ]),
+    );
+    expect(mocks.review).toHaveBeenCalledWith("job-a", 1, "review", {
+      document_links: [
+        {
+          sha256: document.sha256,
+          document_version_id: "current-clean-version",
+          release_to_lecturers: false,
+        },
+      ],
+    });
+    expect(mocks.from).toHaveBeenCalledExactlyOnceWith("documents");
+    expect(readDocuments.select).toHaveBeenCalledExactlyOnceWith(
+      expect.stringContaining("documents_current_version_fk!inner"),
+    );
+    expect(readDocuments.eq.mock.calls).toEqual([
+      ["owner_id", "admin"],
+      ["scope", "personal"],
+      ["kind", "material"],
+      ["status", "clean"],
+      ["current.sha256", document.sha256],
+      ["current.size_bytes", document.bytes],
+      ["current.mime_type", "application/pdf"],
+      ["current.status", "clean"],
+    ]);
+    expect(readDocuments.is).toHaveBeenCalledWith("deleted_at", null);
     expect(mocks.attach).not.toHaveBeenCalled();
   });
 
