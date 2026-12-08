@@ -1,5 +1,9 @@
 # Design QA — operational portal revision
 
+## 2026-12-08 — Shared course detail window
+
+In local Chromium, a fictional lecturer opened the same course from **View course** and from its assigned calendar event. Both entries showed the same dates and description and retained the link to the original offer. At a 1440 px viewport the dialog measured 1152 px and put the timeline beside the description. At a 390 px viewport it measured 360 px and stacked the sections. Neither layout overflowed horizontally. These checks used native Auth, PostgREST and PostgreSQL.
+
 ## 2026-12-08 — LMS navigation, course lists and safe handoffs
 
 At 320 px, the LMS section selector and its confirmation occupy approximately 94 px. The previous row of links wrapped to 304 px. Keyboard selection keeps the current view until **Öffnen / Open** is activated. Focus then moves to that section. The 1440 px layout keeps the visible, colour-accented navigation. Teachers and course managers can reach their readiness checklist from this navigation.

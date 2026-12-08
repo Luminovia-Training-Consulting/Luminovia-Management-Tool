@@ -15,6 +15,7 @@ export function Dialog({
   description,
   returnFocusTo,
   closeDisabled,
+  wide,
   children,
 }: {
   open: boolean;
@@ -23,6 +24,7 @@ export function Dialog({
   description: string;
   returnFocusTo?: HTMLElement | null;
   closeDisabled?: boolean;
+  wide?: boolean;
   children: ReactNode;
 }) {
   const { t } = useTranslation();
@@ -38,6 +40,7 @@ export function Dialog({
         <DialogPrimitive.Overlay className="dialog-overlay" />
         <DialogPrimitive.Content
           className="dialog-content"
+          data-wide={wide || undefined}
           onOpenAutoFocus={() => {
             const focused = document.activeElement;
             opener.current = focused instanceof HTMLElement ? focused : null;

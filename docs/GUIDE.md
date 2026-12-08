@@ -1857,6 +1857,8 @@ The `/learning` hub and `/courses/:id/workspace` connect an actual course run to
 
 The course menu groups the tools by task. Open **Kurstermine / Course dates** for the schedule and venue, **Einschreibungen / Enrolments** to add or change a participant's enrolment, and **Teilnehmende / Participants** for the course roster. **Schulklasse / Class** shows the current class and its assignment controls when available. Open **Materialien / Materials** for the course files, **Lehrteam / Teaching team** for the configured team, and **Klassenbuch / Class log** for this course's entries. The attendance checklist has its own **Anwesenheit / Attendance** section.
 
+In the internal portal, the LMS catalogue loads one page of courses at a time. Recently loaded pages can appear immediately when you return to the catalogue. The catalogue and pending course invitations load independently.
+
 On a narrow screen, choose a **Kursbereich / Course section** and then **Öffnen / Open**. Arrow keys browse the options before you confirm. The destination receives keyboard focus. The selector stays within reach while scrolling Standard and Premium course rooms in the portal. If a company opens an older exam link and the course has no exam available, the course explains this and keeps the other permitted sections available.
 
 In Premium courses, use **Klausur erstellen und planen / Create and schedule exam** to set up a PDF or text exam with your authorised course role. **Klausuren korrigieren / Mark exams** contains grading and release controls. Participants take the exam in their course and see released results under **Klausurergebnisse / Exam results**. Course ratings have a separate section.
@@ -2410,7 +2412,7 @@ checks.
 
 # Calendar: private events, assignments and published global events
 
-`/calendar` offers month, week, day and list views in the personal IANA time zone. Own private events remain editable; confirmed allocations link to the specific job. The title query loads only the actor's own confirmed job identifiers. Availability and blocked periods remain a separate connected workflow at `/availability`.
+`/calendar` offers month, week, day and list views in the personal IANA time zone. Own private events remain editable. A confirmed allocation linked to a course you can read opens the same detail window as **Kurs ansehen / View course**. The wider window puts the schedule and course description side by side on desktop and stacks them on small screens. Below them, the linked job opens its own details. Standalone allocations and allocations with restricted course details open the job directly. The title query loads only the actor's own confirmed job identifiers. Availability and blocked periods remain a separate connected workflow at `/availability`.
 
 <a id="section-calendar-shared-calendar"></a>
 

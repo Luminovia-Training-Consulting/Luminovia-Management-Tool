@@ -929,11 +929,56 @@
   margin: 0;
 }
 
+.course-record-detail,
+.course-record-overview {
+  display: grid;
+  gap: var(--flow-gap);
+  min-width: 0;
+}
+
+.course-record-context {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.35rem 1rem;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.course-record-context > span {
+  color: var(--muted);
+}
+
+.course-record-detail > .page-actions {
+  margin: 0;
+}
+
+.course-record-actions:empty {
+  display: none;
+}
+
+.course-record-schedule,
 .course-description-panel {
+  min-width: 0;
   padding: 1rem clamp(1rem, 2vw, 1.5rem);
   border: 1px solid var(--line);
-  border-inline-start: 3px solid var(--brand);
   border-radius: 0.875rem;
+  overflow-wrap: anywhere;
+}
+
+.course-record-schedule > h3 {
+  margin-block-start: 0;
+}
+
+@media (min-width: 900px) {
+  .course-record-overview {
+    grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+    align-items: start;
+  }
+}
+
+.course-description-panel {
+  border-inline-start: 3px solid var(--brand);
   background: var(--surface);
 }
 

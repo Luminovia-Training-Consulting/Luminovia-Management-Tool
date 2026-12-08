@@ -29,6 +29,7 @@ await withTestDatabase(
         const rows = await read(teacher);
         assert.equal(rows.length, 2);
         const linked = rows.find((x) => x.id === f.linked);
+        assert.equal(linked.course_run_id, f.run);
         assert.equal(linked.organisation_id, f.organisation);
         assert.equal(linked.organisation_name, "Fictional calendar company");
         assert.deepEqual(
@@ -36,6 +37,7 @@ await withTestDatabase(
             new Set([f.requiredTopic, f.templateTopic]),
         );
         assert.deepEqual(Object.keys(linked).sort(), [
+            "course_run_id",
             "id",
             "organisation_id",
             "organisation_name",
@@ -48,6 +50,7 @@ await withTestDatabase(
             "label_en",
         ]);
         assert.equal(rows.find((x) => x.id === f.manual).organisation_id, null);
+        assert.equal(rows.find((x) => x.id === f.manual).course_run_id, null);
         assert.equal(
             rows.find((x) => x.id === f.manual).organisation_name,
             "Fictional manual customer",
@@ -57,6 +60,7 @@ await withTestDatabase(
             [f.foreign],
         );
         const [preparing] = await read(peer);
+        assert.equal(preparing.course_run_id, null);
         assert.equal(preparing.organisation_id, null);
         assert.equal(preparing.organisation_name, "");
         assert.deepEqual(await read(admin), []);

@@ -2106,7 +2106,7 @@ const nativePaths = {
     "native_assignment_calendar_metadata",
     "Calendar",
     "Read customer and topic labels for own assignments",
-    "Looks up titles, organisations and German/English topic labels for up to 1,000 requested jobs. Returns only the caller's own confirmed teaching assignments. The response has no compensation or other lecturers' information.",
+    "Looks up titles, organisations and German/English topic labels for up to 1,000 requested jobs. Returns only the caller's own confirmed teaching assignments. A course link is included only when the caller can read the operational course record. The response has no compensation or other lecturers' information.",
     { p_job_ids: { type: "array", maxItems: 1000, items: uuid } },
     z.toJSONSchema(assignmentCalendarMetadataSchema),
   ),

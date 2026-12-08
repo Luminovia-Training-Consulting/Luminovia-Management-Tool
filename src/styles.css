@@ -1591,6 +1591,10 @@ legend {
   box-shadow: 0 25px 100px #0003;
 }
 
+.dialog-content[data-wide] {
+  width: min(72rem, calc(100vw - 30px));
+}
+
 .dialog-header {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;

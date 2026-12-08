@@ -629,63 +629,70 @@ it("global published session links open the precise authorised course detail rat
     expect.objectContaining({ p_manage: false, p_limit: 50 }),
   );
 });
-it("loads titles only for own confirmed assignment IDs rather than the entire marketplace", async () => {
-  const jobID = "d7000000-0000-4000-8000-000000000001";
-  state.claims = [
-    {
-      id: "claim",
-      job_id: jobID,
-      assignment_sessions: [
-        {
-          id: "session",
-          starts_at: "2060-01-01T08:00:00Z",
-          ends_at: "2060-01-01T10:00:00Z",
-        },
-      ],
-    },
-  ];
-  state.rpc.mockImplementation((name) => {
-    const response = Promise.resolve({
-      data:
-        name === "my_calendar_subscriptions"
-          ? []
-          : [
-              {
-                id: jobID,
-                title: "Own old teaching block",
-                organisation_id: null,
-                organisation_name: "Fictional Academy",
-                topics: [],
-              },
-            ],
-      error: null,
+it.each([null, "e7000000-0000-4000-8000-000000000001"])(
+  "opens the scoped calendar assignment destination for course %s",
+  async (courseId) => {
+    const jobID = "d7000000-0000-4000-8000-000000000001";
+    const destination = courseId
+      ? `/courses?run=${courseId}`
+      : `/jobs/${jobID}`;
+    state.claims = [
+      {
+        id: "claim",
+        job_id: jobID,
+        assignment_sessions: [
+          {
+            id: "session",
+            starts_at: "2060-01-01T08:00:00Z",
+            ends_at: "2060-01-01T10:00:00Z",
+          },
+        ],
+      },
+    ];
+    state.rpc.mockImplementation((name) => {
+      const response = Promise.resolve({
+        data:
+          name === "my_calendar_subscriptions"
+            ? []
+            : [
+                {
+                  id: jobID,
+                  title: "Own old teaching block",
+                  course_run_id: courseId,
+                  organisation_id: null,
+                  organisation_name: "Fictional Academy",
+                  topics: [],
+                },
+              ],
+        error: null,
+      });
+      return Object.assign(response, { abortSignal: () => response });
     });
-    return Object.assign(response, { abortSignal: () => response });
-  });
-  const client = new QueryClient({
-    defaultOptions: { queries: { retry: false } },
-  });
-  render(
-    <QueryClientProvider client={client}>
-      <MemoryRouter>
-        <CalendarPage />
-        <CalendarLocation />
-      </MemoryRouter>
-    </QueryClientProvider>,
-  );
-  const assignment = await screen.findByRole("link", {
-    name: "Own old teaching block",
-  });
-  expect(assignment).toHaveAttribute("href", `/jobs/${jobID}`);
-  await userEvent.click(assignment);
-  expect(screen.getByLabelText("Calendar route")).toHaveTextContent(
-    `/jobs/${jobID}`,
-  );
-  expect(calendarCalls()).toHaveLength(1);
-  expect(state.rpc).toHaveBeenCalledWith("assignment_calendar_metadata", {
-    p_job_ids: [jobID],
-  });
-});
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    render(
+      <QueryClientProvider client={client}>
+        <MemoryRouter>
+          <CalendarPage />
+          <CalendarLocation />
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+    const assignment = await screen.findByRole("link", {
+      name: "Own old teaching block",
+    });
+    expect(assignment).toHaveAttribute("href", destination);
+    await userEvent.click(assignment);
+    expect(screen.getByLabelText("Calendar route")).toHaveTextContent(
+      destination,
+    );
+    expect(calendarCalls()).toHaveLength(1);
+    expect(state.rpc).toHaveBeenCalledWith("assignment_calendar_metadata", {
+      p_job_ids: [jobID],
+    });
+  },
+);
 
 it("waits for the grid before reading any personal appointments", async () => {
   state.reportInitialWindow = false;

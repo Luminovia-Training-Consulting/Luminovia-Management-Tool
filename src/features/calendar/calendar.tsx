@@ -893,7 +893,9 @@ export function CalendarPage() {
                   ? colors.customer_event_color
                   : colors.assignment_event_color,
                 textColor: "#17283a",
-                url: `/jobs/${jobId}`,
+                url: job?.course_run_id
+                  ? `/courses?run=${job.course_run_id}`
+                  : `/jobs/${jobId}`,
                 extendedProps: {
                   kind: "assignment",
                   customerCreated,

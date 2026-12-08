@@ -82,7 +82,7 @@ vi.mock("./api", () => ({
     initialPageParam: null,
     getNextPageParam: (page: { next_cursor: typeof pageCursor | null }) =>
       page.next_cursor ?? undefined,
-    staleTime: 0,
+    staleTime: 15000,
   }),
   courseHubQuery: (actor: string) => ({
     queryKey: ["courses", actor],
@@ -151,6 +151,19 @@ function mount(path = "/lms") {
     </QueryClientProvider>,
   );
 }
+
+it("shows the fresh course page immediately when returning from another LMS section", async () => {
+  await i18n.changeLanguage("en");
+  directoryRead.mockImplementation(defaultDirectoryRead);
+  const user = userEvent.setup();
+  mount();
+  await screen.findByRole("heading", { name: samples[0].title });
+  await user.click(screen.getByRole("link", { name: "Learning programmes" }));
+  await screen.findByText(/Programme catalogue for fixture/);
+  await user.click(screen.getByRole("link", { name: "Courses" }));
+  expect(screen.getByRole("heading", { name: samples[0].title })).toBeVisible();
+  expect(directoryRead).toHaveBeenCalledTimes(1);
+});
 
 it("lists company courses and retains the company-scoped programme catalogue", async () => {
   await i18n.changeLanguage("en");

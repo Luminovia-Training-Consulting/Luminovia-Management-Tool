@@ -219,6 +219,7 @@ export const assignmentCalendarMetadataSchema = z
     z.object({
       id: z.uuid(),
       title: z.string(),
+      course_run_id: z.uuid().nullish(),
       organisation_id: z.uuid().nullable(),
       organisation_name: z.string(),
       topics: z.array(

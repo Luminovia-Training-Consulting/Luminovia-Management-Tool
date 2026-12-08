@@ -372,12 +372,12 @@ function CourseDirectory({
     const timer = setTimeout(() => setTerm(search.trim()), 250);
     return () => clearTimeout(timer);
   }, [search]);
-  const catalogue = useInfiniteQuery({
-    ...courseDirectoryQuery(actor, term),
-    refetchOnMount: "always",
-  });
+  const catalogue = useInfiniteQuery(courseDirectoryQuery(actor, term));
   const retryNext = canRetryNextPage(catalogue);
-  const pending = catalogue.isPending || !catalogue.isFetchedAfterMount;
+  // Reuse a still-fresh page on return. Older data waits for the scoped refresh.
+  const pending =
+    catalogue.isPending ||
+    (catalogue.isStale && !catalogue.isFetchedAfterMount);
   const failed = catalogue.isError && !retryNext;
   const pages = catalogue.data?.pages;
   const courses = useMemo(
@@ -737,7 +737,9 @@ export function PortalLms({ legacy }: { legacy?: "classLog" | "reviews" }) {
         ) : (
           <Suspense fallback={<Loading />}>
             {tool === "courses" && access.learner && (
-              <Invitations actor={actor} />
+              <Suspense fallback={null}>
+                <Invitations actor={actor} />
+              </Suspense>
             )}
             {tool === "courses" && (
               <CourseDirectory

@@ -2649,6 +2649,7 @@ export function CoursesPage() {
         onClose={closeOffer}
       />
       <Dialog
+        wide
         open={Boolean(detail) && !offerRunId}
         onOpenChange={(open) => {
           if (!open) setCourseView({}, true);
@@ -2659,7 +2660,7 @@ export function CoursesPage() {
         description={t("courseOrderHeading")}
       >
         {detail && (
-          <>
+          <div className="course-record-detail">
             {message && savedRun === detail.id && (
               <Notice kind="success">{message}</Notice>
             )}
@@ -2694,7 +2695,14 @@ export function CoursesPage() {
                 )}
               </span>
             </div>
-            <p>{organisationName(detail.organisation_id) ?? t("noCustomer")}</p>
+            <p className="course-record-context">
+              <strong>
+                {organisationName(detail.organisation_id) ?? t("noCustomer")}
+              </strong>
+              <span>
+                {[detail.venue, detail.time_zone].filter(Boolean).join(" · ")}
+              </span>
+            </p>
             <div className="page-actions course-record-actions">
               {manage && !detail.archived_at && (
                 <Button disabled={!online} onClick={() => editRun(detail)}>
@@ -2720,35 +2728,6 @@ export function CoursesPage() {
                   linkedJobs={detail.jobs}
                 />
               )}
-            </div>
-            <div
-              ref={staffing}
-              tabIndex={-1}
-              aria-label={t("courseOrderStaffing")}
-            >
-              {detail.jobs?.map((job) => (
-                <CourseOrderOffer
-                  actor={actor}
-                  key={job.id}
-                  offer={job}
-                  canManage={canPrepareOffer}
-                  teaching={hasTeachingRole(roles.data)}
-                  archived={Boolean(detail.archived_at)}
-                />
-              ))}
-              {manage &&
-                !detail.jobs?.length &&
-                (detail.course_sessions.length > 0 ? (
-                  marketplaceAction(detail)
-                ) : (
-                  <Button
-                    variant="secondary"
-                    disabled={!online}
-                    onClick={() => reviewSchedule(detail)}
-                  >
-                    {t("coursePlanDates")}
-                  </Button>
-                ))}
             </div>
             {!detail.archived_at && (
               <div className="page-actions">
@@ -2784,74 +2763,104 @@ export function CoursesPage() {
                 )}
               </div>
             )}
-            <h3>{t("courseTimeline")}</h3>
-            <CourseTimeline
-              sessions={detail.course_sessions}
-              history={
-                manage && !detail.archived_at
-                  ? { actor, courseId: detail.id }
-                  : undefined
-              }
-              milestones={[
-                ...(detail.created_at
-                  ? [
-                      {
-                        id: "created",
-                        label: t("courseTimelineCreated"),
-                        at: detail.created_at,
-                      },
-                    ]
-                  : []),
-                ...(detail.archived_at
-                  ? [
-                      {
-                        id: "archived",
-                        label: t("courseTimelineArchived"),
-                        at: detail.archived_at,
-                      },
-                    ]
-                  : []),
-              ]}
-              label={t("courseTimeline")}
-              language={i18n.language}
-              zone={detail.time_zone}
-              className="session-list"
-            />
-            <p>
-              {detail.time_zone} · {detail.venue}
-            </p>
+            <div className="course-record-overview">
+              <div className="course-record-schedule">
+                <h3>{t("courseTimeline")}</h3>
+                <CourseTimeline
+                  sessions={detail.course_sessions}
+                  history={
+                    manage && !detail.archived_at
+                      ? { actor, courseId: detail.id }
+                      : undefined
+                  }
+                  milestones={[
+                    ...(detail.created_at
+                      ? [
+                          {
+                            id: "created",
+                            label: t("courseTimelineCreated"),
+                            at: detail.created_at,
+                          },
+                        ]
+                      : []),
+                    ...(detail.archived_at
+                      ? [
+                          {
+                            id: "archived",
+                            label: t("courseTimelineArchived"),
+                            at: detail.archived_at,
+                          },
+                        ]
+                      : []),
+                  ]}
+                  label={t("courseTimeline")}
+                  language={i18n.language}
+                  zone={detail.time_zone}
+                  className="session-list"
+                />
+              </div>
+              <details open className="course-description-panel">
+                <summary>{t("courseOrderCourseDetails")}</summary>
+                {findTemplate(detail)?.description && (
+                  <p className="preserve-text">
+                    {findTemplate(detail)?.description}
+                  </p>
+                )}
+                <h3>{t("syllabus")}</h3>
+                <p className="preserve-text">
+                  {findTemplate(detail)?.syllabus || "—"}
+                </p>
+                {detail.teaching_language && (
+                  <p>
+                    <strong>{t("teachingLanguage")}</strong>{" "}
+                    {t(
+                      detail.teaching_language === "de"
+                        ? "teachingLanguageGerman"
+                        : "teachingLanguageEnglish",
+                    )}
+                  </p>
+                )}
+                <h3>{t("prerequisites")}</h3>
+                <p className="preserve-text">
+                  {findTemplate(detail)?.prerequisites || "—"}
+                </p>
+              </details>
+            </div>
+            <div
+              ref={staffing}
+              tabIndex={-1}
+              aria-label={t("courseOrderStaffing")}
+            >
+              {detail.jobs?.map((job) => (
+                <CourseOrderOffer
+                  actor={actor}
+                  key={job.id}
+                  offer={job}
+                  canManage={canPrepareOffer}
+                  teaching={hasTeachingRole(roles.data)}
+                  archived={Boolean(detail.archived_at)}
+                />
+              ))}
+              {manage &&
+                !detail.jobs?.length &&
+                (detail.course_sessions.length > 0 ? (
+                  marketplaceAction(detail)
+                ) : (
+                  <Button
+                    variant="secondary"
+                    disabled={!online}
+                    onClick={() => reviewSchedule(detail)}
+                  >
+                    {t("coursePlanDates")}
+                  </Button>
+                ))}
+            </div>
             {!detail.archived_at &&
               (manage || companyViewer || teachingCourseList) && (
                 <Suspense fallback={<Loading />}>
                   <CoursePreparationPanel run={detail.id} actor={actor} />
                 </Suspense>
               )}
-            <details open className="course-description-panel">
-              <summary>{t("courseOrderCourseDetails")}</summary>
-              {findTemplate(detail)?.description && (
-                <p className="preserve-text">
-                  {findTemplate(detail)?.description}
-                </p>
-              )}
-              <h3>{t("syllabus")}</h3>
-              <p className="preserve-text">
-                {findTemplate(detail)?.syllabus || "—"}
-              </p>
-              {detail.teaching_language && (
-                <p>
-                  <strong>{t("teachingLanguage")}</strong>{" "}
-                  {t(
-                    detail.teaching_language === "de"
-                      ? "teachingLanguageGerman"
-                      : "teachingLanguageEnglish",
-                  )}
-                </p>
-              )}
-              <h3>{t("prerequisites")}</h3>
-              <p className="preserve-text">
-                {findTemplate(detail)?.prerequisites || "—"}
-              </p>
-            </details>
             {!detail.archived_at && (manage || companyViewer) && online && (
               <Suspense fallback={null}>
                 <CourseSeriesRevision
@@ -2862,7 +2871,7 @@ export function CoursesPage() {
                 />
               </Suspense>
             )}
-          </>
+          </div>
         )}
       </Dialog>
     </>

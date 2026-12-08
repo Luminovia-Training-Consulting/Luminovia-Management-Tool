@@ -994,13 +994,21 @@ await withTestDatabase("course_workspace", async ({sql, actor}) => {
                 });
             }
             const both = await actor(teacher, `select jsonb_build_object(
-              'compact', public.course_workspace(${q(run)}, 'browser'),
+              'compact', public.course_workspace(${q(run)}, 'browser_compact'),
               'legacy', public.course_workspace(${q(run)}))`).then(JSON.parse);
             assert.deepEqual(both.compact.attendance_history, []);
             assert.deepEqual(both.compact.questions, []);
             assert.equal(both.legacy.questions.length, 56);
             assert.equal(both.legacy.attendance_history.length, 2);
             assert.equal(both.legacy.roster.find(({user_id}) => user_id === learner).sessions[0].version, 2);
+            const projection = await actor(admin, `select jsonb_build_object(
+              'browser', public.course_workspace(${q(run)}, 'browser')->'share_options',
+              'compact', public.course_workspace(${q(run)}, 'browser_compact')->'share_options',
+              'legacy', public.course_workspace(${q(run)})->'share_options')`).then(JSON.parse);
+            assert.deepEqual(projection.browser, projection.legacy);
+            assert.deepEqual(projection.compact, []);
+            assert.equal(await sql(`select (provolatile = 's' and proconfig = array['search_path=""'])
+              from pg_proc where oid = 'public.course_workspace(uuid,text)'::regprocedure`), "t");
             assert.equal((await rpc(teacher, "course_session_register", [q(run), q(session)])).rows
                 .find(({user_id}) => user_id === learner).status, "present");
             await assert.rejects(browserWorkspace(foreign), /42501/);
