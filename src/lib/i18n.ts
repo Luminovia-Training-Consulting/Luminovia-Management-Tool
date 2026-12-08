@@ -282,6 +282,7 @@ const pairs: Record<string, [string, string]> = {
     "Time in the calendar view",
   ],
   profile: ["Mein Profil", "My profile"],
+  editProfile: ["Profil bearbeiten", "Edit profile"],
   admin: ["Verwaltung", "Administration"],
   adminCoursesAssignments: ["Kurse & Aufträge", "Courses & assignments"],
   adminOverview: ["Übersicht", "Overview"],

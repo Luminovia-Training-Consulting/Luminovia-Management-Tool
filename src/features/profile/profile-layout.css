@@ -1,4 +1,15 @@
 /* The account controls and profile editor use separate rows with the same gutter. */
+.profile-heading-actions {
+  margin-block: 0;
+}
+
+/* Mark the destination after the shortcut moves focus into the existing form. */
+.profile-form > h2[tabindex]:focus {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 4px;
+  border-radius: 4px;
+}
+
 .profile-account-grid {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr);

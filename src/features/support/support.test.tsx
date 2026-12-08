@@ -581,6 +581,105 @@ describe("connected private support desk", () => {
     ).toBeNull();
   });
 
+  it("reviews competing support links and submits changes and deliberate removals only", async () => {
+    const originalCourse = {
+      id: "44444444-4444-4444-8444-444444444444",
+      label: "Fictional original course",
+    };
+    const latestCourse = {
+      id: "55555555-5555-4555-8555-555555555555",
+      label: "Fictional concurrently selected course",
+    };
+    const draftCourse = {
+      id: "66666666-6666-4666-8666-666666666666",
+      label: "Fictional course chosen in the draft",
+    };
+    const originalCompany = {
+      id: "77777777-7777-4777-8777-777777777777",
+      label: "Fictional original company",
+    };
+    const latestCompany = {
+      id: "88888888-8888-4888-8888-888888888888",
+      label: "Fictional concurrently selected company",
+    };
+    const originalClaim = {
+      id: "99999999-9999-4999-8999-999999999999",
+      label: "Fictional original assignment",
+    };
+    activeContext = {
+      ...context,
+      can_manage: true,
+      courses: [originalCourse, latestCourse, draftCourse],
+      claims: [originalClaim],
+      organisations: [originalCompany, latestCompany],
+    };
+    activeTicket = {
+      ...ticket,
+      can_manage: true,
+      course_run_id: originalCourse.id,
+      claim_id: originalClaim.id,
+      organisation_id: originalCompany.id,
+    };
+    const { client } = mount(`/admin/platform/support/${id}`);
+    const user = userEvent.setup();
+    await user.click(
+      await screen.findByRole("button", { name: "Verknüpfungen (optional)" }),
+    );
+    const dialog = within(screen.getByRole("dialog"));
+    const course = dialog.getByRole("combobox", { name: "Kursdurchlauf" });
+    const company = dialog.getByRole("combobox", { name: "Unternehmen" });
+    const claim = dialog.getByRole("combobox", { name: "Auftragszuweisung" });
+    const save = dialog.getByRole("button", { name: "Speichern" });
+    expect(save).toBeDisabled();
+    await user.selectOptions(course, draftCourse.id);
+    await user.selectOptions(claim, "");
+
+    // Another manager changes both resources while this form is open.
+    await act(async () => {
+      activeTicket = {
+        ...activeTicket,
+        version: 2,
+        course_run_id: latestCourse.id,
+        organisation_id: latestCompany.id,
+      };
+      await client.invalidateQueries({
+        queryKey: ["support-ticket", state.actor, id],
+      });
+    });
+    const review = within(
+      await dialog.findByRole("group", { name: "Aktuelle Verknüpfungen" }),
+    );
+    expect(review.getByText(latestCourse.label)).toBeVisible();
+    expect(review.getByText(latestCompany.label)).toBeVisible();
+    expect(course).toHaveValue(draftCourse.id);
+    expect(save).toBeDisabled();
+    expect(state.rpc).not.toHaveBeenCalledWith(
+      "update_support_ticket",
+      expect.anything(),
+    );
+    await user.click(
+      dialog.getByRole("button", {
+        name: "Meine Änderungen an den Verknüpfungen beibehalten",
+      }),
+    );
+    expect(course).toHaveValue(draftCourse.id);
+    expect(company).toHaveValue(latestCompany.id);
+    await user.click(save);
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(state.rpc).toHaveBeenCalledWith(
+      "update_support_ticket",
+      expect.objectContaining({
+        p_action: "links",
+        p_expected_version: 2,
+        p_payload: {
+          partial: true,
+          course_run_id: draftCourse.id,
+          claim_id: null,
+        },
+      }),
+    );
+  });
+
   it("selects the current staff member for assignment before explicitly saving", async () => {
     activeContext = {
       ...context,

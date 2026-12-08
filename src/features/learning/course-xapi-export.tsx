@@ -6,9 +6,12 @@ import { useTranslation } from "react-i18next";
 import { ErrorState, Field, Loading, Notice } from "../../components/common";
 import { Button } from "../../components/ui/button";
 import { saveBlob } from "../../lib/blob-download";
-import { requireOnline, useOnline } from "../../lib/online";
+import { useOnline } from "../../lib/online";
 import { db } from "../../lib/supabase";
 import i18n from "../../lib/i18n";
+import { useAuth } from "../auth/auth-context";
+import { requireExportSession } from "../auth/export-session";
+import { sessionCacheBoundary } from "../auth/session-cache-boundary";
 import {
   courseXapiArchiveSchema,
   courseXapiDeliveryStatus,
@@ -70,6 +73,7 @@ for (const [language, index] of [
   );
 }
 
+/** Download an authorised archive only while its course and account view stay active. */
 export function CourseXapiExport({
   actor,
   runId,
@@ -80,6 +84,7 @@ export function CourseXapiExport({
   zone: string;
 }) {
   const { t } = useTranslation("courseXapi");
+  const boundary = sessionCacheBoundary(useAuth().session?.access_token);
   const id = useId();
   const online = useOnline();
   const today = DateTime.now().setZone(zone);
@@ -87,14 +92,17 @@ export function CourseXapiExport({
     () => today.minus({ days: 29 }).toISODate() ?? "",
   );
   const [through, setThrough] = useState(() => today.toISODate() ?? "");
+  const [download, setDownload] = useState<number | "failed" | null>(null);
   const start = DateTime.fromISO(from, { zone }).startOf("day");
   const end = DateTime.fromISO(through, { zone })
     .plus({ days: 1 })
     .startOf("day");
   const valid = start.isValid && end.isValid && end > start;
   const request = useMutation({
+    gcTime: 0,
+    networkMode: "always",
     mutationFn: async () => {
-      requireOnline();
+      await requireExportSession(actor, boundary);
       if (!valid) throw new Error("Invalid export dates");
       const { data, error } = await db().rpc("course_xapi_statements", {
         p_run_id: runId,
@@ -103,13 +111,8 @@ export function CourseXapiExport({
       });
       if (error) throw error;
       const archive = courseXapiArchiveSchema.parse(data);
-      saveBlob(
-        new Blob([JSON.stringify(archive, null, 2)], {
-          type: "application/json",
-        }),
-        `course-xapi-${from}-${through}.json`,
-      );
-      return archive.statements.length;
+      await requireExportSession(actor, boundary);
+      return archive;
     },
   });
   const tooMany =
@@ -117,6 +120,31 @@ export function CourseXapiExport({
     request.error !== null &&
     "code" in request.error &&
     request.error.code === "54000";
+
+  /** The observer suppresses late replies after leaving the export view. */
+  function downloadArchive() {
+    setDownload(null);
+    request.mutate(undefined, {
+      onSuccess(archive) {
+        try {
+          if (!navigator.onLine) return;
+          saveBlob(
+            new Blob([JSON.stringify(archive, null, 2)], {
+              type: "application/json",
+            }),
+            `course-xapi-${from}-${through}.json`,
+          );
+          setDownload(archive.statements.length);
+        } catch {
+          setDownload("failed");
+        } finally {
+          // Retain only the displayed count after releasing the archive.
+          request.reset();
+        }
+      },
+    });
+  }
+
   return (
     <section className="panel learning-panel" aria-labelledby={id + "-title"}>
       <h2 id={id + "-title"}>{t("title")}</h2>
@@ -124,7 +152,7 @@ export function CourseXapiExport({
       <form
         onSubmit={(event) => {
           event.preventDefault();
-          if (valid && online && !request.isPending) request.mutate();
+          if (valid && online && !request.isPending) downloadArchive();
         }}
       >
         <fieldset className="form-row" disabled={request.isPending}>
@@ -151,11 +179,11 @@ export function CourseXapiExport({
         </Button>
       </form>
       <DeliveryMonitor actor={actor} runId={runId} zone={zone} />
-      {request.isError && (
+      {(request.isError || download === "failed") && (
         <Notice kind="error">{t(tooMany ? "tooMany" : "failed")}</Notice>
       )}
-      {request.isSuccess && (
-        <Notice>{t("saved", { count: request.data })}</Notice>
+      {typeof download === "number" && (
+        <Notice>{t("saved", { count: download })}</Notice>
       )}
     </section>
   );

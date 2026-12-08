@@ -15,7 +15,7 @@ function checkDeclaredLength(request: Pick<Request, "headers">, limit: number) {
 
 /** Read at most the supplied byte limit, checking both the header and actual stream. */
 export async function boundedBytes(
-  request: Pick<Request, "headers" | "body">,
+  request: { headers: Headers; body: ReadableStream<Uint8Array> | null },
   limit: number,
 ): Promise<Uint8Array<ArrayBuffer>> {
   checkDeclaredLength(request, limit);

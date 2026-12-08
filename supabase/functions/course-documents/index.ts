@@ -62,9 +62,10 @@ Deno.serve(withRequestLogging("course-documents",
             return result.error || typeof result.data !== "string" ? null : result.data;
         },
         download: async (path) => {
-            const result = await service.storage.from("portal-clean").download(path);
+            // Return the stream so the handler can enforce the grant before buffering bytes.
+            const result = await service.storage.from("portal-clean").download(path).asStream();
             if (result.error || !result.data) throw new Error("resource_unavailable");
-            return new Uint8Array(await result.data.arrayBuffer());
+            return result.data;
         },
         render: async (kind, facts) => {
             // Attachment downloads and CSV requests do not need the PDF runtime.

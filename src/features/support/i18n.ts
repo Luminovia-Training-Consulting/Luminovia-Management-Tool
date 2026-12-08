@@ -96,6 +96,9 @@ const en = {
   related: "Related resources (optional)",
   relatedHint:
     "Choose a record you can already access. Linking a ticket never grants access to that record.",
+  currentRelated: "Current related resources",
+  relatedValueUnavailable: "Linked record unavailable in this list",
+  confirmRelatedConflict: "Keep my related-resource changes",
   course: "Course run",
   claim: "Assignment",
   organisation: "Company",
@@ -227,6 +230,10 @@ const de: typeof en = {
   related: "Verknüpfungen (optional)",
   relatedHint:
     "Wähle einen Eintrag, auf den du bereits Zugriff hast. Eine Verknüpfung erteilt keinen Zugriff auf den Eintrag.",
+  currentRelated: "Aktuelle Verknüpfungen",
+  relatedValueUnavailable:
+    "Verknüpfter Eintrag in dieser Liste nicht verfügbar",
+  confirmRelatedConflict: "Meine Änderungen an den Verknüpfungen beibehalten",
   course: "Kursdurchlauf",
   claim: "Auftragszuweisung",
   organisation: "Unternehmen",

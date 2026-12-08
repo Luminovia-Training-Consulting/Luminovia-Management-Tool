@@ -113,7 +113,15 @@ const supportCommands = {
       ),
     reason: text(2000),
   }),
-  links: z.strictObject(supportLinks),
+  links: z.strictObject({
+    ...supportLinks,
+    partial: z
+      .literal(true)
+      .optional()
+      .describe(
+        "Update only the provided link fields. Supply at least one link field. Omit a field to retain its current value or send null to remove its link. An empty string is invalid in partial mode. Leave this flag out to replace the full set of links.",
+      ),
+  }),
   attach: z.strictObject({ document_id: id, internal: z.boolean() }),
 } satisfies Record<SupportAction, z.ZodType>;
 

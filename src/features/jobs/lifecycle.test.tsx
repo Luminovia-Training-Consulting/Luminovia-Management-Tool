@@ -678,6 +678,45 @@ it("submits exact per-day times and the edited required labels through the versi
   );
 });
 
+it("retains the exact Berlin fold start when a preceding row is removed and only the end changes", async () => {
+  const originalStart = "2042-10-26T00:15:12.123456Z";
+  setup({ ...empty, can_edit_schedule: true }, undefined, {
+    ...job,
+    job_sessions: [
+      job.job_sessions[0],
+      {
+        id: "retained-session",
+        job_id: job.id,
+        starts_at: originalStart,
+        ends_at: "2042-10-26T02:15:00Z",
+      },
+    ],
+  });
+  await i18n.changeLanguage("en");
+  const user = userEvent.setup();
+  await user.click(
+    await screen.findByRole("button", { name: /Edit unaccepted offer/i }),
+  );
+  await user.click(screen.getByRole("button", { name: "Remove 1" }));
+  expect(screen.getByLabelText("Start 1")).toHaveValue("2042-10-26T02:15");
+  fireEvent.change(screen.getByLabelText("End 1"), {
+    target: { value: "2042-10-26T03:30" },
+  });
+  await user.click(screen.getByRole("button", { name: "Save offer" }));
+  await waitFor(() =>
+    expect(state.rpc).toHaveBeenCalledWith(
+      "manage_job_offer",
+      expect.objectContaining({
+        p_payload: expect.objectContaining({
+          sessions: [
+            { starts_at: originalStart, ends_at: "2042-10-26T02:30:00.000Z" },
+          ],
+        }),
+      }),
+    ),
+  );
+});
+
 it("keeps the company visible in the editor when a source-bound offer cannot move", async () => {
   const client = setup({
     ...empty,

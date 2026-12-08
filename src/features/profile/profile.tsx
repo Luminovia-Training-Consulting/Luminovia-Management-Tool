@@ -19,7 +19,7 @@ import { DisplayNameEditor } from "./display-name-editor";
 import { AccountSettings } from "./account-settings";
 import { ProfileLanguage } from "./profile-language";
 import { ProfileEvidence } from "../files/profile-evidence";
-import { lazy, Suspense, useState } from "react";
+import { lazy, Suspense, useRef, useState, type Ref } from "react";
 import { Link } from "react-router-dom";
 import { useForm } from "react-hook-form";
 import { z } from "zod";
@@ -89,8 +89,14 @@ function editableProfile(
   };
 }
 
-/** Validate own profile fields and IANA zone; confirm only a successful update. */
-function ProfileForm({ profile }: { profile: Profile }) {
+/** Validate own profile fields and expose the heading as a focus target for the page shortcut. */
+function ProfileForm({
+  profile,
+  headingRef,
+}: {
+  profile: Profile;
+  headingRef?: Ref<HTMLHeadingElement>;
+}) {
   const { t } = useTranslation();
   const online = useOnline();
   const client = useQueryClient();
@@ -145,7 +151,9 @@ function ProfileForm({ profile }: { profile: Profile }) {
         mutation.mutate(patch);
       })}
     >
-      <h2>{t("profile")}</h2>
+      <h2 ref={headingRef} tabIndex={headingRef ? -1 : undefined}>
+        {t("profile")}
+      </h2>
       <fieldset className="profile-form-fields" disabled={mutation.isPending}>
         <Field
           id="display-name"
@@ -229,6 +237,7 @@ const TeachingMatchingPreferences = lazy(() =>
 
 export function ProfilePage() {
   const { t, i18n } = useTranslation();
+  const formHeading = useRef<HTMLHeadingElement>(null);
   const { session } = useAuth();
   const online = useOnline();
   const client = useQueryClient();
@@ -351,7 +360,10 @@ export function ProfilePage() {
         title={t("profile")}
         description={session!.user.email}
         action={
-          <div className="page-actions">
+          <div className="page-actions profile-heading-actions">
+            <Button type="button" onClick={() => formHeading.current?.focus()}>
+              {t("editProfile")}
+            </Button>
             <Button asChild variant="secondary">
               <Link to={`/people/${session!.user.id}`}>{t("people:open")}</Link>
             </Button>
@@ -403,7 +415,7 @@ export function ProfilePage() {
           <AccountSettings email={session!.user.email ?? ""} />
         </div>
         <div className="profile-layout">
-          <ProfileForm profile={profile.data} />
+          <ProfileForm profile={profile.data} headingRef={formHeading} />
           <section className="panel profile-expertise">
             <h2 id="profile-expertise-heading">{t("expertise")}</h2>
             <p>{t("expertiseHelp")}</p>

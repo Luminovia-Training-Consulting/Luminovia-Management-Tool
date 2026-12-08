@@ -107,6 +107,34 @@ await withTestDatabase("files_discovery", async ({sql, actor}) => {
         },
     );
     await check(
+        "Filename search matches case-insensitive Unicode and literal punctuation across visible file states",
+        async () => {
+            const name = String.raw`Readme !%_\  Résumé.txt`;
+            const states = ["clean", "quarantined", "scan_error"];
+            const matches = states.map(() => randomUUID());
+            // Identical foreign and archived names and a wildcard near match
+            // must stay outside the page, regardless of the index's candidates.
+            const documents = [
+                ...matches.map((id, index) => [id, teacher, name, states[index], "null"]),
+                [randomUUID(), teacher, name, "clean", "now()"],
+                [randomUUID(), peer, name, "clean", "null"],
+                [randomUUID(), teacher, String.raw`Readme !XXW\  Résumé.txt`, "clean", "null"],
+            ];
+            const rows = documents.map(([id, owner, filename, status, deletedAt]) =>
+                `(${q(id)},${q(owner)},${q(owner)},'personal','material',${q(filename)},'text/plain',100,gen_random_uuid(),${q(status)},${deletedAt})`,
+            );
+            await sql(`insert into public.documents(id,owner_id,uploaded_by,scope,kind,original_name,mime_type,size_bytes,client_id,status,deleted_at)
+                values ${rows.join(",")}`);
+
+            const term = String.raw`!%_\  RÉSUMÉ`;
+            const page = await read(teacher, q(term));
+            assert.deepEqual(page.items.map(({id}) => id).sort(), [...matches].sort());
+            assert.deepEqual(page.items.map(({status}) => status).sort(), [...states].sort());
+            assert.deepEqual((await read(teacher, q(String.raw`!%_\ RÉSUMÉ`))).items, []);
+            assert.deepEqual((await read(teacher, q(term.normalize("NFD")))).items, []);
+        },
+    );
+    await check(
         "Filters and cursors are validated; no client may call anonymously or mutate the organisation table",
         async () => {
             for (const args of [
@@ -251,6 +279,7 @@ await withTestDatabase("files_discovery", async ({sql, actor}) => {
                 (await read(peer, "'','PRIVATE-B','Teacher B'")).items,
                 [],
             );
+            assert.deepEqual((await read(peer, "'Shared course'")).items, []);
             await assert.rejects(
                 save(peer, shared, 1, ["Still private"], "Teacher B"),
                 /42501/,

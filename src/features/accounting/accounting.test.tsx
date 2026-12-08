@@ -19,14 +19,19 @@ import { MemoryRouter } from "react-router-dom";
 import i18n from "../../lib/i18n";
 import { AccountingPage } from "./accounting";
 import { accountingKeys } from "./api";
-const { rpc, upload, auth } = vi.hoisted(() => ({
+const { rpc, upload, auth, getSession, saveBlob } = vi.hoisted(() => ({
   rpc: vi.fn(),
   upload: vi.fn(),
+  getSession: vi.fn(),
+  saveBlob: vi.fn(),
   auth: {
     session: { user: { id: "teacher" }, access_token: "fictional-initial" },
   },
 }));
-vi.mock("../../lib/supabase", () => ({ db: () => ({ rpc }) }));
+vi.mock("../../lib/supabase", () => ({
+  db: () => ({ rpc, auth: { getSession } }),
+}));
+vi.mock("../../lib/blob-download", () => ({ saveBlob }));
 vi.mock("../auth/auth-context", () => ({
   useAuth: () => auth,
 }));
@@ -89,6 +94,7 @@ function show(gross = false, companyView = false, personalView = false) {
 afterEach(async () => {
   cleanup();
   vi.clearAllMocks();
+  getSession.mockReset();
   auth.session.access_token = "fictional-initial";
   Object.defineProperty(navigator, "onLine", {
     configurable: true,
@@ -230,6 +236,89 @@ const pagedInvoice = {
   },
   credit_note_reference: null,
 };
+
+const snapshot = {
+  schema_version: "luminovia.accounting/1",
+  id: "5b49e404-89bf-4c7d-9a89-5dfdf029b0b8",
+  source: "own",
+  created_at: "2026-11-30T12:00:00Z",
+  sha256: "b".repeat(64),
+  invoices: [pagedInvoice],
+};
+
+/** Give the fictional accounting actor a native session and select its only invoice. */
+async function selectExportInvoice() {
+  const claims = {
+    session_id: "c1726d7f-2828-45b0-aadc-d7b034bbb757",
+    aal: "aal1",
+  };
+  auth.session.access_token = `header.${btoa(JSON.stringify(claims))}.fixture`;
+  getSession.mockResolvedValue({
+    data: { session: auth.session },
+    error: null,
+  });
+  const { client } = show();
+  client.setQueryData([...accountingKeys.all("teacher"), "invoices", "own"], {
+    pages: [{ items: [pagedInvoice], has_more: false }],
+    pageParams: [null],
+  });
+  await userEvent.click(
+    await screen.findByRole("checkbox", {
+      name: new RegExp(pagedInvoice.number),
+    }),
+  );
+}
+
+it.each(["CSV", "JSON"] as const)(
+  "downloads the original accounting %s snapshot for the active session",
+  async (format) => {
+    await selectExportInvoice();
+    rpc.mockResolvedValueOnce({ data: snapshot, error: null });
+    await userEvent.click(
+      screen.getByRole("button", { name: `${format}-Export erstellen` }),
+    );
+    await waitFor(() => {
+      expect(saveBlob).toHaveBeenCalledWith(
+        expect.any(Blob),
+        `luminovia-accounting-${snapshot.id}.${format.toLowerCase()}`,
+      );
+    });
+    expect(rpc).toHaveBeenCalledWith("create_accounting_export", {
+      p_source: "own",
+      p_invoice_ids: [pagedInvoice.id],
+      p_request_id: expect.any(String),
+    });
+    expect(await screen.findByText(new RegExp(snapshot.id))).toBeVisible();
+  },
+);
+
+it("discards a delayed invoice export after the native account changes", async () => {
+  await selectExportInvoice();
+  let release!: () => void;
+  rpc.mockImplementationOnce(
+    () =>
+      new Promise((resolve) => {
+        release = () => resolve({ data: snapshot, error: null });
+      }),
+  );
+  const exportButton = screen.getByRole("button", {
+    name: "CSV-Export erstellen",
+  });
+  await userEvent.click(exportButton);
+  await waitFor(() => expect(rpc).toHaveBeenCalledTimes(1));
+  // The shared browser has switched accounts while the rendered page retires.
+  getSession.mockResolvedValue({
+    data: {
+      session: { ...auth.session, user: { id: "other-fictional-user" } },
+    },
+    error: null,
+  });
+  await act(async () => release());
+  await waitFor(() => expect(exportButton).toBeEnabled());
+  expect(saveBlob).not.toHaveBeenCalled();
+  expect(screen.queryByText(new RegExp(snapshot.id))).not.toBeInTheDocument();
+  expect(screen.getByRole("alert")).toBeVisible();
+});
 
 async function openNextInvoicePage() {
   const { client } = show();

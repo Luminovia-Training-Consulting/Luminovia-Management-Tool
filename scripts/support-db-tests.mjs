@@ -171,6 +171,71 @@ await withTestDatabase("support_test", async ({sql, actor}) => {
         },
     );
     await check(
+        "Partial support links preserve hidden references and legacy updates retain full-replacement semantics",
+        async () => {
+            const editor = randomUUID(), organisation = randomUUID(),
+                courseCompany = randomUUID(), template = randomUUID(), course = randomUUID();
+            // The editor can access a course through their own company, but
+            // support authority alone cannot reveal the separate linked company.
+            await sql(`insert into auth.users(id,email) values (${q(editor)},${q(`${editor}@example.invalid`)});
+                insert into public.user_roles values (${q(editor)},'lecturer'),(${q(editor)},'client');
+                insert into public.organisations(id,name) values
+                    (${q(organisation)},'Fictional private support company'),
+                    (${q(courseCompany)},'Fictional support course company');
+                insert into public.client_organisation_memberships(user_id,organisation_id)
+                    values (${q(editor)},${q(courseCompany)});
+                insert into public.course_templates(id,title) values (${q(template)},'Fictional support link course');
+                insert into public.course_runs(id,template_id,organisation_id,published)
+                    values (${q(course)},${q(template)},${q(courseCompany)},true)`);
+            const linked = await create(admin, {
+                ...payload,
+                title: "Fictional partially editable links",
+                organisation_id: organisation,
+            });
+            assert.equal((await get(editor, linked)).organisation_id, null);
+            await assert.rejects(
+                change(editor, linked, "links", {partial: true, organisation_id: null}, 1),
+                /Related resource access denied/,
+            );
+            await assert.rejects(
+                change(editor, linked, "links", {course_run_id: course}, 1),
+                /Related resource access denied/,
+            );
+            await assert.rejects(
+                change(editor, linked, "links", {partial: true, course_run_id: ""}, 1),
+                /Invalid support links/,
+            );
+            const addition = {partial: true, course_run_id: course};
+            const request = randomUUID();
+            assert.equal(await change(editor, linked, "links", addition, 1, request), linked);
+            assert.equal(await change(editor, linked, "links", addition, 1, request), linked);
+            let current = await get(admin, linked);
+            assert.equal(current.version, 2);
+            assert.equal(current.course_run_id, course);
+            assert.equal(current.organisation_id, organisation);
+            await assert.rejects(
+                change(editor, linked, "links", {partial: true, course_run_id: null}, 1),
+                /Support ticket changed; reload/,
+            );
+            await change(editor, linked, "links", {partial: true, course_run_id: null}, 2);
+            current = await get(admin, linked);
+            assert.equal(current.version, 3);
+            assert.equal(current.course_run_id, null);
+            assert.equal(current.organisation_id, organisation);
+
+            const legacy = await create(admin, {
+                ...payload,
+                title: "Fictional legacy support links",
+                course_run_id: course,
+                organisation_id: organisation,
+            });
+            await change(admin, legacy, "links", {course_run_id: ""}, 1);
+            const replaced = await get(admin, legacy);
+            assert.equal(replaced.course_run_id, null);
+            assert.equal(replaced.organisation_id, null);
+        },
+    );
+    await check(
         "Replies are append-only and retries do not duplicate messages, history or notifications",
         async () => {
             const key = randomUUID();

@@ -104,7 +104,9 @@ Each open row is a scope and acceptance gate, not an implementation claim. For a
 
 Edge Function stdout contains JSON request start and outcome events. Filter by
 `service` and group by `request_id`. The completion event includes HTTP status
-and elapsed milliseconds, while unhandled exceptions emit a failure event.
+and elapsed milliseconds. An unexpected handler exception emits `request_failed`
+and returns a generic, non-cacheable HTTP 500 with the same `X-Request-Id`.
+The request wrapper keeps exception details out of the server log and response.
 For `accounts`, `access_mail_requested` confirms the request to the mail service,
 and `access_mail_audit_recorded` confirms the separate audit write. Each stage
 has a failure event under the same request ID. Account creation can succeed

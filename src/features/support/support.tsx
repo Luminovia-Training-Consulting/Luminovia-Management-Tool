@@ -65,6 +65,22 @@ function acceptsReplies(status: SupportTicket["status"]) {
   return status !== "resolved" && status !== "closed";
 }
 
+const relatedFields = [
+  ["course_run_id", "course", "courses"],
+  ["claim_id", "claim", "claims"],
+  ["organisation_id", "organisation", "organisations"],
+] as const;
+type RelatedLinks = Record<(typeof relatedFields)[number][0], string>;
+
+/** Normalize the caller's projected link values for comparison and form inputs. */
+function ticketLinks(ticket: SupportTicket): RelatedLinks {
+  return {
+    course_run_id: ticket.course_run_id ?? "",
+    claim_id: ticket.claim_id ?? "",
+    organisation_id: ticket.organisation_id ?? "",
+  };
+}
+
 /** Offer only course/claim/customer choices returned for this actor; identifiers are not an authorisation mechanism. */
 function RelatedFields({
   context,
@@ -73,8 +89,8 @@ function RelatedFields({
   disabled,
 }: {
   context: SupportContext;
-  values: { course_run_id: string; claim_id: string; organisation_id: string };
-  onChange: (key: keyof typeof values, value: string) => void;
+  values: RelatedLinks;
+  onChange: (key: keyof RelatedLinks, value: string) => void;
   disabled: boolean;
 }) {
   const { t } = useTranslation("support");
@@ -82,27 +98,28 @@ function RelatedFields({
     <fieldset className="support-related" disabled={disabled}>
       <legend>{t("related")}</legend>
       <p className="muted">{t("relatedHint")}</p>
-      {(
-        [
-          ["course_run_id", "course", context.courses],
-          ["claim_id", "claim", context.claims],
-          ["organisation_id", "organisation", context.organisations],
-        ] as const
-      ).map(([key, label, options]) => (
-        <Field key={key} id={`support-${key}`} label={t(label)}>
-          <select
-            value={values[key]}
-            onChange={(event) => onChange(key, event.target.value)}
-          >
-            <option value="">—</option>
-            {options.map((option) => (
-              <option key={option.id} value={option.id}>
-                {option.label}
-              </option>
-            ))}
-          </select>
-        </Field>
-      ))}
+      {relatedFields.map(([key, label, directory]) => {
+        const options = context[directory];
+        const selected = values[key];
+        return (
+          <Field key={key} id={`support-${key}`} label={t(label)}>
+            <select
+              value={selected}
+              onChange={(event) => onChange(key, event.target.value)}
+            >
+              <option value="">—</option>
+              {selected && !options.some(({ id }) => id === selected) && (
+                <option value={selected}>{t("relatedValueUnavailable")}</option>
+              )}
+              {options.map((option) => (
+                <option key={option.id} value={option.id}>
+                  {option.label}
+                </option>
+              ))}
+            </select>
+          </Field>
+        );
+      })}
     </fieldset>
   );
 }
@@ -623,14 +640,21 @@ function TicketActionForm({
   );
   const [assignee, setAssignee] = useState(ticket.assigned_to ?? "");
   const [priority, setPriority] = useState<string>(ticket.priority);
-  const [links, setLinks] = useState({
-    course_run_id: ticket.course_run_id ?? "",
-    claim_id: ticket.claim_id ?? "",
-    organisation_id: ticket.organisation_id ?? "",
-  });
+  const [links, setLinks] = useState(() => ticketLinks(ticket));
   const retry = useRequestKey();
   const messageAction = action === "reply" || action === "internal_note";
   const statusAction = action === "status" || action === "reopen";
+  const reviewedLinks = ticketLinks(reviewed);
+  const latestLinks = ticketLinks(confirmed);
+  // The ticket read may redact an unrelated association. Send only fields
+  // changed by this editor and distinguish a deliberate removal from omission.
+  const linkChanges: Partial<Record<keyof RelatedLinks, string | null>> = {};
+  if (action === "links") {
+    for (const [key] of relatedFields) {
+      if (links[key] !== reviewedLinks[key])
+        linkChanges[key] = links[key] || null;
+    }
+  }
   const update = useMutation({
     mutationFn: async () => {
       requireOnline();
@@ -642,7 +666,7 @@ function TicketActionForm({
             ? { user_id: assignee }
             : action === "priority"
               ? { priority }
-              : links;
+              : { partial: true, ...linkChanges };
       const retryId = retry.forInput(
         JSON.stringify([reviewed.version, payload]),
       );
@@ -664,6 +688,14 @@ function TicketActionForm({
   const showConfirmed =
     confirmed.version !== reviewed.version ||
     reloadedVersion === confirmed.version;
+  const linksConflict =
+    action === "links" &&
+    relatedFields.some(
+      ([key]) =>
+        links[key] !== reviewedLinks[key] &&
+        latestLinks[key] !== reviewedLinks[key] &&
+        latestLinks[key] !== links[key],
+    );
   const nextStatuses = supportNextStatuses(reviewed.status);
   const latestMessage = confirmed.messages.at(-1);
   const actionAvailable =
@@ -681,7 +713,8 @@ function TicketActionForm({
     (!messageAction || body.trim()) &&
     (!statusAction || reason.trim()) &&
     (action !== "status" || nextStatuses.some((value) => value === status)) &&
-    (action !== "assign" || assignee !== (reviewed.assigned_to ?? ""));
+    (action !== "assign" || assignee !== (reviewed.assigned_to ?? "")) &&
+    (action !== "links" || Object.keys(linkChanges).length > 0);
   const form = (
     <form
       onSubmit={(event) => {
@@ -808,6 +841,29 @@ function TicketActionForm({
                   <dd>{t(confirmed.priority)}</dd>
                 </div>
               </dl>
+              {action === "links" && (
+                <div role="group" aria-label={t("currentRelated")}>
+                  <p>{t("currentRelated")}</p>
+                  <dl className="support-facts">
+                    {relatedFields.map(([key, label, directory]) => {
+                      const value = latestLinks[key];
+                      const option = context[directory].find(
+                        ({ id }) => id === value,
+                      );
+                      return (
+                        <div key={key}>
+                          <dt>{t(label)}</dt>
+                          <dd>
+                            {value
+                              ? (option?.label ?? t("relatedValueUnavailable"))
+                              : "—"}
+                          </dd>
+                        </div>
+                      );
+                    })}
+                  </dl>
+                </div>
+              )}
               {messageAction && latestMessage && (
                 <p className="support-review-message">
                   <strong>
@@ -826,6 +882,16 @@ function TicketActionForm({
                   variant="secondary"
                   disabled={!online || refreshing}
                   onClick={() => {
+                    if (action === "links") {
+                      // Keep the draft in sync with what Save will change.
+                      // Untouched fields display their latest recorded values.
+                      const rebased = { ...latestLinks };
+                      for (const [key] of relatedFields) {
+                        if (links[key] !== reviewedLinks[key])
+                          rebased[key] = links[key];
+                      }
+                      setLinks(rebased);
+                    }
                     setReviewed(confirmed);
                     setReloadedVersion(null);
                     update.reset();
@@ -838,7 +904,9 @@ function TicketActionForm({
                       setStatus("");
                   }}
                 >
-                  {t("confirmReview")}
+                  {t(
+                    linksConflict ? "confirmRelatedConflict" : "confirmReview",
+                  )}
                 </Button>
               ) : (
                 <p>{t("actionUnavailable")}</p>

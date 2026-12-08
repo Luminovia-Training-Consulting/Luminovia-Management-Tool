@@ -96,6 +96,8 @@ On a phone, including the installed PWA, open the **Mehr / More** navigation men
 
 The installed web app checks for a new version when it returns to the foreground or reconnects while visible. Save your work before selecting **Jetzt aktualisieren / Update now**. A waiting update can be offered again when you return to the app.
 
+If the page fails to load and a version is ready to install, the recovery screen also offers **Jetzt aktualisieren / Update now**. Otherwise choose **Erneut versuchen / Try again** or return to the overview.
+
 Account security uses password and recovery controls. Management operations require current database permissions and resource scope. A role label alone does not grant access and a screen cannot override backend denial. Sign out after using a shared device. If the portal reports a sign-out failure, the current session remains open so you can retry before leaving the device.
 
 ### Mail transport administration
@@ -191,6 +193,8 @@ Participants open their enrolled courses from the learning area and see their ow
 **Direkt weiter / Quick links** sits immediately below the dashboard metrics. In the account menu, open **Persönliche Einstellungen / Personal settings**. Under **Darstellung & Sprache / Appearance & language**, choose **Dashboard anpassen / Customize dashboard** to show or hide and reorder preview cards, then save online. Choices belong to your current account and persist across devices. A concurrent change requires loading the latest saved layout. Hiding a card changes presentation, not resource permissions. The visible layout options are Teaching Day and management follow-ups. Earlier saved layouts are accepted.
 
 For teaching accounts, **Monatsausblick / Monthly outlook** is the fourth metric. It shows scheduled teaching hours within the current profile month and agreed fees for confirmed assignments whose first active session has yet to start in that month. Fees stay grouped by their original currencies. **Einnahmen diesen Monat / Income received this month** shows recorded payments separately. The outlook opens **Meine Finanzen / My finances**. **Mein Unterrichtstag / My teaching day** starts open above the longer assignment and finance lists and follows saved dashboard visibility settings.
+
+When the workspace is narrow, **Monthly outlook** uses its own row for teaching hours and fees. **Quick links** use two columns so more of the teaching day stays within reach.
 
 **Mein Unterrichtstag / My teaching day** lists your own current confirmed, unreleased sessions overlapping today in your saved profile zone. It offers the safe teaching link or venue, the effective contact of the course company and safe email and phone actions. An explicit course contact takes precedence over the company's current course contact.
 
@@ -500,7 +504,7 @@ The programme completion document requires valid receipts for all required cours
 
 Open a learning programme and expand **Meine freigegebenen Programmnoten / My released programme grades**. Each accessible course with a released weighted grade shows its current percentage, course result and release revision. The displayed average gives equal weight to the grades shown and uses their released percentages. The average does not determine programme completion.
 
-Course managers can expand **Freigegebene Programmnoten / Released programme grades**, select an active learner from the programme roster and download their report as CSV. Use the existing roster search to find a learner. Only current course enrolments in the programme can appear, and the download checks current access again. An archived programme retains its grade report while the applicable course, enrolment and company access continue. Academy grace permits reports and downloads. **Kohortennoten / Cohort grades** shows the same released results for the current cohort, with search, pagination and CSV export of the selected page.
+Course managers can expand **Freigegebene Programmnoten / Released programme grades**, select an active learner from the programme roster and download their report as CSV. Use the existing roster search to find a learner. Only current course enrolments in the programme can appear, and the download checks current access again. An archived programme retains its grade report while the applicable course, enrolment and company access continue. Academy grace permits reports and downloads. **Kohortennoten / Cohort grades** shows the same released results for the current cohort, with search, pagination and CSV export of the selected page. Keep the report open in your current session until the browser starts the download.
 
 ### External LTI learning tools
 
@@ -530,7 +534,7 @@ Course staff can confirm or withdraw a required verification for the selected en
 
 ### xAPI learning activity exports
 
-Course managers can open **Lernaktivitäten / Learning activities** and download an xAPI 1.0.3 archive for a bounded date range in the course time zone. The archive maps accepted quiz attempts, released text exams, released weighted course grades, and issued or revoked completion records to statements with stable IDs. Each learner uses an organisation-specific pseudonym. Completed SCORM lessons and H5P activities produce completion records without bookmarks or mutable scores. Accepted completion of a SCORM or H5P playback activity also creates a stable completion statement. Accepted answers to imported H5P questions produce separate interaction records with positional choice IDs from the exact published quiz or persisted question draw. The 2,000-statement limit requires a narrower date range when exceeded.
+Course managers can open **Lernaktivitäten / Learning activities** and download an xAPI 1.0.3 archive for a bounded date range in the course time zone. Keep the course section open in your current session until the browser starts the download. The archive maps accepted quiz attempts, released text exams, released weighted course grades, and issued or revoked completion records to statements with stable IDs. Each learner uses an organisation-specific pseudonym. Completed SCORM lessons and H5P activities produce completion records without bookmarks or mutable scores. Accepted completion of a SCORM or H5P playback activity also creates a stable completion statement. Accepted answers to imported H5P questions produce separate interaction records with positional choice IDs from the exact published quiz or persisted question draw. The 2,000-statement limit requires a narrower date range when exceeded.
 
 An operator with an authorised xAPI 1.0.3 Learning Record Store can submit an exported file with `node scripts/xapi-lrs-delivery.mjs <archive.json>`. Configure `LMS_XAPI_LRS_ENDPOINT`, `LMS_XAPI_LRS_USERNAME` and `LMS_XAPI_LRS_PASSWORD` in the operator environment. The command uses HTTPS for remote services and reports confirmed writes, retries and pending statements. Repeating the same archive preserves statement IDs. This workflow uses the [ADL statement data model](https://github.com/adlnet/xAPI-Spec/blob/1.0.3/xAPI-Data.md) and [statement transport](https://github.com/adlnet/xAPI-Spec/blob/1.0.3/xAPI-Communication.md).
 
@@ -791,7 +795,7 @@ protected platform reports have their own exports. All exports preserve original
 
 ## Accounting and exports
 
-Open **Finanzen → Buchhaltung und Exporte / Finance → Accounting and exports** to select up to 100 authorised invoices and download a confirmed CSV or versioned JSON snapshot. Lecturer exports use accepted compensation. Company exports use the recorded invoice total and payment history in the original currency. Finance managers can export authorised lecturer invoices, and company contacts can export their own company invoices. The export preserves rounding, reversals and outstanding totals. Tax fields remain empty when the source record does not provide a verified breakdown.
+Open **Finanzen → Buchhaltung und Exporte / Finance → Accounting and exports** to select up to 100 authorised invoices and download a confirmed CSV or versioned JSON snapshot. Keep the accounting page open in your current session until the browser starts the download. Lecturer exports use accepted compensation. Company exports use the recorded invoice total and payment history in the original currency. Finance managers can export authorised lecturer invoices, and company contacts can export their own company invoices. The export preserves rounding, reversals and outstanding totals. Tax fields remain empty when the source record does not provide a verified breakdown.
 
 With current gross-finance permission, choose **Record an external invoice to a company** to register an already issued invoice. Select the accepted assignments for one organisation and currency, enter the number, dates and exact total, then upload a dedicated PDF and wait for format/content validation. Review the entries against that PDF before confirming. An invoice that differs from the accepted charge requires an explanation, and the accepted amount stays in the original record. Record incoming payments and correct entries through a reasoned reversal. The CSV and JSON are portal interchange formats.
 
@@ -1867,7 +1871,7 @@ Request this course again** in the course overview. Once the server confirms
 the new request, **Anfrage im Unternehmensportal ansehen / View request in
 company portal** opens that exact booking request.
 
-The `course-documents` Edge endpoint supports exact shared resource bytes, course completion/attendance PDFs, and the separately owned reviewed financial statement/assignment-confirmation RPCs. It checks actual Auth plus current active database permissions before and after storage/rendering; changed or revoked facts fail closed. Reviewed resource bytes must match their stored SHA-256. Responses are attachments with private/no-store headers and no public signed-link bypass. Browser downloads
+The `course-documents` Edge endpoint supports exact shared resource bytes, course completion/attendance PDFs, and the separately owned reviewed financial statement/assignment-confirmation RPCs. It checks actual Auth plus current active database permissions before and after storage or rendering. A change or revocation blocks the download. Reviewed resource bytes must match their stored SHA-256. The handler buffers at most the recorded length for exact-size grants and cancels oversized Storage streams. Earlier grant shapes remain bounded by the 100 MiB Storage limit. Responses are attachments with private/no-store headers and no public signed-link bypass. Browser downloads
 recheck the current actor before releasing a blob.
 
 The PDF/font libraries are pinned and bundled locally with integrity lock and license notices; the licensed DejaVu font is explicitly included through CLI `static_files` and selfhost `staticPatterns`. The exact selfhost worker has a read-only source mount, writable temporary cache and 512 MiB ceiling. Fonts support German accents and Greek/Cyrillic; unsupported characters return an explicit error rather than silently changing
@@ -1922,6 +1926,8 @@ Each open check shows its cause and responsible role. The effective preparation 
 | Schedule and staffing | Management | Review dates and confirm once all teaching intervals are staffed. Changing dates or staffing affects the confirmation. |
 | Reachable course contact | Company or management | Use the selected course contact or the company's current default. A phone number or email is required. |
 | Access to the venue or online platform | Assigned lecturer | Check **Zugang geprüft / Access checked** after the company or management records the delivery details. Reconfirm after an applicable allocation or delivery change. |
+
+In Premium courses, **Klausur öffnen / Open exam** leads to exam setup. In Standard courses, use **Ohne Klausur bestätigen / Confirm no exam** when the readiness check offers it.
 
 Material confirmations continue to match their original teaching day and allocated intervals. Other unchanged days remain confirmed after a date change. Existing confirmation history remains available even when a check needs reconfirmation. Personal preparation and course start remain separate from teaching attendance and proof of delivery. Invoices and contracts have their own workflows.
 
@@ -2182,6 +2188,7 @@ Management can link records only when its separate resource permissions permit
 the link. Requesters can initially select currently readable courses, their own
 assignments and their customer organisation memberships. These references never
 grant access to the underlying record; later projections recheck access.
+If another person updates the ticket while you edit its links, review **Aktuelle Verknüpfungen / Current related resources**. The review adopts the current values for fields you left untouched. If you both changed a field, you can choose the latest value or explicitly keep your change before saving.
 
 <a id="section-support-desk-confidentiality-and-files"></a>
 
@@ -2266,7 +2273,10 @@ resolution timestamp while preserving earlier reasons and transitions in history
 - `create_support_ticket(payload, request_id)` creates an owned request.
 - `update_support_ticket(ticket_id, action, payload, expected_version, request_id)`
   appends a reply/note/attachment or applies a reasoned workflow, assignment,
-  priority or resource-link change.
+  priority or resource-link change. For action `links`, include `partial: true`
+  and the link fields to change. Omit a field to retain its current value and
+  send `null` to remove a link you have authority to change. Link payloads without
+  `partial` retain the historical whole-set replacement behavior.
 
 Focused PostgreSQL evidence: `PORTAL_DB_CONTAINER=<owned-disposable-container>
 node scripts/support-db-tests.mjs` passes 12 real groups including simultaneous
@@ -2625,6 +2635,8 @@ after its correction.
 # Profiles, personal labels, course history and reviews
 
 This module is an intentional internal staff directory with resource-scoped client/participant visibility, not an anonymous public directory. It supplies actual JSON RPC APIs and connected React routes. All actors need an active account; role information is read from trusted database rows.
+
+In **Mein Profil / My profile**, choose **Profil bearbeiten / Edit profile** to jump to the form for your display name, phone, time zone and biographies. Keyboard focus moves to the form heading. Press Tab to reach the display name.
 
 <a id="section-profiles-reviews-api-contract"></a>
 
@@ -2997,7 +3009,7 @@ The file centre at `/files` searches server-side across all documents the curren
 
 ## Search and loading
 
-`document_discovery` uses literal filename search, optional owner/category/job filters and personal tag/folder filters. `%` and `_` are ordinary search characters. The interface waits 250 ms after input, aborts superseded transports and preserves input focus. Open **Ordner und Tags filtern / Filter by folder and tags** for personal folders, tags and unfiled items. The collapsed control shows how many filters are active. Portal search links open the exact file. The file identifier stays in the URL fragment, which browsers omit from page requests. Old search bookmarks still prefill the file search. After opening one, the portal removes its search term from the address bar.
+`document_discovery` uses case-insensitive, literal filename search across currently accessible files, including the owner's pending and failed uploads. `%`, `_`, `!`, backslashes and spaces are ordinary search characters. Optional owner, category, job, personal tag and folder filters apply before pagination. The interface waits 250 ms after input, aborts superseded transports and preserves input focus. Open **Ordner und Tags filtern / Filter by folder and tags** for personal folders, tags and unfiled items. The collapsed control shows how many filters are active. Portal search links open the exact file. The file identifier stays in the URL fragment, which browsers omit from page requests. Old search bookmarks still prefill the file search. After opening one, the portal removes its search term from the address bar.
 
 A page contains 40 rows; the API permits at most 100. The cursor contains `created_at` **and** the document UUID. Equal timestamps therefore do not lose or duplicate entries. **Load more files** actually loads the next server page and merges IDs without duplicates. There is no invented global result total; the display counts loaded files. Every fetch rechecks `private.can_access_document` and the current active account. An empty job/owner filter grants no additional access.
 
@@ -3769,7 +3781,7 @@ Extend the existing `accounts/v1` Edge facade, keeping credentials server-only:
 `deletion_access()`, `deletion_operations()`, `deletion_resources(p_kind,p_query,p_cursor,p_limit)`, `deletion_preview(p_kind,p_id)`, `deletion_confirm(p_plan_id,p_request_id,p_confirmation)`, `deletion_status(p_operation_id)` and `deletion_execution(p_operation_id)` are invoker wrappers. Execution yields a short-lived permit bound internally to current actor/assurance/operation; browser-supplied actor/role values never grant authority. All plans/permits/operations are private with RLS and no
 direct browser grants.
 
-`reassign_organisation_contact(p_plan_id,p_replacement_id)` is an authenticated native RPC for the internal portal. It requires current `organisations.manage` and the caller's own unexpired contact-deletion preview covering the current direct references. Supply a different active contact from the same organisation, or explicit `null` to clear the selections. The result contains `course_count` and `company_default_count` for the updated rows. The write consumes the reviewed plan. Load a fresh preview after a conflict or before separately confirming deletion.
+`reassign_organisation_contact(p_plan_id,p_replacement_id)` is an authenticated native RPC for the internal portal. It requires current `organisations.manage` and the caller's own unexpired contact-deletion preview covering the current direct references. Supply a different active contact from the same organisation, or explicit `null` to clear the selections. The result contains `course_count` and `company_default_count` for the updated rows. The write consumes the reviewed plan. A concurrent edit of an affected course or contact returns a review conflict. Load a fresh preview after a conflict or before separately confirming deletion.
 
 Worker service-only RPCs consume the permit: `_deletion_work(p_operation_id,p_permit_id)` returns the operation projection, exact internal object manifest, `auth_user_id` if applicable, and active-upload count; `_deletion_apply(p_operation_id,p_permit_id)` removes the permitted relational scope after Storage acknowledgements; `_deletion_complete(p_operation_id,p_permit_id,p_storage_removed,p_auth_removed)` verifies target/Auth/Storage absence before reporting completed. Edge sets acknowledgement
 flags only after actual native API absence checks and reacquires current caller authority before privileged steps. No worker accepts arbitrary table names, object paths or user identities from the request.

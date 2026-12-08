@@ -1,6 +1,7 @@
 /* Dashboard spacing and restrained operational accents. */
 .dashboard-page {
   --dashboard-panel-padding: clamp(18px, 2.4vw, 28px);
+  container: dashboard / inline-size;
   display: grid;
   gap: clamp(18px, 2.5vw, 28px);
   min-width: 0;
@@ -151,6 +152,71 @@
   }
 }
 
+/* When the workspace cannot fit four cards, give the richer outlook a
+   separate row. Its columns separate scheduled time from original currencies. */
+@container dashboard (width < calc(48rem + 36px)) {
+  .dashboard-metrics:has(> .dashboard-metric-forecast) {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .dashboard-metric-forecast {
+    grid-column: 1 / -1;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr);
+    align-items: start;
+    gap: 8px 14px;
+  }
+
+  .dashboard-metric-forecast > span {
+    grid-column: 1 / -1;
+    padding-inline-end: 28px;
+  }
+
+  .dashboard-metric-forecast > .dashboard-metric-arrow {
+    display: block;
+  }
+
+  .dashboard-metric-forecast > svg:not(.dashboard-metric-arrow) {
+    display: none;
+  }
+
+  .dashboard-forecast-money {
+    grid-column: 2;
+    padding-block-start: 0;
+    padding-inline-start: 12px;
+    border-block-start: 0;
+    border-inline-start: 1px solid var(--line);
+  }
+}
+
+/* On narrow workspaces, keep an unpaired count compact above the outlook. */
+@container dashboard (width < 27rem) {
+  .dashboard-metrics:has(> .dashboard-metric-forecast) {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .dashboard-metric:nth-child(odd):has(+ .dashboard-metric-forecast) {
+    display: flex;
+    grid-column: 1 / -1;
+    min-height: 56px;
+    gap: 10px;
+  }
+
+  .dashboard-metric:nth-child(odd):has(+ .dashboard-metric-forecast) > span {
+    margin-inline-end: auto;
+  }
+
+  .dashboard-metric:nth-child(odd):has(+ .dashboard-metric-forecast)
+    > svg:not(.dashboard-metric-arrow) {
+    align-self: center;
+    margin: 0;
+  }
+
+  .dashboard-metric:nth-child(odd):has(+ .dashboard-metric-forecast)
+    > .dashboard-metric-arrow {
+    display: none;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .dashboard-metric {
     transition: none;
@@ -280,12 +346,6 @@
   }
 }
 
-@media (max-width: 375px) {
-  .dashboard-page .dashboard-shortcuts {
-    grid-template-columns: minmax(0, 1fr);
-  }
-}
-
 .dashboard-shortcuts > strong {
   grid-column: 1 / -1;
   font-size: 1.12rem;
@@ -314,6 +374,17 @@
 .dashboard-shortcuts a > svg {
   flex-shrink: 0;
   color: var(--muted);
+}
+
+/* The labels still say where each link goes when space for an arrow is tight. */
+@media (max-width: 375px) {
+  .dashboard-page .dashboard-shortcuts a {
+    padding-inline: 7px;
+  }
+
+  .dashboard-shortcuts a > svg {
+    display: none;
+  }
 }
 
 .dashboard-account-destination {

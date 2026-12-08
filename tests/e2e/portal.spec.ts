@@ -686,9 +686,19 @@ test("language changes preserve input, themes render accessibly, offline mutatio
     const lecturer = await actor("Fictional language and theme lecturer", "lecturer");
     await login(page, lecturer.email);
     await page.goto("/profile");
+    // The shortcut moves keyboard focus to the existing personal-data form.
+    const editProfile = page.getByRole("button", {name: "Profil bearbeiten", exact: true});
+    await editProfile.focus();
+    await page.keyboard.press("Enter");
+    const formHeading = page.getByRole("heading", {name: "Mein Profil", level: 2, exact: true});
+    await expect(formHeading).toBeFocused();
+    await expect(formHeading).toBeInViewport();
+    await page.keyboard.press("Tab");
+    await expect(page.getByLabel("Anzeigename", {exact: true})).toBeFocused();
     const draft = `Ungespeicherter Sprachtest ${randomUUID().slice(0, 8)}`;
     await page.getByLabel("Über mich (Deutsch)", {exact: true}).fill(draft);
     await selectPortalPreference(page, "language", "en");
+    await expect(page.getByRole("button", {name: "Edit profile", exact: true})).toBeVisible();
     await expect(page.getByLabel("About me (German)", {exact: true})).toHaveValue(draft);
     await selectPortalPreference(page, "theme", "dark");
     await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");

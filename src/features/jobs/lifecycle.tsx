@@ -21,7 +21,11 @@ import { useTranslation } from "react-i18next";
 import { DateTime } from "luxon";
 import { Trash2 } from "lucide-react";
 import { useAuth } from "../auth/auth-context";
-import { dateTime, zonedInstantForEdit } from "../../lib/dates";
+import {
+  compareScheduleInstants,
+  dateTime,
+  zonedInstantForEdit,
+} from "../../lib/dates";
 import { useOnline } from "../../lib/online";
 import { portalInternalEdition } from "../../lib/installation-brand";
 import type { Job } from "../../lib/types";
@@ -905,11 +909,12 @@ function EditOffer({
   const [chosenTopics, setChosenTopics] = useState(initialTopics);
   const [originalSessions] = useState(() =>
     [...job.job_sessions].sort(
-      (a, b) => Date.parse(a.starts_at) - Date.parse(b.starts_at),
+      (a, b) => compareScheduleInstants(a.starts_at, b.starts_at) ?? 0,
     ),
   );
   const [initialSessions] = useState(() =>
     originalSessions.map((slot) => ({
+      id: slot.id,
       starts_at: localSessionTime(slot.starts_at, job.time_zone),
       ends_at: localSessionTime(slot.ends_at, job.time_zone),
     })),
@@ -1105,7 +1110,7 @@ function EditOffer({
           <>
             <SessionScroll label={common("sessions")}>
               {sessions.map((slot, index) => (
-                <div className="session-form-row" key={index}>
+                <div className="session-form-row" key={slot.id}>
                   {(["starts_at", "ends_at"] as const).map((field) => (
                     <Field
                       key={field}
@@ -1121,8 +1126,10 @@ function EditOffer({
                         onChange={(event) => {
                           const value = event.target.value;
                           setSessions((previous) =>
-                            previous.map((row, at) =>
-                              at === index ? { ...row, [field]: value } : row,
+                            previous.map((row) =>
+                              row.id === slot.id
+                                ? { ...row, [field]: value }
+                                : row,
                             ),
                           );
                         }}
@@ -1137,7 +1144,7 @@ function EditOffer({
                     aria-label={`${common("remove")} ${index + 1}`}
                     onClick={() =>
                       setSessions((previous) =>
-                        previous.filter((_, at) => at !== index),
+                        previous.filter((row) => row.id !== slot.id),
                       )
                     }
                   >
@@ -1150,12 +1157,13 @@ function EditOffer({
               type="button"
               variant="secondary"
               disabled={pending || sessions.length >= 60}
-              onClick={() =>
+              onClick={() => {
+                const id = crypto.randomUUID();
                 setSessions((previous) => [
                   ...previous,
-                  { starts_at: "", ends_at: "" },
-                ])
-              }
+                  { id, starts_at: "", ends_at: "" },
+                ]);
+              }}
             >
               {common("newSession")}
             </Button>

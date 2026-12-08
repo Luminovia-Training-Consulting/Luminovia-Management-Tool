@@ -30,6 +30,7 @@ import {
 } from "lucide-react";
 import { useAuth } from "../auth/auth-context";
 import { DocumentAttachment } from "../files/document-attachment";
+import { courseWorkspaceNavigationQuery } from "../learning/api";
 import { isDatabasePermissionDenied } from "../../lib/database-errors";
 import { useOnline } from "../../lib/online";
 import { dateTime, zonedInstantForEdit } from "../../lib/dates";
@@ -641,22 +642,41 @@ const examStateText = {
   none: "examNone",
 } as const;
 
+/** Check whether the course room has an exam section before linking to it. */
 function ExamDecision({
   run,
+  actor,
   decision,
 }: {
   run: string;
+  actor: string;
   decision: NonNullable<CourseReadiness["exam_decision"]>;
 }) {
   const { t } = useTranslation("readiness");
+  const online = useOnline();
+  const needsDecision =
+    decision.state === "undecided" || decision.state === "required";
+  const navigation = useQuery({
+    ...courseWorkspaceNavigationQuery(actor, run),
+    enabled: online && needsDecision,
+  });
   return (
     <div className="readiness-check-action">
       <p>{t(examStateText[decision.state])}</p>
-      {(decision.state === "undecided" || decision.state === "required") && (
+      {needsDecision && (
         <div className="readiness-controls">
-          <TextLink to={`/courses/${run}/workspace#course-exam`}>
-            {t("openExam")}
-          </TextLink>
+          {online &&
+            (navigation.isError ? (
+              <ErrorState retry={() => void navigation.refetch()} />
+            ) : !navigation.isFetchedAfterMount ? (
+              <Loading />
+            ) : navigation.data?.lms_enabled ? (
+              <TextLink to={`/courses/${run}/workspace#course-exam`}>
+                {t("openExam")}
+              </TextLink>
+            ) : (
+              <span className="muted">{t("examSetupPremium")}</span>
+            ))}
           {decision.state === "undecided" && decision.can_confirm_none && (
             <Action
               key={decision.version}
@@ -683,6 +703,7 @@ function CourseDetail({
 }) {
   const { t, i18n } = useTranslation("readiness");
   const online = useOnline();
+  const workspace = `/courses/${course.id}/workspace`;
   const [checklistFilter, setChecklistFilter] =
     useState<ChecklistFilter>("allChecks");
   const checklistId = useId();
@@ -834,7 +855,15 @@ function CourseDetail({
                       )}
                     </span>
                     {!check.complete && check.href && check.code !== "exam" && (
-                      <TextLink to={check.href}>
+                      <TextLink
+                        to={
+                          course.company_preparation &&
+                          check.code === "delivery" &&
+                          check.href === `${workspace}#course-overview`
+                            ? `${workspace}#course-schedule`
+                            : check.href
+                        }
+                      >
                         {t(
                           check.code === "delivery"
                             ? "openDelivery"
@@ -874,6 +903,7 @@ function CourseDetail({
                   {check.code === "exam" && course.exam_decision && (
                     <ExamDecision
                       run={course.id}
+                      actor={actor}
                       decision={course.exam_decision}
                     />
                   )}

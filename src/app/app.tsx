@@ -16,10 +16,8 @@ import { Button } from "../components/ui/button";
 import { useOnline } from "../lib/online";
 import { watchPwaUpdates } from "./pwa-update-check";
 
-/** Expose offline/update state and activate a new service worker only through the visible user action. */
-function AppNotices() {
-  const { t } = useTranslation();
-  const online = useOnline();
+/** Share service-worker observation between the normal shell and its fallback. */
+function usePortalUpdate() {
   const [registration, setRegistration] = useState<ServiceWorkerRegistration>();
   const {
     needRefresh: [refresh, setRefresh],
@@ -31,6 +29,14 @@ function AppNotices() {
     if (registration)
       return watchPwaUpdates(registration, () => setRefresh(true));
   }, [registration, setRefresh]);
+  return { registration, refresh, setRefresh, updateServiceWorker };
+}
+
+/** Expose offline/update state and activate a new service worker only through the visible user action. */
+function AppNotices() {
+  const { t } = useTranslation();
+  const online = useOnline();
+  const { refresh, setRefresh, updateServiceWorker } = usePortalUpdate();
   return (
     <>
       <PwaInstallOffer enabled={online && !refresh} />
@@ -69,6 +75,13 @@ export function App() {
 export function RouteLoadFallback() {
   const { t } = useTranslation();
   const online = useOnline();
+  const { registration, refresh, updateServiceWorker } = usePortalUpdate();
+  const [updateFailed, setUpdateFailed] = useState(false);
+  // The normal update banner is unmounted after a route error. A waiting
+  // worker could otherwise keep serving the same old shell on every reload.
+  const updateReady =
+    !updateFailed &&
+    (refresh || Boolean(registration?.active && registration.waiting));
   const heading = useRef<HTMLHeadingElement>(null);
   useEffect(() => {
     heading.current?.focus();
@@ -79,14 +92,28 @@ export function RouteLoadFallback() {
         <h1 ref={heading} id="route-load-title" tabIndex={-1}>
           {t("routeLoadFailed")}
         </h1>
-        <p role="status">{t(online ? "routeLoadRetryHint" : "offline")}</p>
+        <p role="status">
+          {t(
+            !online
+              ? "offline"
+              : updateReady
+                ? "updatedApp"
+                : "routeLoadRetryHint",
+          )}
+        </p>
         <div className="page-actions">
           <Button
             type="button"
             disabled={!online}
-            onClick={() => window.location.reload()}
+            onClick={() => {
+              if (!updateReady) {
+                window.location.reload();
+                return;
+              }
+              void updateServiceWorker(true).catch(() => setUpdateFailed(true));
+            }}
           >
-            {t("retry")}
+            {t(updateReady ? "update" : "retry")}
           </Button>
           <Button asChild variant="secondary">
             <a href="/">{t("routeLoadHome")}</a>

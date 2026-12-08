@@ -52,12 +52,22 @@ export function withRequestLogging(service: string, handle: Handler) {
                 duration_ms: Math.round(performance.now() - start),
             });
             return response;
-        } catch (error) {
+        } catch {
             write("error", {
                 event: "request_failed",
+                status: 500,
                 duration_ms: Math.round(performance.now() - start),
             });
-            throw error;
+            // Contain the exception here because Deno's default handler logs its details.
+            return new Response("Internal Server Error", {
+                status: 500,
+                headers: {
+                    "Cache-Control": "no-store, private",
+                    "Referrer-Policy": "no-referrer",
+                    "X-Content-Type-Options": "nosniff",
+                    "X-Request-Id": requestId,
+                },
+            });
         }
     };
 }

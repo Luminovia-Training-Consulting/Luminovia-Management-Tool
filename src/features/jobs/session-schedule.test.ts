@@ -30,10 +30,54 @@ it("resolves exact Berlin and Brisbane instants and rejects overlap and DST gaps
   };
   expect(
     resolveJobSessions(
-      [{ starts_at: "2026-10-25T02:15", ends_at: "2026-10-25T03:15" }],
+      [
+        {
+          id: "retained",
+          starts_at: "2026-10-25T02:15",
+          ends_at: "2026-10-25T03:15",
+        },
+      ],
       "Europe/Berlin",
-      [original],
+      [{ id: "retained", ...original }],
       0,
     ),
   ).toEqual([original]);
+});
+
+it("keeps reordered rows exact, allowing touching intervals but rejecting a one-microsecond overlap", () => {
+  const first = {
+    starts_at: "2042-01-03T08:00:00Z",
+    ends_at: "2042-01-03T09:00:00.123456Z",
+  };
+  const second = {
+    starts_at: first.ends_at,
+    ends_at: "2042-01-03T10:00:00Z",
+  };
+  const rows = [
+    {
+      id: "second",
+      starts_at: "2042-01-03T09:00",
+      ends_at: "2042-01-03T10:00",
+    },
+    { id: "first", starts_at: "2042-01-03T08:00", ends_at: "2042-01-03T09:00" },
+  ];
+  const originals = [
+    { id: "first", ...first },
+    { id: "second", ...second },
+  ];
+  expect(resolveJobSessions(rows, "UTC", originals, 0)).toEqual([
+    first,
+    second,
+  ]);
+  expect(
+    resolveJobSessions(
+      rows,
+      "UTC",
+      [
+        originals[0],
+        { ...originals[1], starts_at: "2042-01-03T09:00:00.123455Z" },
+      ],
+      0,
+    ),
+  ).toBeNull();
 });

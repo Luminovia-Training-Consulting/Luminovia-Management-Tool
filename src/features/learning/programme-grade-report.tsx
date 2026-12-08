@@ -6,7 +6,10 @@ import { Link } from "react-router-dom";
 import { ErrorState, Field, Loading, Notice } from "../../components/common";
 import { Button } from "../../components/ui/button";
 import { downloadCsv } from "../../lib/csv";
-import { requireOnline, useOnline } from "../../lib/online";
+import { useOnline } from "../../lib/online";
+import { useAuth } from "../auth/auth-context";
+import { requireExportSession } from "../auth/export-session";
+import { sessionCacheBoundary } from "../auth/session-cache-boundary";
 import {
   learningProgramCohortGradesQuery,
   learningProgramGradeReportQuery,
@@ -100,14 +103,18 @@ function ReleasedGrades({
   learner,
 }: ProgrammeScope & { learner?: Learner }) {
   const { t, i18n } = useTranslation("learningPrograms");
+  const boundary = sessionCacheBoundary(useAuth().session?.access_token);
   const report = useQuery(
     learningProgramGradeReportQuery(actor, program, learner?.id),
   );
   const csv = useMutation({
+    gcTime: 0,
+    networkMode: "always",
     mutationFn: async () => {
-      requireOnline();
+      await requireExportSession(actor, boundary);
       // Access may have changed since the report was opened. Never export cached rows.
       const { data } = await report.refetch({ throwOnError: true });
+      await requireExportSession(actor, boundary);
       return data?.grades ?? [];
     },
   });
@@ -166,7 +173,7 @@ function ReleasedGrades({
           onClick={() =>
             csv.mutate(undefined, {
               onSuccess: (rows) => {
-                if (!rows.length) return;
+                if (!navigator.onLine || !rows.length) return;
                 downloadCsv(`programme-grades-${program}.csv`, [
                   [
                     t("programmeGradeLearner"),
@@ -225,6 +232,7 @@ function CohortGradeDisclosure({ actor, program }: ProgrammeScope) {
 
 function CohortGradePage({ actor, program }: ProgrammeScope) {
   const { t, i18n } = useTranslation("learningPrograms");
+  const boundary = sessionCacheBoundary(useAuth().session?.access_token);
   const id = useId();
   const [filter, setFilter] = useState("");
   const [search, setSearch] = useState("");
@@ -237,11 +245,14 @@ function CohortGradePage({ actor, program }: ProgrammeScope) {
     maximumFractionDigits: 2,
   });
   const csv = useMutation({
+    gcTime: 0,
+    networkMode: "always",
     mutationFn: async () => {
-      requireOnline();
+      await requireExportSession(actor, boundary);
       const { data } = await report.refetch({ throwOnError: true });
       if (!data) throw new Error("No current cohort grade page");
-      downloadCsv("programme-cohort-grades.csv", [
+      await requireExportSession(actor, boundary);
+      return [
         [
           "learner",
           "learner_id",
@@ -260,9 +271,19 @@ function CohortGradePage({ actor, program }: ProgrammeScope) {
             grade.released_at,
           ]),
         ),
-      ]);
+      ];
     },
   });
+
+  /** TanStack drops this per-call callback when the report disclosure closes. */
+  function exportPage() {
+    csv.mutate(undefined, {
+      onSuccess(rows) {
+        if (!navigator.onLine) return;
+        downloadCsv("programme-cohort-grades.csv", rows);
+      },
+    });
+  }
 
   return (
     <>
@@ -357,12 +378,14 @@ function CohortGradePage({ actor, program }: ProgrammeScope) {
                 csv.isPending ||
                 !report.data.rows.some(({ report }) => report.grades.length)
               }
-              onClick={() => csv.mutate()}
+              onClick={exportPage}
             >
               {t("cohortGradeExport")}
             </Button>
           </div>
-          {csv.isError && <Notice kind="error">{t("saveFailed")}</Notice>}
+          {csv.isError && (
+            <Notice kind="error">{t("programmeGradeExportError")}</Notice>
+          )}
         </>
       )}
     </>

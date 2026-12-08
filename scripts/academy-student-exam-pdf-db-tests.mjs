@@ -508,7 +508,7 @@ for (const edition of ["customer-self-hosted", "customer-managed"]) {
       download: async (path) => {
         assert.equal(path, (await facts(manager, keyShare)).object_path);
         await releaseTeacher(true);
-        return bytes;
+        return new Response(bytes).body;
       },
       render: () => {
         throw new Error("Unexpected generated answer key");
@@ -553,7 +553,7 @@ for (const edition of ["customer-self-hosted", "customer-managed"]) {
             required: false,
             version: 2,
           });
-        return bytes;
+        return new Response(bytes).body;
       },
       render: () => {
         throw new Error("Unexpected generated exam");

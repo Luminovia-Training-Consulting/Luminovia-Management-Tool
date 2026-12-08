@@ -1,7 +1,7 @@
 /** Protected document boundary: exact caller/origin, finite inputs and a second
  * current-authorization/facts read after rendering or private byte access. */
-import {sha256FileHex, webFileBytes} from "../_shared/file-bytes.ts";
-import {boundedJson} from "../_shared/bounded-body.ts";
+import {readMatchingFileBytes, sha256FileHex, webFileBytes} from "../_shared/file-bytes.ts";
+import {boundedBytes, boundedJson, RequestBodyTooLarge} from "../_shared/bounded-body.ts";
 import {renderAttendanceCsv} from "./attendance-csv.ts";
 import {academyPdfBrand} from "./brand.ts";
 
@@ -14,7 +14,7 @@ interface Dependencies {
         name: string,
         args: Record<string, unknown>,
     ) => Promise<{ data: Record<string, unknown> | null; error: unknown }>;
-    download: (path: string) => Promise<Uint8Array>;
+    download: (path: string) => Promise<ReadableStream<Uint8Array>>;
     wikiPath?: (id: string, version: string) => Promise<string | null>;
     retainedPath?: (version: string, sha256: string) => Promise<string | null>;
     submissionPath?: (course: string, version: string) => Promise<string | null>;
@@ -24,6 +24,19 @@ interface Dependencies {
 const uuid = (value: unknown): value is string =>
     typeof value === "string" &&
     /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value);
+const maxStoredDocumentBytes = 100 * 1024 * 1024;
+const maxSubmissionBytes = 10 * 1024 * 1024;
+
+/** Older grants carry a digest without an exact size. Stop at the existing Storage ceiling. */
+async function readLegacyDocument(stream: ReadableStream<Uint8Array>, digest: string) {
+    try {
+        const bytes = await boundedBytes({headers: new Headers(), body: stream}, maxStoredDocumentBytes);
+        return await sha256FileHex(bytes) === digest ? bytes : null;
+    } catch (error) {
+        if (error instanceof RequestBodyTooLarge) return null;
+        throw error;
+    }
+}
 
 export function createCourseDocumentHandler(dependencies: Dependencies) {
     return async (request: Request): Promise<Response> => {
@@ -230,11 +243,14 @@ export function createCourseDocumentHandler(dependencies: Dependencies) {
                 const fileId = body.id;
                 if (!uuid(fileId)) return json(403, "document_unavailable");
                 const exactProtectedVersion = retained || submission || portfolioEvidence || teachingOutline;
-                if ((kind === "course_chat_attachment" || exactProtectedVersion) &&
-                    (!Number.isSafeInteger(first.data.size_bytes) ||
-                        Number(first.data.size_bytes) < 1 ||
-                        Number(first.data.size_bytes) > (submission || portfolioEvidence ? 10 : 100) * 1024 * 1024)) {
-                    return json(403, "document_unavailable");
+                let exactSize: number | undefined;
+                if (kind === "course_chat_attachment" || exactProtectedVersion) {
+                    const size = first.data.size_bytes;
+                    const limit = submission || portfolioEvidence ? maxSubmissionBytes : maxStoredDocumentBytes;
+                    if (typeof size !== "number" || !Number.isSafeInteger(size) || size < 1 || size > limit) {
+                        return json(403, "document_unavailable");
+                    }
+                    exactSize = size;
                 }
                 let objectPath: string | null = null;
                 if (exactProtectedVersion) {
@@ -261,13 +277,12 @@ export function createCourseDocumentHandler(dependencies: Dependencies) {
                 }
                 if (!objectPath || typeof first.data.sha256 !== "string")
                     return json(403, "document_unavailable");
-                bytes = await dependencies.download(objectPath);
-                const digest = await sha256FileHex(bytes);
-                if (digest !== first.data.sha256 ||
-                    ((kind === "course_chat_attachment" || exactProtectedVersion) &&
-                        bytes.length !== first.data.size_bytes)) {
-                    return json(503, "document_integrity_failed");
-                }
+                const stream = await dependencies.download(objectPath);
+                const verified = exactSize === undefined
+                    ? await readLegacyDocument(stream, first.data.sha256)
+                    : await readMatchingFileBytes(stream, exactSize, first.data.sha256);
+                if (!verified) return json(503, "document_integrity_failed");
+                bytes = verified;
                 mime = String(first.data.mime_type ?? "application/octet-stream");
                 filename = String(first.data.name ?? "course-resource")
                     .replace(/[^A-Za-z0-9._-]/g, "_")

@@ -1,3 +1,4 @@
+/** Prove request diagnostics correlate expected outcomes and contain unexpected errors. */
 import assert from "node:assert/strict";
 import {withRequestLogging} from "./request-logging.ts";
 
@@ -15,18 +16,24 @@ Deno.test("correlates Edge Function outcomes without reading private request or 
         });
         const response = new Response("private result", {status: 403});
         assert.equal(await withRequestLogging("files", () => response)(request()), response);
-        await assert.rejects(async () => {
-            await withRequestLogging("files", () => {
-                throw new Error("private exception");
-            })(request());
-        }, /private exception/);
+        // A rejected handler must become a response before the runtime's default error logger.
+        const upstreamError = new Error("private exception", {
+            cause: new Error("private provider detail"),
+        });
+        const rejectRequest = () => Promise.reject(upstreamError);
+        const failure = await withRequestLogging("files", rejectRequest)(request());
+        assert.equal(failure.status, 500);
+        assert.equal(await failure.text(), "Internal Server Error");
+        assert.equal(failure.headers.get("cache-control"), "no-store, private");
         const [started, completed, failedStart, failed] = events.map((record) => JSON.parse(record));
         assert.equal(started.event, "request_started");
         assert.equal(completed.event, "request_completed");
         assert.equal(completed.status, 403);
         assert.equal(completed.request_id, started.request_id);
         assert.equal(failed.event, "request_failed");
+        assert.equal(failed.status, failure.status);
         assert.equal(failed.request_id, failedStart.request_id);
+        assert.equal(failure.headers.get("x-request-id"), failed.request_id);
         assert.notEqual(completed.request_id, failed.request_id);
         assert.ok(completed.duration_ms >= 0 && failed.duration_ms >= 0);
         assert.doesNotMatch(events.join("\n"), /private|sample-secret|PrivatePath/);

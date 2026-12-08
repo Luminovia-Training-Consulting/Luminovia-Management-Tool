@@ -20,6 +20,8 @@ import { useTranslation } from "react-i18next";
 import { DateTime } from "luxon";
 import { Download, FileCheck2, Plus } from "lucide-react";
 import { useAuth } from "../auth/auth-context";
+import { requireExportSession } from "../auth/export-session";
+import { sessionCacheBoundary } from "../auth/session-cache-boundary";
 import {
   uploadDocument,
   saveDownload,
@@ -48,7 +50,6 @@ import {
   customerClaimsQuery,
   customerSettlementQuery,
   downloadAccounting,
-  type AccountingExport,
   type AccountingInvoice,
   type AccountingSource,
 } from "./api";
@@ -524,6 +525,7 @@ export function AccountingPage({
 }: { scope?: FinanceScope } = {}) {
   const { session } = useAuth();
   const actor = session!.user.id;
+  const boundary = sessionCacheBoundary(session?.access_token);
   const { t } = useTranslation("accounting");
   const online = useOnline();
   const client = useQueryClient();
@@ -562,7 +564,12 @@ export function AccountingPage({
     settlementInvoice ??
     (requestedInvoice ? { id: requestedInvoice, number: "" } : null);
   const [saved, setSaved] = useState(false);
-  const [snapshot, setSnapshot] = useState<AccountingExport | null>(null);
+  const [snapshot, setSnapshot] = useState<{
+    id: string;
+    count: number;
+    sha256: string;
+  } | null>(null);
+  const [downloadFailed, setDownloadFailed] = useState(false);
   const [denied, setDenied] = useState(false);
   const sourceAllowed = access.isSuccess && sources.includes(source);
   const invoices = useInfiniteQuery({
@@ -580,21 +587,45 @@ export function AccountingPage({
     void invoices.fetchNextPage({ cancelRefetch: false });
   const retry = useRequestKey();
   const exportRecords = useMutation({
-    mutationFn: async (format: "json" | "csv") => {
+    gcTime: 0,
+    networkMode: "always",
+    mutationFn: async () => {
+      await requireExportSession(actor, boundary);
       const signature = JSON.stringify({ source, selected });
       const retryId = retry.forInput(signature);
       const result = await createAccountingExport(source, selected, retryId);
-      downloadAccounting(result, format);
-      setSnapshot(result);
+      await requireExportSession(actor, boundary);
       return result;
-    },
-    onSuccess: () => {
-      retry.clear();
     },
     onError: (error) => {
       if (isDatabasePermissionDenied(error)) setDenied(true);
     },
   });
+
+  /** Only the mounted export action may deliver the server-confirmed snapshot. */
+  function exportInvoices(format: "json" | "csv") {
+    setDownloadFailed(false);
+    exportRecords.mutate(undefined, {
+      onSuccess(result) {
+        try {
+          if (!navigator.onLine) return;
+          downloadAccounting(result, format);
+          setSnapshot({
+            id: result.id,
+            count: result.invoices.length,
+            sha256: result.sha256,
+          });
+          retry.clear();
+        } catch {
+          setDownloadFailed(true);
+        } finally {
+          // The receipt needs only the export metadata after download.
+          exportRecords.reset();
+        }
+      },
+    });
+  }
+
   const complete = () => {
     setSaved(true);
     setRegister(false);
@@ -721,7 +752,7 @@ export function AccountingPage({
       )}
       {!online && <Notice kind="error">{t("offline")}</Notice>}
       {saved && <Notice>{t("saved")}</Notice>}
-      {(exportRecords.isError || pdf.isError) && (
+      {(exportRecords.isError || downloadFailed || pdf.isError) && (
         <Notice kind="error">{t("error")}</Notice>
       )}
       <p className="accounting-hint">{t("selectHint")}</p>
@@ -735,7 +766,7 @@ export function AccountingPage({
             !selected.length ||
             exportRecords.isPending
           }
-          onClick={() => exportRecords.mutate("json")}
+          onClick={() => exportInvoices("json")}
         >
           <Download size={18} aria-hidden="true" />
           {t("exportJson")}
@@ -749,7 +780,7 @@ export function AccountingPage({
             !selected.length ||
             exportRecords.isPending
           }
-          onClick={() => exportRecords.mutate("csv")}
+          onClick={() => exportInvoices("csv")}
         >
           {t("exportCsv")}
         </Button>
@@ -759,7 +790,7 @@ export function AccountingPage({
           <span>
             {t("exportReady", {
               id: snapshot.id,
-              count: snapshot.invoices.length,
+              count: snapshot.count,
             })}
           </span>
           <p className="accounting-metadata">

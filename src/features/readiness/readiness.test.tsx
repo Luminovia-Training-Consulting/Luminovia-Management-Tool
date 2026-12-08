@@ -113,6 +113,22 @@ function response(value: unknown, error: unknown = null) {
   });
 }
 
+function examNavigation(premium: boolean, required = false) {
+  return response({
+    access: {
+      manager: true,
+      teacher: true,
+      learner: false,
+      client: false,
+      staff: true,
+    },
+    lms_enabled: premium,
+    ended: false,
+    has_sessions: true,
+    exam_required: required,
+  });
+}
+
 function mount(path = `/readiness/${run}`) {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
@@ -130,13 +146,40 @@ function mount(path = `/readiness/${run}`) {
   );
 }
 
+it.each([
+  [true, "#course-schedule"],
+  [false, "#course-overview"],
+])(
+  "opens the relevant delivery section for company mode %s",
+  async (company, section) => {
+    data[0].company_preparation = company;
+    data[0].checks = [
+      {
+        code: "delivery",
+        applicable: true,
+        complete: false,
+        blocking: false,
+        responsible: company ? "company" : "management",
+        href: `/courses/${run}/workspace#course-overview`,
+      },
+    ];
+    mount();
+    expect(
+      await screen.findByRole("link", {
+        name: "Unterrichtsort oder Meeting öffnen",
+      }),
+    ).toHaveAttribute("href", `/courses/${run}/workspace${section}`);
+  },
+);
+
 beforeEach(async () => {
   data = [course()];
   state.online = true;
   state.rpc.mockReset();
-  state.rpc.mockImplementation((name) =>
-    response(name === "course_readiness" ? structuredClone(data) : run),
-  );
+  state.rpc.mockImplementation((name) => {
+    if (name === "course_workspace_navigation") return examNavigation(true);
+    return response(name === "course_readiness" ? structuredClone(data) : run);
+  });
   await i18n.changeLanguage("de");
 });
 afterEach(() => {
@@ -373,77 +416,118 @@ it("confirms only the displayed teaching date and renders the saved result", asy
     p_schedule_key: "a".repeat(32),
   });
 });
-it("uses the reviewed exam decision and reloads the server score after confirming no exam", async () => {
-  data[0].exam_decision = {
-    version: 3,
-    state: "undecided",
-    can_confirm_none: true,
-  };
-  data[0].checks.push({
-    code: "exam",
-    applicable: true,
-    complete: false,
-    blocking: true,
-    responsible: "lecturer",
-    href: null,
-  });
-  const user = userEvent.setup();
-  state.rpc.mockImplementation((name) => {
-    if (name === "confirm_course_without_exam") {
-      data[0].exam_decision = {
-        version: 4,
-        state: "none",
-        can_confirm_none: false,
-      };
-      data[0].checks.at(-1)!.complete = true;
-      data[0].completed_count = 4;
-      data[0].percentage = 100;
-      return response(4);
+it.each([true, false])(
+  "keeps no-exam confirmation available with Premium set to %s",
+  async (premium) => {
+    data[0].exam_decision = {
+      version: 3,
+      state: "undecided",
+      can_confirm_none: true,
+    };
+    data[0].checks.push({
+      code: "exam",
+      applicable: true,
+      complete: false,
+      blocking: true,
+      responsible: "lecturer",
+      href: null,
+    });
+    const user = userEvent.setup();
+    state.rpc.mockImplementation((name) => {
+      if (name === "course_workspace_navigation")
+        return examNavigation(premium);
+      if (name === "confirm_course_without_exam") {
+        data[0].exam_decision = {
+          version: 4,
+          state: "none",
+          can_confirm_none: false,
+        };
+        data[0].checks.at(-1)!.complete = true;
+        data[0].completed_count = 4;
+        data[0].percentage = 100;
+        return response(4);
+      }
+      return response(
+        name === "course_readiness" ? structuredClone(data) : run,
+      );
+    });
+    mount();
+    const openExam = { name: "Klausur öffnen" };
+    if (premium) {
+      expect(await screen.findByRole("link", openExam)).toHaveAttribute(
+        "href",
+        `/courses/${run}/workspace#course-exam`,
+      );
+    } else {
+      expect(
+        await screen.findByText(
+          "Klausuren lassen sich für diesen Kurs mit Premium-LMS einrichten.",
+        ),
+      ).toBeVisible();
+      expect(screen.queryByRole("link", openExam)).not.toBeInTheDocument();
     }
-    return response(name === "course_readiness" ? structuredClone(data) : run);
-  });
-  mount();
-  expect(
-    await screen.findByRole("link", { name: "Klausur öffnen" }),
-  ).toHaveAttribute("href", `/courses/${run}/workspace#course-exam`);
-  await user.click(
-    screen.getByRole("button", { name: "Ohne Klausur bestätigen" }),
-  );
-  expect(await screen.findByText("Keine Klausur vorgesehen")).toBeVisible();
-  expect(state.rpc).toHaveBeenCalledWith("confirm_course_without_exam", {
-    p_run_id: run,
-    p_expected_version: 3,
-  });
-  expect(
-    screen.getByRole("progressbar", { name: "Vorbereitungscheckliste" }),
-  ).toHaveAttribute("aria-valuenow", "100");
-  expect(
-    screen.queryByRole("button", { name: "Ohne Klausur bestätigen" }),
-  ).toBeNull();
-});
+    expect(state.rpc).toHaveBeenCalledWith("course_workspace_navigation", {
+      p_run_id: run,
+    });
+    await user.click(
+      screen.getByRole("button", { name: "Ohne Klausur bestätigen" }),
+    );
+    expect(await screen.findByText("Keine Klausur vorgesehen")).toBeVisible();
+    expect(state.rpc).toHaveBeenCalledWith("confirm_course_without_exam", {
+      p_run_id: run,
+      p_expected_version: 3,
+    });
+    expect(
+      screen.getByRole("progressbar", { name: "Vorbereitungscheckliste" }),
+    ).toHaveAttribute("aria-valuenow", "100");
+    expect(
+      screen.queryByRole("button", { name: "Ohne Klausur bestätigen" }),
+    ).toBeNull();
+  },
+);
 
-it("shows the required exam entry without allowing a no-exam confirmation", async () => {
-  data[0].exam_decision = {
-    version: 1,
-    state: "required",
-    can_confirm_none: false,
-  };
-  data[0].checks.push({
-    code: "exam",
-    applicable: true,
-    complete: false,
-    blocking: true,
-    responsible: "lecturer",
-    href: null,
-  });
-  mount();
-  expect(
-    await screen.findByRole("link", { name: "Klausur öffnen" }),
-  ).toBeVisible();
-  expect(
-    screen.queryByRole("button", { name: "Ohne Klausur bestätigen" }),
-  ).toBeNull();
-});
+it.each([true, false])(
+  "retains a required exam with Premium set to %s",
+  async (premium) => {
+    data[0].exam_decision = {
+      version: 1,
+      state: "required",
+      can_confirm_none: false,
+    };
+    data[0].checks.push({
+      code: "exam",
+      applicable: true,
+      complete: false,
+      blocking: true,
+      responsible: "lecturer",
+      href: null,
+    });
+    state.rpc.mockImplementation((name) =>
+      name === "course_workspace_navigation"
+        ? examNavigation(premium, true)
+        : response(structuredClone(data)),
+    );
+    mount();
+    expect(
+      await screen.findByText("Für diesen Kurs ist eine Klausur vereinbart."),
+    ).toBeVisible();
+    if (premium) {
+      expect(
+        await screen.findByRole("link", { name: "Klausur öffnen" }),
+      ).toBeVisible();
+    } else {
+      expect(
+        await screen.findByText(
+          "Klausuren lassen sich für diesen Kurs mit Premium-LMS einrichten.",
+        ),
+      ).toBeVisible();
+      expect(screen.queryByRole("link", { name: "Klausur öffnen" })).toBeNull();
+    }
+    expect(
+      screen.queryByRole("button", { name: "Ohne Klausur bestätigen" }),
+    ).toBeNull();
+  },
+);
 
 it("filters a manager's catalogue down to their own teaching assignments", async () => {
   data.push({

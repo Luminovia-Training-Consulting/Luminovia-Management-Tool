@@ -139,3 +139,9 @@ The mobile toolbar follows the visible order from Home through the notifications
 The desktop sidebar's sign-out button and version label have a solid background where the brand artwork crosses the footer. The footer text retains its contrast over the artwork in both themes.
 
 Chromium fixtures exercised the shared toolbar, dashboard, course workspace and course form at 320, 390 and 1440 px in German and English, with light and dark themes. The reviewed views fit their containers and passed scoped axe checks. The archived GitHub browser traces also confirmed that the management course cards show the course, schedule, assignment status and lecturer in desktop and mobile layouts.
+
+## 2026-12-08 — Dashboard on narrow workspaces
+
+The monthly outlook fills its own row when four cards cannot fit. Teaching hours and fees retain their labels and each original currency remains visible. Short count cards stay compact. Quick links use two columns down to 320 px.
+
+Chromium used fictional dashboard responses at widths from 320 to 1440 px in German and English and both themes. At 320 px the two-currency outlook no longer stretches the next-session count card, whose height fell from 271–299 px to 56 px. Teaching Day moved up 191–201 px and the shortcut links remained at least 56 px high. The forecast filled the unused row space at 960 px and retained the four-card layout at 1440 px. The eight checked views had no document overflow or scoped axe violations.

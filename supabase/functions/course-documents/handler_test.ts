@@ -19,7 +19,7 @@ Deno.test(
             },
             download: async () => {
                 storageCalls++;
-                return new Uint8Array();
+                return storageStream();
             },
             render: async () => new TextEncoder().encode("%PDF-fictional"),
         });
@@ -56,6 +56,16 @@ const id = "52b7ddee-2166-485a-bcee-04d0eea958d1",
 
 function assert(value: unknown, message = "Assertion failed"): asserts value {
     if (!value) throw new Error(message);
+}
+
+/** Deliver fictional Storage chunks through the same stream contract as the SDK. */
+function storageStream(...chunks: Uint8Array[]) {
+    return new ReadableStream<Uint8Array>({
+        start(controller) {
+            for (const chunk of chunks) controller.enqueue(chunk);
+            controller.close();
+        },
+    });
 }
 
 function request(body: unknown, headers: Record<string, string> = {}) {
@@ -102,7 +112,7 @@ function fixture() {
                 error: null,
             };
         },
-        download: async () => new Uint8Array(),
+        download: async () => storageStream(),
         render: async () => {
             if (state.unsupported) throw new Error("unsupported_glyph");
             return new TextEncoder().encode("%PDF-1.7\nfictional");
@@ -321,7 +331,7 @@ Deno.test(
                     error: null,
                 };
             },
-            download: async () => bytes,
+            download: async () => storageStream(bytes),
             render: async () => { throw new Error("unexpected_render"); },
         });
         const response = await handler(request({kind: "exam", id}));
@@ -342,7 +352,7 @@ Deno.test(
                 } : null,
                 error: null,
             }),
-            download: async () => bytes,
+            download: async () => storageStream(bytes),
             render: async () => { throw new Error("unexpected_render"); },
         });
         const denied = await revoked(request({kind: "exam", id}));
@@ -376,7 +386,7 @@ Deno.test(
                     error: null,
                 };
             },
-            download: async () => bytes,
+            download: async () => storageStream(bytes),
             render: async () => {
                 throw new Error("unexpected_render");
             },
@@ -432,7 +442,7 @@ Deno.test(
                     assert(path === objectPath);
                     events.push("download");
                     current = false;
-                    return bytes;
+                    return storageStream(bytes);
                 },
                 render: async () => {
                     throw new Error("unexpected_render");
@@ -484,7 +494,7 @@ Deno.test(
                     error: null,
                 };
             },
-            download: async () => bytes,
+            download: async () => storageStream(bytes),
             render: async () => {
                 throw new Error("must_not_render_resource");
             },
@@ -546,7 +556,7 @@ Deno.test(
             download: async (path) => {
                 assert(path === "fictional/wiki.txt");
                 revoked = true;
-                return bytes;
+                return storageStream(bytes);
             },
             render: async () => {
                 throw new Error("not a pdf");
@@ -596,7 +606,7 @@ Deno.test(
             },
             download: async (path) => {
                 assert(path === "private-owner-uuid/never-disclose");
-                return bytes;
+                return storageStream(bytes);
             },
             render: async () => {
                 throw new Error("unexpected");
@@ -638,7 +648,7 @@ Deno.test("administrative download receipts contain only verified identifiers", 
         download: async () => {
             sequence.push("read");
             if (!available) throw new Error("resource_unavailable");
-            return bytes;
+            return storageStream(bytes);
         },
         recordDownload: async (loggedActor, resource) => {
             assert(loggedActor === actor && resource === id);
@@ -698,7 +708,7 @@ Deno.test("course chat download checks the exact version, scan hash and post-sto
             downloadCount++;
             assert(path === "fictional/exact-chat-file");
             if (revokeDuringRead) revoked = true;
-            return downloadBytes;
+            return storageStream(downloadBytes);
         },
         render: async () => { throw new Error("Course chat does not render documents"); },
     });
@@ -730,7 +740,8 @@ Deno.test("retained files require exact scope and are audited only after byte ve
         name: "Fictional exam.pdf", sha256: hash, mime_type: "application/pdf",
     };
     const sequence: string[] = [];
-    let denied = false, revokeDuringDownload = false, integrityFailure = false;
+    let denied = false, revokeDuringDownload = false, integrityFailure = false, oversized = false;
+    let chunksRead = 0, cancelled = false;
     const handler = createCourseDocumentHandler({
         origins: [origin],
         authenticate: async () => {
@@ -755,7 +766,20 @@ Deno.test("retained files require exact scope and are audited only after byte ve
             sequence.push("storage");
             assert(path === "fictional/retained-exam");
             if (revokeDuringDownload) denied = true;
-            return integrityFailure ? new Uint8Array(bytes.length) : bytes;
+            if (oversized) {
+                // Continue serving a body until the handler stops the first surplus chunk.
+                return new ReadableStream<Uint8Array>({
+                    pull(controller) {
+                        chunksRead++;
+                        if (chunksRead === 1) controller.enqueue(bytes);
+                        else if (chunksRead === 2) controller.enqueue(Uint8Array.of(0));
+                        else controller.close();
+                    },
+                    cancel() { cancelled = true; },
+                }, {highWaterMark: 0});
+            }
+            if (integrityFailure) return storageStream(new Uint8Array(bytes.length));
+            return storageStream(bytes.subarray(0, 5), bytes.subarray(5));
         },
         render: async () => { throw new Error("Retained files must return the scanned bytes"); },
     });
@@ -783,6 +807,14 @@ Deno.test("retained files require exact scope and are audited only after byte ve
     assert(sequence.splice(0).join(",") === "auth,preflight,path,storage");
 
     integrityFailure = false;
+    oversized = true;
+    const tooLarge = await handler(request(body));
+    assert(tooLarge.status === 503 && (await tooLarge.json()).error === "document_integrity_failed");
+    assert(tooLarge.headers.get("Access-Control-Allow-Origin") === origin);
+    assert(cancelled && chunksRead === 2);
+    assert(sequence.splice(0).join(",") === "auth,preflight,path,storage");
+
+    oversized = false;
     revokeDuringDownload = true;
     const revoked = await handler(request(body));
     assert(revoked.status === 403 && !(await revoked.text()).includes("Fictional retained exam"));
@@ -865,7 +897,7 @@ Deno.test("private submissions use one exact service-resolved version and fail c
         download: async (path) => {
             downloaded++;
             assert(path === "private/exact-version");
-            return bytes;
+            return storageStream(bytes);
         },
         render: async () => { throw new Error("Unexpected render"); },
     });
@@ -915,7 +947,7 @@ Deno.test("portfolio evidence binds the exact revision and never streams after r
             assert(path === "private-test-path");
             calls++;
             if (revokeDuringRead) revoked = true;
-            return payload;
+            return storageStream(payload);
         },
         render: async () => { throw new Error("Portfolio bytes must not be rendered"); },
         recordDownload: async () => { throw new Error("No administrative portfolio download journal"); },
@@ -959,7 +991,7 @@ Deno.test("teaching outlines retain exact integrity and current course authority
         download: async (path) => {
             assert(path === "fictional-exact-path");
             downloads++;
-            return bytes;
+            return storageStream(bytes);
         },
         render: async () => { throw new Error("unexpected_render"); },
     });

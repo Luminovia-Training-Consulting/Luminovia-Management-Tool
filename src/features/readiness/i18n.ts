@@ -107,14 +107,14 @@ const de = {
   confirmPrepared: "Material ist bereit",
   confirmPreparedDate: "Material ist bereit – {{date}}",
   materialProgress: "Unterrichtsmaterial für {{date}}",
-  examUndecided:
-    "Lege eine Klausur an oder bestätige, dass für diesen Kurs keine Klausur vorgesehen ist.",
-  examRequired:
-    "Für diesen Kurs ist eine Klausur vereinbart. Erstelle eine schriftliche Klausur, plane einen Klausurtermin oder hinterlege das Klausur-PDF für Teilnehmende.",
+  examUndecided: "Die Entscheidung zur Klausur steht noch aus.",
+  examRequired: "Für diesen Kurs ist eine Klausur vereinbart.",
   examPrepared: "Klausur bereit",
   examNone: "Keine Klausur vorgesehen",
   confirmNoExam: "Ohne Klausur bestätigen",
   openExam: "Klausur öffnen",
+  examSetupPremium:
+    "Klausuren lassen sich für diesen Kurs mit Premium-LMS einrichten.",
   myAssignmentsOnly: "Nur meine Lehraufträge",
 
   outlineHelp:
@@ -291,13 +291,13 @@ const en = {
   confirmPrepared: "Material is ready",
   confirmPreparedDate: "Material is ready – {{date}}",
   materialProgress: "Teaching materials for {{date}}",
-  examUndecided: "Set up an exam or confirm that this course has no exam.",
-  examRequired:
-    "This course requires an exam. Create a written exam, schedule a timed exam or add the participant exam PDF.",
+  examUndecided: "The exam decision is pending.",
+  examRequired: "This course requires an exam.",
   examPrepared: "Exam ready",
   examNone: "No exam planned",
   confirmNoExam: "Confirm no exam",
   openExam: "Open exam",
+  examSetupPremium: "Exam setup for this course requires Premium LMS.",
   myAssignmentsOnly: "Only my teaching assignments",
 
   outlineHelp:
