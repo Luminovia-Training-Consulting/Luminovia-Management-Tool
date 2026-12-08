@@ -219,6 +219,10 @@ const pairs: Record<string, [string, string]> = {
     "Diese Rechnung kann derzeit nicht zur Prüfung geöffnet werden.",
     "This invoice is currently unavailable for review.",
   ],
+  linkedOwnInvoiceUnavailable: [
+    "Die verlinkte Rechnung ist nicht verfügbar.",
+    "The linked invoice is unavailable.",
+  ],
   linkedReviewUnavailable: [
     "Diese Prüfanforderung ist derzeit nicht verfügbar.",
     "This review request is currently unavailable.",

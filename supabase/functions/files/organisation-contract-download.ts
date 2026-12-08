@@ -1,5 +1,6 @@
 /** Release only the exact clean PDF allowed by the caller's company contract projection. */
 import {readMatchingFileBytes} from '../_shared/file-bytes.ts';
+import {finishAuditedDownload} from './download-release.ts';
 
 interface Selection {
     document_id: string;
@@ -22,6 +23,7 @@ interface Dependencies {
     selection: (id: string) => Promise<Selection | null>;
     version: (id: string) => Promise<Version | null>;
     download: (path: string) => Promise<ReadableStream<Uint8Array> | null>;
+    recordDownload: () => Promise<boolean>;
 }
 
 /** Return only verified bytes, translating Storage faults to the protected download response. */
@@ -41,7 +43,7 @@ export async function verifiedDownloadBytes(
     throw new Error('access_denied');
 }
 
-/** Recheck the caller's current grant after fetching and verifying the bounded object. */
+/** Recheck the caller's current grant after verifying the bounded object and after the audit receipt. */
 export async function organisationContractBytes(id: string, maxBytes: number, deps: Dependencies) {
     const selected = await deps.selection(id);
     if (!selected || selected.document_id !== id) throw new Error('access_denied');
@@ -55,10 +57,10 @@ export async function organisationContractBytes(id: string, maxBytes: number, de
     const bytes = await verifiedDownloadBytes(
         await deps.download(version.object_path), version.size_bytes, selected.sha256,
     );
-    const current = await deps.selection(id);
-    if (!current || current.document_id !== id || current.version_id !== version.id ||
-        current.sha256 !== selected.sha256 || current.file_name !== selected.file_name) {
-        throw new Error('access_denied');
-    }
+    await finishAuditedDownload(async () => {
+        const current = await deps.selection(id);
+        return current !== null && current.document_id === id && current.version_id === version.id &&
+            current.sha256 === selected.sha256 && current.file_name === selected.file_name;
+    }, deps.recordDownload);
     return {bytes, name: selected.file_name};
 }

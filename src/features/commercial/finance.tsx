@@ -1137,7 +1137,12 @@ export function FinancePage({
           .safeParse(searchParams.get("reviewInvoice"))
           .data?.toLowerCase()
       : undefined;
-  const linkedReview = Boolean(linkedReviewRequest || linkedReviewInvoice);
+  const linkedOwnInvoice =
+    teaching && access.isSuccess
+      ? z.uuid().safeParse(searchParams.get("invoice")).data?.toLowerCase()
+      : undefined;
+  const linkedInvoice = linkedReviewInvoice ?? linkedOwnInvoice;
+  const linkedRecord = Boolean(linkedReviewRequest || linkedInvoice);
   const boundary = sessionCacheBoundary(session?.access_token);
   const mayRead = access.isSuccess && (manager || teaching);
   const linkedClaim = z.uuid().safeParse(searchParams.get("series"));
@@ -1148,10 +1153,10 @@ export function FinancePage({
   const effectiveAll = manager;
   const earnings = useQuery({
     ...earningsQuery(actor, effectiveAll),
-    enabled: mayRead && !linkedReview,
+    enabled: mayRead && !linkedRecord,
   });
   const invoices = useQuery({
-    ...invoicesQuery(actor, effectiveAll, linkedReviewInvoice),
+    ...invoicesQuery(actor, effectiveAll, linkedInvoice),
     enabled: mayRead && !linkedReviewRequest,
   });
   const [openedInvoiceForm, setSubmitting] = useState(false);
@@ -1314,19 +1319,23 @@ export function FinancePage({
     setInvoiceCurrency("");
     invoiceSearchField.current?.focus();
   }
-  if (linkedReview) {
+  if (linkedRecord) {
     const invoice = invoices.isSuccess
       ? invoices.data.find(
-          ({ id, user_id }) => id === linkedReviewInvoice && user_id !== actor,
+          ({ id, user_id }) =>
+            id === linkedInvoice &&
+            (scope === "staff" ? user_id !== actor : user_id === actor),
         )
       : undefined;
     return (
       <>
         <PageHeading
-          title={t("platformFinance", { ns: "translation" })}
+          title={t(scope === "staff" ? "platformFinance" : "myFinance", {
+            ns: "translation",
+          })}
           action={
             <Button asChild variant="secondary">
-              <Link to="/admin/finance">
+              <Link to={scope === "staff" ? "/admin/finance" : "/finance"}>
                 {t("financeOverview", { ns: "translation" })}
               </Link>
             </Button>
@@ -1355,7 +1364,13 @@ export function FinancePage({
             series={seriesByInvoice.get(invoice.id)}
           />
         ) : (
-          <Notice>{t("linkedInvoiceUnavailable")}</Notice>
+          <Notice>
+            {t(
+              scope === "staff"
+                ? "linkedInvoiceUnavailable"
+                : "linkedOwnInvoiceUnavailable",
+            )}
+          </Notice>
         )}
       </>
     );

@@ -268,19 +268,19 @@ test("global calendar only transfers published course sessions in the visible ra
             if (/\/rest\/v1\/(?:course_templates|organisations|topics)$/.test(path))
                 broadReads.push(path);
         });
-        const courses = page.waitForResponse((response) => {
-            const url = new URL(response.url());
-            return url.pathname.endsWith("/rest/v1/course_runs") &&
-                url.searchParams.has("course_sessions.starts_at");
-        });
+        const courses = page.waitForResponse((response) =>
+            new URL(response.url()).pathname.endsWith("/rest/v1/rpc/calendar_course_runs") &&
+            response.request().method() === "GET",
+        );
         await page.locator(".calendar-tools > summary").filter({hasText: /^(Kalenderfunktionen|Calendar tools)$/}).click();
         await page.getByRole("button", {name: /^(Kurskalender öffnen|Open course calendar)$/}).click();
         const response = await courses;
         expect(response.ok()).toBe(true);
         const range = new URL(response.url()).searchParams;
-        expect(range.get("course_sessions.starts_at")).toMatch(/^lt\./);
-        expect(range.get("course_sessions.ends_at")).toMatch(/^gt\./);
-        const scopedRows = (await response.json()).filter(
+        expect(Date.parse(range.get("p_from") ?? "")).toBeLessThan(Date.parse(current.ends_at));
+        expect(Date.parse(range.get("p_to") ?? "")).toBeGreaterThan(Date.parse(current.starts_at));
+        expect(range.has("p_after_id")).toBe(false);
+        const scopedRows = (await response.json()).items.filter(
             (row: {template_id: string}) => row.template_id === template,
         );
         expect(scopedRows).toEqual([expect.objectContaining({

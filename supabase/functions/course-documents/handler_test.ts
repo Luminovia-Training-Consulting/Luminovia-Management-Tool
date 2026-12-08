@@ -625,7 +625,7 @@ Deno.test(
     },
 );
 
-Deno.test("administrative download receipts contain only verified identifiers", async () => {
+Deno.test("administrative download receipts retain exact live authorization before release", async () => {
     const actor = "52b7ddee-2166-485a-bcee-04d0eea958d4";
     const bytes = new TextEncoder().encode("Fictional attachment");
     const hash = [...new Uint8Array(await crypto.subtle.digest("SHA-256", bytes))]
@@ -634,6 +634,10 @@ Deno.test("administrative download receipts contain only verified identifiers", 
     let available = true;
     let authorised = true;
     let receiptAvailable = true;
+    let grantAvailable = true;
+    const originalName = "Fictional private filename.txt";
+    let name = originalName;
+    let afterReceipt: (() => void) | undefined;
     const handler = createCourseDocumentHandler({
         origins: [origin],
         authenticate: async () => {
@@ -642,8 +646,10 @@ Deno.test("administrative download receipts contain only verified identifiers", 
         },
         rpc: async () => {
             sequence.push("resolve");
-            return {data: {sha256: hash, name: "Private filename.txt",
-                mime_type: "text/plain", object_path: "fictional/exact-private-file"}, error: null};
+            return grantAvailable
+                ? {data: {sha256: hash, name, mime_type: "text/plain",
+                    object_path: "fictional/exact-private-file"}, error: null}
+                : {data: null, error: "fictional revocation"};
         },
         download: async () => {
             sequence.push("read");
@@ -654,12 +660,13 @@ Deno.test("administrative download receipts contain only verified identifiers", 
             assert(loggedActor === actor && resource === id);
             sequence.push("receipt");
             if (!receiptAvailable) throw new Error("document_unavailable");
+            afterReceipt?.();
         },
         render: async () => { throw new Error("Unexpected render"); },
     });
     const file = request({kind: "resource", id});
     assert((await handler(file)).status === 200);
-    assert(sequence.join(",") === "authenticate,resolve,read,authenticate,resolve,receipt");
+    assert(sequence.join(",") === "authenticate,resolve,read,authenticate,resolve,receipt,authenticate,resolve");
 
     sequence.length = 0;
     available = false;
@@ -677,6 +684,23 @@ Deno.test("administrative download receipts contain only verified identifiers", 
     const failure = await handler(request({kind: "resource", id}));
     assert(failure.status === 503);
     assert(!(await failure.text()).includes("Fictional attachment"));
+
+    receiptAvailable = true;
+    for (const change of [
+        () => { grantAvailable = false; },
+        () => { name = "Changed fictional filename.txt"; },
+        () => { authorised = false; },
+    ]) {
+        grantAvailable = true;
+        name = originalName;
+        authorised = true;
+        afterReceipt = change;
+        const revoked = await handler(request({kind: "resource", id}));
+        assert(revoked.status === 403);
+        assert(!revoked.headers.has("content-disposition"));
+        assert(revoked.headers.get("cache-control") === "no-store, private");
+        assert((await revoked.json()).error === "document_changed_or_revoked");
+    }
 });
 
 Deno.test("course chat download checks the exact version, scan hash and post-storage authorization", async () => {
@@ -734,6 +758,7 @@ Deno.test("retained files require exact scope and are audited only after byte ve
     const version = "52b7ddee-2166-485a-bcee-04d0eea958d2";
     const company = "52b7ddee-2166-485a-bcee-04d0eea958d3";
     const course = "52b7ddee-2166-485a-bcee-04d0eea958d4";
+    const actor = "52b7ddee-2166-485a-bcee-04d0eea958d5";
     const reason = "Fictional archived exam review";
     const facts = {
         version_id: version, size_bytes: bytes.length,
@@ -746,7 +771,11 @@ Deno.test("retained files require exact scope and are audited only after byte ve
         origins: [origin],
         authenticate: async () => {
             sequence.push("auth");
-            return true;
+            return actor;
+        },
+        recordDownload: async (loggedActor, resource) => {
+            assert(loggedActor === actor && resource === id);
+            sequence.push("receipt");
         },
         rpc: async (_token, name, args) => {
             assert(name === "retained_course_file_access");
@@ -791,7 +820,7 @@ Deno.test("retained files require exact scope and are audited only after byte ve
     assert(ok.status === 200 && await ok.text() === "Fictional retained exam");
     assert(ok.headers.get("Cache-Control") === "no-store, private");
     assert(ok.headers.get("Content-Disposition") === 'attachment; filename="Fictional_exam.pdf"');
-    assert(sequence.splice(0).join(",") === "auth,preflight,path,storage,auth,final audit");
+    assert(sequence.splice(0).join(",") === "auth,preflight,path,storage,auth,final audit,receipt,auth,preflight");
 
     assert((await handler(request({...body, object_path: "fictional/custom"}))).status === 400);
     assert((await handler(request({...body, reason: "short"}))).status === 400);

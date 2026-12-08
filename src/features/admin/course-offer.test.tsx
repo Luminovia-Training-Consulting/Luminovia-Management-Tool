@@ -791,8 +791,29 @@ it("guides a jobs-only manager through standalone schedule validation and explic
     "aria-current",
     "step",
   );
+  await waitFor(() => expect(firstEnd).toHaveFocus());
+  expect(firstEnd).toHaveAttribute("aria-invalid", "true");
+  expect(firstEnd).toHaveAccessibleDescription(
+    "Wähle ein Ende nach dem Beginn.",
+  );
   fireEvent.change(firstStart, { target: { value: validStart } });
-  await user.click(screen.getByRole("button", { name: "Entfernen 5" }));
+
+  fireEvent.change(screen.getByLabelText("Beginn 5"), {
+    target: { value: validStart },
+  });
+  fireEvent.change(screen.getByLabelText("Ende 5"), {
+    target: { value: (firstEnd as HTMLInputElement).value },
+  });
+  await nextStep(user);
+  const schedule = screen.getByRole("group", { name: "Termine" });
+  await waitFor(() => expect(schedule).toHaveFocus());
+  expect(schedule).toHaveAccessibleDescription(
+    "Termine dürfen sich nicht überschneiden. Prüfe Beginn und Ende.",
+  );
+
+  screen.getByRole("button", { name: "Entfernen 5" }).focus();
+  await user.keyboard("{Enter}");
+  await waitFor(() => expect(screen.getByLabelText("Beginn 4")).toHaveFocus());
   await nextStep(user);
   expect(
     screen.getByRole("heading", { name: "Besetzung und Vergütung" }),

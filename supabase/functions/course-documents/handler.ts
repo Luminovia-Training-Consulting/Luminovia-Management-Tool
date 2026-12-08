@@ -1,5 +1,5 @@
-/** Protected document boundary: exact caller/origin, finite inputs and a second
- * current-authorization/facts read after rendering or private byte access. */
+/** Protected document boundary: exact caller/origin, finite inputs and current
+ * authorization after rendering, private byte access and download receipts. */
 import {readMatchingFileBytes, sha256FileHex, webFileBytes} from "../_shared/file-bytes.ts";
 import {boundedBytes, boundedJson, RequestBodyTooLarge} from "../_shared/bounded-body.ts";
 import {renderAttendanceCsv} from "./attendance-csv.ts";
@@ -306,11 +306,12 @@ export function createCourseDocumentHandler(dependencies: Dependencies) {
             }
             const finalArgs = retained ? {...args, p_record_access: true}
                 : submission ? {...args, p_record: true} : args;
+            const preparedFacts = JSON.stringify(first.data);
             const final = await dependencies.rpc(token, name, finalArgs);
             if (
                 final.error ||
                 !final.data ||
-                JSON.stringify(final.data) !== JSON.stringify(first.data)
+                JSON.stringify(final.data) !== preparedFacts
             ) {
                 return json(403, "document_changed_or_revoked");
             }
@@ -327,6 +328,15 @@ export function createCourseDocumentHandler(dependencies: Dependencies) {
             if (journalled && dependencies.recordDownload) {
                 if (!uuid(actor) || !uuid(resource)) return json(503, "document_unavailable");
                 await dependencies.recordDownload(actor, resource);
+                // The receipt is another asynchronous boundary. Read the
+                // same grant without repeating any resource-specific audit.
+                if (await dependencies.authenticate(token) !== actor) {
+                    return json(403, "document_changed_or_revoked");
+                }
+                const current = await dependencies.rpc(token, name, args);
+                if (current.error || !current.data || JSON.stringify(current.data) !== preparedFacts) {
+                    return json(403, "document_changed_or_revoked");
+                }
             }
             return new Response(webFileBytes(bytes), {
                 status: 200,

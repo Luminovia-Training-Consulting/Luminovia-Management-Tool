@@ -25,6 +25,7 @@ import {
   useQueryClient,
 } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
+import { z } from "zod";
 import {
   ArrowLeft,
   BellOff,
@@ -56,6 +57,7 @@ import { useTopicMessagePins } from "./topic-message-pins-api";
 import { messageDay, messageDayLabel } from "./message-days";
 import "./message-days.css";
 import { useChatRealtime } from "./realtime";
+import { LinkedMessageDialog } from "./linked-message-dialog";
 import type { ChatMessage, ChatRoom } from "./types";
 import "./i18n";
 
@@ -105,7 +107,7 @@ export function ChatThread({
     room.id,
     room.kind === "topic" && !revoked && online,
   );
-  const [jumping, setJumping] = useState(false);
+  const [contextMessage, setContextMessage] = useState<string | null>(null);
   const [jumpFailed, setJumpFailed] = useState(false);
   const [jumpId, setJumpId] = useState<string | null>(null);
   const threadElement = useRef<HTMLElement>(null);
@@ -137,7 +139,7 @@ export function ChatThread({
   const canLoadOlder =
     online &&
     !revoked &&
-    !jumping &&
+    !contextMessage &&
     !historyUnavailable &&
     !messages.isFetchingNextPage &&
     messages.hasNextPage;
@@ -259,33 +261,18 @@ export function ChatThread({
     online &&
     status === "connected";
   const latest = ordered[ordered.length - 1];
-  // Jump only to history that has just been fetched through the existing ACL-checked RPC.
-  // Bound one action to 20 pages; another click may continue where it stopped.
-  const jumpToMessage = async (id: string) => {
+  // Loaded messages retain the direct in-transcript jump. Resolve an older
+  // link in a bounded context so its position does not move the live transcript.
+  const jumpToMessage = (id: string) => {
     setFollowing(false);
-    setJumping(true);
     setJumpFailed(false);
-    try {
-      let found = ordered.some(
-        (message) => message.id === id && !message.deleted_at,
-      );
-      let hasNext = messages.hasNextPage;
-      for (let count = 0; !found && hasNext && count < 20; count++) {
-        const next = await messages.fetchNextPage();
-        if (next.isError) throw next.error;
-        found = (next.data?.pages ?? []).some((page) =>
-          page.some((message) => message.id === id && !message.deleted_at),
-        );
-        hasNext = next.hasNextPage;
-      }
-      if (found) {
-        setLinkedTarget(id);
-        setJumpId(id);
-      } else setJumpFailed(true);
-    } catch {
-      setJumpFailed(true);
-    } finally {
-      setJumping(false);
+    if (ordered.some((message) => message.id === id && !message.deleted_at)) {
+      setLinkedTarget(id);
+      setJumpId(id);
+    } else {
+      const exact = z.uuid().safeParse(id);
+      if (exact.success) setContextMessage(exact.data.toLowerCase());
+      else setJumpFailed(true);
     }
   };
   useEffect(() => {
@@ -303,7 +290,7 @@ export function ChatThread({
     }
   }, [jumpId, ordered]);
   const openLinkedMessage = useEffectEvent((id: string) => {
-    void jumpToMessage(id);
+    jumpToMessage(id);
   });
   useEffect(() => {
     if (!messageId || !messages.isSuccess || !online || revoked) return;
@@ -352,6 +339,7 @@ export function ChatThread({
         search ||
         !following ||
         historyUnavailable ||
+        contextMessage ||
         (messageId && !linkedTarget) ||
         revoked ||
         !online ||
@@ -371,6 +359,7 @@ export function ChatThread({
     room.manual_unread,
     following,
     historyUnavailable,
+    contextMessage,
     messageId,
     linkedTarget,
     search,
@@ -521,9 +510,11 @@ export function ChatThread({
               loading={topicPins.query.isPending || topicPins.query.isFetching}
               error={topicPins.query.isError}
               onRetry={() => void topicPins.query.refetch()}
-              onJump={(id) => void jumpToMessage(id)}
+              onJump={jumpToMessage}
               jumping={
-                jumping || messages.isFetchingNextPage || messages.isError
+                Boolean(contextMessage) ||
+                messages.isFetchingNextPage ||
+                messages.isError
               }
               searchActive={Boolean(search)}
               jumpFailed={jumpFailed}
@@ -673,16 +664,18 @@ export function ChatThread({
       {messageId && jumpFailed && (
         <div className="chat-reconnect">
           <Notice kind="error">{t("linkedMessageUnavailable")}</Notice>
-          {messages.hasNextPage && (
-            <Button
-              variant="secondary"
-              onClick={() => void jumpToMessage(messageId)}
-              disabled={jumping || !online}
-            >
-              {t("loadOlder")}
-            </Button>
-          )}
         </div>
+      )}
+      {contextMessage && (
+        <LinkedMessageDialog
+          key={contextMessage}
+          actor={actor}
+          room={room.id}
+          messageId={contextMessage}
+          zone={zone}
+          onClose={() => setContextMessage(null)}
+          onAvailable={setLinkedTarget}
+        />
       )}
       {!search && !following && newMessages && (
         <Button

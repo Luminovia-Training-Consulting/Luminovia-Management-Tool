@@ -178,6 +178,46 @@
   margin-block: 0;
 }
 
+.offer-creation-schedule {
+  container: offer-schedule / inline-size;
+}
+
+.offer-creation-schedule:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: 3px;
+}
+
+@container offer-schedule (width < 17rem) {
+  .offer-creation-schedule > .session-scroll {
+    padding-inline: 6px;
+  }
+
+  .offer-creation-schedule .session-form-row {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 6px;
+  }
+
+  .offer-creation-schedule .session-form-row + .session-form-row {
+    padding-block-start: 10px;
+    border-block-start: 1px solid var(--line);
+  }
+
+  .offer-creation-schedule .session-form-row > .field {
+    margin: 0;
+  }
+
+  .offer-creation-schedule .session-form-row input {
+    min-inline-size: 0;
+    padding-inline: 6px;
+  }
+
+  .offer-creation-schedule .session-form-row > .button {
+    grid-area: auto;
+    justify-self: end;
+    margin: 0;
+  }
+}
+
 .offer-creation-navigation {
   justify-content: space-between;
   padding-block-start: var(--flow-gap);

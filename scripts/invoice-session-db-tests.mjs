@@ -1,6 +1,7 @@
-/** Isolated PostgreSQL invoice boundary tests for accepted session time and cancelled/partial review routing. */
+/** Isolated PostgreSQL invoice checks for eligibility, evidence, dates and review routing. */
 import assert from "node:assert/strict";
 import {randomUUID} from "node:crypto";
+import {setTimeout as wait} from "node:timers/promises";
 import {quoteSql as q, withTestDatabase} from "./testing/database.mjs";
 import {assertLmsResponse as assertRpcResponse} from "./testing/premium-lms-contract.mjs";
 
@@ -95,13 +96,50 @@ await withTestDatabase("invoice_session_test", async ({sql, actor}) => {
                ('${audSession}', '${audClaim}', '${lecturer}', '${dates.audStart}', '${dates.audEnd}', null),
                ('${otherSession}', '${otherClaim}', '${otherLecturer}', '${dates.pastStart}', '${dates.pastEnd}', null);`,
     );
-    const document = randomUUID(), version = randomUUID(), client = randomUUID();
-    await sql(
-        `insert into public.documents(id,owner_id,uploaded_by,scope,kind,original_name,mime_type,size_bytes,status,client_id) values('${document}','${lecturer}','${lecturer}','personal','invoice','Fictional invoice.pdf','application/pdf',100,'clean','${client}');insert into public.document_versions(id,document_id,uploaded_by,client_id,version,object_path,original_name,mime_type,size_bytes,sha256,status) values('${version}','${document}','${lecturer}','${client}',1,'${lecturer}/${document}/${version}','Fictional invoice.pdf','application/pdf',100,'${"a".repeat(64)}','clean');update public.documents set current_version_id='${version}' where id='${document}'`,
-    );
+    const makeInvoicePdf = async () => {
+        const document = randomUUID(), version = randomUUID(), client = randomUUID();
+        await sql(
+            `insert into public.documents(id,owner_id,uploaded_by,scope,kind,original_name,mime_type,size_bytes,status,client_id) values('${document}','${lecturer}','${lecturer}','personal','invoice','Fictional invoice.pdf','application/pdf',100,'clean','${client}');
+            insert into public.document_versions(id,document_id,uploaded_by,client_id,version,object_path,original_name,mime_type,size_bytes,sha256,status) values('${version}','${document}','${lecturer}','${client}',1,'${lecturer}/${document}/${version}','Fictional invoice.pdf','application/pdf',100,'${"a".repeat(64)}','clean');
+            update public.documents set current_version_id='${version}' where id='${document}'`,
+        );
+        return {document, version};
+    };
+    const {document, version} = await makeInvoicePdf();
     const issueTime = Date.now(),
         issued = new Date(issueTime).toISOString().slice(0, 10),
         defaultDue = new Date(issueTime + 30 * 86400000).toISOString().slice(0, 10);
+
+    await check(
+        "Invoice submission waits for an evidence archive and leaves no invoice when archive commits first",
+        async () => {
+            const draft = await makeInvoicePdf();
+            const archiveTag = randomUUID(), submitTag = randomUUID(), request = randomUUID();
+            const archive = actor(lecturer, `set local application_name=${q(archiveTag)};
+              select public.rename_document(${q(draft.document)},'Fictional invoice.pdf',true);
+              reset role;
+              do $barrier$ declare deadline timestamptz := clock_timestamp()+interval '10 seconds'; begin loop
+                perform pg_stat_clear_snapshot();
+                exit when exists(select 1 from pg_stat_activity waiter where waiter.datname=current_database()
+                  and waiter.application_name=${q(submitTag)} and pg_backend_pid()=any(pg_blocking_pids(waiter.pid)));
+                if clock_timestamp()>deadline then raise exception 'Invoice submission must wait for the evidence archive'; end if;
+                perform pg_sleep(0.03);
+              end loop; end;$barrier$`).then(() => null, (error) => error);
+            const readinessDeadline = Date.now() + 5_000;
+            while (await sql(`select exists(select 1 from pg_stat_activity where datname=current_database()
+              and application_name=${q(archiveTag)} and wait_event='PgSleep')`) !== "t") {
+                assert.ok(Date.now() < readinessDeadline, "Evidence archive did not reach its transaction barrier");
+                await wait(25);
+            }
+            await assert.rejects(actor(lecturer, `set local application_name=${q(submitTag)};set local statement_timeout='15s';
+              select public.submit_invoice('ARCHIVED-EVIDENCE',array[${q(completedClaim)}::uuid],${q(draft.version)},${q(issued)},null,${q(request)})`),
+            /42501: Own clean invoice PDF required/);
+            const archiveError = await archive;
+            if (archiveError) throw archiveError;
+            assert.equal(await sql(`select deleted_at is not null from public.documents where id=${q(draft.document)}`), "t");
+            assert.equal(await sql(`select count(*) from public.invoices where client_id=${q(request)}`), "0");
+        },
+    );
 
     await check(
         "Invoice eligibility uses the final scheduled assignment session, not attendance or quizzes",
@@ -133,6 +171,10 @@ await withTestDatabase("invoice_session_test", async ({sql, actor}) => {
             ];
             const invoice = await rpc(lecturer, "submit_invoice", submission);
             assertRpcResponse("submit_invoice", invoice);
+            await assert.rejects(
+                rpc(lecturer, "rename_document", [document, "Fictional invoice.pdf", true]),
+                /23514: This file is retained by a contract or invoice record/,
+            );
             assert.equal(
                 await rpc(lecturer, "submit_invoice", [
                     ...submission.slice(0, 4), defaultDue, submission[5],
@@ -163,6 +205,35 @@ await withTestDatabase("invoice_session_test", async ({sql, actor}) => {
                 await sql(`select count(*) from public.invoice_items where claim_id='${audClaim}'`),
                 "0",
             );
+        },
+    );
+
+    await check(
+        "Lecturer invoices and payments reject infinite dates and retain exact finite receipts",
+        async () => {
+            const evidence = await makeInvoicePdf();
+            const submission = ["FINITE-AUD", [audClaim], evidence.version, issued, null, randomUUID()];
+            for (const [invalidIssue, invalidDue] of [[issued, "infinity"], ["-infinity", null], ["infinity", "infinity"]]) {
+                await assert.rejects(rpc(lecturer, "submit_invoice", [
+                    ...submission.slice(0, 3), invalidIssue, invalidDue, submission[5],
+                ]), /22023: Invalid invoice metadata/);
+            }
+            assert.equal(await sql(`select count(*) from public.invoices where client_id=${q(submission[5])}`), "0");
+            const invoice = await rpc(lecturer, "submit_invoice", submission);
+            assert.equal(await rpc(lecturer, "submit_invoice", submission), invoice);
+            await rpc(manager, "review_invoice", [invoice, "approved", "Fictional review"]);
+            const paidAt = await sql("select (clock_timestamp()-interval '5 minutes')::text");
+            const payment = [invoice, 200, paidAt, "Fictional transfer", randomUUID()];
+            for (const invalidPaidAt of ["-infinity", "infinity"]) {
+                await assert.rejects(rpc(manager, "record_invoice_payment", [
+                    ...payment.slice(0, 2), invalidPaidAt, ...payment.slice(3),
+                ]), /22023: Invalid payment record/);
+            }
+            assert.equal(await sql(`select status from public.invoices where id=${q(invoice)}`), "approved");
+            assert.equal(await sql(`select count(*) from public.payment_records where invoice_id=${q(invoice)}`), "0");
+            const receipt = await rpc(manager, "record_invoice_payment", payment);
+            assert.equal(await rpc(manager, "record_invoice_payment", payment), receipt);
+            assert.equal(await sql(`select status from public.invoices where id=${q(invoice)}`), "paid");
         },
     );
 

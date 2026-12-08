@@ -17,14 +17,14 @@ async function rejects(run: Promise<unknown>) {
 async function fixture() {
     const bytes = new TextEncoder().encode('Fictional certificate V1 only.');
     const sha256 = Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', bytes))).map(n => n.toString(16).padStart(2, '0')).join('');
-    const selected = {id: 'grant', user_id: 'teacher', document_id: 'doc', version_id: 'v1', sha256};
+    const selected = {id: 'grant', user_id: 'teacher', document_id: 'doc', version_id: 'v1', sha256, name: 'Original.txt'};
     const version = {id: 'v1', document_id: 'doc', object_path: 'owned/doc/v1', status: 'clean', mime_type: 'text/plain', original_name: 'Original.txt', size_bytes: bytes.length, sha256};
     const document = {owner_id: 'teacher', scope: 'personal', kind: 'certificate', deleted_at: null as string | null};
     let downloads = 0;
     const deps: QualificationDownloadDependencies = {
-        selection: () => Promise.resolve({...selected}), version: () => Promise.resolve({...version}), document: () => Promise.resolve({...document}), download: () => {
+        selection: () => Promise.resolve({...selected}), version: () => Promise.resolve({...version}), document: () => Promise.resolve({...document}), recordDownload: () => Promise.resolve(true), download: () => {
             downloads++;
-            return Promise.resolve(bytes);
+            return Promise.resolve(new Blob([bytes]).stream());
         }
     };
     return {deps, selected, version, document, bytes, downloads: () => downloads};
@@ -34,7 +34,7 @@ Deno.test('qualification grant downloads exact immutable V1 bytes, independent o
     const f = await fixture();
     const result = await qualificationEvidenceBytes('grant', f.deps);
     assert(result.original_name === 'Original.txt');
-    assert(result.bytes === f.bytes);
+    assert(new TextDecoder().decode(result.bytes) === new TextDecoder().decode(f.bytes));
     assert(f.downloads() === 1);
 });
 Deno.test('qualification metadata is checked in parallel before the private object is fetched', async () => {
@@ -62,7 +62,7 @@ Deno.test('qualification metadata is checked in parallel before the private obje
     assert(f.downloads() === 0, 'private bytes were fetched before document metadata finished');
     releaseDocument({...f.document});
     const result = await pending;
-    assert(result.bytes === f.bytes);
+    assert(new TextDecoder().decode(result.bytes) === new TextDecoder().decode(f.bytes));
     assert(f.downloads() === 1);
 });
 Deno.test('ungranted, forged or another owner/version never fetches storage', async () => {
@@ -108,11 +108,28 @@ Deno.test('ungranted, forged or another owner/version never fetches storage', as
     }
 });
 Deno.test('storage content mismatch and missing bytes fail closed', async () => {
-    for (const bytes of [null, new Uint8Array(3), new Uint8Array(29)]) {
+    for (const failure of ['missing', 'short', 'wrong-digest'] as const) {
         const f = await fixture();
-        f.deps.download = () => Promise.resolve(bytes);
+        const bytes = new Uint8Array(failure === 'short' ? 3 : f.bytes.length);
+        f.deps.download = () => Promise.resolve(failure === 'missing' ? null : new Blob([bytes]).stream());
         await rejects(qualificationEvidenceBytes('grant', f.deps));
     }
+});
+Deno.test('qualification read cancels Storage immediately above the selected certificate size', async () => {
+    const f = await fixture();
+    let cancelled = false;
+    const stream = new ReadableStream<Uint8Array>({
+        start(controller) {
+            controller.enqueue(f.bytes);
+            controller.enqueue(new Uint8Array([0]));
+        },
+        cancel() {
+            cancelled = true;
+        },
+    });
+    f.deps.download = () => Promise.resolve(stream);
+    await rejects(qualificationEvidenceBytes('grant', f.deps));
+    assert(cancelled && !stream.locked, 'overlong certificate did not release its Storage stream');
 });
 Deno.test('withdrawal, suspension, roles and replacement during object fetch are rechecked before release', async () => {
     for (const action of ['withdraw', 'version', 'owner', 'hash']) {
@@ -122,8 +139,23 @@ Deno.test('withdrawal, suspension, roles and replacement during object fetch are
             if (action === 'version') f.selected.version_id = 'v2';
             if (action === 'owner') f.selected.user_id = 'peer';
             if (action === 'hash') f.selected.sha256 = 'c'.repeat(64);
-            return Promise.resolve(f.bytes);
+            return Promise.resolve(new Blob([f.bytes]).stream());
         };
         await rejects(qualificationEvidenceBytes('grant', f.deps));
+    }
+});
+
+Deno.test('qualification evidence is withheld if its current binding changes during the audit receipt', async () => {
+    for (const change of ['withdraw', 'name'] as const) {
+        const f = await fixture();
+        let receipts = 0;
+        f.deps.recordDownload = () => {
+            receipts++;
+            if (change === 'withdraw') f.deps.selection = () => Promise.resolve(null);
+            else f.selected.name = 'Changed.txt';
+            return Promise.resolve(true);
+        };
+        await rejects(qualificationEvidenceBytes('grant', f.deps));
+        assert(receipts === 1 && f.downloads() === 1);
     }
 });

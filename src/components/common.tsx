@@ -85,7 +85,7 @@ export function Field({
 }: {
   id: string;
   label: string;
-  error?: boolean;
+  error?: boolean | string;
   children: ReactNode;
   hint?: string;
 }) {
@@ -126,7 +126,7 @@ export function Field({
       {hint && <small id={hintId}>{hint}</small>}
       {error && (
         <small id={errorId} className="error" role="alert">
-          {t("validation")}
+          {typeof error === "string" ? error : t("validation")}
         </small>
       )}
     </div>

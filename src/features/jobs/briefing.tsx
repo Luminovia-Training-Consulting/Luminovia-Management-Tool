@@ -3,9 +3,10 @@
  * reviewed version; only explicit reload replaces a draft, and errors hide retained reads.
  */
 import { useRequestKey } from "../../lib/request-key";
-import { type FormEvent, useState } from "react";
+import { type FormEvent, useCallback, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
+import { useLocation } from "react-router-dom";
 import { useAuth } from "../auth/auth-context";
 import { useOnline } from "../../lib/online";
 import { Button } from "../../components/ui/button";
@@ -68,6 +69,26 @@ function BriefingContent({
   archived: boolean;
 }) {
   const { t } = useTranslation("jobBriefing");
+  const { hash } = useLocation();
+  const focusSection = useCallback(
+    (section: HTMLElement | null) => {
+      if (!section || hash !== "#job-briefing") return;
+      const { activeElement, body, documentElement } = section.ownerDocument;
+      // The target may mount after its data loads. Preserve focus the user has
+      // already moved to another control while waiting for that read.
+      if (
+        activeElement &&
+        activeElement !== body &&
+        activeElement !== documentElement &&
+        activeElement !== section
+      ) {
+        return;
+      }
+      section.focus({ preventScroll: true });
+      section.scrollIntoView?.({ block: "start" });
+    },
+    [hash],
+  );
   const client = useQueryClient();
   const online = useOnline();
   const query = useQuery(briefingQuery(actor, jobId));
@@ -121,6 +142,7 @@ function BriefingContent({
     return (
       <section
         id="job-briefing"
+        ref={focusSection}
         tabIndex={-1}
         className="panel job-briefing"
         aria-label={t("title")}
@@ -225,6 +247,7 @@ function BriefingContent({
   return (
     <section
       id="job-briefing"
+      ref={focusSection}
       tabIndex={-1}
       className="panel job-briefing"
       aria-label={t("title")}

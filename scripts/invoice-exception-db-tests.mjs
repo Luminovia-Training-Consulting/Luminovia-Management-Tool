@@ -249,6 +249,10 @@ await withTestDatabase("invoice_exception", async ({ sql, actor }) => {
   ]);
   const [invoice] = created;
   assert.equal(invoice, created[1]);
+  const ownerInvoicePath = `/finance?invoice=${invoice}`;
+  const [submittedReceipt] = await inbox(lecturer, "invoice_submitted");
+  assert.equal(submittedReceipt?.href, ownerInvoicePath);
+  assert.equal(submittedReceipt.title, "EXCEPTION-1");
   const submittedReviewKind = "invoice_received_for_review";
   assert.deepEqual(
     (await inbox(finance, submittedReviewKind)).map(({ href, title }) => ({
@@ -319,6 +323,8 @@ await withTestDatabase("invoice_exception", async ({ sql, actor }) => {
     "approved",
     "Reviewed the exceptional PDF.",
   ]);
+  const [approvalReceipt] = await inbox(lecturer, "invoice_approved");
+  assert.equal(approvalReceipt?.href, ownerInvoicePath);
   assert.deepEqual(await inbox(finance, submittedReviewKind), []);
   await rpc(finance, "record_invoice_payment", [
     invoice,
@@ -327,6 +333,10 @@ await withTestDatabase("invoice_exception", async ({ sql, actor }) => {
     "",
     randomUUID(),
   ]);
+  const [paymentReceipt] = await inbox(lecturer, "payment_received");
+  assert.equal(paymentReceipt?.href, ownerInvoicePath);
+  assert.deepEqual(await inbox(other, "payment_received"), []);
+  assert.deepEqual(await inbox(finance, "payment_received"), []);
   assert.equal(
     Number(await sql(`select private.claim_paid_amount('${cancelled}')`)),
     20,

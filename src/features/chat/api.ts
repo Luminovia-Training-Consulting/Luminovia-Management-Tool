@@ -184,6 +184,34 @@ export const chatMessagesQuery = (
       ),
   });
 
+/** Read a bounded historical context from the current room without paging the transcript. */
+export const chatHistoryContextQuery = (
+  actor: string,
+  room: string,
+  messageId: string,
+) =>
+  queryOptions({
+    queryKey: [...chatKeys.messages(actor, room), "context", messageId],
+    gcTime: 0,
+    staleTime: 0,
+    refetchOnMount: "always",
+    refetchInterval: 10000,
+    queryFn: async ({ signal }) => {
+      const { data, error, status } = await db()
+        .rpc("chat_history_context", {
+          p_room_id: room,
+          p_message_id: messageId,
+        })
+        .abortSignal(signal);
+      signal.throwIfAborted();
+      if (error) throwPagedReadError(error, status);
+      if (data === null) return null;
+      if (!Array.isArray(data) || data[0]?.id !== messageId)
+        throw new Error("Invalid chat history context");
+      return data as ChatMessage[];
+    },
+  });
+
 /** Refresh a contiguous prefix after new inserts without shifting the older page cursors. */
 export async function refreshChatHistoryHead(
   client: QueryClient,

@@ -9,7 +9,7 @@ import { currencyCodes } from "../../lib/currencies.ts";
 import { useRequestKey } from "../../lib/request-key";
 import { PublishOfferDraft } from "../jobs/publish-draft";
 import { OfferBoard } from "../jobs/board";
-import { resolveJobSessions } from "../jobs/session-schedule";
+import { checkJobSessions, resolveJobSessions } from "../jobs/session-schedule";
 import {
   lazy,
   Suspense,
@@ -21,6 +21,7 @@ import {
   useState,
 } from "react";
 import {
+  type FieldError,
   type FieldErrors,
   useFieldArray,
   useForm,
@@ -129,6 +130,10 @@ const compensationFields = [
   "currency",
 ] satisfies (keyof Values)[];
 
+function sessionFieldError(error?: FieldError) {
+  return error?.type === "schedule" ? error.message : Boolean(error);
+}
+
 /** Create the complete offer and bind a course-derived request to its reviewed source revision. */
 function JobForm({
   courseRun: initialSource,
@@ -163,20 +168,24 @@ function JobForm({
   const stepHeadings = useRef<Partial<Record<OfferStep, HTMLHeadingElement>>>(
     {},
   );
-  const focusStep = useRef(false);
-  function goToStep(target: OfferStep) {
+  const pendingStepFocus = useRef<(() => void) | null>(null);
+  const schedule = useRef<HTMLFieldSetElement>(null);
+  const scheduleErrorId = `${stepId}-schedule-error`;
+  function goToStep(
+    target: OfferStep,
+    focus: () => void = () => stepHeadings.current[target]?.focus(),
+  ) {
     if (target === step) {
-      stepHeadings.current[target]?.focus();
+      focus();
       return;
     }
-    focusStep.current = true;
+    pendingStepFocus.current = focus;
     setStep(target);
   }
   useLayoutEffect(() => {
-    if (focusStep.current) {
-      focusStep.current = false;
-      stepHeadings.current[step]?.focus();
-    }
+    const focus = pendingStepFocus.current;
+    pendingStepFocus.current = null;
+    focus?.();
   }, [step]);
   const { t, i18n } = useTranslation();
   const courseText = useTranslation("courseOffer").t;
@@ -273,6 +282,7 @@ function JobForm({
     reset,
     setValue,
     setError,
+    setFocus,
     getValues,
     formState: { errors },
   } = useForm<Values>({
@@ -644,19 +654,39 @@ function JobForm({
           : "reviewStep",
     );
   }
+  function validateSchedule(sessions: Values["sessions"], zone: string) {
+    if (courseRun) return true;
+    const checked = checkJobSessions(sessions, zone);
+    if ("sessions" in checked) return true;
+    const error = { type: "schedule", message: courseText(checked.issue) };
+    if ("index" in checked) {
+      const part =
+        checked.issue === "scheduleStart" || checked.issue === "scheduleFuture"
+          ? "starts_at"
+          : "ends_at";
+      const field = `sessions.${checked.index}.${part}` as const;
+      setError(field, error);
+      goToStep("detailsStep", () =>
+        requestAnimationFrame(() => setFocus(field)),
+      );
+    } else {
+      setError("sessions", error);
+      goToStep("detailsStep", () =>
+        requestAnimationFrame(() => schedule.current?.focus()),
+      );
+    }
+    return false;
+  }
   async function advance() {
     const next = offerSteps[stepIndex + 1];
     if (!next) return;
     if (step === "detailsStep") {
       const valid = await trigger(detailsFields, { shouldFocus: true });
-      if (!valid) return;
       if (
-        !courseRun &&
-        !resolveJobSessions(getValues("sessions"), getValues("time_zone"))
-      ) {
-        setError("sessions", { type: "validate" });
+        !valid ||
+        !validateSchedule(getValues("sessions"), getValues("time_zone"))
+      )
         return;
-      }
     } else {
       const valid = await trigger(compensationFields, { shouldFocus: true });
       if (!valid || internalOfferBlocked || Number.isNaN(percent)) return;
@@ -665,11 +695,7 @@ function JobForm({
   }
   function saveOffer(values: Values, forPublication: boolean) {
     // Revalidate at save too: sessions may have passed since Details.
-    if (!courseRun && !resolveJobSessions(values.sessions, values.time_zone)) {
-      setError("sessions", { type: "validate" });
-      goToStep("detailsStep");
-      return;
-    }
+    if (!validateSchedule(values.sessions, values.time_zone)) return;
     setReviewOnSave(forPublication);
     create.mutate({ ...values, publish: false });
   }
@@ -1004,10 +1030,19 @@ function JobForm({
                     <input id="job-zone" {...register("time_zone")} />
                   </Field>
                 </div>
-                <fieldset>
+                <fieldset
+                  className="offer-creation-schedule"
+                  ref={schedule}
+                  tabIndex={-1}
+                  aria-describedby={
+                    errors.sessions?.message ? scheduleErrorId : undefined
+                  }
+                >
                   <legend>{t("sessions")}</legend>
-                  {errors.sessions && (
-                    <Notice kind="error">{t("invalidTime")}</Notice>
+                  {errors.sessions?.message && (
+                    <div id={scheduleErrorId}>
+                      <Notice kind="error">{errors.sessions.message}</Notice>
+                    </div>
                   )}
 
                   <SessionScroll label={t("sessions")}>
@@ -1016,7 +1051,9 @@ function JobForm({
                         <Field
                           id={`session-start-${index}`}
                           label={`${t("start")} ${index + 1}`}
-                          error={Boolean(errors.sessions?.[index]?.starts_at)}
+                          error={sessionFieldError(
+                            errors.sessions?.[index]?.starts_at,
+                          )}
                         >
                           <input
                             id={`session-start-${index}`}
@@ -1027,7 +1064,9 @@ function JobForm({
                         <Field
                           id={`session-end-${index}`}
                           label={`${t("end")} ${index + 1}`}
-                          error={Boolean(errors.sessions?.[index]?.ends_at)}
+                          error={sessionFieldError(
+                            errors.sessions?.[index]?.ends_at,
+                          )}
                         >
                           <input
                             id={`session-end-${index}`}
@@ -1041,9 +1080,15 @@ function JobForm({
                           size="icon"
                           disabled={fields.length < 2}
                           aria-label={`${t("remove")} ${index + 1}`}
-                          onClick={() => remove(index)}
+                          onClick={() => {
+                            remove(index);
+                            const next = Math.min(index, fields.length - 2);
+                            requestAnimationFrame(() =>
+                              setFocus(`sessions.${next}.starts_at`),
+                            );
+                          }}
                         >
-                          <Trash2 size={18} />
+                          <Trash2 size={18} aria-hidden="true" />
                         </Button>
                       </div>
                     ))}

@@ -5,6 +5,10 @@
 import { queryOptions } from "@tanstack/react-query";
 import { db } from "../../lib/supabase";
 import { readDirectoryPages } from "../../lib/paged-read";
+import {
+  calendarCourseRunsPageSchema,
+  type CalendarCourseRun,
+} from "../calendar/course-window-schema";
 import { companyPremiumSettingsSchema } from "./company-premium-schema";
 import { courseTemplatePlanningBudgetSchema } from "./course-building-block-schema";
 
@@ -304,20 +308,7 @@ export const runsQuery = (
       }),
   });
 
-/** Only published course sessions that overlap the current calendar range. */
-type CalendarCourseRun = Pick<
-  CourseRun,
-  "id" | "template_id" | "organisation_id" | "course_sessions"
-> & {
-  course_templates: {
-    title: string;
-    course_template_topics: {
-      topics: { id: string; label_de: string; label_en: string } | null;
-    }[];
-  } | null;
-  organisations: { name: string } | null;
-};
-
+/** Load the published schedule for the current actor's visible calendar window. */
 export const calendarCourseRunsQuery = (
   actor: string,
   from: string,
@@ -325,20 +316,27 @@ export const calendarCourseRunsQuery = (
 ) =>
   queryOptions({
     queryKey: ["operations", "calendar-runs", actor, from, to],
-    queryFn: ({ signal }) =>
-      readDirectoryPages<CalendarCourseRun>((start, end) =>
-        db()
-          .from("course_runs")
-          .select(
-            "id,template_id,organisation_id,course_sessions!inner(id,starts_at,ends_at)," +
-              "course_templates(title,course_template_topics(topics(id,label_de,label_en))),organisations(name)",
+    queryFn: async ({ signal }) => {
+      const runs: CalendarCourseRun[] = [];
+      let after: string | null = null;
+      do {
+        const { data, error } = await db()
+          .rpc(
+            "calendar_course_runs",
+            {
+              p_from: from,
+              p_to: to,
+              p_after_id: after ?? undefined,
+            },
+            { get: true },
           )
-          .eq("published", true)
-          .is("archived_at", null)
-          .lt("course_sessions.starts_at", to)
-          .gt("course_sessions.ends_at", from)
-          .order("id")
-          .range(start, end)
-          .abortSignal(signal),
-      ),
+          .abortSignal(signal);
+        signal.throwIfAborted();
+        if (error) throw error;
+        const page = calendarCourseRunsPageSchema.parse(data);
+        runs.push(...page.items);
+        after = page.next_after;
+      } while (after !== null);
+      return runs;
+    },
   });

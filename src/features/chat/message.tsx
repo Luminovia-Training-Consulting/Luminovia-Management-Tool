@@ -79,6 +79,7 @@ export const MessageBubble = memo(function MessageBubble({
   pinned,
   pinPending,
   onTogglePin,
+  readOnly = false,
 }: {
   message: ChatMessage;
   highlighted?: boolean;
@@ -86,6 +87,7 @@ export const MessageBubble = memo(function MessageBubble({
   zone: string;
   editable: boolean;
   online: boolean;
+  readOnly?: boolean;
   onReply?: (message: ChatMessage) => void;
   pinned?: boolean;
   pinPending?: boolean;
@@ -109,7 +111,7 @@ export const MessageBubble = memo(function MessageBubble({
   );
   const editRequest = useRequestKey();
   const own = message.sender_id === actor;
-  const canEdit = own && !message.deleted_at && editable;
+  const canEdit = !readOnly && own && !message.deleted_at && editable;
   const form = useForm<z.infer<typeof editSchema>>({
     resolver: zodResolver(editSchema),
     defaultValues: { body: message.body },
@@ -252,154 +254,159 @@ export const MessageBubble = memo(function MessageBubble({
             {message.document_id && (
               <DocumentAttachment documentId={message.document_id} />
             )}
-            <div className="chat-message-footer">
-              <div
-                className="chat-reactions"
-                role="group"
-                aria-label={t("reactions")}
-              >
-                {(message.reactions ?? []).map((reaction) => (
-                  <button
-                    key={reaction.emoji}
-                    type="button"
-                    className={reaction.mine ? "is-mine" : ""}
-                    aria-label={`${reaction.emoji} ${reaction.count} · ${t(reaction.mine ? "reactionRemove" : "reactionAdd", { emoji: reaction.emoji })}`}
-                    aria-pressed={reaction.mine}
-                    onClick={() =>
-                      react.mutate({
-                        emoji: reaction.emoji,
-                        remove: reaction.mine,
-                      })
-                    }
-                    disabled={!online || react.isPending}
-                  >
-                    <span>{reaction.emoji}</span> <span>{reaction.count}</span>
-                  </button>
-                ))}
-              </div>
-              <div
-                className="chat-message-actions"
-                role="group"
-                aria-label={t("messageActions")}
-              >
-                {onReply && (
-                  <Button
-                    variant="ghost"
-                    size="icon"
-                    aria-label={t("replyAction")}
-                    disabled={!online}
-                    onClick={() => onReply(message)}
-                  >
-                    <Reply size={15} />
-                  </Button>
-                )}
-                {message.body && (
-                  <Button
-                    variant="ghost"
-                    size="icon"
-                    aria-label={t("copyMessage")}
-                    onClick={async () => {
-                      setCopyStatus(null);
-                      try {
-                        await navigator.clipboard.writeText(message.body);
-                        setCopyStatus("success");
-                      } catch {
-                        setCopyStatus("error");
-                      }
-                    }}
-                  >
-                    <Copy size={15} />
-                  </Button>
-                )}
-                <details className="chat-reaction-menu">
-                  <summary aria-label={t("reactions")}>
-                    <SmilePlus size={16} />
-                  </summary>
-                  <div>
-                    {quickReactions.map((emoji) => {
-                      const mine =
-                        message.reactions?.some(
-                          (reaction) =>
-                            reaction.emoji === emoji && reaction.mine,
-                        ) ?? false;
-                      return (
-                        <button
-                          key={emoji}
-                          type="button"
-                          onClick={() => react.mutate({ emoji, remove: mine })}
-                          disabled={!online || react.isPending}
-                          aria-label={t(
-                            mine ? "reactionRemove" : "reactionAdd",
-                            { emoji },
-                          )}
-                        >
-                          {emoji}
-                        </button>
-                      );
-                    })}
-                  </div>
-                </details>
-                {pinned !== undefined && onTogglePin && (
-                  <Button
-                    variant="ghost"
-                    size="icon"
-                    type="button"
-                    aria-label={pinText(pinned ? "unpin" : "pin")}
-                    aria-pressed={pinned}
-                    disabled={pinPending}
-                    onClick={() =>
-                      onTogglePin({ id: message.id, pinned: !pinned })
-                    }
-                  >
-                    {pinned ? <PinOff size={15} /> : <Pin size={15} />}
-                  </Button>
-                )}
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  aria-label={t("hideMessage")}
-                  disabled={!online}
-                  onClick={() => {
-                    hide.reset();
-                    setHiding(true);
-                  }}
+            {!readOnly && (
+              <div className="chat-message-footer">
+                <div
+                  className="chat-reactions"
+                  role="group"
+                  aria-label={t("reactions")}
                 >
-                  <EyeOff size={15} />
-                </Button>
-                {canEdit && (
+                  {(message.reactions ?? []).map((reaction) => (
+                    <button
+                      key={reaction.emoji}
+                      type="button"
+                      className={reaction.mine ? "is-mine" : ""}
+                      aria-label={`${reaction.emoji} ${reaction.count} · ${t(reaction.mine ? "reactionRemove" : "reactionAdd", { emoji: reaction.emoji })}`}
+                      aria-pressed={reaction.mine}
+                      onClick={() =>
+                        react.mutate({
+                          emoji: reaction.emoji,
+                          remove: reaction.mine,
+                        })
+                      }
+                      disabled={!online || react.isPending}
+                    >
+                      <span>{reaction.emoji}</span>{" "}
+                      <span>{reaction.count}</span>
+                    </button>
+                  ))}
+                </div>
+                <div
+                  className="chat-message-actions"
+                  role="group"
+                  aria-label={t("messageActions")}
+                >
+                  {onReply && (
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      aria-label={t("replyAction")}
+                      disabled={!online}
+                      onClick={() => onReply(message)}
+                    >
+                      <Reply size={15} />
+                    </Button>
+                  )}
+                  {message.body && (
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      aria-label={t("copyMessage")}
+                      onClick={async () => {
+                        setCopyStatus(null);
+                        try {
+                          await navigator.clipboard.writeText(message.body);
+                          setCopyStatus("success");
+                        } catch {
+                          setCopyStatus("error");
+                        }
+                      }}
+                    >
+                      <Copy size={15} />
+                    </Button>
+                  )}
+                  <details className="chat-reaction-menu">
+                    <summary aria-label={t("reactions")}>
+                      <SmilePlus size={16} />
+                    </summary>
+                    <div>
+                      {quickReactions.map((emoji) => {
+                        const mine =
+                          message.reactions?.some(
+                            (reaction) =>
+                              reaction.emoji === emoji && reaction.mine,
+                          ) ?? false;
+                        return (
+                          <button
+                            key={emoji}
+                            type="button"
+                            onClick={() =>
+                              react.mutate({ emoji, remove: mine })
+                            }
+                            disabled={!online || react.isPending}
+                            aria-label={t(
+                              mine ? "reactionRemove" : "reactionAdd",
+                              { emoji },
+                            )}
+                          >
+                            {emoji}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </details>
+                  {pinned !== undefined && onTogglePin && (
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      type="button"
+                      aria-label={pinText(pinned ? "unpin" : "pin")}
+                      aria-pressed={pinned}
+                      disabled={pinPending}
+                      onClick={() =>
+                        onTogglePin({ id: message.id, pinned: !pinned })
+                      }
+                    >
+                      {pinned ? <PinOff size={15} /> : <Pin size={15} />}
+                    </Button>
+                  )}
                   <Button
                     variant="ghost"
                     size="icon"
-                    aria-label={t("edit")}
-                    onClick={() => {
-                      form.reset({ body: message.body });
-                      setMentions(message.mentions ?? []);
-                      setEditingVersion(message.content_version ?? 1);
-                      editRequest.clear();
-                      edit.reset();
-                      setEditing(true);
-                    }}
+                    aria-label={t("hideMessage")}
                     disabled={!online}
-                  >
-                    <Pencil size={15} />
-                  </Button>
-                )}
-                {(own || message.can_moderate) && (
-                  <Button
-                    variant="ghost"
-                    size="icon"
-                    aria-label={t(own ? "delete" : "moderateDelete")}
                     onClick={() => {
-                      remove.reset();
-                      setDeleting(true);
+                      hide.reset();
+                      setHiding(true);
                     }}
-                    disabled={!online}
                   >
-                    <Trash2 size={15} />
+                    <EyeOff size={15} />
                   </Button>
-                )}
+                  {canEdit && (
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      aria-label={t("edit")}
+                      onClick={() => {
+                        form.reset({ body: message.body });
+                        setMentions(message.mentions ?? []);
+                        setEditingVersion(message.content_version ?? 1);
+                        editRequest.clear();
+                        edit.reset();
+                        setEditing(true);
+                      }}
+                      disabled={!online}
+                    >
+                      <Pencil size={15} />
+                    </Button>
+                  )}
+                  {(own || message.can_moderate) && (
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      aria-label={t(own ? "delete" : "moderateDelete")}
+                      onClick={() => {
+                        remove.reset();
+                        setDeleting(true);
+                      }}
+                      disabled={!online}
+                    >
+                      <Trash2 size={15} />
+                    </Button>
+                  )}
+                </div>
               </div>
-            </div>
+            )}
           </>
         )}
         {copyStatus && !message.deleted_at && (

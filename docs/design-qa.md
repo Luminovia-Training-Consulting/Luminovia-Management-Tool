@@ -1,5 +1,13 @@
 # Design QA — operational portal revision
 
+## 2026-12-08 — Assignment schedule validation
+
+The standalone assignment wizard brings the first invalid start or end field into view and associates it with the relevant message. A schedule conflict focuses the date group. Removing a date returns focus to the start field in the next remaining row, or to the preceding row if the final date was removed. The smallest layout puts start and end on separate lines so the native controls display both date and time.
+
+Six Chromium cases used fictional records at 320, 390 and 1440 px, across German and English and both themes. They verified focus after invalid input and deletion, progress to the next step after correction, and scoped axe checks with zero horizontal overflow.
+
+## 2026-11-17 — Operational portal revision
+
 **Native review completed; full canonical suite pending.**
 
 On17November2026 the UI was inspected in real authenticated Chromium sessions against an owned local Supabase stack. The supplied dashboard/course/jobs/operations images and TODO list guided the review. The missing Codex in-app controller from the earlier attempt was worked around with the installed Playwright Chromium runtime; these are actual application screenshots, not HTML fixtures.

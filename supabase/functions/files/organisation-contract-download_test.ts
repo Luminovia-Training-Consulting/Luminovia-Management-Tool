@@ -22,6 +22,10 @@ async function fixture() {
             calls.push('download');
             return Promise.resolve(object.stream());
         },
+        recordDownload: () => {
+            calls.push('receipt');
+            return Promise.resolve(true);
+        },
     }};
 }
 
@@ -30,7 +34,7 @@ Deno.test('company download verifies bytes and rechecks the selected exact versi
     const selected = await organisationContractBytes('agreement', 1024, deps);
     assertEquals(selected.name, 'Agreement.pdf');
     assertEquals(new Uint8Array(selected.bytes), new Uint8Array(await object.arrayBuffer()));
-    assertEquals(calls, ['selection', 'version', 'download', 'selection']);
+    assertEquals(calls, ['selection', 'version', 'download', 'selection', 'receipt', 'selection']);
 });
 
 Deno.test('inaccessible or unscanned company files do not read the object', async () => {
@@ -96,4 +100,20 @@ Deno.test('company download does not release bytes if Storage fails before compl
         'access_denied',
     );
     assertEquals(result.calls, ['selection', 'version']);
+});
+
+Deno.test('company contract release requires the same live PDF grant after recording the receipt', async () => {
+    for (const change of ['revoked', 'changed'] as const) {
+        const {deps, expected, calls} = await fixture();
+        deps.recordDownload = () => {
+            calls.push('receipt');
+            deps.selection = () => {
+                calls.push('selection');
+                return Promise.resolve(change === 'revoked' ? null : {...expected, file_name: 'Changed.pdf'});
+            };
+            return Promise.resolve(true);
+        };
+        await assertRejects(() => organisationContractBytes('agreement', 1024, deps), Error, 'access_denied');
+        assertEquals(calls, ['selection', 'version', 'download', 'selection', 'receipt', 'selection']);
+    }
 });

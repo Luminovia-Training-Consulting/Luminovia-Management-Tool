@@ -285,6 +285,44 @@ it("opens the exact staff invoice beyond the first page for a manager who also t
   });
 });
 
+it("opens a paid personal invoice beyond the first page for a lecturer who also manages finance", async () => {
+  const target = "a7e71db2-c502-4bc8-ac9b-1d97c2b9bb1a";
+  invoices = [
+    ...Array.from({ length: 250 }, (_, index) => ({
+      ...invoice(),
+      id: `open-${index}`,
+      number: `OPEN-${index}`,
+    })),
+    { ...invoice(), id: target, status: "paid", paid_amount: 120 },
+  ];
+  view([`/finance?invoice=${target}`], ["lecturer", "management"], "personal");
+  expect(
+    await screen.findByRole("heading", { name: "FICTIONAL-001" }),
+  ).toBeVisible();
+  expect(screen.queryByText("OPEN-0")).not.toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Rechnung prüfen" })).toBeNull();
+  expect(screen.getByRole("link", { name: "Finanzübersicht" })).toHaveAttribute(
+    "href",
+    "/finance",
+  );
+  expect(state.rpc).toHaveBeenCalledWith("invoice_records", {
+    p_all: false,
+    p_before_at: invoice().created_at,
+    p_before_id: "open-249",
+    p_page_limit: 250,
+  });
+});
+
+it("keeps another lecturer’s invoice out of a personal receipt link even for finance staff", async () => {
+  const target = "8e105458-e134-41e2-a8e3-adb057e03b37";
+  invoices = [{ ...invoice(), id: target, user_id: "another-lecturer" }];
+  view([`/finance?invoice=${target}`], ["lecturer", "management"], "personal");
+  expect(
+    await screen.findByText("Die verlinkte Rechnung ist nicht verfügbar."),
+  ).toBeVisible();
+  expect(screen.queryByText("FICTIONAL-001")).not.toBeInTheDocument();
+});
+
 it("opens only the linked pending request in staff finance without loading the invoice list", async () => {
   const target = "6813095c-1d92-4053-a444-c7b7183da989";
   const previous = state.rpc.getMockImplementation()!;

@@ -33,6 +33,8 @@ import {
 } from "./academy-logo.ts";
 import { serveAcademyPwaAsset } from "./academy-pwa-assets.ts";
 import { selectedAvatarBytes } from "./avatar-download.ts";
+import { standardDownloadBytes } from "./standard-download.ts";
+import { finishAuditedDownload } from "./download-release.ts";
 import { readJobSource } from "./job-source.ts";
 import {
   academyAnswerKeyQuery,
@@ -917,6 +919,15 @@ Deno.serve(withRequestLogging("files", async (request: Request) => {
             const result = await storage.download(path);
             return result.error ? null : result.data;
           },
+          recordDownload: async () => {
+            const audit = await service.from("audit_events").insert({
+              actor_id: actor,
+              action: "job.source_downloaded",
+              resource_id: jobId,
+              details: { source_id: sourceId },
+            });
+            return !audit.error;
+          },
         },
       );
       if (result.status === 204) {
@@ -928,13 +939,6 @@ Deno.serve(withRequestLogging("files", async (request: Request) => {
       if (result.status !== 200) {
         return json(503, { error: "download_unavailable" });
       }
-      const audit = await service.from("audit_events").insert({
-        actor_id: actor,
-        action: "job.source_downloaded",
-        resource_id: jobId,
-        details: { source_id: sourceId },
-      });
-      if (audit.error) return json(503, { error: "download_unavailable" });
       return new Response(result.bytes, {
         headers: {
           ...headers,
@@ -989,7 +993,7 @@ Deno.serve(withRequestLogging("files", async (request: Request) => {
         },
       });
     }
-    // Evidence grants bind the exact reviewed version and are checked again after Storage reads.
+    // Evidence grants bind the exact reviewed version through the audit receipt.
     if (data.action === "qualification_evidence_download") {
       if (!uuid(data.evidence_id)) {
         return json(400, { error: "invalid_request" });
@@ -1013,19 +1017,16 @@ Deno.serve(withRequestLogging("files", async (request: Request) => {
           ).eq("id", id).maybeSingle();
           return r.error ? null : r.data;
         },
-        download: async (path) => {
-          const r = await service.storage.from("portal-clean").download(path);
-          return r.error || !r.data
-            ? null
-            : new Uint8Array(await r.data.arrayBuffer());
+        download: readCleanObjectStream,
+        recordDownload: async () => {
+          const audit = await service.from("audit_events").insert({
+            actor_id: actor,
+            action: "qualification.evidence_downloaded",
+            resource_id: data.evidence_id,
+          });
+          return !audit.error;
         },
       });
-      const audit = await service.from("audit_events").insert({
-        actor_id: actor,
-        action: "qualification.evidence_downloaded",
-        resource_id: data.evidence_id,
-      });
-      if (audit.error) return json(503, { error: "download_unavailable" });
       return new Response(webFileBytes(selected.bytes), {
         headers: {
           ...headers,
@@ -1060,14 +1061,16 @@ Deno.serve(withRequestLogging("files", async (request: Request) => {
             return r.error ? null : r.data;
           },
           download: readCleanObjectStream,
+          recordDownload: async () => {
+            const audit = await service.from("audit_events").insert({
+              actor_id: actor,
+              action: "organisation.contract_downloaded",
+              resource_id: id,
+            });
+            return !audit.error;
+          },
         },
       );
-      const audit = await service.from("audit_events").insert({
-        actor_id: actor,
-        action: "organisation.contract_downloaded",
-        resource_id: id,
-      });
-      if (audit.error) return json(503, { error: "download_unavailable" });
       return new Response(selected.bytes, {
         headers: {
           ...headers,
@@ -1166,20 +1169,24 @@ Deno.serve(withRequestLogging("files", async (request: Request) => {
         grant.size_bytes,
         grant.sha256,
       );
-      const after = await authorize();
-      if (
-        after.error || after.data?.version_id !== id ||
-        after.data.sha256 !== grant.sha256
-      ) {
-        throw new Error("access_denied");
-      }
-      const audit = await service.from("audit_events").insert({
-        actor_id: actor,
-        action: "expense.receipt_downloaded",
-        resource_id: expense,
-        details: { version_id: id },
-      });
-      if (audit.error) return json(503, { error: "download_unavailable" });
+      await finishAuditedDownload(
+        async () => {
+          const { data: current, error } = await authorize();
+          return !error && current?.version_id === id &&
+            current.sha256 === grant.sha256 && current.name === grant.name &&
+            current.mime_type === grant.mime_type &&
+            current.size_bytes === grant.size_bytes;
+        },
+        async () => {
+          const audit = await service.from("audit_events").insert({
+            actor_id: actor,
+            action: "expense.receipt_downloaded",
+            resource_id: expense,
+            details: { version_id: id },
+          });
+          return !audit.error;
+        },
+      );
       return new Response(webFileBytes(bytes), {
         headers: {
           ...headers,
@@ -1248,25 +1255,18 @@ Deno.serve(withRequestLogging("files", async (request: Request) => {
     const versionId = data.version_id ?? doc.current_version_id;
     if (!versionId) return json(409, { error: "file_not_clean" });
     const version = await user.from("document_versions").select(
-      "id,object_path,status,original_name,mime_type",
+      "id,object_path,status,original_name,mime_type,size_bytes,sha256",
     ).eq("id", versionId).eq("document_id", doc.id).maybeSingle();
     if (version.error) return json(503, { error: "download_unavailable" });
     if (!version.data || version.data.status !== "clean") {
       return json(409, { error: "file_not_clean" });
     }
-    const file = await service.storage.from("portal-clean").download(
-      version.data.object_path,
+    const file = await standardDownloadBytes(
+      version.data,
+      (path) => service.storage.from("portal-clean").download(path).asStream(),
     );
     const current = await visible(doc.id);
-    if (file.error || !file.data) {
-      const storageCode = file.error?.statusCode == null
-        ? String(file.error?.status ?? "")
-        : String(file.error.statusCode);
-      const missing = storageCode === "404" || storageCode === "NoSuchKey";
-      return missing
-        ? json(404, { error: "file_not_found" })
-        : json(503, { error: "download_unavailable" });
-    }
+    if (file.status !== 200) return json(file.status, { error: file.error });
     if (
       ["personal", "job_before", "job_after"].includes(current.scope) &&
       ["material", "invoice", "participant_submission"].includes(current.kind)
@@ -1286,14 +1286,21 @@ Deno.serve(withRequestLogging("files", async (request: Request) => {
     }
     // The receipt itself is another network round trip. Recheck the exact
     // version after it, since access or scan status may have changed.
-    const latest = await user.from("document_versions").select("id").eq(
-      "id",
-      versionId,
-    )
+    const latest = await user.from("document_versions")
+      .select("id,object_path,size_bytes,sha256,original_name,mime_type").eq(
+        "id",
+        versionId,
+      )
       .eq("document_id", doc.id).eq("status", "clean").maybeSingle();
     if (latest.error) return json(503, { error: "download_unavailable" });
-    if (!latest.data) throw new Error("access_denied");
-    return new Response(file.data, {
+    if (
+      !latest.data || latest.data.object_path !== version.data.object_path ||
+      latest.data.size_bytes !== version.data.size_bytes ||
+      latest.data.sha256 !== version.data.sha256 ||
+      latest.data.original_name !== version.data.original_name ||
+      latest.data.mime_type !== version.data.mime_type
+    ) throw new Error("access_denied");
+    return new Response(file.bytes, {
       headers: {
         ...headers,
         "Content-Type": version.data.mime_type,
@@ -1309,7 +1316,7 @@ Deno.serve(withRequestLogging("files", async (request: Request) => {
       ? error.message
       : "";
     return json(
-      code === "deletion_unavailable"
+      code === "deletion_unavailable" || code === "download_unavailable"
         ? 503
         : code === "access_denied"
         ? 403
@@ -1325,6 +1332,7 @@ Deno.serve(withRequestLogging("files", async (request: Request) => {
       {
         error: [
             "deletion_unavailable",
+            "download_unavailable",
             "access_denied",
             "avatar_unavailable",
             "avatar_changed",

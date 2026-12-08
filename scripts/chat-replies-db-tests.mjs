@@ -27,6 +27,9 @@ await withTestDatabase(
             v(who, `select public.chat_history_page(${q(chatRoom)},
                 ${before ? q(before.created_at) : "null"},${before ? q(before.id) : "null"},${q(search)})`,
             ).then(JSON.parse);
+        const context = (who, messageId, chatRoom = room) =>
+            v(who, `select coalesce(public.chat_history_context(${q(chatRoom)},${q(messageId)}),'null'::jsonb)`)
+                .then(JSON.parse);
         assert.deepEqual(await history(a), []);
         await assert.rejects(history(foreign), /42501/);
         const send = (who, to, text, key = randomUUID()) =>
@@ -65,6 +68,10 @@ await withTestDatabase(
             );
         assert.equal((await preview(b))[id].body, "Reply parent before edit");
         assert.equal((await preview(a))[id].id, parent);
+        assert.equal((await context(b, id))[0].reply.id, parent);
+        assert.equal(await context(b, outsiderParent), null);
+        await assert.rejects(context(foreign, id), /42501/);
+        assert.equal(await sql("select has_function_privilege('anon','public.chat_history_context(uuid,uuid)','execute')"), "f");
         await assert.rejects(preview(foreign), /42501/);
         assert.equal(
             await sql(`select count(*) from public.messages where id=${q(id)}`),
@@ -128,15 +135,15 @@ await withTestDatabase(
             "f",
         );
         assert.equal(await sql("select has_function_privilege('anon','public.chat_history_page(uuid,timestamptz,uuid,text)','execute')"), "f");
-        // A timestamp tie crosses the page boundary. Seed these synthetic rows
-        // with the normal ciphertext format without using the send rate limit.
+        // A timestamp tie crosses the page boundary. The normal insert trigger
+        // encrypts these synthetic bodies without using the send rate limit.
         const boundaryRoom = await v(a,
             `select public.create_chat_group('Fictional page boundary',array[${q(b)}]::uuid[])`,
         );
         const tiedIds = Array.from({length: 43}, randomUUID).sort().reverse();
         await sql(`insert into public.messages(id,room_id,sender_id,client_id,request_hash,body,created_at)
             select message.id,${q(boundaryRoom)},${q(a)},gen_random_uuid(),'fixture',
-              private.chat_encrypt_text('message:'||message.id::text||':'||${q(boundaryRoom)}||':body','Tied fictional message'),
+              'Tied fictional message',
               '2044-01-01T12:00:00Z'
             from unnest(array[${tiedIds.map(q).join(",")}]::uuid[]) message(id)`);
         await v(b, `select public.hide_chat_message(${q(tiedIds[0])})`);
@@ -145,6 +152,11 @@ await withTestDatabase(
         assert.equal(firstPage.length, 40);
         assert.deepEqual([...firstPage, ...secondPage].map((message) => message.id), tiedIds.slice(1));
         assert.deepEqual(await history(b, {chatRoom: boundaryRoom, before: secondPage.at(-1)}), []);
+        assert.deepEqual((await context(b, tiedIds[35], boundaryRoom)).map(message => message.id), tiedIds.slice(35));
+        const linkedOldest = await context(b, tiedIds.at(-1), boundaryRoom);
+        assert.deepEqual(linkedOldest.map(message => message.id), [tiedIds.at(-1)]);
+        assert.equal(linkedOldest[0].body, "Tied fictional message");
+        assert.equal(await context(b, tiedIds[0], boundaryRoom), null);
         console.log(
             "PASS reply retries and parent are bound, foreign rooms and prior normal-send keys are rejected",
         );
@@ -169,6 +181,7 @@ await withTestDatabase(
             ),
         );
         await v(b, `select public.hide_chat_message(${q(parent)})`);
+        assert.equal(await context(b, parent), null);
         await assert.rejects(
             v(
                 b,
@@ -192,6 +205,7 @@ await withTestDatabase(
             ),
         );
         await v(a, `select public.delete_message(${q(parent)})`);
+        assert.equal(await context(a, parent), null);
         await assert.rejects(
             v(
                 a,
@@ -289,6 +303,7 @@ await withTestDatabase(
         assert.match(String(result.error), /42501/);
         await assert.rejects(preview(b), /42501/);
         await assert.rejects(history(b), /42501/);
+        await assert.rejects(context(b, id), /42501/);
         await assert.rejects(reply(b, parent), /42501/);
         console.log(
             "PASS previews re-read current edits, hide/deletion/revocation never return parent content, and deletion scope includes the edge",

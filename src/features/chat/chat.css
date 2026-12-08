@@ -524,6 +524,15 @@
   list-style: none;
 }
 
+/* Give an exact message and its immediately preceding context the dialog width. */
+.chat-linked-history {
+  gap: 12px;
+}
+
+.chat-linked-history .chat-message {
+  max-width: 100%;
+}
+
 /* Keep author, time, text and confirmed attachments together as one message entry. */
 .chat-message {
   display: flex;

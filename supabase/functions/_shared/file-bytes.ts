@@ -18,11 +18,11 @@ export async function sha256FileHex(
   ).join("");
 }
 
-/** Verify the stored upload with one bounded buffer before immutable promotion. */
+/** Read the exact stored length and verify its recorded digest with one bounded buffer. */
 export async function readMatchingFileBytes(
   stream: ReadableStream<Uint8Array>,
   size: number,
-  digest: string,
+  digest: string | null,
 ): Promise<Uint8Array<ArrayBuffer> | null> {
   const bytes = new Uint8Array(size);
   const reader = stream.getReader();
@@ -41,7 +41,9 @@ export async function readMatchingFileBytes(
   } finally {
     reader.releaseLock();
   }
-  return offset === size && await sha256FileHex(bytes) === digest
+  // Only legacy downloads can have a recorded size without a digest.
+  return offset === size &&
+      (digest === null || await sha256FileHex(bytes) === digest)
     ? bytes
     : null;
 }

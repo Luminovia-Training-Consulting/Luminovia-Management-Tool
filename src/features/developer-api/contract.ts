@@ -114,6 +114,7 @@ import {
   courseXapiDeliveryStatus,
 } from "../learning/xapi-schema.ts";
 import { timedExamPaths } from "./timed-exam-contract.ts";
+import { calendarCourseRunsPageSchema } from "../calendar/course-window-schema.ts";
 import {
   calendarExpectedRevision,
   calendarInvitationRecipients,
@@ -2209,6 +2210,19 @@ const nativePaths = {
     globalEventWindow,
     z.toJSONSchema(globalEventsPageSchema),
     ["p_manage", "p_search", "p_before_at", "p_before_id", "p_limit"],
+  ),
+  "/rest/v1/rpc/calendar_course_runs": rpc(
+    "listPublishedCalendarCourses",
+    "Calendar",
+    "Read published course sessions in a calendar window",
+    "Requires an authenticated session. Course, session and related metadata must pass the caller’s current access policies. Returns up to 250 published, unarchived runs with sessions overlapping a window of at most 93 days. Omit p_after_id for the first page. Pass next_after as p_after_id until next_after is null.",
+    {
+      p_from: { type: "string", format: "date-time" },
+      p_to: { type: "string", format: "date-time" },
+      p_after_id: uuid,
+    },
+    z.toJSONSchema(calendarCourseRunsPageSchema),
+    ["p_after_id"],
   ),
   "/rest/v1/rpc/calendar_invitations": {
     post: {
@@ -4649,6 +4663,27 @@ const nativePaths = {
       },
     },
     [...Object.keys(chatMemberHistory), "p_search"],
+  ),
+  "/rest/v1/rpc/chat_history_context": rpc(
+    "native_chat_history_context",
+    "Chat",
+    "Read an exact linked chat message and its previous messages",
+    "Requires current room membership. The first row is the linked message followed by up to seven previous authorised rows. A missing, hidden or deleted target returns null. This read does not mark the room as read.",
+    { p_room_id: uuid, p_message_id: uuid },
+    {
+      anyOf: [
+        {
+          type: "array",
+          minItems: 1,
+          maxItems: 8,
+          items: {
+            ...object({ ...chatMessageFields, reply: chatReplyPreview }),
+            required: Object.keys(chatMessageFields),
+          },
+        },
+        { type: "null" },
+      ],
+    },
   ),
   "/rest/v1/rpc/chat_reply_previews": rpc(
     "native_chat_reply_previews",

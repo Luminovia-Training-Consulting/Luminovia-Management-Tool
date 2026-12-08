@@ -15,9 +15,14 @@ const pairs: Record<string, [string, string]> = {
     "Der Chat konnte nicht gelöscht werden. Bitte versuche es erneut.",
     "The chat could not be deleted. Please try again.",
   ],
+  linkedMessageTitle: ["Verlinkte Nachricht", "Linked message"],
+  linkedMessageDescription: [
+    "Die markierte Nachricht und die unmittelbar vorherigen Nachrichten.",
+    "The highlighted message and the messages immediately before it.",
+  ],
   linkedMessageUnavailable: [
-    "Die verlinkte Nachricht ist nicht verfügbar. Ältere Nachrichten können weiterhin geladen werden.",
-    "The linked message is unavailable. You can still load older messages.",
+    "Die verlinkte Nachricht ist nicht verfügbar.",
+    "The linked message is unavailable.",
   ],
   jumpToNewMessages: ["Zu neuen Nachrichten", "Jump to new messages"],
   conversationTools: [

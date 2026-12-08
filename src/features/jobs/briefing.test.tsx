@@ -60,9 +60,10 @@ function response(value: unknown) {
 
 /** Render one resource with a cache isolated from every other test and real browser sessions. */
 function setup(
-  data: JobBriefingData = empty,
+  data: JobBriefingData | null = empty,
   managementHint = false,
   archived = false,
+  path = "/",
 ) {
   const client = new QueryClient({
     defaultOptions: {
@@ -71,10 +72,13 @@ function setup(
     },
   });
   clients.push(client);
-  client.setQueryData(briefingKey(state.actor, "job-a"), data);
+  if (data) client.setQueryData(briefingKey(state.actor, "job-a"), data);
   const app = (job = "job-a") => (
     <QueryClientProvider client={client}>
-      <MemoryRouter>
+      <MemoryRouter initialEntries={[path]}>
+        {path.endsWith("#job-briefing") && (
+          <button type="button">Another job action</button>
+        )}
         <JobBriefing
           jobId={job}
           managementHint={managementHint}
@@ -98,6 +102,36 @@ beforeEach(async () => {
 afterEach(() => {
   cleanup();
   clients.splice(0).forEach((client) => client.clear());
+});
+
+it.each([
+  {
+    focusMoved: false,
+    title: "focuses the briefing after its link target loads",
+  },
+  {
+    focusMoved: true,
+    title: "keeps focus on a control the user chose while the briefing loaded",
+  },
+])("$title", async ({ focusMoved }) => {
+  let finish!: (value: { data: JobBriefingData; error: null }) => void;
+  const pending = new Promise<{ data: JobBriefingData; error: null }>(
+    (resolve) => {
+      finish = resolve;
+    },
+  );
+  state.rpc.mockImplementation(() =>
+    Object.assign(pending, { abortSignal: () => pending }),
+  );
+  setup(null, true, false, "/jobs/job-a#job-briefing");
+  expect(screen.queryByRole("region")).not.toBeInTheDocument();
+  const action = screen.getByRole("button", { name: "Another job action" });
+  if (focusMoved) action.focus();
+  await act(async () => finish({ data: empty, error: null }));
+  const briefing = await screen.findByRole("region", {
+    name: "Kontakt und Auftragsreferenz",
+  });
+  expect(focusMoved ? action : briefing).toHaveFocus();
 });
 
 it("renders safe authored reference text but never exposes redacted contact values", () => {

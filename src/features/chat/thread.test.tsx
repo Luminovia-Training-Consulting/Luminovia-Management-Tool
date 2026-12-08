@@ -193,6 +193,60 @@ function populatedThread(messageId?: string, messageCount = 1) {
   return { client, view, element };
 }
 
+it("opens a linked older message with one scoped read and retracts it after access loss", async () => {
+  const id = "32820261-547f-446e-8ef2-be6c361d94a6";
+  const historical = {
+    ...latestMessage,
+    id,
+    body: "Fictional older linked message",
+    created_at: "2025-01-01T08:00:00Z",
+  };
+  let allowed = true;
+  rpc.mockImplementation(async (name: string) => {
+    if (name === "chat_history_context") {
+      return allowed
+        ? { data: [historical], error: null }
+        : { data: null, error: { code: "42501" }, status: 403 };
+    }
+    return { data: [], error: null };
+  });
+  const { client, view } = populatedThread(id, 40);
+  const dialog = await screen.findByRole("dialog", {
+    name: "Verlinkte Nachricht",
+  });
+  expect(await within(dialog).findByText(historical.body)).toBeVisible();
+  expect(
+    within(dialog).queryByRole("button", { name: "Auf Nachricht antworten" }),
+  ).toBeNull();
+  expect(rpc.mock.calls).toEqual([
+    ["chat_history_context", { p_room_id: "room", p_message_id: id }],
+  ]);
+
+  allowed = false;
+  await act(async () => {
+    await client.invalidateQueries({
+      queryKey: ["chat-messages", "actor", "room", "context", id],
+    });
+  });
+  expect(await within(dialog).findByRole("alert")).toHaveTextContent(
+    "Die verlinkte Nachricht ist nicht verfügbar.",
+  );
+  expect(within(dialog).queryByText(historical.body)).toBeNull();
+  await userEvent.click(
+    within(dialog).getByRole("button", { name: "Schließen" }),
+  );
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(screen.getByText(latestMessage.body)).toBeVisible();
+  expect(
+    rpc.mock.calls.filter(([name]) => name === "chat_history_context"),
+  ).toHaveLength(2);
+  expect(rpc.mock.calls.some(([name]) => name === "chat_history_page")).toBe(
+    false,
+  );
+  view.unmount();
+  client.clear();
+});
+
 it("keeps an open transcript stable while editing the search input", () => {
   const formatMessageTime = vi.spyOn(dates, "dateTime");
   populatedThread(undefined, 80);
