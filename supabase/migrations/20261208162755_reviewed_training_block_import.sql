@@ -402,10 +402,14 @@ returns boolean language sql stable security definer set search_path = '' as $$
   )
 $$;
 
-create policy training_block_linked_documents on public.documents
-for select to authenticated using (private.training_block_attachment_access(id, null));
-create policy training_block_linked_versions on public.document_versions
-for select to authenticated using (private.training_block_attachment_access(document_id, id));
+-- Keep one permissive SELECT policy per role and resource. The existing
+-- restrictive deletion policies continue to constrain both access paths.
+alter policy documents_read on public.documents using (
+  private.can_access_document(id) or private.training_block_attachment_access(id, null)
+);
+alter policy versions_read on public.document_versions using (
+  private.can_access_document(document_id) or private.training_block_attachment_access(document_id, id)
+);
 
 create function private.training_block_eligibility(p_job_id uuid, p_lecturer_id uuid)
 returns text language sql stable security definer set search_path = '' as $$
@@ -1029,8 +1033,10 @@ $$;
 
 -- The exposed API uses security-invoker wrappers. Privileged implementations
 -- check policy before accessing private state and cannot be called by anon.
+-- Keep the private package body off URLs and access logs. PostgREST exposes
+-- this VOLATILE wrapper by POST while the validation itself remains read-only.
 create function public.preview_training_block_import(p_organisation_id uuid,p_package jsonb)
-returns jsonb language sql stable security invoker set search_path = '' as $$
+returns jsonb language sql volatile security invoker set search_path = '' as $$
   select private.preview_training_block_import(p_organisation_id,p_package)
 $$;
 create function public.import_training_blocks(p_organisation_id uuid,p_package jsonb,p_review_token text)

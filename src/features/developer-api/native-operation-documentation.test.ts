@@ -9,6 +9,7 @@ import { courseContentOperationDocumentation } from "./course-content-operation-
 import { portalOpenApi } from "./contract";
 import { knowledgeOperationDocumentation } from "./knowledge-operation-documentation";
 import { operationsRpcDocumentation } from "./operations-rpc-documentation";
+import { trainingBlockOperationDocumentation } from "./training-block-operation-documentation";
 
 type Documentation = {
   summary: string;
@@ -42,6 +43,7 @@ const definitions: [string, Documentation][] = [
   ...Object.entries(courseContentOperationDocumentation),
   ...Object.entries(knowledgeOperationDocumentation),
   ...Object.entries(operationsRpcDocumentation),
+  ...Object.entries(trainingBlockOperationDocumentation),
 ];
 const native = catalogue as Record<
   string,
@@ -63,11 +65,11 @@ const input = (name: string) =>
   );
 
 describe("internal operation documentation", () => {
-  it("covers the 72 documented operations and keeps deprecated operations download-only", () => {
+  it("covers the reviewed native operations and keeps deprecated operations download-only", () => {
     expect(new Set(definitions.map(([name]) => name)).size).toBe(
       definitions.length,
     );
-    expect(definitions).toHaveLength(72);
+    expect(definitions).toHaveLength(83);
     for (const includeNonInteractive of [true, false]) {
       const document = portalOpenApi(backend, includeNonInteractive);
       const generic = Object.entries(document.paths).filter(([, methods]) =>
@@ -120,6 +122,61 @@ describe("internal operation documentation", () => {
           expect(current.responses["200"]?.content, name).toBeDefined();
       }
     }
+  });
+
+  it("documents an actor-scoped block review and keeps the full package out of GET", () => {
+    const alias = "/functions/v1/portal-api/v1/";
+    expect(
+      internal.paths[`${alias}preview_training_block_import`],
+    ).toBeUndefined();
+    for (const name of [
+      "list_training_block_imports",
+      "list_training_block_offers",
+      "training_block_internal_schedule",
+      "training_block_review",
+    ]) {
+      expect(internal.paths[`${alias}${name}`]).toHaveProperty("get");
+    }
+    expect(
+      input("list_training_block_offers").safeParse({ p_job_ids: [id] })
+        .success,
+    ).toBe(true);
+    expect(
+      input("list_training_block_offers").safeParse({
+        p_job_ids: Array(101).fill(id),
+      }).success,
+    ).toBe(false);
+    const result = operation("training_block_review").responses["200"].content;
+    expect(result).toMatchObject({
+      "application/json": {
+        schema: {
+          anyOf: [
+            {
+              properties: {
+                management: { const: true },
+                customer_fee_cents: { type: ["integer", "null"] },
+              },
+            },
+            {
+              properties: { management: { const: false } },
+              additionalProperties: false,
+            },
+            { type: "null" },
+          ],
+        },
+      },
+    });
+    expect(result).not.toMatchObject({
+      "application/json": {
+        schema: {
+          anyOf: [
+            expect.anything(),
+            { properties: { customer_fee_cents: expect.anything() } },
+            expect.anything(),
+          ],
+        },
+      },
+    });
   });
 
   it("publishes the reviewed role request, receipt and conflict response", () => {

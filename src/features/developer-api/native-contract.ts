@@ -5,6 +5,7 @@ import { commercialOperationDocumentation } from "./commercial-operation-documen
 import { courseContentOperationDocumentation } from "./course-content-operation-documentation.ts";
 import { knowledgeOperationDocumentation } from "./knowledge-operation-documentation.ts";
 import { operationsRpcDocumentation } from "./operations-rpc-documentation.ts";
+import { trainingBlockOperationDocumentation } from "./training-block-operation-documentation.ts";
 
 type RpcRequest = {
   properties: Record<string, Record<string, unknown> | undefined>;
@@ -26,6 +27,7 @@ const operationDocumentation: Record<string, RpcDocumentation | undefined> = {
   ...courseContentOperationDocumentation,
   ...knowledgeOperationDocumentation,
   ...operationsRpcDocumentation,
+  ...trainingBlockOperationDocumentation,
 };
 
 type NativeRpc = {
