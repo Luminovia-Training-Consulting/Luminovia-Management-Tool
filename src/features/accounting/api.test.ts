@@ -1,12 +1,15 @@
 /** Canonical export guards: exact cents, malformed records, formula injection
  * and absent/offline acknowledgements must fail before a download is offered. */
 import { afterEach, expect, it, vi } from "vitest";
+import { QueryClient } from "@tanstack/react-query";
 import {
   accountingAmount,
   accountingCents,
   accountingCsv,
   accountingExportSchema,
+  accountingInvoicesQuery,
   createAccountingExport,
+  customerSettlementQuery,
 } from "./api";
 const { rpc } = vi.hoisted(() => ({ rpc: vi.fn() }));
 vi.mock("../../lib/supabase", () => ({ db: () => ({ rpc }) }));
@@ -145,5 +148,42 @@ it("requires an online confirmed validated server snapshot", async () => {
     p_source: "own",
     p_invoice_ids: [invoice.id],
     p_request_id: snapshot.id,
+  });
+});
+
+it("keeps company invoice and settlement requests separate from platform cache and RPC scope", async () => {
+  const client = new QueryClient();
+  const actor = invoice.id;
+  const page = { items: [], has_more: false };
+  rpc.mockReturnValueOnce({ abortSignal: () => ({ data: page, error: null }) });
+  const company = accountingInvoicesQuery(actor, "company");
+  const platform = accountingInvoicesQuery(actor, "customer");
+  const platformInvoice = {
+    ...accountingExportSchema.parse(snapshot).invoices[0],
+    created_at: snapshot.created_at,
+  };
+  client.setQueryData(platform.queryKey, {
+    pages: [{ items: [platformInvoice], has_more: false }],
+    pageParams: [null],
+  });
+  expect((await client.fetchInfiniteQuery(company)).pages).toEqual([page]);
+  expect(rpc).toHaveBeenLastCalledWith("accounting_invoices", {
+    p_source: "company",
+    p_before_at: null,
+    p_before_id: null,
+    p_limit: 40,
+  });
+
+  const scopedSettlement = customerSettlementQuery(actor, invoice.id, true);
+  expect(scopedSettlement.queryKey).not.toEqual(
+    customerSettlementQuery(actor, invoice.id).queryKey,
+  );
+  const denied = new Error("fictional access denied");
+  rpc.mockReturnValueOnce({
+    abortSignal: () => ({ data: null, error: denied }),
+  });
+  await expect(client.fetchQuery(scopedSettlement)).rejects.toThrow(denied);
+  expect(rpc).toHaveBeenLastCalledWith("accounting_company_settlement", {
+    p_invoice_id: invoice.id,
   });
 });

@@ -1654,12 +1654,26 @@ it("filters confirmed course sessions by customer and any selected topic while r
   ).toBeVisible();
   expect(screen.getByLabelText("Unternehmen")).toHaveValue(customerA);
   await user.selectOptions(screen.getByLabelText("Unternehmen"), "");
-  await user.selectOptions(screen.getByLabelText("Themen & Tags"), topicB);
+  const topicField = screen.getByLabelText("Themen & Tags");
+  const addTopic = screen.getByRole("button", { name: "Thema hinzufügen" });
+  expect(addTopic).toBeDisabled();
+  await user.selectOptions(topicField, topicB);
+  expect(screen.getByRole("link", { name: "Python course" })).toBeVisible();
+  expect(screen.getByText("Private planning")).toBeVisible();
+  expect(
+    screen.queryByRole("button", { name: "Thema Linux entfernen" }),
+  ).not.toBeInTheDocument();
+  await user.tab();
+  expect(addTopic).toHaveFocus();
+  await user.keyboard("{Enter}");
+  expect(topicField).toHaveFocus();
+  expect(topicField).toHaveValue("");
   expect(screen.getByRole("link", { name: "Linux course" })).toBeVisible();
   expect(
     screen.queryByRole("link", { name: "Python course" }),
   ).not.toBeInTheDocument();
-  await user.selectOptions(screen.getByLabelText("Themen & Tags"), topicA);
+  await user.selectOptions(topicField, topicA);
+  await user.click(addTopic);
   expect(screen.getByRole("link", { name: "Python course" })).toBeVisible();
   expect(screen.getByRole("link", { name: "Linux course" })).toBeVisible();
   const search = screen.getByLabelText("Kalendertermine suchen");
@@ -1670,14 +1684,17 @@ it("filters confirmed course sessions by customer and any selected topic while r
   expect(screen.getByRole("link", { name: "Linux course" })).toBeVisible();
   await user.clear(search);
   expect(screen.getByRole("link", { name: "Python course" })).toBeVisible();
-  await user.click(
-    screen.getByRole("button", { name: "Thema Linux entfernen" }),
-  );
+  screen.getByRole("button", { name: "Thema Linux entfernen" }).focus();
+  await user.keyboard("{Enter}");
+  expect(topicField).toHaveFocus();
   expect(
     screen.queryByRole("link", { name: "Linux course" }),
   ).not.toBeInTheDocument();
+  await user.selectOptions(topicField, topicB);
   await user.click(screen.getByRole("button", { name: "Filter zurücksetzen" }));
   expect(screen.getByLabelText("Kalendertermine suchen")).toHaveFocus();
+  expect(topicField).toHaveValue("");
+  expect(addTopic).toBeDisabled();
   expect(screen.getByText("Private planning")).toBeVisible();
   expect(screen.queryByText(/Kalender-Abonnements/)).not.toBeInTheDocument();
   expect(

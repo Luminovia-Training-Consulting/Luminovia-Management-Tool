@@ -2,10 +2,16 @@
  * Actor-scoped query keys and authorized chat projections. History uses timestamp/ID cursors;
  * Realtime supplements revalidation and never replaces RPC access checks.
  */
-import { infiniteQueryOptions, queryOptions } from "@tanstack/react-query";
+import {
+  type InfiniteData,
+  infiniteQueryOptions,
+  type QueryClient,
+  queryOptions,
+} from "@tanstack/react-query";
 import { z } from "zod";
 import { throwPagedReadError } from "../../lib/paged-read";
 import { db } from "../../lib/supabase";
+import { matchesNativeSession } from "../auth/session-cache-boundary";
 import type {
   ChatContact,
   ChatMember,
@@ -124,7 +130,35 @@ export const chatMembersQuery = (actor: string, room: string) =>
     },
     refetchInterval: 5000,
   });
-/** Read the chat_messages server projection, propagate RPC errors and scope cached data to the actor and requested resource. */
+/** Keep the browser cursor and Realtime burst bound aligned with the SQL page. */
+export const chatHistoryPageSize = 40;
+const fullHistoryRecheckMs = 30_000;
+
+/** Read one ordered page and its current reply previews in the same server snapshot. */
+async function readChatPage(
+  room: string,
+  search: string,
+  cursor: MessageCursor | null,
+  signal: AbortSignal,
+  accessToken?: string,
+) {
+  const request = db().rpc("chat_history_page", {
+    p_room_id: room,
+    p_before_at: cursor?.at ?? null,
+    p_before_id: cursor?.id ?? null,
+    p_search: search,
+  });
+  const scoped = accessToken
+    ? request.setHeader("Authorization", `Bearer ${accessToken}`)
+    : request;
+  const { data, error, status } = await scoped.abortSignal(signal);
+  signal.throwIfAborted();
+  if (error) throwPagedReadError(error, status);
+  if (!Array.isArray(data)) throw new Error("Invalid chat history page");
+  return data as ChatMessage[];
+}
+
+/** Read the authorized transcript using exact timestamp and ID cursors. */
 export const chatMessagesQuery = (
   actor: string,
   room: string,
@@ -133,49 +167,105 @@ export const chatMessagesQuery = (
   infiniteQueryOptions({
     queryKey: [...chatKeys.messages(actor, room), search],
     initialPageParam: null as MessageCursor | null,
-    queryFn: async ({ pageParam, signal }) => {
-      const { data, error, status } = await db()
-        .rpc("chat_messages_with_mentions", {
-          p_room_id: room,
-          p_before_at: pageParam?.at ?? null,
-          p_before_id: pageParam?.id ?? null,
-          p_search: search,
-          p_limit: 40,
-        })
-        .abortSignal(signal);
-      // A room switch, discarded search or revocation can cancel this page between RPCs.
-      signal.throwIfAborted();
-      if (error) throwPagedReadError(error, status);
-      const page = (data ?? []) as ChatMessage[];
-      if (!page.length) return page;
-      const previews = await db()
-        .rpc("chat_reply_previews", {
-          p_room_id: room,
-          p_message_ids: page.map((item) => item.id),
-          p_versions: page.map((item) => item.content_version ?? 1),
-        })
-        .abortSignal(signal);
-      signal.throwIfAborted();
-      if (previews.error) throwPagedReadError(previews.error, previews.status);
-      const lookup = (previews.data ?? {}) as Record<
-        string,
-        ChatMessage["reply"]
-      >;
-      return page.map((item) =>
-        Object.hasOwn(lookup, item.id)
-          ? { ...item, reply: lookup[item.id] }
-          : item,
-      );
-    },
+    queryFn: ({ pageParam, signal }) =>
+      readChatPage(room, search, pageParam, signal),
     getNextPageParam: (page): MessageCursor | undefined => {
       const last = page[page.length - 1];
-      return page.length === 40 && last
+      return page.length === chatHistoryPageSize && last
         ? { at: last.created_at, id: last.id }
         : undefined;
     },
     staleTime: 1000,
-    // An infinite-query refresh fetches every loaded page, including reply
-    // previews. Back off periodic requests after loading older history.
+    // Preserve periodic revalidation of all loaded history and membership.
     refetchInterval: (query) =>
-      Math.min(30_000, 10_000 * (query.state.data?.pages.length || 1)),
+      Math.min(
+        fullHistoryRecheckMs,
+        10_000 * (query.state.data?.pages.length || 1),
+      ),
   });
+
+/** Refresh a contiguous prefix after new inserts without shifting the older page cursors. */
+export async function refreshChatHistoryHead(
+  client: QueryClient,
+  actor: string,
+  room: string,
+  insertedIds: ReadonlySet<string>,
+  signal: AbortSignal,
+) {
+  const queryKey = [...chatKeys.messages(actor, room), ""];
+  const query = client.getQueryCache().find<InfiniteData<ChatMessage[]>>({
+    queryKey,
+    exact: true,
+    type: "active",
+  });
+  const snapshot = query?.state;
+  const pages = snapshot?.data?.pages;
+  if (
+    !query ||
+    !snapshot?.data ||
+    !pages ||
+    pages.length < 2 ||
+    snapshot.status !== "success" ||
+    snapshot.fetchStatus !== "idle" ||
+    snapshot.isInvalidated ||
+    Date.now() - snapshot.dataUpdatedAt >= fullHistoryRecheckMs
+  )
+    return false;
+
+  const auth = db().auth;
+  const before = await auth.getSession();
+  const session = before.data.session;
+  signal.throwIfAborted();
+  // Let the identity boundary take over instead of sending a fallback read for
+  // a room owned by a different native session.
+  if (before.error || !session || session.user.id !== actor) return true;
+  const recent = await readChatPage(
+    room,
+    "",
+    null,
+    signal,
+    session.access_token,
+  );
+  const current = await auth.getSession();
+  signal.throwIfAborted();
+  if (current.error || !matchesNativeSession(session, current.data.session))
+    return true;
+  if (
+    !query.isActive() ||
+    query.state !== snapshot ||
+    client.getQueryCache().find({ queryKey, exact: true }) !== query
+  )
+    return false;
+
+  const oldest = recent.at(-1);
+  const first = pages[0];
+  const anchor = oldest
+    ? first.findIndex(
+        (item) =>
+          item.id === oldest.id && item.created_at === oldest.created_at,
+      )
+    : -1;
+  const remainder = first.slice(anchor + 1);
+  const recentIds = new Set(recent.map(({ id }) => id));
+  // A full refresh handles bursts with no overlap, an insert outside the
+  // leading page, or a gap that cannot be reconciled with the old page boundary.
+  if (
+    recent.length !== chatHistoryPageSize ||
+    anchor < 0 ||
+    recent.length + remainder.length > chatHistoryPageSize * 2 ||
+    remainder.some(({ id }) => recentIds.has(id)) ||
+    [...insertedIds].some((id) => !recentIds.has(id))
+  )
+    return false;
+
+  client.setQueryData(
+    queryKey,
+    {
+      ...snapshot.data,
+      pages: [[...recent, ...remainder], ...pages.slice(1)],
+    },
+    // The full-history deadline must not advance when the oldest pages were not read.
+    { updatedAt: snapshot.dataUpdatedAt },
+  );
+  return true;
+}

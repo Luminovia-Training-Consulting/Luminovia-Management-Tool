@@ -151,3 +151,7 @@ Chromium used fictional dashboard responses at widths from 320 to 1440 px in Ger
 In Chromium at 320 and 390 px, pressing an arrow key in the mobile selector previously opened the first option immediately and moved focus into its content. Arrow keys now keep focus in the selector until **Öffnen / Open** is activated. Confirming with the keyboard focuses the selected section. The confirmation shares the selector's row and the single-row picker remains 89 px high. The path was also checked in the Academy course workspace.
 
 At 320 px the Standard picker previously scrolled above the viewport on long course content. It now remains at the top after a 550 px scroll and the selected heading stays below it. A company with an older link to an unavailable exam receives a focused explanation and a link back to the course overview. The checks used fictional role and course responses in both languages and both themes, with no overflow or scoped axe violations in the reviewed views.
+
+## 2026-12-08 — Calendar keyboard navigation
+
+The calendar applies a topic filter after explicit confirmation and returns focus to the selector when a topic is added or removed. The date toolbar follows its visible order at narrow and wide viewport widths. Chromium exercised fictional appointments at 320 to 1440 pixels in German and English, in light and dark themes. The reviewed calendar views passed scoped axe and viewport overflow checks.

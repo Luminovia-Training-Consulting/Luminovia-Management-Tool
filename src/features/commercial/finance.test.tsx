@@ -256,6 +256,69 @@ function view(
   return client;
 }
 
+it("opens the exact staff invoice beyond the first page for a manager who also teaches", async () => {
+  const target = "d0226e87-5623-48fb-ac25-d32bf4427afa";
+  invoices = [
+    ...Array.from({ length: 250 }, (_, index) => ({
+      ...invoice(),
+      id: `other-${index}`,
+      number: `UNRELATED-${index}`,
+    })),
+    {
+      ...invoice(),
+      id: target,
+      user_id: "another-lecturer",
+      status: "submitted",
+    },
+  ];
+  view([`/admin/finance?reviewInvoice=${target}`], ["lecturer", "management"]);
+  expect(
+    await screen.findByRole("heading", { name: "FICTIONAL-001" }),
+  ).toBeVisible();
+  expect(screen.queryByText("UNRELATED-0")).not.toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Rechnung prüfen" })).toBeEnabled();
+  expect(state.rpc).toHaveBeenCalledWith("invoice_records", {
+    p_all: true,
+    p_before_at: invoice().created_at,
+    p_before_id: "other-249",
+    p_page_limit: 250,
+  });
+});
+
+it("opens only the linked pending request in staff finance without loading the invoice list", async () => {
+  const target = "6813095c-1d92-4053-a444-c7b7183da989";
+  const previous = state.rpc.getMockImplementation()!;
+  const readExact = vi.fn().mockResolvedValue({
+    data: [
+      {
+        id: target,
+        claim_id: "fictional-claim",
+        job_id: "fictional-job",
+        title: "Exact review request",
+        lecturer_id: "another-lecturer",
+        lecturer_name: "Fictional lecturer",
+        reason: "cancelled",
+        requested_at: "2026-11-20T10:00:00Z",
+        scheduled_end: null,
+        currency: "EUR",
+        accepted_total: 200,
+      },
+    ],
+    error: null,
+  });
+  state.rpc.mockImplementation((name: string, payload?: unknown) =>
+    name === "invoice_review_cases"
+      ? { eq: readExact }
+      : previous(name, payload),
+  );
+  view([`/admin/finance?reviewRequest=${target}`], ["lecturer", "management"]);
+  expect(await screen.findByText("Exact review request")).toBeVisible();
+  expect(readExact).toHaveBeenCalledWith("id", target);
+  expect(
+    state.rpc.mock.calls.some(([name]) => name === "invoice_records"),
+  ).toBe(false);
+});
+
 it("pages accepted earnings within their own region", async () => {
   earnings = Array.from({ length: 25 }, (_, index) =>
     earning(`batch-${index + 1}`),

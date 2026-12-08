@@ -8,7 +8,7 @@ import {
   accountingExportSchema,
   accountingPageSchema,
   accountingReceiptSchema,
-  accountingSourceSchema,
+  accountingRequestSourceSchema,
   customerCreditNoteInputSchema,
   customerCreditNotePageSchema,
   customerSettlementSchema,
@@ -117,9 +117,9 @@ export const accountingPaths = {
   ),
   "/rest/v1/rpc/accounting_invoices": accountingOperation(
     "accounting_invoices",
-    "Lists own lecturer invoices, all lecturer invoices with finance.manage, or customer invoices within current company or gross-finance scope. Supply both cursor fields from the page's last record or omit both. Claim IDs and accepted customer charges are null without gross-finance access.",
+    "Lists own lecturer invoices, all lecturer invoices with finance.manage, or customer invoices within current company or gross-finance scope. Source company requires current company membership and always omits gross agreement details and claim IDs. Supply both cursor fields from the page's last record or omit both.",
     z.strictObject({
-      p_source: accountingSourceSchema.default("own"),
+      p_source: accountingRequestSourceSchema.default("own"),
       p_before_at: instant.nullable().optional(),
       p_before_id: id.nullable().optional(),
       p_limit: z.int().min(1).max(100).default(40),
@@ -134,9 +134,9 @@ export const accountingPaths = {
   ),
   "/rest/v1/rpc/create_accounting_export": accountingOperation(
     "create_accounting_export",
-    "Creates an original-currency snapshot for one to one hundred unique authorised invoices of the same source. An identical request returns the saved snapshot. Tax fields are null because the ledger does not record the tax breakdown.",
+    "Creates an original-currency snapshot for one to one hundred unique authorised invoices of the same source. Source company saves the customer-safe projection and requires current company membership on creation and retrieval. The snapshot reports source customer in accounting/1. An identical request returns the saved snapshot. Tax fields are null because the ledger does not record the tax breakdown.",
     z.strictObject({
-      p_source: accountingSourceSchema,
+      p_source: accountingRequestSourceSchema,
       p_invoice_ids: z.array(id).min(1).max(100),
       p_request_id: requestId,
     }),
@@ -219,6 +219,12 @@ export const accountingPaths = {
   "/rest/v1/rpc/accounting_customer_settlement": accountingOperation(
     "accounting_customer_settlement",
     "Reads a separate net balance for the original customer invoice, including applied credits, actual cash receipts and recorded refunds. Current customer members can read only their own invoice totals. Gross-finance staff can also read the append-only application and refund histories.",
+    z.strictObject({ p_invoice_id: id }),
+    customerSettlementSchema,
+  ),
+  "/rest/v1/rpc/accounting_company_settlement": accountingOperation(
+    "accounting_company_settlement",
+    "Reads original invoice settlement totals for a current company membership. The result always omits the private application and refund journals.",
     z.strictObject({ p_invoice_id: id }),
     customerSettlementSchema,
   ),

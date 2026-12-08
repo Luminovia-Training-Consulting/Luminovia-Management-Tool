@@ -26,9 +26,14 @@ type TestChannel = {
 const state = vi.hoisted(() => ({
   channels: [] as TestChannel[],
   remove: vi.fn(),
+  getSession: vi.fn(),
+  rpc: vi.fn(),
+  setHeader: vi.fn(),
 }));
 vi.mock("../../lib/supabase", () => ({
   db: () => ({
+    auth: { getSession: state.getSession },
+    rpc: state.rpc,
     channel: () => {
       const channel: TestChannel = {
         handlers: new Map(),
@@ -54,7 +59,7 @@ afterEach(() => {
   cleanup();
   clients.splice(0).forEach((client) => client.clear());
   vi.useRealTimers();
-  vi.clearAllMocks();
+  vi.resetAllMocks();
   state.channels = [];
 });
 
@@ -292,4 +297,193 @@ it("cancels old actor/room timers and ignores old channel callbacks after cleanu
   await advance();
   expect(invalidate).not.toHaveBeenCalled();
   expect(state.remove).toHaveBeenCalledTimes(2);
+});
+
+/** Prepare an actively observed transcript with 25 pages and its original keyset cursors. */
+function loadedTranscript(client: QueryClient) {
+  function row(index: number) {
+    return {
+      id: `fictional-${index}`,
+      created_at: new Date(
+        Date.UTC(2026, 11, 8, 8) + index * 1000,
+      ).toISOString(),
+      body: `Confirmed message ${index}`,
+    };
+  }
+  const key = [...chatKeys.messages("actor-a", "room-a"), ""];
+  const pages = Array.from({ length: 25 }, (_, page) =>
+    Array.from({ length: 40 }, (_, index) => row(1000 - page * 40 - index)),
+  );
+  const initial = {
+    pages,
+    pageParams: pages.map((_page, index) => {
+      const cursor = pages[index - 1]?.at(-1);
+      return cursor ? { at: cursor.created_at, id: cursor.id } : null;
+    }),
+  };
+  const updatedAt = Date.now();
+  client.setQueryData(key, initial, { updatedAt });
+  const observer = new QueryObserver(client, {
+    queryKey: key,
+    refetchOnMount: false,
+    queryFn: async () => initial,
+  });
+  const unsubscribe = observer.subscribe(() => {});
+  const session = {
+    user: { id: "actor-a" },
+    access_token: "fictional-session",
+  };
+  state.getSession.mockResolvedValue({ data: { session }, error: null });
+
+  return { key, initial, updatedAt, row, unsubscribe, session };
+}
+
+it("reads one authoritative page after new inserts into a long history and leaves every older cursor intact", async () => {
+  const { client, invalidate } = setup();
+  const { key, initial, updatedAt, row, unsubscribe } =
+    loadedTranscript(client);
+  const recent = [row(1001), ...initial.pages[0].slice(0, 39)];
+  const builder = {
+    setHeader: state.setHeader.mockImplementation(() => builder),
+    abortSignal: () => Promise.resolve({ data: recent, error: null }),
+  };
+  state.rpc.mockReturnValue(builder);
+  try {
+    emit(state.channels[0], "messages:INSERT", {
+      new: { id: "fictional-1001", body: "untrusted websocket body" },
+    });
+    await advance();
+
+    expect(state.rpc).toHaveBeenCalledExactlyOnceWith("chat_history_page", {
+      p_room_id: "room-a",
+      p_before_at: null,
+      p_before_id: null,
+      p_search: "",
+    });
+    expect(state.setHeader).toHaveBeenCalledWith(
+      "Authorization",
+      "Bearer fictional-session",
+    );
+    expect(invalidate.mock.calls).toEqual([
+      [{ queryKey: chatKeys.rooms("actor-a") }, keepInFlight],
+    ]);
+    const visible = client.getQueryData<typeof initial>(key)!;
+    expect(visible.pages[0]).toEqual([row(1001), ...initial.pages[0]]);
+    expect(visible.pages[1]).toBe(initial.pages[1]);
+    expect(visible.pageParams).toBe(initial.pageParams);
+    expect(client.getQueryState(key)?.dataUpdatedAt).toBe(updatedAt);
+
+    await advance(30_000);
+    emit(state.channels[0], "messages:INSERT", {
+      new: { id: "fictional-1002" },
+    });
+    await advance();
+    expect(state.rpc).toHaveBeenCalledTimes(1);
+    expect(invalidate).toHaveBeenCalledWith(
+      { queryKey: chatKeys.messages("actor-a", "room-a") },
+      keepInFlight,
+    );
+  } finally {
+    unsubscribe();
+  }
+});
+
+it("falls back to complete revalidation when the incoming page cannot prove the loaded boundary", async () => {
+  const { client, invalidate } = setup();
+  const { key, initial, row, unsubscribe } = loadedTranscript(client);
+  const recent = Array.from({ length: 40 }, (_, index) => row(1050 - index));
+  const builder = {
+    setHeader: state.setHeader.mockImplementation(() => builder),
+    abortSignal: () => Promise.resolve({ data: recent, error: null }),
+  };
+  state.rpc.mockReturnValue(builder);
+  try {
+    emit(state.channels[0], "messages:INSERT", {
+      new: { id: "fictional-1050" },
+    });
+    await advance();
+    expect(state.rpc).toHaveBeenCalledTimes(1);
+    expect(invalidate).toHaveBeenCalledWith(
+      { queryKey: chatKeys.messages("actor-a", "room-a") },
+      keepInFlight,
+    );
+    expect(client.getQueryData(key)).toBe(initial);
+  } finally {
+    unsubscribe();
+  }
+});
+
+it("aborts a leading-page read on membership revocation and cannot restore the removed cache", async () => {
+  const { client, invalidate } = setup();
+  const { key, initial, row, unsubscribe } = loadedTranscript(client);
+  let finish!: (value: { data: ReturnType<typeof row>[]; error: null }) => void;
+  let flight!: AbortSignal;
+  const response = new Promise<{ data: ReturnType<typeof row>[]; error: null }>(
+    (resolve) => {
+      finish = resolve;
+    },
+  );
+  const builder = {
+    setHeader: state.setHeader.mockImplementation(() => builder),
+    abortSignal: (signal: AbortSignal) => {
+      flight = signal;
+      return response;
+    },
+  };
+  state.rpc.mockReturnValue(builder);
+  try {
+    emit(state.channels[0], "messages:INSERT", {
+      new: { id: "fictional-1001" },
+    });
+    await advance();
+    expect(flight.aborted).toBe(false);
+    invalidate.mockClear();
+    emit(state.channels[0], "chat_members:UPDATE", {
+      new: { room_id: "room-a", removed_at: "2026-12-08T10:00:00Z" },
+    });
+    expect(flight.aborted).toBe(true);
+    finish({
+      data: [row(1001), ...initial.pages[0].slice(0, 39)],
+      error: null,
+    });
+    await advance();
+    expect(client.getQueryData(key)).toBeUndefined();
+    expect(invalidate.mock.calls).toEqual([
+      [{ queryKey: chatKeys.rooms("actor-a") }],
+    ]);
+  } finally {
+    unsubscribe();
+  }
+});
+
+it("does not commit or retry a leading page after the same account signs in under a new session", async () => {
+  const { client, invalidate } = setup();
+  const { key, initial, row, unsubscribe, session } = loadedTranscript(client);
+  const builder = {
+    setHeader: state.setHeader.mockImplementation(() => builder),
+    abortSignal: () =>
+      Promise.resolve({
+        data: [row(1001), ...initial.pages[0].slice(0, 39)],
+        error: null,
+      }),
+  };
+  state.rpc.mockReturnValue(builder);
+  state.getSession
+    .mockResolvedValueOnce({ data: { session }, error: null })
+    .mockResolvedValueOnce({
+      data: { session: { ...session, access_token: "fictional-new-session" } },
+      error: null,
+    });
+  try {
+    emit(state.channels[0], "messages:INSERT", {
+      new: { id: "fictional-1001" },
+    });
+    await advance();
+    expect(client.getQueryData(key)).toBe(initial);
+    expect(invalidate.mock.calls).toEqual([
+      [{ queryKey: chatKeys.rooms("actor-a") }, keepInFlight],
+    ]);
+  } finally {
+    unsubscribe();
+  }
 });

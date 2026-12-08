@@ -115,11 +115,16 @@ export const invoiceReviewCandidatesQuery = (actor: string) =>
     },
   });
 /** Read pending invoice-review cases only for current finance administrators. */
-export const invoiceReviewCasesQuery = (actor: string) =>
+export const invoiceReviewCasesQuery = (actor: string, request?: string) =>
   queryOptions({
-    queryKey: [...commercialKeys.finance(actor), "invoice-review-cases"],
+    queryKey: [
+      ...commercialKeys.finance(actor),
+      "invoice-review-cases",
+      ...(request ? [request] : []),
+    ],
     queryFn: async () => {
-      const { data, error } = await db().rpc("invoice_review_cases");
+      const read = db().rpc("invoice_review_cases");
+      const { data, error } = await (request ? read.eq("id", request) : read);
       if (error) throw error;
       return (data ?? []) as InvoiceReviewCase[];
     },
@@ -161,9 +166,18 @@ export const financePendingInvoiceExceptionsQuery = (actor: string) =>
     retry: false,
   });
 /** Read all scoped invoices in stable pages before exposing them to search or export. */
-export const invoicesQuery = (actor: string, all: boolean) =>
+export const invoicesQuery = (
+  actor: string,
+  all: boolean,
+  invoiceId?: string,
+) =>
   queryOptions({
-    queryKey: [...commercialKeys.finance(actor), "invoices", all],
+    queryKey: [
+      ...commercialKeys.finance(actor),
+      "invoices",
+      all,
+      ...(invoiceId ? [invoiceId] : []),
+    ],
     queryFn: async ({ signal }) => {
       const size = 250;
       const invoices: InvoiceRecord[] = [];
@@ -179,7 +193,12 @@ export const invoicesQuery = (actor: string, all: boolean) =>
           .abortSignal(signal);
         if (error) throw error;
         const page = (data ?? []) as InvoiceRecord[];
-        invoices.push(...page);
+        if (invoiceId) {
+          const target = page.find(({ id }) => id === invoiceId);
+          if (target) return [target];
+        } else {
+          invoices.push(...page);
+        }
         if (page.length < size) return invoices;
         cursor = page.at(-1);
       }

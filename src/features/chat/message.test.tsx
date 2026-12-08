@@ -194,16 +194,14 @@ it("refreshes the authorised transcript after a reaction without refetching eith
   rpc.mockImplementation((name) => {
     if (name === "react_to_message") reacted = true;
     const data =
-      name === "chat_messages_with_mentions"
+      name === "chat_history_page"
         ? [
             {
               ...message,
               reactions: reacted ? [{ emoji: "👍", count: 1, mine: true }] : [],
             },
           ]
-        : name === "chat_reply_previews"
-          ? {}
-          : [];
+        : [];
     const response = Promise.resolve({ data, error: null, status: 200 });
     return Object.assign(response, { abortSignal: () => response });
   });
@@ -240,7 +238,7 @@ it("refreshes the authorised transcript after a reaction without refetching eith
     await screen.findByText(message.body);
     const initialRoomReads = reads("chat_rooms_with_manual_unread");
     expect(initialRoomReads).toBeGreaterThanOrEqual(1);
-    expect(reads("chat_messages_with_mentions")).toBe(1);
+    expect(reads("chat_history_page")).toBe(1);
 
     const user = userEvent.setup();
     await user.click(
@@ -253,8 +251,8 @@ it("refreshes the authorised transcript after a reaction without refetching eith
       p_emoji: "👍",
       p_remove: false,
     });
-    expect(reads("chat_messages_with_mentions")).toBe(2);
-    expect(reads("chat_reply_previews")).toBe(2);
+    expect(reads("chat_history_page")).toBe(2);
+    expect(reads("chat_reply_previews")).toBe(0);
     expect(reads("chat_rooms_with_manual_unread")).toBe(initialRoomReads);
   } finally {
     view.unmount();

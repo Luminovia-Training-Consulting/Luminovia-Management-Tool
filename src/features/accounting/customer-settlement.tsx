@@ -45,14 +45,16 @@ function activeEntries<T extends { id: string; reverses_id: string | null }>(
 export function CustomerSettlementPanel({
   actor,
   invoice,
+  company,
   onDenied,
 }: {
   actor: string;
   invoice: Pick<AccountingInvoice, "id" | "number">;
+  company: boolean;
   onDenied: () => void;
 }) {
   const { t } = useTranslation("accounting");
-  const query = useQuery(customerSettlementQuery(actor, invoice.id));
+  const query = useQuery(customerSettlementQuery(actor, invoice.id, company));
   const result = query.data;
   if (
     query.isPending ||

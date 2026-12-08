@@ -16,7 +16,7 @@ import {
   customerCreditNotePageSchema,
   customerSettlementSchema,
   type AccountingExport,
-  type AccountingSource,
+  type AccountingRequestSource,
 } from "./schema";
 export {
   accountingAmount,
@@ -33,8 +33,13 @@ export const accountingKeys = {
   all: (actor: string) => ["accounting", actor] as const,
   customerCreditNotes: (actor: string, invoice: string) =>
     ["accounting", actor, "customer-credit-notes", invoice] as const,
-  customerSettlement: (actor: string, invoice: string) =>
-    ["accounting", actor, "customer-settlement", invoice] as const,
+  customerSettlement: (actor: string, invoice: string, company = false) =>
+    [
+      "accounting",
+      actor,
+      company ? "company-settlement" : "customer-settlement",
+      invoice,
+    ] as const,
 };
 /** Capabilities come from current SQL authority; UI choices grant no access. */
 export const accountingAccessQuery = (actor: string) =>
@@ -74,7 +79,7 @@ function nextInvoiceCursor(page: {
 /** Cursor pages keep discovery bounded without silently truncating old invoices. */
 export const accountingInvoicesQuery = (
   actor: string,
-  source: AccountingSource,
+  source: AccountingRequestSource,
 ) =>
   infiniteQueryOptions({
     queryKey: [...accountingKeys.all(actor), "invoices", source],
@@ -117,13 +122,20 @@ export const customerCreditNotesQuery = (actor: string, invoice: string) =>
     getNextPageParam: nextInvoiceCursor,
     retry: false,
   });
-export const customerSettlementQuery = (actor: string, invoice: string) =>
+/** The company projection and finance journal have distinct RPCs and caches. */
+export const customerSettlementQuery = (
+  actor: string,
+  invoice: string,
+  company = false,
+) =>
   queryOptions({
-    queryKey: accountingKeys.customerSettlement(actor, invoice),
+    queryKey: accountingKeys.customerSettlement(actor, invoice, company),
     queryFn: async ({ signal }) => {
-      const { data, error } = await db()
-        .rpc("accounting_customer_settlement", { p_invoice_id: invoice })
-        .abortSignal(signal);
+      const args = { p_invoice_id: invoice };
+      const request = company
+        ? db().rpc("accounting_company_settlement", args)
+        : db().rpc("accounting_customer_settlement", args);
+      const { data, error } = await request.abortSignal(signal);
       if (error) throw error;
       const settlement = customerSettlementSchema.parse(data);
       if (settlement.invoice_id !== invoice)
@@ -154,7 +166,7 @@ export async function accountingWrite(
 /** Request keys recover response loss; the database deduplicates identical
  * contents while retaining separate snapshots after payment changes. */
 export async function createAccountingExport(
-  source: AccountingSource,
+  source: AccountingRequestSource,
   ids: string[],
   key: string,
 ) {

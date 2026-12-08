@@ -5,13 +5,13 @@ import { randomUUID } from "node:crypto";
 import { withTestDatabase, quoteSql as q } from "./testing/database.mjs";
 
 await withTestDatabase("accounting", async ({ sql, actor }) => {
-  const [teacher, peer, admin, manager, client, outsider] = Array.from(
-    { length: 6 },
+  const [teacher, peer, admin, manager, client, outsider, dualRole] = Array.from(
+    { length: 7 },
     randomUUID,
   );
   const [org, otherOrg] = Array.from({ length: 2 }, randomUUID);
   await sql(
-    `insert into auth.users(id,email) values ${[teacher, peer, admin, manager, client, outsider].map((id) => `(${q(id)},${q(id + "@example.invalid")})`).join(",")};insert into public.user_roles(user_id,role) values(${q(teacher)},'lecturer'),(${q(peer)},'lecturer'),(${q(admin)},'admin'),(${q(manager)},'management'),(${q(client)},'client'),(${q(outsider)},'client');insert into public.organisations(id,name) values(${q(org)},'Fictional accounting customer'),(${q(otherOrg)},'Fictional isolated customer');insert into public.client_organisation_memberships(user_id,organisation_id) values(${q(client)},${q(org)}),(${q(outsider)},${q(otherOrg)});`,
+    `insert into auth.users(id,email) values ${[teacher, peer, admin, manager, client, outsider, dualRole].map((id) => `(${q(id)},${q(id + "@example.invalid")})`).join(",")};insert into public.user_roles(user_id,role) values(${q(teacher)},'lecturer'),(${q(peer)},'lecturer'),(${q(admin)},'admin'),(${q(manager)},'management'),(${q(client)},'client'),(${q(outsider)},'client'),(${q(dualRole)},'admin'),(${q(dualRole)},'client');insert into public.organisations(id,name) values(${q(org)},'Fictional accounting customer'),(${q(otherOrg)},'Fictional isolated customer');insert into public.client_organisation_memberships(user_id,organisation_id) values(${q(client)},${q(org)}),(${q(outsider)},${q(otherOrg)}),(${q(dualRole)},${q(org)});`,
   );
   const rpc = async (who, name, args = [], aal = "aal1") =>
     JSON.parse(
@@ -442,6 +442,83 @@ await withTestDatabase("accounting", async ({ sql, actor }) => {
         ),
         original,
       );
+    },
+  );
+  await check(
+    "Company accounting uses the current company and safe projection for a dual-role account",
+    async () => {
+      const ownClaim = await claim();
+      const ownFile = await pdf(admin);
+      const foreignFile = await pdf(admin);
+      const difference = "Fictional one-cent invoice adjustment";
+      const own = (await register({
+        ...payload,
+        claim_ids: [ownClaim.id],
+        number: "FICTIONAL-COMPANY-SCOPED",
+        total_amount: "200.04",
+        difference_reason: difference,
+        document_version_id: ownFile.version,
+      })).id;
+      const foreign = (await register({
+        ...payload,
+        claim_ids: [foreignAccepted.id],
+        number: "FICTIONAL-COMPANY-FOREIGN",
+        document_version_id: foreignFile.version,
+      })).id;
+      const read = (name, args) => rpc(dualRole, name, args, "aal2");
+      const safe = (invoice) => {
+        assert.equal(invoice.organisation_id, org);
+        assert.equal(invoice.accepted_charge_total, null);
+        assert.equal(invoice.difference_reason, null);
+        assert.equal(invoice.assignments[0].claim_id, null);
+      };
+      const company = await read("accounting_invoices", [q("company")]);
+      assert.deepEqual(new Set(company.items.map(({ id }) => id)), new Set([own, customerInvoice]));
+      company.items.forEach(safe);
+      const staff = await read("accounting_invoices", [q("customer")]);
+      assert.ok(staff.items.some(({ id }) => id === foreign));
+      const staffInvoice = staff.items.find(({ id }) => id === own);
+      assert.equal(staffInvoice.accepted_charge_total, "200.03");
+      assert.equal(staffInvoice.difference_reason, difference);
+      assert.equal(staffInvoice.assignments[0].claim_id, ownClaim.id);
+      assert.deepEqual(
+        (await rpc(admin, "accounting_invoices", [q("company")], "aal2")).items,
+        [],
+      );
+
+      const exportFor = (source, ids, key = randomUUID()) =>
+        ownExport(dualRole, source, ids, key, "aal2");
+      const key = randomUUID();
+      const snapshot = await exportFor("company", [own], key);
+      assert.equal(snapshot.schema_version, "luminovia.accounting/1");
+      assert.equal(snapshot.source, "customer");
+      safe(snapshot.invoices[0]);
+      assert.deepEqual(await exportFor("company", [own], key), snapshot);
+      assert.deepEqual(await read("accounting_export", [q(snapshot.id)]), snapshot);
+      await assert.rejects(exportFor("customer", [own], key), /22023/);
+      await assert.rejects(exportFor("company", [own, foreign]), /42501/);
+      const platform = await exportFor("customer", [own, foreign]);
+      assert.ok(platform.invoices.some(({ id }) => id === foreign));
+
+      const scopedSettlement = await read("accounting_company_settlement", [q(own)]);
+      assert.equal(scopedSettlement.original_total, "200.04");
+      assert.equal(scopedSettlement.can_manage, false);
+      assert.equal(scopedSettlement.credit_applications, null);
+      assert.equal(scopedSettlement.refunds, null);
+      const staffSettlement = await read("accounting_customer_settlement", [q(own)]);
+      assert.equal(staffSettlement.original_total, scopedSettlement.original_total);
+      assert.equal(staffSettlement.can_manage, true);
+      assert.deepEqual(staffSettlement.credit_applications, []);
+      assert.deepEqual(staffSettlement.refunds, []);
+      await assert.rejects(read("accounting_company_settlement", [q(foreign)]), /42501/);
+
+      await sql(`update public.client_organisation_memberships set removed_at=now() where user_id=${q(dualRole)} and organisation_id=${q(org)}`);
+      assert.deepEqual((await read("accounting_invoices", [q("company")])).items, []);
+      await assert.rejects(exportFor("company", [own], key), /42501/);
+      await assert.rejects(read("accounting_export", [q(snapshot.id)]), /42501/);
+      await assert.rejects(read("accounting_company_settlement", [q(own)]), /42501/);
+      assert.deepEqual(await read("accounting_export", [q(platform.id)]), platform);
+      assert.deepEqual(await read("accounting_customer_settlement", [q(own)]), staffSettlement);
     },
   );
   await check(

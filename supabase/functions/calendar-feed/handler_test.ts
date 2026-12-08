@@ -12,27 +12,24 @@ const token = "a".repeat(64),
 const assert = (value: unknown, message = "Assertion failed") => {
     if (!value) throw new Error(message);
 };
-Deno.test("subscription request hashes capability, emits private UTC calendar, and rechecks access", async () => {
-    const calls: string[] = [];
-    let hash = "";
+Deno.test("subscription request hashes capability, ignores snapshot metadata, and rechecks served facts", async () => {
+    const hashes: string[] = [];
     const handler = createCalendarFeedHandler({
-        snapshot: async (value) => {
-            calls.push("read");
-            hash = value;
-            return {label: "Fictional calendar", items: [item]};
-        },
-        recheck: async (value) => {
-            assert(value === hash);
-            calls.push("recheck");
-            return true;
+        snapshot: async (hash) => {
+            hashes.push(hash);
+            return {
+                label: "Fictional calendar",
+                items: [{...item}],
+                read_revision: hashes.length,
+            };
         },
     });
     const response = await handler(
         new Request("https://example.invalid/calendar-feed?token=" + token),
     );
     assert(response.status === 200);
-    assert(calls.join(",") === "read,recheck");
-    assert(hash !== token && /^[0-9a-f]{64}$/.test(hash));
+    assert(hashes.length === 2 && hashes[0] === hashes[1]);
+    assert(hashes[0] !== token && /^[0-9a-f]{64}$/.test(hashes[0]));
     assert(response.headers.get("cache-control")?.includes("no-store"));
     const body = await response.text();
     assert(body.includes("DTSTART:20261025T003000Z"));
@@ -42,26 +39,63 @@ Deno.test("subscription request hashes capability, emits private UTC calendar, a
     assert(!body.includes("METHOD:PUBLISH"));
 });
 Deno.test("revocation after snapshot prevents late confidential response", async () => {
+    let reads = 0;
     const handler = createCalendarFeedHandler({
-        snapshot: async () => ({label: "Private", items: [item]}),
-        recheck: async () => false,
+        snapshot: async () => ++reads === 1 ? {label: "Private", items: [item]} : null,
     });
     const response = await handler(
         new Request("https://example.invalid/calendar-feed?token=" + token),
     );
     assert(response.status === 404);
+    assert(reads === 2);
     assert(!(await response.text()).includes(item.title));
 });
+Deno.test("lost assignment access with a valid feed refuses stale data and keeps private opt-in", async () => {
+    const privateEvent = {
+        ...item,
+        id: "c07c53ca-88d7-4609-ac99-d8413c200667",
+        kind: "private" as const,
+        title: "Fictional private event",
+    };
+    let reads = 0;
+    const handler = createCalendarFeedHandler({
+        snapshot: async () => ({
+            label: "Fictional subscribed calendar",
+            items: ++reads === 1 ? [item, privateEvent] : [privateEvent],
+        }),
+    });
+    const url = "https://example.invalid/calendar-feed?token=" + token;
+    const stale = await handler(new Request(url));
+    assert(stale.status === 404);
+    assert(await stale.text() === "calendar_unavailable");
+    const current = await handler(new Request(url));
+    assert(current.status === 200);
+    const body = await current.text();
+    assert(body.includes(privateEvent.title));
+    assert(!body.includes(item.title));
+});
+Deno.test("changed assignment dates or labels are checked even when its ID stays the same", async () => {
+    for (const updated of [
+        {...item, title: "Corrected fictional title"},
+        {...item, ends_at: "2026-10-25T02:30:00Z"},
+    ]) {
+        let reads = 0;
+        const handler = createCalendarFeedHandler({
+            snapshot: async () => ({label: "Fictional feed", items: [++reads === 1 ? item : updated]}),
+        });
+        const response = await handler(
+            new Request("https://example.invalid/feed?token=" + token),
+        );
+        assert(response.status === 404);
+        assert(await response.text() === "calendar_unavailable");
+    }
+});
 Deno.test("invalid, duplicated or unrecognized capability query never reaches database", async () => {
-    let calls = 0, rechecks = 0;
+    let calls = 0;
     const handler = createCalendarFeedHandler({
         snapshot: async () => {
             calls++;
             return null;
-        },
-        recheck: async () => {
-            rechecks++;
-            return false;
         },
     });
     for (
@@ -87,7 +121,7 @@ Deno.test("invalid, duplicated or unrecognized capability query never reaches da
     assert(refused.headers.get("allow") === "GET");
     assert(refused.headers.get("cache-control")?.includes("no-store"));
     assert(await refused.text() === "method_not_allowed");
-    assert(calls === 0 && rechecks === 0);
+    assert(calls === 0);
 });
 Deno.test("unavailable data/errors stay generic and do not expose token or content", async () => {
     for (const kind of ["missing", "error"]) {
@@ -96,7 +130,6 @@ Deno.test("unavailable data/errors stay generic and do not expose token or conte
                 if (kind === "error") throw new Error(token);
                 return null;
             },
-            recheck: async () => false,
         });
         const response = await handler(
             new Request("https://example.invalid/feed?token=" + token),

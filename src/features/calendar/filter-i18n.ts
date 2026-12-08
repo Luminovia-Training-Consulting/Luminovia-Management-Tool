@@ -96,6 +96,8 @@ const values = {
   calendarColorPink: ["Rosa", "Pink"],
   calendarColorSlate: ["Blaugrau", "Slate blue"],
   topics: ["Themen & Tags", "Topics & tags"],
+  chooseTopic: ["Auswählen", "Select"],
+  add: ["Hinzufügen", "Add"],
   addTopic: ["Thema hinzufügen", "Add a topic"],
   selectedTopics: ["Gewählte Themen", "Selected topics"],
   unavailableTopic: ["Nicht mehr verfügbares Thema", "Unavailable topic"],

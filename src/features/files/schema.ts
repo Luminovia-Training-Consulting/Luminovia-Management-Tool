@@ -45,6 +45,15 @@ const metadataFields = {
 export type PortalDocument = z.infer<z.ZodObject<typeof metadataFields>> &
   Partial<z.infer<z.ZodObject<typeof personalFields>>>;
 
+/** All upload modes report an exact clean document and version, regardless of their extra fields. */
+export const cleanUploadIdentity = z.object({
+  document: z.object({
+    id,
+    current_version_id: id,
+    status: z.literal("clean"),
+  }),
+});
+
 /** General uploads return row metadata. Course-chat receipts omit the retry fields. */
 export const cleanUploadReceipt = z.strictObject({
   document: z.strictObject({

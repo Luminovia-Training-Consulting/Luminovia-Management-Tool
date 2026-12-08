@@ -1,8 +1,9 @@
 /** Current-organisation request projections and online-only CAS writes; browser IDs never grant access. */
 import { queryOptions } from "@tanstack/react-query";
+import type { Session } from "@supabase/supabase-js";
 import { db } from "../../lib/supabase";
-import { requireOnline } from "../../lib/online";
 import { throwPagedReadError } from "../../lib/paged-read";
+import { checkedMutationSession } from "../auth/mutation-session";
 
 export interface RequestBrief {
   teaching_units: number;
@@ -60,13 +61,20 @@ export async function saveRequestBrief(
   request: string,
   brief: RequestBrief,
   version: number,
+  actor: string,
+  initiatingSession: Session | null,
 ) {
-  requireOnline();
-  const { data, error } = await db().rpc("save_client_request_brief", {
-    p_request_id: request,
-    p_brief: brief,
-    p_expected_version: version,
-  });
+  const { client, session } = await checkedMutationSession(
+    actor,
+    initiatingSession,
+  );
+  const { data, error } = await client
+    .rpc("save_client_request_brief", {
+      p_request_id: request,
+      p_brief: brief,
+      p_expected_version: version,
+    })
+    .setHeader("Authorization", `Bearer ${session.access_token}`);
   if (error || !data) throw error ?? new Error("unconfirmed");
   return data as number;
 }

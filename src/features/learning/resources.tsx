@@ -1,6 +1,7 @@
 /** Shared course files use the existing validated, versioned document pipeline. */
 import { Link } from "react-router-dom";
-import { useState } from "react";
+import { useRef, useState } from "react";
+import type { Session } from "@supabase/supabase-js";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { permissionsQuery, userRolesQuery } from "../../lib/queries";
 import { canOpenPortalMaterials } from "./portal-audience";
@@ -10,6 +11,8 @@ import { Button } from "../../components/ui/button";
 import { Dialog } from "../../components/ui/dialog";
 import { Field, Notice } from "../../components/common";
 import { useOnline } from "../../lib/online";
+import { useAuth } from "../auth/auth-context";
+import { checkedMutationSession } from "../auth/mutation-session";
 import {
   acceptedFiles,
   saveDownload,
@@ -144,6 +147,7 @@ export function Resources({
 }) {
   const { t } = useTranslation("learning");
   const online = useOnline();
+  const { session: signedInSession } = useAuth();
   const client = useQueryClient();
   const roles = useQuery({ ...userRolesQuery(actor), enabled: !academy });
   const permissions = useQuery({
@@ -163,6 +167,7 @@ export function Resources({
     file && (file.bytes.size < 1 || file.bytes.size > 10 * 1024 * 1024),
   );
   const [cleanVersion, setCleanVersion] = useState<string | null>(null);
+  const uploadSession = useRef<Session | null>(null);
   const [removing, setRemoving] = useState<{ id: string; name: string } | null>(
     null,
   );
@@ -201,6 +206,7 @@ export function Resources({
           payload.audience,
           payload.category,
           academy,
+          signedInSession,
         );
       }
       if (academy && action === "resource_remove")
@@ -216,6 +222,11 @@ export function Resources({
   });
   const upload = useMutation({
     mutationFn: async () => {
+      const { session } = await checkedMutationSession(
+        actor,
+        uploadSession.current ?? signedInSession,
+      );
+      uploadSession.current ??= session;
       let versionId = cleanVersion;
       if (!versionId) {
         if (!file || invalidFileSize) throw new Error("file_size");
@@ -227,6 +238,7 @@ export function Resources({
               file.uploadId,
               setProgress,
               actor,
+              session,
             )
           : await uploadDocument(
               file.bytes,
@@ -235,6 +247,7 @@ export function Resources({
                 kind: "material",
                 clientId: file.uploadId,
                 expectedActor: actor,
+                expectedSession: session,
               },
               setProgress,
             );
@@ -250,11 +263,13 @@ export function Resources({
         audience,
         category,
         academyCanUpload,
+        session,
       );
     },
     onSuccess: () => {
       setFile(null);
       setCleanVersion(null);
+      uploadSession.current = null;
       setFileInputKey((value) => value + 1);
       void refresh();
     },
@@ -358,6 +373,7 @@ export function Resources({
               onChange={(event) => {
                 const bytes = event.currentTarget.files?.[0];
                 upload.reset();
+                uploadSession.current = null;
                 setCleanVersion(null);
                 setFile(
                   bytes ? { bytes, uploadId: crypto.randomUUID() } : null,

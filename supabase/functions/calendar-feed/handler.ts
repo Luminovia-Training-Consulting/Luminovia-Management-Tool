@@ -15,7 +15,6 @@ interface Snapshot {
 
 interface Dependencies {
     snapshot: (hash: string, signal: AbortSignal) => Promise<Snapshot | null>;
-    recheck: (hash: string, signal: AbortSignal) => Promise<boolean>;
 }
 
 const utf8 = new TextEncoder();
@@ -103,6 +102,17 @@ export function renderCalendar(snapshot: Snapshot) {
     return text;
 }
 
+/** Compare the ordered database facts served in the feed, apart from render-time metadata. */
+function sameCalendarFacts(before: Snapshot, current: Snapshot) {
+    return before.label === current.label && before.items.length === current.items.length &&
+        before.items.every((event, index) => {
+            const latest = current.items[index];
+            return event.id === latest.id && event.kind === latest.kind &&
+                event.title === latest.title && event.starts_at === latest.starts_at &&
+                event.ends_at === latest.ends_at && event.time_zone === latest.time_zone;
+        });
+}
+
 export function createCalendarFeedHandler(deps: Dependencies) {
     return async (request: Request) => {
         const unavailable = () =>
@@ -133,10 +143,12 @@ export function createCalendarFeedHandler(deps: Dependencies) {
                 AbortSignal.timeout(10000),
             ]);
             const snapshot = await deps.snapshot(hash, signal);
-            if (!snapshot) return unavailable();
+            if (!snapshot || signal.aborted) return unavailable();
             const body = renderCalendar(snapshot);
-            // A revoked/suspended capability must not survive while the file renders.
-            if (signal.aborted || !await deps.recheck(hash, signal)) {
+            // A still-valid capability can have fewer permitted events after a
+            // role change or cancellation. Recheck the rendered facts as well.
+            const current = await deps.snapshot(hash, signal);
+            if (signal.aborted || !current || !sameCalendarFacts(snapshot, current)) {
                 return unavailable();
             }
             return new Response(body, {

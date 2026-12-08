@@ -343,7 +343,7 @@ it("loads older history once on upward scroll and anchors a viewport that moved 
     finishPage = () => resolve({ data: [olderMessage], error: null });
   });
   rpc.mockImplementation(async (name: string) =>
-    name === "chat_messages_with_mentions" ? page : { data: {}, error: null },
+    name === "chat_history_page" ? page : { data: {}, error: null },
   );
   const anchor = document.querySelector<HTMLElement>(
     '[data-message-id="earlier-39"]',
@@ -353,7 +353,7 @@ it("loads older history once on upward scroll and anchors a viewport that moved 
     () => ({ top: contentTop - pane.scrollTop }) as DOMRect,
   );
   const loads = () =>
-    rpc.mock.calls.filter(([name]) => name === "chat_messages_with_mentions");
+    rpc.mock.calls.filter(([name]) => name === "chat_history_page");
   scroll(80);
   scroll(500);
   expect(loads()).toHaveLength(0);
@@ -362,11 +362,10 @@ it("loads older history once on upward scroll and anchors a viewport that moved 
   contentTop += 210;
   expect(loads()).toEqual([
     [
-      "chat_messages_with_mentions",
+      "chat_history_page",
       expect.objectContaining({
         p_before_id: "earlier-39",
         p_before_at: "2026-01-01T07:21:00.000Z",
-        p_limit: 40,
       }),
     ],
   ]);
@@ -381,7 +380,7 @@ it("offers a manual retry after a temporary history error and stops automatic re
   const { scroll } = historyScroller();
   let requests = 0;
   rpc.mockImplementation(async (name: string) => {
-    if (name === "chat_messages_with_mentions") {
+    if (name === "chat_history_page") {
       requests++;
       return requests === 1
         ? { data: null, error: { message: "Gateway unavailable" }, status: 503 }
@@ -413,8 +412,7 @@ it("continues once when a refresh replaces an in-flight request for older histor
   let olderRequests = 0;
   rpc.mockImplementation(
     async (name: string, params: { p_before_id?: string }) => {
-      if (name !== "chat_messages_with_mentions")
-        return { data: {}, error: null };
+      if (name !== "chat_history_page") return { data: {}, error: null };
       if (!params.p_before_id) return { data: current.pages[0], error: null };
       olderRequests++;
       return olderRequests === 1
@@ -438,7 +436,7 @@ it("continues once when a refresh replaces an in-flight request for older histor
 
 it("removes visible messages when an older history page is denied", async () => {
   rpc.mockImplementation(async (name: string) =>
-    name === "chat_messages_with_mentions"
+    name === "chat_history_page"
       ? { data: null, error: { code: "42501" }, status: 403 }
       : { data: null, error: null },
   );
@@ -735,26 +733,7 @@ it("does not clear an empty unread room offline and retries when connectivity re
 it("hides the retained reply target when a refreshed history page is rejected as stale", async () => {
   vi.spyOn(document, "visibilityState", "get").mockReturnValue("visible");
   rpc.mockImplementation(async (name: string) => {
-    if (name === "chat_messages_with_mentions")
-      return {
-        data: [
-          {
-            id: "latest",
-            room_id: "room",
-            sender_id: "peer",
-            sender_name: "Fictional Peer",
-            body: "Confirmed fictional message",
-            created_at: "2026-01-01T08:00:00Z",
-            edited_at: null,
-            deleted_at: null,
-            document_id: null,
-            reactions: [],
-            content_version: 1,
-          },
-        ],
-        error: null,
-      };
-    if (name === "chat_reply_previews")
+    if (name === "chat_history_page")
       return { data: null, error: { code: "40001" } };
     return { data: null, error: null };
   });

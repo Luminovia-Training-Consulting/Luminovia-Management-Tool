@@ -148,6 +148,7 @@ describe("accounting OpenAPI contracts", () => {
 
   it("accepts omitted pagination fields and the real customer invoice row", () => {
     expect(input(lookup).safeParse({}).success).toBe(true);
+    expect(input(lookup).safeParse({ p_source: "company" }).success).toBe(true);
     expect(
       input(lookup).safeParse({ p_before_at: null, p_before_id: null }).success,
     ).toBe(true);
@@ -172,6 +173,16 @@ describe("accounting OpenAPI contracts", () => {
       invoices: [invoice],
     };
     expect(result(create).safeParse(snapshot).success).toBe(true);
+    expect(
+      input(create).safeParse({
+        p_source: "company",
+        p_invoice_ids: [id],
+        p_request_id: id,
+      }).success,
+    ).toBe(true);
+    expect(
+      result(create).safeParse({ ...snapshot, source: "company" }).success,
+    ).toBe(false);
     expect(
       result(create).safeParse({
         ...snapshot,

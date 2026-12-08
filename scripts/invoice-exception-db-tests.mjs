@@ -23,7 +23,8 @@ await withTestDatabase("invoice_exception", async ({ sql, actor }) => {
         ('${lecturer}','lecturer@example.invalid'), ('${other}','other@example.invalid'),
         ('${finance}','finance@example.invalid');
       insert into public.user_roles(user_id,role) values
-        ('${lecturer}','lecturer'), ('${other}','lecturer'), ('${finance}','management');
+        ('${lecturer}','lecturer'), ('${other}','lecturer'),
+        ('${finance}','management'), ('${finance}','lecturer');
       insert into public.jobs(id,title,customer_name,delivery_type,status,amount,total_amount,currency,rate_unit,terms)
       values ('${cancelledJob}','Cancelled fixture','Fictional Academy','online','draft',200,200,'EUR','fixed_total','Accepted terms'),
              ('${partialJob}','Partial fixture','Fictional Academy','online','filled',400,400,'AUD','fixed_total','Accepted terms');
@@ -84,7 +85,12 @@ await withTestDatabase("invoice_exception", async ({ sql, actor }) => {
       (item) => item.kind === kind,
     );
   const financeReviewKind = "invoice_review_requested";
-  assert.equal((await inbox(finance, financeReviewKind)).length, 2);
+  assert.deepEqual(
+    (await inbox(finance, financeReviewKind)).map(({ href }) => href).sort(),
+    [cancellationReview, partialReview]
+      .map((id) => `/admin/finance?reviewRequest=${id}`)
+      .sort(),
+  );
   assert.deepEqual(await inbox(lecturer, financeReviewKind), []);
   const repeatedCancellationReview = await rpc(
     lecturer,
@@ -93,8 +99,9 @@ await withTestDatabase("invoice_exception", async ({ sql, actor }) => {
   );
   assert.equal(repeatedCancellationReview, cancellationReview);
   assert.equal((await inbox(finance, financeReviewKind)).length, 2);
-  await sql(`delete from public.user_roles where user_id='${finance}' and role='management';
-             insert into public.user_roles(user_id,role) values ('${finance}','lecturer');`);
+  await sql(
+    `delete from public.user_roles where user_id='${finance}' and role='management'`,
+  );
   assert.deepEqual(await inbox(finance, financeReviewKind), []);
   assert.equal(
     await actor(
@@ -242,6 +249,15 @@ await withTestDatabase("invoice_exception", async ({ sql, actor }) => {
   ]);
   const [invoice] = created;
   assert.equal(invoice, created[1]);
+  const submittedReviewKind = "invoice_received_for_review";
+  assert.deepEqual(
+    (await inbox(finance, submittedReviewKind)).map(({ href, title }) => ({
+      href, title,
+    })),
+    [{ href: `/admin/finance?reviewInvoice=${invoice}`, title: "" }],
+  );
+  assert.deepEqual(await inbox(lecturer, submittedReviewKind), []);
+  assert.deepEqual(await inbox(other, submittedReviewKind), []);
   await assert.rejects(
     rpc(lecturer, "submit_exception_invoice", [
       cancelApproval,
@@ -303,6 +319,7 @@ await withTestDatabase("invoice_exception", async ({ sql, actor }) => {
     "approved",
     "Reviewed the exceptional PDF.",
   ]);
+  assert.deepEqual(await inbox(finance, submittedReviewKind), []);
   await rpc(finance, "record_invoice_payment", [
     invoice,
     20,

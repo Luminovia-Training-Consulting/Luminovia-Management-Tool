@@ -215,6 +215,14 @@ const pairs: Record<string, [string, string]> = {
     "Keine Rechnung passt zu deiner Suche oder den gewählten Filtern.",
     "No invoices match your search or selected filters.",
   ],
+  linkedInvoiceUnavailable: [
+    "Diese Rechnung kann derzeit nicht zur Prüfung geöffnet werden.",
+    "This invoice is currently unavailable for review.",
+  ],
+  linkedReviewUnavailable: [
+    "Diese Prüfanforderung ist derzeit nicht verfügbar.",
+    "This review request is currently unavailable.",
+  ],
   exportEarnings: ["Honorare als CSV", "Export earnings CSV"],
   exportInvoices: ["Rechnungen als CSV", "Export invoices CSV"],
   review: ["Rechnung prüfen", "Review invoice"],

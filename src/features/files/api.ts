@@ -8,9 +8,10 @@ import { db } from "../../lib/supabase";
 import { requireOnline } from "../../lib/online";
 import { saveBlob } from "../../lib/blob-download";
 import { queryOptions } from "@tanstack/react-query";
+import type { Session } from "@supabase/supabase-js";
 import { matchesNativeSession } from "../auth/session-cache-boundary";
 
-import type { PortalDocument } from "./schema";
+import { cleanUploadIdentity, type PortalDocument } from "./schema";
 export type { PortalDocument } from "./schema";
 
 /** Requested file context and optional retry/replacement references; the server validates every relationship. */
@@ -22,8 +23,9 @@ export interface UploadContext {
   ownerId?: string;
   replaceId?: string;
   clientId?: string;
-  /** Keep a downloaded file bound to the account that read its bytes. */
+  /** Keep a selected file bound to its initiating account and optional native session. */
   expectedActor?: string;
+  expectedSession?: Session;
   messageOnly?: boolean;
   /** Read scan status through the course reservation projection. */
   courseChat?: boolean;
@@ -81,7 +83,13 @@ export async function uploadDocument(
   if (context.jobId) form.set("job_id", context.jobId);
   if (context.replaceId) form.set("replace_id", context.replaceId);
   if (context.ownerId) form.set("owner_id", context.ownerId);
-  return transferUpload(form, endpoint(), onProgress, context.expectedActor);
+  return transferUpload(
+    form,
+    endpoint(),
+    onProgress,
+    context.expectedActor,
+    context.expectedSession,
+  );
 }
 
 /** Send a company PDF to its dedicated reservation, not the personal file library. */
@@ -145,6 +153,7 @@ export function uploadAcademyCourseMaterial(
   clientId: string,
   onProgress?: (percent: number) => void,
   expectedActor?: string,
+  expectedSession?: Session,
 ) {
   const form = new FormData();
   form.set("file", file);
@@ -155,6 +164,7 @@ export function uploadAcademyCourseMaterial(
     endpoint() + "?mode=academy-material",
     onProgress,
     expectedActor,
+    expectedSession,
   );
 }
 
@@ -302,9 +312,13 @@ async function transferUpload(
   path: string,
   onProgress?: (percent: number) => void,
   expectedActor?: string,
+  expectedSession?: Session,
 ): Promise<PortalDocument> {
   const session = await requireSession();
-  if (expectedActor && session.user.id !== expectedActor)
+  if (
+    (expectedActor && session.user.id !== expectedActor) ||
+    (expectedSession && !matchesNativeSession(expectedSession, session))
+  )
     throw new Error("account_changed");
   const headers = authHeaders(session.access_token);
   return await new Promise((resolve, reject) => {
@@ -323,23 +337,36 @@ async function transferUpload(
     xhr.ontimeout = () => reject(new Error("upload_failed"));
     xhr.onload = async () => {
       try {
-        const result = JSON.parse(xhr.responseText);
-        // Neither HTTP 2xx nor an existing document row alone confirms validation.
-        // Only the explicit validated status completes the upload.
-        if (
-          xhr.status >= 200 &&
-          xhr.status < 300 &&
-          result.document?.status === "clean"
-        ) {
-          // A completed upload belongs to the account whose token sent it.
+        const result = JSON.parse(xhr.responseText) as {
+          document?: PortalDocument;
+          error?: unknown;
+        } | null;
+        if (xhr.status >= 200 && xhr.status < 300) {
+          if (
+            !result?.document ||
+            !cleanUploadIdentity.safeParse(result).success
+          ) {
+            reject(new Error("upload_failed"));
+            return;
+          }
+          // Hand the exact clean version only to the same native session that sent it.
           const { data, error } = await db().auth.getSession();
-          if (error || data.session?.user.id !== session.user.id) {
+          if (error || !matchesNativeSession(session, data.session)) {
             reject(new Error("account_changed"));
             return;
           }
           onProgress?.(100);
           resolve(result.document);
-        } else reject(new Error(result.error ?? "upload_failed"));
+        } else {
+          const code = result?.error;
+          reject(
+            new Error(
+              typeof code === "string" && /^[a-z][a-z0-9_]{0,63}$/.test(code)
+                ? code
+                : "upload_failed",
+            ),
+          );
+        }
       } catch {
         reject(new Error("upload_failed"));
       }

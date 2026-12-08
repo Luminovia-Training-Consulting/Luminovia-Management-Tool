@@ -60,13 +60,14 @@ function show(gross = false, companyView = false, personalView = false) {
     pages: [{ items: [], has_more: false }],
     pageParams: [null],
   });
-  client.setQueryData(
-    [...accountingKeys.all("teacher"), "invoices", "customer"],
-    {
-      pages: [{ items: [], has_more: false }],
-      pageParams: [null],
-    },
-  );
+  for (const source of ["customer", "company"])
+    client.setQueryData(
+      [...accountingKeys.all("teacher"), "invoices", source],
+      {
+        pages: [{ items: [], has_more: false }],
+        pageParams: [null],
+      },
+    );
   client.setQueryData(
     [...accountingKeys.all("teacher"), "customer-claims"],
     [],
@@ -103,8 +104,8 @@ afterEach(async () => {
   onlineManager.setOnline(true);
   await i18n.changeLanguage("de");
 });
-it("starts company accounts on company invoices without unlocking invoice registration", () => {
-  show(false, true);
+it("keeps a dual-role firm's accounting tab separate from platform invoice management", () => {
+  show(true, true);
   expect(document.getElementById("accounting-source")).toHaveValue("customer");
   expect(
     screen.queryByRole("button", {

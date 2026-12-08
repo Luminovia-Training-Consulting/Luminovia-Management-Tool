@@ -90,11 +90,9 @@ beforeEach(async () => {
         ? state.denied
           ? { data: null, error: { code: "42501" } }
           : { data: state.pins, error: null }
-        : name === "chat_messages_with_mentions"
+        : name === "chat_history_page"
           ? { data: [message], error: null }
-          : name === "chat_reply_previews"
-            ? { data: {}, error: null }
-            : { data: null, error: null },
+          : { data: null, error: null },
     );
   vi.stubGlobal("requestAnimationFrame", (cb: FrameRequestCallback) =>
     setTimeout(cb, 0),
@@ -117,11 +115,9 @@ it("awaits pin confirmation, shows current context, navigates and unpins", async
         })
       : name === "chat_topic_pinned_messages"
         ? Promise.resolve({ data: state.pins, error: null })
-        : name === "chat_messages_with_mentions"
+        : name === "chat_history_page"
           ? Promise.resolve({ data: [message], error: null })
-          : name === "chat_reply_previews"
-            ? Promise.resolve({ data: {}, error: null })
-            : Promise.resolve({ data: null, error: null }),
+          : Promise.resolve({ data: null, error: null }),
   );
   view();
   await user.click(

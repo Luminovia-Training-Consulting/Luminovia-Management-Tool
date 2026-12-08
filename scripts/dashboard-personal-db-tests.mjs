@@ -142,12 +142,12 @@ await withTestDatabase("dashboard_personal", async ({sql, actor}) => {
         title,
         starts,
         ends,
-        {released = false, cancelled = false} = {},
+        {released = false, cancelled = false, courseRun = null} = {},
     ) {
         const job = randomUUID(),
             claim = randomUUID(),
             session = randomUUID();
-        await sql(`insert into public.jobs(id,title,customer_name,delivery_type,status,location,amount,currency,rate_unit,total_amount,terms) values(${q(job)},${q(title)},'Fictional teaching client','online','filled','https://example.invalid/class',100,'EUR','fixed_total',100,'Fictional terms');
+        await sql(`insert into public.jobs(id,title,customer_name,delivery_type,status,location,amount,currency,rate_unit,total_amount,terms,course_run_id) values(${q(job)},${q(title)},'Fictional teaching client','online','filled','https://example.invalid/class',100,'EUR','fixed_total',100,'Fictional terms',${courseRun ? q(courseRun) : "null"});
       insert into public.job_claims(id,job_id,lecturer_id,idempotency_key,status,amount,currency,rate_unit,total_amount,terms,terms_version) values(${q(claim)},${q(job)},${q(who)},${q(randomUUID())},${q(cancelled ? "cancelled" : "confirmed")},100,'EUR','fixed_total',100,'Fictional terms',1);
       insert into public.assignment_sessions(id,claim_id,lecturer_id,starts_at,ends_at,released_at) values(${q(session)},${q(claim)},${q(who)},${starts},${ends},${released ? "now()" : "null"});`);
         const result = {job, claim, session};
@@ -290,6 +290,62 @@ await withTestDatabase("dashboard_personal", async ({sql, actor}) => {
                     ),
                     "0",
                 );
+            }
+        },
+    );
+    await check(
+        "Shared teaching-day slots retain stable bounded previews and exact current file totals",
+        async () => {
+            const [organisation, template, run, nextSession] = Array.from({length: 4}, randomUUID);
+            await sql(`insert into public.organisations(id,name) values (${q(organisation)},'Fictional teaching company');
+                insert into public.course_templates(id,title) values (${q(template)},'Fictional teaching template');
+                insert into public.course_runs(id,template_id,organisation_id)
+                  values (${q(run)},${q(template)},${q(organisation)});
+                insert into private.course_preparation_items(run_id,label,done)
+                  values (${q(run)},'First check',true),(${q(run)},'Second check',false);`);
+            await rpc(admin, "set_company_premium", [q(organisation), "true", "0", q(randomUUID())]);
+            const block = await assignment(teacher, "Own split teaching block",
+                `${day}+interval '15 hours'`, `${day}+interval '16 hours'`, {courseRun: run});
+            const jobDocs = Array.from({length: 23}, randomUUID);
+            const courseDocs = Array.from({length: 13}, randomUUID);
+            const versions = courseDocs.map(() => randomUUID());
+            await sql(`insert into public.assignment_sessions(id,claim_id,lecturer_id,starts_at,ends_at)
+                values (${q(nextSession)},${q(block.claim)},${q(teacher)},${day}+interval '16 hours',${day}+interval '17 hours');
+              insert into public.documents(id,owner_id,uploaded_by,scope,kind,job_id,original_name,mime_type,size_bytes,status,client_id,created_at)
+                select item.id,${q(teacher)},${q(teacher)},'job_after','material',${q(block.job)},
+                  'Job material '||item.rank,'application/pdf',1,
+                  case when item.rank=1 then 'quarantined' else 'clean' end,gen_random_uuid(),${day}+item.rank*interval '1 second'
+                from unnest(array[${jobDocs.map(q).join(",")}]::uuid[]) with ordinality item(id,rank);
+              insert into public.documents(id,owner_id,uploaded_by,scope,kind,original_name,mime_type,size_bytes,status,client_id)
+                select item.id,${q(admin)},${q(admin)},'personal','material',
+                  'Course material '||item.rank,'application/pdf',1,'clean',gen_random_uuid()
+                from unnest(array[${courseDocs.map(q).join(",")}]::uuid[]) with ordinality item(id,rank);
+              insert into public.document_versions(id,document_id,uploaded_by,client_id,version,object_path,original_name,mime_type,size_bytes,status,sha256)
+                select item.id,item.document_id,${q(admin)},gen_random_uuid(),1,'tests/'||item.id,
+                  'Course material '||item.rank,'application/pdf',1,'clean',repeat('a',64)
+                from unnest(array[${versions.map(q).join(",")}]::uuid[], array[${courseDocs.map(q).join(",")}]::uuid[])
+                  with ordinality item(id,document_id,rank);
+              insert into private.course_resources(run_id,version_id,audience,category,created_by,created_at,removed_at)
+                select ${q(run)},item.id,'all','material',${q(admin)},${day}+item.rank*interval '1 second',
+                  case when item.rank=1 then ${day} end
+                from unnest(array[${versions.map(q).join(",")}]::uuid[]) with ordinality item(id,rank);`);
+            const blockSlots = async () => (await rpc(teacher, "teaching_day")).sessions
+                .filter(({job_id}) => job_id === block.job);
+            const slots = await blockSlots();
+            assert.deepEqual(slots.map(({id}) => id), [block.session, nextSession]);
+            for (const slot of slots) {
+                assert.equal(slot.document_count, 22);
+                assert.deepEqual(slot.documents.map(({id}) => id), jobDocs.slice(1, 21));
+                assert.equal(slot.course_resource_count, 12);
+                assert.deepEqual(slot.course_resources.map(({version_id}) => version_id), versions.slice(1, 11));
+                assert.deepEqual(slot.shared_preparation, {done: 1, total: 2});
+            }
+            await sql(`update public.documents set deleted_at=now() where id in (${q(jobDocs[1])},${q(courseDocs[1])})`);
+            for (const slot of await blockSlots()) {
+                assert.equal(slot.document_count, 21);
+                assert.deepEqual(slot.documents.map(({id}) => id), jobDocs.slice(2, 22));
+                assert.equal(slot.course_resource_count, 11);
+                assert.deepEqual(slot.course_resources.map(({version_id}) => version_id), versions.slice(2, 12));
             }
         },
     );

@@ -3,12 +3,16 @@ import "./h5p-playback-i18n";
 import { useEffect, useId, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
+import type { Session } from "@supabase/supabase-js";
 import { ErrorState, Field, Loading, Notice } from "../../components/common";
 import { Button } from "../../components/ui/button";
 import { Dialog } from "../../components/ui/dialog";
 import { requireOnline, useOnline } from "../../lib/online";
 import { db } from "../../lib/supabase";
+import { useAuth } from "../auth/auth-context";
+import { checkedMutationSession } from "../auth/mutation-session";
 import { downloadCourseArchive, uploadCourseArchive } from "../files/api";
+import { saveCourseH5pProgress } from "./api";
 import {
   h5pCatalogue,
   type CourseH5pPackage,
@@ -22,6 +26,7 @@ type Launch = {
   title: string;
   practice: boolean;
   session: string;
+  authSession: Session;
   url: URL;
   assets: H5pPlayback["assets"];
 };
@@ -48,7 +53,7 @@ function runtimeHost() {
 async function courseH5pAction(
   course: string,
   version: string,
-  action: "publish" | "withdraw" | "progress",
+  action: "publish" | "withdraw",
   payload: Record<string, unknown>,
 ) {
   requireOnline();
@@ -155,6 +160,7 @@ export function CourseH5pPlayback({
 }) {
   const { t } = useTranslation("learning");
   const formId = useId();
+  const { session: initiatingSession } = useAuth();
   const host = runtimeHost();
   const online = useOnline();
   const cache = useQueryClient();
@@ -223,6 +229,10 @@ export function CourseH5pPlayback({
   const open = useMutation({
     mutationFn: async (item: CourseH5pPackage) => {
       if (!host) throw new Error("h5p_runtime_not_configured");
+      const { session: expected } = await checkedMutationSession(
+        actor,
+        initiatingSession,
+      );
       const blob = await downloadCourseArchive(
         "h5p",
         course,
@@ -234,6 +244,10 @@ export function CourseH5pPlayback({
       ).readH5pPlayback(blob);
       if (item.sha256 !== prepared.sha256 || item.title !== prepared.title)
         throw new Error("h5p_version_changed");
+      const { session: authSession } = await checkedMutationSession(
+        actor,
+        expected,
+      );
       const session = crypto.randomUUID();
       const url = new URL(`https://${session}.${host}/h5p/`);
       url.searchParams.set("session", session);
@@ -242,6 +256,7 @@ export function CourseH5pPlayback({
         title: item.title,
         practice: item.practice === true,
         session,
+        authSession,
         url,
         assets: prepared.assets,
       };
@@ -249,8 +264,15 @@ export function CourseH5pPlayback({
     onSuccess: setLaunch,
   });
   const progress = useMutation({
-    mutationFn: ({ id, data }: { id: string; data: H5pProgress }) =>
-      courseH5pAction(course, id, "progress", data),
+    mutationFn: ({
+      id,
+      authSession,
+      data,
+    }: {
+      id: string;
+      authSession: Session;
+      data: H5pProgress;
+    }) => saveCourseH5pProgress(actor, authSession, course, id, data),
     onSuccess: () => cache.invalidateQueries({ queryKey: key }),
   });
 
@@ -371,6 +393,7 @@ export function CourseH5pPlayback({
                         if (!launch.practice || data.completed)
                           progress.mutate({
                             id: launch.id,
+                            authSession: launch.authSession,
                             data: launch.practice
                               ? { completed: true, score: null }
                               : data,

@@ -7,6 +7,7 @@ import {
   useQueryClient,
 } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
+import type { Session } from "@supabase/supabase-js";
 import { useTranslation } from "react-i18next";
 import {
   ErrorState,
@@ -20,6 +21,8 @@ import { Dialog } from "../../components/ui/dialog";
 import { requireOnline, useOnline } from "../../lib/online";
 import { canRetryNextPage, throwPagedReadError } from "../../lib/paged-read";
 import { db } from "../../lib/supabase";
+import { useAuth } from "../auth/auth-context";
+import { checkedMutationSession } from "../auth/mutation-session";
 import {
   courseMaterialLibraryKey,
   courseWorkspaceKey,
@@ -168,13 +171,26 @@ async function saveMaterialMetadata(
   material: Material,
   metadata: MaterialMetadata,
   revision = material.metadata_revision,
+  expectedSession?: Session,
 ) {
   requireOnline();
-  const { error } = await db().rpc("set_course_material_metadata", {
-    p_resource_id: material.id,
-    p_expected_revision: revision,
-    p_metadata: metadata,
-  });
+  const checked = expectedSession
+    ? await checkedMutationSession(expectedSession.user.id, expectedSession)
+    : null;
+  const request = (checked?.client ?? db()).rpc(
+    "set_course_material_metadata",
+    {
+      p_resource_id: material.id,
+      p_expected_revision: revision,
+      p_metadata: metadata,
+    },
+  );
+  const { error } = await (checked
+    ? request.setHeader(
+        "Authorization",
+        `Bearer ${checked.session.access_token}`,
+      )
+    : request);
   if (error) throw error;
 }
 
@@ -526,6 +542,7 @@ async function copyCourseMaterial({
   target,
   requestId,
   copyMetadata,
+  session,
 }: {
   actor: string;
   academy: boolean;
@@ -533,6 +550,7 @@ async function copyCourseMaterial({
   target: string;
   requestId: string;
   copyMetadata: boolean;
+  session: Session;
 }) {
   if (!courseAudiences.includes(material.audience))
     throw new Error("invalid_material_audience");
@@ -540,6 +558,7 @@ async function copyCourseMaterial({
     { kind: "resource", id: material.id },
     AbortSignal.timeout(30_000),
     actor,
+    session,
   );
   if (bytes.size === 0 || bytes.size > 10 * 1024 * 1024)
     throw new Error("file_size");
@@ -554,12 +573,14 @@ async function copyCourseMaterial({
         requestId,
         undefined,
         actor,
+        session,
       )
     : await uploadDocument(file, {
         scope: "personal",
         kind: "material",
         clientId: requestId,
         expectedActor: actor,
+        expectedSession: session,
       });
   const version = document.current_version_id;
   if (document.status !== "clean" || !version)
@@ -571,6 +592,7 @@ async function copyCourseMaterial({
     material.audience,
     "material",
     academy,
+    session,
   );
   if (copyMetadata && material.metadata) {
     const metadata = { ...material.metadata };
@@ -578,7 +600,12 @@ async function copyCourseMaterial({
     delete metadata.library_master;
     // A new destination may pin a different competency framework.
     delete metadata.competencies;
-    await saveMaterialMetadata({ ...material, id: shareId }, metadata, 0);
+    await saveMaterialMetadata(
+      { ...material, id: shareId },
+      metadata,
+      0,
+      session,
+    );
   }
   return shareId;
 }
@@ -597,6 +624,7 @@ function MaterialReuse({
 }) {
   const { t } = useTranslation("learning");
   const online = useOnline();
+  const { session: signedInSession } = useAuth();
   const cache = useQueryClient();
   const fieldId = useId();
   const [search, setSearch] = useState("");
@@ -604,7 +632,11 @@ function MaterialReuse({
   const [choice, setChoice] = useState("");
   const [copyMetadata, setCopyMetadata] = useState(false);
   const [independent, setIndependent] = useState(false);
-  const copyRequest = useRef<{ target: string; id: string } | null>(null);
+  const copyRequest = useRef<{
+    target: string;
+    id: string;
+    session: Session;
+  } | null>(null);
   const targets = useQuery({
     queryKey: [
       ...courseMaterialLibraryKey(actor),
@@ -633,15 +665,26 @@ function MaterialReuse({
     mutationFn: async (target: string) => {
       requireOnline();
       if (independent) {
-        if (copyRequest.current?.target !== target)
-          copyRequest.current = { target, id: crypto.randomUUID() };
+        const previous =
+          copyRequest.current?.target === target ? copyRequest.current : null;
+        const { session } = await checkedMutationSession(
+          actor,
+          previous?.session ?? signedInSession,
+        );
+        const request = previous ?? {
+          target,
+          id: crypto.randomUUID(),
+          session,
+        };
+        copyRequest.current = request;
         return copyCourseMaterial({
           actor,
           academy,
           material,
           target,
-          requestId: copyRequest.current.id,
+          requestId: request.id,
           copyMetadata,
+          session,
         });
       }
       const { data, error } = await db().rpc("reuse_course_material", {

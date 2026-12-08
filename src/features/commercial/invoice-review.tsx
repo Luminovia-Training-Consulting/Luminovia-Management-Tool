@@ -116,11 +116,17 @@ export function MyInvoiceReviewRequests({
 }
 
 /** Let only finance managers record a review note; never alter accepted totals or payment state. */
-export function InvoiceReviewQueue({ actor }: { actor: string }) {
+export function InvoiceReviewQueue({
+  actor,
+  request,
+}: {
+  actor: string;
+  request?: string;
+}) {
   const { t, i18n } = useTranslation("commercial");
   const { t: settlementText } = useTranslation("invoiceSettlement");
   const cache = useQueryClient();
-  const queue = useQuery(invoiceReviewCasesQuery(actor));
+  const queue = useQuery(invoiceReviewCasesQuery(actor, request));
   const [notes, setNotes] = useState<Record<string, string>>({});
   const [summaries, setSummaries] = useState<
     Record<string, { text: string; openCents?: number }>
@@ -150,7 +156,8 @@ export function InvoiceReviewQueue({ actor }: { actor: string }) {
 
   if (queue.isPending) return <Loading />;
   if (queue.isError) return <ErrorState retry={() => void queue.refetch()} />;
-  if (!queue.data.length) return null;
+  if (!queue.data.length)
+    return request ? <Notice>{t("linkedReviewUnavailable")}</Notice> : null;
   return (
     <section className="panel invoice-review-queue">
       <h2>{t("invoiceReviewQueue")}</h2>

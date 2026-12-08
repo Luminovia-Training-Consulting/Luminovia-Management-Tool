@@ -4,7 +4,10 @@ import { SessionScroll } from "../../components/session-scroll";
 import { currencyCodes } from "../../lib/currencies.ts";
 import { useRequestKey } from "../../lib/request-key";
 import { CompanyJobDeletions } from "../deletions/deletions";
-import { CompanyDispatchSettings } from "../operations/company-dispatch-settings";
+import {
+  CompanyDispatchEditor,
+  CompanyDispatchSettings,
+} from "../operations/company-dispatch-settings";
 import { CompanyParticipantsPanel } from "../operations/company-participants";
 import { CompanyLecturers } from "../operations/company-lecturers";
 import { companyLecturersQuery } from "../operations/data";
@@ -22,7 +25,7 @@ import { parseClientRequestId } from "./client-request-link";
  */
 import { useMemo, useState } from "react";
 import { useDeadlineClock } from "../../lib/deadline-clock";
-import { Link, useSearchParams } from "react-router-dom";
+import { Link, useLocation, useSearchParams } from "react-router-dom";
 import "../learning/i18n";
 import { CoursePhaseFilter } from "../learning/course-phase-filter";
 import {
@@ -42,6 +45,7 @@ import { useTranslation } from "react-i18next";
 import { DateTime } from "luxon";
 import { Building2, CalendarDays, Plus, Trash2, UserRound } from "lucide-react";
 import { useAuth } from "../auth/auth-context";
+import { checkedMutationSession } from "../auth/mutation-session";
 import { sessionCacheBoundary } from "../auth/session-cache-boundary";
 import { profileQuery, topicsQuery } from "../../lib/queries";
 import { db } from "../../lib/supabase";
@@ -165,6 +169,7 @@ function RequestForm({
   const { t } = useTranslation("platform");
   const { t: common, i18n } = useTranslation();
   const online = useOnline();
+  const { session } = useAuth();
   const client = useQueryClient();
   const topics = useQuery(topicsQuery);
   const [invalidSessions, setInvalidSessions] = useState(false);
@@ -271,6 +276,7 @@ function RequestForm({
         )?.total ?? null;
       if (!own_lecturers_only && gross_total_amount === null)
         throw new Error("invalid_budget");
+      let dispatch = await checkedMutationSession(actor, session);
       // The scanner and idempotent file reservation belong to the existing
       // gateway. Only send its confirmed exact clean version with the request.
       if (material) {
@@ -279,11 +285,13 @@ function RequestForm({
           kind: "material",
           clientId: material.clientId,
           expectedActor: actor,
+          expectedSession: dispatch.session,
         }).catch(() => {
           throw new Error("request_material_upload_failed");
         });
         if (document.status !== "clean" || !document.current_version_id)
           throw new Error("request_material_upload_failed");
+        dispatch = await checkedMutationSession(actor, dispatch.session);
         cleanedBrief = {
           ...cleanedBrief,
           documents: [
@@ -301,15 +309,14 @@ function RequestForm({
       };
       const signature = JSON.stringify([organisation, payload, cleanedBrief]);
       const retryId = retry.forInput(signature);
-      const { data, error } = await db().rpc(
-        "create_client_request_with_brief",
-        {
+      const { data, error } = await dispatch.client
+        .rpc("create_client_request_with_brief", {
           p_organisation_id: organisation,
           p_payload: payload,
           p_brief: cleanedBrief,
           p_client_id: retryId,
-        },
-      );
+        })
+        .setHeader("Authorization", `Bearer ${dispatch.session.access_token}`);
       if (error || !data) throw error ?? new Error("unconfirmed");
     },
     onSuccess: async () => {
@@ -824,6 +831,8 @@ export function ClientPortalPage() {
   const { session } = useAuth();
   const actor = session!.user.id;
   const online = useOnline();
+  const { hash } = useLocation();
+  const linkedCompanyContact = hash === "#company-dispatch";
   const [params, setParams] = useSearchParams();
   const linkedRequest = parseClientRequestId(params.get("request"));
   const linkedCompany = z
@@ -844,7 +853,7 @@ export function ClientPortalPage() {
   );
   const orgs = useQuery({
     ...clientOrganisationsQuery(actor),
-    enabled: eligible && !linkedRequest,
+    enabled: eligible && (linkedCompanyContact || !linkedRequest),
   });
   const [selectedOrganisation, setOrganisation] = useState("");
   // Exact links without a company use the actor's whole permitted scope.
@@ -852,18 +861,19 @@ export function ClientPortalPage() {
     linkedCompany ?? (linkedRequest ? "" : selectedOrganisation);
   const requests = useQuery({
     ...clientRequestsQuery(actor, organisation || null, linkedRequest),
-    enabled: eligible,
+    enabled: eligible && !linkedCompanyContact,
     refetchInterval: 30000,
   });
   const spend = useQuery({
     ...clientSpendQuery(actor),
-    enabled: eligible && !linkedRequest,
+    enabled: eligible && !linkedRequest && !linkedCompanyContact,
   });
   const monthly = useQuery({
     ...companyMonthlySpendingQuery(actor, organisation || null),
     enabled: Boolean(
       eligible &&
       !linkedRequest &&
+      !linkedCompanyContact &&
       access.data?.can_request &&
       !access.data?.can_manage_gross,
     ),
@@ -894,6 +904,38 @@ export function ClientPortalPage() {
   if (access.isPending) return <Loading />;
   if (access.isError) return <ErrorState retry={() => void access.refetch()} />;
   if (!eligible) return <PageNotFound />;
+  if (linkedCompanyContact) {
+    const contactCompany = orgs.isSuccess
+      ? orgs.data.find(({ id }) => id === linkedCompany)
+      : undefined;
+    return (
+      <>
+        <PageHeading
+          title={contactCompany?.name ?? t("clientPortal")}
+          action={
+            <Button asChild variant="secondary">
+              <Link to="/client">{t("clientPortal")}</Link>
+            </Button>
+          }
+        />
+        {orgs.isError ? (
+          <ErrorState retry={() => void orgs.refetch()} />
+        ) : orgs.isPending ? (
+          <Loading />
+        ) : contactCompany ? (
+          <section id="company-dispatch" className="panel">
+            <CompanyDispatchEditor
+              key={`${actor}:${contactCompany.id}`}
+              actor={actor}
+              organisationId={contactCompany.id}
+            />
+          </section>
+        ) : (
+          <Notice>{t("linkedCompanyContactUnavailable")}</Notice>
+        )}
+      </>
+    );
+  }
   if (linkedRequest) {
     const request = requests.data?.find((row) => row.id === linkedRequest);
     return (

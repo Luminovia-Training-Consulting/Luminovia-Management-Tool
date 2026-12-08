@@ -125,12 +125,10 @@ it("binds the target to stable failed retries and blocks sending when the origin
   page.client.clear();
 });
 
-it("fails the whole history page if membership is revoked before the reply projection", async () => {
+it("keeps a denied history and reply snapshot out of the cache", async () => {
   const { chatMessagesQuery } = await import("./api");
   fake.rpc.mockImplementation(async (name: string) => {
-    if (name === "chat_messages_with_mentions")
-      return { data: [parent], error: null };
-    if (name === "chat_reply_previews")
+    if (name === "chat_history_page")
       return { data: null, error: { code: "42501" } };
     throw new Error(`Unexpected RPC ${name}`);
   });
@@ -140,10 +138,11 @@ it("fails the whole history page if membership is revoked before the reply proje
   await expect(
     client.fetchInfiniteQuery(chatMessagesQuery("viewer", "room", "")),
   ).rejects.toMatchObject({ code: "42501" });
-  expect(fake.rpc).toHaveBeenCalledWith("chat_reply_previews", {
+  expect(fake.rpc).toHaveBeenCalledExactlyOnceWith("chat_history_page", {
     p_room_id: "room",
-    p_message_ids: ["parent"],
-    p_versions: [1],
+    p_before_at: null,
+    p_before_id: null,
+    p_search: "",
   });
   expect(
     client.getQueryData(["chat-messages", "viewer", "room", ""]),

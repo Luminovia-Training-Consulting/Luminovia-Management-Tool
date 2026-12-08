@@ -29,13 +29,17 @@ await withTestDatabase("shared_schedule_amendments", async (database) => {
   console.log(
     "PASS billable days follow the course zone and duration follows actual elapsed time",
   );
-  await verifySchedule(database, false);
+  await verifySchedule(database, false, true);
 });
 await withTestDatabase("historical_shared_schedule", async (database) => {
   await verifySchedule(database, true);
 }, { migrationsThrough: "20261207084557" });
 
-async function verifySchedule({ sql, actor }, positionsInOneOffer) {
+async function verifySchedule(
+  { sql, actor },
+  positionsInOneOffer,
+  standardScheduleNotice = false,
+) {
   const [manager, first, second, learner, outsider, company, template, run,
     customer, customerPeer, foreignCustomer, foreignCompany, operations] =
     Array.from({ length: 13 }, randomUUID);
@@ -606,14 +610,13 @@ async function verifySchedule({ sql, actor }, positionsInOneOffer) {
     ),
     "enrolled",
   );
-  const inbox = await rpc(learner, "notification_inbox", false, null, null, 20);
-  assert(
-    inbox.items.some(
-      (notice) =>
-        notice.kind === "course_schedule_changed" &&
-        notice.href === `/courses/${run}/workspace`,
-    ),
-  );
+  const scheduleHref = `/courses/${run}/workspace${standardScheduleNotice ? "#course-schedule" : ""}`;
+  const scheduleNotice = async () =>
+    (await rpc(learner, "notification_inbox", false, null, null, 20)).items.find(
+      ({ kind }) => kind === "course_schedule_changed",
+    );
+  const premiumNotice = await scheduleNotice();
+  assert.equal(premiumNotice?.href, scheduleHref);
   console.log(
     "PASS joint consent, calendar conflict rollback, concurrent apply, retained IDs, compensation and enrolment notice",
   );
@@ -796,6 +799,13 @@ async function verifySchedule({ sql, actor }, positionsInOneOffer) {
   });
   await act(manager, remainder, "submit");
   await approve(remainder, await siblingOf(remainder));
+  if (standardScheduleNotice) {
+    await actor(
+      learner,
+      `select public.mark_notifications(array[${q(premiumNotice.id)}]::uuid[],null,true)`,
+    );
+    assert.ok((await scheduleNotice())?.read_at);
+  }
   await act(manager, remainder, "apply");
   const extended = await schedule();
   assert.equal(extended.length, 3);
@@ -815,14 +825,25 @@ async function verifySchedule({ sql, actor }, positionsInOneOffer) {
   console.log(
     "PASS a started shared course can amend future sessions while retaining original allocations and attendance evidence",
   );
-  await rpc(manager, "set_company_premium", company, false, 1, randomUUID());
-  assert.equal(
-    (
-      await rpc(learner, "notification_inbox", false, null, null, 20)
-    ).items.some((notice) => notice.kind === "course_schedule_changed"),
-    false,
-  );
-  console.log(
-    "PASS retained attendance blocks the move and paused access hides the course notice",
-  );
+  if (standardScheduleNotice) {
+    const updated = await scheduleNotice();
+    assert.equal(updated?.id, premiumNotice.id);
+    assert.equal(updated.href, scheduleHref);
+    assert.equal(updated.read_at, null);
+    await rpc(manager, "set_company_premium", company, false, 1, randomUUID());
+    assert.deepEqual(await scheduleNotice(), updated);
+    const workspace = await rpc(learner, "course_workspace", run);
+    assert.equal(workspace.lms_enabled, false);
+    assert.equal(workspace.sessions.length, extended.length);
+    await sql(`update public.course_enrolments set status = 'removed'
+      where course_run_id = ${q(run)} and user_id = ${q(learner)}`);
+    assert.equal(await scheduleNotice(), undefined);
+    console.log(
+      "PASS course dates stay linked after downgrade to Standard and removal hides the notice",
+    );
+  } else {
+    await rpc(manager, "set_company_premium", company, false, 1, randomUUID());
+    assert.equal(await scheduleNotice(), undefined);
+    console.log("PASS the historical Premium-only notice hides dates when Premium is paused");
+  }
 }

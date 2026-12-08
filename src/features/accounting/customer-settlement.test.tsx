@@ -60,6 +60,7 @@ function renderPanel() {
   return render(
     <QueryClientProvider client={client}>
       <CustomerSettlementPanel
+        company={false}
         actor="fixture"
         invoice={invoice}
         onDenied={vi.fn()}

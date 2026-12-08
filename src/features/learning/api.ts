@@ -8,10 +8,12 @@ import { db } from "../../lib/supabase";
 import { throwPagedReadError } from "../../lib/paged-read";
 import { requireOnline, useOnline } from "../../lib/online";
 import { matchesNativeSession } from "../auth/session-cache-boundary";
+import { checkedMutationSession } from "../auth/mutation-session";
 import type { WorkspaceAttendanceHistory } from "./attendance-schema";
 import type { CompletionPinnedPolicy } from "./course-completion-policy-schema";
 import type { CourseCurriculum } from "./course-authoring-schema";
 import type { scormCommitPayload } from "./scorm-runtime-schema";
+import type { H5pProgress } from "./h5p-playback-schema";
 import { courseWorkspaceNavigationSchema } from "./course-workspace-navigation-schema";
 import {
   gradebookPageSize,
@@ -447,26 +449,7 @@ export async function courseAction(
   };
 }
 
-/** Publish the exact server-validated version through the dedicated teaching permission. */
-async function shareAcademyCourseMaterial(
-  run: string,
-  version: string,
-  audience: string,
-  category: string,
-) {
-  requireOnline();
-  const { data, error } = await db().rpc("academy_course_material_action", {
-    p_run_id: run,
-    p_action: "resource_share",
-    p_id: version,
-    p_audience: audience,
-    p_category: category,
-  });
-  if (error || !data?.id) throw error ?? new Error("unconfirmed");
-  return data as { id: string };
-}
-
-/** Publish the reviewed exact version for the actor who selected its audience. */
+/** Publish the exact clean version under the checked account and upload session. */
 export async function publishCourseMaterial(
   actor: string,
   run: string,
@@ -474,20 +457,33 @@ export async function publishCourseMaterial(
   audience: string,
   category: string,
   academy: boolean,
+  expectedSession: Session | null,
 ) {
   requireOnline();
-  const { data, error } = await db().auth.getSession();
-  if (error || data.session?.user.id !== actor)
-    throw new Error("account_changed");
-  const share = academy
-    ? await shareAcademyCourseMaterial(run, version, audience, category)
-    : await courseAction(run, "resource_share", {
-        version_id: version,
-        audience,
-        category,
+  const { client, session } = await checkedMutationSession(
+    actor,
+    expectedSession,
+  );
+  const request = academy
+    ? client.rpc("academy_course_material_action", {
+        p_run_id: run,
+        p_action: "resource_share",
+        p_id: version,
+        p_audience: audience,
+        p_category: category,
+      })
+    : client.rpc("course_workspace_action", {
+        p_run_id: run,
+        p_action: "resource_share",
+        p_payload: { version_id: version, audience, category },
+        p_expected_version: 0,
       });
-  if (!share?.id) throw new Error("unconfirmed");
-  return share.id;
+  const { data, error } = await request.setHeader(
+    "Authorization",
+    `Bearer ${session.access_token}`,
+  );
+  if (error || !data?.id) throw error ?? new Error("unconfirmed");
+  return data.id as string;
 }
 
 /** Only the current author can withdraw their exact course share. */
@@ -564,13 +560,18 @@ export async function readPortalDocument(
   request: PortalDocumentRequest,
   signal?: AbortSignal,
   actor?: string,
+  expectedSession?: Session,
 ) {
   requireOnline();
   const client = db();
   const initial = await client.auth.getSession();
   const before = initial.data.session;
   if (initial.error || !before) throw new Error("authentication_required");
-  if (actor && before.user.id !== actor) throw new Error("account_changed");
+  if (
+    (actor && before.user.id !== actor) ||
+    (expectedSession && !matchesNativeSession(expectedSession, before))
+  )
+    throw new Error("account_changed");
   const response = await fetch(
     `${import.meta.env.VITE_SUPABASE_URL}/functions/v1/course-documents`,
     {
@@ -631,6 +632,29 @@ export async function saveCourseScormRuntime(
   if (saved.error || saved.data !== input.p_expected_revision + 1)
     throw new Error("SCORM save not confirmed");
   return saved.data;
+}
+
+/** Record an H5P frame's progress only under the learner session that opened it. */
+export async function saveCourseH5pProgress(
+  actor: string,
+  initiatingSession: Session,
+  course: string,
+  version: string,
+  progress: H5pProgress,
+) {
+  const { client, session } = await checkedMutationSession(
+    actor,
+    initiatingSession,
+  );
+  const { data, error } = await client
+    .rpc("course_h5p_action", {
+      p_run_id: course,
+      p_version_id: version,
+      p_action: "progress",
+      p_payload: progress,
+    })
+    .setHeader("Authorization", `Bearer ${session.access_token}`);
+  if (error || data !== true) throw error ?? new Error("h5p_action_failed");
 }
 
 /** Downloads protected exact facts or bytes with a filename chosen by the caller. */

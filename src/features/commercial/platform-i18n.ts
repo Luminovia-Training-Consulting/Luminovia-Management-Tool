@@ -125,6 +125,10 @@ const pairs: Record<string, [string, string]> = {
     "Die verlinkte Anfrage ist nicht verfügbar.",
     "The linked request is unavailable.",
   ],
+  linkedCompanyContactUnavailable: [
+    "Die Kontakte des verlinkten Unternehmens sind nicht verfügbar.",
+    "The linked company’s contacts are unavailable.",
+  ],
   noRequests: ["Noch keine Kursanfragen vorhanden.", "No course requests yet."],
   noMembership: [
     "Deinem Konto ist noch keine aktive Organisation zugeordnet.",

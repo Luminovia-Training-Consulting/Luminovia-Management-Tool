@@ -26,7 +26,7 @@ import {
   useQueryClient,
 } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
-import { useSearchParams } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import {
   AlertCircle,
   BadgeCheck,
@@ -1127,6 +1127,17 @@ export function FinancePage({
   const profile = useQuery(profileQuery(actor));
   const manager =
     scope === "staff" && access.isSuccess && access.data.can_manage_finance;
+  const linkedReviewRequest = manager
+    ? z.uuid().safeParse(searchParams.get("reviewRequest")).data?.toLowerCase()
+    : undefined;
+  const linkedReviewInvoice =
+    manager && !linkedReviewRequest
+      ? z
+          .uuid()
+          .safeParse(searchParams.get("reviewInvoice"))
+          .data?.toLowerCase()
+      : undefined;
+  const linkedReview = Boolean(linkedReviewRequest || linkedReviewInvoice);
   const boundary = sessionCacheBoundary(session?.access_token);
   const mayRead = access.isSuccess && (manager || teaching);
   const linkedClaim = z.uuid().safeParse(searchParams.get("series"));
@@ -1137,11 +1148,11 @@ export function FinancePage({
   const effectiveAll = manager;
   const earnings = useQuery({
     ...earningsQuery(actor, effectiveAll),
-    enabled: mayRead,
+    enabled: mayRead && !linkedReview,
   });
   const invoices = useQuery({
-    ...invoicesQuery(actor, effectiveAll),
-    enabled: mayRead,
+    ...invoicesQuery(actor, effectiveAll, linkedReviewInvoice),
+    enabled: mayRead && !linkedReviewRequest,
   });
   const [openedInvoiceForm, setSubmitting] = useState(false);
   const [selectedException, setSelectedException] = useState<
@@ -1163,7 +1174,7 @@ export function FinancePage({
   };
   const seriesRecords = useQuery({
     ...invoiceSeriesRecordsQuery(actor, effectiveAll),
-    enabled: online && (effectiveAll || canSubmit),
+    enabled: online && !linkedReviewRequest && (effectiveAll || canSubmit),
   });
   const seriesEntries = useMemo(
     () => seriesRecords.data ?? [],
@@ -1302,6 +1313,52 @@ export function FinancePage({
     setInvoiceLabel("");
     setInvoiceCurrency("");
     invoiceSearchField.current?.focus();
+  }
+  if (linkedReview) {
+    const invoice = invoices.isSuccess
+      ? invoices.data.find(
+          ({ id, user_id }) => id === linkedReviewInvoice && user_id !== actor,
+        )
+      : undefined;
+    return (
+      <>
+        <PageHeading
+          title={t("platformFinance", { ns: "translation" })}
+          action={
+            <Button asChild variant="secondary">
+              <Link to="/admin/finance">
+                {t("financeOverview", { ns: "translation" })}
+              </Link>
+            </Button>
+          }
+        />
+        {!online ? (
+          <Notice>{t("offline", { ns: "translation" })}</Notice>
+        ) : linkedReviewRequest ? (
+          <InvoiceReviewQueue
+            key={linkedReviewRequest}
+            actor={actor}
+            request={linkedReviewRequest}
+          />
+        ) : invoices.isPending ? (
+          <Loading />
+        ) : invoices.isError ? (
+          <ErrorState retry={() => void invoices.refetch()} />
+        ) : invoice ? (
+          <InvoiceCard
+            key={invoice.id}
+            actor={actor}
+            invoice={invoice}
+            manager={manager}
+            zone={zone}
+            today={today}
+            series={seriesByInvoice.get(invoice.id)}
+          />
+        ) : (
+          <Notice>{t("linkedInvoiceUnavailable")}</Notice>
+        )}
+      </>
+    );
   }
   return (
     <>

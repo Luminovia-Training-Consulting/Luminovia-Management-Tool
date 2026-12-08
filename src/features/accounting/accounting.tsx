@@ -552,6 +552,9 @@ export function AccountingPage({
       ? "own"
       : (selectedSource ??
         (requestedInvoice ? "customer" : (sources[0] ?? "customer")));
+  // The company route uses membership and the customer projection even when
+  // the same account has fetched platform finance data in another route.
+  const requestSource = scope === "company" ? "company" : source;
   const [selected, setSelected] = useState<string[]>([]);
   const [register, setRegister] = useState(false);
   const [payment, setPayment] = useState<AccountingInvoice | null>(null);
@@ -573,7 +576,7 @@ export function AccountingPage({
   const [denied, setDenied] = useState(false);
   const sourceAllowed = access.isSuccess && sources.includes(source);
   const invoices = useInfiniteQuery({
-    ...accountingInvoicesQuery(actor, source),
+    ...accountingInvoicesQuery(actor, requestSource),
     enabled: sourceAllowed,
   });
   const retryNext = canRetryNextPage(invoices);
@@ -591,9 +594,13 @@ export function AccountingPage({
     networkMode: "always",
     mutationFn: async () => {
       await requireExportSession(actor, boundary);
-      const signature = JSON.stringify({ source, selected });
+      const signature = JSON.stringify({ source: requestSource, selected });
       const retryId = retry.forInput(signature);
-      const result = await createAccountingExport(source, selected, retryId);
+      const result = await createAccountingExport(
+        requestSource,
+        selected,
+        retryId,
+      );
       await requireExportSession(actor, boundary);
       return result;
     },
@@ -978,6 +985,7 @@ export function AccountingPage({
           <CustomerSettlementPanel
             key={activeSettlement.id}
             actor={actor}
+            company={scope === "company"}
             invoice={activeSettlement}
             onDenied={() => setDenied(true)}
           />

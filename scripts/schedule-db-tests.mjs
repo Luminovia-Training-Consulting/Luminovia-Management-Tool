@@ -222,7 +222,7 @@ await withTestDatabase("schedule_finite", async ({sql, actor}) => {
         },
     );
     await check(
-        "Course-run RPC preserves six-digit DST-fold instants on metadata-only resave and rejects nonpositive microsecond intervals atomically",
+        "Course-run RPC preserves exact retained sessions, delivery and attendance history through schedule changes",
         async () => {
             // Create fictional references through the same public RPC surface as the
             // application; the controlled authenticated actor still needs current AAL1.
@@ -324,9 +324,7 @@ await withTestDatabase("schedule_finite", async ({sql, actor}) => {
                 },
             ]);
 
-            // A rejected update reaches the real transaction after metadata changes,
-            // old-row deletion and a first valid insertion. The complete saved graph,
-            // including row IDs and audit history, must nevertheless remain identical.
+            // Metadata updates and schedule validation share one transaction.
             const snapshot = () =>
                 sql(`select jsonb_build_object(
           'run',(select to_jsonb(r) from public.course_runs r where r.id=${quoteSql(run)}),
@@ -355,6 +353,66 @@ await withTestDatabase("schedule_finite", async ({sql, actor}) => {
                 );
                 assert.equal(await snapshot(), before);
             }
+            const withoutSessions = {
+                ...oneMicrosecond,
+                venue: "A missing schedule must leave the saved course intact",
+            };
+            delete withoutSessions.sessions;
+            for (const invalidPayload of [withoutSessions, {...withoutSessions, sessions: null}]) {
+                await assert.rejects(saveRun(run, invalidPayload), /One to sixty sessions required/);
+                assert.equal(await snapshot(), before);
+            }
+
+            const foldedSession = initial.sessions[0];
+            const historyRun = await saveRun(null, {
+                ...initial,
+                sessions: [foldedSession, oneMicrosecond.sessions[0]],
+            });
+            const sessionId = (slot) => sql(`select id from public.course_sessions
+              where course_run_id=${quoteSql(historyRun)}
+                and starts_at=${quoteSql(slot.starts_at)}::timestamptz
+                and ends_at=${quoteSql(slot.ends_at)}::timestamptz`);
+            const retainedId = await sessionId(foldedSession);
+            const replacedId = await sessionId(oneMicrosecond.sessions[0]);
+            await sql(`insert into private.training_course_delivery(course_run_id,defaults,overrides_enabled)
+              values(${quoteSql(historyRun)},'{"mode":"online","meeting_url":"https://classroom.example.invalid/check"}',true);
+              insert into private.training_session_delivery(course_session_id,config)
+              values(${quoteSql(retainedId)},'{"teaching_instructions":"Retained fictional instructions"}');`);
+
+            const changed = {
+                ...oneMicrosecond.sessions[0],
+                ends_at: "2030-04-01T07:00:00.000002Z",
+            };
+            const revised = {
+                ...initial,
+                sessions: [changed, {starts_at: folded[0].starts_at, ends_at: folded[0].ends_at}],
+            };
+            assert.equal(await saveRun(historyRun, revised), historyRun);
+            assert.equal(await sessionId(foldedSession), retainedId);
+            assert.equal(await sessionId(oneMicrosecond.sessions[0]), "");
+            assert.notEqual(await sessionId(changed), replacedId);
+            assert.equal(await sql(`select config->>'teaching_instructions' from private.training_session_delivery
+              where course_session_id=${quoteSql(retainedId)}`), "Retained fictional instructions");
+
+            const learner = "b5000000-0000-4000-8000-000000000005";
+            await sql(`insert into auth.users(id,email) values(${quoteSql(learner)},'time-learner@example.invalid');
+              insert into public.user_roles(user_id,role) values(${quoteSql(learner)},'participant');
+              insert into public.course_enrolments(course_run_id,user_id,enrolled_by)
+              values(${quoteSql(historyRun)},${quoteSql(learner)},${quoteSql(admin)});
+              insert into private.course_attendance_audit(session_id,user_id,actor_id,new_state,reason)
+              values(${quoteSql(retainedId)},${quoteSql(learner)},${quoteSql(admin)},'{"state":"attended","minutes":1,"version":1}','Fictional attendance record');`);
+            assert.equal(await saveRun(historyRun, {
+                ...revised,
+                sessions: [oneMicrosecond.sessions[0], foldedSession],
+            }), historyRun);
+            assert.equal(await sql(`select count(*) from private.course_attendance_audit
+              where session_id=${quoteSql(retainedId)}`), "1");
+            await assert.rejects(saveRun(historyRun, {
+                ...revised,
+                sessions: [oneMicrosecond.sessions[0]],
+            }), /23503/);
+            assert.equal(await sessionId(foldedSession), retainedId);
+            assert.equal(await sessionId(changed), "");
         },
     );
 });

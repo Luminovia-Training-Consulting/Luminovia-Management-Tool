@@ -9,6 +9,8 @@ import i18n from "../../lib/i18n";
 
 const fake = vi.hoisted(() => ({
   rpc: vi.fn(),
+  setHeader: vi.fn(),
+  auth: { getSession: vi.fn() },
   history: vi.fn(),
   upload: vi.fn(),
   download: vi.fn(),
@@ -17,12 +19,26 @@ const fake = vi.hoisted(() => ({
   error: null as unknown,
 }));
 vi.mock("../../lib/supabase", () => ({ db: () => fake }));
+vi.mock("../auth/auth-context", () => ({
+  useAuth: () => ({ session: initialSession }),
+}));
 vi.mock("../files/api", () => ({
   acceptedFiles: ".txt,.pdf",
   uploadDocument: fake.upload,
 }));
 vi.mock("../learning/api", () => ({ downloadPortalDocument: fake.download }));
 const clients: QueryClient[] = [];
+const sessionId = "e699e307-f798-476c-a5c5-c28afe4d0110";
+const otherSessionId = "e699e307-f798-476c-a5c5-c28afe4d0111";
+const attachmentVersion = "e699e307-f798-476c-a5c5-c28afe4d0112";
+function clientSession(id: string, revision: string) {
+  const claims = btoa(JSON.stringify({ session_id: id, aal: "aal1" }));
+  return {
+    access_token: `fictional.${claims}.${revision}`,
+    user: { id: "client-a" },
+  };
+}
+const initialSession = clientSession(sessionId, "initial");
 const request = {
   id: "request-a",
   time_zone: "Europe/Berlin",
@@ -63,11 +79,19 @@ beforeEach(async () => {
   fake.save = null;
   fake.upload.mockReset();
   fake.download.mockReset();
+  fake.setHeader.mockReset();
+  fake.auth.getSession
+    .mockReset()
+    .mockResolvedValue({ data: { session: initialSession }, error: null });
   fake.rpc
     .mockReset()
     .mockImplementation((name: string, args: Record<string, unknown>) => {
       const response = {
         abortSignal: () => response,
+        setHeader: (key: string, value: string) => {
+          fake.setHeader(key, value);
+          return response;
+        },
         then: (resolve: (v: unknown) => unknown) => {
           if (name === "client_request_brief")
             return Promise.resolve({ data: fake.view, error: fake.error }).then(
@@ -77,10 +101,18 @@ beforeEach(async () => {
             return fake.history(args).then(resolve);
           return Promise.resolve(fake.save ?? null).then(() => {
             if (fake.error) return resolve({ data: null, error: fake.error });
+            const brief = args.p_brief as NonNullable<
+              RequestBriefView["brief"]
+            >;
             fake.view = {
               ...fake.view,
               version: fake.view.version + 1,
-              brief: args.p_brief as RequestBriefView["brief"],
+              brief,
+              documents: brief.documents.map((document) => ({
+                ...document,
+                name: "brief.txt",
+                sha256: "a".repeat(64),
+              })),
             };
             return resolve({ data: fake.view.version, error: null });
           });
@@ -104,6 +136,86 @@ async function open() {
 }
 
 describe("Customer request brief", () => {
+  it.each([
+    ["refresh", sessionId, true],
+    ["start a new native session", otherSessionId, false],
+  ] as const)(
+    "keeps attachment sharing scoped when the client's tokens %s during upload",
+    async (_scenario, nextId, sameSession) => {
+      let uploaded!: (value: unknown) => void;
+      fake.upload.mockReturnValue(
+        new Promise((resolve) => {
+          uploaded = resolve;
+        }),
+      );
+      setup();
+      await open();
+      const material = new File(["Fictional material"], "brief.txt", {
+        type: "text/plain",
+      });
+      await userEvent.upload(
+        screen.getByLabelText("Datei für diese Anfrage"),
+        material,
+      );
+      await userEvent.click(
+        screen.getByRole("button", {
+          name: "Datei prüfen, hochladen und freigeben",
+        }),
+      );
+      await waitFor(() =>
+        expect(fake.upload).toHaveBeenCalledWith(material, {
+          scope: "personal",
+          kind: "material",
+          expectedActor: "client-a",
+          expectedSession: initialSession,
+        }),
+      );
+      const nextSession = clientSession(nextId, "next");
+      fake.auth.getSession.mockResolvedValue({
+        data: { session: nextSession },
+        error: null,
+      });
+      await act(async () =>
+        uploaded({
+          id: "e699e307-f798-476c-a5c5-c28afe4d0113",
+          current_version_id: attachmentVersion,
+          status: "clean",
+        }),
+      );
+      if (sameSession) {
+        // The refetched version remounts the editor. Assert the server-confirmed
+        // attachment rendered from that projection after the upload and save.
+        expect(await screen.findByText("brief.txt · Material")).toBeVisible();
+        expect(fake.rpc).toHaveBeenCalledWith(
+          "save_client_request_brief",
+          expect.objectContaining({
+            p_request_id: "request-a",
+            p_expected_version: 1,
+            p_brief: expect.objectContaining({
+              documents: [
+                { version_id: attachmentVersion, category: "material" },
+              ],
+            }),
+          }),
+        );
+        expect(fake.setHeader).toHaveBeenCalledExactlyOnceWith(
+          "Authorization",
+          `Bearer ${nextSession.access_token}`,
+        );
+      } else {
+        await screen.findByText(/Speichern nicht bestätigt/);
+        expect(
+          screen.queryByText("brief.txt · Material"),
+        ).not.toBeInTheDocument();
+        expect(
+          fake.rpc.mock.calls.some(
+            ([name]) => name === "save_client_request_brief",
+          ),
+        ).toBe(false);
+      }
+    },
+  );
+
   it("retains an editable draft and old server version when a real CAS save is refused", async () => {
     setup();
     await open();

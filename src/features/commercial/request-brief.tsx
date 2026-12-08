@@ -1,5 +1,6 @@
 /** Customer request brief editor, explicit validated-version sharing and immutable history. */
 import { useRef, useState } from "react";
+import type { Session } from "@supabase/supabase-js";
 import {
   useInfiniteQuery,
   useMutation,
@@ -18,6 +19,9 @@ import {
 import { dateTime } from "../../lib/dates";
 import { requireOnline, useOnline } from "../../lib/online";
 import { canRetryNextPage } from "../../lib/paged-read";
+import { useAuth } from "../auth/auth-context";
+import { checkedMutationSession } from "../auth/mutation-session";
+import { matchesNativeSession } from "../auth/session-cache-boundary";
 import {
   acceptedFiles,
   type PortalDocument,
@@ -228,6 +232,7 @@ function BriefEditor({
   const { t } = useTranslation("requestBrief"),
     common = useTranslation().t;
   const online = useOnline();
+  const { session } = useAuth();
   const [draft, setDraft] = useState<RequestBrief>(
     () => view.brief ?? initialRequestBrief(),
   );
@@ -235,16 +240,18 @@ function BriefEditor({
     [file, setFile] = useState<File | null>(null),
     [category, setCategory] = useState<"material" | "report">("material"),
     [saved, setSaved] = useState(false);
-  const uploaded = useRef<{ file: File; document: PortalDocument } | null>(
-    null,
-  );
+  const uploaded = useRef<{
+    file: File;
+    document: PortalDocument;
+    session: Session;
+  } | null>(null);
   const save = useMutation({
     mutationFn: async (next: RequestBrief) => {
       requireOnline();
       const clean = cleanRequestBrief(next);
       if (!validRequestBrief(clean, request.sessions))
         throw new Error("invalid_brief");
-      await saveRequestBrief(request.id, clean, view.version);
+      await saveRequestBrief(request.id, clean, view.version, actor, session);
     },
     onSuccess: async () => {
       setSaved(true);
@@ -256,15 +263,25 @@ function BriefEditor({
     mutationFn: async () => {
       requireOnline();
       if (!file) throw new Error("invalid_brief");
+      const { session: uploadSession } = await checkedMutationSession(
+        actor,
+        session,
+      );
       const document =
-        uploaded.current?.file === file
+        uploaded.current?.file === file &&
+        matchesNativeSession(uploaded.current.session, uploadSession)
           ? uploaded.current.document
-          : await uploadDocument(file, { scope: "personal", kind: "material" });
+          : await uploadDocument(file, {
+              scope: "personal",
+              kind: "material",
+              expectedActor: actor,
+              expectedSession: uploadSession,
+            });
       // Discovery rows may legitimately lack a version. Sharing requires the
       // exact clean upload version; never turn null into a request attachment.
       const versionId = document.current_version_id;
       if (!versionId) throw new Error("unconfirmed_file_version");
-      uploaded.current = { file, document };
+      uploaded.current = { file, document, session: uploadSession };
       const next = {
         ...draft,
         documents: draft.documents.some((item) => item.version_id === versionId)
@@ -274,7 +291,13 @@ function BriefEditor({
       setDraft(next);
       if (!validRequestBrief(cleanRequestBrief(next), request.sessions))
         throw new Error("invalid_brief");
-      await saveRequestBrief(request.id, cleanRequestBrief(next), view.version);
+      await saveRequestBrief(
+        request.id,
+        cleanRequestBrief(next),
+        view.version,
+        actor,
+        uploadSession,
+      );
     },
     onSuccess: async () => {
       setFile(null);

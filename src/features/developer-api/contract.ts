@@ -1099,6 +1099,38 @@ const chatMemberHistory = {
   p_before_at: { ...nullableDateTime, default: null },
   p_before_id: { ...nullableUuid, default: null },
 };
+const chatMessageFields = {
+  id: uuid,
+  room_id: uuid,
+  sender_id: uuid,
+  sender_name: text,
+  body: { ...text, maxLength: 8000 },
+  document_id: nullableUuid,
+  created_at: sessionInstant,
+  edited_at: nullableDateTime,
+  deleted_at: nullableDateTime,
+  reactions: {
+    type: "array",
+    items: object({
+      emoji: text,
+      count: { type: "integer", minimum: 1 },
+      mine: boolean,
+    }),
+  },
+  content_version: { ...version, minimum: 1 },
+  mentions: { type: "array", maxItems: 20, items: chatMention },
+  can_moderate: boolean,
+};
+const chatReplyPreview = {
+  anyOf: [
+    object({
+      id: uuid,
+      sender_name: text,
+      body: { ...text, maxLength: 200 },
+    }),
+    { type: "null" },
+  ],
+};
 const commentResource = { p_kind: { enum: ["job", "template"] }, p_id: uuid };
 const announcementHistory = {
   ...qualificationPage,
@@ -4594,30 +4626,29 @@ const nativePaths = {
     {
       type: "array",
       maxItems: 100,
-      items: object({
-        id: uuid,
-        room_id: uuid,
-        sender_id: uuid,
-        sender_name: text,
-        body: { ...text, maxLength: 8000 },
-        document_id: nullableUuid,
-        created_at: sessionInstant,
-        edited_at: nullableDateTime,
-        deleted_at: nullableDateTime,
-        reactions: {
-          type: "array",
-          items: object({
-            emoji: text,
-            count: { type: "integer", minimum: 1 },
-            mine: boolean,
-          }),
-        },
-        content_version: { ...version, minimum: 1 },
-        mentions: { type: "array", maxItems: 20, items: chatMention },
-        can_moderate: boolean,
-      }),
+      items: object(chatMessageFields),
     },
     [...Object.keys(chatMemberHistory), "p_search", "p_limit"],
+  ),
+  "/rest/v1/rpc/chat_history_page": rpc(
+    "native_chat_history_page",
+    "Chat",
+    "Read a room history page with its current reply previews",
+    "Requires current room membership. Returns up to 40 visible messages and their replies from one database snapshot, ordered newest first by timestamp and ID. Pass the last timestamp and ID together to continue using the same search. Messages with no reply omit the reply field. A null preview means the parent is unavailable.",
+    {
+      p_room_id: uuid,
+      ...chatMemberHistory,
+      p_search: { type: ["string", "null"], maxLength: 200, default: "" },
+    },
+    {
+      type: "array",
+      maxItems: 40,
+      items: {
+        ...object({ ...chatMessageFields, reply: chatReplyPreview }),
+        required: Object.keys(chatMessageFields),
+      },
+    },
+    [...Object.keys(chatMemberHistory), "p_search"],
   ),
   "/rest/v1/rpc/chat_reply_previews": rpc(
     "native_chat_reply_previews",
@@ -4637,16 +4668,7 @@ const nativePaths = {
       type: "object",
       maxProperties: 40,
       propertyNames: uuid,
-      additionalProperties: {
-        anyOf: [
-          object({
-            id: uuid,
-            sender_name: text,
-            body: { ...text, maxLength: 200 },
-          }),
-          { type: "null" },
-        ],
-      },
+      additionalProperties: chatReplyPreview,
     },
   ),
   "/rest/v1/rpc/chat_topic_pinned_messages": rpc(

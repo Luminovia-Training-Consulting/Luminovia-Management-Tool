@@ -23,6 +23,12 @@ await withTestDatabase(
             foreign,
             `select public.create_chat_group('Other private',array[]::uuid[])`,
         );
+        const history = (who, {chatRoom = room, before, search = ""} = {}) =>
+            v(who, `select public.chat_history_page(${q(chatRoom)},
+                ${before ? q(before.created_at) : "null"},${before ? q(before.id) : "null"},${q(search)})`,
+            ).then(JSON.parse);
+        assert.deepEqual(await history(a), []);
+        await assert.rejects(history(foreign), /42501/);
         const send = (who, to, text, key = randomUUID()) =>
             v(who, `select public.send_message(${q(to)},${q(text)},${q(key)})`);
         const parent = await send(a, room, "Reply parent before edit");
@@ -87,6 +93,21 @@ await withTestDatabase(
         );
         assert.equal(projected.length, 1);
         assert.equal(projected[0].mentions[0].user_id, a);
+        await v(a, `select public.react_to_message(${q(id)},'👍')`);
+        const originals = await v(b, `select coalesce(jsonb_agg(to_jsonb(message) order by created_at desc, id desc),'[]')
+            from public.chat_messages_with_mentions(${q(room)},null,null,'',40) message`).then(JSON.parse);
+        const replies = await v(b, `select public.chat_reply_previews(${q(room)},
+            array[${originals.map((message) => q(message.id)).join(",")}]::uuid[],
+            array[${originals.map((message) => message.content_version).join(",")}]::integer[])`).then(JSON.parse);
+        const combined = await history(b);
+        assert.deepEqual(combined, originals.map((message) => Object.hasOwn(replies, message.id)
+            ? {...message, reply: replies[message.id]} : message));
+        assert.ok(!Object.hasOwn(combined.find((message) => message.id === parent), "reply"));
+        assert.deepEqual(combined.find((message) => message.id === id).reactions,
+            [{emoji: "👍", count: 1, mine: false}]);
+        assert.deepEqual(await history(a, {search: "Mention reply"}), [
+            {...projected[0], reply: {id: parent, sender_name: "Fictional actor", body: "Reply parent before edit"}},
+        ]);
         await assert.rejects(
             v(
                 b,
@@ -106,6 +127,24 @@ await withTestDatabase(
             ),
             "f",
         );
+        assert.equal(await sql("select has_function_privilege('anon','public.chat_history_page(uuid,timestamptz,uuid,text)','execute')"), "f");
+        // A timestamp tie crosses the page boundary. Seed these synthetic rows
+        // with the normal ciphertext format without using the send rate limit.
+        const boundaryRoom = await v(a,
+            `select public.create_chat_group('Fictional page boundary',array[${q(b)}]::uuid[])`,
+        );
+        const tiedIds = Array.from({length: 43}, randomUUID).sort().reverse();
+        await sql(`insert into public.messages(id,room_id,sender_id,client_id,request_hash,body,created_at)
+            select message.id,${q(boundaryRoom)},${q(a)},gen_random_uuid(),'fixture',
+              private.chat_encrypt_text('message:'||message.id::text||':'||${q(boundaryRoom)}||':body','Tied fictional message'),
+              '2044-01-01T12:00:00Z'
+            from unnest(array[${tiedIds.map(q).join(",")}]::uuid[]) message(id)`);
+        await v(b, `select public.hide_chat_message(${q(tiedIds[0])})`);
+        const firstPage = await history(b, {chatRoom: boundaryRoom});
+        const secondPage = await history(b, {chatRoom: boundaryRoom, before: firstPage.at(-1)});
+        assert.equal(firstPage.length, 40);
+        assert.deepEqual([...firstPage, ...secondPage].map((message) => message.id), tiedIds.slice(1));
+        assert.deepEqual(await history(b, {chatRoom: boundaryRoom, before: secondPage.at(-1)}), []);
         console.log(
             "PASS reply retries and parent are bound, foreign rooms and prior normal-send keys are rejected",
         );
@@ -114,6 +153,7 @@ await withTestDatabase(
             `select public.edit_message(${q(parent)},'Edited parent no snapshot')`,
         );
         assert.equal((await preview(b))[id].body, "Edited parent no snapshot");
+        assert.equal((await history(b)).find((message) => message.id === id).reply.body, "Edited parent no snapshot");
         // The history RPC may have returned the former child/page text just before
         // the edit committed; the second call must not certify that stale page.
         await assert.rejects(
@@ -138,6 +178,9 @@ await withTestDatabase(
         );
         assert.equal((await preview(b))[id], null);
         assert.equal((await preview(a))[id].body, "Edited parent no snapshot");
+        const hiddenParent = await history(b);
+        assert.ok(!hiddenParent.some((message) => message.id === parent));
+        assert.equal(hiddenParent.find((message) => message.id === id).reply, null);
         await assert.rejects(reply(b, parent, randomUUID()), /42501/);
         const scope = JSON.parse(
             await sql(`select private.deletion_snapshot('message',${q(parent)})`),
@@ -157,6 +200,7 @@ await withTestDatabase(
             /40001/,
         );
         assert.equal((await preview(a))[id], null);
+        assert.equal((await history(a)).find((message) => message.id === id).reply, null);
         assert.equal(await reply(b, parent), id);
         // A prior successful retry must not return its receipt after its advisory-lock
         // wait outlives membership revocation. Observe the actual blocked backend.
@@ -244,6 +288,7 @@ await withTestDatabase(
         );
         assert.match(String(result.error), /42501/);
         await assert.rejects(preview(b), /42501/);
+        await assert.rejects(history(b), /42501/);
         await assert.rejects(reply(b, parent), /42501/);
         console.log(
             "PASS previews re-read current edits, hide/deletion/revocation never return parent content, and deletion scope includes the edge",

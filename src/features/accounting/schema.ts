@@ -11,6 +11,15 @@ export const accountingSourceSchema = z.enum([
   "lecturer_all",
   "customer",
 ]);
+/** Company requests require live company membership. Their saved wire format
+ * uses the existing customer source and the customer-safe projection. */
+export const accountingRequestSourceSchema = z.enum([
+  ...accountingSourceSchema.options,
+  "company",
+]);
+export type AccountingRequestSource = z.infer<
+  typeof accountingRequestSourceSchema
+>;
 /** Integer cents preserve exact original-currency values; no FX or VAT inference. */
 export function accountingCents(value: string) {
   accountingDecimal.parse(value);

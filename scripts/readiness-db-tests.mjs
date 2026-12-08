@@ -708,14 +708,36 @@ await withTestDatabase("course_readiness", async ({sql, actor}) => {
             );
             assert.ok(!JSON.stringify(state).includes("restricted contact note"));
             await assert.rejects(snap(run, otherCustomer), /42501/);
-            await actor(
+            const changeMembership = (id, remove = false) => actor(
                 admin,
-                `select public.manage_client_organisation('${otherCustomer}','${organisation}',false)`,
+                `select public.manage_client_organisation('${otherCustomer}','${id}',${remove})`,
                 "aal1",
             );
+            await changeMembership(organisation);
             const company = await snap(run, otherCustomer);
             assert.equal(company.company_preparation, true);
             assert.deepEqual(company.checks.map((item) => item.code), ["delivery", "contact"]);
+            const contactHref = (id) => `/client?company=${id}#company-dispatch`;
+            assert.equal(testCheck(company, "contact").href, contactHref(organisation));
+            const [otherOrganisation, otherRun] = Array.from({length: 2}, randomUUID);
+            await sql(`insert into public.organisations(id,name) values
+                ('${otherOrganisation}','Fictional second readiness company');
+                insert into public.course_runs(id,template_id,organisation_id,published)
+                  select '${otherRun}',template_id,'${otherOrganisation}',true
+                  from public.course_runs where id='${run}';`);
+            await assert.rejects(snap(otherRun, otherCustomer), /42501/);
+            await changeMembership(otherOrganisation);
+            // Business memberships can coexist. Internal LMS access requires one active company.
+            await assert.rejects(snap(run, otherCustomer), /42501/);
+            await assert.rejects(snap(otherRun, otherCustomer), /42501/);
+            await changeMembership(organisation, true);
+            const otherContact = testCheck(await snap(otherRun, otherCustomer), "contact");
+            assert.equal(otherContact.complete, false);
+            assert.equal(otherContact.href, contactHref(otherOrganisation));
+            await assert.rejects(snap(run, otherCustomer), /42501/);
+            await changeMembership(otherOrganisation, true);
+            await changeMembership(organisation);
+            assert.equal(testCheck(await snap(run, otherCustomer), "contact").href, contactHref(organisation));
             assert.equal(company.teaching_outlines, undefined);
             for (const field of ["lecturers", "tasks", "jobs", "documents"]) {
                 assert.deepEqual(company[field], []);

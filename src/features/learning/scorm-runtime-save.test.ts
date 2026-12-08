@@ -1,7 +1,7 @@
-/** Check the session and transport binding for a fictional SCORM progress write. */
+/** Check the session and transport binding for fictional SCORM and H5P progress writes. */
 import type { Session } from "@supabase/supabase-js";
 import { beforeEach, expect, it, vi } from "vitest";
-import { saveCourseScormRuntime } from "./api";
+import { saveCourseH5pProgress, saveCourseScormRuntime } from "./api";
 
 const transport = vi.hoisted(() => ({
   getSession: vi.fn(),
@@ -99,3 +99,43 @@ it("discards queued lesson progress after the same learner starts another native
   ).rejects.toThrow("SCORM learner changed");
   expect(transport.rpc).not.toHaveBeenCalled();
 });
+
+it.each([
+  ["refresh", sessionId, true],
+  ["session change", otherSessionId, false],
+] as const)(
+  "keeps H5P progress tied to its launching session after a token %s",
+  async (_scenario, id, eligible) => {
+    const launched = learnerSession(sessionId, "initial");
+    const current = learnerSession(id, "next");
+    transport.getSession.mockResolvedValue({
+      data: { session: current },
+      error: null,
+    });
+    transport.setHeader.mockResolvedValueOnce({ data: true, error: null });
+    const score = { completed: true, score: 0.75 };
+    const write = saveCourseH5pProgress(
+      launched.user.id,
+      launched,
+      "fictional-course",
+      "fictional-version",
+      score,
+    );
+    if (!eligible) {
+      await expect(write).rejects.toThrow("account_changed");
+      expect(transport.rpc).not.toHaveBeenCalled();
+      return;
+    }
+    await expect(write).resolves.toBeUndefined();
+    expect(transport.rpc).toHaveBeenCalledWith("course_h5p_action", {
+      p_run_id: "fictional-course",
+      p_version_id: "fictional-version",
+      p_action: "progress",
+      p_payload: score,
+    });
+    expect(transport.setHeader).toHaveBeenCalledExactlyOnceWith(
+      "Authorization",
+      `Bearer ${current.access_token}`,
+    );
+  },
+);

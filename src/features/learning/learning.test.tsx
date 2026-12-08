@@ -18,7 +18,9 @@ import i18n from "../../lib/i18n";
 
 const fake = vi.hoisted(() => ({
   rpc: vi.fn(),
+  rpcHeader: vi.fn(),
   signingActor: "learner-a",
+  signingToken: "",
   upload: vi.fn(),
   academyUpload: vi.fn(),
   workspace: {} as CourseWorkspace,
@@ -31,14 +33,24 @@ const fake = vi.hoisted(() => ({
   learningReads: {} as Record<string, unknown>,
 }));
 vi.mock("../auth/auth-context", () => ({
-  useAuth: () => ({ session: { user: { id: "learner-a" } } }),
+  useAuth: () => ({
+    session: {
+      user: { id: "learner-a" },
+      access_token: token(nativeSession, "initial"),
+    },
+  }),
 }));
 vi.mock("../../lib/supabase", () => ({
   db: () => ({
     ...fake,
     auth: {
       getSession: async () => ({
-        data: { session: { user: { id: fake.signingActor } } },
+        data: {
+          session: {
+            user: { id: fake.signingActor },
+            access_token: fake.signingToken,
+          },
+        },
       }),
     },
     from: () => ({
@@ -62,6 +74,10 @@ vi.mock("../files/api", () => ({
 }));
 vi.mock("./destinations", () => ({ CourseDestinations: () => null }));
 const clients: QueryClient[] = [];
+const nativeSession = "848a27f3-38f5-4d29-a41e-747af2355219";
+const replacementSession = "ec2f32aa-b33d-4c16-bd5b-bbfe8029f70b";
+const token = (sessionId: string, revision: string) =>
+  `fixture.${btoa(JSON.stringify({ session_id: sessionId, aal: "aal1" }))}.${revision}`;
 
 function fixture(): CourseWorkspace {
   return {
@@ -163,6 +179,10 @@ beforeEach(async () => {
         return Promise.resolve({ data: [], error: null });
       const request = {
         abortSignal: () => request,
+        setHeader: (header: string, value: string) => {
+          fake.rpcHeader(name, header, value);
+          return request;
+        },
         then: (resolve: (v: unknown) => unknown) =>
           Object.hasOwn(fake.learningReads, name)
             ? Promise.resolve({
@@ -251,6 +271,8 @@ beforeEach(async () => {
       return request;
     });
   fake.signingActor = "learner-a";
+  fake.signingToken = token(nativeSession, "initial");
+  fake.rpcHeader.mockClear();
   fake.upload.mockReset();
   fake.academyUpload.mockReset();
 });
@@ -687,6 +709,9 @@ describe("connected course workspace", () => {
       expect.any(String),
       expect.any(Function),
       "learner-a",
+      expect.objectContaining({
+        access_token: token(nativeSession, "initial"),
+      }),
     );
     expect(fake.upload).not.toHaveBeenCalled();
     const shares = fake.rpc.mock.calls.filter(
@@ -1752,9 +1777,9 @@ describe("connected course workspace", () => {
     );
   });
   it("uploads a clean lecturer file and shares exactly its returned version", async () => {
-    fake.upload.mockResolvedValue({
-      status: "clean",
-      current_version_id: "new-clean-version",
+    fake.upload.mockImplementation(async () => {
+      fake.signingToken = token(nativeSession, "refreshed");
+      return { status: "clean", current_version_id: "new-clean-version" };
     });
     const user = userEvent.setup();
     setup();
@@ -1785,6 +1810,9 @@ describe("connected course workspace", () => {
           kind: "material",
           clientId: expect.any(String),
           expectedActor: "learner-a",
+          expectedSession: expect.objectContaining({
+            access_token: token(nativeSession, "initial"),
+          }),
         },
         expect.any(Function),
       ),
@@ -1801,6 +1829,11 @@ describe("connected course workspace", () => {
           },
         }),
       ),
+    );
+    expect(fake.rpcHeader).toHaveBeenCalledWith(
+      "course_workspace_action",
+      "Authorization",
+      `Bearer ${token(nativeSession, "refreshed")}`,
     );
   });
   it("rejects an empty course file before upload", async () => {
@@ -1821,29 +1854,33 @@ describe("connected course workspace", () => {
     expect(fake.upload).not.toHaveBeenCalled();
   });
 
-  it("does not publish an uploaded version when the signed-in actor changes", async () => {
-    fake.upload.mockImplementation(async () => {
-      fake.signingActor = "other-actor";
-      return { status: "clean", current_version_id: "new-clean-version" };
-    });
-    const user = userEvent.setup();
-    setup("#course-materials");
-    const input = (await screen.findByLabelText(
-      "Datei auswählen",
-    )) as HTMLInputElement;
-    await user.upload(
-      input,
-      new File(["Fictional PDF"], "review.pdf", { type: "application/pdf" }),
-    );
-    fireEvent.submit(input.form!);
-    expect(
-      await screen.findByText(/Das angemeldete Konto hat gewechselt/),
-    ).toBeVisible();
-    expect(fake.rpc).not.toHaveBeenCalledWith(
-      "course_workspace_action",
-      expect.objectContaining({ p_action: "resource_share" }),
-    );
-  });
+  it.each(["account", "native session"] as const)(
+    "does not publish an uploaded version when the %s changes",
+    async (boundary) => {
+      fake.upload.mockImplementation(async () => {
+        if (boundary === "account") fake.signingActor = "other-actor";
+        else fake.signingToken = token(replacementSession, "new-login");
+        return { status: "clean", current_version_id: "new-clean-version" };
+      });
+      const user = userEvent.setup();
+      setup("#course-materials");
+      const input = (await screen.findByLabelText(
+        "Datei auswählen",
+      )) as HTMLInputElement;
+      await user.upload(
+        input,
+        new File(["Fictional PDF"], "review.pdf", { type: "application/pdf" }),
+      );
+      fireEvent.submit(input.form!);
+      expect(
+        await screen.findByText(/Das angemeldete Konto hat gewechselt/),
+      ).toBeVisible();
+      expect(fake.rpc).not.toHaveBeenCalledWith(
+        "course_workspace_action",
+        expect.objectContaining({ p_action: "resource_share" }),
+      );
+    },
+  );
 
   it("requires a real resource receipt before showing a successful course share", async () => {
     fake.upload.mockResolvedValue({

@@ -596,6 +596,8 @@ export function CalendarPage() {
   const [eventType, setEventType] = useState("all");
   const [customer, setCustomer] = useState("");
   const [topicIds, setTopicIds] = useState<string[]>([]);
+  const [topicChoice, setTopicChoice] = useState("");
+  const topicField = useRef<HTMLSelectElement>(null);
   const calendarRef = useRef<FullCalendar>(null);
   const [calendarTitle, setCalendarTitle] = useState("");
   const [calendarView, setCalendarView] = useState<CalendarView>(() =>
@@ -952,6 +954,12 @@ export function CalendarPage() {
   );
   const searching = searchTerm.length > 0;
   const selectedTopics = useMemo(() => new Set(topicIds), [topicIds]);
+  const availableTopics = topicOptions.filter(
+    (topic) => !selectedTopics.has(topic.id),
+  );
+  const pendingTopic = availableTopics.some((topic) => topic.id === topicChoice)
+    ? topicChoice
+    : "";
   const customerUnavailable = Boolean(customer && !customers.has(customer));
   const activeFilterCount =
     Number(Boolean(customer)) +
@@ -1252,29 +1260,37 @@ export function CalendarPage() {
                   ))}
                 </select>
               </Field>
-              <Field id="calendar-topic" label={filterText("topics")}>
-                <select
-                  id="calendar-topic"
-                  value=""
-                  onChange={(event) => {
-                    if (event.target.value)
-                      setTopicIds((current) => [
-                        ...new Set([...current, event.target.value]),
-                      ]);
-                  }}
-                >
-                  <option value="">{filterText("addTopic")}</option>
-                  {topicOptions
-                    .filter((topic) => !selectedTopics.has(topic.id))
-                    .map((topic) => (
+              <div className="calendar-topic-choice">
+                <Field id="calendar-topic" label={filterText("topics")}>
+                  <select
+                    id="calendar-topic"
+                    ref={topicField}
+                    value={pendingTopic}
+                    onChange={(event) => setTopicChoice(event.target.value)}
+                  >
+                    <option value="">{filterText("chooseTopic")}</option>
+                    {availableTopics.map((topic) => (
                       <option key={topic.id} value={topic.id}>
-                        {i18n.language.startsWith("de")
-                          ? topic.label_de
-                          : topic.label_en}
+                        {german ? topic.label_de : topic.label_en}
                       </option>
                     ))}
-                </select>
-              </Field>
+                  </select>
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    disabled={!pendingTopic}
+                    aria-label={filterText("addTopic")}
+                    onClick={() => {
+                      if (!pendingTopic) return;
+                      setTopicIds((current) => [...current, pendingTopic]);
+                      setTopicChoice("");
+                      topicField.current?.focus();
+                    }}
+                  >
+                    {filterText("add")}
+                  </Button>
+                </Field>
+              </div>
               <Field id="calendar-search" label={filterText("search")}>
                 <input
                   id="calendar-search"
@@ -1321,11 +1337,12 @@ export function CalendarPage() {
                       variant="secondary"
                       size="sm"
                       aria-label={filterText("removeTopic", { topic: label })}
-                      onClick={() =>
+                      onClick={() => {
                         setTopicIds((current) =>
                           current.filter((value) => value !== id),
-                        )
-                      }
+                        );
+                        topicField.current?.focus();
+                      }}
                     >
                       {label}
                       <X size={14} aria-hidden="true" />
@@ -1343,6 +1360,7 @@ export function CalendarPage() {
                   onClick={() => {
                     setCustomer("");
                     setTopicIds([]);
+                    setTopicChoice("");
                     setSearch("");
                     setEventType("all");
                     searchField.current?.focus();
@@ -1373,6 +1391,7 @@ export function CalendarPage() {
               setEventType("all");
               setCustomer("");
               setTopicIds([]);
+              setTopicChoice("");
             }}
           />
           <CalendarInvitationOverview actor={session!.user.id} />

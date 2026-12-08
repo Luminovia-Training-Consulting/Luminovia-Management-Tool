@@ -5,7 +5,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useQueryClient, type QueryKey } from "@tanstack/react-query";
 import { db } from "../../lib/supabase";
-import { chatKeys } from "./api";
+import { chatHistoryPageSize, chatKeys, refreshChatHistoryHead } from "./api";
 
 /**
  * Message events carry only message and room IDs. Authorized RPCs remain the
@@ -20,16 +20,47 @@ export function useChatRealtime(actor: string, room: string | undefined) {
   const [revoked, setRevoked] = useState(false);
   useEffect(() => {
     if (!room) return;
+    const roomId = room;
     let active = true;
     let accessRevoked = false;
     let visibilityKey: string | undefined;
     let connected = false;
     // Keep history and the room directory independent. Otherwise a long history
     // refresh would delay unread counts, and new events would keep cancelling it.
-    function refreshQueue(queryKey: QueryKey) {
+    function refreshQueue(queryKey: QueryKey, allowLeadingPage = false) {
       let timer: ReturnType<typeof setTimeout> | undefined;
-      let queued = false;
+      let queued: "full" | Set<string> | undefined;
+      let headRequest: AbortController | undefined;
       let inFlight = false;
+
+      async function revalidate(
+        mode: "full" | Set<string>,
+        alreadyFetching: boolean,
+      ) {
+        if (allowLeadingPage && mode !== "full" && !alreadyFetching) {
+          const controller = new AbortController();
+          headRequest = controller;
+          try {
+            if (
+              await refreshChatHistoryHead(
+                client,
+                actor,
+                roomId,
+                mode,
+                controller.signal,
+              )
+            )
+              return;
+          } catch {
+            // A failed leading read leaves the transcript untouched. The regular
+            // request confirms access and records authoritative errors.
+          } finally {
+            headRequest = undefined;
+          }
+          if (controller.signal.aborted || !active || accessRevoked) return;
+        }
+        await client.invalidateQueries({ queryKey }, { cancelRefetch: false });
+      }
       const schedule = () => {
         if (
           !active ||
@@ -41,35 +72,43 @@ export function useChatRealtime(actor: string, room: string | undefined) {
           return;
         timer = setTimeout(() => {
           timer = undefined;
-          if (!active || accessRevoked) return;
-          queued = false;
+          if (!active || accessRevoked || !queued) return;
+          const mode = queued;
+          queued = undefined;
           inFlight = true;
           // A page load or a poll that started before this event can finish first.
           // Revalidate once more afterward so its result cannot swallow the event.
           const alreadyFetching =
             client.isFetching({ queryKey, type: "active" }) > 0;
-          void client
-            .invalidateQueries({ queryKey }, { cancelRefetch: false })
-            .then(() => {
-              inFlight = false;
-              queued ||= alreadyFetching;
-              schedule();
-            });
+          void revalidate(mode, alreadyFetching).then(() => {
+            inFlight = false;
+            if (alreadyFetching) queued = "full";
+            schedule();
+          });
         }, 150);
       };
       return {
-        request() {
-          queued = true;
+        request(inserted?: string) {
+          if (!inserted) {
+            queued = "full";
+            headRequest?.abort();
+          } else if (queued !== "full") {
+            const insertedIds = queued ?? new Set<string>();
+            insertedIds.add(inserted);
+            queued =
+              insertedIds.size > chatHistoryPageSize ? "full" : insertedIds;
+          }
           schedule();
         },
         cancel() {
           if (timer !== undefined) clearTimeout(timer);
           timer = undefined;
-          queued = false;
+          queued = undefined;
+          headRequest?.abort();
         },
       };
     }
-    const history = refreshQueue(chatKeys.messages(actor, room));
+    const history = refreshQueue(chatKeys.messages(actor, room), true);
     const directory = refreshQueue(chatKeys.rooms(actor));
     const cancelRefresh = () => {
       history.cancel();
@@ -94,7 +133,10 @@ export function useChatRealtime(actor: string, room: string | undefined) {
           table: "messages",
           filter: `room_id=eq.${room}`,
         },
-        () => refresh(true, true),
+        ({ new: row }) => {
+          history.request(typeof row.id === "string" ? row.id : undefined);
+          directory.request();
+        },
       )
       .on(
         "postgres_changes",

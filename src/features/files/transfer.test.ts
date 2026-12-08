@@ -74,6 +74,11 @@ class Request {
 
 const file = () =>
   new File(["Fictional PDF bytes"], "lesson.pdf", { type: "application/pdf" });
+const cleanDocument = {
+  id: "c88e7e38-e03a-4a14-9a15-f590786fc001",
+  current_version_id: "c88e7e38-e03a-4a14-9a15-f590786fc002",
+  status: "clean",
+} as const;
 const nativeSessionId = "bf8e341c-0f96-411f-b73b-1e1c924c0100";
 const otherSessionId = "bf8e341c-0f96-411f-b73b-1e1c924c0101";
 
@@ -151,8 +156,59 @@ describe("online, authenticated document transfers", () => {
       },
       error: null,
     });
-    request.respond(200, { document: { id: "old-document", status: "clean" } });
+    request.respond(200, { document: cleanDocument });
     await expect(promise).rejects.toThrow("account_changed");
+    expect(progress).not.toHaveBeenCalledWith(100);
+  });
+
+  it.each([
+    ["another native session", otherSessionId, "aal2", false],
+    ["reduced assurance", nativeSessionId, "aal1", false],
+    ["a token refresh", nativeSessionId, "aal2", true],
+  ] as const)(
+    "checks a clean upload receipt after %s",
+    async (_, id, aal, sameSession) => {
+      auth.getSession.mockResolvedValueOnce({
+        data: {
+          session: {
+            access_token: nativeAccessToken(nativeSessionId, "aal2", "initial"),
+            user: { id: "fictional-actor" },
+          },
+        },
+        error: null,
+      });
+      const progress = vi.fn();
+      const { promise, request } = await transfer(progress);
+      auth.getSession.mockResolvedValueOnce({
+        data: {
+          session: {
+            access_token: nativeAccessToken(id, aal, "next"),
+            user: { id: "fictional-actor" },
+          },
+        },
+        error: null,
+      });
+      const settled = sameSession
+        ? expect(promise).resolves.toEqual(cleanDocument)
+        : expect(promise).rejects.toThrow("account_changed");
+      request.respond(200, { document: cleanDocument });
+      await settled;
+      expect(progress.mock.calls.some(([value]) => value === 100)).toBe(
+        sameSession,
+      );
+    },
+  );
+
+  it.each([
+    { status: "clean" },
+    { ...cleanDocument, id: "invalid-document" },
+    { ...cleanDocument, current_version_id: "invalid-version" },
+  ])("rejects a clean response without the exact UUIDs", async (document) => {
+    const progress = vi.fn();
+    const { promise, request } = await transfer(progress);
+    const rejected = expect(promise).rejects.toThrow("upload_failed");
+    request.respond(200, { document });
+    await rejected;
     expect(progress).not.toHaveBeenCalledWith(100);
   });
 
@@ -171,16 +227,12 @@ describe("online, authenticated document transfers", () => {
     for (const [document, accepted] of [
       [
         {
-          status: "clean",
+          ...cleanDocument,
           kind: "scorm_package",
-          current_version_id: "checked",
         },
         true,
       ],
-      [
-        { status: "clean", kind: "material", current_version_id: "checked" },
-        false,
-      ],
+      [{ ...cleanDocument, kind: "material" }, false],
       [{ status: "clean", kind: "scorm_package" }, false],
     ] as const) {
       const pending = uploadCourseScormPackage(sample, "course", "retry");
@@ -193,7 +245,8 @@ describe("online, authenticated document transfers", () => {
       expect(request.form?.get("scorm_course_id")).toBe("course");
       expect(request.form?.get("client_id")).toBe("retry");
       request.respond(200, { document });
-      if (accepted) await expect(pending).resolves.toBe("checked");
+      if (accepted)
+        await expect(pending).resolves.toBe(cleanDocument.current_version_id);
       else await expect(pending).rejects.toThrow("upload_failed");
     }
   });
@@ -248,7 +301,7 @@ describe("online, authenticated document transfers", () => {
       ["assignment_id", "assignment"],
       ["client_id", "retry"],
     ]);
-    request.respond(200, { document: { status: "clean" } });
+    request.respond(200, { document: cleanDocument });
     await expect(pending).resolves.toMatchObject({ status: "clean" });
   });
 
@@ -263,7 +316,7 @@ describe("online, authenticated document transfers", () => {
       ["kind", "organisation_contract"],
       ["contract_organisation_id", "company-id"],
     ]);
-    request.respond(200, { document: { status: "clean" } });
+    request.respond(200, { document: cleanDocument });
     await expect(pending).resolves.toMatchObject({ status: "clean" });
   });
 
@@ -280,10 +333,20 @@ describe("online, authenticated document transfers", () => {
   });
 
   it.each([
-    ["expense_receipt", "scanned-version", "fictional-actor", true],
-    ["material", "scanned-version", "fictional-actor", false],
+    [
+      "expense_receipt",
+      cleanDocument.current_version_id,
+      "fictional-actor",
+      true,
+    ],
+    ["material", cleanDocument.current_version_id, "fictional-actor", false],
     ["expense_receipt", null, "fictional-actor", false],
-    ["expense_receipt", "scanned-version", "another-actor", false],
+    [
+      "expense_receipt",
+      cleanDocument.current_version_id,
+      "another-actor",
+      false,
+    ],
   ] as const)(
     "validates a receipt with kind %s, version %s, and owner %s",
     async (kind, current_version_id, owner_id, accepted) => {
@@ -303,7 +366,7 @@ describe("online, authenticated document transfers", () => {
         ["file", bytes],
         ["client_id", "retry-id"],
       ]);
-      const document = { status: "clean", kind, current_version_id, owner_id };
+      const document = { ...cleanDocument, kind, current_version_id, owner_id };
       request.respond(200, { document });
       if (accepted) await expect(pending).resolves.toEqual(document);
       else await expect(pending).rejects.toThrow("upload_failed");
@@ -353,10 +416,10 @@ describe("online, authenticated document transfers", () => {
         "Bearer fictional-access-token",
       );
       request.respond(200, {
-        document: { status: "clean", current_version_id: "reviewed-version" },
+        document: cleanDocument,
       });
       await expect(promise).resolves.toMatchObject({
-        current_version_id: "reviewed-version",
+        current_version_id: cleanDocument.current_version_id,
       });
     },
   );
@@ -385,10 +448,10 @@ describe("online, authenticated document transfers", () => {
         ["client_id", "draft-key"],
       ]);
       request.respond(200, {
-        document: { status: "clean", current_version_id: "fictional-version" },
+        document: cleanDocument,
       });
       await expect(promise).resolves.toMatchObject({
-        current_version_id: "fictional-version",
+        current_version_id: cleanDocument.current_version_id,
       });
     },
   );
@@ -432,16 +495,15 @@ describe("online, authenticated document transfers", () => {
     ]);
     request.respond(200, {
       document: {
-        status: "clean",
+        ...cleanDocument,
         kind: "portfolio_evidence",
-        current_version_id: "evidence-version",
       },
     });
-    await expect(pending).resolves.toBe("evidence-version");
+    await expect(pending).resolves.toBe(cleanDocument.current_version_id);
   });
 
   it.each([
-    { kind: "material", current_version_id: "wrong-version" },
+    { kind: "material", current_version_id: cleanDocument.current_version_id },
     { kind: "portfolio_evidence", current_version_id: null },
   ])(
     "rejects an unrelated or missing portfolio receipt version",
@@ -449,7 +511,7 @@ describe("online, authenticated document transfers", () => {
       const pending = uploadPortfolioEvidence(file(), "retry-key");
       await vi.waitFor(() => expect(Request.requests).toHaveLength(1));
       Request.requests[0].respond(200, {
-        document: { status: "clean", ...document },
+        document: { ...cleanDocument, ...document },
       });
       await expect(pending).rejects.toThrow("upload_failed");
     },
@@ -475,10 +537,10 @@ describe("online, authenticated document transfers", () => {
     expect(request.form!.get("academy_room_id")).toBe("course-room");
     expect(request.form!.get("client_id")).toBe("key");
     request.respond(200, {
-      document: { status: "clean", current_version_id: "reviewed-version" },
+      document: cleanDocument,
     });
     await expect(promise).resolves.toMatchObject({
-      current_version_id: "reviewed-version",
+      current_version_id: cleanDocument.current_version_id,
     });
   });
 
@@ -502,10 +564,10 @@ describe("online, authenticated document transfers", () => {
     expect(request.form!.get("academy_session_id")).toBe("exact-session");
     expect(request.form!.get("client_id")).toBe("request");
     request.respond(200, {
-      document: { status: "clean", current_version_id: "scanned-version" },
+      document: cleanDocument,
     });
     await expect(promise).resolves.toMatchObject({
-      current_version_id: "scanned-version",
+      current_version_id: cleanDocument.current_version_id,
     });
   });
 
@@ -528,7 +590,7 @@ describe("online, authenticated document transfers", () => {
     expect(request.form?.get("file")).toBeInstanceOf(File);
     expect(request.form?.get("scope")).toBe("personal");
     expect(request.form?.get("kind")).toBe("material");
-    const document = { id: "fictional-document", status: "clean" };
+    const document = cleanDocument;
     request.respond(201, { document });
     await expect(promise).resolves.toEqual(document);
     expect(progress).toHaveBeenLastCalledWith(100);
@@ -577,7 +639,7 @@ describe("online, authenticated document transfers", () => {
         expect(request.form?.get(key)).toBe(value);
       request.respond(
         status,
-        status === 201 ? { document: { status: "clean" } } : {},
+        status === 201 ? { document: cleanDocument } : {},
       );
       await completed;
     }

@@ -66,45 +66,36 @@ test("room invalidations reuse personal preferences and omit a revoked room even
   ).toMatchObject([{ id: "remaining", personal_archived: true }]);
 });
 
-test.each([false, true])(
-  "canceling history aborts its active request (reply preview started: %s)",
-  async (startedPreview) => {
-    const query = chatMessagesQuery("actor", "room", "old search");
-    let resolveResponse!: (value: { data: unknown; error: null }) => void;
-    let recordSignal!: (signal: AbortSignal) => void;
-    const response = new Promise<{ data: unknown; error: null }>((resolve) => {
-      resolveResponse = resolve;
-    });
-    const activeRequest = new Promise<AbortSignal>((resolve) => {
-      recordSignal = resolve;
-    });
-    rpc.mockImplementation((name: string) => ({
-      abortSignal(signal: AbortSignal) {
-        if (startedPreview && name === "chat_messages_with_mentions") {
-          return Promise.resolve({ data: [{ id: "message" }], error: null });
-        }
-        recordSignal(signal);
-        return response;
-      },
-    }));
-    const historyFetch = client.fetchInfiniteQuery(query);
-    const canceled = expect(historyFetch).rejects.toHaveProperty(
-      "name",
-      "Error",
-    );
-    const signal = await activeRequest;
-    await client.cancelQueries({ queryKey: query.queryKey });
-    expect(signal.aborted).toBe(true);
-    // Simulate a response that arrives as cancellation is delivered. Its result
-    // must not enter the cache or start another RPC for an abandoned page.
-    resolveResponse({ data: [{ id: "message" }], error: null });
-    await canceled;
-    await Promise.resolve();
-    expect(client.getQueryData(query.queryKey)).toBeUndefined();
-    expect(rpc.mock.calls.map(([name]) => name)).toEqual(
-      startedPreview
-        ? ["chat_messages_with_mentions", "chat_reply_previews"]
-        : ["chat_messages_with_mentions"],
-    );
-  },
-);
+test("canceling history aborts its only request and discards a late response", async () => {
+  const query = chatMessagesQuery("actor", "room", "old search");
+  let resolveResponse!: (value: { data: unknown; error: null }) => void;
+  let recordSignal!: (signal: AbortSignal) => void;
+  const response = new Promise<{ data: unknown; error: null }>((resolve) => {
+    resolveResponse = resolve;
+  });
+  const activeRequest = new Promise<AbortSignal>((resolve) => {
+    recordSignal = resolve;
+  });
+  rpc.mockImplementation(() => ({
+    abortSignal(signal: AbortSignal) {
+      recordSignal(signal);
+      return response;
+    },
+  }));
+  const canceled = expect(
+    client.fetchInfiniteQuery(query),
+  ).rejects.toHaveProperty("name", "Error");
+  const signal = await activeRequest;
+  await client.cancelQueries({ queryKey: query.queryKey });
+  expect(signal.aborted).toBe(true);
+  resolveResponse({ data: [{ id: "message" }], error: null });
+  await canceled;
+  await Promise.resolve();
+  expect(client.getQueryData(query.queryKey)).toBeUndefined();
+  expect(rpc).toHaveBeenCalledExactlyOnceWith("chat_history_page", {
+    p_room_id: "room",
+    p_before_at: null,
+    p_before_id: null,
+    p_search: "old search",
+  });
+});

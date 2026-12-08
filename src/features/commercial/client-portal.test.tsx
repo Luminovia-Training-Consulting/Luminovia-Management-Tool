@@ -14,18 +14,31 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import i18n from "../../lib/i18n";
 import { ClientPortalPage } from "./client-portal";
 
-const mock = vi.hoisted(() => ({ rpc: vi.fn(), from: vi.fn() }));
+const mock = vi.hoisted(() => ({
+  rpc: vi.fn(),
+  from: vi.fn(),
+  setHeader: vi.fn(),
+  auth: { getSession: vi.fn() },
+  session: {
+    access_token: "fictional-requester-token",
+    user: { id: "requester" },
+  },
+}));
 vi.mock("../../lib/supabase", () => ({ db: () => mock }));
 vi.mock("../auth/auth-context", () => ({
-  useAuth: () => ({ session: { user: { id: "requester" } } }),
+  useAuth: () => ({ session: mock.session }),
 }));
 // The surrounding portal sections have independent data owners and tests.
 vi.mock("../operations/company-contract-trigger", () => ({
   CompanyContracts: () => null,
 }));
-vi.mock("../operations/company-dispatch-settings", () => ({
-  CompanyDispatchSettings: () => null,
-}));
+vi.mock("../operations/company-dispatch-settings", async (importOriginal) => {
+  const { CompanyDispatchEditor } =
+    await importOriginal<
+      typeof import("../operations/company-dispatch-settings")
+    >();
+  return { CompanyDispatchEditor, CompanyDispatchSettings: () => null };
+});
 vi.mock("../operations/company-lecturer-blocks", () => ({
   CompanyLecturerBlocks: () => null,
 }));
@@ -55,12 +68,20 @@ let queryClient: QueryClient;
 function response(data: unknown) {
   const request = Object.assign(Promise.resolve({ data, error: null }), {
     abortSignal: () => request,
+    setHeader: (name: string, value: string) => {
+      mock.setHeader(name, value);
+      return request;
+    },
   });
   return request;
 }
 
 beforeEach(async () => {
   await i18n.changeLanguage("de");
+  mock.setHeader.mockReset();
+  mock.auth.getSession
+    .mockReset()
+    .mockResolvedValue({ data: { session: mock.session }, error: null });
   mock.from.mockReset().mockImplementation((relation) => ({
     select: () => ({
       eq: () => ({
@@ -95,15 +116,76 @@ afterEach(() => {
   queryClient.clear();
 });
 
-function openPortal() {
+function openPortal(path = "/client") {
   render(
     <QueryClientProvider client={queryClient}>
-      <MemoryRouter>
+      <MemoryRouter initialEntries={[path]}>
         <ClientPortalPage />
       </MemoryRouter>
     </QueryClientProvider>,
   );
 }
+
+it("opens and saves the readiness contact only for the linked company", async () => {
+  const defaults = mock.rpc.getMockImplementation()!;
+  const contact = {
+    id: "9d5003b8-3d49-44d0-b729-8ed4e7769b58",
+    name: "Kontakt des zweiten Unternehmens",
+    email: "second@example.invalid",
+    phone: null,
+  };
+  mock.rpc.mockImplementation((name, args) => {
+    if (name === "client_organisations") return response([companies[1]]);
+    if (name === "company_class_directory")
+      return response({
+        classes: [],
+        contacts: args.p_organisation_id === companies[1].id ? [contact] : [],
+        contact_id: null,
+      });
+    if (name === "save_company_dispatch_settings")
+      return response({
+        classes: [],
+        contacts: [contact],
+        contact_id: contact.id,
+      });
+    return defaults(name, args);
+  });
+  const user = userEvent.setup();
+  openPortal(`/client?company=${companies[1].id}#company-dispatch`);
+  expect(
+    await screen.findByRole("heading", { name: companies[1].name }),
+  ).toBeVisible();
+  const selector = await screen.findByLabelText("Standardkontakt für Aufträge");
+  await user.selectOptions(selector, contact.id);
+  await user.click(screen.getByRole("button", { name: "Speichern" }));
+  await waitFor(() =>
+    expect(mock.rpc).toHaveBeenCalledWith("save_company_dispatch_settings", {
+      p_organisation_id: companies[1].id,
+      p_contact_id: contact.id,
+    }),
+  );
+  expect(mock.rpc).not.toHaveBeenCalledWith("company_class_directory", {
+    p_organisation_id: companies[0].id,
+  });
+});
+
+it.each(["ac335df0-065b-40cb-82da-55213ab642b0", "invalid-company"])(
+  "does not substitute another company for unavailable readiness link %s",
+  async (id) => {
+    openPortal(`/client?company=${id}#company-dispatch`);
+    expect(
+      await screen.findByText(
+        "Die Kontakte des verlinkten Unternehmens sind nicht verfügbar.",
+      ),
+    ).toBeVisible();
+    expect(
+      screen.getByRole("link", { name: "Unternehmensportal" }),
+    ).toHaveAttribute("href", "/client");
+    expect(
+      mock.rpc.mock.calls.some(([name]) => name === "company_class_directory"),
+    ).toBe(false);
+  },
+);
 
 it("starts from the selected company and submits the entered rate and currency", async () => {
   const user = userEvent.setup();
@@ -168,7 +250,12 @@ it("starts from the selected company and submits the entered rate and currency",
   const defaults = mock.rpc.getMockImplementation();
   mock.rpc.mockImplementation((name, args) =>
     name === "create_client_request_with_brief"
-      ? receipt
+      ? Object.assign(receipt, {
+          setHeader: (name: string, value: string) => {
+            mock.setHeader(name, value);
+            return receipt;
+          },
+        })
       : defaults?.(name, args),
   );
   await user.click(submit);
@@ -185,6 +272,10 @@ it("starts from the selected company and submits the entered rate and currency",
         }),
       }),
     ),
+  );
+  expect(mock.setHeader).toHaveBeenCalledWith(
+    "Authorization",
+    "Bearer fictional-requester-token",
   );
   await waitFor(() =>
     expect(dialog.getByRole("button", { name: "Schließen" })).toBeDisabled(),
