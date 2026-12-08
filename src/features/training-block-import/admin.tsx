@@ -1,0 +1,633 @@
+import { useId, useState } from "react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useTranslation } from "react-i18next";
+import { Link } from "react-router-dom";
+import { ErrorState, Field, Loading, Notice } from "../../components/common";
+import { Button } from "../../components/ui/button";
+import { dateTimeRange } from "../../lib/dates";
+import { useOnline } from "../../lib/online";
+import { saveDownload, uploadDocument } from "../files/api";
+import { orgQuery } from "../operations/data";
+import {
+  bindTrainingBlockInternalDocuments,
+  importTrainingBlocks,
+  previewTrainingBlocks,
+  reviewTrainingBlock,
+  trainingBlockImportsQuery,
+  trainingBlockInternalScheduleQuery,
+  trainingBlockReviewQuery,
+} from "./api";
+import { readTrainingBlockPackage, verifyTrainingBlockFiles } from "./package";
+import {
+  trainingBlockDepartment,
+  trainingBlockReviewLabel,
+} from "./review-labels";
+
+type Source = Awaited<ReturnType<typeof readTrainingBlockPackage>>;
+const berlin = "Europe/Berlin";
+
+/** An identical verified PDF can safely retry its existing private file upload. */
+function uploadKey(digest: string) {
+  return `${digest.slice(0, 8)}-${digest.slice(8, 12)}-5${digest.slice(13, 16)}-8${digest.slice(17, 20)}-${digest.slice(20, 32)}`;
+}
+
+export function TrainingBlockImportPanel({ actor }: { actor: string }) {
+  const { t, i18n } = useTranslation();
+  const de = i18n.language.startsWith("de");
+  const text = (german: string, english: string) => (de ? german : english);
+  const online = useOnline();
+  const client = useQueryClient();
+  const inputId = useId();
+  const [organisation, setOrganisation] = useState("");
+  const [source, setSource] = useState<Source | null>(null);
+  const [confirmed, setConfirmed] = useState(false);
+  const [showPlanning, setShowPlanning] = useState(false);
+  const companies = useQuery(orgQuery(actor));
+  const imports = useQuery(trainingBlockImportsQuery(actor, organisation));
+  const schedule = useQuery({
+    ...trainingBlockInternalScheduleQuery(actor, organisation),
+    enabled: showPlanning && Boolean(organisation),
+  });
+  const read = useMutation({
+    mutationFn: readTrainingBlockPackage,
+    onSuccess: setSource,
+  });
+  const supplement = useMutation({
+    mutationFn: async (items: File[]) => {
+      if (!source) throw new Error("package_required");
+      const verified = await verifyTrainingBlockFiles(source.payload, items);
+      return {
+        payload: source.payload,
+        files: new Map([...source.files, ...verified]),
+      };
+    },
+    onSuccess: setSource,
+  });
+  const review = useMutation({
+    mutationFn: () => {
+      if (!source || !organisation) throw new Error("package_required");
+      return previewTrainingBlocks(organisation, source.payload);
+    },
+  });
+  const commit = useMutation({
+    mutationFn: () => {
+      if (!source || !organisation || !confirmed || !review.data)
+        throw new Error("review_required");
+      return importTrainingBlocks(
+        organisation,
+        source.payload,
+        review.data.review_token,
+      );
+    },
+    onSuccess: async () => {
+      setConfirmed(false);
+      await client.invalidateQueries({ queryKey: ["training-blocks"] });
+    },
+  });
+  const attach = useMutation({
+    mutationFn: async () => {
+      if (!source || !commit.data || !organisation)
+        throw new Error("import_required");
+      const [imported, planning] = await Promise.all([
+        client.fetchQuery(trainingBlockImportsQuery(actor, organisation)),
+        client.fetchQuery(
+          trainingBlockInternalScheduleQuery(actor, organisation),
+        ),
+      ]);
+      const permitted = new Set(
+        commit.data.blocks
+          .filter(
+            ({ decision }) => decision === "new" || decision === "unchanged",
+          )
+          .map(({ external_id }) => external_id),
+      );
+      const ready = new Map<string, string>();
+      for (const row of planning) {
+        for (const doc of row.documents ?? []) {
+          if (doc.sha256 && doc.document_version_id)
+            ready.set(doc.sha256, doc.document_version_id);
+        }
+      }
+      const candidates = imported.filter((item) =>
+        permitted.has(item.external_id),
+      );
+      const details = await Promise.all(
+        candidates.map(async (item) => {
+          const block = source.payload.jobs.find(
+            ({ external_id }) => external_id === item.external_id,
+          );
+          const available =
+            block?.documents?.filter(({ sha256 }) =>
+              source.files.has(sha256),
+            ) ?? [];
+          if (!available.length) return null;
+          const detail = await client.fetchQuery(
+            trainingBlockReviewQuery(actor, item.job_id),
+          );
+          if (!detail?.management) return null;
+          for (const doc of detail.documents ?? []) {
+            if (doc.sha256 && doc.document_version_id)
+              ready.set(doc.sha256, doc.document_version_id);
+          }
+          return { detail, available };
+        }),
+      );
+      async function verifiedVersion(digest: string, file: File) {
+        const existing = ready.get(digest);
+        if (existing) return existing;
+        const uploaded = await uploadDocument(file, {
+          scope: "personal",
+          clientId: uploadKey(digest),
+          expectedActor: actor,
+        });
+        if (uploaded.status !== "clean" || !uploaded.current_version_id)
+          throw new Error("document_not_ready");
+        ready.set(digest, uploaded.current_version_id);
+        return uploaded.current_version_id;
+      }
+      for (const entry of details) {
+        if (!entry || entry.detail.status !== "draft") continue;
+        const { detail, available } = entry;
+        const links = [];
+        for (const { sha256 } of available) {
+          if (
+            detail.documents?.some(
+              (entry) => entry.sha256 === sha256 && entry.document_version_id,
+            )
+          )
+            continue;
+          const file = source.files.get(sha256);
+          if (!file) continue;
+          const version = await verifiedVersion(sha256, file);
+          links.push({
+            sha256,
+            document_version_id: version,
+            release_to_lecturers: false,
+          });
+        }
+        if (links.length)
+          await reviewTrainingBlock(detail.job_id, detail.version, "review", {
+            document_links: links,
+          });
+      }
+      const internalLinks = [];
+      for (const row of planning) {
+        for (const doc of row.documents ?? []) {
+          if (doc.document_version_id || !doc.sha256) continue;
+          const file = source.files.get(doc.sha256);
+          if (!file) continue;
+          internalLinks.push({
+            external_id: row.external_id,
+            sha256: doc.sha256,
+            document_version_id: await verifiedVersion(doc.sha256, file),
+          });
+        }
+      }
+      if (internalLinks.length)
+        await bindTrainingBlockInternalDocuments(organisation, internalLinks);
+    },
+    onSettled: async () =>
+      client.invalidateQueries({ queryKey: ["training-blocks"] }),
+  });
+  const download = useMutation({
+    mutationFn: ({
+      id,
+      version,
+      name,
+    }: {
+      id: string;
+      version: string;
+      name: string;
+    }) => saveDownload(id, name, version),
+  });
+  const busy =
+    read.isPending ||
+    supplement.isPending ||
+    review.isPending ||
+    commit.isPending ||
+    attach.isPending;
+  const preview = review.data;
+  const resetReview = () => {
+    setConfirmed(false);
+    review.reset();
+    commit.reset();
+    attach.reset();
+  };
+  const labels = {
+    new: text("Neuer Entwurf", "New draft"),
+    unchanged: text("Bereits erfasst", "Already recorded"),
+    changed: text("Abweichung prüfen", "Review differences"),
+    review_existing: text(
+      "Bestehenden Auftrag prüfen",
+      "Review matching assignment",
+    ),
+  };
+  const documents = new Set(
+    [
+      ...(source?.payload.jobs ?? []),
+      ...(source?.payload.internal_schedule ?? []),
+    ].flatMap((job) => job.documents?.map(({ sha256 }) => sha256) ?? []),
+  );
+  return (
+    <div className="section-stack">
+      <Button asChild variant="ghost">
+        <Link to="/admin/assignments">
+          {text("Zur Auftragsübersicht", "Back to assignment overview")}
+        </Link>
+      </Button>
+      <section
+        className="panel section-stack"
+        aria-labelledby={`${inputId}-heading`}
+      >
+        <h2 id={`${inputId}-heading`}>
+          {text("Unterrichtsblöcke importieren", "Import teaching blocks")}
+        </h2>
+        <p>
+          {text(
+            "Prüfe das Paket zuerst. Der bestätigte Import legt ausschließlich Entwürfe an und übernimmt die interne Planung getrennt.",
+            "Review the package first. Confirmation creates drafts and saves internal planning separately.",
+          )}
+        </p>
+        {companies.isPending && <Loading />}
+        {companies.isError && (
+          <ErrorState retry={() => void companies.refetch()} />
+        )}
+        {companies.isSuccess && (
+          <Field
+            id={`${inputId}-company`}
+            label={text("Unternehmen", "Company")}
+          >
+            <select
+              value={organisation}
+              disabled={busy}
+              onChange={(event) => {
+                setOrganisation(event.target.value);
+                setShowPlanning(false);
+                resetReview();
+              }}
+            >
+              <option value="">
+                {text("Unternehmen auswählen", "Choose a company")}
+              </option>
+              {companies.data
+                .filter(({ archived_at }) => !archived_at)
+                .map(({ id, name }) => (
+                  <option key={id} value={id}>
+                    {name}
+                  </option>
+                ))}
+            </select>
+          </Field>
+        )}
+        <Field
+          id={`${inputId}-package`}
+          label={text(
+            "Portalpaket (JSON oder ZIP)",
+            "Portal package (JSON or ZIP)",
+          )}
+        >
+          <input
+            type="file"
+            accept=".json,.zip"
+            disabled={busy}
+            onChange={(event) => {
+              const file = event.target.files?.[0];
+              setSource(null);
+              supplement.reset();
+              resetReview();
+              if (file) read.mutate(file);
+            }}
+          />
+        </Field>
+        {read.isError && (
+          <Notice kind="error">
+            {text(
+              "Paketformat, Termine oder Dateinachweise sind ungültig.",
+              "The package format, sessions or document evidence are invalid.",
+            )}
+          </Notice>
+        )}
+        {source && (
+          <>
+            <Field
+              id={`${inputId}-pdf`}
+              label={text(
+                "Building Blocks ergänzen (PDF)",
+                "Add Building Blocks (PDF)",
+              )}
+              hint={text(
+                "Bei einer JSON-Datei kannst du die PDFs aus dem Ordner Building Blocks gesammelt auswählen.",
+                "For a JSON package, select the PDFs together from the Building Blocks folder.",
+              )}
+            >
+              <input
+                type="file"
+                accept=".pdf"
+                multiple
+                disabled={busy}
+                onChange={(event) =>
+                  supplement.mutate(Array.from(event.target.files ?? []))
+                }
+              />
+            </Field>
+            <p>
+              {text(
+                `${source.files.size} von ${documents.size} eindeutigen PDFs anhand der Prüfsumme verifiziert.`,
+                `${source.files.size} of ${documents.size} distinct PDFs verified against the manifest.`,
+              )}
+            </p>
+            {supplement.isError && (
+              <Notice kind="error">
+                {text(
+                  "Mindestens eine Datei passt nicht zum Manifest.",
+                  "At least one document did not match the manifest.",
+                )}
+              </Notice>
+            )}
+          </>
+        )}
+        <Button
+          type="button"
+          disabled={!source || !organisation || !online || busy}
+          onClick={() => {
+            resetReview();
+            review.mutate();
+          }}
+        >
+          {text("Importvorschau prüfen", "Review import preview")}
+        </Button>
+        {review.isError && (
+          <Notice kind="error">
+            {text(
+              "Der Server hat die Vorschau abgelehnt. Prüfe Unternehmen und Paket.",
+              "The server rejected the preview. Check the company and package.",
+            )}
+          </Notice>
+        )}
+        {preview && source && (
+          <div className="section-stack">
+            <h3>{text("Importvorschau", "Import preview")}</h3>
+            <p>
+              {text(
+                `${preview.blocks.length} Unterrichtsblöcke, ${preview.blocks.reduce((sum, item) => sum + item.session_count, 0)} Termine und ${preview.internal_rows} interne Planzeilen.`,
+                `${preview.blocks.length} teaching blocks, ${preview.blocks.reduce((sum, item) => sum + item.session_count, 0)} sessions and ${preview.internal_rows} internal planning rows.`,
+              )}
+            </p>
+            <ul>
+              {preview.blocks.map((row) => {
+                const job = source.payload.jobs.find(
+                  (job) => job.external_id === row.external_id,
+                );
+                return (
+                  <li key={row.external_id}>
+                    <strong>{job?.title ?? row.external_id}</strong>
+                    {" · "}
+                    {labels[row.decision]}
+                    {" · "}
+                    {row.session_count} {text("Termine", "sessions")}
+                    {row.provisional &&
+                      ` · ${text("Unter Vorbehalt", "Provisional")}`}
+                    {row.review_warning === "parallel_candidates" && (
+                      <p>
+                        {text(
+                          "Parallele Termine im Bestand prüfen. Dieser Block bleibt separat.",
+                          "Check matching dates in the existing records. This block remains separate.",
+                        )}
+                      </p>
+                    )}
+                    {row.job_id && (
+                      <>
+                        {" "}
+                        ·{" "}
+                        <Link to={`/jobs/${encodeURIComponent(row.job_id)}`}>
+                          {text("Auftrag öffnen", "Open assignment")}
+                        </Link>
+                      </>
+                    )}
+                    {!!row.changed_fields?.length && (
+                      <p>
+                        {text("Geänderte Quellfelder", "Changed source fields")}
+                        :{" "}
+                        {row.changed_fields
+                          .map((field) => trainingBlockReviewLabel(field, de))
+                          .join(", ")}
+                      </p>
+                    )}
+                    {!!job?.review_flags?.length && (
+                      <ul>
+                        {job.review_flags.map((flag) => (
+                          <li key={flag}>
+                            {trainingBlockReviewLabel(flag, de)}
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                  </li>
+                );
+              })}
+            </ul>
+            <label className="checkbox-label">
+              <input
+                type="checkbox"
+                checked={confirmed}
+                disabled={busy}
+                onChange={(event) => setConfirmed(event.target.checked)}
+              />
+              <span>
+                {text(
+                  "Ich bestätige den Import neuer Entwürfe und der internen Planung für das ausgewählte Unternehmen.",
+                  "I confirm the import of new drafts and internal planning for the selected company.",
+                )}
+              </span>
+            </label>
+            <Button
+              type="button"
+              disabled={!confirmed || busy || !online}
+              onClick={() => commit.mutate()}
+            >
+              {text("Import bestätigen", "Confirm import")}
+            </Button>
+          </div>
+        )}
+        {busy && <Loading />}
+        {commit.isError && (
+          <Notice kind="error">
+            {text(
+              "Import fehlgeschlagen. Prüfe eine neue Vorschau, bevor du es erneut versuchst.",
+              "The import failed. Review a new preview before trying again.",
+            )}
+          </Notice>
+        )}
+        {commit.isSuccess && (
+          <>
+            <Notice>
+              {text(
+                `${commit.data.imported} neue Entwürfe wurden angelegt.`,
+                `${commit.data.imported} new drafts were created.`,
+              )}
+            </Notice>
+            {!!source?.files.size && (
+              <Button
+                type="button"
+                variant="secondary"
+                disabled={busy || !online}
+                onClick={() => attach.mutate()}
+              >
+                {text(
+                  "Geprüfte PDFs privat übernehmen",
+                  "Attach verified PDFs privately",
+                )}
+              </Button>
+            )}
+          </>
+        )}
+        {attach.isSuccess && (
+          <Notice>
+            {text(
+              "Die geprüften PDFs sind für berechtigte Verwaltungskonten verknüpft.",
+              "Verified PDFs are linked for authorised management accounts.",
+            )}
+          </Notice>
+        )}
+        {attach.isError && (
+          <Notice kind="error">
+            {text(
+              "Mindestens eine Dateiverknüpfung ist noch offen. Du kannst dieselben Dateien erneut übernehmen.",
+              "At least one attachment is still pending. You can retry with the same files.",
+            )}
+          </Notice>
+        )}
+      </section>
+      {organisation && (
+        <section className="panel section-stack">
+          <h2>{text("Importierte Aufträge", "Imported assignments")}</h2>
+          {imports.isPending && <Loading />}
+          {imports.isError && (
+            <ErrorState retry={() => void imports.refetch()} />
+          )}
+          {imports.isSuccess &&
+            (imports.data.length === 0 ? (
+              <p>
+                {text(
+                  "Für dieses Unternehmen liegen keine importierten Aufträge vor.",
+                  "There are no imported assignments for this company.",
+                )}
+              </p>
+            ) : (
+              <ul>
+                {imports.data.map((item) => (
+                  <li key={item.job_id}>
+                    <Link to={`/jobs/${encodeURIComponent(item.job_id)}`}>
+                      {[item.code, item.title].filter(Boolean).join(" · ")}
+                    </Link>
+                    {item.department &&
+                      ` · ${trainingBlockDepartment(item.department, de)}`}
+                    {" · "}
+                    {t(item.status)}
+                    {" · "}
+                    {item.session_count} {text("Tage", "days")}
+                    {" · "}
+                    {dateTimeRange(
+                      item.starts_at,
+                      item.ends_at,
+                      i18n.language,
+                      berlin,
+                    )}
+                    {item.provisional &&
+                      ` · ${text("Unter Vorbehalt", "Provisional")}`}
+                  </li>
+                ))}
+              </ul>
+            ))}
+          <Button
+            variant="secondary"
+            type="button"
+            onClick={() => setShowPlanning((visible) => !visible)}
+            aria-expanded={showPlanning}
+          >
+            {text("Interne Planung", "Internal planning")}
+          </Button>
+          {showPlanning && (
+            <>
+              {schedule.isPending && <Loading />}
+              {schedule.isError && (
+                <ErrorState retry={() => void schedule.refetch()} />
+              )}
+              {schedule.isSuccess && (
+                <>
+                  <p>
+                    {text(
+                      `${schedule.data.length} interne Planzeilen`,
+                      `${schedule.data.length} internal planning rows`,
+                    )}
+                  </p>
+                  <ul>
+                    {schedule.data.map((row) => (
+                      <li key={row.external_id}>
+                        <strong>
+                          {[row.code, row.title].filter(Boolean).join(" · ")}
+                        </strong>
+                        {" · "}
+                        {row.role}
+                        {" · "}
+                        {row.first_date}
+                        {" – "}
+                        {row.last_date}
+                        {" · "}
+                        {row.sessions.length} {text("Tage", "days")}
+                        {row.provisional_code && (
+                          <p>
+                            {text("Vorläufiges Kürzel", "Provisional code")}:{" "}
+                            {row.provisional_code}
+                          </p>
+                        )}
+                        {row.source_gap && <p>{row.source_gap}</p>}
+                        {(row.documents ?? []).map((document) => {
+                          const id = document.document_id;
+                          const version = document.document_version_id;
+                          return id && version ? (
+                            <Button
+                              key={document.sha256 ?? document.name}
+                              type="button"
+                              variant="secondary"
+                              disabled={!online || download.isPending}
+                              onClick={() =>
+                                download.mutate({
+                                  id,
+                                  version,
+                                  name: document.name,
+                                })
+                              }
+                            >
+                              {document.name}
+                            </Button>
+                          ) : (
+                            <p key={document.sha256 ?? document.name}>
+                              {document.name} ·{" "}
+                              {text(
+                                "Datei noch nicht verknüpft",
+                                "File is not linked yet",
+                              )}
+                            </p>
+                          );
+                        })}
+                      </li>
+                    ))}
+                  </ul>
+                  {download.isError && (
+                    <Notice kind="error">
+                      {text(
+                        "Das interne Dokument konnte nicht geladen werden.",
+                        "The internal document could not be downloaded.",
+                      )}
+                    </Notice>
+                  )}
+                </>
+              )}
+            </>
+          )}
+        </section>
+      )}
+    </div>
+  );
+}

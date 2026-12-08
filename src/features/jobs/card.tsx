@@ -4,7 +4,9 @@ import { Link } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import { ArrowUpRight, CalendarDays, MapPin } from "lucide-react";
 import type { Job } from "../../lib/types";
-import { dateTime, money } from "../../lib/dates";
+import { dateTime, dateTimeRange, money } from "../../lib/dates";
+import type { TrainingBlockOffer } from "../training-block-import/api";
+import { trainingBlockDepartment } from "../training-block-import/review-labels";
 import "./lifecycle-i18n";
 import "./sick-day-i18n";
 import "./card.css";
@@ -14,9 +16,11 @@ import "../commercial/platform-i18n";
 export const JobCard = memo(function JobCard({
   job,
   index = 0,
+  trainingBlock,
 }: {
   job: Job;
   index?: number;
+  trainingBlock?: TrainingBlockOffer;
 }) {
   const { t, i18n } = useTranslation();
   const lifeText = useTranslation("jobLifecycle").t;
@@ -42,6 +46,11 @@ export const JobCard = memo(function JobCard({
     <article className={`job-card accent-${index % 4}`}>
       <div className="job-card-top">
         <span className="badge">{t(mode)}</span>
+        {trainingBlock?.provisional && (
+          <span className="badge">
+            {i18n.language.startsWith("de") ? "Unter Vorbehalt" : "Provisional"}
+          </span>
+        )}
         {job.urgent_reopened_at && job.status === "published" ? (
           <span className="status job-urgent">{t("sickDay:urgent")}</span>
         ) : (
@@ -55,17 +64,34 @@ export const JobCard = memo(function JobCard({
       )}
       <h2>
         <Link to={`/jobs/${job.id}`}>
-          {job.title}
+          {trainingBlock?.code
+            ? `${trainingBlock.code} · ${job.title}`
+            : job.title}
           <ArrowUpRight size={21} aria-hidden="true" />
         </Link>
       </h2>
+      {trainingBlock?.department && (
+        <p className="job-customer">
+          {trainingBlockDepartment(
+            trainingBlock.department,
+            i18n.language.startsWith("de"),
+          )}
+        </p>
+      )}
       <p className="job-excerpt">{job.description}</p>
       <div className="job-meta">
         <span>
           <CalendarDays size={16} />
-          {first
-            ? dateTime(first.starts_at, i18n.language, job.time_zone)
-            : "—"}
+          {trainingBlock
+            ? dateTimeRange(
+                trainingBlock.starts_at,
+                trainingBlock.ends_at,
+                i18n.language,
+                job.time_zone,
+              )
+            : first
+              ? dateTime(first.starts_at, i18n.language, job.time_zone)
+              : "—"}
         </span>
         <span>
           <MapPin size={16} />
@@ -83,7 +109,11 @@ export const JobCard = memo(function JobCard({
           </strong>
           <small>
             {!job.company_internal && `${priceText("lecturerShare")} · `}
-            {t("sessionCount", { count: job.job_sessions.length })}
+            {trainingBlock
+              ? i18n.language.startsWith("de")
+                ? `${trainingBlock.session_count} Unterrichtstage`
+                : `${trainingBlock.session_count} teaching days`
+              : t("sessionCount", { count: job.job_sessions.length })}
           </small>
         </div>
         <span className="round-link" aria-hidden="true">

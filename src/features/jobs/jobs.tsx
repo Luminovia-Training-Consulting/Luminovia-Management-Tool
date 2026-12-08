@@ -18,6 +18,7 @@ import { AssignmentAmendments } from "../changes/changes";
 import { JobBuildingBlockReference } from "../operations/building-blocks";
 import "../commercial/platform-i18n";
 import { JobDocuments } from "../files/files";
+import { trainingBlockReviewQuery } from "../training-block-import/api";
 import {
   ownJobClaimQuery,
   permissionsQuery,
@@ -43,6 +44,29 @@ import {
 import { requireOnline, useOnline } from "../../lib/online";
 import { Button } from "../../components/ui/button";
 import { ErrorState, Loading, Notice } from "../../components/common";
+
+declare const __PORTAL_INTERNAL_EDITION__: boolean;
+
+const ImportedBlockSummary = lazy(() =>
+  import("../training-block-import/job").then((module) => ({
+    default: module.TrainingBlockSummary,
+  })),
+);
+const ImportedBlockResponse = lazy(() =>
+  import("../training-block-import/job").then((module) => ({
+    default: module.TrainingBlockResponse,
+  })),
+);
+const ImportedBlockManagement = lazy(() =>
+  import("../training-block-import/job").then((module) => ({
+    default: module.TrainingBlockManagement,
+  })),
+);
+const ImportedBlockDocuments = lazy(() =>
+  import("../training-block-import/job").then((module) => ({
+    default: module.TrainingBlockDocuments,
+  })),
+);
 
 const OfferDeliverySummary = lazy(
   () => import("../training/offer-delivery-summary"),
@@ -146,6 +170,21 @@ export function JobDetail() {
   const topics = useQuery(topicsQuery);
   const profile = useQuery(profileQuery(session!.user.id));
   const job = jobs.data;
+  const checkImportedBlock =
+    __PORTAL_INTERNAL_EDITION__ &&
+    jobs.isSuccess &&
+    Boolean(job) &&
+    !job?.dispatch_only;
+  const importedBlock = useQuery({
+    ...trainingBlockReviewQuery(session!.user.id, job?.id ?? ""),
+    enabled: checkImportedBlock && online,
+  });
+  const trainingBlock =
+    checkImportedBlock && importedBlock.isSuccess ? importedBlock.data : null;
+  const ordinaryJob =
+    !checkImportedBlock || (importedBlock.isSuccess && !trainingBlock);
+  const allowsClaim =
+    canClaim && (ordinaryJob || trainingBlock?.eligibility === "self_claim");
   const claimDetail = useQuery({
     ...ownJobClaimQuery(session!.user.id, job?.id ?? ""),
     enabled: jobs.isSuccess && !!job && !job.dispatch_only,
@@ -162,7 +201,7 @@ export function JobDetail() {
     ),
     enabled:
       jobs.isSuccess &&
-      canClaim &&
+      allowsClaim &&
       !ownClaim &&
       !job?.dispatch_only &&
       job?.status === "published" &&
@@ -200,7 +239,7 @@ export function JobDetail() {
       requireOnline();
       if (
         !job ||
-        !canClaim ||
+        !allowsClaim ||
         accepted !== consent ||
         assignmentConflict ||
         !claimDetail.isSuccess ||
@@ -220,6 +259,8 @@ export function JobDetail() {
     },
     onSuccess: async (result) => {
       await refreshJobState(client);
+      if (trainingBlock)
+        await client.invalidateQueries({ queryKey: ["training-blocks"] });
       // A later, explicitly reopened assignment is a new operation. Failed
       // requests retain their key; confirmed responses can safely retire it.
       if (result.status === "confirmed") key.current = crypto.randomUUID();
@@ -249,7 +290,9 @@ export function JobDetail() {
     !companyDispatchOnly && teaching && ownClaim?.status === "confirmed"
       ? ownClaim
       : null;
-  const zone = profile.data?.time_zone ?? job.time_zone;
+  const zone = trainingBlock
+    ? job.time_zone
+    : (profile.data?.time_zone ?? job.time_zone);
   // An accepted claim remains the source for agreed fees and conditions
   // even if the current offer is subsequently edited.
   const terms = ownClaim ?? job;
@@ -326,7 +369,7 @@ export function JobDetail() {
           )}
         </header>
         <div className="panel job-detail-disclosures">
-          {permissions.data?.includes("jobs.manage") && (
+          {ordinaryJob && permissions.data?.includes("jobs.manage") && (
             <JobPricingPanel job={job} openOnLink />
           )}
           {personalAssignment && (
@@ -391,8 +434,15 @@ export function JobDetail() {
               )}
             </div>
             <h2>{t("description")}</h2>
-            <p className="preserve-text">{job.description}</p>
-            {!companyDispatchOnly && (
+            <p className="preserve-text">
+              {trainingBlock?.description ?? job.description}
+            </p>
+            {trainingBlock && (
+              <Suspense fallback={<Loading />}>
+                <ImportedBlockSummary detail={trainingBlock} />
+              </Suspense>
+            )}
+            {ordinaryJob && !companyDispatchOnly && (
               <JobBuildingBlockReference
                 jobId={job.id}
                 canManage={permissions.data?.includes("jobs.manage") ?? false}
@@ -467,12 +517,26 @@ export function JobDetail() {
               </>
             )}
           </section>
-          <JobLifecyclePanel
-            key={job.id}
-            job={job}
-            dispatchOnly={companyDispatchOnly}
-            editButtonTarget={editButtonTarget}
-          />
+          {ordinaryJob && (
+            <JobLifecyclePanel
+              key={job.id}
+              job={job}
+              dispatchOnly={companyDispatchOnly}
+              editButtonTarget={editButtonTarget}
+            />
+          )}
+          {trainingBlock && (
+            <Suspense fallback={<Loading />}>
+              {trainingBlock.management && (
+                <ImportedBlockManagement
+                  key={`${job.id}:${trainingBlock.version}`}
+                  actor={session!.user.id}
+                  detail={trainingBlock}
+                />
+              )}
+              <ImportedBlockDocuments detail={trainingBlock} />
+            </Suspense>
+          )}
           {!companyDispatchOnly && (
             <>
               <JobBriefing
@@ -482,10 +546,12 @@ export function JobDetail() {
                   permissions.data?.includes("jobs.manage") ?? false
                 }
               />
-              <JobDocuments
-                jobId={job.id}
-                canManage={permissions.data?.includes("jobs.manage") ?? false}
-              />
+              {ordinaryJob && (
+                <JobDocuments
+                  jobId={job.id}
+                  canManage={permissions.data?.includes("jobs.manage") ?? false}
+                />
+              )}
               <ResourceComments kind="job" resourceId={job.id} />
               {ownClaim && session && (
                 <AssignmentAmendments
@@ -548,7 +614,7 @@ export function JobDetail() {
                 <CheckCircle2 size={20} />
                 {t("confirmed")}
               </Notice>
-            ) : canClaim ? (
+            ) : allowsClaim ? (
               <>
                 <p>{t("claimHelp")}</p>
                 {assignmentConflict && (
@@ -603,6 +669,17 @@ export function JobDetail() {
                   {t(claim.isPending ? "claiming" : "claim")}
                 </Button>
               </>
+            ) : trainingBlock ? (
+              <Suspense fallback={<Loading />}>
+                <ImportedBlockResponse
+                  actor={session!.user.id}
+                  detail={trainingBlock}
+                />
+              </Suspense>
+            ) : checkImportedBlock && online && importedBlock.isError ? (
+              <ErrorState retry={() => void importedBlock.refetch()} />
+            ) : checkImportedBlock && online && importedBlock.isPending ? (
+              <Loading />
             ) : null}
             {claim.isError && <Notice kind="error">{t("error")}</Notice>}
             {result && result !== "confirmed" && (
