@@ -1009,6 +1009,10 @@ await withTestDatabase("course_workspace", async ({sql, actor}) => {
             assert.deepEqual(projection.compact, []);
             assert.equal(await sql(`select (provolatile = 's' and proconfig = array['search_path=""'])
               from pg_proc where oid = 'public.course_workspace(uuid,text)'::regprocedure`), "t");
+            assert.equal(await sql(`select
+              to_regprocedure('private.course_workspace_before_premium(uuid)') is null
+              and to_regprocedure('private.course_workspace_before_personal_register(uuid)') is null
+              and to_regprocedure('private.standard_course_workspace(uuid,jsonb)') is null`), "t");
             assert.equal((await rpc(teacher, "course_session_register", [q(run), q(session)])).rows
                 .find(({user_id}) => user_id === learner).status, "present");
             await assert.rejects(browserWorkspace(foreign), /42501/);
