@@ -335,6 +335,91 @@ function setup(hash = "", academy?: "active" | "grace") {
 
 describe("connected course workspace", () => {
   it.each([true, false])(
+    "shows the native teaching block for an assigned lecturer (Premium %s)",
+    async (premium) => {
+      fake.workspace.lms_enabled = premium;
+      fake.workspace.access.lms_enabled = premium;
+      fake.workspace.training_block_job_id =
+        "c2100000-0000-4000-8000-000000000001";
+      fake.learningReads.training_block_review = {
+        job_id: fake.workspace.training_block_job_id,
+        version: 3,
+        status: "filled",
+        title: "Fictional imported block",
+        code: "FIC-42",
+        department: "wirtschaft",
+        provisional: false,
+        document_status: "released",
+        documents: [
+          {
+            name: "Released material.pdf",
+            document_id: "document-a",
+            document_version_id: "version-b",
+          },
+        ],
+        sessions: [
+          {
+            starts_at: "2030-04-01T07:00:00Z",
+            ends_at: "2030-04-01T08:30:00Z",
+          },
+        ],
+        scheduled_minutes: 90,
+        currency: "EUR",
+        contact: "Luminovia Management",
+        response: "none",
+        eligibility: "unavailable",
+        management: false,
+        source_notes: {
+          description_provenance: {
+            nominal_duration_label: "Private nominal duration",
+          },
+        },
+      };
+      setup();
+      expect(
+        await screen.findByRole("heading", { name: "Lehrblockdaten" }),
+      ).toBeVisible();
+      expect(screen.getByText("FIC-42")).toBeVisible();
+      expect(
+        screen.getByText("90 Minuten geplante Unterrichtszeitfenster"),
+      ).toBeVisible();
+      expect(
+        screen.getByRole("button", { name: "Released material.pdf" }),
+      ).toBeVisible();
+      expect(
+        screen.getByRole("link", { name: "Zugehörigen Lehrauftrag öffnen" }),
+      ).toHaveAttribute(
+        "href",
+        `/jobs/${fake.workspace.training_block_job_id}`,
+      );
+      expect(
+        screen.queryByText(/Private nominal duration/),
+      ).not.toBeInTheDocument();
+    },
+  );
+
+  it("keeps teaching-block data out of the learner workspace", async () => {
+    fake.workspace.access = {
+      ...fake.workspace.access,
+      manager: false,
+      teacher: false,
+      learner: true,
+      staff: false,
+    };
+    fake.workspace.training_block_job_id =
+      "c2100000-0000-4000-8000-000000000001";
+    setup();
+    expect(await screen.findByText(fake.workspace.description)).toBeVisible();
+    expect(
+      screen.queryByRole("heading", { name: "Lehrblockdaten" }),
+    ).not.toBeInTheDocument();
+    expect(fake.rpc).not.toHaveBeenCalledWith(
+      "training_block_review",
+      expect.anything(),
+    );
+  });
+
+  it.each([true, false])(
     "opens company statistics only on demand (Premium %s)",
     async (premium) => {
       fake.workspace.lms_enabled = premium;

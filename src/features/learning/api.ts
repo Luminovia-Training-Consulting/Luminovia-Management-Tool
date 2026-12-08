@@ -102,6 +102,7 @@ export interface CourseWorkspace {
   time_zone: string;
   venue: string;
   delivery_type: string;
+  training_block_job_id?: string;
   ended: boolean;
   lms_enabled: boolean;
   exams: {

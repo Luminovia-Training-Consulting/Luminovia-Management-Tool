@@ -55,3 +55,9 @@ const departments: Record<string, readonly [string, string]> = {
 export function trainingBlockDepartment(value: string, de: boolean) {
   return departments[value.toLowerCase()]?.[de ? 0 : 1] ?? value;
 }
+
+export function trainingBlockProvisionalNotice(de: boolean) {
+  return de
+    ? "Unter Vorbehalt – Absage bis zu 1 Monat vorher möglich"
+    : "Provisional – may be cancelled up to one month before the start";
+}

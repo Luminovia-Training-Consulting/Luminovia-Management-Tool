@@ -116,6 +116,7 @@ import {
 } from "./course-creator-drafts-api";
 import { CourseSeriesForm } from "./course-series";
 import { PublishOfferDraft } from "../jobs/publish-draft";
+import { trainingBlockReviewQuery } from "../training-block-import/api";
 
 import { courseTemplateFormSchema as templateSchema } from "./course-building-block-schema";
 
@@ -137,6 +138,12 @@ const CoursePreparationPanel = lazy(() =>
 );
 
 const CourseSeriesRevision = lazy(() => import("./course-series-revision"));
+
+const TrainingBlockCourseDetails = lazy(() =>
+  import("../training-block-import/course").then((module) => ({
+    default: module.TrainingBlockCourseDetails,
+  })),
+);
 
 const CourseOfferForm = lazy(() =>
   import("../admin/admin").then(({ CourseOfferForm }) => ({
@@ -726,6 +733,25 @@ export function CoursesPage() {
     );
   };
   const detail = runs.data?.find((run) => run.id === requestedRun);
+  // Source-bound runs own a single native offer. Leave multi-offer courses on their regular path.
+  const possibleTrainingBlockJob =
+    detail?.jobs?.length === 1 ? detail.jobs[0].id : "";
+  const checkTrainingBlock =
+    online &&
+    Boolean(possibleTrainingBlockJob) &&
+    (canPrepareOffer || teachingCourseList);
+  const trainingBlockReview = useQuery({
+    ...trainingBlockReviewQuery(actor, possibleTrainingBlockJob),
+    enabled: checkTrainingBlock,
+    staleTime: 0,
+    refetchOnMount: "always",
+  });
+  const trainingBlock =
+    checkTrainingBlock &&
+    trainingBlockReview.isSuccess &&
+    trainingBlockReview.isFetchedAfterMount
+      ? trainingBlockReview.data
+      : null;
   const staffing = useRef<HTMLDivElement>(null);
   const staffingRequested = params.get("focus") === "staffing";
   useEffect(() => {
@@ -2711,7 +2737,8 @@ export function CoursesPage() {
               )}
               {manage ? (
                 <CourseActionDisclosure>
-                  {detail.jobs?.length &&
+                  {!trainingBlock &&
+                  detail.jobs?.length &&
                   !detail.jobs.some(({ status }) => status === "draft") &&
                   scheduledCourseSummary(detail.course_sessions, courseNow)
                     .phase === "upcoming"
@@ -2826,6 +2853,14 @@ export function CoursesPage() {
                 </p>
               </details>
             </div>
+            {trainingBlock && (
+              <Suspense fallback={null}>
+                <TrainingBlockCourseDetails
+                  detail={trainingBlock}
+                  nativeDescription={findTemplate(detail)?.description}
+                />
+              </Suspense>
+            )}
             <div
               ref={staffing}
               tabIndex={-1}
@@ -2839,6 +2874,7 @@ export function CoursesPage() {
                   canManage={canPrepareOffer}
                   teaching={hasTeachingRole(roles.data)}
                   archived={Boolean(detail.archived_at)}
+                  usesTrainingBlockReview={trainingBlock?.job_id === job.id}
                 />
               ))}
               {manage &&

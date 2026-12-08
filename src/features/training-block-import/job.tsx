@@ -19,6 +19,7 @@ import {
 } from "./api";
 import {
   trainingBlockDepartment,
+  trainingBlockProvisionalNotice,
   trainingBlockReviewLabel,
 } from "./review-labels";
 
@@ -62,13 +63,14 @@ export function TrainingBlockSummary({
         {text("Ansprechpartner", "Contact")}: {detail.contact}
       </p>
       <p>
-        {text("Kursassistenz", "Course assistance")}: {text("Offen", "Open")}
+        {text("Kursassistenz", "Course assistance")}:{" "}
+        {detail.course_assistance ?? text("Offen", "Open")}
       </p>
       {detail.provisional && (
         <Notice>
           {text(
-            "Unter Vorbehalt. Eine Vergabe ist derzeit gesperrt.",
-            "Provisional. Allocation is currently blocked.",
+            "Unter Vorbehalt. Eine verbindliche Übernahme ist bis zur Aufhebung gesperrt.",
+            "Provisional. A binding claim is blocked until the hold is lifted.",
           )}
         </Notice>
       )}
@@ -95,8 +97,11 @@ export function TrainingBlockResponse({
         updated,
       ),
   });
-  if (detail.eligibility === "self_claim") return null;
-  if (detail.eligibility === "unavailable") {
+  if (detail.eligibility === "self_claim" && !detail.provisional) return null;
+  if (
+    detail.eligibility === "unavailable" ||
+    (detail.provisional && detail.eligibility !== "interest")
+  ) {
     return (
       <p>
         {text(
@@ -108,7 +113,7 @@ export function TrainingBlockResponse({
   }
   return (
     <div className="section-stack">
-      {detail.response === "reserved" ? (
+      {detail.response === "reserved" && !detail.provisional ? (
         <Notice>
           {text(
             "Ersteinsatz zur Prüfung vorgemerkt. Die Vormerkung ist keine Zusage.",
@@ -235,6 +240,47 @@ function feeToCents(value: string) {
   return Number(whole) * 100 + Number(fraction.padEnd(2, "0"));
 }
 
+export function TrainingBlockNominalDuration({
+  detail,
+}: {
+  detail: TrainingBlockReview;
+}) {
+  const { text } = useTrainingText();
+  const provenance = detail.source_notes?.description_provenance;
+  if (
+    !detail.management ||
+    !provenance ||
+    typeof provenance !== "object" ||
+    !("nominal_duration_label" in provenance) ||
+    typeof provenance.nominal_duration_label !== "string"
+  )
+    return null;
+
+  return (
+    <p>
+      {text(
+        "Soll-Dauer laut Bausteinbeschreibung",
+        "Nominal duration in the building block document",
+      )}
+      : {provenance.nominal_duration_label}
+    </p>
+  );
+}
+
+const provisionalNotice = trainingBlockProvisionalNotice(true);
+
+function addProvisionalNotice(value: string, separator: string) {
+  const content = value.trim();
+  return content && !content.includes(provisionalNotice)
+    ? `${provisionalNotice}${separator}${content}`
+    : content;
+}
+
+function removeProvisionalNotice(value: string, separator: string) {
+  const prefix = provisionalNotice + separator;
+  return value.startsWith(prefix) ? value.slice(prefix.length) : value;
+}
+
 export function TrainingBlockManagement({
   actor,
   detail,
@@ -243,23 +289,20 @@ export function TrainingBlockManagement({
   detail: TrainingBlockReview;
 }) {
   const { text, language, de } = useTrainingText();
-  const provenance = detail.source_notes?.description_provenance;
-  const nominalDuration =
-    provenance &&
-    typeof provenance === "object" &&
-    "nominal_duration_label" in provenance &&
-    typeof provenance.nominal_duration_label === "string"
-      ? provenance.nominal_duration_label
-      : null;
   const client = useQueryClient();
   const online = useOnline();
   const id = useId();
-  const [title, setTitle] = useState(detail.title);
+  const baseTitle = removeProvisionalNotice(detail.title, " · ");
+  const baseDescription = removeProvisionalNotice(
+    detail.description ?? "",
+    "\n\n",
+  );
+  const [title, setTitle] = useState(baseTitle);
   const [code, setCode] = useState(detail.code ?? "");
   const [unknownCode, setUnknownCode] = useState(
     detail.code_reviewed_unknown ?? false,
   );
-  const [description, setDescription] = useState(detail.description ?? "");
+  const [description, setDescription] = useState(baseDescription);
   const [terms, setTerms] = useState(detail.terms ?? "");
   const [delivery, setDelivery] = useState<"online" | "onsite" | "">(
     detail.delivery_type === "online" || detail.delivery_type === "onsite"
@@ -273,11 +316,18 @@ export function TrainingBlockManagement({
       : (detail.lecturer_fee_cents / 100).toFixed(2),
   );
   const [reason, setReason] = useState("");
-  const [clearProvisional, setClearProvisional] = useState(false);
   const [confirmed, setConfirmed] = useState(false);
   const [rights, setRights] = useState<string[]>([]);
   const cents = feeToCents(fee);
   const draft = detail.status === "draft";
+  const reviewTitle = detail.provisional
+    ? addProvisionalNotice(title, " · ")
+    : title.trim();
+  const reviewDescription = detail.provisional
+    ? addProvisionalNotice(description, "\n\n")
+    : description.trim();
+  const titleTooLong = reviewTitle.length > 200;
+  const descriptionTooLong = reviewDescription.length > 12000;
   const documentLinks = (detail.documents ?? []).flatMap((doc) =>
     doc.sha256 && doc.document_version_id && rights.includes(doc.sha256)
       ? [
@@ -292,30 +342,39 @@ export function TrainingBlockManagement({
   );
   const reviewedFields = draft
     ? {
-        title: title.trim() || undefined,
+        title: reviewTitle || undefined,
         code: code.trim(),
         code_reviewed_unknown: !code.trim() && unknownCode,
-        description: description.trim() || undefined,
+        description: reviewDescription || undefined,
         terms: terms.trim() || undefined,
         lecturer_fee_cents: cents ?? undefined,
-        clear_provisional: clearProvisional,
         delivery_type: delivery || undefined,
         location: location.trim() || undefined,
       }
     : {};
   const review = useMutation({
-    mutationFn: (action: "review" | "publish" | "withdraw") =>
+    mutationFn: (action: "review" | "publish" | "withdraw" | "clear") =>
       reviewTrainingBlock(
         detail.job_id,
         detail.version,
-        action,
-        action === "review"
+        action === "clear" ? "review" : action,
+        action === "clear"
           ? {
-              ...reviewedFields,
+              clear_provisional: true,
               reason: reason.trim(),
-              document_links: documentLinks,
+              title: baseTitle !== detail.title ? baseTitle : undefined,
+              description:
+                baseDescription !== (detail.description ?? "")
+                  ? baseDescription
+                  : undefined,
             }
-          : { reason: reason.trim() },
+          : action === "review"
+            ? {
+                ...reviewedFields,
+                reason: reason.trim(),
+                document_links: documentLinks,
+              }
+            : { reason: reason.trim() },
       ),
     onSuccess: async (result) => {
       client.setQueryData(trainingBlockReviewKey(actor, detail.job_id), result);
@@ -326,18 +385,18 @@ export function TrainingBlockManagement({
     },
   });
   const dirty =
-    title !== detail.title ||
+    title !== baseTitle ||
     code !== (detail.code ?? "") ||
     (!code.trim() && unknownCode) !== (detail.code_reviewed_unknown ?? false) ||
-    description !== (detail.description ?? "") ||
+    description !== baseDescription ||
     terms !== (detail.terms ?? "") ||
     cents !== (detail.lecturer_fee_cents ?? null) ||
-    clearProvisional ||
     rights.length > 0 ||
     delivery !== (detail.delivery_type ?? "") ||
     location !== (detail.location ?? "");
   const ready =
     online && !review.isPending && confirmed && Boolean(reason.trim());
+  const canPublish = ready && !dirty && detail.publication_ready;
   const planned = [
     [
       text("Kundenhonorar (Plan)", "Customer fee (planned)"),
@@ -364,15 +423,23 @@ export function TrainingBlockManagement({
           "Review imported teaching block",
         )}
       </h2>
-      {nominalDuration && (
-        <p>
-          {text(
-            "Soll-Dauer laut Bausteinbeschreibung",
-            "Nominal duration in the building block document",
-          )}
-          : {nominalDuration}
-        </p>
+      {detail.provisional && (
+        <Notice>
+          <p>{trainingBlockProvisionalNotice(de)}</p>
+          <p>
+            {draft
+              ? text(
+                  "Der Hinweis wird beim Speichern der Prüfung in Titel und Beschreibung aufgenommen.",
+                  "The notice is added to the title and description when you save the review.",
+                )
+              : text(
+                  "Für eine verbindliche Vergabe zuerst die Veröffentlichung zurücknehmen und den Vorbehalt im Entwurf aufheben.",
+                  "To enable a confirmed allocation, first withdraw the offer and clear the hold in the draft.",
+                )}
+          </p>
+        </Notice>
       )}
+      <TrainingBlockNominalDuration detail={detail} />
       <dl>
         {planned.map(([label, amount]) => (
           <div key={label}>
@@ -417,6 +484,14 @@ export function TrainingBlockManagement({
           <Field
             id={`${id}-title`}
             label={text("Geprüfter Titel", "Reviewed title")}
+            error={
+              titleTooLong
+                ? text(
+                    "Der Titel einschließlich Vorbehalt darf höchstens 200 Zeichen haben.",
+                    "The title including the notice may contain at most 200 characters.",
+                  )
+                : undefined
+            }
           >
             <input
               value={title}
@@ -453,6 +528,14 @@ export function TrainingBlockManagement({
               "Freigegebene Kursbeschreibung",
               "Approved course description",
             )}
+            error={
+              descriptionTooLong
+                ? text(
+                    "Die Beschreibung einschließlich Vorbehalt darf höchstens 12.000 Zeichen haben.",
+                    "The description including the notice may contain at most 12,000 characters.",
+                  )
+                : undefined
+            }
           >
             <textarea
               value={description}
@@ -515,21 +598,6 @@ export function TrainingBlockManagement({
               onChange={(event) => setFee(event.target.value)}
             />
           </Field>
-          {detail.provisional && (
-            <label className="checkbox-label">
-              <input
-                type="checkbox"
-                checked={clearProvisional}
-                onChange={(event) => setClearProvisional(event.target.checked)}
-              />
-              <span>
-                {text(
-                  "Vorbehalt ausdrücklich aufheben",
-                  "Explicitly remove the provisional hold",
-                )}
-              </span>
-            </label>
-          )}
         </>
       )}
       {(detail.documents ?? []).map(
@@ -592,23 +660,41 @@ export function TrainingBlockManagement({
             <Button
               type="button"
               variant="secondary"
-              disabled={!ready || (fee !== "" && cents === null)}
+              disabled={
+                !ready ||
+                titleTooLong ||
+                descriptionTooLong ||
+                (fee !== "" && cents === null)
+              }
               onClick={() => review.mutate("review")}
             >
               {text("Prüfung speichern", "Save review")}
             </Button>
             <Button
               type="button"
-              disabled={
-                !ready ||
-                dirty ||
-                !detail.publication_ready ||
-                detail.provisional
-              }
+              disabled={!canPublish}
               onClick={() => review.mutate("publish")}
             >
-              {text("Auftrag veröffentlichen", "Publish assignment")}
+              {detail.provisional
+                ? text(
+                    "Unter Vorbehalt veröffentlichen",
+                    "Publish provisionally",
+                  )
+                : text("Auftrag veröffentlichen", "Publish assignment")}
             </Button>
+            {detail.provisional && (
+              <Button
+                type="button"
+                variant="secondary"
+                disabled={!ready || dirty || reason.trim().length < 5}
+                onClick={() => review.mutate("clear")}
+              >
+                {text(
+                  "Vorbehalt ausdrücklich aufheben",
+                  "Explicitly remove the provisional hold",
+                )}
+              </Button>
+            )}
           </>
         )}
         {!draft && documentLinks.length > 0 && (
@@ -625,7 +711,7 @@ export function TrainingBlockManagement({
           <Button
             type="button"
             variant="secondary"
-            disabled={!ready}
+            disabled={!ready || reason.trim().length < 5}
             onClick={() => review.mutate("withdraw")}
           >
             {text("Veröffentlichung zurücknehmen", "Withdraw publication")}

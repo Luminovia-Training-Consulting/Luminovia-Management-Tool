@@ -48,19 +48,19 @@ function fictionalPackage() {
     title: index < 2 ? parallelTitle : `Fictional module ${index}`,
     department: "it",
     provisional: [3, 12, 19].includes(index),
-    document_status:
-      index === 0 ? "archive_match_version_unconfirmed" : "missing",
-    documents:
-      index === 0
-        ? [
-            {
-              name: documentName,
-              path: documentPath,
-              sha256: documentHash,
-              bytes: documentBytes,
-            },
-          ]
-        : [],
+    document_status: [0, 4].includes(index)
+      ? "archive_match_version_unconfirmed"
+      : "missing",
+    documents: [0, 4].includes(index)
+      ? [
+          {
+            name: documentName,
+            path: documentPath,
+            sha256: documentHash,
+            bytes: documentBytes,
+          },
+        ]
+      : [],
     sessions: exampleSessions(index),
     description: privateNote,
     customer_fee_cents: customerPlan,
@@ -341,6 +341,21 @@ await withTestDatabase("training_block_import", async ({ sql, actor }) => {
     "PASS fictional import preview, atomic rejection, exact term counts, private drafts and idempotent retry",
   );
 
+  // A native course workspace exposes only its exact linked job, and only
+  // when both the workspace and training job authorize the current reader.
+  const sourceCourseRun = await sql(
+    `select course_run_id from public.jobs where id=${q(jobs[0])}`,
+  );
+  const nativeWorkspace = (reader, projection = "browser_compact") =>
+    rpc(reader, `course_workspace(${q(sourceCourseRun)},${q(projection)})`);
+  assert.equal((await nativeWorkspace(admin)).training_block_job_id, jobs[0]);
+  assert.equal(
+    (await rpc(admin, `course_workspace(${q(sourceCourseRun)})`))
+      .training_block_job_id,
+    jobs[0],
+  );
+  await assert.rejects(nativeWorkspace(first), /42501/);
+
   const initial = await inspect(jobs[0]);
   assert.ok(Number.isInteger(initial.version));
   assert.equal(initial.lecturer_fee_cents, null);
@@ -439,8 +454,46 @@ await withTestDatabase("training_block_import", async ({ sql, actor }) => {
     edit(jobs[3], (await inspect(jobs[3])).version, "publish"),
     /22023/,
   );
+  const notice = "Unter Vorbehalt – Absage bis zu 1 Monat vorher möglich";
+  const conditionalTitle = `${notice} · ${conditional.title}`;
+  await edit(jobs[3], (await inspect(jobs[3])).version, "review", {
+    title: conditionalTitle,
+  });
+  await assert.rejects(
+    edit(jobs[3], (await inspect(jobs[3])).version, "publish"),
+    /22023/,
+  );
   await publish(jobs[3], {
     ...approval,
+    title: conditionalTitle,
+    description: `${notice}\n\n${approval.description}`,
+  });
+  await qualify(jobs[3], first, "qualified");
+  const provisionalOffer = await inspect(jobs[3], first);
+  assert.equal(provisionalOffer.provisional, true);
+  assert.equal(provisionalOffer.eligibility, "interest");
+  assert.ok(provisionalOffer.title.includes(notice));
+  assert.ok(provisionalOffer.description.includes(notice));
+  await respond(first, jobs[3], "interest");
+  await assert.rejects(respond(first, jobs[3], "reserve"), /42501/);
+  await assert.rejects(
+    claim(first, jobs[3], randomUUID(), await termsVersion(jobs[3])),
+    /42501/,
+  );
+  await assert.rejects(
+    rpc(
+      admin,
+      `confirm_training_block_assignment(${q(jobs[3])},${q(first)},${(await inspect(jobs[3])).version},${q(randomUUID())},'Fictional instructor approval')`,
+    ),
+    /42501/,
+  );
+  assert.equal(await records(jobs[3]), "0");
+  await edit(jobs[3], (await inspect(jobs[3])).version, "withdraw", {
+    reason: "Fictional reservation cleared",
+  });
+  await publish(jobs[3], {
+    ...approval,
+    title: conditional.title,
     clear_provisional: true,
     reason: "Fictional reservation cleared",
   });
@@ -545,6 +598,10 @@ await withTestDatabase("training_block_import", async ({ sql, actor }) => {
   const [winnerId, winnerKey] = requests[winningIndex];
   assert.deepEqual(await claim(winnerId, jobs[0], winnerKey, version), winner);
   assert.equal(
+    (await nativeWorkspace(winnerId, "browser")).training_block_job_id,
+    jobs[0],
+  );
+  assert.equal(
     await sql(
       `select count(*) from public.assignment_sessions where claim_id=${q(winner.claim_id)} and released_at is null`,
     ),
@@ -599,6 +656,30 @@ await withTestDatabase("training_block_import", async ({ sql, actor }) => {
       document_version_id: matchedVersion,
     },
   ]);
+  // The same version is reachable via the first job. That does not reveal
+  // a private association on an unassigned offer reusing those bytes.
+  const secondDocumentJob = jobs[4];
+  const setSecondDocumentRelease = async (released) =>
+    edit(
+      secondDocumentJob,
+      (await inspect(secondDocumentJob)).version,
+      "review",
+      {
+        document_links: [
+          {
+            ...offeredDocument,
+            release_to_lecturers: released,
+            confirm_current_version: released,
+          },
+        ],
+      },
+    );
+  await setSecondDocumentRelease(false);
+  assert.deepEqual((await inspect(secondDocumentJob, winnerId)).documents, []);
+  await setSecondDocumentRelease(true);
+  assert.deepEqual((await inspect(secondDocumentJob, winnerId)).documents, []);
+  await setSecondDocumentRelease(false);
+
   await sql(
     `update public.documents set current_version_id=${q(mismatchedVersion)} where id=${q(document)}`,
   );
@@ -645,6 +726,25 @@ await withTestDatabase("training_block_import", async ({ sql, actor }) => {
     "Matching dates do not conflict when every actual session is disjoint",
   );
 
+  // Restore the verified current version so the other assignment again gives
+  // access to the bytes. This confirmed assignment still needs its own release.
+  await sql(
+    `update public.documents set current_version_id=${q(matchedVersion)} where id=${q(document)}`,
+  );
+  assert.equal(await countReadableFileVersion(winnerId), "1");
+  assert.deepEqual((await inspect(secondDocumentJob, winnerId)).documents, []);
+  await setSecondDocumentRelease(true);
+  assert.deepEqual((await inspect(secondDocumentJob, winnerId)).documents, [
+    {
+      name: documentName,
+      document_id: document,
+      document_version_id: matchedVersion,
+    },
+  ]);
+  console.log(
+    "PASS reused exact training-document version requires a release and confirmation on the requested offer",
+  );
+
   await qualify(jobs[3], otherLecturer, "revoked");
   await assert.rejects(
     claim(otherLecturer, jobs[3], randomUUID(), await termsVersion(jobs[3])),
@@ -662,6 +762,27 @@ await withTestDatabase("training_block_import", async ({ sql, actor }) => {
     JSON.parse(await sideEffects()).slice(1),
     JSON.parse(effectsBefore).slice(1),
   );
+  const participantLink = randomUUID();
+  await sql(`
+    update auth.users set email_confirmed_at=clock_timestamp() where id=${q(outsider)};
+    insert into private.company_participant_link_requests
+      (id,organisation_id,requested_by,request_id,luminovia_user_id,target_user_id,status,expires_at)
+      select ${q(participantLink)},${q(company)},${q(admin)},${q(randomUUID())},
+        luminovia_user_id,id,'accepted',clock_timestamp()+interval '1 day'
+      from public.profiles where id=${q(outsider)};
+    insert into private.company_participant_memberships(organisation_id,user_id,status,link_request_id,invited_by,joined_at)
+      values (${q(company)},${q(outsider)},'active',${q(participantLink)},${q(admin)},clock_timestamp());
+    insert into public.course_enrolments(course_run_id,user_id,status,enrolled_by)
+      values (${q(sourceCourseRun)},${q(outsider)},'enrolled',${q(admin)});
+  `);
+  const learnerWorkspace = await nativeWorkspace(outsider);
+  assert.equal(learnerWorkspace.access.learner, true);
+  assert.equal(Object.hasOwn(learnerWorkspace, "training_block_job_id"), false);
+  assert.equal(await inspect(jobs[0], outsider), null);
+  console.log(
+    "PASS only workspace management and its confirmed lecturer receive the linked native training job ID",
+  );
+
   console.log(
     "PASS first delivery review, completed experience, role isolation, immutable fees, competing claims and retries",
   );

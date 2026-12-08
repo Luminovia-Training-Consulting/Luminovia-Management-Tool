@@ -1,0 +1,64 @@
+{
+  "schema_version": 2,
+  "snapshot_date": "2027-01-04",
+  "source_count": 1,
+  "session_count": 1,
+  "jobs": [
+    {
+      "source_key": "fiktives-beispiel-ersetzen",
+      "calendar_title_at_intake": "Fiktiver Beispielkurs zur Dateiorganisation",
+      "module_code": null,
+      "provisional_calendar_code": null,
+      "title": "Fiktiver Beispielkurs zur Dateiorganisation",
+      "category": "it",
+      "first_teaching_date": "2027-01-12",
+      "last_teaching_date": "2027-01-12",
+      "timezone": "Europe/Berlin",
+      "teaching_days": 1,
+      "scheduled_minutes": 180,
+      "sessions": [
+        {
+          "start_at": "2027-01-12T09:00:00+01:00",
+          "end_at": "2027-01-12T12:00:00+01:00",
+          "scheduled_minutes": 180
+        }
+      ],
+      "planning_status": "planned",
+      "condition_internal": null,
+      "instructor_assignment": null,
+      "publication_state": "draft",
+      "delivery_mode": null,
+      "location": null,
+      "content": {
+        "source_status": "module_description_unconfirmed",
+        "official_description_provenance": null,
+        "derived_notes": [],
+        "notes_kind": "not_available",
+        "editorial_review_note": null,
+        "release_requires_current_cbw_outline": false,
+        "download": null,
+        "portal_description_draft": "Fiktives Beispiel: Einfache Ordnerstrukturen und Regeln zur Dateibenennung planen.",
+        "description_status": "draft",
+        "title_change": null
+      },
+      "commercial_internal": {
+        "currency": "EUR",
+        "planned_client_revenue_cents": null,
+        "target_contribution_cents": null,
+        "derived_instructor_budget_cents": null,
+        "approved_instructor_offer_cents": null,
+        "unclassified_condition_amount_cents": null,
+        "standard_trainer_fee_per_module_cents": null,
+        "standard_fee_basis": "module",
+        "exception_review_required": false
+      },
+      "staffing": {
+        "assigned_trainer": null,
+        "course_assistant": null,
+        "contact_role": "Management",
+        "client_coordination_internal": null
+      }
+    }
+  ],
+  "internal_schedule_2027": []
+}

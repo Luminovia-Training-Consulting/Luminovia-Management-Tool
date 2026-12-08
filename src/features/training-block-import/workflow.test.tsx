@@ -6,17 +6,24 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ReactNode } from "react";
 import i18n from "../../lib/i18n";
 import { TrainingBlockImportPanel } from "./admin";
-import { TrainingBlockDocuments, TrainingBlockResponse } from "./job";
+import {
+  TrainingBlockDocuments,
+  TrainingBlockManagement,
+  TrainingBlockResponse,
+} from "./job";
 import type { TrainingBlockReview } from "./api";
 
 const mocks = vi.hoisted(() => ({
   read: vi.fn(),
   preview: vi.fn(),
   commit: vi.fn(),
+  review: vi.fn(),
   response: vi.fn(),
   attach: vi.fn(),
   download: vi.fn(),
+  saveBlob: vi.fn(),
 }));
+vi.mock("../../lib/blob-download", () => ({ saveBlob: mocks.saveBlob }));
 vi.mock("./package", () => ({
   readTrainingBlockPackage: mocks.read,
   verifyTrainingBlockFiles: vi.fn(),
@@ -37,6 +44,7 @@ vi.mock("./api", async (load) => ({
   ...(await load<typeof import("./api")>()),
   previewTrainingBlocks: mocks.preview,
   importTrainingBlocks: mocks.commit,
+  reviewTrainingBlock: mocks.review,
   respondToTrainingBlock: mocks.response,
   trainingBlockImportsQuery: (actor: string, company: string) => ({
     queryKey: ["training-blocks", "imports", actor, company],
@@ -100,7 +108,44 @@ const detail: TrainingBlockReview = {
   management: false,
 };
 
+const notice = "Unter Vorbehalt – Absage bis zu 1 Monat vorher möglich";
+const provisionalDraft: TrainingBlockReview = {
+  ...detail,
+  status: "draft",
+  provisional: true,
+  management: true,
+  description: "Geprüfter Inhalt",
+  terms: "Geprüfte Bedingungen",
+  delivery_type: "online",
+};
+
+async function confirmReview(user: ReturnType<typeof userEvent.setup>) {
+  await user.type(
+    screen.getByLabelText("Interne Begründung"),
+    "Abstimmung bestätigt",
+  );
+  await user.click(
+    screen.getByRole("checkbox", {
+      name: "Ich bestätige die angezeigte Prüfung und Aktion.",
+    }),
+  );
+}
+
 describe("reviewed training block workflow", () => {
+  it("downloads the JSON template without creating or previewing an import", async () => {
+    const user = userEvent.setup();
+    show(<TrainingBlockImportPanel actor="admin" />);
+    await user.click(
+      screen.getByRole("button", { name: "JSON-Vorlage herunterladen" }),
+    );
+    expect(mocks.saveBlob).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ type: "application/json" }),
+      "luminovia-unterrichtsbloecke-v2-vorlage.json",
+    );
+    expect(mocks.preview).not.toHaveBeenCalled();
+    expect(mocks.commit).not.toHaveBeenCalled();
+  });
+
   it("creates drafts only after an operator confirms the reviewed preview", async () => {
     const user = userEvent.setup();
     mocks.read.mockResolvedValue({ payload, files: new Map() });
@@ -153,6 +198,92 @@ describe("reviewed training block workflow", () => {
       expect(mocks.response).toHaveBeenCalledWith("job-a", "reserve"),
     );
   });
+
+  it("allows interest without a first-use reservation while provisionally published", async () => {
+    const user = userEvent.setup();
+    const offer = {
+      ...detail,
+      provisional: true,
+      eligibility: "interest",
+    } as const;
+    mocks.response.mockResolvedValue({ ...offer, response: "interested" });
+    show(<TrainingBlockResponse actor="lecturer" detail={offer} />);
+    expect(
+      screen.queryByRole("button", { name: /Ersteinsatz/ }),
+    ).not.toBeInTheDocument();
+    await user.click(
+      screen.getByRole("button", { name: "Interesse bekunden" }),
+    );
+    await waitFor(() =>
+      expect(mocks.response).toHaveBeenCalledWith("job-a", "interest"),
+    );
+  });
+
+  it("saves the cancellation notice once in each public field", async () => {
+    const user = userEvent.setup();
+    mocks.review.mockResolvedValue(provisionalDraft);
+    show(
+      <TrainingBlockManagement
+        actor="admin"
+        detail={{ ...provisionalDraft, title: `${notice} · ${detail.title}` }}
+      />,
+    );
+    await confirmReview(user);
+    await user.click(screen.getByRole("button", { name: "Prüfung speichern" }));
+    await waitFor(() =>
+      expect(mocks.review).toHaveBeenCalledWith(
+        "job-a",
+        1,
+        "review",
+        expect.objectContaining({
+          title: `${notice} · ${detail.title}`,
+          description: `${notice}\n\nGeprüfter Inhalt`,
+        }),
+      ),
+    );
+  });
+
+  it.each([true, false])(
+    "keeps publishing and clearing separate (publish %s)",
+    async (publish) => {
+      const user = userEvent.setup();
+      const ready = {
+        ...provisionalDraft,
+        publication_ready: true,
+        title: `${notice} · ${detail.title}`,
+        description: `${notice}\n\nGeprüfter Inhalt`,
+      };
+      mocks.review.mockResolvedValue(ready);
+      show(<TrainingBlockManagement actor="admin" detail={ready} />);
+      await confirmReview(user);
+      if (publish) {
+        await user.click(
+          screen.getByRole("button", {
+            name: "Unter Vorbehalt veröffentlichen",
+          }),
+        );
+        await waitFor(() =>
+          expect(mocks.review).toHaveBeenCalledWith("job-a", 1, "publish", {
+            reason: "Abstimmung bestätigt",
+          }),
+        );
+      } else {
+        await user.click(
+          screen.getByRole("button", {
+            name: "Vorbehalt ausdrücklich aufheben",
+          }),
+        );
+        await waitFor(() =>
+          expect(mocks.review).toHaveBeenCalledWith("job-a", 1, "review", {
+            reason: "Abstimmung bestätigt",
+            clear_provisional: true,
+            title: detail.title,
+            description: "Geprüfter Inhalt",
+          }),
+        );
+      }
+    },
+  );
 
   it("downloads only the exact authorized document version", async () => {
     const user = userEvent.setup();

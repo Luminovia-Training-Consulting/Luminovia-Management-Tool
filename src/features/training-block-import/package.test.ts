@@ -6,6 +6,7 @@ import {
   readTrainingBlockPackage,
   verifyTrainingBlockFiles,
 } from "./package";
+import templateJson from "./template.json?raw";
 
 const start = "2027-03-19T08:00:00+01:00";
 const finish = "2027-03-19T11:15:00+01:00";
@@ -84,6 +85,36 @@ function source() {
 }
 
 describe("training block package", () => {
+  it("opens the downloadable fictional template under the production v2 input schema", async () => {
+    const file = new File(
+      [templateJson],
+      "luminovia-unterrichtsbloecke-v2-vorlage.json",
+      {
+        type: "application/json",
+      },
+    );
+    const { payload, files } = await readTrainingBlockPackage(file);
+    expect(payload.schema_version).toBe(2);
+    expect(payload.jobs).toEqual([
+      expect.objectContaining({
+        external_id: "fiktives-beispiel-ersetzen",
+        title: "Fiktiver Beispielkurs zur Dateiorganisation",
+        documents: [],
+        customer_fee_cents: null,
+        lecturer_budget_cents: null,
+        standard_fee_cents: null,
+        sessions: [
+          {
+            starts_at: "2027-01-12T09:00:00+01:00",
+            ends_at: "2027-01-12T12:00:00+01:00",
+          },
+        ],
+      }),
+    ]);
+    expect(payload.internal_schedule).toEqual([]);
+    expect(files.size).toBe(0);
+  });
+
   it("preserves explicitly supplied sessions, DST offsets and separate parallel jobs", () => {
     const payload = parseTrainingBlockPackage(source());
     expect(payload.jobs.map((block) => block.external_id)).toEqual([

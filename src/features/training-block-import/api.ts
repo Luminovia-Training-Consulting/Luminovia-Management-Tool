@@ -50,6 +50,7 @@ const reviewSchema = z.object({
   standard_fee_cents: z.number().int().nullish(),
   currency: z.literal("EUR"),
   contact: z.string(),
+  course_assistance: z.string().nullish(),
   response: z.enum(["none", "interested", "reserved"]),
   eligibility: z.enum(["interest", "reserve", "self_claim", "unavailable"]),
   management: z.boolean(),

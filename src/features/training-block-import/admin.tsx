@@ -4,6 +4,7 @@ import { useTranslation } from "react-i18next";
 import { Link } from "react-router-dom";
 import { ErrorState, Field, Loading, Notice } from "../../components/common";
 import { Button } from "../../components/ui/button";
+import { saveBlob } from "../../lib/blob-download";
 import { dateTimeRange } from "../../lib/dates";
 import { useOnline } from "../../lib/online";
 import { saveDownload, uploadDocument } from "../files/api";
@@ -22,6 +23,7 @@ import {
   trainingBlockDepartment,
   trainingBlockReviewLabel,
 } from "./review-labels";
+import templateJson from "./template.json?raw";
 
 type Source = Awaited<ReturnType<typeof readTrainingBlockPackage>>;
 const berlin = "Europe/Berlin";
@@ -248,6 +250,26 @@ export function TrainingBlockImportPanel({ actor }: { actor: string }) {
             "Review the package first. Confirmation creates drafts and saves internal planning separately.",
           )}
         </p>
+        <div>
+          <Button
+            type="button"
+            variant="secondary"
+            onClick={() =>
+              saveBlob(
+                new Blob([templateJson], { type: "application/json" }),
+                "luminovia-unterrichtsbloecke-v2-vorlage.json",
+              )
+            }
+          >
+            {text("JSON-Vorlage herunterladen", "Download JSON template")}
+          </Button>
+          <p className="muted">
+            {text(
+              "Ersetze die fiktiven Beispieldaten, vergib eindeutige Quellschlüssel (source_key) und aktualisiere die Summen. Die Vorlage ist für Unterrichtstermine 2027 in der Zeitzone Europe/Berlin vorgesehen.",
+              "Replace the fictional example data, give each new block a unique source_key and update the totals. This template is for 2027 teaching sessions in the Europe/Berlin time zone.",
+            )}
+          </p>
+        </div>
         {companies.isPending && <Loading />}
         {companies.isError && (
           <ErrorState retry={() => void companies.refetch()} />
