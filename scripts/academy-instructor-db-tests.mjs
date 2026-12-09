@@ -18,6 +18,7 @@ const configure = (id, release, enabled = true) =>
 // These operations need state owned by the listed SQL fixtures, such as a
 // published quiz, a confirmed scan or a registered external tool.
 const featureFixtureOperations = new Map([
+  ["academy-branding-db-tests.mjs", ["export_admin_audit_events"]],
   [
     "academy-course-creation-db-tests.mjs",
     ["course_timeline", "course_creator_drafts", "course_creator_draft_action"],
