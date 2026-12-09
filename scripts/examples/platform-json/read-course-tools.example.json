@@ -1,0 +1,30 @@
+{
+  "format": "luminovia.platform.plan",
+  "version": 1,
+  "operations": [
+    {
+      "key": "prepare_course",
+      "kind": "course_readiness",
+      "action": "read",
+      "id": "00000000-0000-4000-8000-000000000002"
+    },
+    {
+      "key": "exam_setup",
+      "kind": "course_exam_configuration",
+      "action": "read",
+      "id": "00000000-0000-4000-8000-000000000002"
+    },
+    {
+      "key": "quiz_draft",
+      "kind": "course_quiz_draft",
+      "action": "read",
+      "id": "00000000-0000-4000-8000-000000000002"
+    },
+    {
+      "key": "curriculum_draft",
+      "kind": "course_curriculum_draft",
+      "action": "read",
+      "id": "00000000-0000-4000-8000-000000000002"
+    }
+  ]
+}

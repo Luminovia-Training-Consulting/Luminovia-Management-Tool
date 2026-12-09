@@ -4,6 +4,7 @@ import { useTranslation } from "react-i18next";
 import { Link, useSearchParams } from "react-router-dom";
 import { Button } from "../../components/ui/button";
 import { Field } from "../../components/common";
+import { saveBlob } from "../../lib/blob-download";
 import {
   httpMethods,
   isHttpMethod,
@@ -12,6 +13,11 @@ import {
   type HttpMethod,
 } from "./operation-link";
 import type { ExplorerRequest } from "./request-boundary";
+import {
+  operationRequestTemplate,
+  operationSchemaExtract,
+  type DownloadableOperation,
+} from "./operation-template";
 
 const SwaggerView = lazy(() =>
   import("./swagger-view").then(({ SwaggerView }) => ({
@@ -26,6 +32,11 @@ export type ApiDocument = {
 };
 
 const pageSize = 24;
+
+/** Use the documented method and path, never a search term, as the selection key. */
+function templateKey(operation: DownloadableOperation) {
+  return `${operation.section}:${operation.method}:${operation.path}`;
+}
 
 /** Count and filter individual HTTP operations, including multiple methods on one path. */
 function indexOperations(
@@ -70,6 +81,7 @@ export function ApiCatalogue({
   const { i18n } = useTranslation();
   const de = i18n.language.startsWith("de");
   const searchId = useId();
+  const templateId = useId();
   const searchInput = useRef<HTMLInputElement>(null);
   const [params, setParams] = useSearchParams();
   const linkedOperation = readOperationLink(params.get("operation"));
@@ -81,6 +93,7 @@ export function ApiCatalogue({
   const [queryVerb, setQueryVerb] = useState<HttpMethod>();
   const method = linkedMethod ?? queryVerb ?? methodSelection;
   const [page, setPage] = useState(0);
+  const [templateSelection, setTemplateSelection] = useState("");
   const operations = useMemo(
     () =>
       [
@@ -122,6 +135,10 @@ export function ApiCatalogue({
   const currentPage = Math.min(page, lastPage);
   const start = currentPage * pageSize;
   const selected = filtered.length === 1 ? filtered[0] : undefined;
+  const visibleOperations = filtered.slice(start, start + pageSize);
+  const template =
+    selected ??
+    visibleOperations.find((item) => templateKey(item) === templateSelection);
   const share = selected?.section === "paths" ? operationSearch(selected) : "";
   // Only specification paths can enter share URLs. Searches and form values stay local.
   const shareable = Boolean(
@@ -165,6 +182,24 @@ export function ApiCatalogue({
     setPage(0);
     clearLink();
     searchInput.current?.focus();
+  }
+
+  function downloadOperation(format: "request" | "openapi") {
+    if (!template) return;
+    const value =
+      format === "request"
+        ? operationRequestTemplate(template, document)
+        : operationSchemaExtract(template, document);
+    const name = template.path
+      .replace(/[^\w-]+/g, "-")
+      .replace(/^-|-$/g, "")
+      .slice(0, 100);
+    saveBlob(
+      new Blob([JSON.stringify(value, null, 2) + "\n"], {
+        type: "application/json",
+      }),
+      `luminovia-${template.method}-${name || "operation"}.${format}.json`,
+    );
   }
 
   return (
@@ -294,6 +329,65 @@ export function ApiCatalogue({
               </Button>
             )}
           </div>
+          <details
+            className="api-method-options"
+            open={selected ? true : undefined}
+          >
+            <summary>
+              {de
+                ? "JSON-Schema und Anfragevorlage"
+                : "JSON schema and request template"}
+            </summary>
+            {!selected && (
+              <Field
+                id={templateId}
+                label={
+                  de ? "Operation für den Download" : "Operation for download"
+                }
+              >
+                <select
+                  value={template ? templateKey(template) : ""}
+                  onChange={(event) => setTemplateSelection(event.target.value)}
+                >
+                  <option value="">
+                    {de ? "Operation auswählen" : "Choose operation"}
+                  </option>
+                  {visibleOperations.map((item) => (
+                    <option key={templateKey(item)} value={templateKey(item)}>
+                      {item.method.toUpperCase()} {item.path}
+                    </option>
+                  ))}
+                </select>
+              </Field>
+            )}
+            <p className="muted">
+              {de
+                ? "Die Anfragevorlage markiert Eingaben zum Ersetzen. Das OpenAPI-Schema enthält die Originalregeln der Operation."
+                : "The request template marks inputs to replace. The OpenAPI schema contains the operation’s original rules."}
+            </p>
+            <div className="api-doc-actions">
+              <Button
+                type="button"
+                variant="secondary"
+                disabled={!template}
+                onClick={() => downloadOperation("request")}
+              >
+                {de
+                  ? "Anfragevorlage herunterladen"
+                  : "Download request template"}
+              </Button>
+              <Button
+                type="button"
+                variant="secondary"
+                disabled={!template}
+                onClick={() => downloadOperation("openapi")}
+              >
+                {de
+                  ? "Operationsschema herunterladen"
+                  : "Download operation schema"}
+              </Button>
+            </div>
+          </details>
           <Suspense
             fallback={
               <p role="status">

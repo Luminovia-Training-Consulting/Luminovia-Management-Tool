@@ -4,8 +4,10 @@ import { readFile } from "node:fs/promises";
 import { parseArgs } from "node:util";
 
 const usage = `Usage: node scripts/examples/platform-json/portal-plan.mjs --file <plan.json> [--url <API server>] [--request-id <UUID>] [--apply]
+       node scripts/examples/platform-json/portal-plan.mjs --list <kind> [--url <API server>] [--query <text>] [--after-id <UUID>] [--limit <1–50>]
 
-The default runs a rehearsal. Set --apply to write with current permissions.
+Listing searches the current account's visible records and returns their IDs.
+The default for a plan runs a rehearsal. Set --apply to write with current permissions.
 Set LUMINOVIA_API_BASE_URL or use --url with the server shown in Internal Portal OpenAPI.
 Set LUMINOVIA_PUBLISHABLE_KEY and LUMINOVIA_ACCESS_TOKEN in the environment.
 For an unchanged retry of an apply, use the same --request-id.
@@ -24,7 +26,7 @@ function tokenRole(token) {
   }
 }
 
-function planEndpoint(value) {
+function rpcEndpoint(value, name) {
   try {
     const url = new URL(value);
     const loopback = ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname);
@@ -38,7 +40,7 @@ function planEndpoint(value) {
     )
       return undefined;
     return new URL(
-      `${url.pathname.replace(/\/$/, "")}/rest/v1/rpc/platform_json_plan`,
+      `${url.pathname.replace(/\/$/, "")}/rest/v1/rpc/${name}`,
       url.origin,
     );
   } catch {
@@ -75,6 +77,30 @@ function validPlan(document, apply) {
   );
 }
 
+function validTargetPage(result) {
+  return (
+    Array.isArray(result?.items) &&
+    result.items.length <= 50 &&
+    result.items.every(
+      (item) =>
+        typeof item?.id === "string" &&
+        uuid.test(item.id) &&
+        typeof item.label === "string",
+    ) &&
+    (result.next_cursor === null ||
+      (typeof result.next_cursor === "string" && uuid.test(result.next_cursor)))
+  );
+}
+
+function validPlanResult(result) {
+  return (
+    result?.format === "luminovia.platform.result" &&
+    result.version === 1 &&
+    typeof result.applied === "boolean" &&
+    Array.isArray(result.results)
+  );
+}
+
 async function main() {
   let options;
   try {
@@ -82,6 +108,10 @@ async function main() {
       options: {
         url: { type: "string" },
         file: { type: "string" },
+        list: { type: "string" },
+        query: { type: "string" },
+        "after-id": { type: "string" },
+        limit: { type: "string" },
         "request-id": { type: "string" },
         apply: { type: "boolean", default: false },
         help: { type: "boolean" },
@@ -95,13 +125,26 @@ async function main() {
     console.log(usage);
     return 0;
   }
-  if (!options.file) {
+  const listing = options.list !== undefined;
+  const hasSearchOptions = [
+    options.query,
+    options["after-id"],
+    options.limit,
+  ].some((value) => value !== undefined);
+  if (
+    (listing &&
+      (options.file !== undefined ||
+        options.apply ||
+        options["request-id"] !== undefined)) ||
+    (!listing && (!options.file || hasSearchOptions))
+  ) {
     console.error(usage);
     return 2;
   }
 
-  const endpoint = planEndpoint(
+  const endpoint = rpcEndpoint(
     options.url ?? process.env.LUMINOVIA_API_BASE_URL,
+    listing ? "platform_json_targets" : "platform_json_plan",
   );
   const apiKey = process.env.LUMINOVIA_PUBLISHABLE_KEY ?? "";
   const accessToken = process.env.LUMINOVIA_ACCESS_TOKEN ?? "";
@@ -120,27 +163,53 @@ async function main() {
     return 2;
   }
 
-  const requestId = options["request-id"] ?? randomUUID();
-  if (!uuid.test(requestId)) {
-    console.error("Use a UUID for --request-id.");
-    return 2;
-  }
+  let payload;
+  if (listing) {
+    if (
+      !/^[a-z][a-z0-9_]{0,79}$/.test(options.list) ||
+      [...(options.query ?? "")].length > 120 ||
+      (options["after-id"] !== undefined && !uuid.test(options["after-id"])) ||
+      (options.limit !== undefined &&
+        !/^(?:[1-9]|[1-4][0-9]|50)$/.test(options.limit))
+    ) {
+      console.error(
+        "Choose a resource kind, a query up to 120 characters, a UUID cursor and a limit from 1 to 50.",
+      );
+      return 2;
+    }
+    payload = {
+      p_kind: options.list,
+      p_query: options.query ?? null,
+      p_after_id: options["after-id"] ?? null,
+      p_limit: options.limit === undefined ? null : Number(options.limit),
+    };
+  } else {
+    const requestId = options["request-id"] ?? randomUUID();
+    if (!uuid.test(requestId)) {
+      console.error("Use a UUID for --request-id.");
+      return 2;
+    }
 
-  let document;
-  try {
-    document = JSON.parse(await readFile(options.file, "utf8"));
-  } catch {
-    console.error("Use --file with a readable JSON plan.");
-    return 2;
+    let document;
+    try {
+      document = JSON.parse(await readFile(options.file, "utf8"));
+    } catch {
+      console.error("Use --file with a readable JSON plan.");
+      return 2;
+    }
+    if (!validPlan(document, options.apply)) {
+      console.error(
+        "Use a version 1 platform plan with one to 25 operations. A deletion must be the only operation. Applying it requires its reviewed fingerprint as revision and a typed DELETE confirmation.",
+      );
+      return 2;
+    }
+    payload = {
+      p_document: document,
+      p_request_id: requestId,
+      p_apply: options.apply,
+    };
+    console.error(`Request ID: ${requestId}`);
   }
-  if (!validPlan(document, options.apply)) {
-    console.error(
-      "Use a version 1 platform plan with one to 25 operations. A deletion must be the only operation. Applying it requires its reviewed fingerprint as revision and a typed DELETE confirmation.",
-    );
-    return 2;
-  }
-
-  console.error(`Request ID: ${requestId}`);
   try {
     const response = await fetch(endpoint, {
       method: "POST",
@@ -150,11 +219,7 @@ async function main() {
         "Content-Type": "application/json",
         Accept: "application/json",
       },
-      body: JSON.stringify({
-        p_document: document,
-        p_request_id: requestId,
-        p_apply: options.apply,
-      }),
+      body: JSON.stringify(payload),
       redirect: "manual",
       signal: AbortSignal.timeout(30_000),
     });
@@ -168,13 +233,12 @@ async function main() {
     }
 
     const result = await response.json();
-    if (
-      result?.format !== "luminovia.platform.result" ||
-      result.version !== 1 ||
-      typeof result.applied !== "boolean" ||
-      !Array.isArray(result.results)
-    ) {
-      console.error("The server did not return a version 1 platform result.");
+    if (!(listing ? validTargetPage(result) : validPlanResult(result))) {
+      console.error(
+        listing
+          ? "The server did not return a valid target page."
+          : "The server did not return a version 1 platform result.",
+      );
       return 1;
     }
     const output = JSON.stringify(result);
@@ -183,14 +247,16 @@ async function main() {
       return 1;
     }
     console.log(output);
-    if (result.applied !== options.apply) {
+    if (!listing && result.applied !== options.apply) {
       console.error("The result did not confirm the requested execution mode.");
       return 1;
     }
     return 0;
   } catch {
     console.error(
-      "No valid server result was received. For an unchanged apply retry, reuse the request ID above.",
+      options.apply
+        ? "No valid server result was received. For an unchanged apply retry, reuse the request ID above."
+        : "No valid server result was received.",
     );
     return 1;
   }

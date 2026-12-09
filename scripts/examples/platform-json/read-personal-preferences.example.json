@@ -1,0 +1,21 @@
+{
+  "format": "luminovia.platform.plan",
+  "version": 1,
+  "operations": [
+    {
+      "key": "appearance",
+      "kind": "ui_preferences",
+      "action": "read"
+    },
+    {
+      "key": "calendar_colors",
+      "kind": "calendar_colors",
+      "action": "read"
+    },
+    {
+      "key": "notifications",
+      "kind": "notification_preferences",
+      "action": "read"
+    }
+  ]
+}

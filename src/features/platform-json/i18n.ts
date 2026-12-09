@@ -8,6 +8,33 @@ const labels = {
     "Plan changes across several areas in one file. Preview the plan before applying it.",
   ],
   templates: ["Vorlagen", "Templates"],
+  apiCatalogue: [
+    "API-Operationen und Vorlagen",
+    "API operations and templates",
+  ],
+  downloadCatalogue: [
+    "Aktionskatalog herunterladen",
+    "Download action catalogue",
+  ],
+  loadEdit: [
+    "Bearbeitungsplan in den Editor laden",
+    "Load edit plan into editor",
+  ],
+  loadReadPlan: [
+    "Leseplan für die Auswahl laden",
+    "Load read plan for the selection",
+  ],
+  chooseTarget: ["Datensatz suchen und auswählen", "Find and select a record"],
+  searchTarget: ["Name oder ID suchen", "Search by name or ID"],
+  search: ["Suchen", "Search"],
+  selectTarget: ["Datensatz auswählen", "Select a record"],
+  targetsLoading: ["Datensätze werden geladen …", "Loading records…"],
+  targetsError: [
+    "Die Datensätze konnten nicht geladen werden. Du kannst die ID direkt eingeben.",
+    "The records could not be loaded. You can enter the ID directly.",
+  ],
+  noTargets: ["Keine passenden Datensätze gefunden.", "No matching records."],
+  moreTargets: ["Weitere Datensätze laden", "Load more records"],
   courses: ["Aufträge und LMS", "Assignments and LMS"],
   directory: ["Unternehmen und Personen", "Companies and people"],
   calendar: ["Kalender", "Calendar"],
@@ -29,6 +56,10 @@ const labels = {
   related: [
     "Beispiel mit verknüpften Datensätzen",
     "Example with linked records",
+  ],
+  publishExample: [
+    "Beispiel für einen veröffentlichten Auftrag",
+    "Example for publishing an assignment",
   ],
   schema: ["JSON-Schema", "JSON schema"],
   editor: ["Plan", "Plan"],

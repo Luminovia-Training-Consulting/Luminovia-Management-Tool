@@ -1,11 +1,12 @@
 /** Downloadable templates describe the resource types served by the plan API. */
-import { courseJsonExample } from "../operations/course-json-package";
+import { courseJsonExample } from "../operations/course-json-package.ts";
+import { extendedResources } from "./extended-resources.ts";
 import type {
   PlatformAction,
   PlatformOperation,
   PlatformPlan,
   PlatformPlanResult,
-} from "./contracts";
+} from "./contracts.ts";
 
 const exampleId = "f521b9f1-72e5-4efe-8189-39473e42c266";
 const secondCourseId = "f521b9f1-72e5-4efe-8189-39473e42c267";
@@ -20,11 +21,12 @@ const offer = { ...course.offer!, publication: "draft" };
 delete offer.assignee;
 
 type Values = NonNullable<PlatformOperation["values"]>;
-type Resource = {
+export type Resource = {
   kind: string;
   section: "courses" | "directory" | "calendar" | "platform";
   label: readonly [string, string];
   singleton?: boolean;
+  targetKind?: string;
   actions: readonly PlatformAction[];
   example?: Partial<Record<PlatformAction, Values>>;
   editable?: readonly string[];
@@ -35,6 +37,7 @@ export const platformResources: readonly Resource[] = [
     kind: "job",
     section: "courses",
     label: ["Aufträge", "Assignments"],
+    targetKind: "job",
     actions: ["read", "create", "update", "archive", "delete"],
     example: {
       create: {
@@ -74,6 +77,7 @@ export const platformResources: readonly Resource[] = [
     kind: "course_template",
     section: "courses",
     label: ["Kursvorlagen", "Course templates"],
+    targetKind: "course_template",
     actions: ["read", "create", "update", "archive", "delete"],
     example: {
       create: {
@@ -98,6 +102,7 @@ export const platformResources: readonly Resource[] = [
     kind: "course_run",
     section: "courses",
     label: ["Kursdurchläufe", "Course runs"],
+    targetKind: "course_run",
     actions: ["read", "create", "update", "archive", "delete"],
     example: {
       create: {
@@ -125,6 +130,7 @@ export const platformResources: readonly Resource[] = [
     kind: "learning_program",
     section: "courses",
     label: ["Lernprogramme", "Learning programmes"],
+    targetKind: "learning_program",
     actions: ["read", "create", "update", "archive"],
     example: {
       create: {
@@ -149,6 +155,7 @@ export const platformResources: readonly Resource[] = [
     kind: "company",
     section: "directory",
     label: ["Unternehmen", "Companies"],
+    targetKind: "company",
     actions: ["read", "create", "update", "archive", "delete"],
     example: {
       create: {
@@ -174,6 +181,7 @@ export const platformResources: readonly Resource[] = [
     kind: "company_lms",
     section: "directory",
     label: ["Unternehmens-LMS", "Company LMS"],
+    targetKind: "company_lms",
     actions: ["read", "update"],
     example: { update: { entitled: true, active: true } },
     editable: ["entitled", "active", "delegated"],
@@ -182,6 +190,7 @@ export const platformResources: readonly Resource[] = [
     kind: "company_class",
     section: "directory",
     label: ["Klassen", "Classes"],
+    targetKind: "company_class",
     actions: ["read", "create", "update"],
     example: {
       create: { organisation_id: exampleId, name: "Office 2027" },
@@ -193,6 +202,7 @@ export const platformResources: readonly Resource[] = [
     kind: "company_contact",
     section: "directory",
     label: ["Unternehmenskontakte", "Company contacts"],
+    targetKind: "company_contact",
     actions: ["read", "create", "update", "archive", "delete"],
     example: {
       create: {
@@ -208,6 +218,7 @@ export const platformResources: readonly Resource[] = [
     kind: "lecturer",
     section: "directory",
     label: ["Dozierendenprofile", "Lecturer profiles"],
+    targetKind: "lecturer",
     actions: ["read", "update"],
     example: { update: { locale: "de", time_zone: "Europe/Berlin" } },
     editable: ["display_name", "locale", "time_zone", "expertise_topic_ids"],
@@ -320,6 +331,7 @@ export const platformResources: readonly Resource[] = [
     kind: "job_publication_window",
     section: "platform",
     label: ["Auftragsfreigabe planen", "Assignment publication window"],
+    targetKind: "job",
     actions: ["read", "update"],
     example: {
       update: {
@@ -343,7 +355,8 @@ export const platformResources: readonly Resource[] = [
     kind: "taxonomy_topic",
     section: "platform",
     label: ["Fachgebiete", "Topics"],
-    actions: ["read", "create", "update"],
+    actions: ["read", "create", "update", "delete"],
+    targetKind: "taxonomy_topic",
     example: {
       create: {
         label_de: "Tabellen und Formeln",
@@ -366,7 +379,8 @@ export const platformResources: readonly Resource[] = [
     kind: "announcement_draft",
     section: "platform",
     label: ["Ankündigungsentwürfe", "Announcement drafts"],
-    actions: ["read", "create", "update"],
+    actions: ["read", "create", "update", "delete"],
+    targetKind: "announcement_draft",
     example: {
       create: {
         ...times,
@@ -375,7 +389,7 @@ export const platformResources: readonly Resource[] = [
         body_de: "Die Termine stehen im Kalender.",
         body_en: "See the sessions in the calendar.",
       },
-      update: { archived: true },
+      update: { title_de: "Aktualisierte Kurszeiten" },
     },
     editable: [
       "title_de",
@@ -390,6 +404,7 @@ export const platformResources: readonly Resource[] = [
       // Publication and archival use their own reviewed operation.
     ],
   },
+  ...extendedResources,
 ];
 
 /** A worked example shows how later records use an ID created earlier in the plan. */
@@ -438,10 +453,34 @@ export const linkedPlanExample: PlatformPlan = {
   ],
 };
 
+/** Publish an entire priced offer without an assignee, ready for eligible claimants. */
+export const publishAssignmentExample: PlatformPlan = {
+  format: "luminovia.platform.plan",
+  version: 1,
+  operations: [
+    {
+      key: "publish_assignment",
+      kind: "job",
+      action: "create",
+      values: {
+        organisation_id: exampleId,
+        publish: true,
+        package: {
+          ...course,
+          offer: { ...offer, publication: "published" },
+          materials: [],
+        },
+      },
+    },
+  ],
+};
+
+/** Build the scaffold for the selected action, using a current revision when available. */
 export function resourcePlan(
   resource: Resource,
   action: PlatformAction,
   target?: string,
+  revision = exampleRevision,
 ): PlatformPlan {
   const isCalendarRead = action === "read" && resource.section === "calendar";
   const needsTarget =
@@ -459,9 +498,7 @@ export function resourcePlan(
         kind: resource.kind,
         action,
         ...(needsTarget ? { id: target || exampleId } : {}),
-        ...(action === "update" || action === "archive"
-          ? { revision: exampleRevision }
-          : {}),
+        ...(action === "update" || action === "archive" ? { revision } : {}),
         ...(values ? { values } : {}),
       },
     ],

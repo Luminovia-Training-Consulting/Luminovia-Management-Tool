@@ -256,15 +256,37 @@ In **Kalender / Calendar**, open **Planung per JSON / JSON planning** and choose
 
 ## Platform as JSON
 
-In the internal portal, open **Verwaltung → Plattformbetrieb → Plattform als JSON / Administration → Platform operations → Platform as JSON**. Download the JSON Schema or choose an example for the record you need. Load a plan and run a rehearsal to check the proposed changes with your current permissions. Review the result before explicitly applying the plan. For an eligible read, download the editable plan from the result and change only the fields you need. The browser route is `/admin/platform/json`.
+In the internal portal, open **Verwaltung → Plattformbetrieb → Plattform als JSON / Administration → Platform operations → Platform as JSON**. Download the JSON Schema, the action catalogue with a template for each supported action, or an example for the record you need. Use the target search to find the ID of an existing record for the available resource types. Use the resulting ID for the course and company tools that operate on that same record. Load a plan and run a rehearsal to check the proposed changes with your current permissions. Review the result before explicitly applying the plan. For an eligible read, download the editable plan from the result and change only the fields you need. The browser route is `/admin/platform/json`.
 
-A version 1 `luminovia.platform.plan` contains 1–25 operations. A plan can combine companies, contacts, courses, assignments, lecturer profiles, classes, learning programmes, calendar entries and supported platform settings. Available actions and fields follow the selected resource and your normal Portal permissions. Keep credentials and hosting configuration outside plan files. The in-portal OpenAPI reference is at `/api/docs`.
+A version 1 `luminovia.platform.plan` contains 1–25 operations. A plan can combine companies, contacts, courses, assignments, lecturer profiles, classes, learning programmes, calendar entries and supported platform settings. Available actions and fields follow the selected resource and your normal Portal permissions. Keep credentials and hosting configuration outside plan files. The in-portal OpenAPI reference is at `/api/docs`. Select an operation and open **JSON-Schema und Anfragevorlage / JSON schema and request template** to download its OpenAPI schema and a request template. Replace the marked inputs with your own values before sending the request.
 
 Use a unique `key` for each operation. To update or archive an existing record, obtain its current `id` and `revision` from a read. Settings that already identify the current account or installation can omit `id` where the schema permits. Each create gets a new ID. To use it in a later operation, place `{"$ref":"earlier_key"}` in the relevant field under `values`. For example, a plan can create a company, then its course template and a course draft. Rehearsal results show provisional values. Apply uses a single transaction and checks the current revisions and permissions again. [Linked example](../scripts/examples/platform-json/create-course-draft.example.json)
 
+Use the **Beispiel für einen veröffentlichten Auftrag / Example for publishing an assignment** download for a complete offer with dates, terms and pricing. Set the destination company and adjust the example terms before rehearsing. To assign it directly, add the current lecturer’s exact display name under the package’s `offer.assignee.display_name`. A successful apply publishes an eligible offer without an assignee for the marketplace, or creates its confirmed allocation when an eligible assignee was specified. [Publication example](../scripts/examples/platform-json/publish-assignment.example.json)
+
+The course tools can read and update preparation requirements, exam configuration, eligible quiz drafts and structured curriculum drafts. Curriculum reviews and cross-course publication stay in the native curriculum workspace. A teaching-outline update uses the current lecturer's own clean file version and confirmed allocation. Quiz configuration uses the unpublished draft and requires the course's usual LMS access. Use the existing exam interface or its native API for submissions, grading and publication. [Course tools example](../scripts/examples/platform-json/read-course-tools.example.json)
+
+The operations plans cover venues, structured delivery, company contact settings for dispatch, preparation templates and operational presets. Use the exact company or course-run ID where required. A venue, work template or operational preset can be archived through its own supported command and current revision. Account preferences use your current account as their target. A read can show your theme, notifications, calendar colours and other supported preferences, which you can update in a separate plan. [Training operations example](../scripts/examples/platform-json/create-training-operations.example.json) · [Personal preferences example](../scripts/examples/platform-json/read-personal-preferences.example.json)
+
 To delete a record permanently, rehearse a plan containing only one `delete` operation. Check the dependencies, blockers and `can_confirm` in the result. Put the returned fingerprint in that operation's `revision` and confirm with `values: {"confirmation":"DELETE"}` when you apply. A confirmed plan queues the existing deletion operation. Follow its status in the Portal and resume any remaining cleanup through the existing Accounts deletion gateway. A deletion is complete when its native status is `completed`.
 
+Use `POST /rest/v1/rpc/platform_json_targets` to look up IDs for supported record types. Searches are literal and match the visible label or UUID. The reply contains those records as `items` with `id` and `label`. To fetch another page, reuse the same kind and search text with the last reply's `next_cursor` as `p_after_id`. The Terminal example supports `--list`, `--query`, `--after-id` and `--limit`. Read the chosen record through the plan to obtain its current revision. [Lookup example](../scripts/examples/platform-json/README.md#find-record-ids)
+
 Native clients call `POST /rest/v1/rpc/platform_json_plan` with `p_document`, a UUID in `p_request_id`, and `p_apply`. Use the existing OpenAPI server URL with the publishable key and current account token. The result uses `luminovia.platform.result`, version 1. Keep the same request ID and unchanged plan if a confirmation is uncertain. Start a new request ID when the plan changes. [Command-line example and instructions](../scripts/examples/platform-json/README.md)
+
+### Direct API workflows
+
+Use these documented endpoints for actions that have their own Portal workflow. Each uses the current actor, resource scope and operation-specific request schema. [API reference](../API_REFERENCE.md)
+
+| Task | API operations |
+| --- | --- |
+| Transfer a portable course or assignment | `POST /rest/v1/rpc/course_json_export`, `POST /rest/v1/rpc/import_course_json` |
+| Upload, check or retrieve an authorised document version | `POST /functions/v1/files` |
+| Invite a portal account and manage its roles | `POST /functions/v1/accounts/v1/invitations`, `PUT /functions/v1/accounts/v1/users/{id}/roles` |
+| Submit or grade a text exam | `POST /rest/v1/rpc/course_text_exam_action` |
+| Submit or review a support ticket | `POST /rest/v1/rpc/create_support_ticket`, `POST /rest/v1/rpc/update_support_ticket` |
+| Resume a confirmed permanent deletion | `POST /functions/v1/accounts/v1/deletions/operations/{id}` |
+
 
 ## Import and review external teaching blocks
 

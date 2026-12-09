@@ -22,6 +22,7 @@ import {
 const services = vi.hoisted(() => ({
   roles: ["management"],
   execute: vi.fn(),
+  targets: vi.fn(),
   resume: vi.fn(),
 }));
 vi.mock("../auth/auth-context", () => ({
@@ -39,7 +40,10 @@ vi.mock("../../lib/queries", () => ({
   }),
 }));
 vi.mock("../../lib/online", () => ({ useOnline: () => true }));
-vi.mock("./api", () => ({ executePlatformPlan: services.execute }));
+vi.mock("./api", () => ({
+  executePlatformPlan: services.execute,
+  platformTargets: services.targets,
+}));
 vi.mock("../deletions/api", () => ({
   resumeDeletion: services.resume,
   refreshAfterDeletion: vi.fn(),
@@ -215,4 +219,62 @@ it("exports versioned edits from read results and omits unrelated metadata", () 
       values: { name: "Fiktives Unternehmen" },
     },
   ]);
+});
+
+it("finds a scoped target on demand, then reuses its read revision in the update template", async () => {
+  services.targets.mockResolvedValue({
+    items: [{ id, label: "Beispiel GmbH" }],
+    next_cursor: null,
+  });
+  services.execute.mockResolvedValueOnce({
+    format: "luminovia.platform.result",
+    version: 1,
+    applied: false,
+    results: [
+      {
+        key: "record",
+        kind: "company",
+        action: "read",
+        id,
+        revision: fingerprint,
+        values: { name: "Beispiel GmbH" },
+      },
+    ],
+  });
+  open();
+  const summary = await screen.findByText("Datensatz suchen und auswählen");
+  expect(services.targets).not.toHaveBeenCalled();
+  const details = summary.closest("details")!;
+  details.open = true;
+  fireEvent(details, new Event("toggle"));
+  await screen.findByRole("option", { name: "Beispiel GmbH" });
+  expect(services.targets).toHaveBeenCalledWith(
+    expect.objectContaining({ access_token: "fixture" }),
+    "company",
+    "",
+    null,
+    expect.any(AbortSignal),
+  );
+  fireEvent.change(screen.getByLabelText("Datensatz auswählen"), {
+    target: { value: id },
+  });
+  fireEvent.change(screen.getByLabelText("Aktion"), {
+    target: { value: "update" },
+  });
+  fireEvent.click(
+    screen.getByRole("button", { name: "Leseplan für die Auswahl laden" }),
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Plan prüfen" }));
+  await screen.findByRole("button", {
+    name: "Bearbeitungsplan in den Editor laden",
+  });
+  fireEvent.click(
+    screen.getByRole("button", { name: "Vorlage in den Editor laden" }),
+  );
+  expect(
+    JSON.parse(
+      (screen.getByRole("textbox", { name: "Plan" }) as HTMLTextAreaElement)
+        .value,
+    ).operations[0],
+  ).toMatchObject({ action: "update", id, revision: fingerprint });
 });

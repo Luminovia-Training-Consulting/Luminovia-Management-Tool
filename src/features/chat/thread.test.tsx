@@ -210,7 +210,16 @@ it("opens a linked older message with one scoped read and retracts it after acce
     }
     return { data: [], error: null };
   });
-  const { client, view } = populatedThread(id, 40);
+  // Measure the linked read with a fresh transcript. Slow initial renders in
+  // a parallel test run can otherwise cross the real one-second stale window.
+  const mountingTime = vi.spyOn(Date, "now").mockReturnValue(Date.now());
+  let thread: ReturnType<typeof populatedThread>;
+  try {
+    thread = populatedThread(id, 40);
+  } finally {
+    mountingTime.mockRestore();
+  }
+  const { client, view } = thread;
   const dialog = await screen.findByRole("dialog", {
     name: "Verlinkte Nachricht",
   });

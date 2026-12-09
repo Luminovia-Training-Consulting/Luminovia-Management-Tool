@@ -259,3 +259,105 @@ test("refuses a credential echo or an apply response that does not confirm the r
   assert.equal(noConfirmation.exit, 1);
   assert.equal(JSON.parse(noConfirmation.stdout).applied, false);
 });
+
+test("lists the current actor's targets using the exact literal search and returned cursor", async (t) => {
+  const nextId = "00000000-0000-4000-8000-000000000002";
+  const first = {
+    items: [{ id: target, label: "Fictional 50%_ Academy" }],
+    next_cursor: target,
+  };
+  const last = {
+    items: [{ id: nextId, label: "Fictional 50%_ Course" }],
+    next_cursor: null,
+  };
+  const fixture = await startFixture(t, (call, response) => {
+    response.writeHead(200, { "Content-Type": "application/json" });
+    response.end(JSON.stringify(call.body.p_after_id ? last : first));
+  });
+  const base = `${fixture.origin}/backend`;
+  const page = await run(
+    ["--list", "course_run", "--query", "50%_", "--limit", "1"],
+    base,
+  );
+  assert.equal(page.exit, 0);
+  assert.equal(page.stderr, "");
+  assert.deepEqual(JSON.parse(page.stdout), first);
+  const next = await run(
+    [
+      "--list",
+      "course_run",
+      "--query",
+      "50%_",
+      "--after-id",
+      JSON.parse(page.stdout).next_cursor,
+      "--limit",
+      "1",
+    ],
+    base,
+  );
+  assert.equal(next.exit, 0);
+  assert.deepEqual(JSON.parse(next.stdout), last);
+  assert.equal(fixture.calls.length, 2);
+  assert.equal(
+    fixture.calls[0].url,
+    "/backend/rest/v1/rpc/platform_json_targets",
+  );
+  assert.equal(fixture.calls[0].method, "POST");
+  assert.equal(fixture.calls[0].headers.authorization, `Bearer ${access}`);
+  assert.equal(fixture.calls[0].headers.apikey, apiKey);
+  assert.deepEqual(fixture.calls[0].body, {
+    p_kind: "course_run",
+    p_query: "50%_",
+    p_after_id: null,
+    p_limit: 1,
+  });
+  assert.deepEqual(fixture.calls[1].body, {
+    ...fixture.calls[0].body,
+    p_after_id: target,
+  });
+});
+
+test("keeps target listing read-only and rejects malformed input before any request", async (t) => {
+  const fixture = await startFixture(t, (_call, response) => {
+    response.writeHead(200, { "Content-Type": "application/json" });
+    response.end(JSON.stringify({ items: [], next_cursor: null }));
+  });
+  for (const flags of [
+    ["--list", "company", "--apply"],
+    ["--list", "company", "--file", example],
+    ["--list", "company", "--request-id", target],
+    ["--list", "company", "--limit", "51"],
+    ["--list", "company", "--after-id", "cursor"],
+    ["--list", "company", "--query", "x".repeat(121)],
+    ["--file", example, "--limit", "10"],
+  ]) {
+    const command = await run(flags, fixture.origin);
+    assert.equal(command.exit, 2);
+    assert.equal(command.stdout, "");
+  }
+  assert.equal(fixture.calls.length, 0);
+  const defaults = await run(["--list", "company"], fixture.origin);
+  assert.equal(defaults.exit, 0);
+  assert.deepEqual(fixture.calls[0].body, {
+    p_kind: "company",
+    p_query: null,
+    p_after_id: null,
+    p_limit: null,
+  });
+});
+
+test("rejects a malformed target page instead of presenting it as an empty list", async (t) => {
+  const fixture = await startFixture(t, (_call, response) => {
+    response.writeHead(200, { "Content-Type": "application/json" });
+    response.end(
+      JSON.stringify({
+        items: [{ id: target, title: "wrong shape" }],
+        next_cursor: null,
+      }),
+    );
+  });
+  const command = await run(["--list", "company"], fixture.origin);
+  assert.equal(command.exit, 1);
+  assert.equal(command.stdout, "");
+  assert.match(command.stderr, /valid target page/);
+});

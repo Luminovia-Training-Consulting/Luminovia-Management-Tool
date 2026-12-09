@@ -1,0 +1,33 @@
+{
+  "format": "luminovia.platform.plan",
+  "version": 1,
+  "operations": [
+    {
+      "key": "training_venue",
+      "kind": "training_venue",
+      "action": "create",
+      "values": {
+        "organisation_id": "00000000-0000-4000-8000-000000000001",
+        "details": {
+          "name": "Beispiel-Schulungsraum",
+          "city": "Berlin",
+          "country": "DE",
+          "time_zone": "Europe/Berlin"
+        },
+        "is_default": false
+      }
+    },
+    {
+      "key": "course_preparation_template",
+      "kind": "work_template",
+      "action": "create",
+      "values": {
+        "title": "Kursstart vorbereiten",
+        "items": [
+          { "title": "Unterrichtsmaterial prüfen", "days": 2 },
+          { "title": "Lernort bestätigen", "days": 1 }
+        ]
+      }
+    }
+  ]
+}

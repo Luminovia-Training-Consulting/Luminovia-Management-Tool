@@ -90,8 +90,19 @@ export const platformPlanResultSchema = z.strictObject({
 export type PlatformPlanResult = z.infer<typeof platformPlanResultSchema>;
 export type PlatformPlanResultEntry = z.infer<typeof platformResultEntrySchema>;
 
+/** A bounded title projection for selecting already authorised records. */
+export const platformTargetsSchema = z.strictObject({
+  items: z.array(z.strictObject({ id: z.uuid(), label: z.string() })).max(50),
+  next_cursor: z.uuid().nullable(),
+});
+
 /** Also describe constraints that cannot be inferred from the JSON properties alone. */
-export function platformDocumentSchema() {
+export function platformDocumentSchema(
+  resources: readonly {
+    kind: string;
+    actions: readonly PlatformAction[];
+  }[] = [],
+) {
   const actionIs = (...actions: PlatformAction[]) => ({
     required: ["action"],
     properties: { action: { enum: actions } },
@@ -106,6 +117,17 @@ export function platformDocumentSchema() {
         properties: {
           operations: {
             items: {
+              ...(resources.length
+                ? {
+                    oneOf: resources.map(({ kind, actions }) => ({
+                      properties: {
+                        kind: { const: kind },
+                        action: { enum: actions },
+                      },
+                      required: ["kind", "action"],
+                    })),
+                  }
+                : {}),
               allOf: [
                 {
                   if: actionIs("create"),

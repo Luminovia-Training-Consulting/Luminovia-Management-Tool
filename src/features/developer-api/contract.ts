@@ -25,7 +25,9 @@ import { currencyCodes } from "../../lib/currencies.ts";
 import {
   platformDocumentSchema,
   platformPlanResultSchema,
+  platformTargetsSchema,
 } from "../platform-json/contracts.ts";
+import { platformResources } from "../platform-json/resources.ts";
 import { dashboardFinancialSummarySchema } from "../commercial/financial-summary-schema.ts";
 import { administrationAuditPaths } from "./administration-audit-contract.ts";
 import { withPortalHttpAliases } from "./portal-http-contract.ts";
@@ -972,8 +974,20 @@ function planningReadRpc(
   description: string,
   input: Record<string, unknown>,
   output: unknown,
+  requiredKeys?: string[],
 ) {
-  const { post } = rpc(operationId, tag, summary, description, input, output);
+  const optional = requiredKeys
+    ? Object.keys(input).filter((key) => !requiredKeys.includes(key))
+    : [];
+  const { post } = rpc(
+    operationId,
+    tag,
+    summary,
+    description,
+    input,
+    output,
+    optional,
+  );
   return {
     get: {
       operationId: `${operationId}_get`,
@@ -983,7 +997,7 @@ function planningReadRpc(
       parameters: Object.entries(input).map(([name, schema]) => ({
         in: "query",
         name,
-        required: true,
+        required: requiredKeys?.includes(name) ?? true,
         schema,
       })),
       responses: post.responses,
@@ -2358,11 +2372,50 @@ const nativePaths = {
     "Preview or apply an ordered platform JSON plan",
     "Internal owners, administrators and management only. Each operation also checks the owning feature's current permissions. A false p_apply rehearses the ordered plan and rolls back all writes. A true p_apply applies the plan atomically and confirms the same result identity on an exact retry. Each file contains up to 25 operations and 512 KiB. Existing writes use current revisions. A single permanent deletion uses the current deletion preview revision and the literal confirmation DELETE, then the native deletion worker must finish the queued operation.",
     {
-      p_document: platformDocumentSchema(),
+      p_document: platformDocumentSchema(platformResources),
       p_request_id: uuid,
       p_apply: boolean,
     },
     z.toJSONSchema(platformPlanResultSchema),
+  ),
+  "/rest/v1/rpc/platform_json_targets": planningReadRpc(
+    "native_platform_json_targets",
+    "Administration",
+    "Find records by name or ID for a platform JSON plan",
+    "Internal owners, administrators and management only. The directory returns only IDs and labels visible under the selected feature’s current permissions. Search up to 120 characters by literal substring. Send the returned next_cursor as p_after_id to continue; an omitted cursor starts the first page. The default section size is 20 and the maximum is 50. Use the record ID to start a separate versioned plan read.",
+    {
+      p_kind: {
+        type: "string",
+        enum: [
+          "company",
+          "company_lms",
+          "company_dispatch_settings",
+          "course_template",
+          "course_run",
+          "job",
+          "lecturer",
+          "taxonomy_topic",
+          "company_class",
+          "company_contact",
+          "learning_program",
+          "training_venue",
+          "work_template",
+          "training_operational_preset",
+          "announcement_draft",
+          "announcement_publication",
+        ],
+      },
+      p_query: { ...text, type: ["string", "null"], maxLength: 120 },
+      p_after_id: nullableUuid,
+      p_limit: {
+        type: ["integer", "null"],
+        minimum: 1,
+        maximum: 50,
+        default: 20,
+      },
+    },
+    z.toJSONSchema(platformTargetsSchema),
+    ["p_kind"],
   ),
   "/rest/v1/rpc/job_direct_edit_snapshot": planningReadRpc(
     "native_job_direct_edit_snapshot",

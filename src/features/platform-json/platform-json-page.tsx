@@ -32,8 +32,10 @@ import {
   editableResultPlan,
   linkedPlanExample,
   platformResources,
+  publishAssignmentExample,
   resourcePlan,
 } from "./resources";
+import { PlatformTargetPicker } from "./target-picker";
 import "./i18n";
 import "./platform-json.css";
 
@@ -96,9 +98,13 @@ function PlanError({ error }: { error: unknown }) {
 function ResultList({
   result,
   isDeletion,
+  onLoad,
+  busy,
 }: {
   result: PlatformPlanResult;
   isDeletion: boolean;
+  onLoad: (plan: PlatformPlan) => void;
+  busy: boolean;
 }) {
   const { t, i18n } = useTranslation("platformJson");
   const editable = editableResultPlan(result);
@@ -118,15 +124,25 @@ function ResultList({
           {t("export")}
         </Button>
         {editable && (
-          <Button
-            type="button"
-            variant="secondary"
-            onClick={() =>
-              download(editable, "luminovia-bearbeitungsplan.json")
-            }
-          >
-            {t("editPlan")}
-          </Button>
+          <>
+            <Button
+              type="button"
+              variant="secondary"
+              disabled={busy}
+              onClick={() => onLoad(editable)}
+            >
+              {t("loadEdit")}
+            </Button>
+            <Button
+              type="button"
+              variant="ghost"
+              onClick={() =>
+                download(editable, "luminovia-bearbeitungsplan.json")
+              }
+            >
+              {t("editPlan")}
+            </Button>
+          </>
         )}
       </div>
       <ul className="platform-json-output">
@@ -246,6 +262,13 @@ function PlanWorkspace({
   const selected =
     platformResources.find((resource) => resource.kind === kind) ??
     platformResources[0];
+  const selectedId = target.trim() || undefined;
+  const selectedRevision = preview?.result.results.find(
+    (entry) =>
+      entry.action === "read" &&
+      entry.kind === selected.kind &&
+      (selectedId ? entry.id === selectedId : Boolean(selected.singleton)),
+  )?.revision;
   const deleteCommand = preview?.document.operations[0]?.action === "delete";
   const deleteResult = deleteCommand ? preview?.result.results[0] : undefined;
   const canDelete = Boolean(
@@ -364,6 +387,11 @@ function PlanWorkspace({
         title={t("title")}
         description={t("description")}
         tone="violet"
+        action={
+          <Button asChild variant="secondary">
+            <Link to="/api/docs">{t("apiCatalogue")}</Link>
+          </Button>
+        }
       />
       {!online && <Notice>{t("offline")}</Notice>}
       <div className="platform-json-workspace">
@@ -420,6 +448,16 @@ function PlanWorkspace({
               ))}
             </select>
           </Field>
+          {action !== "create" && selected.targetKind && (
+            <PlatformTargetPicker
+              key={selected.targetKind}
+              session={session}
+              kind={selected.targetKind}
+              selected={target}
+              disabled={busy || !online}
+              onSelect={setTarget}
+            />
+          )}
           {action !== "create" &&
             (!selected.singleton || selected.kind === "chat_retention") && (
               <Field
@@ -437,6 +475,22 @@ function PlanWorkspace({
               </Field>
             )}
           <div className="page-actions">
+            {(selectedId || selected.singleton) &&
+              action !== "create" &&
+              action !== "read" && (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  disabled={busy}
+                  onClick={() =>
+                    changeSource(
+                      formatJson(resourcePlan(selected, "read", selectedId)),
+                    )
+                  }
+                >
+                  {t("loadReadPlan")}
+                </Button>
+              )}
             <Button
               type="button"
               variant="secondary"
@@ -444,7 +498,12 @@ function PlanWorkspace({
               onClick={() =>
                 changeSource(
                   formatJson(
-                    resourcePlan(selected, action, target.trim() || undefined),
+                    resourcePlan(
+                      selected,
+                      action,
+                      selectedId,
+                      selectedRevision,
+                    ),
                   ),
                 )
               }
@@ -457,7 +516,7 @@ function PlanWorkspace({
               disabled={busy}
               onClick={() =>
                 download(
-                  resourcePlan(selected, action, target.trim() || undefined),
+                  resourcePlan(selected, action, selectedId, selectedRevision),
                   `luminovia-${selected.kind}-${action}.json`,
                 )
               }
@@ -469,7 +528,7 @@ function PlanWorkspace({
               variant="ghost"
               onClick={() =>
                 download(
-                  platformDocumentSchema(),
+                  platformDocumentSchema(platformResources),
                   "luminovia-plattform-v1.schema.json",
                 )
               }
@@ -484,6 +543,41 @@ function PlanWorkspace({
               }
             >
               {t("related")}
+            </Button>
+            <Button
+              type="button"
+              variant="ghost"
+              onClick={() =>
+                download(
+                  publishAssignmentExample,
+                  "luminovia-auftrag-veroeffentlichen.beispiel.json",
+                )
+              }
+            >
+              {t("publishExample")}
+            </Button>
+            <Button
+              type="button"
+              variant="ghost"
+              onClick={() =>
+                download(
+                  platformResources.map((resource) => ({
+                    kind: resource.kind,
+                    label: operationLabel(resource.kind, i18n.language),
+                    section: resource.section,
+                    actions: resource.actions,
+                    templates: Object.fromEntries(
+                      resource.actions.map((choice) => [
+                        choice,
+                        resourcePlan(resource, choice),
+                      ]),
+                    ),
+                  })),
+                  "luminovia-json-aktionskatalog.json",
+                )
+              }
+            >
+              {t("downloadCatalogue")}
             </Button>
           </div>
         </section>
@@ -602,6 +696,8 @@ function PlanWorkspace({
         <ResultList
           result={(receipt ?? preview?.result)!}
           isDeletion={Boolean(deleteCommand)}
+          busy={busy}
+          onLoad={(plan) => changeSource(formatJson(plan))}
         />
       )}
     </>
