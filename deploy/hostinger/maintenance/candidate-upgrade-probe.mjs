@@ -24,7 +24,7 @@ async function checked(promise) {
 
 // Verify every pre-upgrade private event field and the explicitly added defaults.
 export function assertRetainedPrivateEvent(before, after) {
-    assert.deepEqual(after, {description: "", meeting_url: "", ...before});
+    assert.deepEqual(after, {description: "", meeting_url: "", edit_version: 1, ...before});
 }
 
 const uuid = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i;

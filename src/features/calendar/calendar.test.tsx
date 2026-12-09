@@ -134,6 +134,10 @@ vi.mock("../../lib/queries", () => ({
     queryKey: ["profile"],
     queryFn: () => state.loadProfile(),
   }),
+  userRolesQuery: (actor: string) => ({
+    queryKey: ["user-roles", actor],
+    queryFn: async () => ["lecturer"],
+  }),
 }));
 vi.mock("./calendar-window-api", () => ({
   calendarAssignmentsQuery: (

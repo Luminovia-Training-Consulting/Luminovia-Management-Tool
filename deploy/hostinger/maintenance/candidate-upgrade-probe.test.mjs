@@ -39,42 +39,34 @@ test("retained private event requires exact old fields and explicit safe default
         title: "Fictional appointment",
         time_zone: "Europe/Berlin",
     };
-    assertRetainedPrivateEvent(before, {
+    const migrated = {
         ...before,
         description: "",
         meeting_url: "",
-    });
+        edit_version: 1,
+    };
+    assertRetainedPrivateEvent(before, migrated);
     const newer = {
-        ...before,
+        ...migrated,
         description: "Existing note",
         meeting_url: "https://example.invalid/meeting",
+        edit_version: 4,
     };
     assertRetainedPrivateEvent(newer, {...newer});
     assert.throws(() =>
-        assertRetainedPrivateEvent(before, {
-            ...before,
-            title: "Changed",
-            description: "",
-            meeting_url: "",
-        }),
+        assertRetainedPrivateEvent(before, {...migrated, title: "Changed"}),
     );
     assert.throws(() =>
-        assertRetainedPrivateEvent(before, {
-            ...before,
-            description: "Invented",
-            meeting_url: "",
-        }),
+        assertRetainedPrivateEvent(before, {...migrated, description: "Invented"}),
     );
     assert.throws(() =>
         assertRetainedPrivateEvent(newer, {...newer, meeting_url: ""}),
     );
     assert.throws(() =>
-        assertRetainedPrivateEvent(before, {
-            ...before,
-            description: "",
-            meeting_url: "",
-            extra: true,
-        }),
+        assertRetainedPrivateEvent(newer, {...newer, edit_version: 1}),
+    );
+    assert.throws(() =>
+        assertRetainedPrivateEvent(before, {...migrated, extra: true}),
     );
 });
 
