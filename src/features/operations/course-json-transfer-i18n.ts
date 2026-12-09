@@ -282,6 +282,10 @@ const labels = {
   openOffer: ["Auftrag öffnen", "Open assignment"],
   nextImport: ["Weitere JSON-Datei importieren", "Import another JSON file"],
   export: ["JSON exportieren", "Export JSON"],
+  exportOffer: [
+    "Auftrag als Importdatei exportieren",
+    "Export importable assignment",
+  ],
   exportDescription: [
     "Erstelle ein übertragbares Paket für {{title}}.",
     "Create a portable package for {{title}}.",

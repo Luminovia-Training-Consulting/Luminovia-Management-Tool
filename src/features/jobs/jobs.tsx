@@ -360,7 +360,7 @@ export function JobDetail() {
     (a, b) => Date.parse(a.starts_at) - Date.parse(b.starts_at),
   );
   const period =
-    sessions.length > 0
+    sessions.length > 1
       ? dateTimeRange(
           sessions[0].starts_at,
           sessions.at(-1)!.ends_at,

@@ -125,7 +125,7 @@ it("packages the exact approved customer assets and its scoped licensed API", ()
   const paths = Object.keys(document.paths).filter(
     (path) => !path.startsWith("/functions/v1/portal-api/v1/"),
   );
-  expect(paths).toHaveLength(185);
+  expect(paths).toHaveLength(186);
   expect(paths).toEqual(
     expect.arrayContaining([
       "/rest/v1/rpc/course_creator_drafts",
@@ -172,6 +172,12 @@ it("packages the exact approved customer assets and its scoped licensed API", ()
   expect(paths).toContain("/rest/v1/rpc/course_gradebook_history");
   expect(paths).toContain("/rest/v1/rpc/course_gradebook_export");
   expect(paths).toContain("/rest/v1/rpc/admin_audit_events");
+  expect(
+    document.paths["/rest/v1/rpc/export_admin_audit_events"],
+  ).toMatchObject({
+    get: { operationId: "native_export_admin_audit_events_get" },
+    post: { operationId: "native_export_admin_audit_events" },
+  });
   expect(paths).toContain("/rest/v1/rpc/clear_administration_activity");
   expect(paths).toContain("/rest/v1/rpc/save_academy_white_label");
   expect(paths).toEqual(

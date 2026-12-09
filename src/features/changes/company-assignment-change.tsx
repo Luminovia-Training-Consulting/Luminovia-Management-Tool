@@ -9,12 +9,17 @@ import { Field, Notice, TextLink } from "../../components/common";
 import { SessionScroll } from "../../components/session-scroll";
 import { Button } from "../../components/ui/button";
 import { Dialog } from "../../components/ui/dialog";
-import { dateTime, money } from "../../lib/dates";
+import { saveJson } from "../../lib/blob-download";
+import { compareScheduleInstants, dateTime, money } from "../../lib/dates";
 import { useOnline } from "../../lib/online";
 import { useAuth } from "../auth/auth-context";
 import { sessionCacheBoundary } from "../auth/session-cache-boundary";
 import { parseInvoiceAmountCents } from "../commercial/invoice-submission";
-import { checkJobSessions, localSessionTime } from "../jobs/session-schedule";
+import {
+  checkJobSessions,
+  localSessionTime,
+  type SessionWindow,
+} from "../jobs/session-schedule";
 import {
   changeCandidatesQuery,
   changesQuery,
@@ -25,6 +30,11 @@ import {
   submitCompanyAssignmentChange,
   type CompanyAssignmentChangeInput,
 } from "./company-assignment-change-api";
+import {
+  assignmentChangeJsonFormat,
+  assignmentChangeJsonLimit,
+  readAssignmentChangeJson,
+} from "./company-assignment-change-json";
 import type { AssignmentChange, ChangeCandidate } from "./schema";
 import { useRequest } from "./use-request";
 import "./i18n";
@@ -34,6 +44,37 @@ import "./company-assignment-change.css";
 type ChangeGroup =
   "assignmentTitle" | "dates" | "location" | "scope" | "pricing";
 type Price = NonNullable<ChangeCandidate["customer_price"]>;
+type SessionRow = SessionWindow & { id: string; exact?: SessionWindow };
+
+function sessionRows(sessions: readonly SessionWindow[], zone: string) {
+  return sessions.map((exact, index): SessionRow => ({
+    id: String(index),
+    starts_at: localSessionTime(exact.starts_at, zone),
+    ends_at: localSessionTime(exact.ends_at, zone),
+    exact,
+  }));
+}
+
+function checkSessionRows(rows: SessionRow[], zone: string) {
+  const exact = rows.flatMap(({ id, exact }) =>
+    exact ? [{ id, ...exact }] : [],
+  );
+  return checkJobSessions(rows, zone, exact);
+}
+
+function sameSessions(current: SessionWindow[], proposed: SessionWindow[]) {
+  return (
+    current.length === proposed.length &&
+    current.every(
+      (session, index) =>
+        compareScheduleInstants(
+          session.starts_at,
+          proposed[index].starts_at,
+        ) === 0 &&
+        compareScheduleInstants(session.ends_at, proposed[index].ends_at) === 0,
+    )
+  );
+}
 
 function CompanyChangeError({ error }: { error: unknown }) {
   const { t } = useTranslation("companyAssignmentChanges");
@@ -221,13 +262,12 @@ function CompanyAssignmentChangeForm({
     String(initial.customer_price?.total_amount ?? ""),
   );
   const [rows, setRows] = useState(() =>
-    initial.current.sessions.map((session, index) => ({
-      id: String(index),
-      starts_at: localSessionTime(session.starts_at, initial.time_zone),
-      ends_at: localSessionTime(session.ends_at, initial.time_zone),
-    })),
+    sessionRows(initial.current.sessions, initial.time_zone),
   );
   const [validation, setValidation] = useState<string>();
+  const [jsonText, setJsonText] = useState("");
+  const [jsonFeedback, setJsonFeedback] = useState<string>();
+  const [readingJson, setReadingJson] = useState(false);
   const mutation = useMutation({
     gcTime: 0,
     retry: false,
@@ -253,6 +293,107 @@ function CompanyAssignmentChangeForm({
     ...(price ? ["pricing" as const] : []),
   ];
   const include = (group: ChangeGroup) => groups.includes(group);
+  const jsonVersion = initial.company_source_version;
+  const staleJsonVersion = jsonVersion !== candidate.company_source_version;
+  const jsonNotice = staleJsonVersion ? "jsonStale" : jsonFeedback;
+
+  function downloadJsonExample() {
+    setJsonFeedback(undefined);
+    try {
+      saveJson(
+        {
+          format: assignmentChangeJsonFormat,
+          version: 1,
+          claim_id: initial.claim_id,
+          source_version: jsonVersion,
+          reason: "",
+          changes: { scope: initial.current.scope },
+        },
+        "assignment-change-request.json",
+      );
+    } catch {
+      setJsonFeedback("jsonDownloadFailed");
+    }
+  }
+
+  async function readJsonFile(file: File) {
+    if (file.size > assignmentChangeJsonLimit) {
+      setJsonFeedback("jsonInvalid");
+      return;
+    }
+    setReadingJson(true);
+    setJsonFeedback(undefined);
+    try {
+      setJsonText(await file.text());
+    } catch {
+      setJsonFeedback("jsonInvalid");
+    } finally {
+      setReadingJson(false);
+    }
+  }
+
+  function loadJson() {
+    const proposal = readAssignmentChangeJson(jsonText);
+    if (!proposal) return setJsonFeedback("jsonInvalid");
+    if (proposal.claim_id !== initial.claim_id)
+      return setJsonFeedback("jsonWrongAssignment");
+    if (proposal.source_version !== jsonVersion || staleJsonVersion)
+      return setJsonFeedback("jsonStale");
+
+    const changes = proposal.changes;
+    const hasPrice =
+      changes.gross_amount !== undefined ||
+      changes.gross_total_amount !== undefined;
+    if (
+      (changes.sessions && !selectable.includes("dates")) ||
+      (changes.location !== undefined && !selectable.includes("location")) ||
+      (hasPrice && !price)
+    )
+      return setJsonFeedback("jsonUnavailable");
+    if (
+      price?.rate_unit === "fixed_total" &&
+      changes.gross_amount !== undefined &&
+      changes.gross_total_amount !== undefined &&
+      changes.gross_amount !== changes.gross_total_amount
+    )
+      return setJsonFeedback("priceError");
+
+    const nextRows = sessionRows(
+      changes.sessions ?? initial.current.sessions,
+      initial.time_zone,
+    );
+    if (
+      changes.sessions &&
+      "issue" in checkSessionRows(nextRows, initial.time_zone)
+    )
+      return setJsonFeedback("dateError");
+
+    const nextGroups: ChangeGroup[] = [];
+    if (changes.title !== undefined) nextGroups.push("assignmentTitle");
+    if (changes.location !== undefined) nextGroups.push("location");
+    if (changes.scope !== undefined) nextGroups.push("scope");
+    if (changes.sessions) nextGroups.push("dates");
+    if (hasPrice) nextGroups.push("pricing");
+    setGroups(nextGroups);
+    setReason(proposal.reason ?? "");
+    setTitle(changes.title ?? initial.current.title);
+    setLocation(changes.location ?? initial.current.location);
+    setScope(changes.scope ?? initial.current.scope);
+    setRows(nextRows);
+    setRate(
+      String(
+        changes.gross_amount ??
+          (price?.rate_unit === "fixed_total"
+            ? changes.gross_total_amount
+            : undefined) ??
+          price?.amount ??
+          "",
+      ),
+    );
+    setTotal(String(changes.gross_total_amount ?? price?.total_amount ?? ""));
+    setValidation(undefined);
+    setJsonFeedback("jsonLoaded");
+  }
 
   function showInvalid(message: string, field?: string) {
     setValidation(message);
@@ -283,11 +424,7 @@ function CompanyAssignmentChangeForm({
     if (include("scope") && scope.trim() !== initial.current.scope)
       changes.scope = scope.trim();
     if (include("dates")) {
-      const originals = initial.current.sessions.map((session, index) => ({
-        ...session,
-        id: String(index),
-      }));
-      const checked = checkJobSessions(rows, initial.time_zone, originals);
+      const checked = checkSessionRows(rows, initial.time_zone);
       if ("issue" in checked) {
         const input =
           checked.issue === "scheduleEnd" || checked.issue === "scheduleOrder"
@@ -299,10 +436,7 @@ function CompanyAssignmentChangeForm({
         );
         return;
       }
-      if (
-        JSON.stringify(checked.sessions) !==
-        JSON.stringify(initial.current.sessions)
-      )
+      if (!sameSessions(initial.current.sessions, checked.sessions))
         changes.sessions = checked.sessions;
     }
     if (include("pricing") && price) {
@@ -352,6 +486,60 @@ function CompanyAssignmentChangeForm({
 
   return (
     <form className="company-change-form" onSubmit={submit} noValidate>
+      {jsonVersion != null && (
+        <details>
+          <summary>{t("jsonImport")}</summary>
+          <fieldset disabled={mutation.isPending || readingJson}>
+            <p>{t("jsonHelp")}</p>
+            <Field id={`${id}-json-file`} label={t("jsonFile")}>
+              <input
+                type="file"
+                accept=".json,application/json"
+                onChange={(event) => {
+                  const file = event.target.files?.[0];
+                  event.target.value = "";
+                  if (file) void readJsonFile(file);
+                }}
+              />
+            </Field>
+            <Field id={`${id}-json`} label={t("jsonText")}>
+              <textarea
+                rows={5}
+                spellCheck={false}
+                value={jsonText}
+                onChange={(event) => {
+                  setJsonText(event.target.value);
+                  setJsonFeedback(undefined);
+                }}
+              />
+            </Field>
+            <div className="page-actions">
+              {!staleJsonVersion && (
+                <Button
+                  type="button"
+                  variant="secondary"
+                  onClick={downloadJsonExample}
+                >
+                  {t("jsonExample")}
+                </Button>
+              )}
+              <Button
+                type="button"
+                variant="secondary"
+                onClick={loadJson}
+                disabled={staleJsonVersion || !jsonText.trim()}
+              >
+                {t("jsonLoad")}
+              </Button>
+            </div>
+            {jsonNotice && (
+              <Notice kind={jsonNotice === "jsonLoaded" ? undefined : "error"}>
+                {t(jsonNotice)}
+              </Notice>
+            )}
+          </fieldset>
+        </details>
+      )}
       <Field
         id={`${id}-reason`}
         label={t("reason")}

@@ -37,6 +37,22 @@ const labels = {
   ],
   resetFilters: ["Filter zurücksetzen", "Reset filters"],
   reportFilters: ["Auswertung filtern", "Filter report"],
+  financeJsonTitle: ["Finanzanalyse", "Finance analytics"],
+  financeJsonDescription: [
+    "Monatliche Aufträge, Unterrichtszeiten und Beträge in Originalwährung für die gewählte Auswertung.",
+    "Monthly assignments, teaching time and amounts in original currencies for the selected report.",
+  ],
+  financeJsonOpen: ["Exporte für diese Auswertung", "Exports for this report"],
+  financeJsonDownload: ["Finanzanalyse als JSON", "Finance analytics JSON"],
+  financeJsonPreparing: ["Auswertung wird vorbereitet …", "Preparing report…"],
+  financeJsonError: [
+    "Die aktuelle Finanzanalyse konnte nicht exportiert werden.",
+    "Could not export the current finance report.",
+  ],
+  financeJsonCompanyUnavailable: [
+    "Das gewählte Unternehmen ist für diese Auswertung nicht verfügbar.",
+    "The selected company is unavailable for this report.",
+  ],
   companySearch: ["Unternehmen suchen", "Search companies"],
   noCompanyMatches: ["Keine passenden Unternehmen", "No matching companies"],
   timelineFilter: ["Zeige im Auftragsdiagramm", "Show in the assignment chart"],

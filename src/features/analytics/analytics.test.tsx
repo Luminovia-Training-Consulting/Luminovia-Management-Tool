@@ -2,29 +2,48 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
   act,
   cleanup,
+  fireEvent,
   render,
   screen,
   waitFor,
   within,
 } from "@testing-library/react";
-import { MemoryRouter } from "react-router-dom";
+import { MemoryRouter, Outlet, Route, Routes } from "react-router-dom";
 import userEvent from "@testing-library/user-event";
 import { DateTime } from "luxon";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { AnalyticsPage } from "./analytics";
+import { AnalyticsPage, FinanceAnalyticsExports } from "./analytics";
+import { analyticsReportQuery } from "./api";
 import { ProfileOutlook } from "./profile-outlook";
 import RevenueForecast from "./revenue-forecast";
 import { analyticsPreset, analyticsUntil } from "./period";
 import type { AnalyticsAccess, AnalyticsReport } from "./schema";
 import i18n from "../../lib/i18n";
 
-const rpc = vi.hoisted(() => vi.fn());
-vi.mock("../../lib/supabase", () => ({ db: () => ({ rpc }) }));
+const { rpc, getSession, saveBlob, setHeader } = vi.hoisted(() => ({
+  rpc: vi.fn(),
+  getSession: vi.fn(),
+  saveBlob: vi.fn(),
+  setHeader: vi.fn(),
+}));
+vi.mock("../../lib/supabase", () => ({
+  db: () => ({ rpc, auth: { getSession } }),
+}));
+vi.mock("../../lib/blob-download", () => ({ saveBlob }));
 vi.mock("../auth/auth-context", () => ({
-  useAuth: () => ({ session: { user: { id: "fictional-actor" } } }),
+  useAuth: () => ({ session }),
 }));
 
 const company = "9b542f92-ed1d-43a0-a51f-28ab7042f8a1";
+const session = {
+  user: { id: "fictional-actor" },
+  access_token: `header.${btoa(
+    JSON.stringify({
+      session_id: "0269277e-2278-4734-aa99-c74166f6f0ae",
+      aal: "aal1",
+    }),
+  )}.fixture`,
+};
 
 function fakeReport(scope: string): AnalyticsReport {
   return {
@@ -162,6 +181,9 @@ function openAnalytics(
 
 beforeEach(async () => {
   rpc.mockReset();
+  getSession.mockReset().mockResolvedValue({ data: { session }, error: null });
+  saveBlob.mockReset();
+  setHeader.mockReset();
   vi.stubGlobal(
     "ResizeObserver",
     class {
@@ -174,6 +196,217 @@ beforeEach(async () => {
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
+});
+
+const staffExportAccess: AnalyticsAccess = {
+  personal: false,
+  staff: true,
+  time_zone: "Europe/Berlin",
+  organisations: [
+    {
+      id: company,
+      name: "Fictional Academy",
+      time_zone: "Europe/Berlin",
+      company: false,
+    },
+  ],
+};
+const exportPath = "/admin/finance/exports";
+const exportPeriod = { from: "2026-10-01", through: "2026-11-30" };
+
+function openFinanceExport(path: string, linkedOrganisation?: string) {
+  const cache = new QueryClient();
+  rpc.mockImplementation((name: string) => {
+    const response = {
+      data:
+        name === "analytics_access"
+          ? staffExportAccess
+          : {
+              ...fakeReport("staff"),
+              unrelated_private_field: "must not appear",
+            },
+      error: null,
+    };
+    return {
+      abortSignal: async () => response,
+      setHeader: (header: string, value: string) => {
+        setHeader(header, value);
+        return Promise.resolve(response);
+      },
+    };
+  });
+  const state = linkedOrganisation
+    ? {
+        financeAnalytics: {
+          actor: session.user.id,
+          scope: "staff",
+          organisation: linkedOrganisation,
+          period: exportPeriod,
+        },
+      }
+    : undefined;
+  render(
+    <QueryClientProvider client={cache}>
+      <MemoryRouter initialEntries={[{ pathname: path, state }]}>
+        <Routes>
+          <Route element={<Outlet context={{ financeExports: true }} />}>
+            <Route
+              path="/admin/finance/analytics"
+              element={<AnalyticsPage scope="staff" />}
+            />
+            <Route
+              path={exportPath}
+              element={<FinanceAnalyticsExports scope="staff" />}
+            />
+          </Route>
+        </Routes>
+      </MemoryRouter>
+    </QueryClientProvider>,
+  );
+  return cache;
+}
+
+it("carries the applied company and report dates into Exporte and downloads the validated fresh JSON", async () => {
+  openFinanceExport("/admin/finance/analytics");
+  const user = userEvent.setup();
+  await user.click(
+    await screen.findByText("Filter report", { selector: "summary" }),
+  );
+  await user.selectOptions(screen.getByLabelText("Company"), company);
+  await user.selectOptions(screen.getByLabelText("Reporting period"), "custom");
+  fireEvent.change(screen.getByLabelText("From"), {
+    target: { value: exportPeriod.from },
+  });
+  fireEvent.change(screen.getByLabelText("Through"), {
+    target: { value: exportPeriod.through },
+  });
+  await user.click(screen.getByRole("button", { name: "Apply dates" }));
+
+  const context = {
+    p_scope: "staff",
+    p_organisation_id: company,
+    p_from: exportPeriod.from,
+    p_until: "2026-12-01",
+  };
+  await waitFor(() =>
+    expect(rpc).toHaveBeenLastCalledWith("analytics_report", context),
+  );
+  const link = await screen.findByRole("link", {
+    name: "Exports for this report",
+  });
+  expect(link).toHaveAttribute(
+    "href",
+    `${exportPath}#finance-analytics-export`,
+  );
+  const reads = () =>
+    rpc.mock.calls.filter(([name]) => name === "analytics_report").length;
+  const priorReads = reads();
+  await user.click(link);
+  const download = await screen.findByRole("button", {
+    name: "Finance analytics JSON",
+  });
+  expect(
+    screen.getByRole("region", { name: "Finance analytics" }),
+  ).toHaveFocus();
+  expect(reads()).toBe(priorReads);
+  expect(
+    screen.getByText("Fictional Academy", { selector: "strong" }),
+  ).toBeVisible();
+  await user.click(download);
+
+  await waitFor(() => expect(saveBlob).toHaveBeenCalledOnce());
+  expect(rpc).toHaveBeenLastCalledWith("analytics_report", context);
+  expect(reads()).toBe(priorReads + 1);
+  const [blob, filename] = saveBlob.mock.calls[0];
+  const payload = await new Promise<string>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result));
+    reader.onerror = reject;
+    reader.readAsText(blob);
+  });
+  expect(filename).toBe(
+    "luminovia-finance-analytics-staff-2026-10-01-2026-11-30.json",
+  );
+  expect(JSON.parse(payload)).toEqual({
+    schema_version: "luminovia.finance-analytics/1",
+    scope: "staff",
+    organisation_id: company,
+    period: exportPeriod,
+    report: fakeReport("staff"),
+  });
+  expect(getSession).toHaveBeenCalledTimes(2);
+  expect(setHeader).toHaveBeenCalledExactlyOnceWith(
+    "Authorization",
+    `Bearer ${session.access_token}`,
+  );
+});
+
+it("uses the checked bearer for a separate file read even when the matching report query is pending", async () => {
+  const cache = openFinanceExport(exportPath, company);
+  const button = await screen.findByRole("button", {
+    name: "Finance analytics JSON",
+  });
+  let resolveQuery!: (report: AnalyticsReport) => void;
+  const pending = new Promise<AnalyticsReport>((resolve) => {
+    resolveQuery = resolve;
+  });
+  const { queryKey } = analyticsReportQuery(
+    session.user.id,
+    "staff",
+    company,
+    exportPeriod,
+  );
+  const inFlight = cache.fetchQuery({ queryKey, queryFn: () => pending });
+  const refreshed = {
+    ...session,
+    access_token: session.access_token.replace(/\.fixture$/, ".refreshed"),
+  };
+  getSession
+    .mockResolvedValueOnce({ data: { session }, error: null })
+    .mockResolvedValueOnce({ data: { session: refreshed }, error: null });
+  try {
+    await userEvent.click(button);
+    await waitFor(() => expect(saveBlob).toHaveBeenCalledOnce());
+    expect(setHeader).toHaveBeenCalledExactlyOnceWith(
+      "Authorization",
+      `Bearer ${session.access_token}`,
+    );
+    expect(cache.getQueryState(queryKey)?.fetchStatus).toBe("fetching");
+    expect(cache.getQueryData(queryKey)).toBeUndefined();
+  } finally {
+    await act(async () => {
+      resolveQuery(fakeReport("staff"));
+      await inFlight;
+    });
+  }
+});
+
+it("blocks a stale exact company selection without falling back to an account-wide export", async () => {
+  openFinanceExport(exportPath, "ffcbb71b-d68b-4bfc-baa3-8092d9c0eb00");
+  expect(await screen.findByRole("alert")).toHaveTextContent(
+    "The selected company is unavailable for this report.",
+  );
+  expect(
+    screen.queryByRole("button", { name: "Finance analytics JSON" }),
+  ).toBeNull();
+  expect(rpc).toHaveBeenCalledExactlyOnceWith("analytics_access");
+});
+
+it("discards the fresh report if the native account changes before download", async () => {
+  openFinanceExport(exportPath, company);
+  getSession
+    .mockResolvedValueOnce({ data: { session }, error: null })
+    .mockResolvedValueOnce({
+      data: { session: { ...session, user: { id: "different-actor" } } },
+      error: null,
+    });
+  await userEvent.click(
+    await screen.findByRole("button", { name: "Finance analytics JSON" }),
+  );
+  expect(await screen.findByRole("alert")).toHaveTextContent(
+    "Could not export the current finance report.",
+  );
+  expect(saveBlob).not.toHaveBeenCalled();
 });
 
 it("shows known platform margin as a signed period total, with a missing-revenue warning", async () => {

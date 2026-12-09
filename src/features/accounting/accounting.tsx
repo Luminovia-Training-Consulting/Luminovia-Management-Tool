@@ -67,6 +67,12 @@ const FinanceExportReports = lazy(() =>
   })),
 );
 
+const FinanceAnalyticsExports = lazy(() =>
+  import("../analytics/analytics").then(({ FinanceAnalyticsExports }) => ({
+    default: FinanceAnalyticsExports,
+  })),
+);
+
 /** Record an issued PDF and its supplied values without repricing agreements. */
 function CustomerInvoiceForm({
   actor,
@@ -749,6 +755,11 @@ export function AccountingPage({
             <FinanceExportReports scope={scope} exportsOnly />
           </Suspense>
         ))}
+      {exportsOnly && (
+        <Suspense fallback={<Loading />}>
+          <FinanceAnalyticsExports scope={scope} />
+        </Suspense>
+      )}
       {exportsOnly &&
         scope === "staff" &&
         (access.data.can_manage_customer_invoices ||

@@ -164,6 +164,21 @@ function setup(
   return client;
 }
 
+it.each([1, 2])(
+  "shows a separate delivery period only when it summarizes multiple dates (%i)",
+  async (count) => {
+    await i18n.changeLanguage("en");
+    const client = setup("/jobs/job-a", false, {
+      job_sessions: job.job_sessions.slice(0, count),
+    });
+    const period = screen.queryByRole("heading", { name: "Delivery period" });
+    if (count === 1) expect(period).not.toBeInTheDocument();
+    else expect(period).toBeVisible();
+    expect(screen.getByRole("heading", { name: "Sessions" })).toBeVisible();
+    client.clear();
+  },
+);
+
 it("opens description and keeps a filled course schedule with its allocation", async () => {
   const courseId = "ee000000-0000-4000-8000-000000000010";
   const claimId = "ee000000-0000-4000-8000-000000000011";

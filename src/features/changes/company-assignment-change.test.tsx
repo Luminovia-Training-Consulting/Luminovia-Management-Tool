@@ -22,6 +22,8 @@ const rpc = vi.hoisted(() => ({
   decideCompanyAssignmentChange: vi.fn(),
 }));
 vi.mock("./company-assignment-change-api", () => rpc);
+const { saveJson } = vi.hoisted(() => ({ saveJson: vi.fn() }));
+vi.mock("../../lib/blob-download", () => ({ saveJson }));
 const session = { user: { id: "company-manager" }, access_token: "fixture" };
 vi.mock("../auth/auth-context", () => ({ useAuth: () => ({ session }) }));
 
@@ -173,6 +175,168 @@ it("submits only the checked changes with a reason and retries the same request"
   expect(rpc.submitCompanyAssignmentChange.mock.calls[0][3]).toBe(
     rpc.submitCompanyAssignmentChange.mock.calls[1][3],
   );
+});
+
+const claimId = "10000000-0000-4000-8000-000000000001";
+const jsonCandidate = {
+  ...candidate,
+  claim_id: claimId,
+  current: { ...candidate.current, claim_id: claimId },
+};
+const jsonExample = {
+  format: "luminovia.assignment.change",
+  version: 1,
+  claim_id: claimId,
+  source_version: 7,
+  reason: "Update for the customer's requested dates",
+  changes: { scope: "Advanced practical exercises" },
+};
+
+it("loads an exact JSON proposal for review before the customer submits it", async () => {
+  rpc.submitCompanyAssignmentChange.mockResolvedValue("server-result");
+  mount(<CompanyAssignmentChangeLauncher candidates={[jsonCandidate]} />);
+  fireEvent.click(
+    screen.getByRole("button", { name: "Request an assignment change" }),
+  );
+  const dialog = within(screen.getByRole("dialog"));
+  fireEvent.click(dialog.getByText("Load changes from JSON"));
+  const source = dialog.getByRole("textbox", { name: "Change proposal JSON" });
+  fireEvent.click(
+    dialog.getByRole("button", { name: "Download JSON template" }),
+  );
+  expect(saveJson).toHaveBeenCalledExactlyOnceWith(
+    { ...jsonExample, reason: "", changes: { scope: "Current scope" } },
+    "assignment-change-request.json",
+  );
+  const newSession = {
+    starts_at: "2030-10-11T09:30:07.111111+02:00",
+    ends_at: "2030-10-11T11:30:00+02:00",
+  };
+  fireEvent.change(source, {
+    target: {
+      value: JSON.stringify({
+        ...jsonExample,
+        changes: {
+          ...jsonExample.changes,
+          sessions: [newSession, scheduled],
+          gross_total_amount: 135.5,
+        },
+      }),
+    },
+  });
+  fireEvent.click(dialog.getByRole("button", { name: "Load into form" }));
+  expect(rpc.submitCompanyAssignmentChange).not.toHaveBeenCalled();
+  expect(
+    dialog.getByText("The values are ready for review in the form."),
+  ).toBeVisible();
+  expect(dialog.getByRole("textbox", { name: "Reason" })).toHaveValue(
+    jsonExample.reason,
+  );
+  expect(dialog.getByLabelText("Date 1 starts")).toHaveValue(
+    "2030-10-11T09:30",
+  );
+  expect(dialog.getByRole("textbox", { name: "Total price" })).toHaveValue(
+    "135.5",
+  );
+  expect(dialog.getByRole("checkbox", { name: "Scope of work" })).toBeChecked();
+  fireEvent.change(dialog.getByRole("textbox", { name: "Scope of work" }), {
+    target: { value: "Reviewed practical exercises" },
+  });
+  fireEvent.click(dialog.getByRole("button", { name: "Submit request" }));
+  await dialog.findByRole("link", { name: "View request" });
+  expect(rpc.submitCompanyAssignmentChange).toHaveBeenCalledExactlyOnceWith(
+    session,
+    claimId,
+    {
+      reason: jsonExample.reason,
+      source_version: 7,
+      changes: {
+        scope: "Reviewed practical exercises",
+        sessions: [scheduled, newSession],
+        gross_amount: 135.5,
+        gross_total_amount: 135.5,
+        rate_unit: "fixed_total",
+      },
+    },
+    expect.any(String),
+  );
+  expect(rpc.decideCompanyAssignmentChange).not.toHaveBeenCalled();
+});
+
+it("loads a file into the JSON editor without changing the proposal", async () => {
+  mount(<CompanyAssignmentChangeLauncher candidates={[jsonCandidate]} />);
+  fireEvent.click(
+    screen.getByRole("button", { name: "Request an assignment change" }),
+  );
+  const dialog = within(screen.getByRole("dialog"));
+  fireEvent.click(dialog.getByText("Load changes from JSON"));
+  const body = JSON.stringify(jsonExample);
+  const file = new File([body], "proposal.json", { type: "application/json" });
+  Object.defineProperty(file, "text", { value: async () => body });
+  fireEvent.change(dialog.getByLabelText("Choose JSON file"), {
+    target: { files: [file] },
+  });
+  expect(await dialog.findByDisplayValue(body)).toBeVisible();
+  expect(dialog.getByRole("textbox", { name: "Reason" })).toHaveValue("");
+  expect(
+    dialog.getByRole("checkbox", { name: "Scope of work" }),
+  ).not.toBeChecked();
+  expect(rpc.submitCompanyAssignmentChange).not.toHaveBeenCalled();
+});
+
+it("leaves form values intact when JSON is stale, targets another order or includes unavailable fields", () => {
+  mount(
+    <CompanyAssignmentChangeLauncher
+      candidates={[
+        {
+          ...jsonCandidate,
+          schedule_editable: false,
+          customer_price: null,
+        },
+      ]}
+    />,
+  );
+  fireEvent.click(
+    screen.getByRole("button", { name: "Request an assignment change" }),
+  );
+  const dialog = within(screen.getByRole("dialog"));
+  fireEvent.click(dialog.getByText("Load changes from JSON"));
+  const reason = dialog.getByRole("textbox", { name: "Reason" });
+  fireEvent.change(reason, { target: { value: "Keep the ongoing draft" } });
+  const source = dialog.getByRole("textbox", { name: "Change proposal JSON" });
+  const load = dialog.getByRole("button", { name: "Load into form" });
+
+  for (const [invalid, error] of [
+    [
+      { ...jsonExample, source_version: 6 },
+      "The assignment has changed since this JSON version",
+    ],
+    [
+      { ...jsonExample, claim_id: "10000000-0000-4000-8000-000000000002" },
+      "The JSON belongs to a different assignment",
+    ],
+    [
+      { ...jsonExample, changes: { sessions: [scheduled] } },
+      "At least one field cannot be proposed",
+    ],
+    [
+      { ...jsonExample, changes: { gross_total_amount: 10 } },
+      "At least one field cannot be proposed",
+    ],
+    [
+      { ...jsonExample, changes: { lecturer_id: claimId } },
+      "The JSON is invalid",
+    ],
+  ] as const) {
+    fireEvent.change(source, { target: { value: JSON.stringify(invalid) } });
+    fireEvent.click(load);
+    expect(dialog.getByRole("alert")).toHaveTextContent(error);
+    expect(reason).toHaveValue("Keep the ongoing draft");
+    expect(
+      dialog.getByRole("checkbox", { name: "Scope of work" }),
+    ).not.toBeChecked();
+  }
+  expect(rpc.submitCompanyAssignmentChange).not.toHaveBeenCalled();
 });
 
 it("applies the exact reviewed version through one management decision", async () => {

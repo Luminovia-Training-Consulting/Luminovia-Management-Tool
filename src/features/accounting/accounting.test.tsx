@@ -36,6 +36,9 @@ vi.mock("../auth/auth-context", () => ({
   useAuth: () => auth,
 }));
 vi.mock("../commercial/finance", () => ({ FinancePage: () => null }));
+vi.mock("../analytics/analytics", () => ({
+  FinanceAnalyticsExports: () => null,
+}));
 vi.mock("../files/api", () => ({
   uploadDocument: upload,
   saveDownload: vi.fn(),

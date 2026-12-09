@@ -363,8 +363,9 @@ it("makes lecturer identity optional separately from assignment price and terms"
       jobId="sample-offer"
     />,
   );
-  fireEvent.click(screen.getByRole("button", { name: "Export JSON" }));
-  const dialog = within(screen.getByRole("dialog"));
+  const label = "Export importable assignment";
+  fireEvent.click(screen.getByRole("button", { name: label }));
+  const dialog = within(screen.getByRole("dialog", { name: label }));
   expect(
     dialog.getByText(/assignment details, terms and pricing/),
   ).toBeVisible();

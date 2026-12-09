@@ -18,4 +18,5 @@ export async function requireExportSession(
   ) {
     throw new Error("account_changed");
   }
+  return data.session;
 }

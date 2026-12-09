@@ -1,4 +1,29 @@
 /* Keep the current administrative page near the top while all areas remain reachable. */
+@media (760px < width < 1280px) {
+  .section-navigation.admin-section-navigation:has(
+      > a:nth-child(6):last-child
+    ) {
+    grid-template-columns: repeat(
+      auto-fit,
+      minmax(min(100%, max(13rem, 26%)), 1fr)
+    );
+  }
+}
+
+@media (width >= 1280px) {
+  .section-navigation.admin-section-navigation:has(
+      > a:nth-child(6):last-child
+    ) {
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+  }
+}
+
+@media (width > 760px) {
+  .section-navigation.admin-section-navigation > a {
+    align-content: start;
+  }
+}
+
 @media (max-width: 760px) {
   .section-navigation.admin-section-navigation {
     display: grid;

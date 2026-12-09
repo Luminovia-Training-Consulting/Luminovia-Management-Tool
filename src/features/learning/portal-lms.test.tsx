@@ -508,6 +508,7 @@ it("shows the company-wide instructor report to company contacts without grantin
   mount("/lms?company=company-fixture");
   const link = await screen.findByRole("link", { name: "Instructor ratings" });
   expect(link).toHaveAttribute("href", "/lms?view=instructorRatings");
+  expect(link).toHaveAttribute("data-tone", "violet");
   await user.click(link);
   expect(await screen.findByText("Company ratings for fixture")).toBeVisible();
   cleanup();

@@ -210,7 +210,7 @@ export function FinanceWorkspace({ scope }: { scope: FinanceScope }) {
           )}
         </nav>
       )}
-      <Outlet />
+      <Outlet context={{ financeExports: current.exports }} />
     </>
   );
 }

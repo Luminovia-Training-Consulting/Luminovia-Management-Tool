@@ -95,7 +95,7 @@ const lmsSections = [
   ["participants", Users, "coral"],
   ["programmes", ListChecks, "violet"],
   ["analytics", ChartColumnIncreasing, "violet"],
-  ["instructorRatings", Star, "mint"],
+  ["instructorRatings", Star, "violet"],
   ["readiness", ListTodo, "amber"],
   ["classLog", NotebookPen, "mint"],
   ["reviews", Star, "violet"],

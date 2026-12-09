@@ -986,17 +986,18 @@ function CourseJsonExportDialog({
     setOpen(true);
   }
 
+  const exportLabel = t(jobId ? "exportOffer" : "export");
   return (
     <>
       <Button type="button" variant="secondary" onClick={show}>
         <Download size={17} aria-hidden="true" />
-        {t("export")}
+        {exportLabel}
       </Button>
       <Dialog
         open={open}
         onOpenChange={setOpen}
         closeDisabled={download.isPending}
-        title={t("export")}
+        title={exportLabel}
         description={t("exportDescription", { title })}
       >
         <div className="course-json-transfer">

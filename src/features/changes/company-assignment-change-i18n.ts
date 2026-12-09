@@ -15,6 +15,39 @@ const labels = {
   ],
   assignment: ["Auftrag", "Assignment"],
   assignmentTitle: ["Auftragstitel", "Assignment title"],
+  jsonImport: ["Änderungen aus JSON laden", "Load changes from JSON"],
+  jsonHelp: [
+    "Lade eine JSON-Datei oder füge JSON ein. Das Laden ersetzt die Vorschlagsfelder. Prüfe sie anschließend und reiche den Antrag separat beim Management ein.",
+    "Choose a JSON file or paste JSON. Loading replaces the proposal fields. Review them and submit the request to management separately.",
+  ],
+  jsonFile: ["JSON-Datei auswählen", "Choose JSON file"],
+  jsonText: ["Änderungsvorschlag als JSON", "Change proposal JSON"],
+  jsonExample: ["JSON-Vorlage herunterladen", "Download JSON template"],
+  jsonDownloadFailed: [
+    "Die JSON-Vorlage konnte nicht heruntergeladen werden.",
+    "The JSON template could not be downloaded.",
+  ],
+  jsonLoad: ["In das Formular übernehmen", "Load into form"],
+  jsonLoaded: [
+    "Die Werte stehen zur Prüfung im Formular.",
+    "The values are ready for review in the form.",
+  ],
+  jsonInvalid: [
+    "Das JSON ist ungültig oder größer als 128 KiB. Prüfe das Format anhand des Beispiels.",
+    "The JSON is invalid or larger than 128 KiB. Check the format against the example.",
+  ],
+  jsonWrongAssignment: [
+    "Das JSON gehört zu einem anderen Auftrag. Wähle den passenden Auftrag oder verwende dessen JSON-Beispiel.",
+    "The JSON belongs to a different assignment. Select the matching assignment or use its JSON example.",
+  ],
+  jsonStale: [
+    "Der Auftrag wurde seit diesem JSON-Stand geändert. Öffne den Antrag mit den aktuellen Daten erneut und prüfe deinen Vorschlag.",
+    "The assignment has changed since this JSON version. Reopen the request with the latest assignment and review your proposal.",
+  ],
+  jsonUnavailable: [
+    "Mindestens ein Feld ist für diesen Auftrag nicht zur Änderung verfügbar.",
+    "At least one field cannot be proposed for this assignment.",
+  ],
   titleError: ["Gib einen Auftragstitel ein.", "Enter an assignment title."],
   reason: ["Begründung", "Reason"],
   reasonHelp: [
