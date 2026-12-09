@@ -44,6 +44,11 @@ import {
 } from "./api";
 import type { AssignmentChangeAction } from "./schema";
 import { useRequest } from "./use-request";
+import {
+  CompanyAssignmentChangeLauncher,
+  CompanyAssignmentChangeReview,
+  CompanyAssignmentPriceValue,
+} from "./company-assignment-change";
 import "./i18n";
 import "./changes.css";
 const mutationErrorMessage = new Map([
@@ -862,6 +867,7 @@ function Value({
 }: {
   snapshot: AssignmentSnapshot;
   field:
+    | "title"
     | "location"
     | "scope"
     | "terms"
@@ -1103,6 +1109,7 @@ export function ChangeRequestsPage() {
     [params, setParams] = useSearchParams(),
     navigate = useNavigate(),
     online = useOnline();
+  const companyText = useTranslation("companyAssignmentChanges").t;
   const actor = session!.user.id;
   const history = params.get("view") === "history";
   const changes = useQuery(changesQuery(actor, id));
@@ -1135,6 +1142,13 @@ export function ChangeRequestsPage() {
   const selected = id ? changes.data[0] : undefined;
   if (id && !selected) return <ErrorState />;
   const options = candidates.data ?? [];
+  const companyOptions = options.filter(
+    ({ company_change_editable }) => company_change_editable,
+  );
+  const legacyOptions = options.filter(
+    ({ company_change_editable }) => !company_change_editable,
+  );
+  const companyReview = selected?.review_mode === "management";
   const cancellable = options.filter(
     (item) => !item.customer_view && !item.shared_schedule_only,
   );
@@ -1154,12 +1168,22 @@ export function ChangeRequestsPage() {
     !id && params.get("new") === "1" && Boolean(initialClaim || initialJob);
   const draftOptions =
     requestedDraft && initialJob
-      ? options.filter(({ current }) => current.job_id === initialJob)
-      : options;
-  const matchingCandidate = draftOptions.some(
-    (candidate) => !initialClaim || candidate.claim_id === initialClaim,
+      ? legacyOptions.filter(({ current }) => current.job_id === initialJob)
+      : legacyOptions;
+  const matchingLegacy = draftOptions.some(
+    ({ claim_id }) => !initialClaim || claim_id === initialClaim,
   );
-  const draftOpen = edit !== undefined || (requestedDraft && matchingCandidate);
+  const companyDraftOptions = requestedDraft
+    ? companyOptions.filter(
+        ({ claim_id, current }) =>
+          (!initialClaim || claim_id === initialClaim) &&
+          (!initialJob || current.job_id === initialJob),
+      )
+    : companyOptions;
+  const matchingCompany =
+    requestedDraft && !matchingLegacy && companyDraftOptions.length > 0;
+  const matchingCandidate = matchingLegacy || matchingCompany;
+  const draftOpen = edit !== undefined || (requestedDraft && matchingLegacy);
   function closeDraft() {
     setEdit(undefined);
     setStartingCancellation(false);
@@ -1173,7 +1197,11 @@ export function ChangeRequestsPage() {
     <>
       <PageHeading
         title={selected?.original.title ?? t("title")}
-        description={t(selected ? "intro" : "deskIntro")}
+        description={
+          companyReview
+            ? companyText("reviewDescription")
+            : t(selected ? "intro" : "deskIntro")
+        }
         action={
           <div className="changes-controls">
             <Button
@@ -1188,25 +1216,36 @@ export function ChangeRequestsPage() {
               {t("refresh")}
             </Button>
             {!id && !history && (
-              <Button
-                disabled={
-                  !online ||
-                  !draftOptions.length ||
-                  (requestedDraft && !matchingCandidate)
-                }
-                onClick={() => {
-                  setStartingCancellation(false);
-                  setEdit(null);
-                }}
-              >
-                <Plus size={17} aria-hidden="true" />
-                {t("new")}
-              </Button>
+              <CompanyAssignmentChangeLauncher
+                candidates={companyDraftOptions}
+                initialClaim={matchingCompany ? initialClaim : undefined}
+                routeOpen={matchingCompany}
+                onRouteClose={closeDraft}
+              />
             )}
+            {!id &&
+              !history &&
+              (!companyOptions.length || legacyOptions.length > 0) && (
+                <Button
+                  disabled={
+                    !online ||
+                    !draftOptions.length ||
+                    (requestedDraft && !matchingLegacy)
+                  }
+                  onClick={() => {
+                    setStartingCancellation(false);
+                    setEdit(null);
+                  }}
+                >
+                  <Plus size={17} aria-hidden="true" />
+                  {t("new")}
+                </Button>
+              )}
           </div>
         }
       />
       {selected &&
+        !companyReview &&
         !selected.retire_session_id &&
         !selected.direct_fee_correction &&
         !selected.direct_schedule_correction && (
@@ -1268,6 +1307,9 @@ export function ChangeRequestsPage() {
                   : selected.status,
               )}
             </span>
+            {companyReview && (
+              <span className="badge">{companyText("companyRequest")}</span>
+            )}
             {selected.shared_schedule_only && selectedLecturer && (
               <p className="muted">
                 {t("sharedLecturer", { name: selectedLecturer })}
@@ -1345,6 +1387,7 @@ export function ChangeRequestsPage() {
                 <tbody>
                   {(
                     [
+                      "title",
                       "sessions",
                       "location",
                       "scope",
@@ -1356,6 +1399,15 @@ export function ChangeRequestsPage() {
                     ] as const
                   )
                     .filter((field) => {
+                      if (companyReview)
+                        return (
+                          ["title", "sessions", "location", "scope"].includes(
+                            field,
+                          ) &&
+                          JSON.stringify(selected.original[field]) !==
+                            JSON.stringify(selected.proposed[field])
+                        );
+                      if (field === "title") return false;
                       if (selected.direct_fee_correction)
                         return (
                           !selected.customer_view &&
@@ -1397,7 +1449,9 @@ export function ChangeRequestsPage() {
                     .map((field) => (
                       <tr key={field}>
                         <th scope="row">
-                          {t(field === "cancel" ? "cancelCourse" : field)}
+                          {field === "title"
+                            ? companyText("assignmentTitle")
+                            : t(field === "cancel" ? "cancelCourse" : field)}
                         </th>
                         <td>
                           <Value snapshot={selected.original} field={field} />
@@ -1407,21 +1461,51 @@ export function ChangeRequestsPage() {
                         </td>
                       </tr>
                     ))}
+                  {companyReview &&
+                    selected.customer_price &&
+                    JSON.stringify(selected.customer_price.original) !==
+                      JSON.stringify(selected.customer_price.proposed) && (
+                      <tr>
+                        <th scope="row">{companyText("pricing")}</th>
+                        <td>
+                          <CompanyAssignmentPriceValue
+                            price={selected.customer_price.original}
+                          />
+                        </td>
+                        <td>
+                          <CompanyAssignmentPriceValue
+                            price={selected.customer_price.proposed}
+                          />
+                        </td>
+                      </tr>
+                    )}
                 </tbody>
               </table>
             </div>
           </section>
-          <DetailActions
-            key={`${selected.id}:${selected.version}`}
-            change={selected}
-          />
+          {companyReview ? (
+            <CompanyAssignmentChangeReview
+              key={`${selected.id}:${selected.version}`}
+              change={selected}
+            />
+          ) : (
+            <DetailActions
+              key={`${selected.id}:${selected.version}`}
+              change={selected}
+            />
+          )}
           <section className="panel changes-history">
             <h2>{t("history")}</h2>
             <ol>
               {selected.events.map((event, index) => (
                 <li key={index}>
-                  <strong>{t(`action_${event.action}`)}</strong> ·{" "}
-                  {event.actor_name}
+                  <strong>
+                    {companyReview &&
+                    ["submitted", "approved", "rejected"].includes(event.action)
+                      ? companyText(`action_${event.action}`)
+                      : t(`action_${event.action}`)}
+                  </strong>{" "}
+                  · {event.actor_name}
                   <small>
                     {dateTime(
                       event.created_at,
@@ -1464,6 +1548,9 @@ export function ChangeRequestsPage() {
                 <article className="panel" key={change.id}>
                   <div className="section-heading">
                     <GitCompareArrows className="blue" aria-hidden="true" />
+                    {change.review_mode === "management" && (
+                      <small>{companyText("companyRequest")}</small>
+                    )}
                     {change.proposed.cancel && (
                       <small>{t("cancellationType")}</small>
                     )}
@@ -1560,9 +1647,11 @@ export function ChangeRequestsPage() {
 export function AssignmentAmendments({
   actor,
   claimId,
+  hideCreate = false,
 }: {
   actor: string;
   claimId: string;
+  hideCreate?: boolean;
 }) {
   const { t } = useTranslation("changes");
   const changes = useQuery(changesQuery(actor));
@@ -1570,6 +1659,7 @@ export function AssignmentAmendments({
     return <ErrorState retry={() => void changes.refetch()} />;
   if (changes.isPending) return <Loading />;
   const relevant = changes.data.filter((change) => change.claim_id === claimId);
+  if (hideCreate && !relevant.length) return null;
   return (
     <section className="panel changes-linked">
       <h2>{t("title")}</h2>
@@ -1585,7 +1675,9 @@ export function AssignmentAmendments({
           </Link>
         </p>
       ))}
-      <TextLink to={`/changes?claim=${claimId}&new=1`}>{t("new")}</TextLink>
+      {!hideCreate && (
+        <TextLink to={`/changes?claim=${claimId}&new=1`}>{t("new")}</TextLink>
+      )}
     </section>
   );
 }

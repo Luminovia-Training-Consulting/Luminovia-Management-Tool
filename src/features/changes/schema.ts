@@ -42,6 +42,17 @@ const retirementCandidatesSchema = z.array(
     proposed_total_amount: z.number().nonnegative(),
   }),
 );
+const customerPriceSchema = z.object({
+  amount: z.number(),
+  total_amount: z.number(),
+  currency: z.enum(currencyCodes),
+  rate_unit: z.enum([
+    "per_day",
+    "per_hour",
+    "per_teaching_unit",
+    "fixed_total",
+  ]),
+});
 export const assignmentChangeSchema = z.object({
   id: uuid,
   claim_id: uuid,
@@ -63,6 +74,16 @@ export const assignmentChangeSchema = z.object({
   can_price: z.boolean(),
   customer_view: z.boolean().optional(),
   requested_by_customer: z.boolean().optional(),
+  review_mode: z.literal("management").optional(),
+  can_review: z.boolean().optional(),
+  can_approve: z.boolean().optional(),
+  customer_price: z
+    .object({
+      original: customerPriceSchema.nullable(),
+      proposed: customerPriceSchema.nullable(),
+    })
+    .nullable()
+    .optional(),
   commissioned: z.boolean().optional(),
   schedule_editable: z.boolean().optional(),
   shared_schedule_only: z.boolean().optional(),
@@ -106,6 +127,9 @@ export const candidateSchema = z.object({
   time_zone: z.string(),
   can_price: z.boolean(),
   customer_view: z.boolean().optional(),
+  company_change_editable: z.boolean().optional(),
+  company_source_version: z.number().int().positive().nullish(),
+  customer_price: customerPriceSchema.nullable().optional(),
   commissioned: z.boolean(),
   schedule_editable: z.boolean().optional(),
   shared_schedule_only: z.boolean().optional(),

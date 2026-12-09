@@ -135,6 +135,12 @@ const CourseJsonExportTool = lazy(() =>
   })),
 );
 
+const RecordPlanningTool = lazy(() =>
+  import("../json-planning/record-tool").then(({ RecordPlanningTool }) => ({
+    default: RecordPlanningTool,
+  })),
+);
+
 const CourseCreatorDraftLibrary = lazy(() =>
   import("./course-creator-drafts").then(({ CourseCreatorDraftLibrary }) => ({
     default: CourseCreatorDraftLibrary,
@@ -1536,7 +1542,7 @@ export function CoursesPage() {
             {showPlanning && (
               <>
                 <div className="course-tools-actions">
-                  {canTransferJson && session && (
+                  {online && canTransferJson && session && (
                     <Suspense fallback={null}>
                       <CourseJsonImportTool
                         session={session}
@@ -2606,7 +2612,7 @@ export function CoursesPage() {
                     {t("edit")}
                   </Button>
                 )}
-                {canTransferJson && session && (
+                {online && canTransferJson && session && (
                   <Suspense fallback={null}>
                     <CourseJsonExportTool
                       key={templateDetail.id}
@@ -2614,6 +2620,13 @@ export function CoursesPage() {
                       title={templateDetail.title}
                       templateId={templateDetail.id}
                     />
+                    {online && (
+                      <RecordPlanningTool
+                        session={session}
+                        kind="course_template"
+                        id={templateDetail.id}
+                      />
+                    )}
                   </Suspense>
                 )}
                 {manage && (
@@ -2796,7 +2809,7 @@ export function CoursesPage() {
                   {t("edit")}
                 </Button>
               )}
-              {canTransferJson && session && (
+              {online && canTransferJson && session && (
                 <Suspense fallback={null}>
                   <CourseJsonExportTool
                     key={detail.id}
@@ -2804,6 +2817,13 @@ export function CoursesPage() {
                     title={detailTemplate?.title ?? t("courses")}
                     runId={detail.id}
                   />
+                  {online && (
+                    <RecordPlanningTool
+                      session={session}
+                      kind="course_run"
+                      id={detail.id}
+                    />
+                  )}
                 </Suspense>
               )}
               {canEditDetail &&

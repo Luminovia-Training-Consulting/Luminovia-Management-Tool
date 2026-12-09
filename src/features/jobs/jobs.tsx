@@ -83,6 +83,17 @@ const CourseJsonExport = lazy(() =>
   ),
 );
 
+const RecordPlanningTool = lazy(() =>
+  import("../json-planning/record-tool").then(({ RecordPlanningTool }) => ({
+    default: RecordPlanningTool,
+  })),
+);
+const CompanyAssignmentChanges = lazy(() =>
+  import("../changes/company-assignment-change").then(
+    ({ CompanyAssignmentChanges }) => ({ default: CompanyAssignmentChanges }),
+  ),
+);
+
 const TrainingAssignmentCompensation = lazy(() =>
   import("../commercial/training-commercial").then((module) => ({
     default: module.TrainingAssignmentCompensation,
@@ -305,14 +316,15 @@ export function JobDetail() {
       </>
     );
   const companyDispatchOnly = job.dispatch_only === true;
-  const canExportJson =
+  const canEditStaffJob =
     __PORTAL_INTERNAL_EDITION__ &&
     ordinaryJob &&
     roles.isSuccess &&
     hasCourseJsonTransferRole(roles.data) &&
     permissions.isSuccess &&
-    permissions.data.includes("courses.manage") &&
     permissions.data.includes("jobs.manage");
+  const canExportJson =
+    canEditStaffJob && permissions.data?.includes("courses.manage");
   const personalAssignment =
     !companyDispatchOnly && teaching && ownClaim?.status === "confirmed"
       ? ownClaim
@@ -384,14 +396,27 @@ export function JobDetail() {
               <h1>{job.title}</h1>
               <JobDetailLabels actor={session!.user.id} job={job} />
             </div>
-            {canExportJson && (
+            {canEditStaffJob && (
               <Suspense fallback={null}>
-                <CourseJsonExport
-                  session={session!}
-                  title={job.title}
-                  jobId={job.id}
-                  includeCourseMaterials
-                />
+                <div className="page-actions">
+                  {online && (
+                    <RecordPlanningTool
+                      session={session!}
+                      kind="job"
+                      id={job.id}
+                      showForm={job.status === "filled"}
+                      showNewAssignmentLink={canExportJson}
+                    />
+                  )}
+                  {online && canExportJson && (
+                    <CourseJsonExport
+                      session={session!}
+                      title={job.title}
+                      jobId={job.id}
+                      includeCourseMaterials
+                    />
+                  )}
+                </div>
               </Suspense>
             )}
           </div>
@@ -615,6 +640,13 @@ export function JobDetail() {
               )}
             </>
           )}
+          {__PORTAL_INTERNAL_EDITION__ &&
+            roles.isSuccess &&
+            roles.data.includes("client") && (
+              <Suspense fallback={null}>
+                <CompanyAssignmentChanges jobId={job.id} />
+              </Suspense>
+            )}
         </div>
         {!companyDispatchOnly && (
           <aside className="claim-panel panel">

@@ -15,6 +15,7 @@ import { ArrowRight, Building2, Mail, Phone, Plus } from "lucide-react";
 import "./i18n";
 import "./styles.css";
 import { useAuth } from "../auth/auth-context";
+import { hasCourseJsonTransferRole } from "../auth/internal-capabilities";
 import { commissionAccessQuery } from "../commercial/commission-api";
 import "../accounts/i18n";
 import { AssignmentCustomerSettings } from "../admin/assignment-customer-settings";
@@ -300,6 +301,12 @@ function ContactForm({
 }
 
 /** Compose organization details, permitted contacts and separately stored internal notes. */
+const RecordPlanningTool = lazy(() =>
+  import("../json-planning/record-tool").then(({ RecordPlanningTool }) => ({
+    default: RecordPlanningTool,
+  })),
+);
+
 function ClientWorkspace({
   actor,
   isAdmin,
@@ -312,6 +319,7 @@ function ClientWorkspace({
   canManageCourses,
   canManageContracts,
   canCreateCompanyAccounts,
+  canTransferJson,
 }: {
   actor: string;
   isAdmin: boolean;
@@ -324,8 +332,10 @@ function ClientWorkspace({
   canManageCourses: boolean;
   canManageContracts: boolean;
   canCreateCompanyAccounts: boolean;
+  canTransferJson: boolean;
 }) {
   const { t, i18n } = useTranslation("operations");
+  const { session } = useAuth();
   const accounts = useTranslation("accounts").t;
   const de = i18n.language.startsWith("de");
   const client = useQueryClient();
@@ -496,8 +506,25 @@ function ClientWorkspace({
               </div>
               {(organisation.tags.length > 0 ||
                 canManageCourses ||
-                canManageContracts) && (
+                canManageContracts ||
+                canTransferJson) && (
                 <div className="company-header-actions">
+                  {online && canTransferJson && session && (
+                    <Suspense fallback={null}>
+                      <RecordPlanningTool
+                        session={session}
+                        kind="company"
+                        id={organisation.id}
+                      />
+                      {!organisation.archived_at && (
+                        <RecordPlanningTool
+                          session={session}
+                          kind="company_lms"
+                          id={organisation.id}
+                        />
+                      )}
+                    </Suspense>
+                  )}
                   {canManageContracts && (
                     <CompanyContracts
                       key={organisation.id}
@@ -862,6 +889,9 @@ export function ClientsPage() {
   return (
     <ClientWorkspace
       actor={session!.user.id}
+      canTransferJson={
+        __PORTAL_INTERNAL_EDITION__ && hasCourseJsonTransferRole(roles.data)
+      }
       isAdmin={roles.data.includes("admin")}
       canManageLms={roles.data.some(
         (role) => role === "admin" || role === "management",

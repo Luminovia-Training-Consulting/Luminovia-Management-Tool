@@ -67,6 +67,13 @@ import {
   courseJsonImportReceiptSchema,
 } from "../operations/course-json-package.ts";
 import {
+  calendarScopeSchema,
+  catalogueKindSchema,
+  jobEditReceiptSchema,
+  jobPatchSchema,
+  recordPackageSchema,
+} from "../json-planning/contracts.ts";
+import {
   assignmentCustomerMode,
   assignmentCustomerSettingsSchema,
   organisationAssignmentCustomerMode,
@@ -944,7 +951,7 @@ const listAssignmentChanges = rpc(
   "assignmentChanges",
   "Assignments",
   "Read your scoped change proposals",
-  "Send an optional request ID to read one request. Authorised views include the original and proposed version plus audit events. Shared proposals include the number of required and accepted assignment consents and the group status. The server redacts commercial values based on current authority.",
+  "Send an optional request ID to read one request. Authorised views include the original and proposed version plus audit events. Shared proposals include required and received consents and the group status. Company proposals identify the management review mode and expose permission flags for review and approval. The server redacts customer prices and other commercial values based on current authority.",
   { p_id: nullableUuid },
   assignmentChangeResult,
 );
@@ -953,6 +960,239 @@ const sessionInstant = {
   format: "date-time",
   pattern: "(Z|[+-][0-9]{2}:[0-9]{2})$",
 };
+/** Stable read RPCs accept the same required parameters through GET and POST. */
+function planningReadRpc(
+  operationId: string,
+  tag: string,
+  summary: string,
+  description: string,
+  input: Record<string, unknown>,
+  output: unknown,
+) {
+  const { post } = rpc(operationId, tag, summary, description, input, output);
+  return {
+    get: {
+      operationId: `${operationId}_get`,
+      tags: post.tags,
+      summary,
+      description,
+      parameters: Object.entries(input).map(([name, schema]) => ({
+        in: "query",
+        name,
+        required: true,
+        schema,
+      })),
+      responses: post.responses,
+    },
+    post,
+  };
+}
+
+const requiredRevision = { ...version, minimum: 1 };
+const planningReason = { ...text, minLength: 5, maxLength: 2000 };
+const planningSessions = {
+  type: "array",
+  minItems: 1,
+  maxItems: 60,
+  items: object({ starts_at: sessionInstant, ends_at: sessionInstant }),
+};
+const catalogueRevision = {
+  ...text,
+  pattern: "^[0-9a-f]{64}$",
+  description:
+    "Use the revision from the current snapshot of this exact record.",
+};
+const cataloguePatchSchemas = Object.fromEntries(
+  catalogueKindSchema.options.map((kind) => {
+    const patch = z.toJSONSchema(recordPackageSchema(kind).shape.changes, {
+      io: "input",
+    });
+    const topicIds = { type: "array", maxItems: 50, items: uuid };
+    return [
+      kind,
+      {
+        ...patch,
+        properties: {
+          ...patch.properties,
+          ...(kind === "company"
+            ? {
+                tags: {
+                  type: "array",
+                  maxItems: 20,
+                  items: { ...text, maxLength: 60 },
+                },
+              }
+            : {}),
+          ...(kind === "lecturer" ? { expertise_topic_ids: topicIds } : {}),
+          ...(kind === "course_template" ? { topic_ids: topicIds } : {}),
+        },
+      },
+    ];
+  }),
+);
+// Catalogue records use their native field names. Role-specific read fields
+// can extend the editable form while the submitted patch remains closed.
+const catalogueSnapshotResult = {
+  oneOf: catalogueKindSchema.options.map((kind) =>
+    object({
+      kind: { const: kind },
+      id: uuid,
+      revision: catalogueRevision,
+      editable: { type: "array", items: text },
+      values: {
+        type: "object",
+        properties: {
+          ...cataloguePatchSchemas[kind].properties,
+          ...(kind === "course_run"
+            ? {
+                published: boolean,
+                sessions: { ...planningSessions, minItems: 0 },
+              }
+            : {}),
+        },
+      },
+    }),
+  ),
+};
+const jobSnapshotResult = object({
+  job_id: uuid,
+  version: requiredRevision,
+  assignment_id: nullableUuid,
+  can_edit_compensation: boolean,
+  can_edit_gross: boolean,
+  fields: object({
+    ...z.toJSONSchema(jobPatchSchema, { io: "input" }).properties,
+    status: { enum: ["draft", "published", "filled", "archived"] },
+    amount: { type: ["number", "null"] },
+    total_amount: { type: ["number", "null"] },
+    gross_amount: { type: ["number", "null"] },
+    gross_total_amount: { type: ["number", "null"] },
+    sessions: { ...planningSessions, minItems: 0 },
+    topic_ids: { type: "array", items: uuid },
+  }),
+});
+const catalogueJsonApply = rpc(
+  "native_course_catalogue_json_apply",
+  "Courses",
+  "Apply a versioned catalogue JSON patch",
+  "Requires internal owner, admin or management access and the same resource permissions as the ordinary editors. Supply the selected resource kind, its existing ID, its exact snapshot revision and a nonempty patch of currently editable fields. Fields outside the patch retain their prior values. Company LMS entitlement, delegation and activation have separate permissions. Person updates preserve verified qualifications. Course edits respect linked offers and protected schedules. Patches are limited to 192 KiB. Repeat the original request ID and identical input after an uncertain response.",
+  {
+    p_kind: {},
+    p_id: uuid,
+    p_revision: catalogueRevision,
+    p_patch: {},
+    ...idempotency,
+  },
+  catalogueSnapshotResult,
+);
+const calendarWindowParameters = {
+  p_scope: z.toJSONSchema(calendarScopeSchema),
+  p_from: sessionInstant,
+  p_to: sessionInstant,
+};
+const calendarSchedule = {
+  starts_at: sessionInstant,
+  ends_at: sessionInstant,
+  time_zone: { ...text, minLength: 1, maxLength: 100 },
+};
+const calendarTitle = { ...text, minLength: 1, maxLength: 200 };
+const privateCalendarValues = {
+  ...calendarSchedule,
+  title: calendarTitle,
+  description: { ...text, maxLength: 10000 },
+  meeting_url: { ...text, maxLength: 2000, pattern: "^(?:https://|$)" },
+};
+const availabilityCalendarValues = {
+  ...calendarSchedule,
+  kind: { enum: ["available", "unavailable"] },
+  notes: { ...text, maxLength: 2000 },
+  share_with_management: boolean,
+};
+const globalCalendarValues = {
+  ...calendarSchedule,
+  title: calendarTitle,
+  description: { ...text, maxLength: 8000 },
+  link_url: { ...text, maxLength: 2000, pattern: "^(?:https://|$)" },
+};
+const calendarModes = {
+  personal: privateCalendarValues,
+  availability: availabilityCalendarValues,
+  global: globalCalendarValues,
+};
+/** Describe scope-specific operations in JSON Schema so downloadable clients validate them too. */
+const calendarCommandModes = calendarScopeSchema.options.map((scope) => {
+  const fields = calendarModes[scope];
+  const required = [
+    ...Object.keys(calendarSchedule),
+    scope === "availability" ? "kind" : "title",
+  ];
+  const target = { id: uuid, expected_version: requiredRevision };
+  const withoutContent =
+    scope === "global"
+      ? ["publish", "unpublish", "archive", "recover"]
+      : ["delete"];
+  return object({
+    format: { const: "luminovia.calendar.commands" },
+    version: { const: 1 },
+    scope: { const: scope },
+    operations: {
+      type: "array",
+      minItems: 1,
+      maxItems: 100,
+      items: {
+        oneOf: [
+          object({
+            action: { const: "create" },
+            values: { ...object(fields), required },
+          }),
+          object({
+            action: { const: "update" },
+            ...target,
+            values: { ...object(fields), required: [], minProperties: 1 },
+          }),
+          object({ action: { enum: withoutContent }, ...target }),
+        ],
+      },
+    },
+  });
+});
+const calendarSnapshotResult = {
+  oneOf: calendarScopeSchema.options.map((scope) =>
+    object({
+      format: { const: "luminovia.calendar.snapshot" },
+      version: { const: 1 },
+      scope: { const: scope },
+      items: {
+        type: "array",
+        maxItems: 500,
+        items: object({
+          id: uuid,
+          version: requiredRevision,
+          ...calendarModes[scope],
+          ...(scope === "global"
+            ? { published: boolean, archived: boolean }
+            : {}),
+        }),
+      },
+    }),
+  ),
+};
+
+const companyChangeFields = {
+  title: calendarTitle,
+  scope: { ...text, maxLength: 12000 },
+  location: { ...text, maxLength: 500 },
+  sessions: planningSessions,
+};
+const companyDecision = rpc(
+  "native_decide_company_assignment_change",
+  "Assignments",
+  "Approve or reject a company change request",
+  "Requires current internal owner, admin or management access with jobs.manage. Use the reviewed request version. Approval applies an eligible operational amendment in the same transaction. Accepted customer gross prices remain governed by their billing agreement. If can_approve is false because the proposal changes gross, reject with a reason or use the separate financial process. Reject requires at least five characters. Reuse the same action, note, revision and request ID on a retry.",
+  {},
+  uuid,
+);
+
 const courseRunRequest = {
   ...object({
     template_id: uuid,
@@ -2107,6 +2347,100 @@ const nativePaths = {
       },
     },
     z.toJSONSchema(courseJsonImportReceiptSchema),
+  ),
+  "/rest/v1/rpc/job_direct_edit_snapshot": planningReadRpc(
+    "native_job_direct_edit_snapshot",
+    "Jobs",
+    "Read the editable assignment or offer snapshot",
+    "Requires internal owner, admin or management access with jobs.manage. The current version is required for writes. The assignment_id identifies the confirmed assignment when present. can_edit_compensation indicates whether net amounts are writable. can_edit_gross applies only to appropriately authorised pre-acceptance offers with no claim history. The server redacts monetary fields outside the current finance scope.",
+    { p_job_id: uuid },
+    jobSnapshotResult,
+  ),
+  "/rest/v1/rpc/apply_job_direct_edit": rpc(
+    "native_apply_job_direct_edit",
+    "Jobs",
+    "Apply a reviewed staff edit to an assignment or offer",
+    "Requires internal owner, admin or management access with jobs.manage, the current job version and an audit reason. Accepted individual assignments use the existing amendment record and permit authorised lecturer net adjustments subject to agreement, billing and schedule safeguards. Accepted gross prices, currency, contract requirements and qualifications remain protected. Unaccepted commissioned offers can change gross only with current finance authority and no claim history. Editing your own booked assignment or a coordinated group uses its existing workflow. Retry with the original request ID, reason and unchanged patch.",
+    {
+      p_job_id: uuid,
+      p_expected_version: requiredRevision,
+      ...idempotency,
+      p_payload: z.toJSONSchema(
+        jobPatchSchema.extend({
+          status: z.enum(["draft", "published", "archived"]).optional(),
+        }),
+        { io: "input" },
+      ),
+      p_reason: planningReason,
+    },
+    z.toJSONSchema(jobEditReceiptSchema),
+  ),
+  "/rest/v1/rpc/course_catalogue_json_read": planningReadRpc(
+    "native_course_catalogue_json_read",
+    "Courses",
+    "Read a staff-editable company, profile or course snapshot",
+    "Requires current internal owner, admin or management access and the normal selected resource permission. The values and editable field list are scoped to this actor and exact record. Use the returned revision when applying a patch.",
+    { p_kind: z.toJSONSchema(catalogueKindSchema), p_id: uuid },
+    catalogueSnapshotResult,
+  ),
+  "/rest/v1/rpc/course_catalogue_json_apply": {
+    post: {
+      ...catalogueJsonApply.post,
+      requestBody: {
+        required: true,
+        content: json({
+          oneOf: catalogueKindSchema.options.map((kind) =>
+            object({
+              p_kind: { const: kind },
+              p_id: uuid,
+              p_revision: catalogueRevision,
+              p_patch: {
+                ...cataloguePatchSchemas[kind],
+                minProperties: 1,
+              },
+              ...idempotency,
+            }),
+          ),
+        }),
+      },
+    },
+  },
+  "/rest/v1/rpc/json_calendar_snapshot": planningReadRpc(
+    "native_json_calendar_snapshot",
+    "Calendar",
+    "Read a versioned calendar planning window",
+    "Personal appointments and availability notes belong to the current account. The availability scope uses the current staff role. Global management requires courses.manage and includes drafts, publications and archives. Supply both range bounds with UTC offsets. The window is limited to 93 days and at most 500 entries. A busy window needs a shorter selection. The result includes current revisions for calendar edits.",
+    calendarWindowParameters,
+    calendarSnapshotResult,
+  ),
+  "/rest/v1/rpc/apply_json_calendar_commands": rpc(
+    "native_apply_json_calendar_commands",
+    "Calendar",
+    "Apply a versioned batch of calendar commands",
+    "Write one scope per request. Personal events and availability belong to the current actor. Creating a global event saves a draft. Updating a published global event withdraws it for review. Global publishing, unpublishing, archiving and recovery require courses.manage and an explicit action. Recovery returns a draft. Supply UTC offsets and a separate IANA time zone for event values. A stale revision or conflict rolls back the complete batch. Use the original request ID and unchanged JSON when retrying. The maximum is 100 operations and 1 MiB of command JSON.",
+    { ...idempotency, p_payload: { oneOf: calendarCommandModes } },
+    object({
+      scope: z.toJSONSchema(calendarScopeSchema),
+      results: {
+        type: "array",
+        maxItems: 100,
+        items: object({
+          action: {
+            enum: [
+              "create",
+              "update",
+              "delete",
+              "publish",
+              "unpublish",
+              "archive",
+              "recover",
+            ],
+          },
+          id: uuid,
+          version: { type: ["integer", "null"], minimum: 1 },
+        }),
+      },
+    }),
   ),
   "/rest/v1/rpc/organisation_assignment_customer_settings": rpc(
     "native_organisation_assignment_customer_settings",
@@ -3675,10 +4009,68 @@ const nativePaths = {
     "changeableAssignments",
     "Assignments",
     "Find assignments that can be amended",
-    "Lists scoped assignments with their current schedules and permission flags. Authorized managers can see exact eligible future sessions and the projected lecturer compensation for removing each one. Direct schedule and fee correction flags identify which operations are available on an assignment. Shared courses can be rescheduled through the coordination and consent workflow.",
+    "Lists scoped assignments with their current schedules and permission flags. Authorized managers can see eligible future sessions, projected lecturer compensation for removing each one, and the available direct schedule and fee corrections. Shared courses can be rescheduled through coordination and consent. Before a dedicated assignment starts, authorized company rows expose the company edit flag, current source version and customer price for a management-reviewed proposal. Existing finance proposals remain in the assignment history.",
     {},
     changeCandidatesResult,
   ),
+  "/rest/v1/rpc/submit_company_assignment_change": rpc(
+    "native_submit_company_assignment_change",
+    "Assignments",
+    "Submit a company proposal for an active appointment",
+    "Requires the current company account's exact confirmed assignment before it starts. Propose a title, time, location or scope change with a reason. The optional source version protects against changes since review. A gross proposal supplies both exact customer amounts with the existing rate unit and currency. Accepted gross is reviewed through the separate financial process. Company callers receive only job-confirmed data and their customer price. Retry with the original request ID and unchanged proposal.",
+    {
+      p_claim_id: uuid,
+      p_payload: {
+        ...object({
+          reason: planningReason,
+          source_version: requiredRevision,
+          changes: {
+            oneOf: [
+              {
+                ...object(companyChangeFields),
+                required: [],
+                minProperties: 1,
+              },
+              {
+                ...object({
+                  ...companyChangeFields,
+                  gross_amount: proposedAmount,
+                  gross_total_amount: proposedAmount,
+                  rate_unit: rateUnit,
+                }),
+                required: ["gross_amount", "gross_total_amount"],
+              },
+            ],
+          },
+        }),
+        required: ["reason", "changes"],
+      },
+      ...idempotency,
+    },
+    uuid,
+  ),
+  "/rest/v1/rpc/decide_company_assignment_change": {
+    post: {
+      ...companyDecision.post,
+      requestBody: {
+        required: true,
+        content: json({
+          oneOf: (["approve", "reject"] as const).map((action) =>
+            object({
+              p_id: uuid,
+              p_action: { const: action },
+              p_expected_version: requiredRevision,
+              p_note:
+                action === "reject"
+                  ? planningReason
+                  : { ...text, maxLength: 2000 },
+              ...idempotency,
+            }),
+          ),
+        }),
+      },
+    },
+  },
   "/rest/v1/rpc/save_assignment_change": {
     post: {
       ...rpc(

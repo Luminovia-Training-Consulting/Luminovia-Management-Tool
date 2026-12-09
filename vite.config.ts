@@ -324,6 +324,10 @@ export default defineConfig(({ mode }) => {
             // The article and thread readers still render ordinary and code text.
             "**/knowledge-editor-*.js",
             "**/knowledge-syntax-*.js",
+            // These planning dialogs require current data and only mount online.
+            "**/record-tool-*.{js,css}",
+            "**/calendar-tool-*.{js,css}",
+            "**/course-json-transfer-*.{js,css}",
             // Spreadsheet processing is loaded on demand during online imports.
             "**/attendance-xlsx-*.js",
             // Private company contracts cannot be viewed or filed offline.

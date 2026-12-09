@@ -1,0 +1,166 @@
+/** Test the normal staff action and the file editor on the same scoped RPC adapter. */
+import type { Session } from "@supabase/supabase-js";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
+import { MemoryRouter } from "react-router-dom";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import i18n from "../../lib/i18n";
+import { RecordPlanningTool } from "./record-tool";
+import {
+  calendarCommandsSchema,
+  readRecordPackage,
+  type JsonRecordKind,
+} from "./contracts";
+import { calendarExample, planningExample } from "./files";
+
+const api = vi.hoisted(() => ({
+  readPlanningRecord: vi.fn(),
+  applyPlanningRecord: vi.fn(),
+}));
+vi.mock("./api", () => api);
+vi.mock("../../lib/online", () => ({ useOnline: () => true }));
+
+const id = "32561f3d-af00-4779-bbef-ba75504d263a";
+const session = { user: { id: "manager" }, access_token: "fixture" } as Session;
+
+function mount(showForm = false, lookup = false) {
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+  return render(
+    <QueryClientProvider client={client}>
+      <MemoryRouter>
+        <RecordPlanningTool
+          session={session}
+          kind="job"
+          id={lookup ? undefined : id}
+          showForm={showForm}
+        />
+      </MemoryRouter>
+    </QueryClientProvider>,
+  );
+}
+
+beforeEach(async () => {
+  vi.clearAllMocks();
+  await i18n.changeLanguage("de");
+  api.readPlanningRecord.mockResolvedValue({
+    kind: "job",
+    data: {
+      job_id: id,
+      version: 3,
+      assignment_id: "32561f3d-af00-4779-bbef-ba75504d263b",
+      can_edit_compensation: true,
+      can_edit_gross: false,
+      fields: {
+        title: "Excel",
+        amount: 80,
+        total_amount: 80,
+        rate_unit: "fixed_total",
+        status: "filled",
+        gross_amount: 160,
+      },
+    },
+  });
+  api.applyPlanningRecord.mockResolvedValue({ job_id: id, version: 4 });
+});
+afterEach(cleanup);
+
+describe("JSON planning examples", () => {
+  it.each<JsonRecordKind>([
+    "job",
+    "company",
+    "company_lms",
+    "lecturer",
+    "course_template",
+    "course_run",
+  ])("validates the %s example", (kind) =>
+    expect(readRecordPackage(planningExample(kind)).kind).toBe(kind),
+  );
+  it.each(["personal", "availability", "global"] as const)(
+    "validates %s calendar examples",
+    (scope) => {
+      expect(calendarCommandsSchema.parse(calendarExample(scope)).scope).toBe(
+        scope,
+      );
+    },
+  );
+  it("rejects calendar creation with an existing update identity", () => {
+    const example = calendarExample("personal");
+    example.operations[0] = { ...example.operations[0] };
+    expect(
+      calendarCommandsSchema.safeParse({
+        ...example,
+        operations: [{ ...example.operations[0], id }],
+      }).success,
+    ).toBe(false);
+  });
+});
+
+it("submits a staff change from the normal editor with one save and no approval prompt", async () => {
+  mount(true);
+  fireEvent.click(screen.getByRole("button", { name: "Auftrag bearbeiten" }));
+  const title = await screen.findByLabelText("Titel");
+  expect(screen.queryByLabelText("Unternehmenspreis je Einheit")).toBeNull();
+  fireEvent.change(title, { target: { value: "Excel für Fortgeschrittene" } });
+  fireEvent.click(
+    screen.getByRole("button", { name: "Änderungen übernehmen" }),
+  );
+  await waitFor(() =>
+    expect(api.applyPlanningRecord).toHaveBeenCalledWith(
+      session,
+      expect.objectContaining({
+        target: { id, revision: 3 },
+        changes: { title: "Excel für Fortgeschrittene" },
+      }),
+      expect.any(String),
+    ),
+  );
+  expect(
+    await screen.findByText("Änderungen wurden übernommen."),
+  ).toBeVisible();
+});
+
+it("refuses a JSON change targeting a different assignment", async () => {
+  mount();
+  fireEvent.click(screen.getByRole("button", { name: "Planung per JSON" }));
+  expect(await screen.findByText(id)).toBeVisible();
+  expect(
+    screen.getByRole("button", { name: "JSON-Schema herunterladen" }),
+  ).toBeVisible();
+  fireEvent.change(screen.getByLabelText("JSON-Datei bearbeiten"), {
+    target: { value: JSON.stringify(planningExample("job")) },
+  });
+  fireEvent.click(
+    screen.getByRole("button", { name: "Änderungen übernehmen" }),
+  );
+  expect(
+    await screen.findByText(
+      "Die Datei gehört zu einem anderen Datensatz oder Kalender.",
+    ),
+  ).toBeVisible();
+  expect(api.applyPlanningRecord).not.toHaveBeenCalled();
+});
+
+it("uses an existing assignment ID from an edit file opened on the job board", async () => {
+  mount(false, true);
+  fireEvent.click(screen.getByRole("button", { name: "Planung per JSON" }));
+  fireEvent.change(screen.getByLabelText("JSON-Datei bearbeiten"), {
+    target: {
+      value: JSON.stringify(planningExample("job", { id, revision: 3 })),
+    },
+  });
+  fireEvent.click(
+    screen.getByRole("button", { name: "Änderungen übernehmen" }),
+  );
+  expect(
+    await screen.findByRole("link", { name: "Auftrag ansehen" }),
+  ).toHaveAttribute("href", `/jobs/${id}`);
+  expect(api.readPlanningRecord).not.toHaveBeenCalled();
+});

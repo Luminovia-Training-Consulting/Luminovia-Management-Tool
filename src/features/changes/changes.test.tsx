@@ -1417,3 +1417,93 @@ it("saves a standalone date correction with exact intervals and their original c
     );
   });
 });
+
+it("shows the reviewed company changes and approved timeline without private lecturer terms", async () => {
+  await i18n.changeLanguage("en");
+  data = [
+    {
+      ...request(),
+      status: "applied",
+      review_mode: "management",
+      customer_view: true,
+      can_review: false,
+      can_edit: false,
+      can_submit: false,
+      proposed: { ...source(), title: "Revised company course" },
+      customer_price: {
+        original: {
+          amount: 140,
+          total_amount: 140,
+          currency: "EUR",
+          rate_unit: "fixed_total",
+        },
+        proposed: {
+          amount: 180,
+          total_amount: 180,
+          currency: "EUR",
+          rate_unit: "fixed_total",
+        },
+      },
+      events: [
+        {
+          action: "approved",
+          actor_name: "Example reviewer",
+          note: "Approved as requested.",
+          created_at: "2026-11-16T01:00:00Z",
+        },
+      ],
+    },
+  ];
+  mount();
+  const table = await screen.findByRole("table");
+  expect(
+    within(table).getByRole("row", {
+      name: /Assignment title.*Revised company course/,
+    }),
+  ).toBeVisible();
+  expect(
+    within(table).getByRole("row", { name: /Company assignment price/ }),
+  ).toHaveTextContent("€140.00");
+  expect(within(table).queryByText("Fictional original terms")).toBeNull();
+  expect(screen.getByText("Approved and applied by management")).toBeVisible();
+  expect(screen.getByText("Approved as requested.")).toBeVisible();
+  expect(
+    screen.queryByRole("button", { name: "Approve and apply" }),
+  ).toBeNull();
+});
+
+it("opens only the company request for the linked job and rejects a conflicting claim link", async () => {
+  const unrelatedJob = crypto.randomUUID();
+  const unrelatedClaim = crypto.randomUUID();
+  const companyCandidate = {
+    ...candidates[0],
+    customer_view: true,
+    company_change_editable: true,
+    company_source_version: 3,
+  };
+  candidates = [
+    companyCandidate,
+    {
+      ...companyCandidate,
+      claim_id: unrelatedClaim,
+      title: "Another company assignment",
+      current: { ...companyCandidate.current, job_id: unrelatedJob },
+    },
+  ];
+  const linked = mount(`/changes?job=${job}&new=1`);
+  const dialog = within(
+    await screen.findByRole("dialog", {
+      name: "Änderung für Auftrag beantragen",
+    }),
+  );
+  expect(dialog.getByText(companyCandidate.title)).toBeVisible();
+  expect(dialog.queryByText("Another company assignment")).toBeNull();
+  expect(dialog.queryByText("Art der Änderung")).toBeNull();
+
+  linked.unmount();
+  mount(`/changes?job=${job}&claim=${unrelatedClaim}&new=1`);
+  expect(
+    await screen.findByText(/ursprünglich ausgewählte Auftrag/),
+  ).toBeVisible();
+  expect(screen.queryByRole("dialog")).toBeNull();
+});

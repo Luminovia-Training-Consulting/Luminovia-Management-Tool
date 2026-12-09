@@ -190,6 +190,7 @@ const de = {
   action_withdraw: "Zurückgezogen",
   action_apply: "Angewendet",
   action_apply_direct_correction: "Als Verwaltungskorrektur angewendet",
+  action_apply_staff_direct: "Direkt durch Verwaltung geändert",
 };
 const en = {
   fixedSchedule:
@@ -377,6 +378,7 @@ const en = {
   action_withdraw: "Withdrawn",
   action_apply: "Applied",
   action_apply_direct_correction: "Applied as a management correction",
+  action_apply_staff_direct: "Updated directly by management",
 };
 i18n.addResourceBundle("de", "changes", de, true, true);
 i18n.addResourceBundle("en", "changes", en, true, true);

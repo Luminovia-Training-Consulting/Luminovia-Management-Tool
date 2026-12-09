@@ -3,6 +3,7 @@ import i18n from "../../lib/i18n";
 
 const de = {
   title: "Aufträge finden",
+  importJson: "JSON importieren",
   filterOptions: "Filter & Ansichten",
   activeFilters: "Angewendete Filter",
   removeFilter: "{{filter}} entfernen",
@@ -83,6 +84,7 @@ const de = {
 };
 const en: Record<keyof typeof de, string> = {
   title: "Find teaching offers",
+  importJson: "Import JSON",
   filterOptions: "Filters & views",
   activeFilters: "Applied filters",
   removeFilter: "Remove {{filter}}",

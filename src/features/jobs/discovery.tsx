@@ -4,7 +4,7 @@ import { LoadMore } from "../../components/load-more";
 import { canRetryNextPage } from "../../lib/paged-read";
 import { currencyCodes } from "../../lib/currencies.ts";
 import { isDatabasePermissionDenied } from "../../lib/database-errors";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useLocation, useSearchParams } from "react-router-dom";
 import { useForm, useWatch } from "react-hook-form";
 import type { z } from "zod";
@@ -58,7 +58,6 @@ import {
   saveJobView,
 } from "./discovery-api";
 import "./discovery-i18n";
-import "../operations/course-json-transfer-i18n";
 import "./discovery.css";
 
 declare const __PORTAL_INTERNAL_EDITION__: boolean;
@@ -577,10 +576,17 @@ function SavedViewEditor({
   );
 }
 
+const RecordPlanningTool = lazy(() =>
+  import("../json-planning/record-tool").then(({ RecordPlanningTool }) => ({
+    default: RecordPlanningTool,
+  })),
+);
+
 export function JobDiscovery() {
   const { t } = useTranslation("jobDiscovery"),
-    common = useTranslation().t,
-    actor = useAuth().session!.user.id;
+    common = useTranslation().t;
+  const { session } = useAuth();
+  const actor = session!.user.id;
   const roles = useQuery(userRolesQuery(actor));
   const online = useOnline();
   const staff = roles.isSuccess && hasJobStaffRole(roles.data);
@@ -592,11 +598,12 @@ export function JobDiscovery() {
     ...permissionsQuery(actor),
     enabled: canReviewJson,
   });
-  const canImportJson =
+  const canEditJson =
     canReviewJson &&
     permissions.isSuccess &&
-    permissions.data.includes("courses.manage") &&
     permissions.data.includes("jobs.manage");
+  const canImportJson =
+    canEditJson && permissions.data?.includes("courses.manage");
   const [params, setParams] = useSearchParams();
   const search = params.toString();
   const [editorRevision, resetViewEditor] = useState(0);
@@ -682,12 +689,19 @@ export function JobDiscovery() {
         title={t("title")}
         description={t("help")}
         action={
-          canImportJson && (
-            <Button asChild variant="secondary">
-              <Link to="/courses?courseJson=import">
-                {common("courseJsonTransfer:importTitle")}
-              </Link>
-            </Button>
+          canEditJson && (
+            <div className="page-actions">
+              {online && canImportJson && (
+                <Button asChild variant="secondary">
+                  <Link to="/courses?courseJson=import">{t("importJson")}</Link>
+                </Button>
+              )}
+              {online && session && (
+                <Suspense fallback={null}>
+                  <RecordPlanningTool session={session} kind="job" />
+                </Suspense>
+              )}
+            </div>
           )
         }
       />

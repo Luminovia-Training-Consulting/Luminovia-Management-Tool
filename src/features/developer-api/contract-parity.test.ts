@@ -1129,6 +1129,9 @@ describe("documented Premium course and spending operations", () => {
                 direct_schedule_correction: { type: "boolean" },
                 can_apply_direct_correction: { type: "boolean" },
                 applied_as_correction: { type: "boolean" },
+                review_mode: { const: "management" },
+                can_review: { type: "boolean" },
+                can_approve: { type: "boolean" },
                 original: {
                   properties: {
                     amount: { type: ["number", "null"] },
@@ -2053,5 +2056,233 @@ describe("documented Premium course and spending operations", () => {
       expect(paths).not.toHaveProperty(path);
       expect(isDocumentedRequest(backend + path, "POST", backend)).toBe(false);
     }
+  });
+});
+
+describe("versioned JSON planning and company review", () => {
+  const id = "90000000-0000-4000-8000-000000000001";
+  const request = "90000000-0000-4000-8000-000000000002";
+  const fn = (name: string) => `/rest/v1/rpc/${name}`;
+  const parseRequest = (name: string) =>
+    z.fromJSONSchema(
+      requestSchema(fn(name)) as Parameters<typeof z.fromJSONSchema>[0],
+    );
+  const lifecycle = { id, expected_version: 2, action: "publish" };
+  const time = {
+    starts_at: "2062-06-05T10:00:00+02:00",
+    ends_at: "2062-06-05T11:00:00+02:00",
+    time_zone: "Europe/Berlin",
+  };
+
+  it("uses GET and POST only for the three stable reads", () => {
+    for (const [name, required] of [
+      ["job_direct_edit_snapshot", ["p_job_id"]],
+      ["course_catalogue_json_read", ["p_kind", "p_id"]],
+      ["json_calendar_snapshot", ["p_scope", "p_from", "p_to"]],
+    ] as const) {
+      const path = paths[fn(name)];
+      expect(requestSchema(fn(name)).required).toEqual(required);
+      expect(path.get).toMatchObject({
+        parameters: required.map((name) => ({
+          name,
+          in: "query",
+          required: true,
+        })),
+        responses: path.post.responses,
+      });
+      expect(JSON.stringify(path)).not.toContain('"$ref"');
+    }
+    for (const name of [
+      "apply_job_direct_edit",
+      "course_catalogue_json_apply",
+      "apply_json_calendar_commands",
+      "submit_company_assignment_change",
+      "decide_company_assignment_change",
+    ]) {
+      const path = paths[fn(name)];
+      expect(path.post.responses).toHaveProperty("409");
+      expect(path.get).toBeUndefined();
+      expect(JSON.stringify(path)).not.toContain('"$ref"');
+    }
+  });
+
+  it("uses the current job revision and an audit reason", () => {
+    const patch = parseRequest("apply_job_direct_edit");
+    const edit = {
+      p_job_id: id,
+      p_request_id: request,
+      p_expected_version: 2,
+      p_reason: "Update the agreed scope",
+      p_payload: { amount: 125, rate_unit: "per_hour" },
+    };
+    expect(patch.safeParse(edit).success).toBe(true);
+    expect(patch.safeParse({ ...edit, p_reason: "no" }).success).toBe(false);
+    expect(patch.safeParse({ ...edit, p_expected_version: 0 }).success).toBe(
+      false,
+    );
+    expect(
+      patch.safeParse({ ...edit, p_payload: { user_id: id } }).success,
+    ).toBe(false);
+    expect(
+      patch.safeParse({ ...edit, p_payload: { status: "archived" } }).success,
+    ).toBe(true);
+
+    const job = paths[fn("job_direct_edit_snapshot")];
+    const response = job.post.responses["200"];
+    expect(response).toMatchObject({
+      content: {
+        "application/json": {
+          schema: {
+            properties: {
+              can_edit_compensation: { type: "boolean" },
+              can_edit_gross: { type: "boolean" },
+            },
+          },
+        },
+      },
+    });
+  });
+
+  it("matches catalogue patches to their kind and the native revision", () => {
+    const patch = parseRequest("course_catalogue_json_apply");
+    const company = {
+      p_kind: "company",
+      p_id: id,
+      p_revision: "a".repeat(64),
+      p_request_id: request,
+      p_patch: { name: "Fictional organisation", tags: ["public sector"] },
+    };
+    expect(patch.safeParse(company).success).toBe(true);
+    expect(patch.safeParse({ ...company, p_revision: "stale" }).success).toBe(
+      false,
+    );
+    expect(patch.safeParse({ ...company, p_patch: {} }).success).toBe(false);
+    expect(
+      patch.safeParse({ ...company, p_patch: { tags: ["x".repeat(61)] } })
+        .success,
+    ).toBe(false);
+    expect(
+      patch.safeParse({ ...company, p_patch: { tags: Array(21).fill("tag") } })
+        .success,
+    ).toBe(false);
+    expect(
+      patch.safeParse({ ...company, p_patch: { active: true } }).success,
+    ).toBe(false);
+    expect(
+      patch.safeParse({
+        ...company,
+        p_kind: "company_lms",
+        p_patch: { active: true },
+      }).success,
+    ).toBe(true);
+  });
+
+  it("parses operation-specific calendar fields without granting cross-scope actions", () => {
+    const patch = parseRequest("apply_json_calendar_commands");
+    const accepts = (scope: string, ...operations: object[]) =>
+      patch.safeParse({
+        p_request_id: request,
+        p_payload: {
+          scope,
+          operations,
+          version: 1,
+          format: "luminovia.calendar.commands",
+        },
+      }).success;
+    const event = {
+      action: "create",
+      values: { ...time, title: "Fictional appointment" },
+    };
+    expect(accepts("personal", event)).toBe(true);
+    expect(accepts("personal", { ...event, id })).toBe(false);
+    expect(
+      accepts("personal", {
+        ...event,
+        values: {
+          ...time,
+          title: "Missing offset",
+          starts_at: "2062-06-05T10:00:00",
+        },
+      }),
+    ).toBe(false);
+    expect(accepts("personal", lifecycle)).toBe(false);
+    expect(
+      accepts("personal", {
+        ...lifecycle,
+        action: "delete",
+        expected_version: 0,
+      }),
+    ).toBe(false);
+    expect(
+      accepts("availability", {
+        action: "create",
+        values: { ...time, kind: "available", share_with_management: false },
+      }),
+    ).toBe(true);
+    expect(
+      accepts("availability", {
+        action: "update",
+        id,
+        expected_version: 2,
+        values: { description: "Wrong scope" },
+      }),
+    ).toBe(false);
+    expect(accepts("global", lifecycle)).toBe(true);
+    expect(
+      accepts("global", { ...lifecycle, values: { title: "Anything" } }),
+    ).toBe(false);
+    expect(accepts("global", { ...lifecycle, action: "delete" })).toBe(false);
+    expect(accepts("global", ...Array(101).fill(event))).toBe(false);
+  });
+
+  it("validates paired customer amounts and a rejection reason", () => {
+    const submit = parseRequest("submit_company_assignment_change");
+    const proposal = {
+      p_claim_id: id,
+      p_request_id: request,
+      p_payload: {
+        reason: "Changed room availability",
+        changes: { location: "Room 1" },
+      },
+    };
+    expect(submit.safeParse(proposal).success).toBe(true);
+    const priced = (changes: object) => ({
+      ...proposal,
+      p_payload: { ...proposal.p_payload, source_version: 3, changes },
+    });
+    expect(submit.safeParse(priced({ gross_amount: 150 })).success).toBe(false);
+    expect(submit.safeParse(priced({ rate_unit: "per_hour" })).success).toBe(
+      false,
+    );
+    expect(
+      submit.safeParse(priced({ gross_amount: 150, gross_total_amount: 300 }))
+        .success,
+    ).toBe(true);
+    expect(
+      submit.safeParse(priced({ amount: 150, total_amount: 300 })).success,
+    ).toBe(false);
+
+    const decide = parseRequest("decide_company_assignment_change");
+    const base = { p_id: id, p_request_id: request, p_expected_version: 2 };
+    expect(
+      decide.safeParse({ ...base, p_action: "approve", p_note: "" }).success,
+    ).toBe(true);
+    expect(
+      decide.safeParse({ ...base, p_action: "reject", p_note: "" }).success,
+    ).toBe(false);
+    expect(
+      decide.safeParse({
+        ...base,
+        p_action: "reject",
+        p_note: "Room unavailable",
+      }).success,
+    ).toBe(true);
+    expect(
+      decide.safeParse({
+        ...base,
+        p_action: "apply",
+        p_note: "Room unavailable",
+      }).success,
+    ).toBe(false);
   });
 });

@@ -246,6 +246,14 @@ Each package accepts up to 60 sessions and 10 ordinary attachments, up to 10 MiB
 
 For native clients, `course_json_export` returns a metadata manifest. Fetch the listed versions through the authenticated file gateway to produce the portable JSON. `import_course_json` accepts exact scanned destination version IDs instead of Base64. Stage ordinary material as personal files owned by the importing account. For `job_before` or `job_after`, use a fresh personal upload with a request-bound `client_id`. Hash the UTF-8 fields `course-json-material-v1`, import request UUID in lowercase, audience, NFC-normalized and trimmed original filename, validated MIME and lowercase SHA-256, joined by single NUL bytes. Use the first 16 digest bytes with UUID version bits set to 8 and variant bits set to `10`. Use the same reviewed payload and request ID on a retry. The browser handles this staging automatically. [API reference](../API_REFERENCE.md)
 
+## Edit existing planning by ID
+
+Open the relevant assignment, company, company LMS settings, lecturer profile, course template, or scheduled course. Choose **Planung per JSON / JSON planning** and download the editable version, a fictional example, the JSON Schema or a short guide. A change package has `format: "luminovia.record.change"`, `version: 1`, a `kind`, a `target` with its exact `id` and `revision`, and the fields to change under `changes`. The exported fields reflect your current permissions and the record state. Keep the target and revision. Omitted fields keep their values. A single fixed-total amount also supplies the matching total. If someone saved a newer revision, reload it and reapply the relevant changes there. Record IDs belong to the current installation. To create a new assignment, use the separate `luminovia.course` package under **JSON importieren / Import JSON**. The installation generates its ID when it saves the new course or assignment.
+
+For assigned jobs, **Auftrag bearbeiten / Edit assignment** offers a form as well as file controls. Authorised internal staff can save supported changes to existing terms, future sessions and live lecturer compensation directly. The portal stores the earlier agreement and the resulting change with the acting account, date and reason. Confirmed work, an existing invoice and a historical/shared staffing arrangement can restrict an edit. Customer charges already captured in accepted billing remain on their original ledger. Companies can submit a request to change such a charge with a reason, and management sees it in the request comparison for financial review. [Assignment changes](#assignment-change-requests)
+
+In **Kalender / Calendar**, open **Planung per JSON / JSON planning** and choose a scope and date range. Export the calendar snapshot, download editable commands for current scheduled items, or get an example and schema. Use `luminovia.calendar.commands`, version `1`, and a scope of `personal`, `availability` or `global`. Creation generates an ID. Updates and deletions require the exported item ID and `expected_version`. Personal events and availability belong to the current account. Platform event creation and publication follow the existing management rights and support `publish`, `unpublish`, `archive` and `recover`. Updating a published platform event returns it to draft. Each command file applies atomically with up to 100 operations. Calendar snapshots can cover up to 93 days.
+
 ## Import and review external teaching blocks
 
 In **Kurse und Aufträge / Courses and assignments**, open the training-block import and select the existing company. Choose the v2 JSON or the ZIP containing its JSON and verified PDFs. A JSON-only preview can be paired with the matching local PDF files. The browser checks the archive path, filename, length and SHA-256. The private document gateway still verifies and scans any files explicitly uploaded later.
@@ -3984,7 +3992,11 @@ Both new browser journeys passed on96c3c5c with fictional data. The complete run
 
 ## Assignment change requests
 
-Open **Assignment changes** or follow the link from one of your confirmed jobs.
+**Company requests.** From an eligible confirmed assignment or **Auftragsänderungen / Assignment changes** in the company portal, choose **Änderung für Auftrag beantragen / Request an assignment change**. Select the values to change and explain why. The company can propose schedule, title, venue and scope updates where available. An active customer price can be proposed in its existing currency and billing unit. Price changes require a separate finance review.
+
+Management opens the proposal from **Verwaltung → Kursbetrieb → Auftragsänderungen / Administration → Course operations → Assignment changes**. Review the current and proposed values, then **Freigeben und übernehmen / Approve and apply** or record a reason for rejection. The approved operational change applies immediately. The decision, author, timestamp and recorded reason appear in the same request history. Independent legacy cases retain their recorded consent and decisions.
+
+**Earlier and separate consent workflows.** Open **Assignment changes** or follow the link from one of your confirmed jobs.
 Create a draft, check the before/after comparison, then submit it for consent.
 Management and the assigned lecturer each approve the exact proposal. An
 authorised manager can then apply it. Rejection or withdrawal leaves the booking

@@ -3,7 +3,7 @@
  * existing RPC; moderation remains a separate reasoned action.
  */
 import { callRpc } from "../../lib/rpc";
-import { memo, useEffect, useMemo, useState } from "react";
+import { lazy, memo, Suspense, useEffect, useMemo, useState } from "react";
 import { Link, useParams, useSearchParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
@@ -17,6 +17,7 @@ import { PersonRatingButton } from "./person-rating";
 import { PersonContact } from "./person-contact";
 import { LuminoviaTeachingTime } from "./luminovia-teaching-time";
 import { useAuth } from "../auth/auth-context";
+import { hasCourseJsonTransferRole } from "../auth/internal-capabilities";
 import { topicsQuery, userRolesQuery } from "../../lib/queries";
 import { portalInternalEdition } from "../../lib/installation-brand";
 import {
@@ -312,9 +313,16 @@ export function PersonProfile() {
 }
 
 /** Combine permitted profile details, courses and reviews and request actual authorized DMs. */
+const RecordPlanningTool = lazy(() =>
+  import("../json-planning/record-tool").then(({ RecordPlanningTool }) => ({
+    default: RecordPlanningTool,
+  })),
+);
+
 function BookedPersonProfile({ id }: { id: string }) {
   const { t, i18n } = useTranslation("people");
   const { session } = useAuth();
+  const online = useOnline();
   const actor = session!.user.id;
   const person = useQuery(personQuery(actor, id));
   const roles = useQuery({
@@ -368,6 +376,15 @@ function BookedPersonProfile({ id }: { id: string }) {
           name={details.display_name}
         />
         <PersonManagementActions id={id} name={details.display_name} />
+        {portalInternalEdition &&
+          online &&
+          session &&
+          roles.isSuccess &&
+          hasCourseJsonTransferRole(roles.data) && (
+            <Suspense fallback={null}>
+              <RecordPlanningTool session={session} kind="lecturer" id={id} />
+            </Suspense>
+          )}
         {portalInternalEdition &&
           id !== actor &&
           roles.isSuccess &&

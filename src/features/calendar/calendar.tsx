@@ -17,7 +17,9 @@ import {
 } from "./calendar-color-api";
 import { calendarCourseRunsQuery } from "../operations/data";
 import {
+  lazy,
   memo,
+  Suspense,
   useCallback,
   useDeferredValue,
   useEffect,
@@ -55,7 +57,13 @@ import deLocale from "@fullcalendar/core/locales/de";
 import enLocale from "@fullcalendar/core/locales/en-gb";
 import { DateTime } from "luxon";
 import { useAuth } from "../auth/auth-context";
-import { permissionsQuery, profileQuery } from "../../lib/queries";
+import {
+  permissionsQuery,
+  profileQuery,
+  userRolesQuery,
+} from "../../lib/queries";
+import { hasJobStaffRole } from "../auth/internal-capabilities";
+import type { JsonCalendarScope } from "../json-planning/contracts";
 import { db } from "../../lib/supabase";
 import {
   calendarAssignmentsQuery,
@@ -587,6 +595,12 @@ type PersonalEditorDraft = {
 const noCalendarWindow = { from: "", to: "" };
 
 /** Combine separately authorized calendar sources and display them in the selected IANA zone. */
+const CalendarPlanningTool = lazy(() =>
+  import("../json-planning/calendar-tool").then(({ CalendarPlanningTool }) => ({
+    default: CalendarPlanningTool,
+  })),
+);
+
 export function CalendarPage() {
   const { t, i18n } = useTranslation();
   const confirmText = useTranslation("calendarConfirmation").t;
@@ -612,6 +626,7 @@ export function CalendarPage() {
   const profile = useQuery(profileQuery(session!.user.id));
   const calendarColors = useQuery(calendarColorsQuery(session!.user.id));
   const actor = session!.user.id;
+  const roles = useQuery(userRolesQuery(actor));
   const assignment = calendarParams.get("assignment");
   const [global, setGlobal] = useState(false);
   const publicationText = useTranslation("calendarPublications").t;
@@ -730,6 +745,10 @@ export function CalendarPage() {
   const canManageGlobal =
     !permissions.isError &&
     permissions.data?.includes("courses.manage") === true;
+  const jsonScopes: JsonCalendarScope[] = ["personal"];
+  if (roles.isSuccess && hasJobStaffRole(roles.data))
+    jsonScopes.push("availability");
+  if (canManageGlobal) jsonScopes.push("global");
   if (globalDraft && !canManageGlobal) setGlobalDraft(undefined);
   // FullCalendar can emit drag and click for the same ending pointer event.
   const selectedPointer = useRef<Event>(null);
@@ -1118,6 +1137,16 @@ export function CalendarPage() {
         action={
           (!global || canManageGlobal) && (
             <div className="calendar-heading-actions">
+              {online && session && (
+                <Suspense fallback={null}>
+                  <CalendarPlanningTool
+                    session={session}
+                    scopes={jsonScopes}
+                    initialScope={global ? "global" : "personal"}
+                    zone={zone}
+                  />
+                </Suspense>
+              )}
               {!global && (
                 <Button
                   onClick={() => openPersonalEditor({})}

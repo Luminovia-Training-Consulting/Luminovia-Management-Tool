@@ -1,0 +1,51 @@
+.company-change-form,
+.company-change-review {
+  display: grid;
+  gap: var(--flow-gap);
+}
+
+.company-change-form fieldset,
+.company-change-review fieldset {
+  min-inline-size: 0;
+  display: grid;
+  gap: 0.8rem;
+  padding: clamp(0.75rem, 3vw, 1.15rem);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+}
+
+.company-change-form legend {
+  padding-inline: 0.4rem;
+  font-weight: 650;
+}
+
+.company-change-fields {
+  display: grid;
+  gap: 0.65rem;
+}
+
+.company-change-session {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
+  align-items: end;
+  gap: 0.65rem;
+}
+
+.company-change-session input {
+  min-inline-size: 0;
+  max-inline-size: 100%;
+}
+
+.company-change-remove {
+  grid-column: 1 / -1;
+  justify-self: start;
+}
+
+.company-change-price {
+  display: grid;
+  gap: 0.3rem;
+}
+
+.company-change-requests {
+  border-inline-start: 4px solid var(--accent-blue);
+}

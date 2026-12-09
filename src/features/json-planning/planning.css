@@ -1,0 +1,47 @@
+.json-planning,
+.json-planning-sessions {
+  display: grid;
+  min-inline-size: 0;
+  gap: 1rem;
+}
+
+.json-planning-actions,
+.json-planning-target {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6rem 1rem;
+  align-items: end;
+}
+
+.json-planning-target {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.json-planning-target dd {
+  margin-inline-start: 0;
+}
+
+.json-planning-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
+  align-items: end;
+  gap: 0.75rem;
+}
+
+.json-planning textarea[spellcheck="false"] {
+  font-family: var(--font-mono, monospace);
+  white-space: pre;
+  max-inline-size: 100%;
+}
+
+.json-planning-sessions {
+  border: 1px solid var(--border);
+  border-radius: 0.8rem;
+  padding: 1rem;
+  margin: 0;
+}
+
+.json-planning-sessions > .button {
+  justify-self: start;
+}

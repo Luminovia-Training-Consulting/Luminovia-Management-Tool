@@ -1010,6 +1010,11 @@ export function ClientPortalPage() {
         <Button asChild variant="secondary">
           <Link to="/courses">{common("myCourses")}</Link>
         </Button>
+        {access.data.can_request && (
+          <Button asChild variant="secondary">
+            <Link to="/changes">{common("assignmentChanges")}</Link>
+          </Button>
+        )}
         <Button asChild variant="secondary">
           <Link
             to={
