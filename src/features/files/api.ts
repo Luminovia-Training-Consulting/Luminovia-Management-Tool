@@ -428,12 +428,15 @@ function downloadFile(
   body: Record<string, unknown>,
   caller?: AbortSignal,
   mode?: "scorm-download" | "h5p-download" | "peer-feedback-download",
+  expectedSession?: Session,
 ): Promise<Blob> {
   return withTransferDeadline(
     caller,
     protectedDownloadTimeout,
     async (signal) => {
       const session = await requireSession(signal);
+      if (expectedSession && !matchesNativeSession(expectedSession, session))
+        throw new Error("account_changed");
       const path = mode ? `${endpoint()}?mode=${mode}` : endpoint();
       const response = await fetch(path, {
         method: "POST",
@@ -562,11 +565,14 @@ export async function downloadDocument(
   id: string,
   versionId?: string | null,
   signal?: AbortSignal,
+  expectedSession?: Session,
 ) {
   if (versionId === null) throw new Error("file_not_clean");
   return downloadFile(
     { action: "download", id, version_id: versionId },
     signal,
+    undefined,
+    expectedSession,
   );
 }
 

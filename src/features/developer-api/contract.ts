@@ -62,6 +62,11 @@ import {
 import { accountingPaths } from "./accounting-contract.ts";
 import { courseTemplatePlanningBudgetSchema } from "../operations/course-building-block-schema.ts";
 import {
+  courseJsonExportResponseSchema,
+  courseJsonImportPayloadSchema,
+  courseJsonImportReceiptSchema,
+} from "../operations/course-json-package.ts";
+import {
   assignmentCustomerMode,
   assignmentCustomerSettingsSchema,
   organisationAssignmentCustomerMode,
@@ -957,6 +962,25 @@ const courseRunRequest = {
   }),
   required: ["template_id", "sessions"],
 };
+const courseJsonSelectors = ["p_template_id", "p_run_id", "p_job_id"] as const;
+const courseJsonExportOptions = {
+  p_include_budget: boolean,
+  p_include_materials: boolean,
+  p_include_assignee: {
+    ...boolean,
+    default: false,
+    description:
+      "For a job export, include the exact display name of a single active lecturer confirmed for the whole assignment.",
+  },
+};
+const courseJsonExport = rpc(
+  "native_course_json_export",
+  "Courses",
+  "Prepare a portable course or job JSON export",
+  "Requires current internal admin or management access with courses.manage. Send one template, course run or job ID and null for the other two IDs. Jobs also require jobs.manage. Set both budget and material flags explicitly. Planning budgets and compensation follow current management and finance permissions. organisation_name identifies the company associated with the selected source, where available. Requested material references support authorised downloads of their exact bytes. The optional assignee contains an exact display name only. The package excludes account identifiers, learner records, chat, attendance and financial transactions.",
+  courseJsonExportOptions,
+  z.toJSONSchema(courseJsonExportResponseSchema),
+);
 const readinessRun = { p_course_run_id: uuid };
 const clientRequestStatus = { enum: ["submitted", "published", "cancelled"] };
 const clientRequestFields = {
@@ -2007,6 +2031,73 @@ const nativePaths = {
     "Requires course management permission or the authorised company role for its own template. Returns a planning amount, the original currency and an optional rate basis. An omitted rate basis means a fixed total. Returns null for an unavailable budget. The planning default does not change accepted fees.",
     { p_template_id: uuid },
     z.toJSONSchema(courseTemplatePlanningBudgetSchema.nullable()),
+  ),
+  "/rest/v1/rpc/course_json_export": {
+    get: {
+      operationId: "readCourseJsonExport",
+      tags: ["Courses"],
+      summary: "Read the manifest for one portable course or job JSON export",
+      description:
+        "Requires internal admin or management access with courses.manage. Supply exactly one of the three source IDs. Job exports also require jobs.manage. Optional disclosure flags default to false and still require current permissions.",
+      parameters: [
+        ...courseJsonSelectors.map((name) => ({
+          in: "query",
+          name,
+          schema: uuid,
+        })),
+        ...Object.entries(courseJsonExportOptions).map(([name, schema]) => ({
+          in: "query",
+          name,
+          schema: { default: false, ...schema },
+        })),
+      ],
+      responses: courseJsonExport.post.responses,
+    },
+    post: {
+      ...courseJsonExport.post,
+      requestBody: {
+        required: true,
+        content: json({
+          oneOf: courseJsonSelectors.map((selected) => ({
+            ...object({
+              ...Object.fromEntries(
+                courseJsonSelectors.map((key) => [
+                  key,
+                  key === selected ? uuid : { type: "null" },
+                ]),
+              ),
+              ...courseJsonExportOptions,
+            }),
+            required: [
+              ...courseJsonSelectors,
+              "p_include_budget",
+              "p_include_materials",
+            ],
+          })),
+        }),
+      },
+    },
+  },
+  "/rest/v1/rpc/import_course_json": rpc(
+    "native_import_course_json",
+    "Courses",
+    "Create a course or job from reviewed JSON",
+    "Requires current internal admin or management access with courses.manage. Offers also require jobs.manage and a selected active destination company. Commercial fields follow current finance permissions. Marketplace offers require pricing and terms. Unbilled company staffing requires a linked course. Prepare attachments through the authenticated file gateway and submit their exact validated destination version IDs and SHA-256 hashes under materials. Publication uses the current marketplace and assignment eligibility rules. An explicitly supplied offer.assignee.display_name must resolve to one active lecturer. Repeat the same destination, payload and publication choice with the original request ID to recover its receipt after an interrupted response.",
+    {
+      ...idempotency,
+      p_organisation_id: {
+        ...nullableUuid,
+        description:
+          "Choose the authorised destination company by ID. The package’s organisation_name is a reference for review. Use null only for eligible unassigned records.",
+      },
+      p_payload: z.toJSONSchema(courseJsonImportPayloadSchema, { io: "input" }),
+      p_publish: {
+        ...boolean,
+        description:
+          "Use false to create a draft or true to publish a complete offer. With true, assignment requires an explicit offer.assignee in the submitted payload.",
+      },
+    },
+    z.toJSONSchema(courseJsonImportReceiptSchema),
   ),
   "/rest/v1/rpc/organisation_assignment_customer_settings": rpc(
     "native_organisation_assignment_customer_settings",

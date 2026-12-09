@@ -3,6 +3,11 @@ import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
 import { internalInstallationBrand } from "../../lib/installation-brand";
+import {
+  courseJsonExportResponseSchema,
+  courseJsonImportPayloadSchema,
+  courseJsonImportReceiptSchema,
+} from "../operations/course-json-package";
 import { portalOpenApi } from "./contract";
 import { isDocumentedRequest } from "./test/internal-explorer";
 
@@ -10,6 +15,7 @@ const backend = "https://portal.example.invalid";
 const paths = portalOpenApi(backend, false).paths as Record<
   string,
   {
+    get?: unknown;
     post: {
       requestBody: { content: Record<string, { schema: unknown }> };
       responses: Record<string, unknown>;
@@ -907,6 +913,119 @@ describe("offer allocation contracts", () => {
         p_payload: { ...base, gross_amount: 10, gross_total_amount: 10 },
       }).success,
     ).toBe(false);
+  });
+});
+
+describe("portable course and job JSON transfer", () => {
+  const exportPath = "/rest/v1/rpc/course_json_export";
+  const importPath = "/rest/v1/rpc/import_course_json";
+
+  it("documents exactly one source, budget and material flags and an optional assignee", () => {
+    const schema = z.fromJSONSchema(
+      requestSchema(exportPath) as Parameters<typeof z.fromJSONSchema>[0],
+    );
+    const selectors = ["p_template_id", "p_run_id", "p_job_id"];
+    const id = "90000000-0000-4000-8000-000000000001";
+    const options = { p_include_budget: true, p_include_materials: true };
+    for (const selector of selectors) {
+      const request = Object.fromEntries(
+        selectors.map((key) => [key, key === selector ? id : null]),
+      );
+      expect(
+        schema.safeParse({ ...request, ...options, p_include_assignee: false })
+          .success,
+      ).toBe(true);
+      expect(schema.safeParse({ ...request, ...options }).success).toBe(true);
+      expect(schema.safeParse(request).success).toBe(false);
+      expect(schema.safeParse({ [selector]: id, ...options }).success).toBe(
+        false,
+      );
+    }
+    const job = {
+      p_template_id: null,
+      p_run_id: null,
+      p_job_id: id,
+      ...options,
+    };
+    expect(schema.safeParse({ ...job, p_include_assignee: true }).success).toBe(
+      true,
+    );
+    expect(
+      schema.safeParse({ ...job, p_include_assignee: "true" }).success,
+    ).toBe(false);
+    expect(requestSchema(exportPath).oneOf).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          required: [...selectors, ...Object.keys(options)],
+          properties: expect.objectContaining({
+            p_include_assignee: expect.objectContaining({
+              type: "boolean",
+              default: false,
+            }),
+          }),
+        }),
+      ]),
+    );
+    expect(schema.safeParse({}).success).toBe(false);
+    expect(schema.safeParse({ ...job, p_run_id: id }).success).toBe(false);
+    expect(paths[exportPath].post.responses["200"]).toMatchObject({
+      content: {
+        "application/json": {
+          schema: z.toJSONSchema(courseJsonExportResponseSchema),
+        },
+      },
+    });
+    expect(paths[exportPath].get).toMatchObject({
+      parameters: expect.arrayContaining(
+        selectors.map((name) => ({
+          in: "query",
+          name,
+          schema: { type: "string", format: "uuid" },
+        })),
+      ),
+      responses: { "200": paths[exportPath].post.responses["200"] },
+    });
+  });
+
+  it("documents the shared payload, explicit publication and retryable receipt internally", () => {
+    expect(requestSchema(importPath)).toMatchObject({
+      required: ["p_request_id", "p_organisation_id", "p_payload", "p_publish"],
+      properties: {
+        p_request_id: { type: "string", format: "uuid" },
+        p_organisation_id: {
+          type: ["string", "null"],
+          format: "uuid",
+          description: expect.stringContaining("organisation_name"),
+        },
+        p_payload: z.toJSONSchema(courseJsonImportPayloadSchema, {
+          io: "input",
+        }),
+        p_publish: {
+          type: "boolean",
+          description: expect.stringContaining("explicit offer.assignee"),
+        },
+      },
+    });
+    expect(paths[importPath].post.responses["200"]).toMatchObject({
+      content: {
+        "application/json": {
+          schema: z.toJSONSchema(courseJsonImportReceiptSchema),
+        },
+      },
+    });
+    expect(paths[importPath].post.responses).toHaveProperty("409");
+    for (const edition of [
+      "customer-managed",
+      "customer-self-hosted",
+    ] as const) {
+      const document = portalOpenApi(backend, true, {
+        ...internalInstallationBrand,
+        edition,
+        installationId: "90000000-0000-4000-8000-000000000000",
+      });
+      expect(document.paths).not.toHaveProperty(exportPath);
+      expect(document.paths).not.toHaveProperty(importPath);
+    }
   });
 });
 

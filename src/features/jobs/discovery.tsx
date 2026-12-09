@@ -18,8 +18,15 @@ import {
 } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { useAuth } from "../auth/auth-context";
-import { hasJobStaffRole } from "../auth/internal-capabilities";
-import { topicsQuery, userRolesQuery } from "../../lib/queries";
+import {
+  hasCourseJsonTransferRole,
+  hasJobStaffRole,
+} from "../auth/internal-capabilities";
+import {
+  permissionsQuery,
+  topicsQuery,
+  userRolesQuery,
+} from "../../lib/queries";
 import { useOnline } from "../../lib/online";
 import { Button } from "../../components/ui/button";
 import { Dialog } from "../../components/ui/dialog";
@@ -51,6 +58,7 @@ import {
   saveJobView,
 } from "./discovery-api";
 import "./discovery-i18n";
+import "../operations/course-json-transfer-i18n";
 import "./discovery.css";
 
 declare const __PORTAL_INTERNAL_EDITION__: boolean;
@@ -576,6 +584,19 @@ export function JobDiscovery() {
   const roles = useQuery(userRolesQuery(actor));
   const online = useOnline();
   const staff = roles.isSuccess && hasJobStaffRole(roles.data);
+  const canReviewJson =
+    __PORTAL_INTERNAL_EDITION__ &&
+    roles.isSuccess &&
+    hasCourseJsonTransferRole(roles.data);
+  const permissions = useQuery({
+    ...permissionsQuery(actor),
+    enabled: canReviewJson,
+  });
+  const canImportJson =
+    canReviewJson &&
+    permissions.isSuccess &&
+    permissions.data.includes("courses.manage") &&
+    permissions.data.includes("jobs.manage");
   const [params, setParams] = useSearchParams();
   const search = params.toString();
   const [editorRevision, resetViewEditor] = useState(0);
@@ -657,7 +678,19 @@ export function JobDiscovery() {
     );
   return (
     <>
-      <PageHeading title={t("title")} description={t("help")} />
+      <PageHeading
+        title={t("title")}
+        description={t("help")}
+        action={
+          canImportJson && (
+            <Button asChild variant="secondary">
+              <Link to="/courses?courseJson=import">
+                {common("courseJsonTransfer:importTitle")}
+              </Link>
+            </Button>
+          )
+        }
+      />
       {sickDayReleased && <Notice>{common("sickDay:released")}</Notice>}
       <div className="result-tools">
         <p className="result-filter-context" role="status">

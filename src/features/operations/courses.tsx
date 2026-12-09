@@ -64,10 +64,14 @@ import {
   topicsQuery,
   userRolesQuery,
 } from "../../lib/queries";
-import { hasTeachingRole } from "../auth/internal-capabilities";
+import {
+  hasCourseJsonTransferRole,
+  hasTeachingRole,
+} from "../auth/internal-capabilities";
 import { canOpenPortalMaterials } from "../learning/portal-audience";
 import { calendarCourseSchedule } from "../../lib/course-calendar-link";
 import { db } from "../../lib/supabase";
+import { portalInternalEdition } from "../../lib/installation-brand";
 import {
   dateTime,
   zonedInstantForScheduleEdit,
@@ -119,6 +123,17 @@ import { PublishOfferDraft } from "../jobs/publish-draft";
 import { trainingBlockReviewQuery } from "../training-block-import/api";
 
 import { courseTemplateFormSchema as templateSchema } from "./course-building-block-schema";
+
+const CourseJsonImportTool = lazy(() =>
+  import("./course-json-transfer").then(({ CourseJsonImportTool }) => ({
+    default: CourseJsonImportTool,
+  })),
+);
+const CourseJsonExportTool = lazy(() =>
+  import("./course-json-transfer").then(({ CourseJsonExportTool }) => ({
+    default: CourseJsonExportTool,
+  })),
+);
 
 const CourseCreatorDraftLibrary = lazy(() =>
   import("./course-creator-drafts").then(({ CourseCreatorDraftLibrary }) => ({
@@ -359,6 +374,11 @@ export function CoursesPage() {
     manage && (permissions.data?.includes("jobs.manage") ?? false);
   const roles = useQuery(userRolesQuery(actor));
   const scopeReady = permissions.isSuccess && roles.isSuccess;
+  const canTransferJson =
+    portalInternalEdition &&
+    scopeReady &&
+    manage &&
+    hasCourseJsonTransferRole(roles.data);
   const companyViewer = !manage && roles.data?.includes("client");
   // Compound accounts can also receive course access through their independent
   // teaching, enrolment or administrative roles.
@@ -412,6 +432,21 @@ export function CoursesPage() {
     "schedule" | "organisation" | "delivery"
   >();
   const [params, setParams] = useSearchParams();
+  const courseJsonImportRoute =
+    canTransferJson && params.get("courseJson") === "import";
+  const showPlanning = planningOpen || courseJsonImportRoute;
+
+  function dismissJsonImportRoute() {
+    setPlanningOpen(true);
+    setParams(
+      (current) => {
+        const updated = new URLSearchParams(current);
+        updated.delete("courseJson");
+        return updated;
+      },
+      { replace: true },
+    );
+  }
   const creatorText = useTranslation("courseCreator").t;
   const creatorRoute = params.get("creator");
   const requestedCreatorId = courseCreatorDraftId.safeParse(creatorRoute).data;
@@ -1473,9 +1508,9 @@ export function CoursesPage() {
                 <Button
                   type="button"
                   variant="secondary"
-                  aria-expanded={planningOpen}
+                  aria-expanded={showPlanning}
                   aria-controls="course-catalogue-planning"
-                  onClick={() => setPlanningOpen(!planningOpen)}
+                  onClick={() => setPlanningOpen(!showPlanning)}
                 >
                   <CalendarDays size={16} aria-hidden="true" />
                   {planningLabel}
@@ -1488,12 +1523,23 @@ export function CoursesPage() {
           <section
             id="course-catalogue-planning"
             className="course-planning-panel"
-            hidden={!planningOpen}
+            hidden={!showPlanning}
             aria-label={planningLabel}
           >
-            {planningOpen && (
+            {showPlanning && (
               <>
                 <div className="course-tools-actions">
+                  {canTransferJson && session && (
+                    <Suspense fallback={null}>
+                      <CourseJsonImportTool
+                        session={session}
+                        organisations={planningOrganisations}
+                        canManageOffers={canPrepareOffer}
+                        routeOpen={courseJsonImportRoute}
+                        onRouteClose={dismissJsonImportRoute}
+                      />
+                    </Suspense>
+                  )}
                   {manage && tab === "runs" && (
                     <Button
                       variant="secondary"
@@ -2553,6 +2599,16 @@ export function CoursesPage() {
                     {t("edit")}
                   </Button>
                 )}
+                {canTransferJson && session && (
+                  <Suspense fallback={null}>
+                    <CourseJsonExportTool
+                      key={templateDetail.id}
+                      session={session}
+                      title={templateDetail.title}
+                      templateId={templateDetail.id}
+                    />
+                  </Suspense>
+                )}
                 {manage && (
                   <PermanentDeleteAction
                     shortLabel
@@ -2734,6 +2790,16 @@ export function CoursesPage() {
                 <Button disabled={!online} onClick={() => editRun(detail)}>
                   {t("edit")}
                 </Button>
+              )}
+              {canTransferJson && session && (
+                <Suspense fallback={null}>
+                  <CourseJsonExportTool
+                    key={detail.id}
+                    session={session}
+                    title={findTemplate(detail)?.title ?? t("courses")}
+                    runId={detail.id}
+                  />
+                </Suspense>
               )}
               {manage ? (
                 <CourseActionDisclosure>

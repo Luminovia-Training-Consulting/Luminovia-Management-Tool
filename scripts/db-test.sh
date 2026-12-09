@@ -7,6 +7,8 @@ node scripts/db-rpc-tests.mjs
 node scripts/lecturer-expenses-db-tests.mjs
 node scripts/assignment-finance-export-db-tests.mjs
 node scripts/course-creator-db-tests.mjs
+node scripts/course-json-import-db-tests.mjs
+node scripts/course-json-offer-db-tests.mjs
 node scripts/course-series-db-tests.mjs
 node scripts/academy-lms-packages-db-tests.mjs
 node scripts/course-bulk-archive-db-tests.mjs

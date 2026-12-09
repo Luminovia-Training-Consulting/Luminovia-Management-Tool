@@ -1,0 +1,85 @@
+.course-json-transfer,
+.course-json-preview {
+  display: grid;
+  gap: var(--flow-gap);
+}
+
+.course-json-transfer input[type="file"] {
+  max-inline-size: 100%;
+}
+
+.course-json-preview {
+  padding: clamp(0.9rem, 3vw, 1.4rem);
+  border: 1px solid var(--line);
+  border-block-start: 3px solid var(--accent-blue);
+  border-radius: var(--radius);
+  background: var(--surface-raised);
+  overflow-wrap: anywhere;
+}
+
+.course-json-transfer h3,
+.course-json-transfer h4,
+.course-json-transfer p,
+.course-json-transfer dl,
+.course-json-transfer dd {
+  margin: 0;
+}
+
+.course-json-facts {
+  display: grid;
+  gap: 0.75rem 1rem;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
+}
+
+.course-json-facts dt {
+  color: var(--muted);
+  font-size: 0.9rem;
+}
+
+.course-json-facts dd {
+  font-weight: 600;
+}
+
+.course-json-copy {
+  grid-template-columns: minmax(0, 1fr);
+  display: grid;
+  gap: 0.75rem;
+  margin-top: 0.65rem;
+  white-space: pre-wrap;
+}
+
+.course-json-list {
+  margin-block: 0.5rem 0;
+  padding-inline-start: 1.45rem;
+}
+
+.course-json-list li + li {
+  margin-block-start: 0.35rem;
+}
+
+.course-json-offer {
+  display: grid;
+  gap: 0.5rem;
+}
+
+.course-json-check {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.6rem;
+  padding: 0.75rem 0.9rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--surface-raised);
+}
+
+.course-json-check input {
+  flex: 0 0 auto;
+  margin: 0.2em 0 0;
+}
+
+.course-json-check small {
+  display: block;
+  color: var(--muted);
+  font-size: 0.9rem;
+  line-height: 1.5;
+}

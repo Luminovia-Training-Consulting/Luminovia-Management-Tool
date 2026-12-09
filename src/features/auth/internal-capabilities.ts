@@ -16,3 +16,14 @@ export function hasJobStaffRole(roles: readonly string[] | undefined) {
     )
   );
 }
+
+/** Course packages may include unpublished planning and commercial details. */
+export function hasCourseJsonTransferRole(
+  roles: readonly string[] | undefined,
+) {
+  return Boolean(
+    roles?.some(
+      (role) => role === "owner" || role === "admin" || role === "management",
+    ),
+  );
+}

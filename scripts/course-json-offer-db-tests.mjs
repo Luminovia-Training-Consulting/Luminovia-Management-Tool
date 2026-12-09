@@ -1,0 +1,187 @@
+import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
+import { quoteSql as q, withTestDatabase } from "./testing/database.mjs";
+import { takeoverLecturerFixtures } from "./testing/takeover-fixtures.mjs";
+
+await withTestDatabase("course_json_offers", async ({ sql, actor }) => {
+  const [admin, manager, lecturer, duplicate, company, customTopic] = Array.from(
+    { length: 6 },
+    randomUUID,
+  );
+  const roles = [
+    [admin, "admin"],
+    [manager, "management"],
+    [lecturer, "lecturer"],
+    [duplicate, "lecturer"],
+  ];
+  const instructor = "Fictional JSON Instructor";
+  await sql(`
+    insert into auth.users(id,email,email_confirmed_at) values
+      ${roles.map(([id]) => `(${q(id)},${q(id + "@example.invalid")},now())`).join(",")};
+    insert into public.user_roles(user_id,role) values
+      ${roles.map(([id, role]) => `(${q(id)},${q(role)})`).join(",")};
+    update public.profiles set display_name = ${q(instructor)} where id = ${q(lecturer)};
+    insert into public.organisations(id,name) values (${q(company)},'Fictional JSON company');
+    insert into public.topics(id,kind,label_de,label_en)
+      values (${q(customTopic)},'topic','JSON-Fachthema','JSON subject');
+    insert into private.compensation_policy(singleton,version,regular_percent,senior_percent,updated_by)
+      values (true,1,55,65,${q(admin)})
+      on conflict (singleton) do update set regular_percent=55,senior_percent=65;
+  `);
+  await takeoverLecturerFixtures(sql, [lecturer]);
+
+  const currency = "CHF";
+  const terms = "Fictional revised order terms.";
+  const requiredTopic = {
+    kind: "topic",
+    label_de: "JSON-Fachthema",
+    label_en: "JSON subject",
+  };
+  const coursePackage = (month, offer = {}) => ({
+    format: "luminovia.course",
+    version: 1,
+    course: {
+      title: "Fictional portable course",
+      description: "Shared course description",
+    },
+    run: {
+      time_zone: "Europe/Berlin",
+      delivery_type: "online",
+      sessions: [
+        {
+          starts_at: `2064-${month}-01T10:00:00+01:00`,
+          ends_at: `2064-${month}-01T12:00:00+01:00`,
+        },
+      ],
+    },
+    offer: {
+      linked_course: false,
+      audience: "marketplace",
+      terms,
+      requires_contract: false,
+      claim_deadline: "2063-12-01T10:00:00+01:00",
+      pricing: {
+        basis: "net",
+        amount: 125,
+        total_amount: 250,
+        currency,
+        rate_unit: "per_hour",
+      },
+      ...offer,
+    },
+  });
+  const rpc = (who, query) =>
+    actor(who, `select to_jsonb(public.${query})`, "aal2").then(JSON.parse);
+  const load = (value, { publish = false, who = admin, request = randomUUID() } = {}) =>
+    rpc(who, `import_course_json(${q(request)},${q(company)},${q(JSON.stringify(value))}::jsonb,${publish})`);
+  const dump = (job, { assignee = false, who = admin } = {}) =>
+    rpc(who, `course_json_export(null,null,${q(job)},false,false,${assignee})`);
+  const state = (job) =>
+    sql(`select status from public.jobs where id=${q(job)}`);
+
+  const draft = await load(coursePackage("01", { publication: "published" }));
+  assert.equal(await state(draft.job_id), "draft");
+  assert.equal(
+    await sql(`select count(*) from public.notifications where resource_id=${q(draft.job_id)}`),
+    "0",
+  );
+  const standalone = await dump(draft.job_id);
+  assert.equal(standalone.offer.linked_course, false);
+  assert.equal(standalone.offer.title, "Fictional portable course");
+  assert.equal(standalone.offer.description, "Shared course description");
+  assert.equal(standalone.offer.publication, "draft");
+  assert.equal(standalone.offer.terms, terms);
+  assert.equal(new Date(standalone.offer.claim_deadline).toISOString(), "2063-12-01T09:00:00.000Z");
+  await assert.rejects(load(coursePackage("01", { claim_deadline: "tomorrow" })), /course_json_offer_deadline_invalid/);
+  assert.deepEqual(standalone.offer.pricing, coursePackage("01").offer.pricing);
+  const published = await load(standalone, { publish: true });
+  assert.equal(await state(published.job_id), "published");
+  assert.equal((await dump(published.job_id)).offer.publication, "published");
+
+  const paid = coursePackage("02", {
+    linked_course: true,
+    title: "Fictional job-specific title",
+    terms: "Fictional custom terms.".padEnd(11995, "x") + " done",
+    topics: [requiredTopic],
+    pricing: {
+      basis: "gross",
+      amount: 400,
+      total_amount: 800,
+      currency,
+      rate_unit: "per_hour",
+      platform_percent: 36.5,
+    },
+  });
+  const linkedRequest = randomUUID();
+  const linked = await load(paid, { request: linkedRequest });
+  assert.deepEqual(await load(paid, { request: linkedRequest }), linked);
+  const linkedFile = await dump(linked.job_id);
+  assert.equal(linkedFile.offer.linked_course, true);
+  assert.equal(linkedFile.offer.title, paid.offer.title);
+  assert.equal(linkedFile.offer.terms, paid.offer.terms);
+  assert.deepEqual(linkedFile.offer.pricing, paid.offer.pricing);
+  assert.deepEqual(linkedFile.offer.topics, [requiredTopic]);
+  assert.deepEqual(linkedFile.course.topics ?? [], []);
+  await assert.rejects(dump(linked.job_id, { who: manager }), /42501/);
+  await sql(`
+    insert into public.course_sessions(course_run_id,starts_at,ends_at)
+    values (${q(linked.course_run_id)},'2064-02-02T09:00:00Z','2064-02-02T11:00:00Z');
+  `);
+  await assert.rejects(dump(linked.job_id), /course_json_offer_split_schedule_unsupported/);
+
+  const staffed = coursePackage("03", { assignee: { display_name: instructor } });
+  await assert.rejects(load(staffed), /course_json_assignee_publication_required/);
+  const staffedRequest = randomUUID();
+  const assignment = await load(staffed, { publish: true, request: staffedRequest });
+  assert.equal(await state(assignment.job_id), "filled");
+  assert.deepEqual(await load(staffed, { publish: true, request: staffedRequest }), assignment);
+  assert.deepEqual(
+    (await dump(assignment.job_id, { assignee: true })).offer.assignee,
+    { display_name: instructor },
+  );
+  assert.equal((await dump(assignment.job_id)).offer.assignee, undefined);
+  assert.equal(
+    await sql(`select count(*) from public.job_claims where job_id=${q(assignment.job_id)} and lecturer_id=${q(lecturer)} and status='confirmed'`),
+    "1",
+  );
+  const verifiedJobCount = await sql("select count(*) from public.jobs");
+  await assert.rejects(load(staffed, { publish: true }), /course_json_assignee_ineligible/);
+  assert.equal(await sql("select count(*) from public.jobs"), verifiedJobCount);
+  await sql(`update public.profiles set display_name = ${q(instructor)} where id = ${q(duplicate)}`);
+  await assert.rejects(
+    load(coursePackage("04", { assignee: { display_name: instructor } }), { publish: true }),
+    /course_json_assignee_unresolved/,
+  );
+  assert.equal(await sql("select count(*) from public.jobs"), verifiedJobCount);
+
+  const unavailable = coursePackage("05", { assignee: { display_name: "Unregistered lecturer" } });
+  await assert.rejects(load(unavailable, { publish: true }), /course_json_assignee_unresolved/);
+  assert.equal(await sql("select count(*) from public.jobs"), verifiedJobCount);
+
+  const grossStandalone = await load(
+    coursePackage("06", { pricing: paid.offer.pricing }),
+  );
+  assert.equal(await state(grossStandalone.job_id), "draft");
+  assert.equal(
+    await sql(`select count(*) from public.notifications where resource_id=${q(grossStandalone.job_id)}`),
+    "0",
+  );
+  const grossStandaloneFile = await dump(grossStandalone.job_id);
+  assert.equal(grossStandaloneFile.offer.linked_course, false);
+  assert.deepEqual(grossStandaloneFile.offer.pricing, paid.offer.pricing);
+
+  await sql(`insert into private.company_lecturers(organisation_id,lecturer_id) values(${q(company)},${q(lecturer)})`);
+  const internal = await load(
+    coursePackage("07", { linked_course: true, audience: "company", pricing: null }),
+    { publish: true },
+  );
+  assert.equal(await state(internal.job_id), "published");
+  const internalFile = await dump(internal.job_id);
+  assert.equal(internalFile.offer.audience, "company");
+  assert.equal(internalFile.offer.pricing ?? null, null);
+  assert.equal(
+    await sql(`select count(*) from private.job_commission_offers where job_id=${q(internal.job_id)}`),
+    "0",
+  );
+  console.log("Portable offers, private pricing, native publication and optional assignment verified.");
+});

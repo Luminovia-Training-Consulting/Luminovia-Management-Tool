@@ -32,7 +32,10 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { CalendarDays, CheckCircle2, ChevronLeft, MapPin } from "lucide-react";
 import { useAuth } from "../auth/auth-context";
-import { hasTeachingRole } from "../auth/internal-capabilities";
+import {
+  hasCourseJsonTransferRole,
+  hasTeachingRole,
+} from "../auth/internal-capabilities";
 import { db } from "../../lib/supabase";
 import { dateTime, dateTimeRange, money } from "../../lib/dates";
 import type { Job } from "../../lib/types";
@@ -70,6 +73,14 @@ const ImportedBlockDocuments = lazy(() =>
 
 const OfferDeliverySummary = lazy(
   () => import("../training/offer-delivery-summary"),
+);
+
+const CourseJsonExport = lazy(() =>
+  import("../operations/course-json-transfer").then(
+    ({ CourseJsonExportTool }) => ({
+      default: CourseJsonExportTool,
+    }),
+  ),
 );
 
 const TrainingAssignmentCompensation = lazy(() =>
@@ -289,6 +300,14 @@ export function JobDetail() {
       </>
     );
   const companyDispatchOnly = job.dispatch_only === true;
+  const canExportJson =
+    __PORTAL_INTERNAL_EDITION__ &&
+    ordinaryJob &&
+    roles.isSuccess &&
+    hasCourseJsonTransferRole(roles.data) &&
+    permissions.isSuccess &&
+    permissions.data.includes("courses.manage") &&
+    permissions.data.includes("jobs.manage");
   const personalAssignment =
     !companyDispatchOnly && teaching && ownClaim?.status === "confirmed"
       ? ownClaim
@@ -360,6 +379,16 @@ export function JobDetail() {
               <h1>{job.title}</h1>
               <JobDetailLabels actor={session!.user.id} job={job} />
             </div>
+            {canExportJson && (
+              <Suspense fallback={null}>
+                <CourseJsonExport
+                  session={session!}
+                  title={job.title}
+                  jobId={job.id}
+                  includeCourseMaterials
+                />
+              </Suspense>
+            )}
           </div>
           {!companyDispatchOnly && (
             <JobRelatedNavigation
