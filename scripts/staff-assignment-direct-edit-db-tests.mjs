@@ -291,7 +291,10 @@ await withTestDatabase(
       "PASS Existing calendar commitments, retained attendance and protected status reject the whole edit",
     );
 
-    const { amount, total_amount, customer_name, ...commissionInput } = draft;
+    const commissionInput = { ...draft };
+    delete commissionInput.amount;
+    delete commissionInput.total_amount;
+    delete commissionInput.customer_name;
     const commission = await rpc(admin, "create_commission_job", [
       q(organisation),
       json({
