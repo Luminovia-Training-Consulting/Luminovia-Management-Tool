@@ -171,6 +171,11 @@ export function JobDetail() {
   const roles = useQuery(userRolesQuery(session!.user.id));
   const teaching = roles.isSuccess && hasTeachingRole(roles.data);
   const administrator = roles.isSuccess && roles.data.includes("admin");
+  // Keep the entry point within the same staff boundary as a direct correction.
+  const canCorrectAssignment =
+    (administrator || (roles.isSuccess && roles.data.includes("management"))) &&
+    permissions.isSuccess &&
+    permissions.data.includes("jobs.manage");
   const canClaim =
     teaching ||
     (administrator &&
@@ -395,7 +400,24 @@ export function JobDetail() {
               actor={session!.user.id}
               jobId={job.id}
               afterWorkspace={
-                <div className="job-detail-edit" ref={setEditButtonTarget} />
+                <>
+                  <div className="job-detail-edit" ref={setEditButtonTarget} />
+                  {job.status === "filled" && canCorrectAssignment && (
+                    <Button asChild variant="secondary">
+                      <Link
+                        to={{
+                          pathname: "/changes",
+                          search: new URLSearchParams({
+                            job: job.id,
+                            new: "1",
+                          }).toString(),
+                        }}
+                      >
+                        {lifeText("correctAssignment")}
+                      </Link>
+                    </Button>
+                  )}
+                </>
               }
             />
           )}

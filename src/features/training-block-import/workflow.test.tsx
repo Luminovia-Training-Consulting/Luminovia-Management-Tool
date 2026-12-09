@@ -23,13 +23,19 @@ const mocks = vi.hoisted(() => ({
   download: vi.fn(),
   saveBlob: vi.fn(),
   from: vi.fn(),
+  rpc: vi.fn(),
   imported: vi.fn(),
   planning: vi.fn(),
   reviewDetail: vi.fn(),
   bindInternal: vi.fn(),
 }));
 vi.mock("../../lib/blob-download", () => ({ saveBlob: mocks.saveBlob }));
-vi.mock("../../lib/supabase", () => ({ db: () => ({ from: mocks.from }) }));
+vi.mock("../../lib/supabase", () => ({
+  db: () => ({ from: mocks.from, rpc: mocks.rpc }),
+}));
+vi.mock("../auth/auth-context", () => ({
+  useAuth: () => ({ session: { user: { id: "admin" } } }),
+}));
 vi.mock("./package", () => ({
   readTrainingBlockPackage: mocks.read,
   verifyTrainingBlockFiles: vi.fn(),
@@ -421,6 +427,80 @@ describe("reviewed training block workflow", () => {
       }
     },
   );
+
+  it("uses the current booking and native reviewed handover for a filled block", async () => {
+    const user = userEvent.setup();
+    mocks.rpc.mockImplementation((name: string) => {
+      if (name === "job_lifecycle") {
+        return {
+          abortSignal: async () => ({
+            error: null,
+            data: {
+              can_manage: true,
+              version: 7,
+              replaceable_claim_ids: ["claim-a"],
+              claims: [
+                {
+                  id: "claim-a",
+                  status: "confirmed",
+                  lecturer_name: "Bisherige Lehrkraft",
+                },
+              ],
+            },
+          }),
+        };
+      }
+      if (name === "job_replacement_candidates") {
+        return Promise.resolve({
+          error: null,
+          data: [
+            {
+              id: "lecturer-b",
+              name: "Neue Lehrkraft",
+              eligibility: "eligible",
+              terms_version: 3,
+            },
+          ],
+        });
+      }
+      return Promise.resolve({
+        error: null,
+        data: { status: "confirmed", claim_id: "claim-b" },
+      });
+    });
+    show(
+      <TrainingBlockManagement
+        actor="admin"
+        detail={{ ...detail, management: true, status: "filled" }}
+      />,
+    );
+    await user.click(
+      await screen.findByRole("button", { name: "Dozent:in wechseln" }),
+    );
+    await user.selectOptions(
+      await screen.findByLabelText("Dozent:in", { exact: true }),
+      "lecturer-b",
+    );
+    await user.type(
+      screen.getByLabelText("Grund für den Wechsel"),
+      "Wechsel abgestimmt",
+    );
+    await user.click(
+      screen.getByRole("button", { name: "Dozentenwechsel bestätigen" }),
+    );
+    await waitFor(() =>
+      expect(mocks.rpc).toHaveBeenCalledWith(
+        "replace_job_lecturer",
+        expect.objectContaining({
+          p_claim_id: "claim-a",
+          p_lecturer_id: "lecturer-b",
+          p_expected_job_version: 7,
+          p_terms_version: 3,
+          p_reason: "Wechsel abgestimmt",
+        }),
+      ),
+    );
+  });
 
   it("downloads only the exact authorized document version", async () => {
     const user = userEvent.setup();

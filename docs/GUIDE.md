@@ -4010,6 +4010,10 @@ After management applies a shared schedule change, enrolled learners can open th
 
 **English.** Company contacts can propose new dates for their shared courses. Management coordinates the submitted request and asks each affected lecturer for consent. New proposals preserve the lecturers’ agreed terms and fees. Earlier amendments remain in the history.
 
+**Deutsch.** In **Kurse → Kurs ansehen** lassen sich Kursvorlage, Durchführung und die Verwaltungsaktionen jedes verknüpften Auftrags öffnen. Admin und Management können bei einem geeigneten bestätigten Einzelauftrag eine Korrektur mit Begründung direkt anwenden. Ein fehlgebuchter künftiger Termin kann einzeln entfallen. Bei Tagessätzen, Stundensätzen und Unterrichtseinheiten berechnet das Portal die Differenz aus dem korrigierten Zeitplan und der vereinbarten Abrechnungseinheit. Bei Pauschalen übernimmt das Portal den vereinbarten Betrag. Mit entsprechender Finanzberechtigung ist auch eine eigenständige Honorarkorrektur möglich. Die Historie zeigt die Buchung, die Werte vor und nach der Korrektur sowie die verantwortliche Person. Für Firmenkontakte gilt der Antragsweg über die Verwaltung.
+
+**English.** **Courses → View course** opens the template, course run, and management actions for each linked offer. Administrators and management can apply a reasoned correction to an eligible confirmed single-position assignment. They can retire an erroneous future session. For daily, hourly, and teaching-unit rates, the portal calculates the difference using the corrected schedule and agreed billing unit. Schedule-only corrections carry forward fixed totals and previously negotiated adjustments. Staff with finance permission can also correct the fee as a separate action. The history records the assignment, before and after values, and the staff member who applied the correction. Company contacts submit requests for management to coordinate.
+
 Commissioned net changes require gross-finance authority, retain the original
 currency and customer charge, and preserve the original claim and revenue
 records. An eligible later invoice uses the jointly accepted amount and stores

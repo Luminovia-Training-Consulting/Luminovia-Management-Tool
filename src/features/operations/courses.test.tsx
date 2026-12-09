@@ -1854,6 +1854,112 @@ it("opens a saved offer draft for editing and publication review", async () => {
   ).not.toBeInTheDocument();
 });
 
+it("opens the linked template and teaching dates directly from the course", async () => {
+  const user = userEvent.setup();
+  renderCourses({ runs: [run], path: `/courses?run=${runId}` });
+  let order = within(
+    await screen.findByRole("dialog", { name: template.title }),
+  );
+  await user.click(
+    order.getByRole("button", { name: "Kursvorlage bearbeiten" }),
+  );
+  const templateForm = within(
+    await screen.findByRole("dialog", { name: "Bearbeiten" }),
+  );
+  expect(
+    await templateForm.findByRole("textbox", { name: "Titel" }),
+  ).toHaveValue(template.title);
+  await user.keyboard("{Escape}");
+  order = within(await screen.findByRole("dialog", { name: template.title }));
+  await user.click(
+    order.getByRole("button", { name: "Unterrichtstermine bearbeiten" }),
+  );
+  const runForm = within(
+    await screen.findByRole("dialog", { name: "Bearbeiten" }),
+  );
+  expect(await runForm.findByLabelText("Beginn 1")).toHaveValue(
+    "2030-04-01T09:00",
+  );
+});
+
+it("routes editable draft prices and confirmed corrections to each individual job", async () => {
+  const confirmedJob = "c2100000-0000-4000-8000-000000000002";
+  const respond = state.rpc.getMockImplementation()!;
+  state.rpc.mockImplementation((name: string) =>
+    name === "commission_access"
+      ? Promise.resolve({
+          data: { can_manage_own_course_pricing: true },
+          error: null,
+        })
+      : respond(name),
+  );
+  renderCourses({
+    permissions: ["courses.manage", "jobs.manage"],
+    roles: ["management"],
+    lifecycle: { ...protectedLifecycle, can_edit: true },
+    runs: [
+      {
+        ...run,
+        jobs: [
+          { ...job, status: "draft" },
+          {
+            id: confirmedJob,
+            title: "Fictional confirmed order",
+            status: "filled",
+          },
+        ],
+      },
+    ],
+    path: `/courses?run=${runId}`,
+  });
+  const order = within(
+    await screen.findByRole("dialog", { name: template.title }),
+  );
+  expect(
+    await order.findByRole("link", { name: "Honorar im Auftrag bearbeiten" }),
+  ).toHaveAttribute("href", `/jobs/${jobId}#job-pricing`);
+  expect(
+    order.getByRole("link", { name: "Termine oder Honorar korrigieren" }),
+  ).toHaveAttribute("href", `/changes?job=${confirmedJob}&new=1`);
+  expect(
+    order
+      .getAllByRole("link", { name: "Besetzung im Auftrag verwalten" })
+      .map((link) => link.getAttribute("href")),
+  ).toEqual([
+    `/jobs/${jobId}#job-allocation`,
+    `/jobs/${confirmedJob}#job-allocation`,
+  ]);
+  expect(
+    order.queryByRole("button", { name: "Unterrichtstermine bearbeiten" }),
+  ).not.toBeInTheDocument();
+});
+
+it("keeps the production correction links outside the company course scope", async () => {
+  renderCourses({
+    permissions: [],
+    roles: ["client"],
+    organisations: [organisation],
+    runs: [
+      {
+        ...run,
+        published: true,
+        organisation_id: companyId,
+        jobs: [{ ...job, status: "filled" }],
+      },
+    ],
+    path: `/courses?run=${runId}`,
+  });
+  const order = within(
+    await screen.findByRole("dialog", { name: template.title }),
+  );
+  expect(
+    order.queryByRole("link", { name: "Termine oder Honorar korrigieren" }),
+  ).not.toBeInTheDocument();
+  expect(
+    order.queryByRole("button", { name: "Kursvorlage bearbeiten" }),
+  ).not.toBeInTheDocument();
+});
+
 it("links an imported course to its source review and keeps native course dates", async () => {
   const respond = state.rpc.getMockImplementation()!;
   state.rpc.mockImplementation((name: string) => {
@@ -1908,6 +2014,12 @@ it("links an imported course to its source review and keeps native course dates"
   expect(
     order.queryByRole("button", { name: "Veröffentlichung prüfen" }),
   ).not.toBeInTheDocument();
+  expect(
+    order.queryByRole("link", { name: "Honorar im Auftrag bearbeiten" }),
+  ).not.toBeInTheDocument();
+  expect(
+    order.getByRole("link", { name: "Besetzung im Auftrag verwalten" }),
+  ).toHaveAttribute("href", `/jobs/${jobId}#job-allocation`);
 });
 
 it("publishes a staffed draft from its row and shows the filled assignment", async () => {

@@ -436,3 +436,200 @@ await withTestDatabase(
   },
   { migrationsThrough: "20261207084557" },
 );
+
+/** Use the current schema to exercise exact retirement and honest approval history. */
+await withTestDatabase("linked_assignment_retirement", async ({ sql, actor }) => {
+  const [admin, lecturer, outsider, organisation, template] = Array.from({ length: 5 }, randomUUID);
+  await sql(`insert into auth.users(id,email,email_confirmed_at) values
+    (${q(admin)},'retirement-admin@example.invalid',now()),
+    (${q(lecturer)},'retirement-lecturer@example.invalid',now()),
+    (${q(outsider)},'retirement-outsider@example.invalid',now());
+    insert into public.user_roles(user_id,role) values
+      (${q(admin)},'admin'),(${q(lecturer)},'lecturer'),(${q(outsider)},'lecturer');
+    insert into public.organisations(id,name) values (${q(organisation)},'Fictional retirement company');
+    insert into public.course_templates(id,title,owner_organisation_id)
+      values (${q(template)},'Fictional linked course',${q(organisation)});`);
+  await takeoverLecturerFixtures(sql, [lecturer]);
+
+  const rpc = (who, name, args = []) => actor(who, `select to_jsonb(public.${name}(${args.map((value) => {
+    if (value === null) return "null";
+    if (typeof value === "number") return String(value);
+    return q(typeof value === "object" ? JSON.stringify(value) : value);
+  }).join(",")}))::text;`).then(JSON.parse);
+  const inspect = async (id, who = admin) => (await rpc(who, "assignment_changes", [id]))[0];
+  const save = (who, claim, changes) => rpc(who, "save_assignment_change", [null, claim, {
+    reason: "One fictional appointment was entered by mistake.", changes,
+  }, 0, randomUUID()]);
+  const action = (who, id, type, version, request = randomUUID()) =>
+    rpc(who, "assignment_change_action", [id, type, version, "Fictional correction justification.", request]);
+
+  const originalSlots = (claim) => sql(`select coalesce(jsonb_agg(to_jsonb(slot) order by slot.starts_at),'[]')
+    from public.assignment_sessions slot where claim_id=${q(claim)} and released_at is null`).then(JSON.parse);
+  const liveSchedule = (job) => sql(`select jsonb_agg(jsonb_build_object('offer',offer.id,'course',slot.id,
+    'starts_at',slot.starts_at,'ends_at',slot.ends_at) order by slot.starts_at)
+    from public.job_sessions offer join public.course_sessions slot on slot.id=offer.course_session_id
+    where offer.job_id=${q(job)} and (offer.starts_at,offer.ends_at)=(slot.starts_at,slot.ends_at)`).then(JSON.parse);
+
+  async function seed(index, unit, rate, total, linked = true) {
+    const [run, job, first, second] = Array.from({ length: 4 }, randomUUID);
+    const start = new Date(Date.UTC(new Date().getUTCFullYear() + 2, 0, 3 + 3 * index, 7));
+    const firstEnd = new Date(start.getTime() + 90 * 60000);
+    const next = new Date(start.getTime() + 86400000);
+    const nextEnd = new Date(next.getTime() + 45 * 60000);
+    await sql(`${linked ? `insert into public.course_runs(id,template_id,organisation_id)
+      values (${q(run)},${q(template)},${q(organisation)});
+      insert into public.course_sessions(id,course_run_id,starts_at,ends_at) values
+        (${q(first)},${q(run)},${q(start.toISOString())},${q(firstEnd.toISOString())}),
+        (${q(second)},${q(run)},${q(next.toISOString())},${q(nextEnd.toISOString())});` : ""}
+      insert into public.jobs(id,course_run_id,title,customer_name,delivery_type,status,
+        amount,total_amount,currency,rate_unit,terms,created_by) values
+        (${q(job)},${linked ? q(run) : "null"},'Fictional teaching block','Fictional company','onsite','published',
+        ${rate},${total},'EUR',${q(unit)},'Original accepted terms',${q(admin)});
+      ${linked ? `insert into public.job_sessions(job_id,course_session_id,starts_at,ends_at)
+        select ${q(job)},id,starts_at,ends_at from public.course_sessions where course_run_id=${q(run)};`
+        : `insert into public.job_sessions(job_id,starts_at,ends_at) values
+        (${q(job)},${q(start.toISOString())},${q(firstEnd.toISOString())}),
+        (${q(job)},${q(next.toISOString())},${q(nextEnd.toISOString())});`}`);
+    const claim = await rpc(lecturer, "claim_job", [job, randomUUID(), 1]);
+    assert.equal(claim.status, "confirmed");
+    return { job, run, first, second, claim: claim.claim_id };
+  }
+
+  for (const [index, unit, rate, total, expected] of [
+    [0, "fixed_total", 2000, 2000, 2000],
+    [1, "per_day", 300, 600, 300],
+    [2, "per_hour", 100, 225, 75],
+    [3, "per_teaching_unit", 90, 270, 90],
+    [4, "per_day", 250, 550, 300],
+  ]) {
+    const source = await seed(index, unit, rate, total);
+    const [removed, retained] = await originalSlots(source.claim);
+    const schedules = await liveSchedule(source.job);
+    const originalClaim = await sql(`select to_jsonb(c) from public.job_claims c where id=${q(source.claim)}`);
+    const candidates = await rpc(admin, "changeable_assignments");
+    assert.equal(candidates.find(({ claim_id }) => claim_id === source.claim)
+      .retirement_candidates.find(({ session_id }) => session_id === removed.id).proposed_total_amount, expected);
+    assert.equal((await rpc(lecturer, "changeable_assignments"))
+      .find(({ claim_id }) => claim_id === source.claim).retirement_candidates, undefined);
+    await assert.rejects(save(lecturer, source.claim, { retire_session_id: removed.id }), /42501/);
+    await assert.rejects(save(admin, source.claim, { retire_session_id: removed.id, amount: 1 }), /22023/);
+    await assert.rejects(save(admin, source.claim, { retire_session_id: randomUUID() }), /22023/);
+    const id = await save(admin, source.claim, { retire_session_id: removed.id });
+    const review = await inspect(id);
+    assert.equal(review.can_apply_direct_correction, true);
+    assert.equal(review.retired_session.session_id, removed.id);
+    assert.equal(review.proposed.total_amount, expected);
+    assert.equal((await inspect(id, lecturer)).proposed.total_amount, expected);
+    assert.deepEqual(await liveSchedule(source.job), schedules);
+    await assert.rejects(action(outsider, id, "apply_direct_correction", review.version), /42501/);
+    await assert.rejects(action(admin, id, "apply_direct_correction", review.version + 1), /40001|PT409/);
+    const retryKey = randomUUID();
+    assert.equal(await action(admin, id, "apply_direct_correction", review.version, retryKey), id);
+    assert.equal(await action(admin, id, "apply_direct_correction", review.version, retryKey), id);
+    const applied = await inspect(id);
+    assert.equal(applied.status, "applied");
+    assert.equal(applied.applied_as_correction, true);
+    assert.equal(applied.manager_approved, false);
+    assert.equal(applied.lecturer_approved, false);
+    assert.deepEqual(await liveSchedule(source.job), [schedules[1]]);
+    assert.deepEqual(await originalSlots(source.claim), [retained]);
+    assert.equal(await sql(`select to_jsonb(c) from public.job_claims c where id=${q(source.claim)}`), originalClaim);
+    assert.equal(await sql(`select (private.effective_assignment(${q(source.claim)})->>'total_amount')::numeric = ${expected}`), "t");
+    assert.equal(await sql(`select count(*) from private.shared_course_retired_sessions r
+      join private.assignment_amendments change on change.change_id=r.group_id
+      join private.assignment_session_supersessions retained on retained.amendment_id=change.id
+      where r.course_session_id=${q(source.first)} and change.approval_mode='staff_correction' and retained.session_id=${q(removed.id)}`), "1");
+    assert.equal(await sql(`select count(*) from public.invoices`), "0");
+    await assert.rejects(save(admin, source.claim, { retire_session_id: retained.id }), /22023/);
+  }
+
+  const guarded = await seed(5, "fixed_total", 2000, 2000);
+  const [removed] = await originalSlots(guarded.claim);
+  const id = await save(admin, guarded.claim, { retire_session_id: removed.id });
+  const initial = await inspect(id);
+  const originalSchedule = await liveSchedule(guarded.job);
+  await sql(`insert into private.course_attendance_audit(session_id,user_id,actor_id,new_state,reason)
+    values (${q(guarded.first)},${q(lecturer)},${q(admin)},'{"state":"present"}','Fictional evidence added after draft');`);
+  await assert.rejects(action(admin,id,"apply_direct_correction",initial.version),/22023/);
+  assert.deepEqual(await liveSchedule(guarded.job), originalSchedule);
+
+  const feeOnly = await seed(6, "fixed_total", 2000, 2000);
+  const originalFeeSchedule = await liveSchedule(feeOnly.job);
+  const feeChanges = { direct_fee_correction: true, amount: 1900, total_amount: 1900 };
+  const feeCandidates = await rpc(admin, "changeable_assignments");
+  assert.equal(feeCandidates.find(({ claim_id }) => claim_id === feeOnly.claim).can_direct_fee_correct, true);
+  await assert.rejects(save(lecturer, feeOnly.claim, feeChanges), /42501/);
+  await assert.rejects(save(admin, feeOnly.claim, { ...feeChanges, terms: "Altered original terms" }), /22023/);
+  const feeRequest = await save(admin, feeOnly.claim, feeChanges);
+  const feeDraft = await inspect(feeRequest);
+  assert.equal(feeDraft.can_submit, false);
+  assert.equal(feeDraft.direct_fee_correction, true);
+  await assert.rejects(action(admin, feeRequest, "submit", feeDraft.version), /22023/);
+  await action(admin, feeRequest, "apply_direct_correction", feeDraft.version);
+  assert.equal((await inspect(feeRequest)).proposed.total_amount, 1900);
+  assert.deepEqual(await liveSchedule(feeOnly.job), originalFeeSchedule);
+
+  const consented = await seed(7, "fixed_total", 2000, 2000);
+  const [consentedSlot] = await originalSlots(consented.claim);
+  const consentRequest = await save(admin, consented.claim, { retire_session_id: consentedSlot.id });
+  await action(admin, consentRequest, "submit", (await inspect(consentRequest)).version);
+  await action(admin, consentRequest, "accept", (await inspect(consentRequest)).version);
+  await assert.rejects(action(admin, consentRequest, "apply", (await inspect(consentRequest)).version), /42501/);
+  await action(lecturer, consentRequest, "accept", (await inspect(consentRequest)).version);
+  await action(admin, consentRequest, "apply", (await inspect(consentRequest)).version);
+  const consentReceipt = await inspect(consentRequest);
+  assert.equal(consentReceipt.applied_as_correction, false);
+  assert.equal(consentReceipt.manager_approved, true);
+  assert.equal(consentReceipt.lecturer_approved, true);
+
+  const scheduleOnly = await seed(8, "fixed_total", 2000, 2000);
+  const originalScheduleOnly = await liveSchedule(scheduleOnly.job);
+  const offset = (stamp) => new Date(Date.parse(stamp) + 3600000).toISOString();
+  const scheduleRequest = await save(admin, scheduleOnly.claim, { sessions: originalScheduleOnly.map((slot) => ({
+    starts_at: offset(slot.starts_at), ends_at: offset(slot.ends_at),
+  })) });
+  const scheduleDraft = await inspect(scheduleRequest);
+  assert.equal(scheduleDraft.can_apply_direct_correction, true);
+
+  // An unrelated role with jobs.manage can read the legacy management record,
+  // but cannot use the explicit staff correction operation.
+  await sql("insert into public.role_permissions(role,permission) values ('lecturer','jobs.manage') on conflict do nothing");
+  assert.equal((await inspect(scheduleRequest, outsider)).can_apply_direct_correction, false);
+  await assert.rejects(action(outsider, scheduleRequest, "apply_direct_correction", scheduleDraft.version), /42501/);
+  await assert.rejects(save(lecturer, guarded.claim, { retire_session_id: removed.id }), /42501/);
+  await action(admin, scheduleRequest, "apply_direct_correction", scheduleDraft.version);
+  const correctedSchedule = await liveSchedule(scheduleOnly.job);
+  assert.deepEqual(correctedSchedule.map(({ course, offer, starts_at }) => [course, offer, Date.parse(starts_at)]),
+    originalScheduleOnly.map(({ course, offer, starts_at }) => [course, offer, Date.parse(offset(starts_at))]));
+
+  const standalone = await seed(9, "per_hour", 100, 225, false);
+  const standaloneSlots = await originalSlots(standalone.claim);
+  const correctedSlots = standaloneSlots.map(({ starts_at,ends_at }, index) => ({
+    starts_at, ends_at: index === 0 ? offset(ends_at) : ends_at,
+  }));
+  assert.equal((await rpc(admin, "changeable_assignments"))
+    .find(({ claim_id }) => claim_id === standalone.claim).can_direct_schedule_correct, true);
+  await assert.rejects(save(admin, standalone.claim, { sessions: correctedSlots }), /22023/);
+  await assert.rejects(save(admin, standalone.claim, { direct_schedule_correction: true, sessions: correctedSlots.slice(1) }), /22023/);
+  const standaloneRequest = await save(admin, standalone.claim, { direct_schedule_correction: true, sessions: correctedSlots });
+  const standaloneDraft = await inspect(standaloneRequest);
+  assert.equal(standaloneDraft.can_apply_direct_correction, true);
+  assert.equal(standaloneDraft.can_submit, false);
+  assert.equal(standaloneDraft.proposed.total_amount, 325);
+  await action(admin, standaloneRequest, "apply_direct_correction", standaloneDraft.version);
+  assert.equal(await sql(`select (private.effective_assignment(${q(standalone.claim)})->>'total_amount')::numeric = 325`), "t");
+  const standaloneFee = await save(admin, standalone.claim, { direct_fee_correction: true, amount: 110, total_amount: 357.5 });
+  await action(admin, standaloneFee, "apply_direct_correction", (await inspect(standaloneFee)).version);
+  assert.equal(await sql(`select (private.effective_assignment(${q(standalone.claim)})->>'total_amount')::numeric = 357.50`), "t");
+
+  const foreignLink = await seed(10, "fixed_total", 2000, 2000);
+  const [foreignLinkedSlot] = await originalSlots(foreignLink.claim);
+  const otherJob = randomUUID();
+  await sql(`insert into public.jobs(id,title,customer_name,delivery_type,status,amount,total_amount,currency,rate_unit,terms)
+    values(${q(otherJob)},'Unrelated fictional offer','Fictional company','onsite','draft',20,20,'EUR','fixed_total','Terms');
+    insert into public.job_sessions(job_id,course_session_id,starts_at,ends_at)
+      select ${q(otherJob)},id,starts_at,ends_at from public.course_sessions where id=${q(foreignLink.first)};`);
+  await assert.rejects(save(admin, foreignLink.claim, { retire_session_id: foreignLinkedSlot.id }), /22023/);
+  assert.equal(await sql(`select count(*) from public.job_sessions where job_id=${q(otherJob)}`), "1");
+  console.log("PASS exact future linked-slot retirement, recalculated effective amounts, immediate staff audit and late evidence");
+});

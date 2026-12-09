@@ -931,6 +931,15 @@ const proposedAmount = {
   maximum: 9999999999.99,
   multipleOf: 0.01,
 };
+const assignmentChangeSessions = {
+  type: "array",
+  minItems: 1,
+  maxItems: 60,
+  items: object({
+    starts_at: { type: "string", format: "date-time" },
+    ends_at: { type: "string", format: "date-time" },
+  }),
+};
 const listAssignmentChanges = rpc(
   "assignmentChanges",
   "Assignments",
@@ -3666,7 +3675,7 @@ const nativePaths = {
     "changeableAssignments",
     "Assignments",
     "Find assignments that can be amended",
-    "Lists scoped assignments with their current schedules and permission flags. Dedicated assignments must be unstarted. Shared courses with eligible future sessions can be rescheduled with each affected lecturer's consent. Existing finance proposals remain in the assignment history.",
+    "Lists scoped assignments with their current schedules and permission flags. Authorized managers can see exact eligible future sessions and the projected lecturer compensation for removing each one. Direct schedule and fee correction flags identify which operations are available on an assignment. Shared courses can be rescheduled through the coordination and consent workflow.",
     {},
     changeCandidatesResult,
   ),
@@ -3676,7 +3685,7 @@ const nativePaths = {
         "saveAssignmentChange",
         "Assignments",
         "Save a versioned change proposal",
-        "Start a draft with version zero and a null ID. Retry an uncertain request with the same UUID and exact payload. Current company contacts can propose dates, location and scope for their dedicated course, or dates for a shared course. Managers can initiate a course-wide schedule proposal. Existing individual drafts retain their review workflow. A new individual request cannot change a confirmed fee, agreement or standalone schedule. Retain the exact intervals of started sessions and sessions carrying delivery evidence. A proposed first date must respect current claim deadlines and learner withdrawal rights.",
+        "Start a draft with version zero and a null ID. Retry an uncertain request with the same UUID and exact payload. Current company contacts can propose dates, location and scope for their dedicated course, or dates for a shared course. Managers can initiate a course-wide schedule proposal. Send an eligible retirement session ID by itself to let the server calculate compensation in the agreed units. Direct fee corrections take a rate and a total in the existing currency and unit. Direct schedule corrections take the same number of session intervals. When proposing dates, retain the exact intervals of started sessions and sessions carrying delivery evidence. The first proposed date must respect current claim deadlines and learner withdrawal rights.",
         {
           p_id: nullableUuid,
           p_claim_id: uuid,
@@ -3685,26 +3694,31 @@ const nativePaths = {
           p_payload: object({
             reason: { ...text, minLength: 5, maxLength: 2000 },
             changes: {
-              type: "object",
-              additionalProperties: false,
-              properties: {
-                sessions: {
-                  type: "array",
-                  minItems: 1,
-                  maxItems: 60,
-                  items: object({
-                    starts_at: { type: "string", format: "date-time" },
-                    ends_at: { type: "string", format: "date-time" },
+              oneOf: [
+                {
+                  ...object({
+                    sessions: assignmentChangeSessions,
+                    location: { ...text, maxLength: 500 },
+                    scope: { ...text, maxLength: 12000 },
+                    amount: proposedAmount,
+                    total_amount: proposedAmount,
+                    rate_unit: rateUnit,
+                    terms: { ...text, maxLength: 12000 },
+                    cancel: boolean,
                   }),
+                  required: [],
                 },
-                location: { ...text, maxLength: 500 },
-                scope: { ...text, maxLength: 12000 },
-                amount: proposedAmount,
-                total_amount: proposedAmount,
-                rate_unit: rateUnit,
-                terms: { ...text, maxLength: 12000 },
-                cancel: boolean,
-              },
+                object({ retire_session_id: uuid }),
+                object({
+                  direct_fee_correction: { ...boolean, const: true },
+                  amount: proposedAmount,
+                  total_amount: proposedAmount,
+                }),
+                object({
+                  direct_schedule_correction: { ...boolean, const: true },
+                  sessions: assignmentChangeSessions,
+                }),
+              ],
             },
           }),
         },
@@ -3719,7 +3733,7 @@ const nativePaths = {
         "assignmentChangeAction",
         "Assignments",
         "Submit, respond to or apply a change proposal",
-        "Use the current proposal version and a new request UUID for each transition. A rejection requires a reason. For a company-origin shared schedule, submit sends the request to management and coordinate opens a proposal for each affected assignment. Management submission can open its own shared proposal directly. Applying a shared schedule requires independent approval for each currently confirmed position and updates the whole group in one transaction. A new position claim, changed offer, or intervening protected evidence prevents apply.",
+        "Use the current proposal version and a new request UUID for each transition. A rejection or direct correction requires a reason. Company-origin shared changes go to management for coordination and then to each affected lecturer. Applying an ordinary shared proposal requires independent approvals and updates the whole group in one transaction. Authorized managers can apply an eligible staff-authored correction directly, with review of the proposed values and an audit record. Current protected evidence, claims or offer changes can prevent apply.",
         {
           p_id: uuid,
           p_action: { enum: assignmentChangeActions },

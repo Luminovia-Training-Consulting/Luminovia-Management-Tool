@@ -6,6 +6,7 @@ import i18n from "../../lib/i18n";
 
 const en = {
   deliveryPeriod: "Delivery period",
+  correctAssignment: "Correct dates and fees",
   manageAttachments: "Manage job attachments",
   scheduleLocked:
     "These dates are already linked to a course plan or a confirmed assignment.",
@@ -104,6 +105,7 @@ const en = {
 };
 const de: typeof en = {
   deliveryPeriod: "Durchführungszeitraum",
+  correctAssignment: "Termine und Honorar korrigieren",
   manageAttachments: "Auftragsdateien verwalten",
   scheduleLocked:
     "Diese Termine sind bereits mit einem Kursplan oder einer bestätigten Zuweisung verbunden.",

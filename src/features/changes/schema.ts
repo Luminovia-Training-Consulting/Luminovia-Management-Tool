@@ -32,6 +32,16 @@ const sharedScheduleSchema = z.object({
   accepted: z.number().int().min(0).max(20),
   state: z.enum(["awaiting_consent", "ready", "blocked", "applied"]),
 });
+const retirementSessionSchema = z.object({
+  session_id: uuid,
+  starts_at: instant,
+  ends_at: instant,
+});
+const retirementCandidatesSchema = z.array(
+  retirementSessionSchema.extend({
+    proposed_total_amount: z.number().nonnegative(),
+  }),
+);
 export const assignmentChangeSchema = z.object({
   id: uuid,
   claim_id: uuid,
@@ -58,6 +68,13 @@ export const assignmentChangeSchema = z.object({
   shared_schedule_only: z.boolean().optional(),
   shared_commercial_editable: z.boolean().optional(),
   shared_schedule: sharedScheduleSchema.nullable().optional(),
+  retire_session_id: uuid.nullable().optional(),
+  retired_session: retirementSessionSchema.nullable().optional(),
+  retirement_candidates: retirementCandidatesSchema.optional(),
+  can_direct_fee_correct: z.boolean().optional(),
+  direct_fee_correction: z.boolean().optional(),
+  can_direct_schedule_correct: z.boolean().optional(),
+  direct_schedule_correction: z.boolean().optional(),
   can_edit: z.boolean(),
   can_submit: z.boolean(),
   awaiting_coordination: z.boolean().optional(),
@@ -65,6 +82,8 @@ export const assignmentChangeSchema = z.object({
   can_respond: z.boolean(),
   awaits_location_disclosure: z.boolean().optional(),
   can_apply: z.boolean(),
+  can_apply_direct_correction: z.boolean().optional(),
+  applied_as_correction: z.boolean().optional(),
   can_withdraw: z.boolean(),
   manager_approved: z.boolean(),
   lecturer_approved: z.boolean(),
@@ -91,6 +110,9 @@ export const candidateSchema = z.object({
   schedule_editable: z.boolean().optional(),
   shared_schedule_only: z.boolean().optional(),
   shared_commercial_editable: z.boolean().optional(),
+  retirement_candidates: retirementCandidatesSchema.optional(),
+  can_direct_fee_correct: z.boolean().optional(),
+  can_direct_schedule_correct: z.boolean().optional(),
   current: snapshotSchema,
 });
 export type AssignmentChange = z.infer<typeof assignmentChangeSchema>;
@@ -104,5 +126,6 @@ export const assignmentChangeActions = [
   "reject",
   "withdraw",
   "apply",
+  "apply_direct_correction",
 ] as const;
 export type AssignmentChangeAction = (typeof assignmentChangeActions)[number];

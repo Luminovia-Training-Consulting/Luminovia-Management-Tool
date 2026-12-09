@@ -101,6 +101,32 @@ const de = {
   end: "Ende",
   addSession: "Termin hinzufügen",
   removeSession: "Termin entfernen",
+  changeType: "Art der Änderung",
+  generalChange: "Auftrag ändern",
+  retirement: "Einzelnen zukünftigen Termin streichen",
+  retirementSession: "Zu streichender Unterrichtstermin",
+  retirementSelect: "Unterrichtstermin auswählen",
+  retirementUnavailable:
+    "Für diesen Auftrag ist aktuell kein einzelner Termin zur Streichung verfügbar.",
+  retirementAgreement:
+    "Die Beträge beziehen sich auf die Vereinbarung mit der Lehrkraft.",
+  retirementCurrentTotal: "Bisherige Gesamtvergütung",
+  retirementProposedTotal: "Vorgeschlagene Gesamtvergütung",
+  retirementCurrentRate: "Vereinbarter Satz",
+  feeCorrection: "Vergütung direkt korrigieren",
+  scheduleCorrection: "Unterrichtstermine direkt korrigieren",
+  correctionSessionCount:
+    "Die Anzahl der Termine bleibt bei dieser Korrektur gleich.",
+  feeCorrectedRate: "Vorgeschlagener Satz",
+  feeCorrectedTotal: "Vorgeschlagene Gesamtvergütung",
+  retirementManagerConsent:
+    "Ich habe den Termin und die vorgeschlagene Vergütung geprüft.",
+  directCorrection: "Direkte Verwaltungskorrektur",
+  directCorrectionReason: "Begründung für die direkte Korrektur",
+  directCorrectionConfirm:
+    "Ich habe den bisherigen und den vorgeschlagenen Stand geprüft.",
+  directCorrectionApply: "Korrektur direkt anwenden",
+  appliedAsCorrection: "Als Verwaltungskorrektur angewendet.",
   cancelCourse: "Vollständigen Auftrag stornieren",
   cancelHint:
     "Eine Stornierung braucht ebenfalls die Zustimmung von Management und Dozent:in. Sie setzt Vergütungen weder auf null noch erlässt sie Zahlungen; eine finanzielle Einigung wird gesondert dokumentiert.",
@@ -163,6 +189,7 @@ const de = {
   action_reject: "Abgelehnt",
   action_withdraw: "Zurückgezogen",
   action_apply: "Angewendet",
+  action_apply_direct_correction: "Als Verwaltungskorrektur angewendet",
 };
 const en = {
   fixedSchedule:
@@ -263,6 +290,31 @@ const en = {
   end: "Finish",
   addSession: "Add session",
   removeSession: "Remove session",
+  changeType: "Type of change",
+  generalChange: "Amend assignment",
+  retirement: "Remove one future session",
+  retirementSession: "Teaching session to remove",
+  retirementSelect: "Select a teaching session",
+  retirementUnavailable:
+    "No individual session can currently be removed from this assignment.",
+  retirementAgreement:
+    "These amounts refer to the agreement with the lecturer.",
+  retirementCurrentTotal: "Current total compensation",
+  retirementProposedTotal: "Proposed total compensation",
+  retirementCurrentRate: "Agreed rate",
+  feeCorrection: "Correct compensation directly",
+  scheduleCorrection: "Correct teaching dates directly",
+  correctionSessionCount:
+    "The number of sessions stays the same in this correction.",
+  feeCorrectedRate: "Proposed rate",
+  feeCorrectedTotal: "Proposed total compensation",
+  retirementManagerConsent:
+    "I have reviewed the session and proposed compensation.",
+  directCorrection: "Direct management correction",
+  directCorrectionReason: "Reason for the direct correction",
+  directCorrectionConfirm: "I have reviewed the current and proposed details.",
+  directCorrectionApply: "Apply correction directly",
+  appliedAsCorrection: "Applied as a management correction.",
   cancelCourse: "Cancel the complete assignment",
   cancelHint:
     "Cancellation also requires management and lecturer consent. It does not set compensation to zero or waive payment; any financial settlement is documented separately.",
@@ -324,6 +376,7 @@ const en = {
   action_reject: "Rejected",
   action_withdraw: "Withdrawn",
   action_apply: "Applied",
+  action_apply_direct_correction: "Applied as a management correction",
 };
 i18n.addResourceBundle("de", "changes", de, true, true);
 i18n.addResourceBundle("en", "changes", en, true, true);

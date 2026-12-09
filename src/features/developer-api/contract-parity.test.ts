@@ -1116,6 +1116,19 @@ describe("documented Premium course and spending operations", () => {
             type: "array",
             items: {
               properties: {
+                retire_session_id: {
+                  anyOf: [{ format: "uuid" }, { type: "null" }],
+                },
+                retired_session: {
+                  anyOf: [
+                    { required: ["session_id", "starts_at", "ends_at"] },
+                    { type: "null" },
+                  ],
+                },
+                direct_fee_correction: { type: "boolean" },
+                direct_schedule_correction: { type: "boolean" },
+                can_apply_direct_correction: { type: "boolean" },
+                applied_as_correction: { type: "boolean" },
                 original: {
                   properties: {
                     amount: { type: ["number", "null"] },
@@ -1138,19 +1151,52 @@ describe("documented Premium course and spending operations", () => {
           required: ["reason", "changes"],
           properties: {
             changes: {
-              additionalProperties: false,
-              properties: {
-                sessions: { maxItems: 60 },
-                terms: { maxLength: 12000 },
-              },
+              oneOf: [
+                {
+                  additionalProperties: false,
+                  properties: {
+                    sessions: { maxItems: 60 },
+                    terms: { maxLength: 12000 },
+                  },
+                },
+                {
+                  additionalProperties: false,
+                  required: ["retire_session_id"],
+                  properties: { retire_session_id: { format: "uuid" } },
+                },
+                {
+                  additionalProperties: false,
+                  required: ["direct_fee_correction", "amount", "total_amount"],
+                  properties: {
+                    direct_fee_correction: { const: true },
+                    amount: { type: "number", multipleOf: 0.01 },
+                    total_amount: { type: "number", multipleOf: 0.01 },
+                  },
+                },
+                {
+                  additionalProperties: false,
+                  required: ["direct_schedule_correction", "sessions"],
+                  properties: {
+                    direct_schedule_correction: { const: true },
+                    sessions: {
+                      maxItems: 60,
+                      items: { required: ["starts_at", "ends_at"] },
+                    },
+                  },
+                },
+              ],
             },
           },
         },
       },
     });
-    expect(requestSchema(prefix + "save_assignment_change")).not.toHaveProperty(
-      "properties.p_payload.properties.changes.properties.currency",
-    );
+    for (const index of [0, 1, 2, 3]) {
+      expect(
+        requestSchema(prefix + "save_assignment_change"),
+      ).not.toHaveProperty(
+        `properties.p_payload.properties.changes.oneOf.${index}.properties.currency`,
+      );
+    }
     for (const rpc of ["save_assignment_change", "assignment_change_action"]) {
       expect(paths[prefix + rpc].post.responses).toHaveProperty("422");
       expect(paths[prefix + rpc].post.responses).toHaveProperty("423");
@@ -1165,6 +1211,7 @@ describe("documented Premium course and spending operations", () => {
             "reject",
             "withdraw",
             "apply",
+            "apply_direct_correction",
           ],
         },
       },

@@ -5,11 +5,13 @@ import { useTranslation } from "react-i18next";
 import { Button } from "../../components/ui/button";
 import { money } from "../../lib/dates";
 import { ownJobClaimQuery } from "../../lib/queries";
+import { commissionAccessQuery } from "../commercial/commission-api";
 import { JobPricingPanel } from "../commercial/pricing";
 import { jobDetailQuery } from "../jobs/discovery-api";
 import { lifecycleQuery } from "../jobs/lifecycle-api";
 import { ManualAssignment } from "../jobs/manual-assignment";
 import { PublishOfferDraft } from "../jobs/publish-draft";
+import { hasConfirmedAssignment } from "./course-offer-status";
 import type { CourseRun } from "./data";
 
 type Offer = NonNullable<CourseRun["jobs"]>[number];
@@ -19,29 +21,41 @@ export function CourseOrderOffer({
   actor,
   offer,
   canManage,
+  canCorrectAssignment,
   teaching,
   archived,
   usesTrainingBlockReview = false,
+  offerTypeUnavailable = false,
 }: {
   actor: string;
   offer: Offer;
   canManage: boolean;
+  canCorrectAssignment: boolean;
   teaching: boolean;
   archived: boolean;
   usesTrainingBlockReview?: boolean;
+  offerTypeUnavailable?: boolean;
 }) {
   const { t, i18n } = useTranslation("operations");
+  const ordinaryOffer = !usesTrainingBlockReview && !offerTypeUnavailable;
+  const manageOffer = canManage && !archived;
+  const activeOffer = offer.status === "published" || offer.status === "draft";
+  const draftPricing =
+    manageOffer &&
+    ordinaryOffer &&
+    offer.status === "draft" &&
+    !offer.company_internal;
   const detail = useQuery({
     ...jobDetailQuery(actor, offer.id),
-    enabled: canManage,
+    enabled: canManage && ordinaryOffer,
   });
   const lifecycle = useQuery({
     ...lifecycleQuery(actor, offer.id),
-    enabled:
-      canManage &&
-      !usesTrainingBlockReview &&
-      !archived &&
-      (offer.status === "published" || offer.status === "draft"),
+    enabled: manageOffer && ordinaryOffer && activeOffer,
+  });
+  const pricingAccess = useQuery({
+    ...commissionAccessQuery(actor),
+    enabled: draftPricing,
   });
   const claim = useQuery({
     ...ownJobClaimQuery(actor, offer.id),
@@ -50,9 +64,15 @@ export function CourseOrderOffer({
   const job = detail.isSuccess ? detail.data : undefined;
   const assignment = lifecycle.isSuccess ? lifecycle.data : undefined;
   const hasConfirmedLecturer =
-    assignment &&
-    ((assignment.confirmed_count ?? 0) > 0 ||
-      assignment.claims.some(({ status }) => status === "confirmed"));
+    hasConfirmedAssignment(offer) ||
+    (assignment?.confirmed_count ?? 0) > 0 ||
+    assignment?.claims.some(({ status }) => status === "confirmed");
+  const canEditDraftPricing =
+    draftPricing &&
+    assignment?.can_edit &&
+    !hasConfirmedLecturer &&
+    (pricingAccess.data?.can_manage_gross ||
+      pricingAccess.data?.can_manage_own_course_pricing);
   const canAssign =
     offer.status === "published" || assignment?.can_assign_unpublished;
   const ownTerms =
@@ -64,6 +84,7 @@ export function CourseOrderOffer({
   );
 
   if (!canManage && !ownTerms) return null;
+  const jobPath = `/jobs/${encodeURIComponent(offer.id)}`;
   return (
     <section className="course-marketplace-state">
       <strong>{offer.title}</strong>
@@ -78,7 +99,7 @@ export function CourseOrderOffer({
         </span>
       ) : (
         <>
-          {job && <JobPricingPanel job={job} openOnLink />}
+          {ordinaryOffer && job && <JobPricingPanel job={job} openOnLink />}
           {ownTerms && (
             <span>
               {t("courseOrderOwnFee", {
@@ -94,7 +115,8 @@ export function CourseOrderOffer({
       )}
       <div className="operations-actions">
         {assignment?.can_manage &&
-          !usesTrainingBlockReview &&
+          manageOffer &&
+          ordinaryOffer &&
           job &&
           canAssign &&
           !hasConfirmedLecturer && (
@@ -104,21 +126,41 @@ export function CourseOrderOffer({
               published
             />
           )}
-        {canManage &&
-          !usesTrainingBlockReview &&
-          !archived &&
-          offer.status === "draft" && (
-            <PublishOfferDraft
-              jobId={offer.id}
-              offerTitle={offer.title}
-              triggerLabel={t("courseReviewPublication")}
-            />
-          )}
+        {manageOffer && ordinaryOffer && offer.status === "draft" && (
+          <PublishOfferDraft
+            jobId={offer.id}
+            offerTitle={offer.title}
+            triggerLabel={t("courseReviewPublication")}
+          />
+        )}
         {!usesTrainingBlockReview && (
           <Button asChild variant="secondary">
-            <Link to={`/jobs/${offer.id}`}>{t("courseOrderOfferDetails")}</Link>
+            <Link to={jobPath}>{t("courseOrderOfferDetails")}</Link>
           </Button>
         )}
+        {canCorrectAssignment && !archived && hasConfirmedLecturer && (
+          <Button asChild variant="secondary">
+            <Link to={`/changes?job=${encodeURIComponent(offer.id)}&new=1`}>
+              {t("courseOrderCorrectScheduleOrFee")}
+            </Link>
+          </Button>
+        )}
+        {canEditDraftPricing && (
+          <Button asChild variant="secondary">
+            <Link to={`${jobPath}#job-pricing`}>
+              {t("courseOrderEditDraftFee")}
+            </Link>
+          </Button>
+        )}
+        {manageOffer &&
+          (ordinaryOffer || usesTrainingBlockReview) &&
+          (activeOffer || hasConfirmedLecturer) && (
+            <Button asChild variant="secondary">
+              <Link to={`${jobPath}#job-allocation`}>
+                {t("courseOrderManageStaffing")}
+              </Link>
+            </Button>
+          )}
       </div>
     </section>
   );

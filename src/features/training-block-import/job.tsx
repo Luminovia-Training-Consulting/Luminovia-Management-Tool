@@ -8,7 +8,8 @@ import { requireOnline, useOnline } from "../../lib/online";
 import { useRequestKey } from "../../lib/request-key";
 import { db } from "../../lib/supabase";
 import { saveDownload } from "../files/api";
-import { refreshJobState } from "../jobs/lifecycle-api";
+import { lifecycleQuery, refreshJobState } from "../jobs/lifecycle-api";
+import { ManualAssignment } from "../jobs/manual-assignment";
 import {
   confirmTrainingBlockAssignment,
   qualifyTrainingModule,
@@ -726,9 +727,54 @@ export function TrainingBlockManagement({
           )}
         </Notice>
       )}
-      <TrainingBlockAllocation actor={actor} detail={detail} />
+      <div id="job-allocation" tabIndex={-1}>
+        <TrainingBlockAllocation actor={actor} detail={detail} />
+        {detail.management &&
+          !detail.provisional &&
+          (detail.status === "filled" || detail.status === "published") && (
+            <TrainingBlockReplacement actor={actor} jobId={detail.job_id} />
+          )}
+      </div>
     </section>
   );
+}
+
+function TrainingBlockReplacement({
+  actor,
+  jobId,
+}: {
+  actor: string;
+  jobId: string;
+}) {
+  const { text } = useTrainingText();
+  const online = useOnline();
+  const lifecycle = useQuery({
+    ...lifecycleQuery(actor, jobId),
+    enabled: online,
+  });
+  if (!lifecycle.isSuccess || !lifecycle.data.can_manage || !online)
+    return null;
+  const { claims, replaceable_claim_ids, version } = lifecycle.data;
+  return claims
+    .filter(
+      (claim) =>
+        claim.status === "confirmed" &&
+        replaceable_claim_ids?.includes(claim.id),
+    )
+    .map((claim) => (
+      <div key={claim.id} className="job-life-actions job-life-claim-actions">
+        <span>
+          {text("Bestätigte Besetzung", "Confirmed lecturer")} ·{" "}
+          {claim.lecturer_name}
+        </span>
+        <ManualAssignment
+          jobId={jobId}
+          version={version}
+          published={false}
+          replacement={{ claimId: claim.id, lecturer: claim.lecturer_name }}
+        />
+      </div>
+    ));
 }
 
 function TrainingBlockAllocation({

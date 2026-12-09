@@ -1023,6 +1023,23 @@ const pairs: Record<string, [string, string]> = {
     "Ausschreibung und Verlauf",
     "Offer details and history",
   ],
+  courseEditLinkedTemplate: ["Kursvorlage bearbeiten", "Edit course template"],
+  courseEditTeachingDates: [
+    "Unterrichtstermine bearbeiten",
+    "Edit teaching dates",
+  ],
+  courseOrderCorrectScheduleOrFee: [
+    "Termine oder Honorar korrigieren",
+    "Correct dates or compensation",
+  ],
+  courseOrderEditDraftFee: [
+    "Honorar im Auftrag bearbeiten",
+    "Edit assignment compensation",
+  ],
+  courseOrderManageStaffing: [
+    "Besetzung im Auftrag verwalten",
+    "Manage assignment staffing",
+  ],
   courseArchivedRuns: ["Archivierte Durchführungen", "Archived runs"],
   courseWithoutOffer: ["Kein Auftrag", "No assignment"],
   courseOpenOffer: ["Offen", "Open"],

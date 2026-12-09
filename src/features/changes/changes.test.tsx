@@ -1082,3 +1082,338 @@ it("opens an explicit cancellation draft from the same request desk", async () =
     state.rpc.mock.calls.some(([name]) => name === "save_assignment_change"),
   ).toBe(false);
 });
+
+const retiredSession = {
+  session_id: "ed000000-0000-4000-8000-000000000022",
+  starts_at: "2045-01-02T13:00:00Z",
+  ends_at: "2045-01-02T14:00:00Z",
+};
+const sameDaySession = {
+  session_id: "ed000000-0000-4000-8000-000000000023",
+  starts_at: "2045-01-02T08:00:00Z",
+  ends_at: "2045-01-02T09:00:00Z",
+};
+
+function retirementRequest(): AssignmentChange {
+  const original = {
+    ...source(),
+    sessions: [sameDaySession, retiredSession],
+  };
+  return {
+    ...request(),
+    original,
+    proposed: { ...original, sessions: [sameDaySession], total_amount: 137.25 },
+    retire_session_id: retiredSession.session_id,
+    retired_session: retiredSession,
+  };
+}
+
+it("keeps a job link scoped and saves only the chosen exact session with the server's fee preview", async () => {
+  const user = userEvent.setup();
+  const initial = candidates[0];
+  candidates = [
+    {
+      ...initial,
+      current: retirementRequest().original,
+      retirement_candidates: [
+        { ...sameDaySession, proposed_total_amount: 145 },
+        { ...retiredSession, proposed_total_amount: 137.25 },
+      ],
+    },
+    {
+      ...initial,
+      current: { ...initial.current, job_id: crypto.randomUUID() },
+      claim_id: crypto.randomUUID(),
+      title: "Fictional unrelated assignment",
+    },
+    {
+      ...initial,
+      claim_id: crypto.randomUUID(),
+      title: "Fictional second assignment",
+      lecturer_name: "Another lecturer",
+    },
+  ];
+  mount(`/changes?job=${job}&new=1`);
+  const dialog = within(await screen.findByRole("dialog"));
+  const assignment = dialog.getByRole("combobox", {
+    name: "Bestätigter Auftrag",
+  });
+  expect(within(assignment).getAllByRole("option")).toHaveLength(2);
+  expect(
+    dialog.queryByText(/Fictional unrelated assignment/),
+  ).not.toBeInTheDocument();
+  const mode = await dialog.findByRole("combobox", {
+    name: "Art der Änderung",
+  });
+  await user.selectOptions(mode, "retire");
+  expect(
+    dialog.queryByLabelText("Vollständigen Auftrag stornieren"),
+  ).not.toBeInTheDocument();
+  const save = dialog.getByRole("button", { name: "Entwurf online speichern" });
+  expect(save).toBeDisabled();
+  const session = dialog.getByRole("combobox", {
+    name: "Zu streichender Unterrichtstermin",
+  });
+  await user.selectOptions(session, retiredSession.session_id);
+  expect(
+    within(session).getByRole("option", { selected: true }),
+  ).toHaveTextContent(/14:00.*15:00/);
+  expect(dialog.getByText(/100,00\s*€ · Pro Tag/)).toBeVisible();
+  expect(dialog.getByText(/200,00\s*€/)).toBeVisible();
+  expect(dialog.getByText(/137,25\s*€/)).toBeVisible();
+  await user.type(
+    dialog.getByLabelText("Begründung"),
+    "Fictional retirement request",
+  );
+  await user.click(save);
+  await waitFor(() => {
+    expect(state.rpc).toHaveBeenCalledWith(
+      "save_assignment_change",
+      expect.objectContaining({
+        p_claim_id: claim,
+        p_payload: {
+          reason: "Fictional retirement request",
+          changes: { retire_session_id: retiredSession.session_id },
+        },
+      }),
+    );
+  });
+});
+
+it("keeps locked removals disabled and does not fall back from an unavailable job", async () => {
+  candidates[0].retirement_candidates = [];
+  const unavailable = mount(`/changes?job=${crypto.randomUUID()}&new=1`);
+  expect(
+    await screen.findByText(/ursprünglich ausgewählte Auftrag/),
+  ).toBeVisible();
+  expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  expect(
+    screen.getByRole("button", { name: "Änderungsantrag erstellen" }),
+  ).toBeDisabled();
+  unavailable.unmount();
+  mount(`/changes?job=${job}&new=1`);
+  const mode = await screen.findByRole("combobox", {
+    name: "Art der Änderung",
+  });
+  expect(
+    within(mode).getByRole("option", {
+      name: "Einzelnen zukünftigen Termin streichen",
+    }),
+  ).toBeDisabled();
+  expect(screen.getByText(/aktuell kein einzelner Termin/)).toBeVisible();
+});
+
+it("keeps exact shared retirement amounts visible to the lecturer and requires explicit consent", async () => {
+  const user = userEvent.setup();
+  data = [
+    {
+      ...retirementRequest(),
+      shared_schedule_only: true,
+      status: "awaiting_response",
+      can_edit: false,
+      can_submit: false,
+      can_respond: true,
+    },
+  ];
+  mount();
+  expect(
+    await screen.findByText("Zu streichender Unterrichtstermin"),
+  ).toBeVisible();
+  const comparison = within(
+    screen.getByRole("region", { name: "Versionsvergleich" }),
+  );
+  expect(comparison.getByText(/200,00\s*€/)).toBeVisible();
+  expect(comparison.getByText(/137,25\s*€/)).toBeVisible();
+  expect(comparison.getAllByText("Pro Tag")).toHaveLength(2);
+  expect(
+    screen.queryByText("Direkte Verwaltungskorrektur"),
+  ).not.toBeInTheDocument();
+  const accept = screen.getByRole("button", {
+    name: "Dieser Änderung zustimmen",
+  });
+  expect(accept).toBeDisabled();
+  await user.click(
+    screen.getByRole("checkbox", { name: /dieser Version geprüft/ }),
+  );
+  expect(accept).toBeEnabled();
+});
+
+it("applies a permitted management correction using the reviewed version and a separate reason", async () => {
+  const user = userEvent.setup();
+  data = [
+    { ...retirementRequest(), version: 3, can_apply_direct_correction: true },
+  ];
+  mount();
+  expect(
+    await screen.findByRole("heading", {
+      name: "Einzelnen zukünftigen Termin streichen",
+    }),
+  ).toBeVisible();
+  const submit = screen.getByRole("button", {
+    name: "Zur Zustimmung einreichen",
+  });
+  expect(submit).toBeDisabled();
+  await user.click(
+    screen.getByText("Direkte Verwaltungskorrektur", { exact: true }),
+  );
+  const apply = screen.getByRole("button", {
+    name: "Korrektur direkt anwenden",
+  });
+  const reason = screen.getByLabelText("Begründung für die direkte Korrektur");
+  expect(apply).toBeDisabled();
+  await user.type(reason, "Fictional date correction");
+  expect(apply).toBeDisabled();
+  await user.click(
+    screen.getByRole("checkbox", {
+      name: /den bisherigen und den vorgeschlagenen Stand geprüft/,
+    }),
+  );
+  await user.click(apply);
+  expect(state.rpc).toHaveBeenCalledWith(
+    "assignment_change_action",
+    expect.objectContaining({
+      p_id: id,
+      p_action: "apply_direct_correction",
+      p_expected_version: 3,
+      p_note: "Fictional date correction",
+    }),
+  );
+  expect(state.rpc).not.toHaveBeenCalledWith(
+    "assignment_change_action",
+    expect.objectContaining({ p_action: "accept" }),
+  );
+});
+
+it.each([
+  { unit: "fixed_total", rate: null, total: "180,50", expectedRate: 180.5 },
+  { unit: "per_hour", rate: "75,50", total: "151,00", expectedRate: 75.5 },
+] as const)(
+  "keeps $unit and currency configured when saving a distinct fee correction",
+  async ({ unit, rate, total, expectedRate }) => {
+    const user = userEvent.setup();
+    candidates[0] = {
+      ...candidates[0],
+      can_direct_fee_correct: true,
+      current: { ...source(), rate_unit: unit },
+    };
+    mount(`/changes?claim=${claim}&new=1`);
+    const mode = await screen.findByRole("combobox", {
+      name: "Art der Änderung",
+    });
+    await user.selectOptions(mode, "fee");
+    const dialog = within(screen.getByRole("dialog"));
+    const rateInput = dialog.queryByLabelText("Vorgeschlagener Satz");
+    if (rate === null) {
+      expect(rateInput).not.toBeInTheDocument();
+    } else {
+      await user.clear(rateInput!);
+      await user.type(rateInput!, rate);
+    }
+    const totalInput = dialog.getByLabelText("Vorgeschlagene Gesamtvergütung");
+    await user.clear(totalInput);
+    await user.type(totalInput, total);
+    expect(dialog.getByText(/200,00\s*€/)).toBeVisible();
+    await user.type(
+      dialog.getByLabelText("Begründung"),
+      "Fictional rate correction",
+    );
+    await user.click(
+      dialog.getByRole("button", { name: "Entwurf online speichern" }),
+    );
+    await waitFor(() => {
+      expect(state.rpc).toHaveBeenCalledWith(
+        "save_assignment_change",
+        expect.objectContaining({
+          p_payload: {
+            reason: "Fictional rate correction",
+            changes: {
+              direct_fee_correction: true,
+              amount: expectedRate,
+              total_amount: Number(total.replace(",", ".")),
+            },
+          },
+        }),
+      );
+    });
+  },
+);
+
+it("keeps a fee-only draft out of ordinary lecturer approval and labels direct application in history", async () => {
+  const fee = {
+    ...request(),
+    direct_fee_correction: true,
+    can_apply_direct_correction: true,
+  };
+  data = [fee];
+  const editor = mount();
+  expect(await screen.findByText("Direkte Verwaltungskorrektur")).toBeVisible();
+  expect(
+    screen.queryByRole("button", { name: "Zur Zustimmung einreichen" }),
+  ).not.toBeInTheDocument();
+  editor.unmount();
+  data = [
+    {
+      ...fee,
+      can_apply_direct_correction: false,
+      applied_as_correction: true,
+      status: "applied",
+    },
+  ];
+  mount();
+  expect(
+    await screen.findByText("Als Verwaltungskorrektur angewendet."),
+  ).toBeVisible();
+  expect(screen.queryByText("Zustimmung Dozent:in:")).not.toBeInTheDocument();
+});
+
+it("saves a standalone date correction with exact intervals and their original count", async () => {
+  const user = userEvent.setup();
+  candidates[0].can_direct_schedule_correct = true;
+  mount(`/changes?claim=${claim}&new=1`);
+  const mode = await screen.findByRole("combobox", {
+    name: "Art der Änderung",
+  });
+  await user.selectOptions(mode, "schedule");
+  const dialog = within(screen.getByRole("dialog"));
+  expect(
+    dialog.queryByRole("button", { name: "Termin hinzufügen" }),
+  ).not.toBeInTheDocument();
+  expect(
+    dialog.queryByRole("button", { name: "Termin entfernen" }),
+  ).not.toBeInTheDocument();
+  expect(
+    dialog.queryByLabelText("Vollständigen Auftrag stornieren"),
+  ).not.toBeInTheDocument();
+  fireEvent.change(dialog.getByLabelText("Beginn 1"), {
+    target: { value: "2045-01-01T10:15" },
+  });
+  fireEvent.change(dialog.getByLabelText("Ende 1"), {
+    target: { value: "2045-01-01T11:15" },
+  });
+  await user.type(
+    dialog.getByLabelText("Begründung"),
+    "Fictional start time correction",
+  );
+  await user.click(
+    dialog.getByRole("button", { name: "Entwurf online speichern" }),
+  );
+  await waitFor(() => {
+    expect(state.rpc).toHaveBeenCalledWith(
+      "save_assignment_change",
+      expect.objectContaining({
+        p_payload: {
+          reason: "Fictional start time correction",
+          changes: {
+            direct_schedule_correction: true,
+            sessions: [
+              {
+                starts_at: "2045-01-01T09:15:00.000Z",
+                ends_at: "2045-01-01T10:15:00.000Z",
+              },
+            ],
+          },
+        },
+      }),
+    );
+  });
+});

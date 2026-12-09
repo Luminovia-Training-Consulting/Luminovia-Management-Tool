@@ -136,12 +136,19 @@ for (const role of actors) {
             await expect(courses).toBeVisible();
             const picker = courses.getByRole("combobox", { name: /^(LMS-Bereich|LMS section)$/ });
             const compact = await picker.isVisible();
+            const openPickerSection = courses.getByRole("button", {
+              name: /^(LMS-Bereich öffnen|Open LMS section)$/,
+            });
             async function openSection(section: "courses" | "reviews") {
               const isCatalogue = section === "courses";
               const path = isCatalogue ? "/lms" : "/lms?view=reviews";
               if (compact) {
-                await picker.selectOption(section);
-                await courses.getByRole("button", {name: /^(LMS-Bereich öffnen|Open LMS section)$/}).click();
+                const current = new URL(page.url());
+                if (current.pathname + current.search !== path) {
+                  await picker.selectOption(section);
+                  await expect(openPickerSection).toBeEnabled();
+                  await openPickerSection.click();
+                }
               } else {
                 const link = courses.getByRole("link", {
                   name: isCatalogue ? /^(Kurse|Courses)$/ : /Dozent:innen bewerten|Review lecturers/,
@@ -150,6 +157,12 @@ for (const role of actors) {
                 await link.click();
               }
               await expect(page).toHaveURL((url) => url.pathname + url.search === path);
+              if (compact) {
+                // React can render the previous active section after the URL changes.
+                // The next selection must start from the newly committed section.
+                await expect(picker).toHaveValue(section);
+                await expect(openPickerSection).toBeDisabled();
+              }
             }
             // The compact picker starts on the already selected legacy reviews section.
             if (compact) await openSection("courses");

@@ -245,6 +245,38 @@ it("opens description and keeps a filled course schedule with its allocation", a
 });
 
 describe("job detail labels from the actor-scoped lifecycle", () => {
+  it.each(["admin", "management"])(
+    "opens corrections scoped to the confirmed job for %s",
+    async (role) => {
+      setup(
+        "/jobs/job-a",
+        false,
+        { status: "filled" },
+        [role],
+        ["jobs.manage"],
+      );
+      expect(
+        await screen.findByRole("link", {
+          name: "Termine und Honorar korrigieren",
+        }),
+      ).toHaveAttribute("href", "/changes?job=job-a&new=1");
+    },
+  );
+
+  it("keeps direct corrections out of the customer job detail", async () => {
+    setup(
+      "/jobs/job-a",
+      false,
+      { status: "filled" },
+      ["client"],
+      ["jobs.manage"],
+    );
+    await screen.findByRole("heading", { name: job.title });
+    expect(
+      screen.queryByRole("link", { name: "Termine und Honorar korrigieren" }),
+    ).not.toBeInTheDocument();
+  });
+
   const lifecycleKey = lifecycleQuery("lecturer-a", job.id).queryKey;
   const currentClaim: LifecycleClaim = {
     id: "current-claim",

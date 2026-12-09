@@ -17,18 +17,26 @@ export type {
   ChangeCandidate,
 } from "./schema";
 const uuid = z.string().uuid();
+type SessionInterval = { starts_at: string; ends_at: string };
 export interface ChangeInput {
   reason: string;
-  changes: {
-    sessions?: { starts_at: string; ends_at: string }[];
-    location?: string;
-    scope?: string;
-    terms?: string;
-    cancel?: boolean;
-    amount?: number;
-    total_amount?: number;
-    rate_unit?: string;
-  };
+  changes:
+    | { retire_session_id: string }
+    | { direct_fee_correction: true; amount: number; total_amount: number }
+    | { direct_schedule_correction: true; sessions: SessionInterval[] }
+    | {
+        retire_session_id?: never;
+        direct_fee_correction?: never;
+        direct_schedule_correction?: never;
+        sessions?: SessionInterval[];
+        location?: string;
+        scope?: string;
+        terms?: string;
+        cancel?: boolean;
+        amount?: number;
+        total_amount?: number;
+        rate_unit?: string;
+      };
 }
 /** Fetch the current permission-checked request list or one detail. An error
  * propagates so callers remove previously allowed cached presentation. */

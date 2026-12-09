@@ -9,7 +9,7 @@ import {
   useSearchParams,
 } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useForm, useFieldArray } from "react-hook-form";
+import { useForm, useFieldArray, useWatch } from "react-hook-form";
 import { z } from "zod";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useTranslation } from "react-i18next";
@@ -19,7 +19,7 @@ import { useAuth } from "../auth/auth-context";
 import { hasTeachingRole } from "../auth/internal-capabilities";
 import { permissionsQuery, userRolesQuery } from "../../lib/queries";
 import { AssignmentCaseActions, AssignmentCaseLog } from "./assignment-cases";
-import { dateTime, zonedInstant } from "../../lib/dates";
+import { dateTime, dateTimeRange, money, zonedInstant } from "../../lib/dates";
 import { useOnline } from "../../lib/online";
 import { Button } from "../../components/ui/button";
 import { Dialog } from "../../components/ui/dialog";
@@ -95,6 +95,56 @@ const formSchema = z.object({
 // Customer forms deliberately contain no private terms or compensation. Their
 // hidden defaults must not require invented terms merely to pass form validation.
 const customerFormSchema = formSchema.extend({ terms: z.string().max(12000) });
+const decimalAmount = z.string().regex(/^\d{1,10}(?:[.,]\d{1,2})?$/);
+function chargeAmount(text: string | undefined) {
+  return text && decimalAmount.safeParse(text).success
+    ? Number(text.replace(",", "."))
+    : null;
+}
+
+function AgreementFeePreview({
+  snapshot,
+  proposedTotal,
+  proposedRate,
+}: {
+  snapshot: AssignmentSnapshot;
+  proposedTotal: number | null;
+  proposedRate?: number | null;
+}) {
+  const { t, i18n } = useTranslation("changes");
+  const { currency } = snapshot;
+  if (!currency || snapshot.total_amount === null) return null;
+  const displayMoney = (value: number) => money(value, currency, i18n.language);
+  return (
+    <div aria-live="polite">
+      <dl>
+        {snapshot.amount !== null && snapshot.rate_unit && (
+          <>
+            <dt>{t("retirementCurrentRate")}</dt>
+            <dd>
+              {displayMoney(snapshot.amount)} · {t(snapshot.rate_unit)}
+            </dd>
+          </>
+        )}
+        <dt>{t("retirementCurrentTotal")}</dt>
+        <dd>{displayMoney(snapshot.total_amount)}</dd>
+        {proposedRate != null && snapshot.rate_unit !== "fixed_total" && (
+          <>
+            <dt>{t("feeCorrectedRate")}</dt>
+            <dd>{displayMoney(proposedRate)}</dd>
+          </>
+        )}
+        {proposedTotal !== null && (
+          <>
+            <dt>{t("retirementProposedTotal")}</dt>
+            <dd>{displayMoney(proposedTotal)}</dd>
+          </>
+        )}
+      </dl>
+      <p className="muted">{t("retirementAgreement")}</p>
+    </div>
+  );
+}
 /** Edit one captured draft snapshot. Polling does not replace reviewed fields;
  * zoned inputs become explicit instants before the server revalidates them. */
 function ChangeForm({
@@ -114,7 +164,7 @@ function ChangeForm({
   onSavingChange: (saving: boolean) => void;
   onDone: (id?: string) => void;
 }) {
-  const { t } = useTranslation("changes");
+  const { t, i18n } = useTranslation("changes");
   const online = useOnline(),
     client = useQueryClient(),
     request = useRequest();
@@ -122,6 +172,21 @@ function ChangeForm({
   const [invalidTime, setInvalidTime] = useState(false),
     [invalidMoney, setInvalidMoney] = useState(false);
   const [invalidLocation, setInvalidLocation] = useState(false);
+  const [changeMode, setChangeMode] = useState(
+    original?.retire_session_id
+      ? "retire"
+      : original?.direct_fee_correction
+        ? "fee"
+        : original?.direct_schedule_correction
+          ? "schedule"
+          : "general",
+  );
+  const retirementMode = changeMode === "retire";
+  const feeMode = changeMode === "fee";
+  const scheduleCorrectionMode = changeMode === "schedule";
+  const [retirementSession, setRetirementSession] = useState(
+    original?.retire_session_id ?? "",
+  );
   const [selected, setSelected] = useState(
     () =>
       original?.claim_id ??
@@ -145,18 +210,47 @@ function ChangeForm({
   const zone = source?.time_zone ?? "Europe/Berlin";
   const customerView =
     original?.customer_view ?? candidate?.customer_view ?? false;
-  const scheduleEditable =
-    (Boolean(original) ||
-      customerView ||
-      (linkedCourse && canManageSchedule)) &&
-    (!linkedCourse ||
-      (original?.schedule_editable ?? candidate?.schedule_editable ?? false));
+  const retirementChoices = original
+    ? original.retirement_candidates
+    : candidate?.retirement_candidates;
+  const chooseMode =
+    !original && !initialCancel && !customerView && canManageSchedule;
+  const chooseRetirement = chooseMode && Boolean(retirementChoices);
+  const mayCorrectFee = Boolean(
+    !customerView &&
+    (original
+      ? original.can_edit && original.can_direct_fee_correct
+      : chooseMode && candidate?.can_direct_fee_correct),
+  );
+  const mayCorrectSchedule = Boolean(
+    !customerView &&
+    (original
+      ? original.can_edit && original.can_direct_schedule_correct
+      : chooseMode && candidate?.can_direct_schedule_correct),
+  );
+  const agreement = original?.original ?? candidate?.current ?? source;
+  const fixedFee = agreement?.rate_unit === "fixed_total";
+  const retirements =
+    !customerView && (chooseRetirement || original?.can_edit)
+      ? (retirementChoices ?? [])
+      : [];
+  const retirement = retirements.find(
+    ({ session_id }) => session_id === retirementSession,
+  );
+  const scheduleEditable = scheduleCorrectionMode
+    ? mayCorrectSchedule
+    : (Boolean(original) ||
+        customerView ||
+        (linkedCourse && canManageSchedule)) &&
+      (!linkedCourse ||
+        (original?.schedule_editable ?? candidate?.schedule_editable ?? false));
   const sharedSchedule =
     original?.shared_schedule_only ?? candidate?.shared_schedule_only ?? false;
-  const sessionCountEditable = !linkedCourse || sharedSchedule;
+  const sessionCountEditable =
+    !scheduleCorrectionMode && (!linkedCourse || sharedSchedule);
   const confirmedSessions = original?.original.sessions ?? source?.sessions;
   const startedSessions = new Set(
-    sharedSchedule
+    sharedSchedule || scheduleCorrectionMode
       ? (source?.sessions ?? []).flatMap((session, index) =>
           Date.parse(session.starts_at) <= openedAt &&
           confirmedSessions?.some(
@@ -171,7 +265,10 @@ function ChangeForm({
   );
   const sharedCommercial = original?.shared_commercial_editable ?? false;
   const commercialFields =
-    Boolean(original) && !customerView && (!sharedSchedule || sharedCommercial);
+    Boolean(original) &&
+    !scheduleCorrectionMode &&
+    !customerView &&
+    (!sharedSchedule || sharedCommercial);
   const canPrice = commercialFields && (original?.can_price ?? false);
   const commissioned =
     original?.commissioned ?? candidate?.commissioned ?? false;
@@ -209,6 +306,12 @@ function ChangeForm({
     control,
     name: "sessions",
   });
+  const [feeRateInput, feeTotalInput] = useWatch({
+    control,
+    name: ["amount", "total_amount"],
+  });
+  const proposedFeeRate = chargeAmount(fixedFee ? feeTotalInput : feeRateInput);
+  const proposedFeeTotal = chargeAmount(feeTotalInput);
   const save = useMutation({
     onMutate: () => onSavingChange(true),
     onSettled: () => onSavingChange(false),
@@ -216,8 +319,37 @@ function ChangeForm({
       setInvalidTime(false);
       setInvalidMoney(false);
       setInvalidLocation(false);
+      function saveDraft(changes: ChangeInput["changes"]) {
+        const payload = { reason: values.reason, changes };
+        const version = original?.version ?? 0;
+        return saveAssignmentChange(
+          original?.id ?? null,
+          values.claim,
+          payload,
+          version,
+          request({ claim: values.claim, version, payload }),
+        );
+      }
+      if (retirementMode) {
+        if (!retirement) throw new Error("retirement_unavailable");
+        return saveDraft({ retire_session_id: retirement.session_id });
+      }
+      if (feeMode) {
+        const total = chargeAmount(values.total_amount);
+        const rate = fixedFee ? total : chargeAmount(values.amount);
+        if (!mayCorrectFee || rate === null || total === null) {
+          setInvalidMoney(true);
+          throw new Error("fee_correction_unavailable");
+        }
+        return saveDraft({
+          direct_fee_correction: true,
+          amount: rate,
+          total_amount: total,
+        });
+      }
       if (
         !sharedSchedule &&
+        !scheduleCorrectionMode &&
         !locationHidden &&
         source?.delivery_type === "online" &&
         values.location !== source.location
@@ -262,48 +394,51 @@ function ChangeForm({
           return { starts_at: start, ends_at: end };
         });
       }
+      if (scheduleCorrectionMode) {
+        if (!mayCorrectSchedule || !changes.sessions)
+          throw new Error("schedule_correction_unavailable");
+        return saveDraft({
+          direct_schedule_correction: true,
+          sessions: changes.sessions,
+        });
+      }
       if (commercialFields) changes.terms = values.terms;
       if (!customerView && !sharedSchedule) changes.cancel = values.cancel;
       if (canPrice) {
-        const money = z.string().regex(/^\d{1,10}(?:[.,]\d{1,2})?$/);
-        if (
-          !money.safeParse(values.amount).success ||
-          !money.safeParse(values.total_amount).success
-        ) {
+        const rate = chargeAmount(values.amount);
+        const total = chargeAmount(values.total_amount);
+        if (rate === null || total === null) {
           setInvalidMoney(true);
           throw new Error("money");
         }
-        changes.amount = Number(values.amount.replace(",", "."));
-        changes.total_amount = Number(values.total_amount.replace(",", "."));
+        changes.amount = rate;
+        changes.total_amount = total;
         if (!sharedSchedule) changes.rate_unit = values.rate_unit;
       }
-      const payload = { reason: values.reason, changes };
-      return saveAssignmentChange(
-        original?.id ?? null,
-        values.claim,
-        payload,
-        original?.version ?? 0,
-        request({
-          claim: values.claim,
-          version: original?.version ?? 0,
-          payload,
-        }),
-      );
+      return saveDraft(changes);
     },
     onSuccess: async (id) => {
       await refreshAssignmentChanges(client);
       onDone(id);
     },
   });
+  const canSave = Boolean(
+    online &&
+    !save.isPending &&
+    source &&
+    (candidate || original) &&
+    (!retirementMode || retirement) &&
+    (!feeMode || mayCorrectFee) &&
+    (!scheduleCorrectionMode || mayCorrectSchedule),
+  );
   return (
     <form
       noValidate
       onSubmit={handleSubmit((values) => {
-        if (online && !save.isPending && source && (candidate || original))
-          save.mutate(values);
+        if (canSave) save.mutate(values);
       })}
     >
-      <p className="muted">{t("scopeHint")}</p>
+      {changeMode === "general" && <p className="muted">{t("scopeHint")}</p>}
       <Field
         id="change-assignment"
         label={t("assignment")}
@@ -326,6 +461,8 @@ function ChangeForm({
             setInvalidTime(false);
             setInvalidMoney(false);
             setInvalidLocation(false);
+            setChangeMode("general");
+            setRetirementSession("");
             save.reset();
           }}
         >
@@ -349,6 +486,35 @@ function ChangeForm({
           </p>
         )}
       </Field>
+      {(chooseRetirement ||
+        (chooseMode && (mayCorrectFee || mayCorrectSchedule))) && (
+        <Field id="change-type" label={t("changeType")}>
+          <select
+            id="change-type"
+            value={changeMode}
+            disabled={save.isPending}
+            onChange={(event) => {
+              setChangeMode(event.currentTarget.value);
+              setRetirementSession("");
+              save.reset();
+            }}
+          >
+            <option value="general">{t("generalChange")}</option>
+            {chooseRetirement && (
+              <option value="retire" disabled={!retirements.length}>
+                {t("retirement")}
+              </option>
+            )}
+            {mayCorrectFee && <option value="fee">{t("feeCorrection")}</option>}
+            {mayCorrectSchedule && (
+              <option value="schedule">{t("scheduleCorrection")}</option>
+            )}
+          </select>
+          {chooseRetirement && !retirements.length && (
+            <p className="muted">{t("retirementUnavailable")}</p>
+          )}
+        </Field>
+      )}
       <Field
         id="change-reason"
         label={t("reason")}
@@ -361,207 +527,318 @@ function ChangeForm({
           {...register("reason")}
         />
       </Field>
-      {sharedSchedule ? (
-        <p className="muted">
-          {t(
-            customerView ? "customerSharedScheduleHelp" : "sharedScheduleHelp",
+      {retirementMode ? (
+        <fieldset
+          className="changes-sessions"
+          disabled={save.isPending || !online}
+        >
+          <legend>{t("retirement")}</legend>
+          <Field id="change-retirement-session" label={t("retirementSession")}>
+            <select
+              id="change-retirement-session"
+              value={retirementSession}
+              disabled={!retirements.length}
+              onChange={(event) => {
+                setRetirementSession(event.currentTarget.value);
+                save.reset();
+              }}
+            >
+              <option value="" disabled>
+                {t("retirementSelect")}
+              </option>
+              {!retirement &&
+                original?.retired_session?.session_id === retirementSession && (
+                  <option value={retirementSession} disabled>
+                    {dateTimeRange(
+                      original.retired_session.starts_at,
+                      original.retired_session.ends_at,
+                      i18n.language,
+                      zone,
+                    )}
+                  </option>
+                )}
+              {retirements.map((session) => (
+                <option key={session.session_id} value={session.session_id}>
+                  {dateTimeRange(
+                    session.starts_at,
+                    session.ends_at,
+                    i18n.language,
+                    zone,
+                  )}
+                </option>
+              ))}
+            </select>
+          </Field>
+          {!retirements.length && (
+            <p className="muted">{t("retirementUnavailable")}</p>
           )}
-        </p>
-      ) : (
-        <>
-          {locationHidden ? (
-            <p className="muted">{t("locationHidden")}</p>
-          ) : (
+          {retirement && agreement && (
+            <AgreementFeePreview
+              snapshot={agreement}
+              proposedTotal={retirement.proposed_total_amount}
+            />
+          )}
+        </fieldset>
+      ) : feeMode ? (
+        <fieldset
+          className="changes-money"
+          disabled={save.isPending || !online || !mayCorrectFee}
+        >
+          <legend>{t("feeCorrection")}</legend>
+          {!fixedFee && (
             <Field
-              id="change-location"
-              label={t("location")}
-              error={Boolean(errors.location) || invalidLocation}
+              id="change-corrected-rate"
+              label={t("feeCorrectedRate")}
+              error={invalidMoney}
             >
               <input
-                id="change-location"
-                disabled={save.isPending}
-                {...register("location")}
+                id="change-corrected-rate"
+                inputMode="decimal"
+                {...register("amount")}
               />
             </Field>
           )}
           <Field
-            id="change-scope"
-            label={t("scope")}
-            error={Boolean(errors.scope)}
-          >
-            <textarea
-              id="change-scope"
-              rows={4}
-              disabled={save.isPending}
-              {...register("scope")}
-            />
-          </Field>
-        </>
-      )}
-      {sharedCommercial && <p className="muted">{t("sharedCommercialHelp")}</p>}
-      {commercialFields && (
-        <Field
-          id="change-terms"
-          label={t("terms")}
-          error={Boolean(errors.terms)}
-        >
-          <textarea
-            id="change-terms"
-            rows={4}
-            disabled={save.isPending}
-            {...register("terms")}
-          />
-        </Field>
-      )}
-      {customerView && !sharedSchedule && (
-        <p className="muted">{t("customerScope")}</p>
-      )}
-      {commissioned && canPrice && <p className="muted">{t("commissioned")}</p>}
-      {canPrice && (
-        <fieldset className="changes-money" disabled={save.isPending}>
-          <legend>
-            {t("currency")}: {source?.currency}
-          </legend>
-          <Field id="change-amount" label={t("amount")} error={invalidMoney}>
-            <input
-              id="change-amount"
-              inputMode="decimal"
-              {...register("amount")}
-            />
-          </Field>
-          <Field
-            id="change-total"
-            label={t("total_amount")}
+            id="change-corrected-total"
+            label={t("feeCorrectedTotal")}
             error={invalidMoney}
           >
             <input
-              id="change-total"
+              id="change-corrected-total"
               inputMode="decimal"
               {...register("total_amount")}
             />
           </Field>
-          <Field id="change-unit" label={t("rate_unit")}>
-            <select
-              id="change-unit"
-              aria-readonly={commissioned || sharedSchedule}
-              {...register("rate_unit")}
-            >
-              {(
-                [
-                  "per_day",
-                  "per_hour",
-                  "per_teaching_unit",
-                  "fixed_total",
-                ] as const
-              )
-                .filter(
-                  (unit) =>
-                    (!commissioned && !sharedSchedule) ||
-                    unit === source?.rate_unit,
-                )
-                .map((unit) => (
-                  <option key={unit} value={unit}>
-                    {t(unit)}
-                  </option>
-                ))}
-            </select>
-          </Field>
+          {agreement && (
+            <AgreementFeePreview
+              snapshot={agreement}
+              proposedRate={proposedFeeRate}
+              proposedTotal={proposedFeeTotal}
+            />
+          )}
         </fieldset>
-      )}
-      {!scheduleEditable ? (
-        <p className="muted">
-          {t(sharedSchedule ? "sharedUnavailable" : "fixedSchedule")}
-        </p>
       ) : (
-        <fieldset className="changes-sessions" disabled={save.isPending}>
-          <legend>{t("sessions")}</legend>
-          <p className="muted">{t("dateHint", { zone })}</p>
-          {linkedCourse && (
+        <>
+          {scheduleCorrectionMode ? null : sharedSchedule ? (
             <p className="muted">
-              {t(sharedSchedule ? "sharedSessionCount" : "linkedSessionCount")}
+              {t(
+                customerView
+                  ? "customerSharedScheduleHelp"
+                  : "sharedScheduleHelp",
+              )}
             </p>
-          )}
-          {startedSessions.size > 0 && (
-            <p className="muted">{t("sharedStartedSessions")}</p>
-          )}
-          {fields.map((item, index) => {
-            const started =
-              item.sourceIndex !== null &&
-              startedSessions.has(item.sourceIndex);
-            return (
-              <div key={item.id} className="changes-session">
+          ) : (
+            <>
+              {locationHidden ? (
+                <p className="muted">{t("locationHidden")}</p>
+              ) : (
                 <Field
-                  id={`change-start-${index}`}
-                  label={`${t("start")} ${index + 1}`}
-                  error={
-                    Boolean(errors.sessions?.[index]?.starts_at) || invalidTime
-                  }
+                  id="change-location"
+                  label={t("location")}
+                  error={Boolean(errors.location) || invalidLocation}
                 >
                   <input
-                    type="datetime-local"
-                    readOnly={started}
-                    {...register(`sessions.${index}.starts_at`)}
+                    id="change-location"
+                    disabled={save.isPending}
+                    {...register("location")}
                   />
                 </Field>
-                <Field
-                  id={`change-end-${index}`}
-                  label={`${t("end")} ${index + 1}`}
-                  error={
-                    Boolean(errors.sessions?.[index]?.ends_at) || invalidTime
-                  }
-                >
-                  <input
-                    type="datetime-local"
-                    readOnly={started}
-                    {...register(`sessions.${index}.ends_at`)}
-                  />
-                </Field>
-                {sessionCountEditable && (
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    disabled={started || fields.length <= 1}
-                    onClick={() => remove(index)}
-                  >
-                    {t("removeSession")}
-                  </Button>
-                )}
-              </div>
-            );
-          })}
-          {sessionCountEditable && (
-            <Button
-              type="button"
-              variant="secondary"
-              disabled={fields.length >= 60}
-              onClick={() =>
-                append({ starts_at: "", ends_at: "", sourceIndex: null })
-              }
+              )}
+              <Field
+                id="change-scope"
+                label={t("scope")}
+                error={Boolean(errors.scope)}
+              >
+                <textarea
+                  id="change-scope"
+                  rows={4}
+                  disabled={save.isPending}
+                  {...register("scope")}
+                />
+              </Field>
+            </>
+          )}
+          {!scheduleCorrectionMode && sharedCommercial && (
+            <p className="muted">{t("sharedCommercialHelp")}</p>
+          )}
+          {commercialFields && (
+            <Field
+              id="change-terms"
+              label={t("terms")}
+              error={Boolean(errors.terms)}
             >
-              {t("addSession")}
-            </Button>
+              <textarea
+                id="change-terms"
+                rows={4}
+                disabled={save.isPending}
+                {...register("terms")}
+              />
+            </Field>
           )}
-        </fieldset>
-      )}
-      {!customerView && !sharedSchedule && (
-        <label className="checkbox-label">
-          <input
-            type="checkbox"
-            disabled={save.isPending}
-            {...register("cancel")}
-          />
-          {t("cancelCourse")}
-        </label>
-      )}
-      {!customerView && !sharedSchedule && (
-        <p className="muted">{t("cancelHint")}</p>
+          {customerView && !sharedSchedule && (
+            <p className="muted">{t("customerScope")}</p>
+          )}
+          {commissioned && canPrice && (
+            <p className="muted">{t("commissioned")}</p>
+          )}
+          {canPrice && (
+            <fieldset className="changes-money" disabled={save.isPending}>
+              <legend>
+                {t("currency")}: {source?.currency}
+              </legend>
+              <Field
+                id="change-amount"
+                label={t("amount")}
+                error={invalidMoney}
+              >
+                <input
+                  id="change-amount"
+                  inputMode="decimal"
+                  {...register("amount")}
+                />
+              </Field>
+              <Field
+                id="change-total"
+                label={t("total_amount")}
+                error={invalidMoney}
+              >
+                <input
+                  id="change-total"
+                  inputMode="decimal"
+                  {...register("total_amount")}
+                />
+              </Field>
+              <Field id="change-unit" label={t("rate_unit")}>
+                <select
+                  id="change-unit"
+                  aria-readonly={commissioned || sharedSchedule}
+                  {...register("rate_unit")}
+                >
+                  {(
+                    [
+                      "per_day",
+                      "per_hour",
+                      "per_teaching_unit",
+                      "fixed_total",
+                    ] as const
+                  )
+                    .filter(
+                      (unit) =>
+                        (!commissioned && !sharedSchedule) ||
+                        unit === source?.rate_unit,
+                    )
+                    .map((unit) => (
+                      <option key={unit} value={unit}>
+                        {t(unit)}
+                      </option>
+                    ))}
+                </select>
+              </Field>
+            </fieldset>
+          )}
+          {!scheduleEditable ? (
+            <p className="muted">
+              {t(sharedSchedule ? "sharedUnavailable" : "fixedSchedule")}
+            </p>
+          ) : (
+            <fieldset className="changes-sessions" disabled={save.isPending}>
+              <legend>
+                {t(scheduleCorrectionMode ? "scheduleCorrection" : "sessions")}
+              </legend>
+              <p className="muted">{t("dateHint", { zone })}</p>
+              {scheduleCorrectionMode && (
+                <p className="muted">{t("correctionSessionCount")}</p>
+              )}
+              {linkedCourse && !scheduleCorrectionMode && (
+                <p className="muted">
+                  {t(
+                    sharedSchedule
+                      ? "sharedSessionCount"
+                      : "linkedSessionCount",
+                  )}
+                </p>
+              )}
+              {startedSessions.size > 0 && (
+                <p className="muted">{t("sharedStartedSessions")}</p>
+              )}
+              {fields.map((item, index) => {
+                const started =
+                  item.sourceIndex !== null &&
+                  startedSessions.has(item.sourceIndex);
+                return (
+                  <div key={item.id} className="changes-session">
+                    <Field
+                      id={`change-start-${index}`}
+                      label={`${t("start")} ${index + 1}`}
+                      error={
+                        Boolean(errors.sessions?.[index]?.starts_at) ||
+                        invalidTime
+                      }
+                    >
+                      <input
+                        type="datetime-local"
+                        readOnly={started}
+                        {...register(`sessions.${index}.starts_at`)}
+                      />
+                    </Field>
+                    <Field
+                      id={`change-end-${index}`}
+                      label={`${t("end")} ${index + 1}`}
+                      error={
+                        Boolean(errors.sessions?.[index]?.ends_at) ||
+                        invalidTime
+                      }
+                    >
+                      <input
+                        type="datetime-local"
+                        readOnly={started}
+                        {...register(`sessions.${index}.ends_at`)}
+                      />
+                    </Field>
+                    {sessionCountEditable && (
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        disabled={started || fields.length <= 1}
+                        onClick={() => remove(index)}
+                      >
+                        {t("removeSession")}
+                      </Button>
+                    )}
+                  </div>
+                );
+              })}
+              {sessionCountEditable && (
+                <Button
+                  type="button"
+                  variant="secondary"
+                  disabled={fields.length >= 60}
+                  onClick={() =>
+                    append({ starts_at: "", ends_at: "", sourceIndex: null })
+                  }
+                >
+                  {t("addSession")}
+                </Button>
+              )}
+            </fieldset>
+          )}
+          {!customerView && !sharedSchedule && !scheduleCorrectionMode && (
+            <label className="checkbox-label">
+              <input
+                type="checkbox"
+                disabled={save.isPending}
+                {...register("cancel")}
+              />
+              {t("cancelCourse")}
+            </label>
+          )}
+          {!customerView && !sharedSchedule && !scheduleCorrectionMode && (
+            <p className="muted">{t("cancelHint")}</p>
+          )}
+        </>
       )}
       <div className="changes-controls">
-        <Button
-          disabled={
-            !online || save.isPending || !source || (!candidate && !original)
-          }
-        >
+        <Button disabled={!canSave}>
           {t(save.isPending ? "savingDraft" : "save")}
         </Button>
         <Button
@@ -632,20 +909,34 @@ function DetailActions({ change }: { change: AssignmentChange }) {
     request = useRequest();
   const [note, setNote] = useState(""),
     [consent, setConsent] = useState(false);
+  const [correctionReason, setCorrectionReason] = useState("");
+  const [correctionReviewed, setCorrectionReviewed] = useState(false);
   const mutation = useMutation({
-    mutationFn: (action: AssignmentChangeAction) =>
-      changeAssignmentAction(
+    mutationFn: (action: AssignmentChangeAction) => {
+      const actionNote =
+        action === "apply_direct_correction" ? correctionReason.trim() : note;
+      return changeAssignmentAction(
         change.id,
         action,
         change.version,
-        note,
-        request({ action, version: change.version, note }),
-      ),
+        actionNote,
+        request({ action, version: change.version, note: actionNote }),
+      );
+    },
     onSuccess: () => refreshAssignmentChanges(client),
   });
   const disabled = !online || mutation.isPending;
   const canAccept = change.can_respond && !change.awaits_location_disclosure;
   const canReject = change.can_respond || change.can_coordinate;
+  const canSubmit =
+    change.can_submit &&
+    !change.direct_fee_correction &&
+    !change.direct_schedule_correction;
+  const submitRetirement = canSubmit && Boolean(change.retire_session_id);
+  const canCorrect =
+    Boolean(change.can_apply_direct_correction) &&
+    !change.customer_view &&
+    !change.requested_by_customer;
   return (
     <section className="panel changes-decisions">
       {change.awaiting_coordination && (
@@ -659,25 +950,35 @@ function DetailActions({ change }: { change: AssignmentChange }) {
           {t(`sharedState.${change.shared_schedule.state}`)}
         </p>
       )}
-      <p>
-        {t("managerApproval")}:{" "}
-        <strong>{t(change.manager_approved ? "yes" : "no")}</strong> ·{" "}
-        {t("lecturerApproval")}:{" "}
-        <strong>{t(change.lecturer_approved ? "yes" : "no")}</strong>
-      </p>
+      {change.applied_as_correction ? (
+        <p>{t("appliedAsCorrection")}</p>
+      ) : (
+        <p>
+          {t("managerApproval")}:{" "}
+          <strong>{t(change.manager_approved ? "yes" : "no")}</strong> ·{" "}
+          {t("lecturerApproval")}:{" "}
+          <strong>{t(change.lecturer_approved ? "yes" : "no")}</strong>
+        </p>
+      )}
       {change.can_respond && change.awaits_location_disclosure && (
         <p className="muted" role="status">
           {t("locationConsentHidden")}
         </p>
       )}
-      {(canAccept || change.can_coordinate) && (
+      {(canAccept || change.can_coordinate || submitRetirement) && (
         <label className="checkbox-label">
           <input
             type="checkbox"
             checked={consent}
             onChange={(event) => setConsent(event.target.checked)}
           />
-          {t(change.can_coordinate ? "coordinateConsent" : "consent")}
+          {t(
+            change.can_coordinate
+              ? "coordinateConsent"
+              : submitRetirement
+                ? "retirementManagerConsent"
+                : "consent",
+          )}
         </label>
       )}
       {(canReject || change.can_withdraw) && (
@@ -692,8 +993,11 @@ function DetailActions({ change }: { change: AssignmentChange }) {
         </Field>
       )}
       <div className="changes-controls">
-        {change.can_submit && (
-          <Button disabled={disabled} onClick={() => mutation.mutate("submit")}>
+        {canSubmit && (
+          <Button
+            disabled={disabled || (submitRetirement && !consent)}
+            onClick={() => mutation.mutate("submit")}
+          >
             {t(
               change.customer_view && change.shared_schedule_only
                 ? "submitForCoordination"
@@ -741,6 +1045,47 @@ function DetailActions({ change }: { change: AssignmentChange }) {
           </Button>
         )}
       </div>
+      {canCorrect && (
+        <details>
+          <summary>{t("directCorrection")}</summary>
+          <Field
+            id="direct-correction-reason"
+            label={t("directCorrectionReason")}
+          >
+            <textarea
+              id="direct-correction-reason"
+              rows={2}
+              maxLength={2000}
+              disabled={disabled}
+              value={correctionReason}
+              onChange={(event) =>
+                setCorrectionReason(event.currentTarget.value)
+              }
+            />
+          </Field>
+          <label className="checkbox-label">
+            <input
+              type="checkbox"
+              disabled={disabled}
+              checked={correctionReviewed}
+              onChange={(event) =>
+                setCorrectionReviewed(event.currentTarget.checked)
+              }
+            />
+            {t("directCorrectionConfirm")}
+          </label>
+          <Button
+            disabled={
+              disabled ||
+              !correctionReviewed ||
+              correctionReason.trim().length < 5
+            }
+            onClick={() => mutation.mutate("apply_direct_correction")}
+          >
+            {t("directCorrectionApply")}
+          </Button>
+        </details>
+      )}
       {mutation.isError && <MutationError error={mutation.error} />}{" "}
       {mutation.isSuccess && <Notice>{t("saved")}</Notice>}
       <p className="muted">{t("amendmentHint")}</p>
@@ -804,10 +1149,15 @@ export function ChangeRequestsPage() {
     setParams(showHistory ? { view: "history" } : {});
   }
   const initialClaim = params.get("claim") ?? undefined;
+  const initialJob = params.get("job");
   const requestedDraft =
-    !id && params.get("new") === "1" && Boolean(initialClaim);
-  const matchingCandidate = options.some(
-    (candidate) => candidate.claim_id === initialClaim,
+    !id && params.get("new") === "1" && Boolean(initialClaim || initialJob);
+  const draftOptions =
+    requestedDraft && initialJob
+      ? options.filter(({ current }) => current.job_id === initialJob)
+      : options;
+  const matchingCandidate = draftOptions.some(
+    (candidate) => !initialClaim || candidate.claim_id === initialClaim,
   );
   const draftOpen = edit !== undefined || (requestedDraft && matchingCandidate);
   function closeDraft() {
@@ -839,7 +1189,11 @@ export function ChangeRequestsPage() {
             </Button>
             {!id && !history && (
               <Button
-                disabled={!online || !options.length}
+                disabled={
+                  !online ||
+                  !draftOptions.length ||
+                  (requestedDraft && !matchingCandidate)
+                }
                 onClick={() => {
                   setStartingCancellation(false);
                   setEdit(null);
@@ -852,7 +1206,12 @@ export function ChangeRequestsPage() {
           </div>
         }
       />
-      {selected && <p className="muted">{t("scopeHint")}</p>}
+      {selected &&
+        !selected.retire_session_id &&
+        !selected.direct_fee_correction &&
+        !selected.direct_schedule_correction && (
+          <p className="muted">{t("scopeHint")}</p>
+        )}
       <div className="page-actions">
         {selected ? (
           <Button asChild variant="ghost">
@@ -915,6 +1274,41 @@ export function ChangeRequestsPage() {
               </p>
             )}
             <p className="changes-authored">{selected.reason}</p>
+            {selected.direct_fee_correction && (
+              <>
+                <h2>{t("feeCorrection")}</h2>
+                {!selected.customer_view && (
+                  <p className="muted">{t("retirementAgreement")}</p>
+                )}
+              </>
+            )}
+            {selected.direct_schedule_correction && (
+              <>
+                <h2>{t("scheduleCorrection")}</h2>
+                {!selected.customer_view && (
+                  <p className="muted">{t("retirementAgreement")}</p>
+                )}
+              </>
+            )}
+            {selected.retire_session_id && (
+              <>
+                <h2>{t("retirement")}</h2>
+                {selected.retired_session && (
+                  <p>
+                    <strong>{t("retirementSession")}</strong>{" "}
+                    {dateTimeRange(
+                      selected.retired_session.starts_at,
+                      selected.retired_session.ends_at,
+                      i18n.language,
+                      selected.original.time_zone,
+                    )}
+                  </p>
+                )}
+                {!selected.customer_view && (
+                  <p className="muted">{t("retirementAgreement")}</p>
+                )}
+              </>
+            )}
             <div className="changes-controls">
               <Button asChild variant="ghost">
                 <Link to={`/jobs/${selected.original.job_id}`}>
@@ -961,18 +1355,40 @@ export function ChangeRequestsPage() {
                       "cancel",
                     ] as const
                   )
-                    .filter((field) =>
-                      selected.shared_schedule_only
-                        ? field === "sessions" ||
+                    .filter((field) => {
+                      if (selected.direct_fee_correction)
+                        return (
+                          !selected.customer_view &&
+                          ["amount", "total_amount", "rate_unit"].includes(
+                            field,
+                          )
+                        );
+                      if (
+                        selected.retire_session_id ||
+                        selected.direct_schedule_correction
+                      )
+                        return (
+                          field === "sessions" ||
+                          (!selected.customer_view &&
+                            ["amount", "total_amount", "rate_unit"].includes(
+                              field,
+                            ))
+                        );
+                      if (selected.shared_schedule_only)
+                        return (
+                          field === "sessions" ||
                           (!selected.customer_view &&
                             (field === "terms" ||
                               field === "amount" ||
                               field === "total_amount") &&
                             selected.original[field] !==
                               selected.proposed[field])
-                        : !selected.customer_view ||
-                          ["sessions", "location", "scope"].includes(field),
-                    )
+                        );
+                      return (
+                        !selected.customer_view ||
+                        ["sessions", "location", "scope"].includes(field)
+                      );
+                    })
                     .filter(
                       (field) =>
                         field !== "location" ||
@@ -1118,7 +1534,7 @@ export function ChangeRequestsPage() {
       >
         {draftOpen && (
           <ChangeForm
-            candidates={startingCancellation ? cancellable : options}
+            candidates={startingCancellation ? cancellable : draftOptions}
             original={edit ?? undefined}
             initialClaim={initialClaim}
             initialCancel={startingCancellation}

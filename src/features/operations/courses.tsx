@@ -768,6 +768,13 @@ export function CoursesPage() {
     );
   };
   const detail = runs.data?.find((run) => run.id === requestedRun);
+  const detailTemplate = detail ? findTemplate(detail) : undefined;
+  const canEditDetail = manage && detail && !detail.archived_at;
+  const canEditDetailSchedule =
+    canEditDetail &&
+    detail.course_sessions.length > 0 &&
+    (detail.jobs?.length ?? 0) <= 1 &&
+    !detail.jobs?.some(hasConfirmedAssignment);
   // Source-bound runs own a single native offer. Leave multi-offer courses on their regular path.
   const possibleTrainingBlockJob =
     detail?.jobs?.length === 1 ? detail.jobs[0].id : "";
@@ -2736,9 +2743,7 @@ export function CoursesPage() {
         onOpenChange={(open) => {
           if (!open) setCourseView({}, true);
         }}
-        title={
-          detail ? (findTemplate(detail)?.title ?? t("courses")) : t("courses")
-        }
+        title={detailTemplate?.title ?? t("courses")}
         description={t("courseOrderHeading")}
       >
         {detail && (
@@ -2786,7 +2791,7 @@ export function CoursesPage() {
               </span>
             </p>
             <div className="page-actions course-record-actions">
-              {manage && !detail.archived_at && (
+              {canEditDetail && (
                 <Button disabled={!online} onClick={() => editRun(detail)}>
                   {t("edit")}
                 </Button>
@@ -2796,11 +2801,23 @@ export function CoursesPage() {
                   <CourseJsonExportTool
                     key={detail.id}
                     session={session}
-                    title={findTemplate(detail)?.title ?? t("courses")}
+                    title={detailTemplate?.title ?? t("courses")}
                     runId={detail.id}
                   />
                 </Suspense>
               )}
+              {canEditDetail &&
+                detailTemplate &&
+                !detailTemplate.archived_at &&
+                canEditTemplate(detailTemplate) && (
+                  <Button
+                    variant="secondary"
+                    disabled={!online}
+                    onClick={() => setTemplateEdit(detailTemplate)}
+                  >
+                    {t("courseEditLinkedTemplate")}
+                  </Button>
+                )}
               {manage ? (
                 <CourseActionDisclosure>
                   {!trainingBlock &&
@@ -2810,14 +2827,14 @@ export function CoursesPage() {
                     .phase === "upcoming"
                     ? marketplaceAction(detail, true)
                     : null}
-                  {manageRunActions(detail, findTemplate(detail))}
+                  {manageRunActions(detail, detailTemplate)}
                 </CourseActionDisclosure>
               ) : (
                 <PermanentDeleteAction
                   shortLabel
                   kind="course_run"
                   id={detail.id}
-                  label={findTemplate(detail)?.title ?? t("courses")}
+                  label={detailTemplate?.title ?? t("courses")}
                   linkedJobs={detail.jobs}
                 />
               )}
@@ -2859,6 +2876,15 @@ export function CoursesPage() {
             <div className="course-record-overview">
               <div className="course-record-schedule">
                 <h3>{t("courseTimeline")}</h3>
+                {canEditDetailSchedule && (
+                  <Button
+                    variant="secondary"
+                    disabled={!online}
+                    onClick={() => reviewSchedule(detail)}
+                  >
+                    {t("courseEditTeachingDates")}
+                  </Button>
+                )}
                 <CourseTimeline
                   sessions={detail.course_sessions}
                   history={
@@ -2894,14 +2920,12 @@ export function CoursesPage() {
               </div>
               <details open className="course-description-panel">
                 <summary>{t("courseOrderCourseDetails")}</summary>
-                {findTemplate(detail)?.description && (
-                  <p className="preserve-text">
-                    {findTemplate(detail)?.description}
-                  </p>
+                {detailTemplate?.description && (
+                  <p className="preserve-text">{detailTemplate.description}</p>
                 )}
                 <h3>{t("syllabus")}</h3>
                 <p className="preserve-text">
-                  {findTemplate(detail)?.syllabus || "—"}
+                  {detailTemplate?.syllabus || "—"}
                 </p>
                 {detail.teaching_language && (
                   <p>
@@ -2915,7 +2939,7 @@ export function CoursesPage() {
                 )}
                 <h3>{t("prerequisites")}</h3>
                 <p className="preserve-text">
-                  {findTemplate(detail)?.prerequisites || "—"}
+                  {detailTemplate?.prerequisites || "—"}
                 </p>
               </details>
             </div>
@@ -2923,7 +2947,7 @@ export function CoursesPage() {
               <Suspense fallback={null}>
                 <TrainingBlockCourseDetails
                   detail={trainingBlock}
-                  nativeDescription={findTemplate(detail)?.description}
+                  nativeDescription={detailTemplate?.description}
                 />
               </Suspense>
             )}
@@ -2938,9 +2962,20 @@ export function CoursesPage() {
                   key={job.id}
                   offer={job}
                   canManage={canPrepareOffer}
+                  canCorrectAssignment={
+                    canPrepareOffer &&
+                    roles.isSuccess &&
+                    (roles.data.includes("admin") ||
+                      roles.data.includes("management"))
+                  }
                   teaching={hasTeachingRole(roles.data)}
                   archived={Boolean(detail.archived_at)}
                   usesTrainingBlockReview={trainingBlock?.job_id === job.id}
+                  offerTypeUnavailable={
+                    checkTrainingBlock &&
+                    (!trainingBlockReview.isSuccess ||
+                      !trainingBlockReview.isFetchedAfterMount)
+                  }
                 />
               ))}
               {manage &&

@@ -783,6 +783,98 @@ await withTestDatabase("training_block_import", async ({ sql, actor }) => {
     "PASS only workspace management and its confirmed lecturer receive the linked native training job ID",
   );
 
+  // The handover uses the existing confirmed booking and the replacement's
+  // current qualification. A rejected request leaves the original intact.
+  await qualify(jobs[0], otherLecturer, "qualified");
+  await qualify(jobs[0], otherLecturer, "completed");
+  await sql(`
+    update public.profiles set display_name='Fictional replacement candidate'
+      where id in (${q(otherLecturer)},${q(unqualified)})
+  `);
+  const lifecycle = await rpc(admin, `job_lifecycle(${q(jobs[0])})`);
+  assert.ok(lifecycle.replaceable_claim_ids.includes(winner.claim_id));
+  const replacementCandidates = await rpc(
+    admin,
+    `job_replacement_candidates(${q(winner.claim_id)},'Fictional replacement candidate')`,
+  );
+  const qualifiedCandidate = replacementCandidates.find(
+    ({ id }) => id === otherLecturer,
+  );
+  const unqualifiedCandidate = replacementCandidates.find(
+    ({ id }) => id === unqualified,
+  );
+  assert.equal(qualifiedCandidate?.eligibility, "eligible");
+  assert.equal(unqualifiedCandidate?.eligibility, "not_eligible");
+  const replacementRequest = randomUUID();
+  const replaceLecturer = (
+    who,
+    candidate,
+    key,
+    quote = candidate.terms_version,
+    jobVersion = lifecycle.version,
+  ) =>
+    rpc(
+      who,
+      `replace_job_lecturer(${q(winner.claim_id)},${q(candidate.id)},${quote},${jobVersion},${q(key)},'Fictional reviewed handover')`,
+    );
+  await assert.rejects(
+    replaceLecturer(winnerId, qualifiedCandidate, replacementRequest),
+    /42501/,
+  );
+  assert.equal(
+    (await replaceLecturer(admin, unqualifiedCandidate, randomUUID())).status,
+    "not_eligible",
+  );
+  assert.equal(
+    (await replaceLecturer(
+      admin,
+      qualifiedCandidate,
+      replacementRequest,
+      qualifiedCandidate.terms_version,
+      lifecycle.version - 1,
+    )).status,
+    "terms_changed",
+  );
+  assert.equal(
+    (await replaceLecturer(
+      admin,
+      qualifiedCandidate,
+      replacementRequest,
+      qualifiedCandidate.terms_version - 1,
+    )).status,
+    "terms_changed",
+  );
+  assert.equal(
+    await sql(`select count(*) from private.training_block_assignment_approvals
+      where request_id=${q(replacementRequest)}`),
+    "0",
+  );
+  assert.equal(
+    await sql(`select status from public.job_claims where id=${q(winner.claim_id)}`),
+    "confirmed",
+  );
+  const replacement = await replaceLecturer(admin, qualifiedCandidate, replacementRequest);
+  assert.equal(replacement.status, "confirmed");
+  assert.deepEqual(
+    await replaceLecturer(admin, qualifiedCandidate, replacementRequest),
+    replacement,
+  );
+  assert.equal(
+    await sql(`select status from public.job_claims where id=${q(winner.claim_id)}`),
+    "cancelled",
+  );
+  assert.equal(
+    await sql(`select count(*) from public.assignment_sessions
+      where claim_id=${q(replacement.claim_id)} and released_at is null`),
+    "9",
+  );
+  assert.equal(
+    await sql(`select count(*) from public.audit_events
+      where resource_id=${q(jobs[0])} and action='assignment.lecturer_replaced'`),
+    "1",
+  );
+  console.log("PASS training lecturer replacement enforces qualification, atomic rollback, and replay");
+
   console.log(
     "PASS first delivery review, completed experience, role isolation, immutable fees, competing claims and retries",
   );

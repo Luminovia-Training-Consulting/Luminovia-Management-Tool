@@ -26,9 +26,13 @@ test("password-only authentication global publication, descriptions/HTTPS links,
         description = "Fictional <script> lesson description stays text.";
     const viewerContext = await browser.newContext(),
         viewer = await viewerContext.newPage();
-    // Keep the event in the currently visible calendar day. Mobile defaults to
-    // a day view and the management list intentionally follows that range.
-    const eventDate = new Date(Date.now() + 60 * 60 * 1000);
+    // Keep both ends inside the current Berlin day so the day view has a single
+    // rendered entry even when acceptance runs close to midnight.
+    const calendarDay = new Intl.DateTimeFormat("sv-SE", {
+        timeZone: "Europe/Berlin",
+        dateStyle: "short",
+    }).format(new Date());
+    const eventDate = new Date(`${calendarDay}T10:00:00Z`);
     const eventEnd = new Date(eventDate.getTime() + 2 * 60 * 60 * 1000),
         day = `${eventDate.getUTCFullYear()}-${String(eventDate.getUTCMonth() + 1).padStart(2, "0")}-${String(eventDate.getUTCDate()).padStart(2, "0")}`,
         start = eventDate.toISOString().slice(0, 16),
