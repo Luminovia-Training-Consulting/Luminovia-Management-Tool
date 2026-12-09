@@ -4,6 +4,8 @@ import { readFile } from "node:fs/promises";
 import { describe, expect, it } from "vitest";
 import {
   courseJsonExample,
+  courseJsonExampleFilenames,
+  courseJsonExampleKinds,
   courseJsonPackageSchema,
   courseJsonPortableSchema,
   decodeCourseJsonBytes,
@@ -24,15 +26,23 @@ describe("portable course JSON", () => {
       "../../../scripts/examples/course-json/",
       import.meta.url,
     );
-    const [example, schema] = await Promise.all([
-      readFile(new URL("luminovia-auftrag-beispiel.json", docs), "utf8"),
-      readFile(new URL("luminovia-kurs-v1.schema.json", docs), "utf8"),
-    ]);
-    expect(JSON.parse(example)).toEqual(courseJsonExample("offer"));
+    await Promise.all(
+      courseJsonExampleKinds.map(async (kind) => {
+        const file = await readFile(
+          new URL(courseJsonExampleFilenames[kind], docs),
+          "utf8",
+        );
+        expect(JSON.parse(file)).toEqual(courseJsonExample(kind));
+      }),
+    );
+    const schema = await readFile(
+      new URL("luminovia-kurs-v1.schema.json", docs),
+      "utf8",
+    );
     expect(JSON.parse(schema)).toEqual(courseJsonPortableSchema());
   });
 
-  it.each(["template", "course", "offer"] as const)(
+  it.each(courseJsonExampleKinds)(
     "accepts the downloadable %s example",
     async (kind) => {
       const payload = courseJsonExample(kind);
@@ -59,6 +69,79 @@ describe("portable course JSON", () => {
     ).rejects.toMatchObject({
       issues: [expect.objectContaining({ path: "materials.0.sha256" })],
     });
+  });
+
+  it("keeps a distinct public assignment venue but rejects access details", () => {
+    const linked = courseJsonExample("offer");
+    const onsite = {
+      ...linked,
+      run: { ...linked.run!, delivery_type: "onsite", venue: "Raum A" },
+    };
+    expect(
+      courseJsonPackageSchema.parse({
+        ...onsite,
+        offer: { ...linked.offer, location: "Raum B" },
+      }).offer?.location,
+    ).toBe("Raum B");
+    expect(
+      courseJsonPackageSchema.parse({
+        ...onsite,
+        offer: { ...linked.offer, location: "" },
+      }).offer?.location,
+    ).toBe("");
+    for (const location of [
+      "https://example.invalid/meet",
+      "Passwort: Beispiel",
+      "Meeting ID 9876",
+    ]) {
+      expect(
+        courseJsonPackageSchema.safeParse({
+          ...onsite,
+          offer: { ...linked.offer, location },
+        }).success,
+      ).toBe(false);
+    }
+    const standalone = courseJsonExample("marketplace");
+    expect(
+      courseJsonPackageSchema.safeParse({
+        ...standalone,
+        offer: { ...standalone.offer, location: "Raum B" },
+      }).success,
+    ).toBe(false);
+  });
+
+  it("accepts portable compensation settings only for gross-priced offers", () => {
+    const assignment = courseJsonExample("offer");
+    const [session] = assignment.run!.sessions;
+    const training_components = {
+      configuration: {
+        unit_minutes: 45,
+        components: [
+          {
+            kind: "on_site",
+            label: "Anfahrt",
+            basis: "physical_session",
+            treatment: "pass_through",
+            customer_rate: "25.00",
+            reason: "Weitere Anfahrt",
+            session_rates: [{ ...session, rate: "32.50" }],
+          },
+        ],
+      },
+      unpaid_breaks: [{ ...session, minutes: 15 }],
+      physical_sessions: [session],
+    };
+    const offer = { ...assignment.offer!, training_components };
+    expect(
+      courseJsonPackageSchema.parse({ ...assignment, offer }).offer
+        ?.training_components,
+    ).toEqual(training_components);
+    expect(
+      courseJsonPackageSchema.safeParse({
+        ...assignment,
+        offer: { ...offer, pricing: { ...offer.pricing, basis: "net" } },
+      }).success,
+    ).toBe(false);
   });
 
   it("requires a complete non-overlapping schedule and marketplace terms", () => {

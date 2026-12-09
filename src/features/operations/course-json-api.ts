@@ -91,18 +91,24 @@ export async function exportCourseJsonPackage(input: ExportInput) {
   downloadCourseJson(portable, `${filename || "luminovia-kurs"}.json`);
 }
 
-/** Bind repeat uploads to this import and the same exact file facts. */
-async function uploadIdentity(requestId: string, file: CourseJsonMaterial) {
-  const bytes = new TextEncoder().encode(
-    [
-      "course-json-material-v1",
-      requestId.toLowerCase(),
-      file.audience,
-      file.name.normalize("NFC").trim(),
-      file.mime_type,
-      file.sha256,
-    ].join("\0"),
-  );
+/** Preserve the original retry key for the first copy and use the file's position for subsequent copies. */
+async function uploadIdentity(
+  requestId: string,
+  file: CourseJsonMaterial,
+  duplicatePosition?: number,
+) {
+  const identity = [
+    duplicatePosition === undefined
+      ? "course-json-material-v1"
+      : "course-json-material-v2",
+    requestId.toLowerCase(),
+    file.audience,
+    file.name.normalize("NFC").trim(),
+    file.mime_type,
+    file.sha256,
+  ];
+  if (duplicatePosition !== undefined) identity.push(String(duplicatePosition));
+  const bytes = new TextEncoder().encode(identity.join("\0"));
   const digest = await courseJsonSha256(bytes);
   const variant = ((parseInt(digest[16], 16) & 3) | 8).toString(16);
   return `${digest.slice(0, 8)}-${digest.slice(8, 12)}-8${digest.slice(13, 16)}-${variant}${digest.slice(17, 20)}-${digest.slice(20, 32)}`;
@@ -111,12 +117,11 @@ async function uploadIdentity(requestId: string, file: CourseJsonMaterial) {
 /** A committed job attachment has changed scope. Reuse its exact version on response-loss retries. */
 async function prepareCourseJsonMaterial(
   item: CourseJsonMaterial,
-  requestId: string,
+  clientId: string,
   initial: Session,
   signal?: AbortSignal,
 ) {
   const actor = initial.user.id;
-  const clientId = await uploadIdentity(requestId, item);
   if (isCourseJsonJobFile(item.audience)) {
     const { client, session } = await checkedMutationSession(actor, initial);
     signal?.throwIfAborted();
@@ -191,11 +196,17 @@ export async function importCourseJsonPackage({
   if (json.offer && !assign) delete json.offer.assignee;
   const materials: z.input<typeof courseJsonImportPayloadSchema>["materials"] =
     [];
-  for (const item of embedded) {
+  const staged = new Set<string>();
+  for (const [index, item] of embedded.entries()) {
+    const firstIdentity = await uploadIdentity(requestKey, item);
+    const clientId = staged.has(firstIdentity)
+      ? await uploadIdentity(requestKey, item, index + 1)
+      : firstIdentity;
+    staged.add(firstIdentity);
     materials.push({
       version_id: await prepareCourseJsonMaterial(
         item,
-        requestKey,
+        clientId,
         initial,
         signal,
       ),

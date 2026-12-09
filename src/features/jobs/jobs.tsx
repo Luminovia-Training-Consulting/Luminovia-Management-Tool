@@ -316,15 +316,17 @@ export function JobDetail() {
       </>
     );
   const companyDispatchOnly = job.dispatch_only === true;
-  const canEditStaffJob =
+  const canManageStaffJob =
     __PORTAL_INTERNAL_EDITION__ &&
-    ordinaryJob &&
     roles.isSuccess &&
     hasCourseJsonTransferRole(roles.data) &&
     permissions.isSuccess &&
     permissions.data.includes("jobs.manage");
+  const canEditStaffJob = ordinaryJob && canManageStaffJob;
+  // Portable export independently checks the native file and finance rules.
+  // Training-block eligibility only governs normal assignment editing.
   const canExportJson =
-    canEditStaffJob && permissions.data?.includes("courses.manage");
+    canManageStaffJob && permissions.data?.includes("courses.manage");
   const personalAssignment =
     !companyDispatchOnly && teaching && ownClaim?.status === "confirmed"
       ? ownClaim
@@ -396,10 +398,10 @@ export function JobDetail() {
               <h1>{job.title}</h1>
               <JobDetailLabels actor={session!.user.id} job={job} />
             </div>
-            {canEditStaffJob && (
+            {online && (canEditStaffJob || canExportJson) && (
               <Suspense fallback={null}>
                 <div className="page-actions">
-                  {online && (
+                  {canEditStaffJob && (
                     <RecordPlanningTool
                       session={session!}
                       kind="job"
@@ -408,12 +410,11 @@ export function JobDetail() {
                       showNewAssignmentLink={canExportJson}
                     />
                   )}
-                  {online && canExportJson && (
+                  {canExportJson && (
                     <CourseJsonExport
                       session={session!}
                       title={job.title}
                       jobId={job.id}
-                      includeCourseMaterials
                     />
                   )}
                 </div>

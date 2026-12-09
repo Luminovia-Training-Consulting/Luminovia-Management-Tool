@@ -13,9 +13,29 @@ const labels = {
     "Diese Datei ist kein gültiges Luminovia-Paket. Prüfe das Format mit dem Beispieldownload oder Schema.",
     "This file is not a valid Luminovia package. Check its format against an example or the schema.",
   ],
-  exampleCourse: ["Kursbeispiel", "Course example"],
-  exampleTemplate: ["Vorlagenbeispiel", "Template example"],
-  exampleOffer: ["Auftragsbeispiel", "Assignment example"],
+  exampleKind: ["Beispiel wählen", "Choose an example"],
+  exampleCourse: [
+    "Kurs mit Terminen und Material",
+    "Course with sessions and material",
+  ],
+  exampleTemplate: ["Kursvorlage mit Budget", "Course template with budget"],
+  exampleMarketplace: [
+    "Stellenanzeige ohne Kursverknüpfung",
+    "Standalone marketplace listing",
+  ],
+  exampleOffer: [
+    "Kursauftrag mit Dozentenzuweisung",
+    "Course assignment with a named lecturer",
+  ],
+  examplePriced: [
+    "Vor-Ort-Auftrag mit Vergütungspositionen",
+    "On-site assignment with compensation components",
+  ],
+  exampleCompany: [
+    "Interner Unternehmensauftrag",
+    "Internal company assignment",
+  ],
+  downloadExample: ["JSON-Beispiel herunterladen", "Download JSON example"],
   schema: ["JSON-Schema", "JSON schema"],
   preview: ["Import prüfen", "Review import"],
   source: ["Datei", "File"],
@@ -35,6 +55,12 @@ const labels = {
   course: ["Kurs", "Course"],
   template: ["Kursvorlage", "Course template"],
   offer: ["Auftrag", "Assignment"],
+  offerLocation: ["Lernort im Auftrag", "Assignment venue"],
+  emptyOfferLocation: ["Kein Lernort angegeben", "No venue specified"],
+  trainingComponents: [
+    "Vergütungspositionen aus der Datei",
+    "Compensation components in the file",
+  ],
   examRequired: ["Klausur erforderlich", "Exam required"],
   timeZone: ["Zeitzone", "Time zone"],
   venue: ["Lernort", "Venue"],
@@ -176,12 +202,28 @@ const labels = {
     "This account cannot be assigned directly for these dates. Check availability and requirements, or import without a direct assignment.",
   ],
   invalidDeadline: [
-    "Die Bewerbungsfrist passt nicht zu den Kursterminen. Prüfe das Paket oder importiere den Auftrag als Entwurf.",
-    "The claim deadline does not fit the schedule. Review the package or import the assignment as a draft.",
+    "Die Bewerbungsfrist muss in der Zukunft und spätestens beim ersten Unterrichtstermin liegen. Korrigiere claim_deadline in der JSON-Datei oder entferne das Feld für die Standardfrist.",
+    "The claim deadline must be in the future and no later than the first session. Correct claim_deadline in the JSON file or remove it to use the default.",
   ],
   invalidOfferSchedule: [
-    "Die Termine können nicht unmittelbar veröffentlicht werden. Prüfe das Paket oder importiere den Auftrag als Entwurf.",
-    "The schedule cannot be published immediately. Review the package or import the assignment as a draft.",
+    "Der erste Unterrichtstermin des Auftrags liegt in der Vergangenheit. Trage für den neuen Auftrag künftige Termine in der JSON-Datei ein.",
+    "The first session has already started. Enter future dates in the JSON file to create the new assignment.",
+  ],
+  invalidOfferLocation: [
+    "Ein eigener Lernort im Auftrag ist nur für einen verknüpften Vor-Ort-Kurs möglich. Verwende eine Ortsangabe ohne Zugangslinks oder Codes.",
+    "A separate assignment venue requires a linked on-site course. Enter a public venue without access links or codes.",
+  ],
+  invalidCompensationPricing: [
+    "Vergütungspositionen benötigen einen Auftrag mit Unternehmenspreis und Provisionsmodell.",
+    "Compensation components require a gross-priced assignment with a commission model.",
+  ],
+  unmatchedCompensationSession: [
+    "Eine Vergütungsposition oder Pause passt zu keinem eindeutigen Termin. Gleiche die Start- und Endzeiten mit dem Terminplan ab.",
+    "A compensation component or break does not match exactly one session. Match its start and end times to the schedule.",
+  ],
+  unmatchedCompensationDelivery: [
+    "Die Vor-Ort-Termine weichen von der Vergütungsplanung ab. Gleiche Durchführung und Vergütungspositionen im Paket ab.",
+    "The on-site sessions differ from the compensation plan. Match delivery and compensation settings in the package.",
   ],
   imported: ["JSON-Import abgeschlossen.", "JSON import completed."],
   importedPublished: [
@@ -206,6 +248,10 @@ const labels = {
     "Im Zielportal kann ein berechtigtes, eindeutig passendes Konto separat zugewiesen werden.",
     "An authorised matching account can be assigned separately in the destination portal.",
   ],
+  includeLinkedBudget: [
+    "Planungsbudget des verknüpften Kurses einschließen, falls vorhanden",
+    "Include the linked course’s planning budget, if present",
+  ],
   includeOfferFiles: [
     "Freigegebene Auftrags- und Kursdateien einschließen",
     "Include shared assignment and course files",
@@ -226,6 +272,14 @@ const labels = {
   exported: [
     "Die JSON-Datei wurde zum Download bereitgestellt.",
     "The JSON file is ready to download.",
+  ],
+  splitScheduleExport: [
+    "Dieser historische Auftrag enthält andere Termine als der verknüpfte Kurs. Den vollständigen Kurs kannst du aus der Kursansicht exportieren.",
+    "This historical assignment has a different schedule from the linked course. You can export the complete course from its course view.",
+  ],
+  companyPricingExport: [
+    "Dieser historische Auftrag kombiniert interne Besetzung und individuelle Preise. Verwende die JSON-Planung am Auftrag, um die vorhandenen Daten zu exportieren.",
+    "This historical assignment combines internal staffing and custom pricing. Use JSON planning on the assignment to export its current values.",
   ],
   exportError: [
     "Der Export konnte nicht abgeschlossen werden. Prüfe die Verbindung und deine Berechtigung und versuche es erneut.",

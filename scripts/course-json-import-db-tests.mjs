@@ -93,6 +93,21 @@ await withTestDatabase("course_json_import", async ({ sql, actor }) => {
   assert.equal(basic.offer, null);
   const onlyTemplate = await save(randomUUID(), template, null);
   assert.equal(onlyTemplate.course_run_id, null);
+  const templateExport = await rpc(admin, "course_json_export",
+    `p_template_id => ${q(onlyTemplate.template_id)}, p_include_budget => true`, "GET");
+  assert.equal(templateExport.run, null);
+  assert.equal(templateExport.offer, null);
+  assert.deepEqual(templateExport.course, template.course);
+  const templateCopy = await save(randomUUID(), templateExport, destination);
+  assert.notEqual(templateCopy.template_id, onlyTemplate.template_id);
+  const templateCopyExport = await rpc(admin, "course_json_export",
+    `p_template_id => ${q(templateCopy.template_id)}, p_include_budget => true`, "GET");
+  assert.equal(templateCopy.course_run_id, null);
+  assert.deepEqual(templateCopyExport.course, templateExport.course);
+  const runCopy = await save(randomUUID(), basic, destination);
+  const runCopyExport = await exportRun(runCopy.course_run_id, admin, false, false);
+  assert.notEqual(runCopy.course_run_id, result.course_run_id);
+  assert.deepEqual(runCopyExport.run, basic.run);
   const invalidTopic = { ...template, course: { ...template.course, topics: [{ ...template.course.topics[0], label_en: "Unknown label" }] } };
   await assert.rejects(() => save(randomUUID(), invalidTopic), /22023/);
 
@@ -114,4 +129,46 @@ await withTestDatabase("course_json_import", async ({ sql, actor }) => {
   assert.equal(exportedJob.offer.linked_course, false);
   assert.equal(exportedJob.run.venue, offer.run.venue);
   assert.deepEqual(exportedJob.materials, [{ id: jobDoc, version_id: jobVersion, name: "Outline.pdf", sha256: hash, size_bytes: 10, audience: "job_before", category: "material" }]);
+
+  // The repeated filename, checksum and audience reuse v1 only for the
+  // first upload. The second version's key binds its original position 3,
+  // not its duplicate count or its position after row-lock sorting.
+  const duplicateRequest = randomUUID();
+  const portableName = "U\u0308bersicht.pdf";
+  const [duplicateVersion, firstVersion] = [randomUUID(), randomUUID()].sort();
+  const duplicateFiles = [
+    { document: randomUUID(), version: firstVersion, name: portableName, audience: "job_before" },
+    { document: randomUUID(), version: randomUUID(), name: "Wrap-up.pdf", audience: "job_after" },
+    { document: randomUUID(), version: duplicateVersion, name: portableName, audience: "job_before", position: 3 },
+  ];
+  for (const { document, version: fileVersion, name, audience, position } of duplicateFiles) {
+    const storedName = name.normalize("NFC").trim();
+    const keyFields = [
+      position ? "course-json-material-v2" : "course-json-material-v1", duplicateRequest,
+      audience, storedName, "application/pdf", hash,
+    ];
+    if (position) keyFields.push(String(position));
+    const bytes = createHash("sha256").update(keyFields.join("\0")).digest().subarray(0, 16);
+    bytes[6] = (bytes[6] & 15) | 128;
+    bytes[8] = (bytes[8] & 63) | 128;
+    const key = bytes.toString("hex");
+    await sql(`
+      insert into public.documents(id,owner_id,uploaded_by,scope,kind,original_name,mime_type,size_bytes,status,client_id)
+        values (${q(document)},${q(admin)},${q(admin)},'personal','material',${q(storedName)},'application/pdf',10,'clean',${q(key)});
+      insert into public.document_versions(id,document_id,uploaded_by,client_id,version,object_path,original_name,mime_type,size_bytes,status,sha256)
+        values (${q(fileVersion)},${q(document)},${q(admin)},${q(key)},1,'fixture/${fileVersion}',${q(storedName)},'application/pdf',10,'clean',${q(hash)});
+      update public.documents set current_version_id=${q(fileVersion)} where id=${q(document)};
+    `);
+  }
+  const materials = duplicateFiles.map(({ version: fileVersion, audience }) => ({
+    version_id: fileVersion, sha256: hash, audience, category: "material",
+  }));
+  await assert.rejects(() => save(duplicateRequest, { ...offer, materials: [materials[0], materials[2], materials[1]] }), /42501/);
+  assert.equal(await sql(`select count(*) from public.documents where scope='personal' and id in (${duplicateFiles.map(({ document }) => q(document)).join(",")})`), "3");
+  const duplicateOffer = { ...offer, materials };
+  const savedDuplicate = await save(duplicateRequest, duplicateOffer);
+  assert.deepEqual(await save(duplicateRequest, duplicateOffer), savedDuplicate);
+  const exportedDuplicate = await rpc(admin, "course_json_export", `null,null,${q(savedDuplicate.job_id)},false,true`);
+  assert.deepEqual(exportedDuplicate.materials.map(({ version_id }) => version_id).sort(), materials.map(({ version_id }) => version_id).sort());
+  assert.equal(exportedDuplicate.materials.filter(({ name, audience }) => name === portableName.normalize("NFC") && audience === "job_before").length, 2);
 });

@@ -17,7 +17,9 @@ import {
 } from "./course-json-download";
 import {
   CourseJsonValidationError,
+  courseJsonExampleKinds,
   readCourseJsonPackage,
+  type CourseJsonExampleKind,
   type CourseJsonPackage,
 } from "./course-json-package";
 import "./course-json-transfer-i18n";
@@ -41,7 +43,6 @@ type ExportProps = {
   templateId?: string | null;
   runId?: string | null;
   jobId?: string | null;
-  includeCourseMaterials?: boolean;
 };
 
 type ImportAttempt = {
@@ -53,6 +54,14 @@ type ImportAttempt = {
 };
 
 const withoutCompany = "none";
+const exampleLabels = {
+  course: "exampleCourse",
+  template: "exampleTemplate",
+  marketplace: "exampleMarketplace",
+  offer: "exampleOffer",
+  priced: "examplePriced",
+  company: "exampleCompany",
+} as const;
 
 function useTransferSignal() {
   const operation = useRef<AbortController | null>(null);
@@ -85,6 +94,8 @@ function CourseJsonImportDialog({
   const online = useOnline();
   const startOperation = useTransferSignal();
   const [open, setOpen] = useState(false);
+  const [exampleKind, setExampleKind] =
+    useState<CourseJsonExampleKind>("course");
   const [destination, setDestination] = useState("");
   const [confirmedCompany, setConfirmedCompany] = useState<string>();
   const [publish, setPublish] = useState(false);
@@ -124,6 +135,12 @@ function CourseJsonImportDialog({
     },
   });
   const busy = readFile.isPending || applyPackage.isPending;
+  const availableExamples = courseJsonExampleKinds.filter(
+    (kind) => canManageOffers || kind === "course" || kind === "template",
+  );
+  const selectedExample = availableExamples.includes(exampleKind)
+    ? exampleKind
+    : "course";
   const source = readFile.data;
   const offer = source?.packageData.offer;
   const run = source?.packageData.run;
@@ -147,6 +164,10 @@ function CourseJsonImportDialog({
     run?.delivery?.defaults.venue_name ||
     run?.delivery?.overrides?.some(({ config }) => config.venue_name);
   const knownRejection = getCourseJsonRejection(applyPackage.error);
+  const timingIssue =
+    source && !attempt
+      ? getCourseJsonTimingIssue(source.packageData)
+      : undefined;
   const companyRequired = Boolean(offer || destinationVenue || courseFile);
   const canImportOffer = !offer || canManageOffers;
   const offerReady = Boolean(
@@ -162,6 +183,7 @@ function CourseJsonImportDialog({
     confirmed &&
     canImportOffer &&
     !knownRejection &&
+    !timingIssue &&
     (Boolean(attempt) || (destinationValid && (!publish || offerReady)));
   const submitLabel = publish
     ? t("importAndPublish")
@@ -260,8 +282,15 @@ function CourseJsonImportDialog({
                   </Link>
                 </Button>
               )}
-              {receipt.template_id && !receipt.course_run_id && (
-                <Button asChild>
+              {receipt.template_id && (
+                <Button
+                  asChild
+                  variant={
+                    receipt.job_id || receipt.course_run_id
+                      ? "secondary"
+                      : "default"
+                  }
+                >
                   <Link
                     onClick={() => setOpen(false)}
                     to={`/courses?tab=templates&template=${receipt.template_id}`}
@@ -293,38 +322,45 @@ function CourseJsonImportDialog({
               />
             </Field>
             {!source && (
-              <div className="page-actions">
-                <Button
-                  type="button"
-                  variant="secondary"
-                  onClick={() => downloadCourseJsonExample()}
-                >
-                  {t("exampleCourse")}
-                </Button>
-                <Button
-                  type="button"
-                  variant="secondary"
-                  onClick={() => downloadCourseJsonExample("template")}
-                >
-                  {t("exampleTemplate")}
-                </Button>
-                {canManageOffers && (
+              <>
+                <Field label={t("exampleKind")} id={`${prefix}-example`}>
+                  <select
+                    value={selectedExample}
+                    disabled={busy}
+                    onChange={(event) => {
+                      const next = availableExamples.find(
+                        (kind) => kind === event.currentTarget.value,
+                      );
+                      if (next) setExampleKind(next);
+                    }}
+                  >
+                    {availableExamples.map((kind) => (
+                      <option value={kind} key={kind}>
+                        {t(exampleLabels[kind])}
+                      </option>
+                    ))}
+                  </select>
+                </Field>
+                <div className="page-actions">
                   <Button
                     type="button"
                     variant="secondary"
-                    onClick={() => downloadCourseJsonExample("offer")}
+                    disabled={busy}
+                    onClick={() => downloadCourseJsonExample(selectedExample)}
                   >
-                    {t("exampleOffer")}
+                    <Download size={17} aria-hidden="true" />
+                    {t("downloadExample")}
                   </Button>
-                )}
-                <Button
-                  type="button"
-                  variant="secondary"
-                  onClick={downloadCourseJsonSchema}
-                >
-                  {t("schema")}
-                </Button>
-              </div>
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    disabled={busy}
+                    onClick={downloadCourseJsonSchema}
+                  >
+                    {t("schema")}
+                  </Button>
+                </div>
+              </>
             )}
             {readFile.isPending && <p role="status">{t("readFile")}</p>}
             {readFile.error && (
@@ -347,6 +383,7 @@ function CourseJsonImportDialog({
             {source && (
               <>
                 <CourseJsonPreview {...source} />
+                {timingIssue && <Notice kind="error">{t(timingIssue)}</Notice>}
                 <Field
                   id={`${prefix}-destination`}
                   label={t("company")}
@@ -407,7 +444,12 @@ function CourseJsonImportDialog({
                         setAssign(false);
                         setConfirmedCompany(undefined);
                       }}
-                      disabled={busy || Boolean(attempt) || !offerReady}
+                      disabled={
+                        busy ||
+                        Boolean(attempt) ||
+                        !offerReady ||
+                        Boolean(timingIssue)
+                      }
                     />
                     <span>
                       {t("publish")}
@@ -480,6 +522,21 @@ function CourseJsonImportDialog({
   );
 }
 
+/** Match native offer timing before review while leaving course-only archives importable. */
+function getCourseJsonTimingIssue({ run, offer }: CourseJsonPackage) {
+  if (!offer || !run) return undefined;
+  const now = Date.now();
+  const firstStart = Math.min(
+    ...run.sessions.map(({ starts_at }) => Date.parse(starts_at)),
+  );
+  if (firstStart <= now) return "invalidOfferSchedule";
+  if (offer.claim_deadline) {
+    const deadline = Date.parse(offer.claim_deadline);
+    if (deadline <= now || deadline > firstStart) return "invalidDeadline";
+  }
+  return undefined;
+}
+
 function getCourseJsonRejection(error: unknown) {
   if (
     typeof error !== "object" ||
@@ -498,6 +555,14 @@ function getCourseJsonRejection(error: unknown) {
       return "invalidDeadline";
     case "course_json_offer_schedule_invalid":
       return "invalidOfferSchedule";
+    case "course_json_offer_location_invalid":
+      return "invalidOfferLocation";
+    case "course_json_training_gross_required":
+      return "invalidCompensationPricing";
+    case "course_json_training_session_unmatched":
+      return "unmatchedCompensationSession";
+    case "course_json_training_delivery_mismatch":
+      return "unmatchedCompensationDelivery";
     case "course_json_delivery_venue_unavailable":
       return "unmatchedVenue";
     case "course_json_delivery_session_invalid":
@@ -505,6 +570,10 @@ function getCourseJsonRejection(error: unknown) {
     case "Course topics must each match one active destination topic":
     case "course_json_offer_topics_unresolved":
       return "unmatchedTopics";
+    case "course_json_offer_split_schedule_unsupported":
+      return "splitScheduleExport";
+    case "course_json_offer_company_pricing_unsupported":
+      return "companyPricingExport";
     default:
       return undefined;
   }
@@ -662,6 +731,12 @@ function CourseJsonPreview({
                 </dd>
               </div>
             )}
+            {offer.location !== undefined && (
+              <div>
+                <dt>{t("offerLocation")}</dt>
+                <dd>{offer.location || t("emptyOfferLocation")}</dd>
+              </div>
+            )}
             {offer.assignee && (
               <div>
                 <dt>{t("sourceAssignee")}</dt>
@@ -706,6 +781,24 @@ function CourseJsonPreview({
               </>
             )}
           </dl>
+          {offer.training_components && pricing && (
+            <details>
+              <summary>
+                {t("trainingComponents")} (
+                {offer.training_components.configuration.components.length})
+              </summary>
+              <ul className="course-json-list">
+                {offer.training_components.configuration.components.map(
+                  (component, index) => (
+                    <li key={index}>
+                      {component.label || component.kind} ·{" "}
+                      {component.customer_rate} {pricing.currency}
+                    </li>
+                  ),
+                )}
+              </ul>
+            </details>
+          )}
           {Boolean(offer.topics?.length) && (
             <p>
               <strong>{t("topics")}</strong> ·{" "}
@@ -798,7 +891,6 @@ function CourseJsonExportDialog({
   templateId = null,
   runId = null,
   jobId = null,
-  includeCourseMaterials = false,
 }: ExportProps) {
   const { t } = useTranslation("courseJsonTransfer");
   const online = useOnline();
@@ -850,17 +942,15 @@ function CourseJsonExportDialog({
       >
         <div className="course-json-transfer">
           <p>{t(jobId ? "offerExportContents" : "exportOmissions")}</p>
-          {(!jobId || includeCourseMaterials) && (
-            <label className="course-json-check">
-              <input
-                type="checkbox"
-                checked={includeBudget}
-                onChange={(event) => setIncludeBudget(event.target.checked)}
-                disabled={download.isPending}
-              />
-              <span>{t("includeBudget")}</span>
-            </label>
-          )}
+          <label className="course-json-check">
+            <input
+              type="checkbox"
+              checked={includeBudget}
+              onChange={(event) => setIncludeBudget(event.target.checked)}
+              disabled={download.isPending}
+            />
+            <span>{t(jobId ? "includeLinkedBudget" : "includeBudget")}</span>
+          </label>
           {(runId || jobId) && (
             <label className="course-json-check">
               <input
@@ -888,7 +978,11 @@ function CourseJsonExportDialog({
           )}
           {download.isPending && <p role="status">{t("exporting")}</p>}
           {download.isSuccess && <Notice>{t("exported")}</Notice>}
-          {download.isError && <Notice kind="error">{t("exportError")}</Notice>}
+          {download.isError && (
+            <Notice kind="error">
+              {t(getCourseJsonRejection(download.error) ?? "exportError")}
+            </Notice>
+          )}
           <div className="page-actions">
             <Button
               type="button"

@@ -2,6 +2,7 @@
 import { saveBlob } from "../../lib/blob-download";
 import {
   courseJsonExample,
+  courseJsonExampleFilenames,
   courseJsonPortableSchema,
   type CourseJsonExampleKind,
 } from "./course-json-package";
@@ -28,8 +29,5 @@ export function downloadCourseJsonSchema() {
 export function downloadCourseJsonExample(
   kind: CourseJsonExampleKind = "course",
 ) {
-  downloadCourseJson(
-    courseJsonExample(kind),
-    `luminovia-${kind}-beispiel.json`,
-  );
+  downloadCourseJson(courseJsonExample(kind), courseJsonExampleFilenames[kind]);
 }

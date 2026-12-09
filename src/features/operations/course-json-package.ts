@@ -2,6 +2,7 @@
 import { z } from "zod";
 import { currencyCodes } from "../../lib/currencies.ts";
 import { validScheduleIntervals, validZone } from "../../lib/dates.ts";
+import { trainingComponentSchema } from "../commercial/training-commercial-types.ts";
 import {
   courseOfferRateUnitSchema,
   courseTemplatePlanningBudgetSchema,
@@ -20,9 +21,17 @@ const description = z.string().max(12000);
 const portableLocation = z
   .string()
   .max(500)
-  .refine((value) => !/(?:[a-z][a-z0-9+.-]*:\/\/|www\.)/i.test(value))
+  .refine(
+    (value) =>
+      !/(?:[a-z][a-z0-9+.-]*:\/\/|www\.|\b(?:https?|ftp|file|data|mailto|tel):|\b(?:password|passwort|kennwort|passcode|zugangscode|access[\s_-]*code|meeting[\s_-]*id|api[\s_-]*key|token|pin)\b\s*[:=]|\b(?:passcode|zugangscode|access[\s_-]*code|meeting[\s_-]*id|pin)\b\s+[0-9])/i.test(
+        value,
+      ),
+    {
+      message: "Use a public venue description without access links or codes.",
+    },
+  )
   .describe(
-    "Plain-text location. Enter meeting links separately in the destination course.",
+    "Plain-text public location. Enter meeting links and codes in the destination course.",
   );
 
 const taxonomy = z
@@ -106,6 +115,79 @@ const run = z.strictObject({
       "All teaching sessions. Date-time values require an explicit offset or Z.",
     ),
 });
+const portableSession = z.strictObject({
+  starts_at: instant,
+  ends_at: instant,
+});
+const componentRate = z.string().regex(/^[0-9]{1,10}(\.[0-9]{1,2})?$/);
+const portableTrainingComponent = trainingComponentSchema
+  .omit({ session_rates: true })
+  .strict()
+  .extend({
+    customer_rate: componentRate,
+    agreed_rate: componentRate.optional(),
+    quantity: z
+      .string()
+      .regex(/^[0-9]{1,10}(\.[0-9]{1,3})?$/)
+      .optional(),
+    session_rates: z
+      .array(portableSession.extend({ rate: componentRate }))
+      .max(60)
+      .optional(),
+  })
+  .superRefine((entry, context) => {
+    const agreed =
+      entry.treatment === "custom" || entry.treatment === "fixed_platform";
+    const manual = ["kilometre", "night", "agreed_quantity"].includes(
+      entry.basis,
+    );
+    if (agreed !== (entry.agreed_rate !== undefined))
+      context.addIssue({
+        code: "custom",
+        path: ["agreed_rate"],
+        message:
+          "Only a custom or fixed platform allocation requires an agreed rate.",
+      });
+    if (manual !== (entry.quantity !== undefined))
+      context.addIssue({
+        code: "custom",
+        path: ["quantity"],
+        message: "Enter a quantity for mileage, nights or agreed quantity.",
+      });
+    if ((agreed || manual || entry.session_rates) && !entry.reason.trim())
+      context.addIssue({
+        code: "custom",
+        path: ["reason"],
+        message: "A reason is required for a manual value or a session rate.",
+      });
+    if (
+      entry.session_rates &&
+      (entry.kind !== "on_site" || entry.basis !== "physical_session" || agreed)
+    )
+      context.addIssue({
+        code: "custom",
+        path: ["session_rates"],
+        message:
+          "Session rates apply to on-site allowances charged per physical session.",
+      });
+  });
+const portableTrainingComponents = z
+  .strictObject({
+    configuration: z.strictObject({
+      unit_minutes: z.number().int().min(1).max(1440),
+      components: z.array(portableTrainingComponent).min(1).max(24),
+    }),
+    unpaid_breaks: z
+      .array(
+        portableSession.extend({ minutes: z.number().int().nonnegative() }),
+      )
+      .max(60),
+    physical_sessions: z.array(portableSession).max(60),
+  })
+  .describe(
+    "Optional finance-authorised training components. Each per-session choice uses the exact start and end instead of installation-local IDs.",
+  );
+
 const offer = z
   .strictObject({
     linked_course: z
@@ -115,6 +197,12 @@ const offer = z
       ),
     title: title.optional(),
     description: description.optional(),
+    location: portableLocation
+      .optional()
+      .describe(
+        "Optional distinct public venue of a linked on-site assignment.",
+      ),
+    training_components: portableTrainingComponents.optional(),
     topics: taxonomy,
     audience: z.enum(["marketplace", "company"]),
     terms: z.string().max(12000).optional(),
@@ -151,6 +239,13 @@ const offer = z
       .optional(),
   })
   .superRefine((entry, context) => {
+    if (entry.training_components && entry.pricing?.basis !== "gross")
+      context.addIssue({
+        code: "custom",
+        path: ["training_components"],
+        message:
+          "Training compensation components require gross offer pricing.",
+      });
     if (entry.audience === "marketplace" && !entry.pricing)
       context.addIssue({
         code: "custom",
@@ -283,6 +378,16 @@ function checkPortableLinks(
       path: ["offer", "linked_course"],
       message: "Course-specific settings require a linked course.",
     });
+  if (
+    input.offer?.location !== undefined &&
+    (!input.offer.linked_course || input.run?.delivery_type !== "onsite")
+  )
+    context.addIssue({
+      code: "custom",
+      path: ["offer", "location"],
+      message:
+        "An independent assignment venue requires a linked on-site course.",
+    });
   for (const [index, material] of (input.materials ?? []).entries()) {
     const jobFile = isCourseJsonJobFile(material.audience);
     const invalid = jobFile
@@ -340,6 +445,39 @@ export function courseJsonPortableSchema() {
       {
         if: { required: ["offer"], properties: { offer: { type: "object" } } },
         then: { required: ["run"], properties: { run: { type: "object" } } },
+      },
+      {
+        if: {
+          required: ["offer"],
+          properties: { offer: { type: "object", required: ["location"] } },
+        },
+        then: {
+          properties: {
+            offer: { properties: { linked_course: { const: true } } },
+            run: { properties: { delivery_type: { const: "onsite" } } },
+          },
+        },
+      },
+      {
+        if: {
+          required: ["offer"],
+          properties: {
+            offer: { type: "object", required: ["training_components"] },
+          },
+        },
+        then: {
+          properties: {
+            offer: {
+              required: ["pricing"],
+              properties: {
+                pricing: {
+                  type: "object",
+                  properties: { basis: { const: "gross" } },
+                },
+              },
+            },
+          },
+        },
       },
       {
         if: {
@@ -536,37 +674,116 @@ const exampleCourse: CourseJsonPackage = {
   ],
 };
 
-export type CourseJsonExampleKind = "course" | "template" | "offer";
+export const courseJsonExampleKinds = [
+  "course",
+  "template",
+  "marketplace",
+  "offer",
+  "priced",
+  "company",
+] as const;
+export type CourseJsonExampleKind = (typeof courseJsonExampleKinds)[number];
+
+/** Stable filenames are shared by Portal downloads and checked-in examples. */
+export const courseJsonExampleFilenames: Record<CourseJsonExampleKind, string> =
+  {
+    course: "luminovia-kurs-beispiel.json",
+    template: "luminovia-kursvorlage-beispiel.json",
+    marketplace: "luminovia-stellenanzeige-beispiel.json",
+    offer: "luminovia-auftrag-beispiel.json",
+    priced: "luminovia-auftrag-verguetung-beispiel.json",
+    company: "luminovia-unternehmensauftrag-beispiel.json",
+  };
+
+const exampleOffer: NonNullable<CourseJsonPackage["offer"]> = {
+  linked_course: true,
+  title: exampleCourse.course.title,
+  description: exampleCourse.course.description,
+  audience: "marketplace",
+  terms: "Vorbereitung und Durchführung aller aufgeführten Termine.",
+  requires_contract: true,
+  claim_deadline: "2027-10-18T18:00:00+02:00",
+  publication: "published",
+  pricing: {
+    basis: "gross",
+    amount: 1200,
+    total_amount: 1200,
+    currency: "EUR",
+    rate_unit: "fixed_total",
+    platform_percent: 50,
+  },
+};
 
 /** Use the same portable envelope for downloads and regression fixtures. */
 export function courseJsonExample(
   kind: CourseJsonExampleKind,
 ): CourseJsonPackage {
-  return {
-    ...exampleCourse,
-    ...(kind === "template" ? { run: null, materials: [] } : {}),
-    ...(kind === "offer"
-      ? {
-          offer: {
-            linked_course: true,
-            title: exampleCourse.course.title,
-            description: exampleCourse.course.description,
-            audience: "marketplace",
-            terms: "Vorbereitung und Durchführung aller aufgeführten Termine.",
-            requires_contract: true,
-            claim_deadline: "2027-10-18T18:00:00+02:00",
-            publication: "published",
-            assignee: { display_name: "Alex Beispiel" },
-            pricing: {
-              basis: "gross",
-              amount: 1200,
-              total_amount: 1200,
-              currency: "EUR",
-              rate_unit: "fixed_total",
-              platform_percent: 50,
+  switch (kind) {
+    case "template":
+      return { ...exampleCourse, run: null, materials: [] };
+    case "marketplace":
+      return {
+        ...exampleCourse,
+        course: {
+          title: exampleCourse.course.title,
+          description: exampleCourse.course.description,
+        },
+        run: {
+          time_zone: exampleCourse.run!.time_zone,
+          delivery_type: exampleCourse.run!.delivery_type,
+          sessions: exampleCourse.run!.sessions,
+        },
+        offer: { ...exampleOffer, linked_course: false },
+        materials: [],
+      };
+    case "offer":
+      return {
+        ...exampleCourse,
+        offer: { ...exampleOffer, assignee: { display_name: "Alex Beispiel" } },
+      };
+    case "priced": {
+      const draft = exampleCourse.run!;
+      return {
+        ...exampleCourse,
+        run: { ...draft, delivery_type: "onsite", venue: "Schulungszentrum" },
+        offer: {
+          ...exampleOffer,
+          location: "Schulungszentrum, Raum B",
+          publication: "draft",
+          training_components: {
+            configuration: {
+              unit_minutes: 45,
+              components: [
+                {
+                  kind: "on_site",
+                  basis: "physical_session",
+                  treatment: "pass_through",
+                  label: "Vor-Ort-Pauschale",
+                  customer_rate: "25.00",
+                  reason: "Zusätzliche Anfahrt am ersten Unterrichtstag.",
+                  session_rates: [{ ...draft.sessions[0], rate: "32.50" }],
+                },
+              ],
             },
+            unpaid_breaks: [{ ...draft.sessions[0], minutes: 15 }],
+            physical_sessions: draft.sessions,
           },
-        }
-      : {}),
-  };
+        },
+        materials: [],
+      };
+    }
+    case "company":
+      return {
+        ...exampleCourse,
+        offer: {
+          linked_course: true,
+          title: exampleCourse.course.title,
+          audience: "company",
+          terms: "Interne Durchführung für das ausgewählte Unternehmen.",
+          publication: "draft",
+        },
+      };
+    case "course":
+      return { ...exampleCourse };
+  }
 }

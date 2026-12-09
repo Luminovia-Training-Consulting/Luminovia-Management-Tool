@@ -1,0 +1,20 @@
+{
+  "format": "luminovia.course",
+  "version": 1,
+  "organisation_name": "Beispiel Lernbetrieb GmbH",
+  "course": {
+    "title": "Excel-Grundlagen",
+    "description": "Einführung in Tabellen und einfache Berechnungen.",
+    "syllabus": "Tabellen, Formeln und praktische Übungen",
+    "prerequisites": "Grundkenntnisse am PC",
+    "exam_required": false,
+    "topics": [],
+    "planning_budget": {
+      "amount": 1200,
+      "currency": "EUR",
+      "rate_unit": "fixed_total"
+    }
+  },
+  "run": null,
+  "materials": []
+}

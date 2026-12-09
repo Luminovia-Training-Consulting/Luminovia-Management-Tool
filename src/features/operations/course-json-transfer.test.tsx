@@ -21,6 +21,11 @@ const api = vi.hoisted(() => ({
   exportCourseJsonPackage: vi.fn(),
 }));
 const read = vi.hoisted(() => vi.fn());
+const downloadExample = vi.hoisted(() => vi.fn());
+vi.mock("./course-json-download", () => ({
+  downloadCourseJsonExample: downloadExample,
+  downloadCourseJsonSchema: vi.fn(),
+}));
 vi.mock("./course-json-api", () => api);
 vi.mock("./course-json-package", async (original) => ({
   ...(await original<typeof import("./course-json-package")>()),
@@ -255,6 +260,10 @@ it("lets management return to review after a rejected assignment before submitti
   fireEvent.click(review);
   fireEvent.click(screen.getByRole("button", { name: "Import as draft" }));
   expect(await screen.findByText("JSON import completed.")).toBeVisible();
+  expect(screen.getByRole("link", { name: "Open template" })).toHaveAttribute(
+    "href",
+    "/courses?tab=templates&template=new-template",
+  );
   expect(api.importCourseJsonPackage.mock.calls[1][0]).toMatchObject({
     publish: false,
     assign: false,
@@ -297,4 +306,63 @@ it("makes lecturer identity optional separately from assignment price and terms"
       includeMaterials: false,
     }),
   );
+});
+
+it("lets staff choose a standalone marketplace example separately from an assigned course", () => {
+  mount(
+    <CourseJsonImportTool
+      organisations={[company]}
+      canManageOffers
+      session={session}
+      routeOpen
+    />,
+  );
+  const examples = screen.getByRole("combobox", { name: "Choose an example" });
+  expect(
+    within(examples).getByRole("option", {
+      name: "Course template with budget",
+    }),
+  ).toBeVisible();
+  expect(
+    within(examples).getByRole("option", {
+      name: "Course assignment with a named lecturer",
+    }),
+  ).toBeVisible();
+  fireEvent.change(examples, { target: { value: "marketplace" } });
+  fireEvent.click(
+    screen.getByRole("button", { name: "Download JSON example" }),
+  );
+  expect(downloadExample).toHaveBeenLastCalledWith("marketplace");
+});
+
+it("flags elapsed offer dates before filing a draft or publishing", async () => {
+  read.mockResolvedValue({
+    ...packageData,
+    run: {
+      ...packageData.run,
+      sessions: [
+        { starts_at: "2020-10-10T08:00:00Z", ends_at: "2020-10-10T10:00:00Z" },
+      ],
+    },
+  });
+  mount(
+    <CourseJsonImportTool
+      organisations={[company]}
+      canManageOffers
+      session={session}
+      routeOpen
+    />,
+  );
+  selectJson();
+  expect(await screen.findByRole("alert")).toHaveTextContent(
+    /Enter future dates/,
+  );
+  fireEvent.click(screen.getByRole("checkbox", { name: /I reviewed/ }));
+  expect(
+    screen.getByRole("button", { name: "Import as draft" }),
+  ).toBeDisabled();
+  expect(
+    screen.getByRole("checkbox", { name: /Publish assignment on import/ }),
+  ).toBeDisabled();
+  expect(api.importCourseJsonPackage).not.toHaveBeenCalled();
 });

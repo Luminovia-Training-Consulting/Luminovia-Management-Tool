@@ -98,6 +98,67 @@ await withTestDatabase("course_json_offers", async ({ sql, actor }) => {
   assert.equal(await state(published.job_id), "published");
   assert.equal((await dump(published.job_id)).offer.publication, "published");
 
+  // The creator of an ordinary legacy net offer may have different finance
+  // authority than the administrator transferring it to a new course.
+  const linkedNetPackage = coursePackage("08", { linked_course: true });
+  const linkedNet = await load(linkedNetPackage, { who: manager });
+  const exportedNet = await dump(linkedNet.job_id, { who: manager });
+  assert.equal(exportedNet.offer.linked_course, true);
+  assert.deepEqual(exportedNet.offer.pricing, linkedNetPackage.offer.pricing);
+  const importedNet = await load(exportedNet);
+  assert.equal(await state(importedNet.job_id), "draft");
+  assert.deepEqual(
+    (await dump(importedNet.job_id)).offer.pricing,
+    exportedNet.offer.pricing,
+  );
+  assert.equal(
+    await sql(
+      `select count(*) from private.job_commission_offers where job_id=${q(importedNet.job_id)}`,
+    ),
+    "0",
+  );
+  assert.equal(
+    await sql(
+      `select count(*) from private.client_course_requests where job_id=${q(importedNet.job_id)}`,
+    ),
+    "0",
+  );
+  await assert.rejects(
+    () =>
+      load({
+        ...exportedNet,
+        offer: {
+          ...exportedNet.offer,
+          pricing: { ...exportedNet.offer.pricing, platform_percent: 50 },
+        },
+      }),
+    /22023/,
+  );
+
+  // The normal form and its API still require gross pricing for this caller.
+  const unpublished = await load({ ...linkedNetPackage, offer: undefined });
+  const interactive = await rpc(
+    admin,
+    `course_run_job_defaults(${q(unpublished.course_run_id)})`,
+  );
+  const netForm = {
+    source_revision: interactive.source_revision,
+    amount: 125,
+    total_amount: 250,
+    currency,
+    rate_unit: "per_hour",
+    status: "draft",
+    terms,
+  };
+  await assert.rejects(
+    () =>
+      rpc(
+        admin,
+        `create_course_run_job(${q(unpublished.course_run_id)},${q(JSON.stringify(netForm))}::jsonb,null,${q(randomUUID())})`,
+      ),
+    /Use full customer fee for commission offers/,
+  );
+
   const paid = coursePackage("02", {
     linked_course: true,
     title: "Fictional job-specific title",

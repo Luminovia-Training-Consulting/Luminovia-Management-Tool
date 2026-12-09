@@ -43,7 +43,7 @@ const baseRateUnit = z.enum([
   "per_teaching_unit",
   "fixed_total",
 ]);
-const component = z.object({
+export const trainingComponentSchema = z.object({
   kind: z.enum(componentKinds),
   label: z.string().max(160),
   basis: z.enum(componentBases),
@@ -54,10 +54,10 @@ const component = z.object({
   reason: z.string().max(500),
   session_rates: z.record(z.uuid(), z.string()).optional(),
 });
-export type TrainingComponent = z.infer<typeof component>;
+export type TrainingComponent = z.infer<typeof trainingComponentSchema>;
 const configuration = z.object({
   unit_minutes: z.number().int().min(1).max(1440),
-  components: z.array(component).max(24),
+  components: z.array(trainingComponentSchema).max(24),
 });
 export const trainingPlanSchema = z.object({
   configuration,
@@ -67,7 +67,7 @@ export type TrainingPlan = z.infer<typeof trainingPlanSchema>;
 
 const projection = z.object({
   components: z.array(
-    component.extend({
+    trainingComponentSchema.extend({
       units: z.number(),
       customer_amount: z.number(),
       lecturer_amount: z.number(),
@@ -120,9 +120,11 @@ export const trainingAssignmentCompensationSchema = z.object({
   base_amount: z.number(),
   total_amount: z.number(),
   components: z.array(
-    component.pick({ kind: true, label: true, basis: true }).extend({
-      units: z.number(),
-      amount: z.number(),
-    }),
+    trainingComponentSchema
+      .pick({ kind: true, label: true, basis: true })
+      .extend({
+        units: z.number(),
+        amount: z.number(),
+      }),
   ),
 });

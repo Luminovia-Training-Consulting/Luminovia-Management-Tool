@@ -1,0 +1,94 @@
+{
+  "format": "luminovia.course",
+  "version": 1,
+  "organisation_name": "Beispiel Lernbetrieb GmbH",
+  "course": {
+    "title": "Excel-Grundlagen",
+    "description": "Einführung in Tabellen und einfache Berechnungen.",
+    "syllabus": "Tabellen, Formeln und praktische Übungen",
+    "prerequisites": "Grundkenntnisse am PC",
+    "exam_required": false,
+    "topics": [],
+    "planning_budget": {
+      "amount": 1200,
+      "currency": "EUR",
+      "rate_unit": "fixed_total"
+    }
+  },
+  "run": {
+    "time_zone": "Europe/Berlin",
+    "delivery_type": "onsite",
+    "venue": "Schulungszentrum",
+    "teaching_language": "de",
+    "exam_required": false,
+    "sessions": [
+      {
+        "starts_at": "2027-10-25T09:00:00+02:00",
+        "ends_at": "2027-10-25T12:00:00+02:00"
+      },
+      {
+        "starts_at": "2027-11-02T09:00:00+01:00",
+        "ends_at": "2027-11-02T12:00:00+01:00"
+      }
+    ]
+  },
+  "materials": [],
+  "offer": {
+    "linked_course": true,
+    "title": "Excel-Grundlagen",
+    "description": "Einführung in Tabellen und einfache Berechnungen.",
+    "audience": "marketplace",
+    "terms": "Vorbereitung und Durchführung aller aufgeführten Termine.",
+    "requires_contract": true,
+    "claim_deadline": "2027-10-18T18:00:00+02:00",
+    "publication": "draft",
+    "pricing": {
+      "basis": "gross",
+      "amount": 1200,
+      "total_amount": 1200,
+      "currency": "EUR",
+      "rate_unit": "fixed_total",
+      "platform_percent": 50
+    },
+    "location": "Schulungszentrum, Raum B",
+    "training_components": {
+      "configuration": {
+        "unit_minutes": 45,
+        "components": [
+          {
+            "kind": "on_site",
+            "basis": "physical_session",
+            "treatment": "pass_through",
+            "label": "Vor-Ort-Pauschale",
+            "customer_rate": "25.00",
+            "reason": "Zusätzliche Anfahrt am ersten Unterrichtstag.",
+            "session_rates": [
+              {
+                "starts_at": "2027-10-25T09:00:00+02:00",
+                "ends_at": "2027-10-25T12:00:00+02:00",
+                "rate": "32.50"
+              }
+            ]
+          }
+        ]
+      },
+      "unpaid_breaks": [
+        {
+          "starts_at": "2027-10-25T09:00:00+02:00",
+          "ends_at": "2027-10-25T12:00:00+02:00",
+          "minutes": 15
+        }
+      ],
+      "physical_sessions": [
+        {
+          "starts_at": "2027-10-25T09:00:00+02:00",
+          "ends_at": "2027-10-25T12:00:00+02:00"
+        },
+        {
+          "starts_at": "2027-11-02T09:00:00+01:00",
+          "ends_at": "2027-11-02T12:00:00+01:00"
+        }
+      ]
+    }
+  }
+}
