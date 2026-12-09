@@ -365,6 +365,8 @@ export default defineConfig(({ mode }) => {
             "**/assignment-finance-*.{js,css}",
             // These lazy admin screens need current finance or disclosure rights.
             "**/assignment-customer-settings-*.js",
+            // Audit views and exports always require current server access.
+            "**/audit-*.{js,css}",
             "**/revenue-forecast-*.js",
             // Selected-session cover validates live finance and availability.
             "**/partial-replacement-*.{js,css}",

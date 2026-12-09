@@ -19,7 +19,7 @@ import {
   QueryClient,
   QueryClientProvider,
 } from "@tanstack/react-query";
-import { MemoryRouter } from "react-router-dom";
+import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import i18n from "../../lib/i18n";
 import { FinancePage } from "./finance";
@@ -249,7 +249,17 @@ function view(
   render(
     <QueryClientProvider client={client}>
       <MemoryRouter initialEntries={initialEntries}>
-        <FinancePage scope={scope} />
+        <Routes>
+          <Route
+            path="/finance/exports"
+            element={<FinancePage scope="personal" exportsOnly />}
+          />
+          <Route
+            path="/admin/finance/exports"
+            element={<FinancePage scope="staff" exportsOnly />}
+          />
+          <Route path="*" element={<FinancePage scope={scope} />} />
+        </Routes>
       </MemoryRouter>
     </QueryClientProvider>,
   );
@@ -451,16 +461,9 @@ it("limits mounted invoices while searches and exports span the REST response ca
   await screen.findByRole("heading", { name: "FICT-INVOICE-0001" });
   expect(screen.getAllByRole("article")).toHaveLength(12);
   expect(region().queryByText("FICT-INVOICE-1001")).not.toBeInTheDocument();
-  const exportButton = screen.getByRole("button", {
-    name: "Rechnungen als CSV",
-  });
-  await userEvent.click(exportButton);
-  expect(state.exportCsv).toHaveBeenCalledWith(
-    "luminovia-invoices.csv",
-    expect.arrayContaining([expect.arrayContaining(["FICT-INVOICE-1001"])]),
-  );
-  expect(state.exportCsv.mock.calls[0][1]).toHaveLength(1_002);
-
+  expect(
+    screen.queryByRole("button", { name: "Rechnungen als CSV" }),
+  ).toBeNull();
   await userEvent.click(
     region().getByRole("button", { name: "Weitere Einträge laden" }),
   );
@@ -473,13 +476,6 @@ it("limits mounted invoices while searches and exports span the REST response ca
     await region().findByRole("heading", { name: "FICT-INVOICE-1001" }),
   ).toBeVisible();
   expect(region().getAllByRole("article")).toHaveLength(1);
-  expect(exportButton).toBeEnabled();
-  await userEvent.click(exportButton);
-  expect(state.exportCsv.mock.calls[1][1]).toHaveLength(2);
-  await userEvent.clear(search);
-  await waitFor(() =>
-    expect(region().getAllByRole("article")).toHaveLength(12),
-  );
   expect(calls("invoice_records")).toHaveLength(5);
   expect(calls("invoice_records").at(-1)).toEqual([
     "invoice_records",
@@ -490,6 +486,23 @@ it("limits mounted invoices while searches and exports span the REST response ca
       p_before_id: "batch-invoice-1000",
     },
   ]);
+  await userEvent.click(screen.getByRole("link", { name: "Exporte" }));
+  const exportButton = await screen.findByRole("button", {
+    name: "Rechnungen als CSV",
+  });
+  const exportSearch = screen.getByRole("searchbox", {
+    name: "Rechnungen durchsuchen",
+  });
+  expect(exportSearch).toHaveValue("FICT-INVOICE-1001");
+  await userEvent.click(exportButton);
+  expect(state.exportCsv.mock.calls[0][1]).toHaveLength(2);
+  await userEvent.clear(exportSearch);
+  await userEvent.click(exportButton);
+  expect(state.exportCsv).toHaveBeenLastCalledWith(
+    "luminovia-invoices.csv",
+    expect.arrayContaining([expect.arrayContaining(["FICT-INVOICE-1001"])]),
+  );
+  expect(state.exportCsv.mock.calls[1][1]).toHaveLength(1_002);
 });
 
 it("keeps invoice search and recovery visible when advanced filters are closed", async () => {
@@ -533,9 +546,10 @@ it("keeps invoice search and recovery visible when advanced filters are closed",
       "Keine Rechnung passt zu deiner Suche oder den gewählten Filtern.",
     ),
   ).toBeVisible();
-  expect(
-    screen.getByRole("button", { name: "Rechnungen als CSV" }),
-  ).toBeDisabled();
+  expect(screen.getByRole("link", { name: "Exporte" })).toHaveAttribute(
+    "href",
+    "/finance/exports#finance-lists",
+  );
 
   await user.click(
     screen.getByRole("button", { name: "Rechnungsfilter zurücksetzen" }),

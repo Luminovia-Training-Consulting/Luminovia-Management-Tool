@@ -1,4 +1,5 @@
 /** Show existing price, assignment and publication actions within the course record. */
+import type { ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
 import { useTranslation } from "react-i18next";
@@ -26,6 +27,7 @@ export function CourseOrderOffer({
   archived,
   usesTrainingBlockReview = false,
   offerTypeUnavailable = false,
+  fileActions,
 }: {
   actor: string;
   offer: Offer;
@@ -35,6 +37,7 @@ export function CourseOrderOffer({
   archived: boolean;
   usesTrainingBlockReview?: boolean;
   offerTypeUnavailable?: boolean;
+  fileActions?: ReactNode;
 }) {
   const { t, i18n } = useTranslation("operations");
   const ordinaryOffer = !usesTrainingBlockReview && !offerTypeUnavailable;
@@ -114,6 +117,7 @@ export function CourseOrderOffer({
         </>
       )}
       <div className="operations-actions">
+        {canManage && ordinaryOffer && fileActions}
         {assignment?.can_manage &&
           manageOffer &&
           ordinaryOffer &&

@@ -35,13 +35,19 @@ vi.mock("../../lib/blob-download", () => ({ saveBlob }));
 vi.mock("../auth/auth-context", () => ({
   useAuth: () => auth,
 }));
+vi.mock("../commercial/finance", () => ({ FinancePage: () => null }));
 vi.mock("../files/api", () => ({
   uploadDocument: upload,
   saveDownload: vi.fn(),
 }));
 /** Seed only the current actor's cache; no mocked business mutation is accepted
  * as evidence that a server-side invoice or export was created. */
-function show(gross = false, companyView = false, personalView = false) {
+function show(
+  gross = false,
+  companyView = false,
+  personalView = false,
+  exportsOnly = false,
+) {
   const client = new QueryClient({
     defaultOptions: {
       queries: { retry: false, staleTime: Infinity },
@@ -76,6 +82,7 @@ function show(gross = false, companyView = false, personalView = false) {
     <QueryClientProvider client={client}>
       <MemoryRouter>
         <AccountingPage
+          exportsOnly={exportsOnly}
           scope={
             personalView
               ? "personal"
@@ -115,9 +122,9 @@ it("keeps a dual-role firm's accounting tab separate from platform invoice manag
 });
 
 it("does not expose customer registration, gross data or management export to ordinary lecturers", () => {
-  show();
+  show(false, false, false, true);
   expect(
-    screen.getByRole("heading", { level: 1, name: "Buchhaltungsexporte" }),
+    screen.getByRole("heading", { level: 1, name: "Exporte" }),
   ).toBeVisible();
   expect(
     screen.queryByRole("button", {
@@ -132,7 +139,7 @@ it("does not expose customer registration, gross data or management export to or
   ).toBeDisabled();
   expect(rpc).not.toHaveBeenCalled();
 });
-it("does not expose platform data or actions in the personal export tab of a dual-role account", () => {
+it("does not expose platform data or actions in the personal accounting tab of a dual-role account", () => {
   show(true, false, true);
   expect(screen.queryByLabelText("Rechnungsquelle")).not.toBeInTheDocument();
   expect(
@@ -179,9 +186,9 @@ it("distinguishes a fully credited closing invoice from a payment", async () => 
   ).not.toBeInTheDocument();
 });
 
-it("offers CSV and JSON exports and requires accessible external-document confirmation", async () => {
+it("offers CSV, JSON and the settlement journal on the export tab", async () => {
   await i18n.changeLanguage("en");
-  show(true);
+  show(true, false, false, true);
   expect(
     screen.getByRole("button", { name: "Create JSON export" }),
   ).toBeVisible();
@@ -191,6 +198,19 @@ it("offers CSV and JSON exports and requires accessible external-document confir
   expect(
     screen.getByRole("button", { name: "Settlement journal" }),
   ).toBeVisible();
+  expect(
+    screen.queryByRole("button", {
+      name: "Record an external invoice to a company",
+    }),
+  ).toBeNull();
+});
+
+it("requires accessible external-document confirmation in accounting", async () => {
+  await i18n.changeLanguage("en");
+  show(true);
+  expect(
+    screen.queryByRole("button", { name: "Create JSON export" }),
+  ).toBeNull();
   await userEvent.click(
     screen.getByRole("button", {
       name: "Record an external invoice to a company",
@@ -258,7 +278,7 @@ async function selectExportInvoice() {
     data: { session: auth.session },
     error: null,
   });
-  const { client } = show();
+  const { client } = show(false, false, false, true);
   client.setQueryData([...accountingKeys.all("teacher"), "invoices", "own"], {
     pages: [{ items: [pagedInvoice], has_more: false }],
     pageParams: [null],
@@ -322,7 +342,7 @@ it("discards a delayed invoice export after the native account changes", async (
 });
 
 async function openNextInvoicePage() {
-  const { client } = show();
+  const { client } = show(false, false, false, true);
   client.setQueryData([...accountingKeys.all("teacher"), "invoices", "own"], {
     pages: [{ items: [pagedInvoice], has_more: true }],
     pageParams: [null],
@@ -418,8 +438,8 @@ it("discards visible invoices and selection actions when a continuation denies a
   ).not.toBeInTheDocument();
 });
 
-it("disables online writes and new exports when connectivity is lost", async () => {
-  show(true);
+it("disables new exports when connectivity is lost", async () => {
+  show(true, false, false, true);
   Object.defineProperty(navigator, "onLine", {
     configurable: true,
     value: false,
@@ -434,7 +454,7 @@ it("disables online writes and new exports when connectivity is lost", async () 
   expect(rpc).not.toHaveBeenCalled();
 });
 it("hides a cached customer projection when current server capabilities remove access", async () => {
-  const { client } = show(true);
+  const { client } = show(true, false, false, true);
   client.setQueryData(
     [...accountingKeys.all("teacher"), "invoices", "customer"],
     {
@@ -559,6 +579,57 @@ async function reviewedForm() {
   expect(screen.getByRole("button", { name: "Record invoice" })).toBeEnabled();
   return { ...view, user, declaration, fileInput };
 }
+
+it("loads only invoice metadata and requires a fresh declaration against the existing PDF", async () => {
+  const { user, declaration } = await reviewedForm();
+  const field = screen.getByLabelText("Fill invoice details from JSON");
+  const save = screen.getByRole("button", { name: "Record invoice" });
+  const metadata = {
+    schema_version: "luminovia.invoice-metadata/1",
+    number: "FICTIONAL-JSON-001",
+    issued_on: "2001-01-03",
+    due_on: "2001-02-03",
+    total_amount: "200.03",
+  };
+  const json = (value: object) => {
+    const text = JSON.stringify(value);
+    const file = new File([text], "fictional.json", {
+      type: "application/json",
+    });
+    Object.defineProperty(file, "text", { value: async () => text });
+    return file;
+  };
+  await user.upload(field, json({ ...metadata, paid_total: "200.03" }));
+  await screen.findByText(
+    "Could not read the JSON file. Use the template format.",
+  );
+  expect(screen.getByLabelText("Invoice number")).toHaveValue(
+    "FICTIONAL-REVIEW-001",
+  );
+  expect(declaration).not.toBeChecked();
+  await user.upload(field, json(metadata));
+  await screen.findByText(
+    "Invoice details loaded. Review them against the document.",
+  );
+  expect(screen.getByLabelText("Invoice number")).toHaveValue(metadata.number);
+  expect(screen.getByLabelText("Due on")).toHaveValue(metadata.due_on);
+  expect(declaration).not.toBeChecked();
+  expect(save).toBeDisabled();
+  expect(rpc).not.toHaveBeenCalled();
+  await user.click(declaration);
+  await user.click(save);
+  await waitFor(() =>
+    expect(rpc).toHaveBeenCalledWith(
+      "register_customer_invoice",
+      expect.objectContaining({
+        p_payload: expect.objectContaining({
+          number: metadata.number,
+          document_version_id: "a6000000-0000-4000-8000-000000000005",
+        }),
+      }),
+    ),
+  );
+});
 
 it.each([
   "PDF",

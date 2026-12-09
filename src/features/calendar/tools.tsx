@@ -1,5 +1,5 @@
 /** Keep calendar utilities in one place and retain in-progress forms when switching tools. */
-import { useId, useState } from "react";
+import { type ReactNode, useId, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "../../components/ui/button";
 import { CalendarColorPreferences } from "./calendar-colors";
@@ -25,6 +25,7 @@ export function CalendarTools({
   profileZone,
   displayZone,
   showingCourses,
+  jsonAction,
   onChangeZone,
   onToggleCourses,
 }: {
@@ -33,6 +34,7 @@ export function CalendarTools({
   profileZone: string;
   displayZone: string;
   showingCourses: boolean;
+  jsonAction?: ReactNode;
   onChangeZone: (zone: string) => void;
   onToggleCourses: () => void;
 }) {
@@ -108,6 +110,7 @@ export function CalendarTools({
                 {labels[pane]}
               </Button>
             ))}
+            {jsonAction}
           </div>
           {panes.map((pane) => (
             <section

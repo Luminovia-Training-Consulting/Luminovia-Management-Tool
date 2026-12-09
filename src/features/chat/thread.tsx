@@ -36,6 +36,7 @@ import {
   UsersRound,
 } from "lucide-react";
 import { db } from "../../lib/supabase";
+import { portalInternalEdition } from "../../lib/installation-brand";
 import { requireOnline, useOnline } from "../../lib/online";
 import { profileQuery } from "../../lib/queries";
 import { Button } from "../../components/ui/button";
@@ -58,6 +59,7 @@ import { messageDay, messageDayLabel } from "./message-days";
 import "./message-days.css";
 import { useChatRealtime } from "./realtime";
 import { LinkedMessageDialog } from "./linked-message-dialog";
+import { ChatTransfer } from "./transfer";
 import type { ChatMessage, ChatRoom } from "./types";
 import "./i18n";
 
@@ -74,6 +76,7 @@ export function ChatThread({
   actor,
   room,
   canManageCourses,
+  canImportDrafts = false,
   onBack,
   headingRef,
   messageId,
@@ -83,6 +86,7 @@ export function ChatThread({
   actor: string;
   room: ChatRoom;
   canManageCourses: boolean;
+  canImportDrafts?: boolean;
   onBack: () => void;
   headingRef?: Ref<HTMLHeadingElement>;
   messageId?: string | null;
@@ -469,6 +473,23 @@ export function ChatThread({
           </span>
         </div>
         <div className="chat-thread-controls">
+          {portalInternalEdition && (
+            <ChatTransfer
+              key={`${actor}:${room.id}`}
+              actor={actor}
+              roomId={room.id}
+              compact
+              canImport={canImportDrafts}
+              onImport={() => {
+                void client.invalidateQueries({
+                  queryKey: chatKeys.messages(actor, room.id),
+                });
+                void client.invalidateQueries({
+                  queryKey: chatKeys.rooms(actor),
+                });
+              }}
+            />
+          )}
           {!["dm", "general"].includes(room.kind) && (
             <Button
               variant="ghost"

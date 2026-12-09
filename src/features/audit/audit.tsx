@@ -5,7 +5,7 @@
 import { type FormEvent, useId, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { TFunction } from "i18next";
-import { Trash2 } from "lucide-react";
+import { Download, Trash2 } from "lucide-react";
 import { DateTime } from "luxon";
 import { useTranslation } from "react-i18next";
 import { useAuth } from "../auth/auth-context";
@@ -20,15 +20,18 @@ import {
   PageHeading,
 } from "../../components/common";
 import { permissionsQuery, profileQuery } from "../../lib/queries";
+import { saveBlob } from "../../lib/blob-download";
 import { dateTime, validZone } from "../../lib/dates";
 import { useOnline } from "../../lib/online";
 import {
   type AuditCursor,
   auditEventsKey,
   auditEventsQuery,
+  AuditExportTooLarge,
   type AuditFilter,
   auditRange,
   clearAdministrationActivity,
+  exportAdministrationActivity,
 } from "./api";
 import "./i18n";
 import "./audit.css";
@@ -63,6 +66,7 @@ function AuditReader({ actor, zone }: { actor: string; zone: string }) {
   const { t, i18n } = useTranslation("adminAudit"),
     online = useOnline(),
     id = useId();
+  const { session } = useAuth();
   const cache = useQueryClient();
   const appliedSummary = useRef<HTMLDivElement>(null);
   const pageSummary = useRef<HTMLSpanElement>(null);
@@ -80,6 +84,13 @@ function AuditReader({ actor, zone }: { actor: string; zone: string }) {
   });
   const [actions, setActions] = useState<string[]>([]);
   const [confirmClear, setConfirmClear] = useState(false);
+  const [downloadFailed, setDownloadFailed] = useState(false);
+  const exportLog = useMutation({
+    mutationFn: exportAdministrationActivity,
+    networkMode: "always",
+    retry: false,
+    gcTime: 0,
+  });
   const mayClear = !page.isError && page.data?.can_clear === true;
   const clear = useMutation({
     mutationFn: clearAdministrationActivity,
@@ -133,6 +144,30 @@ function AuditReader({ actor, zone }: { actor: string; zone: string }) {
     showFirstPage({ ...draft, ...range, search: draft.search.trim() });
   }
 
+  /** Download only while the initiating reader remains mounted and authorized. */
+  function downloadLog() {
+    setDownloadFailed(false);
+    exportLog.mutate(
+      { actor, expectedSession: session, filter },
+      {
+        onSuccess: (result) => {
+          if (result.items.length === 0) return;
+          try {
+            saveBlob(
+              new Blob([JSON.stringify(result, null, 2) + "\n"], {
+                type: "application/json",
+              }),
+              `luminovia-audit-${result.from.slice(0, 10)}.json`,
+            );
+          } catch {
+            setDownloadFailed(true);
+          }
+          exportLog.reset();
+        },
+      },
+    );
+  }
+
   return (
     <>
       {clear.isSuccess && (
@@ -168,6 +203,18 @@ function AuditReader({ actor, zone }: { actor: string; zone: string }) {
         </div>
       </Dialog>
       {!online && <Notice kind="error">{t("offline")}</Notice>}
+      {(exportLog.isError || downloadFailed) && (
+        <Notice kind="error">
+          {t(
+            exportLog.error instanceof AuditExportTooLarge
+              ? "exportTooLarge"
+              : "exportError",
+          )}
+        </Notice>
+      )}
+      {exportLog.isSuccess && exportLog.data.items.length === 0 && (
+        <p role="status">{t("exportEmpty")}</p>
+      )}
       <div className="result-tools audit-result-tools">
         <div
           className="audit-applied"
@@ -215,6 +262,15 @@ function AuditReader({ actor, zone }: { actor: string; zone: string }) {
           onClick={() => void page.refetch()}
         >
           {t("refresh")}
+        </Button>
+        <Button
+          type="button"
+          variant="secondary"
+          disabled={!online || !page.isSuccess || exportLog.isPending}
+          onClick={downloadLog}
+        >
+          <Download size={16} aria-hidden="true" />
+          {t(exportLog.isPending ? "exporting" : "export")}
         </Button>
         <ResultFilter label={t("filters")} activeCount={activeFilters}>
           <form className="audit-filters" onSubmit={apply}>

@@ -1,8 +1,10 @@
 /** Company-only accepted gross fee history, grouped by the server's company-local months. */
-import { useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useId, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { Link, useSearchParams, type To } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import { DateTime } from "luxon";
-import { Notice } from "../../components/common";
+import { ErrorState, Field, Loading, Notice } from "../../components/common";
 import { Button } from "../../components/ui/button";
 import { downloadCsv } from "../../lib/csv";
 import { money } from "../../lib/dates";
@@ -10,6 +12,8 @@ import { requireOnline, useOnline } from "../../lib/online";
 import { db } from "../../lib/supabase";
 import { sessionCacheBoundary } from "../auth/session-cache-boundary";
 import {
+  clientOrganisationsQuery,
+  commissionAccessQuery,
   type CompanyMonthlySpending,
   readCompanyMonthlySpending,
 } from "./commission-api";
@@ -22,7 +26,7 @@ type SpendingScope = {
 };
 
 /** Download only a freshly authorised company projection for the displayed twelve-month window. */
-function CompanySpendingDownload({
+export function CompanySpendingDownload({
   actor,
   organisation,
   boundary,
@@ -115,10 +119,10 @@ function CompanySpendingDownload({
 
 export function CompanySpendingChart({
   rows,
-  exportScope,
+  exportLink,
 }: {
   rows: CompanyMonthlySpending[];
-  exportScope?: SpendingScope;
+  exportLink?: To;
 }) {
   const { t, i18n } = useTranslation("platform");
   const groups = useMemo(() => {
@@ -150,11 +154,12 @@ export function CompanySpendingChart({
             {t("monthlyAcceptedSpendingHint")}
           </p>
         </div>
-        {exportScope && (
-          <CompanySpendingDownload
-            key={JSON.stringify(exportScope)}
-            {...exportScope}
-          />
+        {exportLink && (
+          <Button asChild variant="secondary">
+            <Link to={exportLink}>
+              {t("financeExports", { ns: "translation" })}
+            </Link>
+          </Button>
         )}
       </div>
       {!groups.size && <p>{t("noAcceptedSpending")}</p>}
@@ -213,6 +218,87 @@ export function CompanySpendingChart({
           );
         })}
       </div>
+    </section>
+  );
+}
+
+/** Reuse the same restricted monthly report from the company exports route. */
+export function CompanySpendingExports({
+  actor,
+  boundary,
+}: Omit<SpendingScope, "organisation">) {
+  const { t } = useTranslation("platform");
+  const { t: accounting } = useTranslation("accounting");
+  const online = useOnline();
+  const selection = useId();
+  const [params, setParams] = useSearchParams();
+  const requested = params.get("company");
+  const access = useQuery({ ...commissionAccessQuery(actor), enabled: online });
+  const allowed =
+    access.isSuccess &&
+    access.data.can_request &&
+    !access.data.can_manage_gross;
+  const options = useQuery({
+    ...clientOrganisationsQuery(actor),
+    enabled: online && allowed,
+  });
+  const organisation = options.data?.find(({ id }) => id === requested);
+  if (!online) return null;
+  if (access.isPending) return <Loading />;
+  if (access.isError) return <ErrorState retry={() => void access.refetch()} />;
+  if (!allowed) return null;
+  return (
+    <section id="company-spending" className="panel accounting-export-section">
+      <h2>{t("monthlyAcceptedSpending")}</h2>
+      <p className="muted">{t("monthlyAcceptedSpendingHint")}</p>
+      {options.isError ? (
+        <ErrorState retry={() => void options.refetch()} />
+      ) : options.isPending ? (
+        <Loading />
+      ) : (
+        <>
+          {(options.data.length > 1 || (requested && !organisation)) && (
+            <Field id={selection} label={accounting("spendingCompany")}>
+              <select
+                value={organisation?.id ?? ""}
+                onChange={(event) => {
+                  const company = event.currentTarget.value;
+                  setParams(
+                    (previous) => {
+                      const next = new URLSearchParams(previous);
+                      if (company) next.set("company", company);
+                      else next.delete("company");
+                      return next;
+                    },
+                    { replace: true },
+                  );
+                }}
+              >
+                <option value="">{accounting("allSpendingCompanies")}</option>
+                {options.data.map(({ id, name }) => (
+                  <option key={id} value={id}>
+                    {name}
+                  </option>
+                ))}
+              </select>
+            </Field>
+          )}
+          {requested && !organisation ? (
+            <Notice kind="error">
+              {accounting("spendingCompanyUnavailable")}
+            </Notice>
+          ) : options.data.length > 0 ? (
+            <CompanySpendingDownload
+              key={JSON.stringify([actor, boundary, organisation?.id])}
+              actor={actor}
+              boundary={boundary}
+              organisation={organisation?.id ?? null}
+            />
+          ) : (
+            <p>{t("noAcceptedSpending")}</p>
+          )}
+        </>
+      )}
     </section>
   );
 }

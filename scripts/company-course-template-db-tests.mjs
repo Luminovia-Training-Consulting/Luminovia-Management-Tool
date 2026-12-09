@@ -98,12 +98,18 @@ await withTestDatabase("company_course_authoring", async ({ sql, actor }) => {
     assert.equal(await actor(user, `select count(*) from public.course_sessions where course_run_id=${q(saved)}`), "0");
   }
   assert.equal(await sql(`select count(*) from public.jobs where course_run_id=${q(saved)}`), "0");
-  await assert.rejects(save(customer, "run", saved, draft), forbidden);
+  const snapshot = JSON.parse(await actor(customer,
+    `select public.company_course_draft_snapshot(${q(org)},${q(saved)})`));
+  const reviewedDraft = { ...draft, expected_revision: snapshot.revision };
+  assert.equal(await save(customer, "run", saved, { ...reviewedDraft, venue: "Updated company draft" }), saved);
+  await assert.rejects(save(otherCustomer, "run", saved, reviewedDraft), forbidden);
+  await assert.rejects(save(multi, "run", saved, { ...reviewedDraft, template_id: otherTemplate }), forbidden);
   await assert.rejects(
     actor(customer, `select public.set_course_visibility(${q(saved)},true,false)`),
     forbidden,
   );
   await actor(manager, `select public.set_course_visibility(${q(saved)},true,false)`);
+  await assert.rejects(save(customer, "run", saved, reviewedDraft), forbidden);
   assert.equal(await actor(lecturer, `select count(*) from public.course_runs where id=${q(saved)}`), "0");
   await assert.rejects(save(customer, "template", ownTemplate, { ...template, owner_organisation_id: org }), /course_locked/);
   assert.equal(await save(manager, "template", ownTemplate, template), ownTemplate);

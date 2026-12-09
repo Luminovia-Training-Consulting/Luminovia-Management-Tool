@@ -171,6 +171,7 @@ export function CalendarPlanningTool({
         ref={setTrigger}
         type="button"
         variant="secondary"
+        aria-haspopup="dialog"
         onClick={() => {
           setScope(initialScope);
           setLocalError(undefined);
@@ -181,7 +182,7 @@ export function CalendarPlanningTool({
         }}
       >
         <Braces size={16} aria-hidden="true" />
-        {t("json")}
+        {t("calendarTitle")}
       </Button>
       <Dialog
         open={dialog}

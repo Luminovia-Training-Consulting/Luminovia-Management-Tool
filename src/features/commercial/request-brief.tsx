@@ -17,6 +17,7 @@ import {
   Notice,
 } from "../../components/common";
 import { dateTime } from "../../lib/dates";
+import { saveJson } from "../../lib/blob-download";
 import { requireOnline, useOnline } from "../../lib/online";
 import { canRetryNextPage } from "../../lib/paged-read";
 import { useAuth } from "../auth/auth-context";
@@ -229,7 +230,7 @@ function BriefEditor({
   onSaved: () => Promise<void>;
   onReload: () => void;
 }) {
-  const { t } = useTranslation("requestBrief"),
+  const { t, i18n } = useTranslation("requestBrief"),
     common = useTranslation().t;
   const online = useOnline();
   const { session } = useAuth();
@@ -317,12 +318,116 @@ function BriefEditor({
         item.name,
       ),
   });
+  // Verify exact request access again before exporting the company's displayed
+  // request snapshot. Fetch the associated brief from the same signed-in actor.
+  const exportRequest = useMutation({
+    retry: false,
+    gcTime: 0,
+    networkMode: "always",
+    mutationFn: async () => {
+      requireOnline();
+      const verified = await checkedMutationSession(actor, session);
+      const response = await verified.client
+        .rpc("client_request_brief", { p_request_id: request.id })
+        .setHeader("Authorization", `Bearer ${verified.session.access_token}`);
+      if (response.error || !response.data)
+        throw response.error ?? new Error("unconfirmed");
+      const fresh = response.data as RequestBriefView;
+      await checkedMutationSession(actor, verified.session);
+      saveJson(
+        {
+          format: "luminovia.company-request.view",
+          version: 1,
+          request: {
+            id: request.id,
+            title: request.title,
+            description: request.description,
+            status: request.status,
+            organisation_name: request.organisation_name,
+            time_zone: request.time_zone,
+            delivery_type: request.delivery_type,
+            location: request.location,
+            sessions: request.sessions.map(({ starts_at, ends_at }) => ({
+              starts_at,
+              ends_at,
+            })),
+            budget: {
+              amount: request.gross_amount,
+              total_amount: request.gross_total_amount,
+              currency: request.currency,
+              rate_unit: request.rate_unit,
+            },
+            ...(fresh.brief
+              ? {
+                  brief: {
+                    teaching_units: fresh.brief.teaching_units,
+                    unit_minutes: fresh.brief.unit_minutes,
+                    instructions: fresh.brief.instructions,
+                    required_documents: fresh.brief.required_documents,
+                  },
+                }
+              : {}),
+            ...(fresh.portable_offer
+              ? {
+                  proposed_offer: {
+                    terms: fresh.portable_offer.terms,
+                    claim_deadline: fresh.portable_offer.claim_deadline,
+                    requires_contract: fresh.portable_offer.requires_contract,
+                  },
+                }
+              : {}),
+          },
+        },
+        `luminovia-anfrage-${request.id}.json`,
+      );
+    },
+  });
   const editable =
     view.editable && request.status === "submitted" && !request.job_id;
   const busy = save.isPending || upload.isPending;
   const failure = save.error ?? upload.error ?? download.error;
   return (
     <div data-request-brief={request.id}>
+      <Button
+        type="button"
+        variant="secondary"
+        disabled={!online || exportRequest.isPending}
+        onClick={() => exportRequest.mutate()}
+      >
+        {t("exportRequest")}
+      </Button>
+      {exportRequest.isError && (
+        <Notice kind="error">{t("exportRequestFailure")}</Notice>
+      )}
+      {view.portable_offer && (
+        <section className="section-stack" aria-label={t("importedProposal")}>
+          <h4>{t("importedProposal")}</h4>
+          <p className="muted">{t("importedProposalReview")}</p>
+          {view.portable_offer.terms && (
+            <p className="preserve-text">{view.portable_offer.terms}</p>
+          )}
+          {view.portable_offer.claim_deadline && (
+            <p>
+              {t("proposedDeadline", {
+                date: dateTime(
+                  view.portable_offer.claim_deadline,
+                  i18n.language,
+                  request.time_zone,
+                ),
+              })}
+            </p>
+          )}
+          {view.portable_offer.requires_contract !== undefined && (
+            <p>
+              {t(
+                view.portable_offer.requires_contract
+                  ? "proposedContractRequired"
+                  : "proposedContractOptional",
+              )}
+            </p>
+          )}
+        </section>
+      )}
       {view.brief ? (
         <>
           <p>

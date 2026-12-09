@@ -28,9 +28,11 @@ import {
 import { useDeadlineClock } from "../../lib/deadline-clock";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import "../learning/i18n";
+import "./course-json-transfer-i18n";
 import { courseWorkspaceEntitlementQuery } from "../learning/api";
 import { ResourceComments } from "../comments/comments";
 import { CourseOrderOffer } from "./course-order-offer";
+import { CourseJsonViewButton } from "./course-json-view";
 import { CoursePhaseFilter } from "../learning/course-phase-filter";
 import {
   coursePhaseTone,
@@ -58,6 +60,7 @@ import "../../components/course-card.css";
 import { courseCardAccents } from "../../components/course-card-accent";
 import "./styles.css";
 import { useAuth } from "../auth/auth-context";
+import { checkedMutationSession } from "../auth/mutation-session";
 import { clientOrganisationsQuery } from "../commercial/commission-api";
 import {
   permissionsQuery,
@@ -172,7 +175,7 @@ const CourseOfferForm = lazy(() =>
   })),
 );
 
-import { runSchema } from "./course-editor-schema";
+import { companyCourseDraftSnapshot, runSchema } from "./course-editor-schema";
 
 const RunForm = lazy(() =>
   import("./course-editor").then(({ RunForm }) => ({ default: RunForm })),
@@ -304,17 +307,26 @@ function CompanyCourseSource({
 function CourseActionDisclosure({
   children,
   compact = false,
+  label,
 }: {
   children: ReactNode;
   compact?: boolean;
+  label?: string;
 }) {
   const { t } = useTranslation("operations");
+  const actionLabel = label ?? t("courseMoreActions");
   return (
     <details
       className="course-card-more"
       onKeyDown={(event) => {
         const disclosure = event.currentTarget;
-        if (event.key !== "Escape" || !disclosure.open) return;
+        if (
+          event.key !== "Escape" ||
+          !disclosure.open ||
+          !(event.target instanceof Node) ||
+          !disclosure.contains(event.target)
+        )
+          return;
         event.preventDefault();
         event.stopPropagation();
         disclosure.open = false;
@@ -325,9 +337,9 @@ function CourseActionDisclosure({
         className={
           compact ? "button button-ghost button-icon" : "button button-ghost"
         }
-        title={compact ? t("courseMoreActions") : undefined}
+        title={compact ? actionLabel : undefined}
       >
-        {t("courseMoreActions")}
+        {actionLabel}
         <ChevronDown size={16} aria-hidden="true" />
       </summary>
       <div className="operations-actions course-secondary-actions">
@@ -371,6 +383,7 @@ export function CoursesPage() {
     "operations",
     "courseSeries",
     "learning",
+    "courseJsonTransfer",
   ]);
   const { session } = useAuth();
   const actor = session!.user.id;
@@ -402,6 +415,12 @@ export function CoursesPage() {
     ...clientOrganisationsQuery(actor),
     enabled: scopeReady && Boolean(companyViewer),
   });
+  const canImportCompanyJson =
+    portalInternalEdition &&
+    scopeReady &&
+    Boolean(
+      companyViewer && ownCompanies.isSuccess && ownCompanies.data.length,
+    );
   const client = useQueryClient();
   const online = useOnline();
   const [search, setSearch] = useState("");
@@ -427,6 +446,7 @@ export function CoursesPage() {
   const [seriesBusy, setSeriesBusy] = useState(false);
   const [seriesResults, setSeriesResults] = useState<string[]>([]);
   const [runEdit, setRunEdit] = useState<CourseRun | null | undefined>();
+  const [companyDraftRevision, setCompanyDraftRevision] = useState<string>();
   const [runSaving, setRunSaving] = useState(false);
   const [runEditDirty, setRunEditDirty] = useState(false);
   const [confirmRunClose, setConfirmRunClose] = useState(false);
@@ -439,11 +459,11 @@ export function CoursesPage() {
   >();
   const [params, setParams] = useSearchParams();
   const courseJsonImportRoute =
-    canTransferJson && params.get("courseJson") === "import";
-  const showPlanning = planningOpen || courseJsonImportRoute;
+    (canTransferJson || canImportCompanyJson) &&
+    params.get("courseJson") === "import";
+  const showPlanning = planningOpen;
 
   function dismissJsonImportRoute() {
-    setPlanningOpen(true);
     setParams(
       (current) => {
         const updated = new URLSearchParams(current);
@@ -775,7 +795,68 @@ export function CoursesPage() {
   };
   const detail = runs.data?.find((run) => run.id === requestedRun);
   const detailTemplate = detail ? findTemplate(detail) : undefined;
-  const canEditDetail = manage && detail && !detail.archived_at;
+  const companyDraftAccess = useQuery({
+    queryKey: [
+      "operations",
+      actor,
+      "company-course-draft-access",
+      detail?.organisation_id,
+      detail?.id,
+    ],
+    enabled: Boolean(
+      online &&
+      companyViewer &&
+      detail &&
+      !detail.archived_at &&
+      companyOrganisations.some(({ id }) => id === detail.organisation_id),
+    ),
+    staleTime: 0,
+    refetchOnMount: "always",
+    retry: false,
+    queryFn: async () => {
+      const { data, error } = await db().rpc("company_course_draft_access", {
+        p_organisation_id: detail!.organisation_id,
+        p_run_id: detail!.id,
+      });
+      if (error) throw error;
+      return data === true;
+    },
+  });
+  const canEditCompanyDraft = Boolean(
+    companyViewer &&
+    online &&
+    companyDraftAccess.isSuccess &&
+    companyDraftAccess.isFetchedAfterMount &&
+    companyDraftAccess.data,
+  );
+  const readCompanyDraft = useMutation({
+    retry: false,
+    gcTime: 0,
+    mutationFn: async (target: CourseRun) => {
+      const { client, session: current } = await checkedMutationSession(
+        actor,
+        session,
+      );
+      const { data, error } = await client
+        .rpc("company_course_draft_snapshot", {
+          p_organisation_id: target.organisation_id,
+          p_run_id: target.id,
+        })
+        .setHeader("Authorization", `Bearer ${current.access_token}`);
+      if (error) throw error;
+      const snapshot = companyCourseDraftSnapshot.parse(data);
+      if (
+        snapshot.run.id !== target.id ||
+        snapshot.run.organisation_id !== target.organisation_id ||
+        snapshot.run.archived_at
+      )
+        throw new Error("company_course_draft_unavailable");
+      await checkedMutationSession(actor, session);
+      return snapshot;
+    },
+  });
+  const canEditDetail =
+    (manage || canEditCompanyDraft) && detail && !detail.archived_at;
   const canEditDetailSchedule =
     canEditDetail &&
     detail.course_sessions.length > 0 &&
@@ -814,6 +895,7 @@ export function CoursesPage() {
   const closeRunEditor = () => {
     setConfirmRunClose(false);
     setRunEdit(undefined);
+    setCompanyDraftRevision(undefined);
     leaveDraft(() => {
       if (editId) setCourseView({ run: editId }, true);
       else if (calendarPlan) setCourseView({}, true);
@@ -855,6 +937,20 @@ export function CoursesPage() {
     run: CourseRun | null,
     target?: "schedule" | "organisation" | "delivery",
   ) => {
+    if (!manage) {
+      if (!run || !canEditCompanyDraft || run.id !== detail?.id) return;
+      // Pin the editable values and revision together. Refetching the list
+      // while the form is open must never advance its expected revision.
+      readCompanyDraft.mutate(run, {
+        onSuccess: ({ run, revision }) => {
+          setFocusTarget(target);
+          setCompanyDraftRevision(revision);
+          setRunEdit(run);
+        },
+      });
+      return;
+    }
+    setCompanyDraftRevision(undefined);
     setFocusTarget(target);
     setRunEdit(run);
   };
@@ -1179,7 +1275,15 @@ export function CoursesPage() {
     canCreateTemplate && (!templateEdit || canEditTemplate(templateEdit));
   const mayOpenSeries =
     canCreateTemplate && (!seriesTemplate || canManageTemplate(seriesTemplate));
-  const mayOpenRunEditor = manage;
+  const mayOpenRunEditor =
+    manage ||
+    Boolean(
+      companyViewer &&
+      companyDraftRevision &&
+      editedRun &&
+      editedRun.id === requestedRun &&
+      companyOrganisations.some(({ id }) => id === editedRun.organisation_id),
+    );
   const offerStatus = (
     run: CourseRun,
     { liveOffers, closedReason }: ReturnType<typeof courseOfferState>,
@@ -1517,6 +1621,22 @@ export function CoursesPage() {
                   </Link>
                 </Button>
               )}
+              {online &&
+                (canTransferJson || canImportCompanyJson) &&
+                session && (
+                  <Suspense fallback={null}>
+                    <CourseJsonImportTool
+                      session={session}
+                      organisations={
+                        manage ? planningOrganisations : companyOrganisations
+                      }
+                      canManageOffers={canPrepareOffer}
+                      companyOnly={canImportCompanyJson}
+                      routeOpen={courseJsonImportRoute}
+                      onRouteClose={dismissJsonImportRoute}
+                    />
+                  </Suspense>
+                )}
               {canOpenPlanning && (
                 <Button
                   type="button"
@@ -1542,17 +1662,6 @@ export function CoursesPage() {
             {showPlanning && (
               <>
                 <div className="course-tools-actions">
-                  {online && canTransferJson && session && (
-                    <Suspense fallback={null}>
-                      <CourseJsonImportTool
-                        session={session}
-                        organisations={planningOrganisations}
-                        canManageOffers={canPrepareOffer}
-                        routeOpen={courseJsonImportRoute}
-                        onRouteClose={dismissJsonImportRoute}
-                      />
-                    </Suspense>
-                  )}
                   {manage && tab === "runs" && (
                     <Button
                       variant="secondary"
@@ -2528,8 +2637,21 @@ export function CoursesPage() {
               `new:${calendarPlan ? `${calendarPlan.starts_at}/${calendarPlan.ends_at}/${calendarPlan.time_zone}` : "default"}`
             }
             original={editedRun ?? undefined}
-            templates={manage ? (templates.data ?? []) : visibleTemplates}
-            organisations={planningOrganisations}
+            companyDraftRevision={companyDraftRevision}
+            templates={
+              manage
+                ? (templates.data ?? [])
+                : detailTemplate
+                  ? [detailTemplate]
+                  : []
+            }
+            organisations={
+              manage
+                ? planningOrganisations
+                : companyOrganisations.filter(
+                    ({ id }) => id === editedRun?.organisation_id,
+                  )
+            }
             initialSchedule={calendarPlan}
             companyOnly={!manage}
             focusTarget={
@@ -2542,6 +2664,7 @@ export function CoursesPage() {
             onEditDirtyChange={editedRun ? setRunEditDirty : undefined}
             onDone={(result, offerRun, savedId) => {
               setRunEdit(undefined);
+              setCompanyDraftRevision(undefined);
               setSavedRun(savedId);
               leaveDraft(() => {
                 if (offerRun) {
@@ -2613,23 +2736,33 @@ export function CoursesPage() {
                   </Button>
                 )}
                 {online && canTransferJson && session && (
-                  <Suspense fallback={null}>
-                    <CourseJsonExportTool
-                      key={templateDetail.id}
-                      session={session}
-                      title={templateDetail.title}
-                      templateId={templateDetail.id}
-                    />
-                    {online && (
+                  <CourseActionDisclosure
+                    label={t("courseJsonTransfer:courseData")}
+                  >
+                    <Suspense fallback={null}>
+                      <CourseJsonExportTool
+                        key={templateDetail.id}
+                        session={session}
+                        title={templateDetail.title}
+                        templateId={templateDetail.id}
+                      />
                       <RecordPlanningTool
                         session={session}
                         kind="course_template"
                         id={templateDetail.id}
                       />
-                    )}
-                  </Suspense>
+                    </Suspense>
+                  </CourseActionDisclosure>
                 )}
-                {manage && (
+                {!manage &&
+                  companyViewer &&
+                  templateDetail.owner_organisation_id && (
+                    <CourseJsonViewButton
+                      templateId={templateDetail.id}
+                      organisationId={templateDetail.owner_organisation_id}
+                    />
+                  )}
+                {(manage || companyViewer) && (
                   <PermanentDeleteAction
                     shortLabel
                     kind="course_template"
@@ -2738,7 +2871,10 @@ export function CoursesPage() {
           manualEdit={runEditDirty}
           onResume={draftBlocker.reset}
           onClose={() => {
-            if (runEditDirty) setRunEdit(undefined);
+            if (runEditDirty) {
+              setRunEdit(undefined);
+              setCompanyDraftRevision(undefined);
+            }
             draftBlocker.proceed();
           }}
         />
@@ -2805,26 +2941,34 @@ export function CoursesPage() {
             </p>
             <div className="page-actions course-record-actions">
               {canEditDetail && (
-                <Button disabled={!online} onClick={() => editRun(detail)}>
+                <Button
+                  disabled={!online || readCompanyDraft.isPending}
+                  onClick={() => editRun(detail)}
+                >
                   {t("edit")}
                 </Button>
               )}
               {online && canTransferJson && session && (
-                <Suspense fallback={null}>
-                  <CourseJsonExportTool
-                    key={detail.id}
-                    session={session}
-                    title={detailTemplate?.title ?? t("courses")}
-                    runId={detail.id}
-                  />
-                  {online && (
+                <CourseActionDisclosure
+                  label={t("courseJsonTransfer:courseData")}
+                >
+                  <Suspense fallback={null}>
+                    <CourseJsonExportTool
+                      key={detail.id}
+                      session={session}
+                      title={detailTemplate?.title ?? t("courses")}
+                      runId={detail.id}
+                    />
                     <RecordPlanningTool
                       session={session}
                       kind="course_run"
                       id={detail.id}
                     />
-                  )}
-                </Suspense>
+                  </Suspense>
+                </CourseActionDisclosure>
+              )}
+              {!canTransferJson && workspaceEntitlement.isSuccess && (
+                <CourseJsonViewButton run={detail.id} />
               )}
               {canEditDetail &&
                 detailTemplate &&
@@ -2849,7 +2993,7 @@ export function CoursesPage() {
                     : null}
                   {manageRunActions(detail, detailTemplate)}
                 </CourseActionDisclosure>
-              ) : (
+              ) : canEditCompanyDraft ? (
                 <PermanentDeleteAction
                   shortLabel
                   kind="course_run"
@@ -2857,8 +3001,13 @@ export function CoursesPage() {
                   label={detailTemplate?.title ?? t("courses")}
                   linkedJobs={detail.jobs}
                 />
-              )}
+              ) : null}
             </div>
+            {companyViewer &&
+              readCompanyDraft.isError &&
+              readCompanyDraft.variables?.id === detail.id && (
+                <Notice kind="error">{t("companyDraftReadError")}</Notice>
+              )}
             {!detail.archived_at && (
               <div className="page-actions">
                 {workspaceEntitlement.isPending ? (
@@ -2899,7 +3048,7 @@ export function CoursesPage() {
                 {canEditDetailSchedule && (
                   <Button
                     variant="secondary"
-                    disabled={!online}
+                    disabled={!online || readCompanyDraft.isPending}
                     onClick={() => reviewSchedule(detail)}
                   >
                     {t("courseEditTeachingDates")}
@@ -2991,6 +3140,29 @@ export function CoursesPage() {
                   teaching={hasTeachingRole(roles.data)}
                   archived={Boolean(detail.archived_at)}
                   usesTrainingBlockReview={trainingBlock?.job_id === job.id}
+                  fileActions={
+                    online &&
+                    canTransferJson &&
+                    canPrepareOffer &&
+                    session && (
+                      <CourseActionDisclosure
+                        label={t("courseJsonTransfer:orderData")}
+                      >
+                        <Suspense fallback={null}>
+                          <CourseJsonExportTool
+                            session={session}
+                            title={job.title}
+                            jobId={job.id}
+                          />
+                          <RecordPlanningTool
+                            session={session}
+                            kind="job"
+                            id={job.id}
+                          />
+                        </Suspense>
+                      </CourseActionDisclosure>
+                    )
+                  }
                   offerTypeUnavailable={
                     checkTrainingBlock &&
                     (!trainingBlockReview.isSuccess ||

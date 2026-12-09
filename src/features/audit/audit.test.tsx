@@ -22,14 +22,31 @@ import { AdminAuditPage } from "./audit";
 
 const state = vi.hoisted(() => ({
   rpc: vi.fn(),
+  setHeader: vi.fn(),
+  saveBlob: vi.fn(),
   actor: "audit-admin",
+  token: "initial-token",
   permissions: ["audit.read"],
   online: true,
 }));
-vi.mock("../../lib/supabase", () => ({ db: () => ({ rpc: state.rpc }) }));
-vi.mock("../auth/auth-context", () => ({
-  useAuth: () => ({ session: { user: { id: state.actor } } }),
+function currentSession() {
+  return { user: { id: state.actor }, access_token: state.token };
+}
+vi.mock("../../lib/supabase", () => ({
+  db: () => ({
+    rpc: state.rpc,
+    auth: {
+      getSession: async () => ({
+        data: { session: currentSession() },
+        error: null,
+      }),
+    },
+  }),
 }));
+vi.mock("../auth/auth-context", () => ({
+  useAuth: () => ({ session: currentSession() }),
+}));
+vi.mock("../../lib/blob-download", () => ({ saveBlob: state.saveBlob }));
 vi.mock("../../lib/queries", () => ({
   profileQuery: (actor: string) => ({
     queryKey: ["profile", actor],
@@ -69,6 +86,40 @@ function response(data: unknown, error: unknown = null) {
     abortSignal() {
       return this;
     },
+    setHeader(name: string, value: string) {
+      state.setHeader(name, value);
+      return this;
+    },
+  });
+}
+
+const exportEnvelope = ({
+  p_from,
+  p_to,
+}: {
+  p_from: string;
+  p_to: string;
+}) => ({
+  format: "luminovia.audit.export",
+  version: 1,
+  from: p_from,
+  to: p_to,
+  items: [
+    {
+      ...event,
+      id: "00000000-0000-4000-8000-000000000001",
+      private_note: "discard me",
+    },
+  ],
+});
+
+/** Read the real Blob assembled for the browser download in the controlled DOM. */
+function blobText(blob: Blob) {
+  return new Promise<string>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result));
+    reader.onerror = () => reject(reader.error);
+    reader.readAsText(blob);
   });
 }
 
@@ -87,9 +138,12 @@ function mount() {
 
 beforeEach(async () => {
   state.actor = "audit-admin";
+  state.token = "initial-token";
   state.permissions = ["audit.read"];
   state.online = true;
   state.rpc.mockReset();
+  state.setHeader.mockReset();
+  state.saveBlob.mockReset();
   state.rpc.mockReturnValue(response(data));
   await i18n.changeLanguage("de");
 });
@@ -171,6 +225,9 @@ describe("connected administration audit reader", () => {
       await screen.findByText(/Das Protokoll erfordert/),
     ).toBeInTheDocument();
     expect(state.rpc).not.toHaveBeenCalled();
+    expect(
+      screen.queryByRole("button", { name: "JSON exportieren" }),
+    ).toBeNull();
   });
   it("allows management to read localized activity while hiding log deletion", async () => {
     state.permissions = ["audit.activity.read"];
@@ -196,6 +253,99 @@ describe("connected administration audit reader", () => {
     expect(
       screen.getByRole("heading", { name: "Company contact deleted" }),
     ).toBeInTheDocument();
+  });
+  it("exports the complete applied management scope as versioned JSON, independent of the draft and page", async () => {
+    state.permissions = ["audit.activity.read"];
+    state.rpc.mockImplementation((name, args) =>
+      name === "export_admin_audit_events"
+        ? response(exportEnvelope(args))
+        : response({ ...data, from: args.p_from, to: args.p_to }),
+    );
+    mount();
+    const user = userEvent.setup();
+    await user.click(await screen.findByText("Filter", { exact: true }));
+    const search = screen.getByLabelText("Im Protokoll suchen");
+    await user.type(search, "Audit Actor");
+    await user.selectOptions(screen.getByLabelText("Aktion"), event.action);
+    await user.click(screen.getByRole("button", { name: "Filter anwenden" }));
+    await waitFor(() => expect(state.rpc).toHaveBeenCalledTimes(2));
+    await user.clear(search);
+    await user.type(search, "Unapplied draft");
+    const { p_from, p_to } = state.rpc.mock.calls[1][1];
+    await user.click(screen.getByRole("button", { name: "JSON exportieren" }));
+
+    expect(state.rpc).toHaveBeenLastCalledWith("export_admin_audit_events", {
+      p_from,
+      p_to,
+      p_action: event.action,
+      p_search: "Audit Actor",
+    });
+    expect(state.setHeader).toHaveBeenCalledWith(
+      "Authorization",
+      "Bearer initial-token",
+    );
+    await waitFor(() => expect(state.saveBlob).toHaveBeenCalledOnce());
+    const [blob, filename] = state.saveBlob.mock.calls[0];
+    expect(filename).toBe(`luminovia-audit-${p_from.slice(0, 10)}.json`);
+    expect(blob.type).toBe("application/json");
+    expect(JSON.parse(await blobText(blob))).toEqual({
+      ...exportEnvelope({ p_from, p_to }),
+      items: [{ ...event, id: "00000000-0000-4000-8000-000000000001" }],
+    });
+    expect(
+      screen.queryByRole("button", { name: "Protokoll leeren" }),
+    ).toBeNull();
+  });
+  it("asks for narrower filters when the server declines an oversized export", async () => {
+    state.rpc.mockImplementation((name) =>
+      name === "export_admin_audit_events"
+        ? response(null, { code: "54000" })
+        : response(data),
+    );
+    mount();
+    const button = await screen.findByRole("button", {
+      name: "JSON exportieren",
+    });
+    await waitFor(() => expect(button).toBeEnabled());
+    await userEvent.click(button);
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Mehr als 1.000 Einträge",
+    );
+    expect(state.saveBlob).not.toHaveBeenCalled();
+  });
+  it("withholds a pending file when the initiating account starts a new native session", async () => {
+    const jwt = (sessionId: string) =>
+      `header.${btoa(JSON.stringify({ session_id: sessionId, aal: "aal1" }))}.signature`;
+    state.token = jwt("00000000-0000-0000-0000-000000000001");
+    let finish!: () => void;
+    state.rpc.mockImplementation((name, args) =>
+      name === "export_admin_audit_events"
+        ? Object.assign(
+            new Promise((resolve) => {
+              finish = () =>
+                resolve({ data: exportEnvelope(args), error: null });
+            }),
+            {
+              setHeader() {
+                return this;
+              },
+            },
+          )
+        : response(data),
+    );
+    mount();
+    const button = await screen.findByRole("button", {
+      name: "JSON exportieren",
+    });
+    await waitFor(() => expect(button).toBeEnabled());
+    await userEvent.click(button);
+    await waitFor(() => expect(finish).toBeTypeOf("function"));
+    state.token = jwt("00000000-0000-0000-0000-000000000002");
+    finish();
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "konnte nicht exportiert werden",
+    );
+    expect(state.saveBlob).not.toHaveBeenCalled();
   });
   it("requires explicit admin confirmation and refreshes the full log after clearing", async () => {
     const cursor = { at: event.created_at, id: event.id };

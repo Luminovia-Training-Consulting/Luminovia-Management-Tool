@@ -11,6 +11,14 @@ const pairs: Record<string, [string, string]> = {
   ],
   planningImport: ["Planung und Import", "Planning and import"],
   coursePlanning: ["Kursplanung", "Course planning"],
+  companyDraftReadError: [
+    "Der Firmenentwurf konnte nicht geladen werden.",
+    "The company draft could not be loaded.",
+  ],
+  companyDraftStale: [
+    "Dieser Firmenentwurf wurde inzwischen geändert. Deine Eingaben sind noch hier. Schließe die Bearbeitung und öffne den Entwurf erneut, um die aktuelle Version zu laden.",
+    "This company draft changed while it was open. Your edits are still here. Close the editor and reopen the draft to load the latest version.",
+  ],
   courseMoreActions: ["Weitere Aktionen", "More actions"],
   courseFilters: ["Filter", "Filters"],
   courseNoMatches: [

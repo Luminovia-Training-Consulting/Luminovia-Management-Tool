@@ -4,7 +4,7 @@ import { LoadMore } from "../../components/load-more";
 import { canRetryNextPage } from "../../lib/paged-read";
 import { currencyCodes } from "../../lib/currencies.ts";
 import { isDatabasePermissionDenied } from "../../lib/database-errors";
-import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useLocation, useSearchParams } from "react-router-dom";
 import { useForm, useWatch } from "react-hook-form";
 import type { z } from "zod";
@@ -18,15 +18,8 @@ import {
 } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { useAuth } from "../auth/auth-context";
-import {
-  hasCourseJsonTransferRole,
-  hasJobStaffRole,
-} from "../auth/internal-capabilities";
-import {
-  permissionsQuery,
-  topicsQuery,
-  userRolesQuery,
-} from "../../lib/queries";
+import { hasJobStaffRole } from "../auth/internal-capabilities";
+import { topicsQuery, userRolesQuery } from "../../lib/queries";
 import { useOnline } from "../../lib/online";
 import { Button } from "../../components/ui/button";
 import { Dialog } from "../../components/ui/dialog";
@@ -576,12 +569,6 @@ function SavedViewEditor({
   );
 }
 
-const RecordPlanningTool = lazy(() =>
-  import("../json-planning/record-tool").then(({ RecordPlanningTool }) => ({
-    default: RecordPlanningTool,
-  })),
-);
-
 export function JobDiscovery() {
   const { t } = useTranslation("jobDiscovery"),
     common = useTranslation().t;
@@ -590,20 +577,6 @@ export function JobDiscovery() {
   const roles = useQuery(userRolesQuery(actor));
   const online = useOnline();
   const staff = roles.isSuccess && hasJobStaffRole(roles.data);
-  const canReviewJson =
-    __PORTAL_INTERNAL_EDITION__ &&
-    roles.isSuccess &&
-    hasCourseJsonTransferRole(roles.data);
-  const permissions = useQuery({
-    ...permissionsQuery(actor),
-    enabled: canReviewJson,
-  });
-  const canEditJson =
-    canReviewJson &&
-    permissions.isSuccess &&
-    permissions.data.includes("jobs.manage");
-  const canImportJson =
-    canEditJson && permissions.data?.includes("courses.manage");
   const [params, setParams] = useSearchParams();
   const search = params.toString();
   const [editorRevision, resetViewEditor] = useState(0);
@@ -685,26 +658,7 @@ export function JobDiscovery() {
     );
   return (
     <>
-      <PageHeading
-        title={t("title")}
-        description={t("help")}
-        action={
-          canEditJson && (
-            <div className="page-actions">
-              {online && canImportJson && (
-                <Button asChild variant="secondary">
-                  <Link to="/courses?courseJson=import">{t("importJson")}</Link>
-                </Button>
-              )}
-              {online && session && (
-                <Suspense fallback={null}>
-                  <RecordPlanningTool session={session} kind="job" />
-                </Suspense>
-              )}
-            </div>
-          )
-        }
-      />
+      <PageHeading title={t("title")} description={t("help")} />
       {sickDayReleased && <Notice>{common("sickDay:released")}</Notice>}
       <div className="result-tools">
         <p className="result-filter-context" role="status">

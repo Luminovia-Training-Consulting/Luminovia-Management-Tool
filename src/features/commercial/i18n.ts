@@ -229,6 +229,11 @@ const pairs: Record<string, [string, string]> = {
   ],
   exportEarnings: ["Honorare als CSV", "Export earnings CSV"],
   exportInvoices: ["Rechnungen als CSV", "Export invoices CSV"],
+  financeReportExports: [
+    "Finanzberichte exportieren",
+    "Export finance reports",
+  ],
+  invoiceListExportTitle: ["Rechnungsliste", "Invoice list"],
   review: ["Rechnung prüfen", "Review invoice"],
   reviewHint: [
     "Prüfe das hinterlegte PDF und die zugeordneten Aufträge, bevor du den Status änderst.",

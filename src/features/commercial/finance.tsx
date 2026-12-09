@@ -26,7 +26,8 @@ import {
   useQueryClient,
 } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
-import { Link, useSearchParams } from "react-router-dom";
+import { Link, useLocation, useSearchParams } from "react-router-dom";
+import { financeRoots } from "../../app/finance-access";
 import {
   AlertCircle,
   BadgeCheck,
@@ -1116,16 +1117,30 @@ function EarningsTable({
   );
 }
 
+const financeInvoiceExportFilters = z.object({
+  actor: z.string(),
+  scope: z.enum(["personal", "staff"]),
+  search: z.string(),
+  status: z.string(),
+  currency: z.string(),
+  label: z.string(),
+});
+
 /** Combine permissions, fees, invoices, export and payment actions for the current actor. */
 export function FinancePage({
   scope = "personal",
-}: { scope?: "personal" | "staff" } = {}) {
+  exportsOnly = false,
+}: { scope?: "personal" | "staff"; exportsOnly?: boolean } = {}) {
   const { t, i18n } = useTranslation("commercial");
   const platformText = useTranslation("platform").t;
   const { session } = useAuth();
   const [searchParams, setSearchParams] = useSearchParams();
-  const requestedClaimId = searchParams.get("claim") ?? undefined;
-  const requestedInvoice = searchParams.get("invoice") === "new";
+  const { state: navigationState } = useLocation();
+  const requestedClaimId = exportsOnly
+    ? undefined
+    : (searchParams.get("claim") ?? undefined);
+  const requestedInvoice =
+    !exportsOnly && searchParams.get("invoice") === "new";
   const clearInvoiceLink = () => {
     if (!searchParams.has("claim") && !requestedInvoice) return;
     const next = new URLSearchParams(searchParams);
@@ -1144,18 +1159,22 @@ export function FinancePage({
   const profile = useQuery(profileQuery(actor));
   const manager =
     scope === "staff" && access.isSuccess && access.data.can_manage_finance;
-  const linkedReviewRequest = manager
-    ? z.uuid().safeParse(searchParams.get("reviewRequest")).data?.toLowerCase()
-    : undefined;
+  const linkedReviewRequest =
+    manager && !exportsOnly
+      ? z
+          .uuid()
+          .safeParse(searchParams.get("reviewRequest"))
+          .data?.toLowerCase()
+      : undefined;
   const linkedReviewInvoice =
-    manager && !linkedReviewRequest
+    manager && !linkedReviewRequest && !exportsOnly
       ? z
           .uuid()
           .safeParse(searchParams.get("reviewInvoice"))
           .data?.toLowerCase()
       : undefined;
   const linkedOwnInvoice =
-    teaching && access.isSuccess
+    teaching && access.isSuccess && !exportsOnly
       ? z.uuid().safeParse(searchParams.get("invoice")).data?.toLowerCase()
       : undefined;
   const linkedInvoice = linkedReviewInvoice ?? linkedOwnInvoice;
@@ -1244,10 +1263,27 @@ export function FinancePage({
   const submitting = Boolean(
     canSubmit && (openedInvoiceForm || requestedClaimId || requestedInvoice),
   );
-  const [invoiceSearch, setInvoiceSearch] = useState("");
-  const [invoiceStatus, setInvoiceStatus] = useState("");
-  const [invoiceCurrency, setInvoiceCurrency] = useState("");
-  const [invoiceLabel, setInvoiceLabel] = useState("");
+  const requestedFilters =
+    financeInvoiceExportFilters.safeParse(navigationState);
+  const initialInvoiceFilters =
+    exportsOnly &&
+    requestedFilters.success &&
+    requestedFilters.data.actor === actor &&
+    requestedFilters.data.scope === scope
+      ? requestedFilters.data
+      : undefined;
+  const [invoiceSearch, setInvoiceSearch] = useState(
+    initialInvoiceFilters?.search ?? "",
+  );
+  const [invoiceStatus, setInvoiceStatus] = useState(
+    initialInvoiceFilters?.status ?? "",
+  );
+  const [invoiceCurrency, setInvoiceCurrency] = useState(
+    initialInvoiceFilters?.currency ?? "",
+  );
+  const [invoiceLabel, setInvoiceLabel] = useState(
+    initialInvoiceFilters?.label ?? "",
+  );
   const invoiceSearchField = useRef<HTMLInputElement>(null);
   const zone = profile.data?.time_zone ?? "Europe/Berlin";
   const now = DateTime.now();
@@ -1336,6 +1372,217 @@ export function FinancePage({
     setInvoiceCurrency("");
     invoiceSearchField.current?.focus();
   }
+  const invoiceFilters = (
+    <>
+      <div className="result-tools finance-invoice-tools">
+        <Field id="invoice-search" label={platformText("invoiceSearch")}>
+          <input
+            ref={invoiceSearchField}
+            id="invoice-search"
+            type="search"
+            value={invoiceSearch}
+            onChange={(event) => setInvoiceSearch(event.target.value)}
+          />
+        </Field>
+        <ResultFilter
+          label={t("invoiceFilters")}
+          activeCount={invoiceFilterCount}
+        >
+          <div className="platform-filters">
+            <Field
+              id="invoice-status-filter"
+              label={platformText("invoiceStatus")}
+            >
+              <select
+                id="invoice-status-filter"
+                value={invoiceStatus}
+                onChange={(event) => setInvoiceStatus(event.target.value)}
+              >
+                <option value="">{platformText("allStatuses")}</option>
+                {["submitted", "approved", "paid", "rejected", "cancelled"].map(
+                  (status) => (
+                    <option key={status} value={status}>
+                      {t(status)}
+                    </option>
+                  ),
+                )}
+              </select>
+            </Field>
+            <Field
+              id="invoice-label-filter"
+              label={platformText("invoiceLabels")}
+            >
+              <select
+                id="invoice-label-filter"
+                value={invoiceLabel}
+                onChange={(event) => setInvoiceLabel(event.target.value)}
+              >
+                <option value="">{platformText("allLabels")}</option>
+                {invoiceLabels.map((label) => (
+                  <option key={label} value={label}>
+                    {label}
+                  </option>
+                ))}
+              </select>
+            </Field>
+            <Field
+              id="invoice-currency-filter"
+              label={i18n.getFixedT(i18n.language)("currency")}
+            >
+              <select
+                id="invoice-currency-filter"
+                value={invoiceCurrency}
+                onChange={(event) => setInvoiceCurrency(event.target.value)}
+              >
+                <option value="">{platformText("allCurrencies")}</option>
+                {currencyCodes.map((code) => (
+                  <option key={code} value={code}>
+                    {code}
+                  </option>
+                ))}
+              </select>
+            </Field>
+          </div>
+        </ResultFilter>
+      </div>
+      <div className="finance-invoice-list-meta">
+        <p role="status" className="result-filter-context">
+          {t("invoiceMatches", { count: visibleInvoices.length })}
+        </p>
+        {hasInvoiceFilters && (
+          <Button type="button" variant="ghost" onClick={resetInvoiceFilters}>
+            {t("resetInvoiceFilters")}
+          </Button>
+        )}
+      </div>
+    </>
+  );
+  if (exportsOnly) {
+    if (access.isPending || roles.isPending) return <Loading />;
+    if (access.isError || roles.isError)
+      return (
+        <ErrorState
+          retry={() => {
+            void access.refetch();
+            void roles.refetch();
+          }}
+        />
+      );
+    if (!mayRead) return null;
+    return (
+      <section
+        id="finance-lists"
+        className="panel section-stack accounting-export-section"
+      >
+        <h2>{t("financeReportExports")}</h2>
+        {manager && (
+          <Suspense fallback={<Loading />}>
+            <AssignmentFinanceExport
+              key={`${actor}:${boundary}`}
+              actor={actor}
+              boundary={boundary}
+              zone={zone}
+            />
+          </Suspense>
+        )}
+        {earnings.isError || invoices.isError ? (
+          <ErrorState
+            retry={() => {
+              void earnings.refetch();
+              void invoices.refetch();
+            }}
+          />
+        ) : earnings.isSuccess && invoices.isSuccess ? (
+          <>
+            <div>
+              <Button
+                variant="secondary"
+                disabled={!online || !earnings.data.length}
+                onClick={() =>
+                  downloadCsv("luminovia-earnings.csv", [
+                    [
+                      t("assignment"),
+                      t("lecturer"),
+                      t("client"),
+                      t("dates"),
+                      t("total"),
+                      "ISO 4217",
+                      t("status"),
+                    ],
+                    ...earnings.data.map((row) => [
+                      row.title,
+                      row.lecturer_name,
+                      row.customer_name,
+                      row.starts_at,
+                      row.total_amount,
+                      row.currency,
+                      row.stage === "review"
+                        ? t("invoiceReviewStage")
+                        : t(row.stage),
+                    ]),
+                  ])
+                }
+              >
+                <Download size={16} />
+                {t("exportEarnings")}
+              </Button>
+            </div>
+            <div className="section-stack">
+              <h3>{t("invoiceListExportTitle")}</h3>
+              {invoiceFilters}
+              <div>
+                <Button
+                  variant="secondary"
+                  disabled={
+                    !online ||
+                    !visibleInvoices.length ||
+                    normalizedSearch !== needle
+                  }
+                  onClick={() =>
+                    downloadCsv("luminovia-invoices.csv", [
+                      [
+                        t("invoiceNumber"),
+                        t("lecturer"),
+                        t("issued"),
+                        t("due"),
+                        t("total"),
+                        t("received"),
+                        "ISO 4217",
+                        t("status"),
+                        platformText("invoiceLabels"),
+                      ],
+                      ...visibleInvoices.map((row) => [
+                        row.number,
+                        row.user_name,
+                        row.issued_on,
+                        row.due_on,
+                        row.total_amount,
+                        row.paid_amount,
+                        row.currency,
+                        t(
+                          seriesByInvoice.has(row.id) &&
+                            row.status === "paid" &&
+                            Number(row.total_amount) === 0
+                            ? "invoiceSeriesFullyCredited"
+                            : row.status,
+                        ),
+                        (row.labels ?? []).join(" | "),
+                      ]),
+                    ])
+                  }
+                >
+                  <Download size={16} />
+                  {t("exportInvoices")}
+                </Button>
+              </div>
+            </div>
+          </>
+        ) : (
+          <Loading />
+        )}
+      </section>
+    );
+  }
   if (linkedRecord) {
     const invoice = invoices.isSuccess
       ? invoices.data.find(
@@ -1402,28 +1649,17 @@ export function FinancePage({
               : t("myFinance", { ns: "translation" })
           }
           action={
-            manager ? (
-              <Suspense fallback={<Loading />}>
-                <AssignmentFinanceExport
-                  key={`${actor}:${boundary}`}
-                  actor={actor}
-                  boundary={boundary}
-                  zone={zone}
-                />
-              </Suspense>
-            ) : (
-              canSubmit && (
-                <Button
-                  disabled={!online}
-                  onClick={() => {
-                    setSelectedException(null);
-                    setSubmitting(true);
-                  }}
-                >
-                  <Plus size={17} />
-                  {t("createInvoice")}
-                </Button>
-              )
+            canSubmit && (
+              <Button
+                disabled={!online}
+                onClick={() => {
+                  setSelectedException(null);
+                  setSubmitting(true);
+                }}
+              >
+                <Plus size={17} />
+                {t("createInvoice")}
+              </Button>
             )
           }
         />
@@ -1554,37 +1790,6 @@ export function FinancePage({
           <section className="panel commercial-section">
             <div className="commercial-section-heading">
               <h2>{t("earnings")}</h2>
-              <Button
-                variant="ghost"
-                disabled={!earnings.data.length}
-                onClick={() =>
-                  downloadCsv("luminovia-earnings.csv", [
-                    [
-                      t("assignment"),
-                      t("lecturer"),
-                      t("client"),
-                      t("dates"),
-                      t("total"),
-                      "ISO 4217",
-                      t("status"),
-                    ],
-                    ...earnings.data.map((row) => [
-                      row.title,
-                      row.lecturer_name,
-                      row.customer_name,
-                      row.starts_at,
-                      row.total_amount,
-                      row.currency,
-                      row.stage === "review"
-                        ? t("invoiceReviewStage")
-                        : t(row.stage),
-                    ]),
-                  ])
-                }
-              >
-                <Download size={16} />
-                {t("exportEarnings")}
-              </Button>
             </div>
             {earnings.data.length ? (
               <EarningsTable
@@ -1627,139 +1832,26 @@ export function FinancePage({
                 <FileText size={22} />
                 {t("invoices")}
               </h2>
-              <Button
-                variant="ghost"
-                disabled={
-                  !visibleInvoices.length || normalizedSearch !== needle
-                }
-                onClick={() =>
-                  downloadCsv("luminovia-invoices.csv", [
-                    [
-                      t("invoiceNumber"),
-                      t("lecturer"),
-                      t("issued"),
-                      t("due"),
-                      t("total"),
-                      t("received"),
-                      "ISO 4217",
-                      t("status"),
-                      platformText("invoiceLabels"),
-                    ],
-                    ...visibleInvoices.map((row) => [
-                      row.number,
-                      row.user_name,
-                      row.issued_on,
-                      row.due_on,
-                      row.total_amount,
-                      row.paid_amount,
-                      row.currency,
-                      t(
-                        seriesByInvoice.has(row.id) &&
-                          row.status === "paid" &&
-                          Number(row.total_amount) === 0
-                          ? "invoiceSeriesFullyCredited"
-                          : row.status,
-                      ),
-                      (row.labels ?? []).join(" | "),
-                    ]),
-                  ])
-                }
-              >
-                <Download size={16} />
-                {t("exportInvoices")}
+              <Button asChild variant="secondary">
+                <Link
+                  to={{
+                    pathname: financeRoots[scope] + "/exports",
+                    hash: "#finance-lists",
+                  }}
+                  state={{
+                    actor,
+                    scope,
+                    search: invoiceSearch,
+                    status: invoiceStatus,
+                    currency: invoiceCurrency,
+                    label: invoiceLabel,
+                  }}
+                >
+                  {t("financeExports", { ns: "translation" })}
+                </Link>
               </Button>
             </div>
-            <div className="result-tools finance-invoice-tools">
-              <Field id="invoice-search" label={platformText("invoiceSearch")}>
-                <input
-                  ref={invoiceSearchField}
-                  id="invoice-search"
-                  type="search"
-                  value={invoiceSearch}
-                  onChange={(event) => setInvoiceSearch(event.target.value)}
-                />
-              </Field>
-              <ResultFilter
-                label={t("invoiceFilters")}
-                activeCount={invoiceFilterCount}
-              >
-                <div className="platform-filters">
-                  <Field
-                    id="invoice-status-filter"
-                    label={platformText("invoiceStatus")}
-                  >
-                    <select
-                      id="invoice-status-filter"
-                      value={invoiceStatus}
-                      onChange={(event) => setInvoiceStatus(event.target.value)}
-                    >
-                      <option value="">{platformText("allStatuses")}</option>
-                      {[
-                        "submitted",
-                        "approved",
-                        "paid",
-                        "rejected",
-                        "cancelled",
-                      ].map((status) => (
-                        <option key={status} value={status}>
-                          {t(status)}
-                        </option>
-                      ))}
-                    </select>
-                  </Field>
-                  <Field
-                    id="invoice-label-filter"
-                    label={platformText("invoiceLabels")}
-                  >
-                    <select
-                      id="invoice-label-filter"
-                      value={invoiceLabel}
-                      onChange={(event) => setInvoiceLabel(event.target.value)}
-                    >
-                      <option value="">{platformText("allLabels")}</option>
-                      {invoiceLabels.map((label) => (
-                        <option key={label} value={label}>
-                          {label}
-                        </option>
-                      ))}
-                    </select>
-                  </Field>
-                  <Field
-                    id="invoice-currency-filter"
-                    label={i18n.getFixedT(i18n.language)("currency")}
-                  >
-                    <select
-                      id="invoice-currency-filter"
-                      value={invoiceCurrency}
-                      onChange={(event) =>
-                        setInvoiceCurrency(event.target.value)
-                      }
-                    >
-                      <option value="">{platformText("allCurrencies")}</option>
-                      {currencyCodes.map((code) => (
-                        <option key={code} value={code}>
-                          {code}
-                        </option>
-                      ))}
-                    </select>
-                  </Field>
-                </div>
-              </ResultFilter>
-            </div>
-            <div className="finance-invoice-list-meta">
-              <p role="status" className="result-filter-context">
-                {t("invoiceMatches", { count: visibleInvoices.length })}
-              </p>
-              {hasInvoiceFilters && (
-                <Button
-                  type="button"
-                  variant="ghost"
-                  onClick={resetInvoiceFilters}
-                >
-                  {t("resetInvoiceFilters")}
-                </Button>
-              )}
-            </div>
+            {invoiceFilters}
             {visibleInvoices.length ? (
               <FinanceRows
                 filterKey={JSON.stringify([

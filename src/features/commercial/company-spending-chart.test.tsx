@@ -2,7 +2,13 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { DateTime } from "luxon";
-import { CompanySpendingChart } from "./company-spending-chart";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { MemoryRouter } from "react-router-dom";
+import {
+  CompanySpendingChart,
+  CompanySpendingDownload,
+  CompanySpendingExports,
+} from "./company-spending-chart";
 import type { CompanyMonthlySpending } from "./commission-api";
 
 const exportFixture = vi.hoisted(() => ({
@@ -10,6 +16,14 @@ const exportFixture = vi.hoisted(() => ({
   download: vi.fn(),
 }));
 vi.mock("./commission-api", () => ({
+  commissionAccessQuery: () => ({
+    queryKey: ["commission-access"],
+    queryFn: async () => ({ can_request: true, can_manage_gross: false }),
+  }),
+  clientOrganisationsQuery: () => ({
+    queryKey: ["client-organisations"],
+    queryFn: async () => [{ id: "own", name: "Fictional Academy" }],
+  }),
   readCompanyMonthlySpending: exportFixture.read,
 }));
 vi.mock("../../lib/csv", () => ({ downloadCsv: exportFixture.download }));
@@ -78,6 +92,39 @@ it("shows a truthful empty state without inventing a zero-cost assignment", () =
   expect(screen.queryByRole("progressbar")).not.toBeInTheDocument();
 });
 
+it("keeps a company export link scoped and rejects an unlisted company on the export route", async () => {
+  const client = new QueryClient();
+  const ui = render(
+    <MemoryRouter>
+      <CompanySpendingChart
+        rows={[]}
+        exportLink="/client/finance/exports?company=own#company-spending"
+      />
+    </MemoryRouter>,
+  );
+  expect(screen.getByRole("link", { name: "financeExports" })).toHaveAttribute(
+    "href",
+    "/client/finance/exports?company=own#company-spending",
+  );
+  ui.unmount();
+  render(
+    <QueryClientProvider client={client}>
+      <MemoryRouter
+        initialEntries={["/client/finance/exports?company=foreign"]}
+      >
+        <CompanySpendingExports actor="actor" boundary={null} />
+      </MemoryRouter>
+    </QueryClientProvider>,
+  );
+  expect(await screen.findByRole("alert")).toHaveTextContent(
+    "spendingCompanyUnavailable",
+  );
+  expect(
+    screen.queryByRole("button", { name: "companySpendingExport" }),
+  ).toBeNull();
+  expect(exportFixture.read).not.toHaveBeenCalled();
+});
+
 it("exports fresh accepted fees with only scoped period and currency fields", async () => {
   const user = userEvent.setup();
   const current = DateTime.now().setZone("Europe/Berlin").startOf("month");
@@ -95,9 +142,11 @@ it("exports fresh accepted fees with only scoped period and currency fields", as
     { ...event, month_start: current.minus({ months: 12 }).toISODate()! },
   ]);
   render(
-    <CompanySpendingChart
-      rows={[]}
-      exportScope={{ actor: "actor", organisation: "own", boundary: null }}
+    <CompanySpendingDownload
+      key="own"
+      actor="actor"
+      organisation="own"
+      boundary={null}
     />,
   );
   await user.click(
@@ -129,9 +178,11 @@ it("discards a completed download after the selected company changes", async () 
       }),
   );
   const view = render(
-    <CompanySpendingChart
-      rows={[]}
-      exportScope={{ actor: "actor", organisation: "previous", boundary: null }}
+    <CompanySpendingDownload
+      key="previous"
+      actor="actor"
+      organisation="previous"
+      boundary={null}
     />,
   );
   await user.click(
@@ -139,14 +190,16 @@ it("discards a completed download after the selected company changes", async () 
   );
   expect(exportFixture.read).toHaveBeenCalledWith("previous");
   view.rerender(
-    <CompanySpendingChart
-      rows={[]}
-      exportScope={{ actor: "actor", organisation: "current", boundary: null }}
+    <CompanySpendingDownload
+      key="current"
+      actor="actor"
+      organisation="current"
+      boundary={null}
     />,
   );
   await act(async () => {
     complete([]);
   });
   expect(exportFixture.download).not.toHaveBeenCalled();
-  expect(screen.queryAllByText("noAcceptedSpending")).toHaveLength(1);
+  expect(screen.queryByText("noAcceptedSpending")).toBeNull();
 });

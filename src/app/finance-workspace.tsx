@@ -32,13 +32,14 @@ const tabs = [
   {
     suffix: "/accounting",
     key: "accounting",
-    label: "accountingExports",
+    label: "financeAccounting",
   },
   {
     suffix: "/analytics",
     key: "analytics",
     label: "analytics",
   },
+  { suffix: "/exports", key: "exports", label: "financeExports" },
 ] as const;
 
 export function FinanceWorkspace({ scope }: { scope: FinanceScope }) {
@@ -199,11 +200,7 @@ export function FinanceWorkspace({ scope }: { scope: FinanceScope }) {
         >
           {visible.map(({ suffix: path, label }) => (
             <NavLink key={path} to={base + path} end>
-              {t(
-                scope === "personal" && path === "/accounting"
-                  ? "myInvoiceExports"
-                  : label,
-              )}
+              {t(label)}
             </NavLink>
           ))}
           {canSeeLearning && (

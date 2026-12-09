@@ -2345,6 +2345,62 @@ const nativePaths = {
       },
     },
   },
+  "/rest/v1/rpc/company_course_draft_access": planningReadRpc(
+    "native_company_course_draft_access",
+    "Courses",
+    "Check company draft editing eligibility",
+    "Checks the signed-in company account, active company membership, the exact company-owned draft and its current status and dependencies.",
+    { p_organisation_id: uuid, p_run_id: uuid },
+    boolean,
+  ),
+  "/rest/v1/rpc/company_course_draft_snapshot": planningReadRpc(
+    "native_company_course_draft_snapshot",
+    "Courses",
+    "Read the current company draft and its edit revision",
+    "Returns the exact editable, unpublished company-owned draft and its current revision. Save the returned revision with any change. Membership, company, status and dependencies are checked again on write.",
+    { p_organisation_id: uuid, p_run_id: uuid },
+    object({
+      revision: { ...text, pattern: "^[0-9a-f]{64}$" },
+      run: object({
+        id: uuid,
+        template_id: uuid,
+        organisation_id: uuid,
+        time_zone: text,
+        delivery_type: { enum: ["online", "onsite"] },
+        venue: text,
+        teaching_language: { enum: ["de", "en", null] },
+        published: { const: false },
+        archived_at: nullableDateTime,
+        creation_origin: { const: "company" },
+        course_sessions: {
+          type: "array",
+          items: object({
+            id: uuid,
+            starts_at: sessionInstant,
+            ends_at: sessionInstant,
+          }),
+        },
+      }),
+    }),
+  ),
+  "/rest/v1/rpc/company_import_course_json": rpc(
+    "native_company_import_course_json",
+    "Courses",
+    "Import into the signed-in company's course planning",
+    "Creates a template, an unpublished course or an eligible standalone teaching request only for an active company of the current authorised account. A submitted teaching request has a gross company budget and goes through the normal Finance and Management review. Proposed terms are retained for review. Restarting an interrupted request uses the same ID and package.",
+    {
+      ...idempotency,
+      p_organisation_id: uuid,
+      p_payload: z.toJSONSchema(courseJsonImportPayloadSchema, { io: "input" }),
+    },
+    object({
+      template_id: nullableUuid,
+      course_run_id: nullableUuid,
+      client_request_id: nullableUuid,
+      job_id: { type: "null" },
+      published: { const: false },
+    }),
+  ),
   "/rest/v1/rpc/import_course_json": rpc(
     "native_import_course_json",
     "Courses",
@@ -3760,7 +3816,7 @@ const nativePaths = {
     "saveCourseRun",
     "Courses",
     "Create or update a scheduled course",
-    "Use a null ID for a new run. On the internal edition, active company members can only create unpublished drafts using an active template owned by their organisation. Sessions use explicit offsets and must not overlap. Select de or en to require that teaching language in the lecturer profile, or use an empty string for no language requirement. The course language is fixed once an offer is linked. Course managers can edit venues on linked runs. An unused standalone draft can change company. Company-linked teaching, enrolment or authored course records keep their original company. A refused company change returns HTTP 409. Prospective lecturers discover live offers through the marketplace. Course access follows assignment. Direct changes to shared planning require the current job_lifecycle version, an idempotency key and the applicable permission on the sole linked offer. Accepted work uses the assignment amendment workflow.",
+    "Use a null ID for a new run. In the internal edition, active company members can create unpublished drafts using an active template owned by their organisation. To edit an eligible unassigned company draft, read company_course_draft_snapshot and submit its current revision as expected_revision. Company edits retain the existing company and template. An outdated company draft returns HTTP 409. Sessions use explicit offsets and must not overlap. Select de or en to require that teaching language in the lecturer profile, or use an empty string for no language requirement. The course language is fixed once an offer is linked. Course managers can edit venues on linked runs. An unused standalone draft can change company. Company-linked teaching, enrolment or authored course records keep their original company. A refused company change returns HTTP 409. Prospective lecturers discover live offers through the marketplace. Course access follows assignment. Direct changes to shared planning require the current job_lifecycle version, an idempotency key and the applicable permission on the sole linked offer. Accepted work uses the assignment amendment workflow.",
     {
       p_id: nullableUuid,
       p_payload: {
@@ -3772,6 +3828,12 @@ const nativePaths = {
             ...boolean,
             description:
               "Optional when creating a run. Omit to use the template default.",
+          },
+          expected_revision: {
+            ...text,
+            pattern: "^[0-9a-f]{64}$",
+            description:
+              "Required for a company edit of an existing draft. Read company_course_draft_snapshot.",
           },
           expected_job_version: { ...version, minimum: 1 },
           job_request_id: uuid,
@@ -4938,20 +5000,33 @@ const nativePaths = {
     "Read the current course request brief",
     "Requires current company access or the finance permission for the exact request. The brief may be null for older requests. Document names and checksums are returned only for currently readable versions.",
     { p_request_id: uuid },
-    object({
-      version,
-      brief: nullableClientRequestBrief,
-      editable: boolean,
-      documents: {
-        type: "array",
-        maxItems: 20,
-        items: object({
-          ...clientRequestDocument,
-          name: text,
-          sha256: { ...text, pattern: "^[0-9a-f]{64}$" },
-        }),
-      },
-    }),
+    {
+      ...object({
+        version,
+        brief: nullableClientRequestBrief,
+        editable: boolean,
+        portable_offer: {
+          ...object({
+            terms: text,
+            claim_deadline: sessionInstant,
+            requires_contract: boolean,
+          }),
+          required: [],
+          description:
+            "Nonbinding terms, deadline and contract requirement carried from a submitted company JSON request for review.",
+        },
+        documents: {
+          type: "array",
+          maxItems: 20,
+          items: object({
+            ...clientRequestDocument,
+            name: text,
+            sha256: { ...text, pattern: "^[0-9a-f]{64}$" },
+          }),
+        },
+      }),
+      required: ["version", "brief", "editable", "documents"],
+    },
   ),
   "/rest/v1/rpc/client_request_history": rpc(
     "native_client_request_history",
@@ -5332,6 +5407,65 @@ const nativePaths = {
       items: object(chatMessageFields),
     },
     [...Object.keys(chatMemberHistory), "p_search", "p_limit"],
+  ),
+  "/rest/v1/rpc/export_chat_history": planningReadRpc(
+    "native_export_chat_history",
+    "Chat",
+    "Export the current member's visible chat history",
+    "Returns up to 500 visible messages for the signed-in member, subject to room privacy and current retention. If more messages remain, send both returned continuation values to export the previous block.",
+    {
+      p_room_id: uuid,
+      p_before_at: nullableDateTime,
+      p_before_id: nullableUuid,
+    },
+    object({
+      format: { const: "luminovia.chat.history" },
+      version: { const: 1 },
+      exported_at: sessionInstant,
+      room: object({ kind: text, title: text }),
+      has_older_messages: boolean,
+      next_before_at: nullableDateTime,
+      next_before_id: nullableUuid,
+      messages: {
+        type: "array",
+        maxItems: 500,
+        items: object({
+          sender_name: text,
+          body: text,
+          created_at: sessionInstant,
+          edited_at: nullableDateTime,
+        }),
+      },
+    }),
+    ["p_room_id"],
+  ),
+  "/rest/v1/rpc/import_chat_message_drafts": rpc(
+    "native_import_chat_message_drafts",
+    "Chat",
+    "Review or send a JSON file of new message drafts",
+    "Uses the current account and its native ability to post to the selected room. Company accounts require the ordinary company and room scope. Set p_apply to false for review. True sends the drafts now as the signed-in account. Retry an uncertain apply with the original request ID and identical input.",
+    {
+      p_room_id: uuid,
+      p_request_id: uuid,
+      p_apply: boolean,
+      p_document: object({
+        format: { const: "luminovia.chat.message-drafts" },
+        version: { const: 1 },
+        messages: {
+          type: "array",
+          minItems: 1,
+          maxItems: 5,
+          items: object({ body: { ...text, minLength: 1, maxLength: 8000 } }),
+        },
+      }),
+    },
+    object({
+      format: { const: "luminovia.chat.message-drafts.receipt" },
+      version: { const: 1 },
+      applied: boolean,
+      count: { type: "integer", minimum: 1, maximum: 5 },
+    }),
+    ["p_apply"],
   ),
   "/rest/v1/rpc/chat_history_page": rpc(
     "native_chat_history_page",

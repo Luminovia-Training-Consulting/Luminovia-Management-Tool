@@ -17,6 +17,11 @@ export interface RequestBriefView {
   version: number;
   brief: RequestBrief | null;
   editable: boolean;
+  portable_offer?: {
+    terms?: string;
+    claim_deadline?: string;
+    requires_contract?: boolean;
+  };
   documents: {
     version_id: string;
     category: "material" | "report";

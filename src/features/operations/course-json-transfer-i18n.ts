@@ -2,6 +2,53 @@
 import i18n from "../../lib/i18n";
 
 const labels = {
+  courseData: ["Kursdaten (JSON)", "Course data (JSON)"],
+  orderData: ["Auftragsdaten (JSON)", "Assignment data (JSON)"],
+  readinessSettingsJson: [
+    "Vorbereitung per JSON bearbeiten",
+    "Edit preparation with JSON",
+  ],
+  exportView: [
+    "Kursansicht als JSON herunterladen",
+    "Download course view as JSON",
+  ],
+  exportTemplateView: [
+    "Kursvorlage als JSON herunterladen",
+    "Download course template as JSON",
+  ],
+  companyImportDescription: [
+    "Importiere eine Kursvorlage oder einen Kursentwurf für dein Unternehmen. Ein Auftrag wird zur Prüfung eingereicht.",
+    "Import a template or course draft for your company. An assignment request is submitted for review.",
+  ],
+  companyPrivateOptions: [
+    "Firmenimporte enthalten nur Kursdaten. Dateien und Durchführung verwaltest du im Kursraum.",
+    "Company imports contain course data only. Manage files and delivery settings in the course workspace.",
+  ],
+  companyOfferOptions: [
+    "Eine Firmenanfrage benötigt einen eigenständigen Auftrag mit Bruttobudget. Dozentenzuweisung und Vergütungsaufteilung werden separat geprüft.",
+    "A company request needs a standalone assignment with a gross budget. Lecturer allocation and fee splits are reviewed separately.",
+  ],
+  companyOfferCourseOptions: [
+    "Das Auftragspaket enthält Kurseinstellungen. Importiere den Kursentwurf separat.",
+    "This assignment package includes course settings. Import the course draft separately.",
+  ],
+  companyExampleCourse: [
+    "Kursentwurf mit Terminen",
+    "Course draft with sessions",
+  ],
+  companyExampleOffer: [
+    "Auftragsanfrage mit Bruttobudget",
+    "Assignment request with a gross budget",
+  ],
+  submitCompanyOffer: [
+    "Auftragsanfrage einreichen",
+    "Submit assignment request",
+  ],
+  submittedCompanyOffer: [
+    "Die Auftragsanfrage wurde zur Prüfung eingereicht.",
+    "The assignment request was submitted for review.",
+  ],
+  openCompanyRequest: ["Auftragsanfrage ansehen", "Open assignment request"],
   importTitle: ["JSON importieren", "Import JSON"],
   importDescription: [
     "Wähle eine Luminovia-JSON-Datei und prüfe Inhalt und Ziel vor dem Import.",

@@ -1,0 +1,37 @@
+/* Keep private transcript and draft actions inside their focused dialog. */
+.chat-transfer-actions,
+.chat-transfer-import {
+  display: grid;
+  justify-items: start;
+  gap: 12px;
+  min-width: 0;
+}
+
+.chat-transfer-import {
+  margin-top: 20px;
+  padding-top: 16px;
+  border-top: 1px solid var(--line);
+}
+
+.chat-transfer-import h3,
+.chat-transfer-import p {
+  margin: 0;
+}
+
+.chat-transfer-import input[type="file"] {
+  max-width: 100%;
+}
+
+.chat-transfer-drafts {
+  width: 100%;
+  max-height: 220px;
+  margin: 0;
+  padding-inline-start: 28px;
+  overflow: auto;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.chat-transfer-drafts li + li {
+  margin-top: 8px;
+}

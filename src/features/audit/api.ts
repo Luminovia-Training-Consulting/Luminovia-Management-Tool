@@ -3,10 +3,13 @@
  * their intended zone; the RPC enforces capability and the event allowlist.
  */
 import { queryOptions } from "@tanstack/react-query";
+import type { Session } from "@supabase/supabase-js";
 import { DateTime } from "luxon";
+import { z } from "zod";
 import { db } from "../../lib/supabase";
 import { validZone } from "../../lib/dates";
 import { requireOnline } from "../../lib/online";
+import { checkedMutationSession } from "../auth/mutation-session";
 
 /** Deliberately reduced event projection without arbitrary payloads or confidential document contents. */
 export interface AuditEvent {
@@ -44,6 +47,67 @@ export interface AuditFilter {
   action: string;
   search: string;
   zone: string;
+}
+
+const auditInstant = z.iso.datetime({ offset: true });
+const auditExport = z.object({
+  format: z.literal("luminovia.audit.export"),
+  version: z.literal(1),
+  items: z
+    .array(
+      z.object({
+        id: z.guid(),
+        actor_name: z.string(),
+        action: z.string(),
+        resource_id: z.guid().nullable(),
+        created_at: auditInstant,
+        resource_kind: z.string().optional(),
+        changed_fields: z.array(z.string()).optional(),
+        payment: z
+          .object({ amount: z.string(), currency: z.string() })
+          .optional(),
+      }),
+    )
+    .max(1000),
+  from: auditInstant,
+  to: auditInstant,
+});
+
+export class AuditExportTooLarge extends Error {}
+
+/** Load the applied window through one read, pinned to the initiating native session. */
+export async function exportAdministrationActivity({
+  actor,
+  expectedSession,
+  filter,
+}: {
+  actor: string;
+  expectedSession: Session | null;
+  filter: AuditFilter;
+}) {
+  const { client, session } = await checkedMutationSession(
+    actor,
+    expectedSession,
+  );
+  const { data, error } = await client
+    .rpc("export_admin_audit_events", {
+      p_from: filter.from,
+      p_to: filter.to,
+      p_action: filter.action,
+      p_search: filter.search,
+    })
+    .setHeader("Authorization", `Bearer ${session.access_token}`);
+  if (error?.code === "54000") throw new AuditExportTooLarge();
+  if (error) throw error;
+
+  const result = auditExport.parse(data);
+  if (
+    Date.parse(result.from) !== Date.parse(filter.from) ||
+    Date.parse(result.to) !== Date.parse(filter.to)
+  )
+    throw new Error("audit_export_window_changed");
+  await checkedMutationSession(actor, session);
+  return result;
 }
 
 /** Convert inclusive local calendar days into a half-open UTC window of at most 93 days. */

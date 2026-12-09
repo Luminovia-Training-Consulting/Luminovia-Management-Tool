@@ -31,3 +31,19 @@ export function downloadCourseJsonExample(
 ) {
   downloadCourseJson(courseJsonExample(kind), courseJsonExampleFilenames[kind]);
 }
+
+/** Use the same format while leaving company-restricted choices out of its examples. */
+export function downloadCompanyCourseJsonExample(kind: CourseJsonExampleKind) {
+  const example = courseJsonExample(kind);
+  delete example.materials;
+  if (example.run) {
+    example.run = { ...example.run };
+    delete example.run.delivery;
+  }
+  if (example.offer?.pricing) {
+    const pricing = { ...example.offer.pricing };
+    delete pricing.platform_percent;
+    example.offer = { ...example.offer, pricing };
+  }
+  downloadCourseJson(example, courseJsonExampleFilenames[kind]);
+}

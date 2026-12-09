@@ -16,8 +16,24 @@ import i18n from "../../lib/i18n";
 import { CourseReadinessPage } from "./readiness";
 import type { CourseReadiness } from "./api";
 
-const state = vi.hoisted(() => ({ rpc: vi.fn(), online: true }));
-vi.mock("../../lib/supabase", () => ({ db: () => ({ rpc: state.rpc }) }));
+const state = vi.hoisted(() => ({
+  rpc: vi.fn(),
+  online: true,
+  roles: [] as string[],
+}));
+vi.mock("../../lib/supabase", () => ({
+  db: () => ({
+    rpc: state.rpc,
+    from: () => ({
+      select: () => ({
+        eq: async () => ({
+          data: state.roles.map((role) => ({ role })),
+          error: null,
+        }),
+      }),
+    }),
+  }),
+}));
 vi.mock("../auth/auth-context", () => ({
   useAuth: () => ({
     session: { user: { id: "e8000000-0000-4000-8000-000000000002" } },
@@ -176,12 +192,35 @@ it.each([
 beforeEach(async () => {
   data = [course()];
   state.online = true;
+  state.roles = [];
   state.rpc.mockReset();
   state.rpc.mockImplementation((name) => {
     if (name === "course_workspace_navigation") return examNavigation(true);
     return response(name === "course_readiness" ? structuredClone(data) : run);
   });
   await i18n.changeLanguage("de");
+});
+it("links management to the JSON preparation record for the exact course", async () => {
+  state.roles = ["management"];
+  mount();
+  expect(
+    await screen.findByRole("link", {
+      name: "Vorbereitung per JSON bearbeiten",
+    }),
+  ).toHaveAttribute(
+    "href",
+    `/admin/platform/json?kind=course_readiness&id=${run}`,
+  );
+});
+
+it("keeps the preparation JSON editor out of the company checklist", async () => {
+  state.roles = ["client"];
+  data[0].company_preparation = true;
+  mount();
+  await screen.findByRole("heading", { name: data[0].title });
+  expect(
+    screen.queryByRole("link", { name: "Vorbereitung per JSON bearbeiten" }),
+  ).toBeNull();
 });
 afterEach(() => {
   cleanup();

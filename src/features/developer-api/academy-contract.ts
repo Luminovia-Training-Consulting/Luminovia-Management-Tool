@@ -2273,6 +2273,18 @@ export function academyOpenApi(backend: string, brand: AcademyIdentity) {
           security: credentials,
         },
       },
+      "/rest/v1/rpc/export_admin_audit_events": {
+        get: {
+          ...administrationAuditPaths["/rest/v1/rpc/export_admin_audit_events"]
+            .get,
+          security: credentials,
+        },
+        post: {
+          ...administrationAuditPaths["/rest/v1/rpc/export_admin_audit_events"]
+            .post,
+          security: credentials,
+        },
+      },
       "/rest/v1/rpc/clear_administration_activity": {
         post: {
           ...administrationAuditPaths[

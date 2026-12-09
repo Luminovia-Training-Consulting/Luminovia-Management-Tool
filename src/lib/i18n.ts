@@ -63,7 +63,8 @@ const pairs: Record<string, [string, string]> = {
   financeScope: ["Finanzbereich", "Finance workspace"],
   financePersonalFees: ["Eigene Honorare", "Personal fees"],
   myFinance: ["Meine Finanzen", "My finances"],
-  myInvoiceExports: ["Rechnungsexporte", "Invoice exports"],
+  financeAccounting: ["Buchhaltung", "Accounting"],
+  financeExports: ["Exporte", "Exports"],
   companyFinance: ["Unternehmensfinanzen", "Company finances"],
   financePlatformLearning: [
     "LMS-Analysen der Plattform",
@@ -330,10 +331,19 @@ const pairs: Record<string, [string, string]> = {
     "Portalweite Mitteilungen verfassen und veröffentlichen.",
     "Write and publish announcements for the portal.",
   ],
-  adminPlatformJson: ["Plattform als JSON", "Platform as JSON"],
+  assignmentData: ["Auftragsdaten", "Assignment data"],
+  exportAssignmentView: [
+    "Auftragsansicht exportieren",
+    "Export assignment view",
+  ],
+  exportAssignmentViewError: [
+    "Die aktuelle Auftragsansicht konnte nicht exportiert werden.",
+    "The current assignment view could not be exported.",
+  ],
+  adminPlatformJson: ["JSON-Import und -Export", "JSON import and export"],
   adminPlatformJsonDescription: [
-    "Konfigurationen exportieren und Änderungen mit JSON-Vorlagen planen.",
-    "Export configurations and plan changes with JSON templates.",
+    "Datensätze und Vorlagen herunterladen, importieren und Änderungen prüfen.",
+    "Download records and templates, import JSON and review planned changes.",
   ],
   adminSupportTickets: ["Supporttickets", "Support tickets"],
   adminDestination_supportTickets: [

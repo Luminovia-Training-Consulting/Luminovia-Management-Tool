@@ -540,12 +540,46 @@ export const courseJsonImportReceiptSchema = z.strictObject({
   job_id: id.nullable(),
   published: z.boolean(),
 });
+export const companyCourseJsonImportReceiptSchema =
+  courseJsonImportReceiptSchema.extend({
+    client_request_id: id.nullable(),
+  });
 
 export type CourseJsonPackage = z.infer<typeof courseJsonPackageSchema>;
 export type CourseJsonMaterial = z.infer<typeof packageMaterial>;
 export type CourseJsonImportReceipt = z.infer<
   typeof courseJsonImportReceiptSchema
 >;
+
+/** Company uploads use local drafts or customer review requests, with no private staging or direct staffing. */
+export function companyCourseJsonRejection({
+  course,
+  run,
+  offer,
+  materials,
+}: CourseJsonPackage) {
+  if (materials?.length || run?.delivery !== undefined)
+    return "companyPrivateOptions";
+  if (!offer) return;
+  if (
+    offer.linked_course ||
+    offer.audience !== "marketplace" ||
+    offer.pricing?.basis !== "gross" ||
+    offer.pricing.platform_percent !== undefined ||
+    offer.assignee ||
+    offer.training_components
+  )
+    return "companyOfferOptions";
+  if (
+    course.syllabus !== undefined ||
+    course.prerequisites !== undefined ||
+    course.exam_required !== undefined ||
+    course.planning_budget !== undefined ||
+    run?.teaching_language !== undefined ||
+    run?.exam_required !== undefined
+  )
+    return "companyOfferCourseOptions";
+}
 
 /** Report the location of invalid entries without copying user-authored values into errors. */
 export class CourseJsonValidationError extends Error {

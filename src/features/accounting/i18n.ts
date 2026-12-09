@@ -41,9 +41,25 @@ const de = {
       expense_reimbursement: "Auslagenerstattung",
     },
   },
-  title: "Buchhaltungsexporte",
+  title: "Buchhaltung",
   description:
-    "Originalwährungen, dokumentierte Rechnungen und nachvollziehbare Exportstände.",
+    "Dokumentierte Rechnungen, Belege und Zahlungen in Originalwährung.",
+  exportsTitle: "Exporte",
+  exportDescription:
+    "Finanzberichte und prüfbare Rechnungsexporte im aktuellen Bereich herunterladen.",
+  invoiceExportsTitle: "Dokumentierte Rechnungen exportieren",
+  spendingCompany: "Unternehmen für Ausgabenexport",
+  allSpendingCompanies: "Alle eigenen Unternehmen",
+  spendingCompanyUnavailable:
+    "Dieses Unternehmen steht für den Ausgabenexport nicht zur Verfügung.",
+  importInvoiceMetadata: "Rechnungsdaten aus JSON übernehmen",
+  importInvoiceMetadataHint:
+    "Die JSON-Datei füllt Rechnungsnummer, Daten und Betrag vor. Vereinbarung und geprüfte Rechnungs-PDF wählst du anschließend aus.",
+  importInvoiceMetadataTemplate: "JSON-Vorlage herunterladen",
+  importInvoiceMetadataReady:
+    "Rechnungsdaten übernommen. Prüfe sie anhand des Belegs.",
+  importInvoiceMetadataError:
+    "Die JSON-Datei konnte nicht gelesen werden. Nutze das Format der Vorlage.",
   submitOwnInvoice: "Kursrechnung einreichen",
   source: "Rechnungsquelle",
   own: "Meine Dozierendenrechnungen",
@@ -225,9 +241,25 @@ const en: typeof de = {
       expense_reimbursement: "Expense reimbursement",
     },
   },
-  title: "Accounting exports",
+  title: "Accounting",
   description:
-    "Original currencies, recorded invoices and auditable export snapshots.",
+    "Recorded invoices, documents and payments in original currencies.",
+  exportsTitle: "Exports",
+  exportDescription:
+    "Download finance reports and auditable invoice exports for the current workspace.",
+  invoiceExportsTitle: "Export recorded invoices",
+  spendingCompany: "Company for spending export",
+  allSpendingCompanies: "All own companies",
+  spendingCompanyUnavailable:
+    "This company is unavailable for the spending export.",
+  importInvoiceMetadata: "Fill invoice details from JSON",
+  importInvoiceMetadataHint:
+    "The JSON file fills the invoice number, dates and amount. Select the agreement and verified invoice PDF afterwards.",
+  importInvoiceMetadataTemplate: "Download JSON template",
+  importInvoiceMetadataReady:
+    "Invoice details loaded. Review them against the document.",
+  importInvoiceMetadataError:
+    "Could not read the JSON file. Use the template format.",
   submitOwnInvoice: "Submit a course invoice",
   source: "Invoice source",
   own: "My lecturer invoices",

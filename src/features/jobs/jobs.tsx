@@ -47,6 +47,7 @@ import {
 import { requireOnline, useOnline } from "../../lib/online";
 import { Button } from "../../components/ui/button";
 import { ErrorState, Loading, Notice } from "../../components/common";
+import { AssignmentViewExport } from "./assignment-view-export";
 
 declare const __PORTAL_INTERNAL_EDITION__: boolean;
 
@@ -398,28 +399,6 @@ export function JobDetail() {
               <h1>{job.title}</h1>
               <JobDetailLabels actor={session!.user.id} job={job} />
             </div>
-            {online && (canEditStaffJob || canExportJson) && (
-              <Suspense fallback={null}>
-                <div className="page-actions">
-                  {canEditStaffJob && (
-                    <RecordPlanningTool
-                      session={session!}
-                      kind="job"
-                      id={job.id}
-                      showForm={job.status === "filled"}
-                      showNewAssignmentLink={canExportJson}
-                    />
-                  )}
-                  {canExportJson && (
-                    <CourseJsonExport
-                      session={session!}
-                      title={job.title}
-                      jobId={job.id}
-                    />
-                  )}
-                </div>
-              </Suspense>
-            )}
           </div>
           {!companyDispatchOnly && (
             <JobRelatedNavigation
@@ -597,6 +576,32 @@ export function JobDetail() {
               </>
             )}
           </section>
+          <details className="job-detail-disclosure" id="assignment-data">
+            <summary>{t("assignmentData")}</summary>
+            <div className="job-disclosure-content page-actions">
+              <AssignmentViewExport session={session!} jobId={job.id} />
+              {online && (canEditStaffJob || canExportJson) && (
+                <Suspense fallback={null}>
+                  {canEditStaffJob && (
+                    <RecordPlanningTool
+                      session={session!}
+                      kind="job"
+                      id={job.id}
+                      showForm={job.status === "filled"}
+                      showNewAssignmentLink={canExportJson}
+                    />
+                  )}
+                  {canExportJson && (
+                    <CourseJsonExport
+                      session={session!}
+                      title={job.title}
+                      jobId={job.id}
+                    />
+                  )}
+                </Suspense>
+              )}
+            </div>
+          </details>
           {ordinaryJob && (
             <JobLifecyclePanel
               key={job.id}

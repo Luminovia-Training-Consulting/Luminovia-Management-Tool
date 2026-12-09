@@ -15,7 +15,8 @@ import {
 import { Button } from "../../components/ui/button";
 import { saveBlob } from "../../lib/blob-download";
 import { useOnline } from "../../lib/online";
-import { userRolesQuery } from "../../lib/queries";
+import { permissionsQuery, userRolesQuery } from "../../lib/queries";
+import { financeWorkspaceAccess } from "../../app/finance-access";
 import { useAuth } from "../auth/auth-context";
 import { hasCourseJsonTransferRole } from "../auth/internal-capabilities";
 import { checkedMutationSession } from "../auth/mutation-session";
@@ -206,22 +207,47 @@ export function PlatformJsonPage() {
     ...userRolesQuery(session?.user.id ?? ""),
     enabled: Boolean(session),
   });
+  const allowed = Boolean(session && hasCourseJsonTransferRole(roles.data));
+  const permissions = useQuery({
+    ...permissionsQuery(session?.user.id ?? ""),
+    enabled: allowed,
+  });
   if (roles.isPending) return <Loading />;
   if (roles.isError) return <ErrorState retry={() => void roles.refetch()} />;
-  if (!session || !hasCourseJsonTransferRole(roles.data))
+  if (!session || !allowed)
     return (
       <>
         <PageHeading title={t("title")} />
         <Notice kind="error">{t("noAccess")}</Notice>
       </>
     );
-  return <PlanWorkspace key={session.user.id} session={session} />;
+  const finance = financeWorkspaceAccess(roles.data, permissions.data).staff;
+  return (
+    <PlanWorkspace
+      key={session.user.id}
+      session={session}
+      courseAccess={permissions.data?.includes("courses.manage") === true}
+      financeAccess={finance.exports}
+      logAccess={Boolean(
+        permissions.data?.some(
+          (permission) =>
+            permission === "audit.read" || permission === "audit.activity.read",
+        ),
+      )}
+    />
+  );
 }
 
 function PlanWorkspace({
   session,
+  courseAccess,
+  financeAccess,
+  logAccess,
 }: {
   session: NonNullable<ReturnType<typeof useAuth>["session"]>;
+  courseAccess: boolean;
+  financeAccess: boolean;
+  logAccess: boolean;
 }) {
   const { t, i18n } = useTranslation("platformJson");
   const prefix = useId();
@@ -394,6 +420,29 @@ function PlanWorkspace({
         }
       />
       {!online && <Notice>{t("offline")}</Notice>}
+      <nav className="platform-json-context" aria-label={t("relatedAreas")}>
+        {courseAccess && (
+          <Button asChild variant="secondary">
+            <Link to="/courses?courseJson=import">{t("courseExchange")}</Link>
+          </Button>
+        )}
+        <Button asChild variant="secondary">
+          <Link to="/calendar">{t("calendar")}</Link>
+        </Button>
+        {financeAccess && (
+          <Button asChild variant="secondary">
+            <Link to="/admin/finance/exports">{t("financeExports")}</Link>
+          </Button>
+        )}
+        {logAccess && (
+          <Button asChild variant="secondary">
+            <Link to="/admin/audit">{t("auditExport")}</Link>
+          </Button>
+        )}
+        <Button asChild variant="secondary">
+          <Link to="/chats">{t("chats")}</Link>
+        </Button>
+      </nav>
       <div className="platform-json-workspace">
         <section
           className="panel platform-json-column"

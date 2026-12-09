@@ -160,6 +160,10 @@ function ChatDirectory({ actor }: { actor: string }) {
   const selected = decoratedRooms.find((room) => room.id === selectedId);
   const canManageCourses =
     permissions.data?.includes("courses.manage") ?? false;
+  const canImportDrafts =
+    roles.data?.some((role) =>
+      ["owner", "admin", "management", "client"].includes(role),
+    ) ?? false;
   const staff =
     roles.data?.some((role) =>
       ["owner", "admin", "management", "lecturer", "senior_lecturer"].includes(
@@ -900,6 +904,7 @@ function ChatDirectory({ actor }: { actor: string }) {
               actor={actor}
               room={selected}
               canManageCourses={canManageCourses}
+              canImportDrafts={canImportDrafts}
               messageId={messageId}
               draft={client.getQueryData(chatKeys.draft(actor, selected.id))}
               onDraftChange={(text, sentText) =>

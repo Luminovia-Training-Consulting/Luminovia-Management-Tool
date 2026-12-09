@@ -11,12 +11,15 @@ import { Dialog } from "../../components/ui/dialog";
 import { dateTime, dateTimeRange, money } from "../../lib/dates";
 import { requireOnline, useOnline } from "../../lib/online";
 import { sessionCacheBoundary } from "../auth/session-cache-boundary";
+import { commissionKeys } from "../commercial/commission-api";
 import {
+  downloadCompanyCourseJsonExample,
   downloadCourseJsonExample,
   downloadCourseJsonSchema,
 } from "./course-json-download";
 import {
   CourseJsonValidationError,
+  companyCourseJsonRejection,
   courseJsonExampleKinds,
   readCourseJsonPackage,
   type CourseJsonExampleKind,
@@ -33,6 +36,7 @@ type ImportProps = {
     archived_at?: string | null;
   }[];
   canManageOffers: boolean;
+  companyOnly?: boolean;
   routeOpen?: boolean;
   onRouteClose?: () => void;
 };
@@ -85,6 +89,7 @@ function CourseJsonImportDialog({
   session,
   organisations,
   canManageOffers,
+  companyOnly = false,
   routeOpen,
   onRouteClose,
 }: ImportProps) {
@@ -124,7 +129,10 @@ function CourseJsonImportDialog({
       signal: AbortSignal;
     }) => {
       requireOnline();
-      const { importCourseJsonPackage } = await import("./course-json-api");
+      const { importCompanyCourseJsonPackage, importCourseJsonPackage } =
+        await import("./course-json-api");
+      if (companyOnly)
+        return importCompanyCourseJsonPackage({ session, signal, ...input });
       return importCourseJsonPackage({ session, signal, ...input });
     },
     onSuccess: (receipt) => {
@@ -132,17 +140,29 @@ function CourseJsonImportDialog({
       if (receipt.course_run_id)
         void client.invalidateQueries({ queryKey: ["course-workspaces"] });
       if (receipt.job_id) void client.invalidateQueries({ queryKey: ["jobs"] });
+      if ("client_request_id" in receipt && receipt.client_request_id)
+        void client.invalidateQueries({
+          queryKey: commissionKeys.requests(session.user.id),
+        });
     },
   });
   const busy = readFile.isPending || applyPackage.isPending;
   const availableExamples = courseJsonExampleKinds.filter(
-    (kind) => canManageOffers || kind === "course" || kind === "template",
+    (kind) =>
+      canManageOffers ||
+      kind === "course" ||
+      kind === "template" ||
+      (companyOnly && kind === "marketplace"),
   );
   const selectedExample = availableExamples.includes(exampleKind)
     ? exampleKind
     : "course";
   const source = readFile.data;
   const offer = source?.packageData.offer;
+  const companyRejection =
+    companyOnly && source
+      ? companyCourseJsonRejection(source.packageData)
+      : undefined;
   const run = source?.packageData.run;
   const files = source?.packageData.materials ?? [];
   const activeCompanies = organisations.filter(
@@ -168,8 +188,10 @@ function CourseJsonImportDialog({
     source && !attempt
       ? getCourseJsonTimingIssue(source.packageData)
       : undefined;
-  const companyRequired = Boolean(offer || destinationVenue || courseFile);
-  const canImportOffer = !offer || canManageOffers;
+  const companyRequired = Boolean(
+    companyOnly || offer || destinationVenue || courseFile,
+  );
+  const canImportOffer = !offer || canManageOffers || companyOnly;
   const offerReady = Boolean(
     offer?.audience === "company" || (offer?.pricing && offer.terms?.trim()),
   );
@@ -182,15 +204,25 @@ function CourseJsonImportDialog({
     online &&
     confirmed &&
     canImportOffer &&
+    !companyRejection &&
     !knownRejection &&
     !timingIssue &&
     (Boolean(attempt) || (destinationValid && (!publish || offerReady)));
-  const submitLabel = publish
-    ? t("importAndPublish")
-    : run || offer
-      ? t("importAsDraft")
-      : t("importTemplate");
+  const submitLabel =
+    companyOnly && offer
+      ? t("submitCompanyOffer")
+      : publish
+        ? t("importAndPublish")
+        : run || offer
+          ? t("importAsDraft")
+          : t("importTemplate");
   const receipt = applyPackage.data;
+  const clientRequest =
+    receipt &&
+    "client_request_id" in receipt &&
+    typeof receipt.client_request_id === "string"
+      ? receipt.client_request_id
+      : null;
 
   function changeOpen(nextOpen: boolean) {
     setOpen(nextOpen);
@@ -244,21 +276,35 @@ function CourseJsonImportDialog({
         closeDisabled={busy}
         returnFocusTo={trigger}
         title={t("importTitle")}
-        description={t("importDescription")}
+        description={t(
+          companyOnly ? "companyImportDescription" : "importDescription",
+        )}
         wide
       >
         {receipt ? (
           <section aria-label={t("preview")} className="course-json-transfer">
             <Notice>
               {t(
-                receipt.published
-                  ? attempt?.assign
-                    ? "importedAssigned"
-                    : "importedPublished"
-                  : "imported",
+                clientRequest
+                  ? "submittedCompanyOffer"
+                  : receipt.published
+                    ? attempt?.assign
+                      ? "importedAssigned"
+                      : "importedPublished"
+                    : "imported",
               )}
             </Notice>
             <div className="page-actions">
+              {clientRequest && (
+                <Button asChild>
+                  <Link
+                    onClick={() => setOpen(false)}
+                    to={`/client?request=${encodeURIComponent(clientRequest)}`}
+                  >
+                    {t("openCompanyRequest")}
+                  </Link>
+                </Button>
+              )}
               {receipt.job_id && (
                 <Button asChild>
                   <Link
@@ -336,7 +382,13 @@ function CourseJsonImportDialog({
                   >
                     {availableExamples.map((kind) => (
                       <option value={kind} key={kind}>
-                        {t(exampleLabels[kind])}
+                        {t(
+                          companyOnly && kind === "course"
+                            ? "companyExampleCourse"
+                            : companyOnly && kind === "marketplace"
+                              ? "companyExampleOffer"
+                              : exampleLabels[kind],
+                        )}
                       </option>
                     ))}
                   </select>
@@ -346,7 +398,11 @@ function CourseJsonImportDialog({
                     type="button"
                     variant="secondary"
                     disabled={busy}
-                    onClick={() => downloadCourseJsonExample(selectedExample)}
+                    onClick={() =>
+                      companyOnly
+                        ? downloadCompanyCourseJsonExample(selectedExample)
+                        : downloadCourseJsonExample(selectedExample)
+                    }
                   >
                     <Download size={17} aria-hidden="true" />
                     {t("downloadExample")}
@@ -384,6 +440,9 @@ function CourseJsonImportDialog({
               <>
                 <CourseJsonPreview {...source} />
                 {timingIssue && <Notice kind="error">{t(timingIssue)}</Notice>}
+                {companyRejection && (
+                  <Notice kind="error">{t(companyRejection)}</Notice>
+                )}
                 <Field
                   id={`${prefix}-destination`}
                   label={t("company")}

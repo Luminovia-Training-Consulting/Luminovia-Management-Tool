@@ -79,6 +79,12 @@ const state = vi.hoisted(() => ({
 vi.mock("../auth/auth-context", () => ({
   useAuth: () => ({ session: { user: { id: "fictional-course-manager" } } }),
 }));
+vi.mock("../auth/mutation-session", () => ({
+  checkedMutationSession: async () => ({
+    client: { rpc: state.rpc },
+    session: { access_token: "fictional-current-token" },
+  }),
+}));
 vi.mock("../accounts/api", () => ({ accountRequest: state.accountRequest }));
 vi.mock("../../lib/supabase", () => ({
   db: () => ({ rpc: state.rpc, from: state.from }),
@@ -597,6 +603,9 @@ it.each(["lecturer", "senior_lecturer"])(
       screen.getByRole("link", { name: "Kursmaterialien" }),
     ).toHaveAttribute("href", "/learning?view=materials");
     expect(screen.queryByRole("button", { name: "Kurs anlegen" })).toBeNull();
+    expect(
+      screen.queryByRole("button", { name: "JSON importieren" }),
+    ).toBeNull();
   },
 );
 
@@ -607,6 +616,135 @@ it("hides course tools when the account has no available actions", async () => {
     screen.queryByRole("button", { name: /Planung und Import|Kursplanung/ }),
   ).toBeNull();
   expect(screen.queryByRole("link", { name: "Meine Kurse" })).toBeNull();
+});
+
+it("keeps JSON import in the course tools and closes an exact import link without opening planning", async () => {
+  renderCourses({
+    roles: ["management"],
+    path: "/courses?tab=templates&courseJson=import",
+  });
+  const dialog = await screen.findByRole("dialog", {
+    name: "JSON importieren",
+  });
+  await userEvent.click(
+    within(dialog).getByRole("button", { name: "Schließen" }),
+  );
+  expect(screen.getByTestId("course-route")).toHaveTextContent(
+    "/courses?tab=templates",
+  );
+  expect(
+    screen.getByRole("button", { name: "Planung und Import" }),
+  ).toHaveAttribute("aria-expanded", "false");
+  expect(
+    screen.getByRole("button", { name: "JSON importieren" }),
+  ).toBeVisible();
+});
+
+it("keeps the reviewed company draft revision until the editor is closed and opened again", async () => {
+  const original = state.rpc.getMockImplementation()!;
+  const firstVersion = "a".repeat(64);
+  const secondVersion = "b".repeat(64);
+  let version = firstVersion;
+  let latestVenue = "Fictional freshly reviewed room";
+  const savedRevisions: string[] = [];
+  state.rpc.mockImplementation((name: string, ...args: unknown[]) => {
+    if (name === "company_course_draft_access")
+      return Promise.resolve({ data: true, error: null });
+    if (name === "company_course_draft_snapshot")
+      return {
+        setHeader: async () => ({
+          data: {
+            revision: version,
+            run: {
+              ...run,
+              organisation_id: companyId,
+              creation_origin: "company",
+              teaching_language: null,
+              venue: latestVenue,
+            },
+          },
+          error: null,
+        }),
+      };
+    if (name === "save_course_run")
+      return {
+        setHeader: async () => {
+          const { p_payload } = args[0] as {
+            p_payload: { expected_revision: string };
+          };
+          savedRevisions.push(p_payload.expected_revision);
+          return p_payload.expected_revision === version
+            ? { data: runId, error: null }
+            : {
+                data: null,
+                error: { code: "PT409", message: "Company draft changed" },
+              };
+        },
+      };
+    return original(name, ...args);
+  });
+  renderCourses({
+    permissions: [],
+    roles: ["client"],
+    organisations: [organisation],
+    templates: [{ ...template, owner_organisation_id: companyId }],
+    runs: [{ ...run, organisation_id: companyId }],
+    path: `/courses?run=${runId}`,
+  });
+  const course = within(
+    await screen.findByRole("dialog", { name: template.title }),
+  );
+  await userEvent.click(
+    await course.findByRole("button", { name: "Bearbeiten" }),
+  );
+  const editor = within(
+    await screen.findByRole("dialog", { name: "Bearbeiten" }),
+  );
+  expect(await editor.findByText(organisation.name)).toBeVisible();
+  expect(editor.queryByRole("combobox", { name: "Kursvorlage" })).toBeNull();
+  expect(editor.getByRole("checkbox", { name: "Archiviert" })).toBeEnabled();
+  const venue = editor.getByRole("textbox", { name: "Ort / Zugangslink" });
+  expect(venue).toHaveValue(latestVenue);
+  expect(state.rpc).toHaveBeenCalledWith("company_course_draft_access", {
+    p_organisation_id: companyId,
+    p_run_id: runId,
+  });
+  expect(state.rpc).toHaveBeenCalledWith("company_course_draft_snapshot", {
+    p_organisation_id: companyId,
+    p_run_id: runId,
+  });
+
+  // Another editor has saved before this version's form attempts to commit.
+  version = secondVersion;
+  latestVenue = "Fictional room saved in another editor";
+  fireEvent.change(venue, { target: { value: "Fictional unsaved room" } });
+  await userEvent.click(editor.getByRole("button", { name: "Speichern" }));
+  expect(
+    await editor.findByText(/Dieser Firmenentwurf wurde inzwischen geändert/),
+  ).toBeVisible();
+  expect(venue).toHaveValue("Fictional unsaved room");
+  expect(savedRevisions).toEqual([firstVersion]);
+
+  await userEvent.click(editor.getByRole("button", { name: "Schließen" }));
+  const close = within(
+    await screen.findByRole("dialog", { name: /Kursänderungen verwerfen/i }),
+  );
+  await userEvent.click(
+    close.getByRole("button", { name: /Änderungen verwerfen/i }),
+  );
+  await userEvent.click(
+    await course.findByRole("button", { name: "Bearbeiten" }),
+  );
+  const reopened = within(
+    await screen.findByRole("dialog", { name: "Bearbeiten" }),
+  );
+  expect(
+    await reopened.findByRole("textbox", { name: "Ort / Zugangslink" }),
+  ).toHaveValue(latestVenue);
+  await userEvent.click(reopened.getByRole("button", { name: "Speichern" }));
+  await waitFor(() =>
+    expect(savedRevisions).toEqual([firstVersion, secondVersion]),
+  );
 });
 
 it("keeps lecturer courses and their details usable while supplemental directories load or fail", async () => {

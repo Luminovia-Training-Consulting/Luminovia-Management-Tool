@@ -15,6 +15,74 @@ const pairs: Record<string, [string, string]> = {
     "Der Chat konnte nicht gelöscht werden. Bitte versuche es erneut.",
     "The chat could not be deleted. Please try again.",
   ],
+  transferTitle: ["Chat-Export", "Chat export"],
+  transferTitleWithImport: [
+    "Chat-Export und -Import",
+    "Chat export and import",
+  ],
+  transferDescription: [
+    "Lade bis zu 500 der neuesten sichtbaren Nachrichten als JSON herunter. Anhänge bleiben im Chat.",
+    "Download up to 500 of the latest visible messages as JSON. Attachments stay in the chat.",
+  ],
+  transferDownload: ["Verlauf herunterladen", "Download history"],
+  transferDownloadOlder: [
+    "Ältere Nachrichten herunterladen",
+    "Download older messages",
+  ],
+  transferDownloaded: [
+    "Chatverlauf heruntergeladen.",
+    "Chat history downloaded.",
+  ],
+  transferPartial: [
+    "500 Nachrichten wurden heruntergeladen. Du kannst den nächsten Teil separat herunterladen.",
+    "500 messages were downloaded. You can download the next part separately.",
+  ],
+  transferImportTitle: [
+    "Nachrichtenentwürfe importieren",
+    "Import message drafts",
+  ],
+  transferImportHint: [
+    "Wähle eine JSON-Datei mit bis zu fünf Textentwürfen. Prüfe den Inhalt und sende ihn anschließend unter deinem Namen in diesen Chat.",
+    "Choose a JSON file with up to five text drafts. Review the content, then send it to this chat under your name.",
+  ],
+  transferDraftFile: ["JSON-Datei mit Entwürfen", "JSON draft file"],
+  transferDraftSample: ["Beispieldatei herunterladen", "Download example file"],
+  transferDraftSampleBody: [
+    "Beispielentwurf. Ersetze diesen Text durch deine eigene Nachricht.",
+    "Example draft. Replace this text with your own message.",
+  ],
+  transferReview: ["Entwürfe prüfen", "Review drafts"],
+  transferSendNow_one: ["Nachricht jetzt senden", "Send message now"],
+  transferSendNow_other: [
+    "{{count}} Nachrichten jetzt senden",
+    "Send {{count}} messages now",
+  ],
+  transferSent_one: ["Die Nachricht wurde gesendet.", "The message was sent."],
+  transferSent_other: [
+    "{{count}} Nachrichten wurden gesendet.",
+    "{{count}} messages were sent.",
+  ],
+  transferInvalidDrafts: [
+    "Die Datei enthält keine gültigen Nachrichtenentwürfe. Verwende das Format luminovia.chat.message-drafts in Version 1.",
+    "The file does not contain valid message drafts. Use version 1 of the luminovia.chat.message-drafts format.",
+  ],
+  transferPending: ["Anfrage wird verarbeitet …", "Processing request …"],
+  transferOffline: [
+    "Für Chat-Exporte und -Importe brauchst du eine Verbindung.",
+    "Chat imports and exports require a connection.",
+  ],
+  transferProtected: [
+    "Für diesen geschützten Kurschat sind Exporte und Importe ausgeschaltet.",
+    "Imports and exports are disabled for this protected course chat.",
+  ],
+  transferForbidden: [
+    "Du hast für diese Aktion keinen Zugriff auf den Chat.",
+    "You do not have access to perform this action in the chat.",
+  ],
+  transferFailure: [
+    "Die Aktion konnte nicht bestätigt werden. Versuche es erneut.",
+    "The action could not be confirmed. Try again.",
+  ],
   linkedMessageTitle: ["Verlinkte Nachricht", "Linked message"],
   linkedMessageDescription: [
     "Die markierte Nachricht und die unmittelbar vorherigen Nachrichten.",

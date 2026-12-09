@@ -26,6 +26,13 @@ const de = {
   appliedSearch: "Suche nach „{{search}}“",
   apply: "Filter anwenden",
   refresh: "Aktualisieren",
+  export: "JSON exportieren",
+  exporting: "JSON-Export wird erstellt …",
+  exportEmpty:
+    "Für die angewendeten Filter sind keine Einträge zum Exportieren vorhanden.",
+  exportTooLarge:
+    "Mehr als 1.000 Einträge entsprechen den Filtern. Grenze den Zeitraum oder die Suche ein und starte den Export erneut.",
+  exportError: "Das Verwaltungslog konnte nicht exportiert werden.",
   previous: "Neuere Seite",
   next: "Ältere Seite",
   empty: "Keine passenden Verwaltungsereignisse im gewählten Zeitraum.",
@@ -253,6 +260,12 @@ const en = {
   appliedSearch: "Search for “{{search}}”",
   apply: "Apply filters",
   refresh: "Refresh",
+  export: "Export JSON",
+  exporting: "Preparing JSON export …",
+  exportEmpty: "There are no entries to export for the applied filters.",
+  exportTooLarge:
+    "More than 1,000 entries match the filters. Narrow the date range or search and try the export again.",
+  exportError: "The activity log could not be exported.",
   previous: "Newer page",
   next: "Older page",
   empty: "No matching administrative events in the selected window.",

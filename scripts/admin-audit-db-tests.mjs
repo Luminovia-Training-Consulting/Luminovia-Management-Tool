@@ -143,6 +143,37 @@ await withTestDatabase("admin_audit", async ({sql, actor}) => {
         },
     );
     await check(
+        "Administrative export keeps the current-role projection and enforces a complete 1000-record limit",
+        async () => {
+            const exportLog = async (who, action, search = "") => JSON.parse(await actor(who, `
+                select public.export_admin_audit_events(now()-interval '30 days',now(),${q(action)},${q(search)})
+            `));
+            const projection = await exportLog(users.management, "job.lifecycle.published", resource);
+            assert.deepEqual(Object.keys(projection).sort(), ["format", "from", "items", "to", "version"]);
+            assert.equal(projection.format, "luminovia.audit.export");
+            assert.equal(projection.version, 1);
+            assert.deepEqual(projection.items, (await read(users.management,
+                `${q(projection.from)},${q(projection.to)},'job.lifecycle.published',${q(resource)}`)).items);
+            assert.equal(projection.items.length, 1);
+            assert.ok(!JSON.stringify(projection).includes(secret));
+            assert.deepEqual((await exportLog(users.admin, "job.lifecycle.published", secret)).items, []);
+            for (const role of roles.slice(3))
+                await assert.rejects(exportLog(users[role], "job.lifecycle.published"), /42501/);
+            assert.equal(await sql(`select has_function_privilege('anon',
+                'public.export_admin_audit_events(timestamptz,timestamptz,text,text)','execute')`), "f");
+            const ids = await sql(`with inserted as (
+                insert into public.audit_events(actor_id,action,created_at)
+                select ${q(users.lecturer)},'taxonomy.updated',now()-interval '1 hour' from generate_series(1,1000)
+                returning id
+            ) select jsonb_agg(id order by id desc) from inserted`);
+            const exact = await exportLog(users.owner, "taxonomy.updated");
+            assert.deepEqual(exact.items.map(({id}) => id), JSON.parse(ids));
+            await sql(`insert into public.audit_events(actor_id,action) values (${q(users.lecturer)},'taxonomy.updated')`);
+            await assert.rejects(exportLog(users.owner, "taxonomy.updated"), /54000/);
+            await sql("delete from private.administration_activity where action='taxonomy.updated'");
+        },
+    );
+    await check(
         "Default last 30 days and validated finite 93-day windows bound all pages and cursors",
         async () => {
             const result = await read();

@@ -21,6 +21,31 @@ const pairs: Record<string, [string, string]> = {
     "Hinweise zur Kursvorbereitung",
     "Course preparation instructions",
   ],
+  exportRequest: ["Anfrage als JSON exportieren", "Export request as JSON"],
+  exportRequestFailure: [
+    "Die aktuelle Anfrage konnte nicht exportiert werden.",
+    "The current request could not be exported.",
+  ],
+  importedProposal: [
+    "Vorschlag aus dem JSON-Import",
+    "Proposal from the JSON import",
+  ],
+  importedProposalReview: [
+    "Konditionen und Fristen werden bei der Freigabe geprüft.",
+    "Terms and deadlines are reviewed before approval.",
+  ],
+  proposedDeadline: [
+    "Vorgeschlagene Frist {{date}}",
+    "Proposed deadline {{date}}",
+  ],
+  proposedContractRequired: [
+    "Vertragspflicht vorgeschlagen",
+    "Contract requirement proposed",
+  ],
+  proposedContractOptional: [
+    "Ohne Vertragspflicht vorgeschlagen",
+    "Proposed without a contract requirement",
+  ],
   edit: ["Anforderungsprofil bearbeiten", "Edit teaching brief"],
   save: ["Anforderungen speichern", "Save teaching brief"],
   invalid: [

@@ -6,6 +6,8 @@ import { downloadDocument, uploadDocument } from "../files/api";
 import { readPortalDocument } from "../learning/api";
 import { downloadCourseJson } from "./course-json-download";
 import {
+  companyCourseJsonImportReceiptSchema,
+  companyCourseJsonRejection,
   courseJsonExportResponseSchema,
   courseJsonImportPayloadSchema,
   courseJsonImportReceiptSchema,
@@ -232,4 +234,37 @@ export async function importCourseJsonPackage({
   await checkedMutationSession(actor, initial);
   signal?.throwIfAborted();
   return courseJsonImportReceiptSchema.parse(data);
+}
+
+/** Import an own company draft or send a proposed gross customer budget through the company review queue. */
+export async function importCompanyCourseJsonPackage({
+  session: initial,
+  packageData,
+  organisationId,
+  requestId,
+  signal,
+}: Omit<ImportInput, "publish" | "assign">) {
+  const parsed = courseJsonPackageSchema.parse(packageData);
+  if (companyCourseJsonRejection(parsed))
+    throw new Error("company_course_json_package");
+  const actor = initial.user.id;
+  const { client, session } = await checkedMutationSession(actor, initial);
+  signal?.throwIfAborted();
+  const request = client
+    .rpc("company_import_course_json", {
+      p_request_id: z.uuid().parse(requestId),
+      p_organisation_id: z.uuid().parse(organisationId),
+      p_payload: courseJsonImportPayloadSchema.parse({
+        ...parsed,
+        materials: [],
+      }),
+    })
+    .setHeader("Authorization", `Bearer ${session.access_token}`);
+  const { data, error } = await (signal
+    ? request.abortSignal(signal)
+    : request);
+  if (error) throw error;
+  await checkedMutationSession(actor, initial);
+  signal?.throwIfAborted();
+  return companyCourseJsonImportReceiptSchema.parse(data);
 }

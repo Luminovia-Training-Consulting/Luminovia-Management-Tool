@@ -416,6 +416,15 @@ for (const edition of ["customer-self-hosted", "customer-managed"]) {
       JSON.stringify(audit),
       /Fictional Academy Portal|support\.example/,
     );
+    const exportActivity = async (who, method = "GET") => JSON.parse(await actor(
+      who,
+      `set local request.path='/rpc/export_admin_audit_events'; set local request.method=${q(method)};
+      select public.require_portal_access();
+      select public.export_admin_audit_events(${q(audit.from)},${q(audit.to)},'academy.white_label.changed','');`,
+    ));
+    await assert.rejects(exportActivity(participant), /42501/);
+    assert.deepEqual((await exportActivity(admin)).items, audit.items);
+    assert.deepEqual((await exportActivity(manager, "POST")).items, managementAudit.items);
     const clearActivity = (who, method = "POST") => actor(who,
       `set local request.path='/rpc/clear_administration_activity'; set local request.method=${q(method)};
        select public.require_portal_access(); select public.clear_administration_activity(true);`,
@@ -456,6 +465,8 @@ for (const edition of ["customer-self-hosted", "customer-managed"]) {
     await assert.rejects(saveCombined(admin, 4, 4), /42501/);
     const graceAudit = activitySchema.parse(JSON.parse(await activity(admin)));
     assert.equal(graceAudit.can_clear, false);
+    assert.deepEqual((await exportActivity(admin)).items, graceAudit.items);
+    assert.deepEqual((await exportActivity(manager, "POST")).items, graceAudit.items);
     await assert.rejects(clearActivity(admin), /42501/);
     assert.deepEqual(
       JSON.parse(

@@ -417,7 +417,8 @@ it("loads older history once on upward scroll and anchors a viewport that moved 
   );
   const loads = () =>
     rpc.mock.calls.filter(([name]) => name === "chat_history_page");
-  scroll(80);
+  scroll(500);
+  scroll(130);
   scroll(500);
   expect(loads()).toHaveLength(0);
   scroll(100);

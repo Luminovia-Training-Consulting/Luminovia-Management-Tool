@@ -46,7 +46,6 @@ import { DateTime } from "luxon";
 import { Building2, CalendarDays, Plus, Trash2, UserRound } from "lucide-react";
 import { useAuth } from "../auth/auth-context";
 import { checkedMutationSession } from "../auth/mutation-session";
-import { sessionCacheBoundary } from "../auth/session-cache-boundary";
 import { profileQuery, topicsQuery } from "../../lib/queries";
 import { db } from "../../lib/supabase";
 import { resolveJobSessions } from "../jobs/session-schedule";
@@ -1168,10 +1167,12 @@ export function ClientPortalPage() {
           {!access.data.can_manage_gross && monthly.data && (
             <CompanySpendingChart
               rows={monthly.data}
-              exportScope={{
-                actor,
-                organisation: organisation || null,
-                boundary: sessionCacheBoundary(session?.access_token),
+              exportLink={{
+                pathname: "/client/finance/exports",
+                search: organisation
+                  ? new URLSearchParams({ company: organisation }).toString()
+                  : "",
+                hash: "#company-spending",
               }}
             />
           )}

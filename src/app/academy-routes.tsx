@@ -189,6 +189,13 @@ function AcademyCourseProfileGate({ actor }: { actor: string }) {
   );
 }
 
+/** Keep the offline shell available while the private log requires a live connection. */
+function AcademyAuditRoute() {
+  const online = useOnline();
+  const { t } = useTranslation();
+  return online ? <AcademyAuditPage /> : <Notice>{t("offline")}</Notice>;
+}
+
 function AcademyWorkspaceFrame({
   actor,
   access,
@@ -333,7 +340,7 @@ export default function AcademyRoutes() {
             />
             <Route
               path="/administration/audit"
-              element={<AcademyAuditPage />}
+              element={<AcademyAuditRoute />}
             />
             <Route
               path="/administration/mail"

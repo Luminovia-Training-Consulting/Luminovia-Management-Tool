@@ -8,7 +8,7 @@ import { mergeCursorItems } from "../../lib/cursor-rows";
 import { canRetryNextPage } from "../../lib/paged-read";
 import { useRequestKey } from "../../lib/request-key";
 import { installationBrand } from "../../lib/installation-brand";
-import { useMemo, useState } from "react";
+import { lazy, Suspense, useMemo, useState } from "react";
 import { z } from "zod";
 import {
   useInfiniteQuery,
@@ -54,10 +54,18 @@ import {
   type AccountingSource,
 } from "./api";
 import { CustomerCreditNotes } from "./credit-notes";
+import { CustomerInvoiceMetadata } from "./customer-invoice-metadata";
 import { CustomerSettlementPanel } from "./customer-settlement";
 import { SettlementJournalButton } from "./settlement-journal";
+import { CompanySpendingExports } from "../commercial/company-spending-chart";
 import "./i18n";
 import "./accounting.css";
+
+const FinanceExportReports = lazy(() =>
+  import("../commercial/finance").then(({ FinancePage }) => ({
+    default: FinancePage,
+  })),
+);
 
 /** Record an issued PDF and its supplied values without repricing agreements. */
 function CustomerInvoiceForm({
@@ -83,6 +91,7 @@ function CustomerInvoiceForm({
     difference: "",
   });
   const [reviewed, setReviewed] = useState<string | null>(null);
+  const [importingMetadata, setImportingMetadata] = useState(false);
   const key = useRequestKey(),
     uploadKey = useRequestKey();
   const chosen =
@@ -187,7 +196,8 @@ function CustomerInvoiceForm({
       if (isDatabasePermissionDenied(error)) onDenied();
     },
   });
-  const busy = save.isPending || upload.isPending || !online;
+  const busy =
+    save.isPending || upload.isPending || importingMetadata || !online;
   // Reverting an edit still needs a fresh explicit review. The request-key
   // ledger remains untouched so identical response-loss retries stay stable.
   const set = (name: string, value: string) => {
@@ -205,6 +215,23 @@ function CustomerInvoiceForm({
     >
       <p>{t("registerHint")}</p>
       <p className="accounting-hint">{t("noTaxClaim")}</p>
+      <CustomerInvoiceMetadata
+        disabled={busy}
+        onLoading={(active) => {
+          setImportingMetadata(active);
+          if (active) setReviewed(null);
+        }}
+        onLoad={(metadata) => {
+          setReviewed(null);
+          setForm({
+            number: metadata.number,
+            issued: metadata.issued_on,
+            due: metadata.due_on,
+            total: metadata.total_amount,
+            difference: metadata.difference_reason ?? "",
+          });
+        }}
+      />
       <fieldset className="accounting-claims">
         <legend>{t("claims")}</legend>
         {!claims.data.length ? (
@@ -530,7 +557,8 @@ function CustomerPaymentForm({
  * sources; every export and PDF still checks current database permission. */
 export function AccountingPage({
   scope = "personal",
-}: { scope?: FinanceScope } = {}) {
+  exportsOnly = false,
+}: { scope?: FinanceScope; exportsOnly?: boolean } = {}) {
   const { session } = useAuth();
   const actor = session!.user.id;
   const boundary = sessionCacheBoundary(session?.access_token);
@@ -540,7 +568,7 @@ export function AccountingPage({
   const access = useQuery(accountingAccessQuery(actor));
   const submission = useQuery({
     ...commercialAccessQuery(actor),
-    enabled: scope === "personal",
+    enabled: scope === "personal" && !exportsOnly,
   });
   const [selectedSource, setSource] = useState<AccountingSource>();
   const sources: AccountingSource[] = [];
@@ -550,7 +578,9 @@ export function AccountingPage({
   if (scope !== "personal" && access.data?.can_export_customer)
     sources.push("customer");
   const canManageCustomer =
-    scope === "staff" && access.data?.can_manage_customer_invoices === true;
+    !exportsOnly &&
+    scope === "staff" &&
+    access.data?.can_manage_customer_invoices === true;
   const [params, setParams] = useSearchParams();
   const requestedInvoice = canManageCustomer
     ? z.uuid().safeParse(params.get("customerInvoice")).data
@@ -685,8 +715,8 @@ export function AccountingPage({
     <>
       <PageHeading
         eyebrow={installationBrand.name}
-        title={t("title")}
-        description={t("description")}
+        title={exportsOnly ? t("exportsTitle") : t("title")}
+        description={t(exportsOnly ? "exportDescription" : "description")}
         action={
           canManageCustomer ? (
             <Button
@@ -698,7 +728,8 @@ export function AccountingPage({
               <Plus size={18} aria-hidden="true" />
               {t("register")}
             </Button>
-          ) : scope === "personal" &&
+          ) : !exportsOnly &&
+            scope === "personal" &&
             submission.isSuccess &&
             submission.data.can_submit_invoice ? (
             <Button asChild>
@@ -710,8 +741,27 @@ export function AccountingPage({
           ) : undefined
         }
       />
+      {exportsOnly &&
+        (scope === "company" ? (
+          <CompanySpendingExports actor={actor} boundary={boundary} />
+        ) : (
+          <Suspense fallback={<Loading />}>
+            <FinanceExportReports scope={scope} exportsOnly />
+          </Suspense>
+        ))}
+      {exportsOnly &&
+        scope === "staff" &&
+        (access.data.can_manage_customer_invoices ||
+          access.data.can_export_all_lecturers) && (
+          <div className="accounting-export-section">
+            <SettlementJournalButton
+              key={`${actor}:${access.data.can_manage_customer_invoices}:${access.data.can_export_all_lecturers}`}
+            />
+          </div>
+        )}
+      {exportsOnly && <h2>{t("invoiceExportsTitle")}</h2>}
       <p className="accounting-hint">{t("original")}</p>
-      <p className="accounting-hint">{t("taxUnknown")}</p>
+      {exportsOnly && <p className="accounting-hint">{t("taxUnknown")}</p>}
       {scope !== "personal" && (
         <div className="accounting-toolbar">
           <label
@@ -756,12 +806,6 @@ export function AccountingPage({
             >
               {t("refresh")}
             </Button>
-            {scope === "staff" &&
-              (canManageCustomer || access.data.can_export_all_lecturers) && (
-                <SettlementJournalButton
-                  key={`${actor}:${canManageCustomer}:${access.data.can_export_all_lecturers}`}
-                />
-              )}
           </div>
         </div>
       )}
@@ -770,37 +814,41 @@ export function AccountingPage({
       {(exportRecords.isError || downloadFailed || pdf.isError) && (
         <Notice kind="error">{t("error")}</Notice>
       )}
-      <p className="accounting-hint">{t("selectHint")}</p>
-      <p>{t("selectedCount", { count: selected.length })}</p>
-      <div className="accounting-actions">
-        <Button
-          disabled={
-            !online ||
-            !sourceAllowed ||
-            invoicesFailed ||
-            !selected.length ||
-            exportRecords.isPending
-          }
-          onClick={() => exportInvoices("json")}
-        >
-          <Download size={18} aria-hidden="true" />
-          {t("exportJson")}
-        </Button>
-        <Button
-          variant="secondary"
-          disabled={
-            !online ||
-            !sourceAllowed ||
-            invoicesFailed ||
-            !selected.length ||
-            exportRecords.isPending
-          }
-          onClick={() => exportInvoices("csv")}
-        >
-          {t("exportCsv")}
-        </Button>
-      </div>
-      {snapshot && sourceAllowed && !invoicesFailed && (
+      {exportsOnly && (
+        <>
+          <p className="accounting-hint">{t("selectHint")}</p>
+          <p role="status">{t("selectedCount", { count: selected.length })}</p>
+          <div className="accounting-actions">
+            <Button
+              disabled={
+                !online ||
+                !sourceAllowed ||
+                invoicesFailed ||
+                !selected.length ||
+                exportRecords.isPending
+              }
+              onClick={() => exportInvoices("json")}
+            >
+              <Download size={18} aria-hidden="true" />
+              {t("exportJson")}
+            </Button>
+            <Button
+              variant="secondary"
+              disabled={
+                !online ||
+                !sourceAllowed ||
+                invoicesFailed ||
+                !selected.length ||
+                exportRecords.isPending
+              }
+              onClick={() => exportInvoices("csv")}
+            >
+              {t("exportCsv")}
+            </Button>
+          </div>
+        </>
+      )}
+      {exportsOnly && snapshot && sourceAllowed && !invoicesFailed && (
         <Notice>
           <span>
             {t("exportReady", {
@@ -827,24 +875,26 @@ export function AccountingPage({
             <article className="accounting-card" key={i.id}>
               <h2>{i.number}</h2>
               <p>{i.organisation_name ?? i.assignments[0]?.customer_name}</p>
-              <label className="accounting-pick">
-                <input
-                  type="checkbox"
-                  checked={selected.includes(i.id)}
-                  disabled={
-                    exportRecords.isPending ||
-                    (!selected.includes(i.id) && selected.length >= 100)
-                  }
-                  onChange={(e) =>
-                    setSelected((ids) =>
-                      e.target.checked
-                        ? [...ids, i.id]
-                        : ids.filter((id) => id !== i.id),
-                    )
-                  }
-                />
-                <span>{t("select", { number: i.number })}</span>
-              </label>
+              {exportsOnly && (
+                <label className="accounting-pick">
+                  <input
+                    type="checkbox"
+                    checked={selected.includes(i.id)}
+                    disabled={
+                      exportRecords.isPending ||
+                      (!selected.includes(i.id) && selected.length >= 100)
+                    }
+                    onChange={(e) =>
+                      setSelected((ids) =>
+                        e.target.checked
+                          ? [...ids, i.id]
+                          : ids.filter((id) => id !== i.id),
+                      )
+                    }
+                  />
+                  <span>{t("select", { number: i.number })}</span>
+                </label>
+              )}
               <dl>
                 <dt>{t("total")}</dt>
                 <dd>
@@ -885,42 +935,44 @@ export function AccountingPage({
                   )}
                 </dd>
               </dl>
-              <div className="accounting-actions">
-                <Button
-                  variant="secondary"
-                  disabled={!online || pdf.isPending}
-                  onClick={() => pdf.mutate(i)}
-                >
-                  {t("document")}
-                </Button>
-                {i.kind === "customer_invoice" && (
+              {!exportsOnly && (
+                <div className="accounting-actions">
                   <Button
                     variant="secondary"
-                    onClick={() => setSettlementInvoice(i)}
+                    disabled={!online || pdf.isPending}
+                    onClick={() => pdf.mutate(i)}
                   >
-                    {t("customerSettlement")}
+                    {t("document")}
                   </Button>
-                )}
-                {i.kind === "customer_invoice" && canManageCustomer && (
-                  <>
+                  {i.kind === "customer_invoice" && (
                     <Button
                       variant="secondary"
-                      onClick={() => {
-                        setPayment(i);
-                        setSaved(false);
-                      }}
+                      onClick={() => setSettlementInvoice(i)}
                     >
-                      {t("payment")}
+                      {t("customerSettlement")}
                     </Button>
-                    <Button
-                      variant="secondary"
-                      onClick={() => setCreditInvoice(i)}
-                    >
-                      {t("creditNotes")}
-                    </Button>
-                  </>
-                )}
-              </div>
+                  )}
+                  {i.kind === "customer_invoice" && canManageCustomer && (
+                    <>
+                      <Button
+                        variant="secondary"
+                        onClick={() => {
+                          setPayment(i);
+                          setSaved(false);
+                        }}
+                      >
+                        {t("payment")}
+                      </Button>
+                      <Button
+                        variant="secondary"
+                        onClick={() => setCreditInvoice(i)}
+                      >
+                        {t("creditNotes")}
+                      </Button>
+                    </>
+                  )}
+                </div>
+              )}
               <small>{i.assignments.map((a) => a.title).join(" · ")}</small>
               {i.kind === "customer_invoice" && i.payments.length > 0 && (
                 <p className="accounting-hint">

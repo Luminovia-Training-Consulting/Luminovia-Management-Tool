@@ -43,6 +43,7 @@ import {
 } from "../../components/common";
 import { contactEmailLink, contactPhoneLink } from "../profile/contact-api";
 import { refreshCourseContactViews } from "../operations/course-contact-cache";
+import { CourseJsonViewButton } from "../operations/course-json-view";
 import {
   courseAction,
   type CourseWorkspace,
@@ -1972,13 +1973,14 @@ function CourseWorkspaceLayout({
           </Button>
         )}
       </header>
-      {showManagementActions && (
-        <div className="page-actions course-room-actions">
+      <div className="page-actions course-room-actions">
+        {showManagementActions && (
           <Button asChild variant="secondary">
             <Link to={`/courses?run=${course.id}`}>{t("manageCourse")}</Link>
           </Button>
-        </div>
-      )}
+        )}
+        <CourseJsonViewButton run={course.id} />
+      </div>
       <div className="course-room-layout">
         <CourseRoomNavigation
           groups={visibleGroups}
@@ -2855,6 +2857,7 @@ function StandardCourseWorkspace({
                 </Link>
               </Button>
             )}
+            <CourseJsonViewButton run={course.id} />
           </div>
         }
       />

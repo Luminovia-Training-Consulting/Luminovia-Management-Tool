@@ -8,6 +8,8 @@ import { ErrorState, Field, Loading, Notice } from "../../components/common";
 import { db } from "../../lib/supabase";
 import { portalInternalEdition } from "../../lib/installation-brand";
 import { requireOnline, useOnline } from "../../lib/online";
+import { userRolesQuery } from "../../lib/queries";
+import { ChatTransfer } from "../chat/transfer";
 import {
   acceptedFiles,
   uploadAcademyCourseChatAttachment,
@@ -57,6 +59,14 @@ export function CourseChat({
   const { t } = useTranslation("courseChat");
   const online = useOnline();
   const client = useQueryClient();
+  const roles = useQuery({
+    ...userRolesQuery(actor),
+    enabled: false,
+  });
+  const canImportDrafts =
+    roles.data?.some((role) =>
+      ["owner", "admin", "management", "client"].includes(role),
+    ) ?? false;
   const createRoom = useMutation({
     mutationFn: async ({ run }: { run: string; actor: string }) => {
       requireOnline();
@@ -163,6 +173,7 @@ export function CourseChat({
             active={verified}
             visit={roomField + ":" + visit.sequence}
             readOnly={readOnly}
+            canImportDrafts={canImportDrafts}
           />
         </>
       )}
@@ -179,6 +190,7 @@ function CourseChatThread({
   readOnly,
   active,
   visit,
+  canImportDrafts,
 }: {
   room: Room;
   run: string;
@@ -186,6 +198,7 @@ function CourseChatThread({
   readOnly: boolean;
   active: boolean;
   visit: string;
+  canImportDrafts: boolean;
 }) {
   const { t, i18n } = useTranslation("courseChat");
   const messageDate = useMemo(
@@ -329,6 +342,17 @@ function CourseChatThread({
       <h3 ref={heading} tabIndex={-1}>
         {room.title || t("title")}
       </h3>
+      {portalInternalEdition && room.can_post && (
+        <ChatTransfer
+          key={`${actor}:${room.id}`}
+          actor={actor}
+          roomId={room.id}
+          canImport={canImportDrafts && !readOnly}
+          onImport={() =>
+            void client.invalidateQueries({ queryKey: historyKey })
+          }
+        />
+      )}
       <p aria-live="polite" className="muted">
         {t(before ? "earlier" : "latest")}
       </p>

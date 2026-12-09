@@ -1140,19 +1140,6 @@ export function CalendarPage() {
         action={
           (!global || canManageGlobal) && (
             <div className="calendar-heading-actions">
-              {online && session && (
-                <Suspense fallback={null}>
-                  <CalendarPlanningTool
-                    session={session}
-                    scopes={jsonScopes}
-                    initialScope={global ? "global" : "personal"}
-                    canManagePlatform={
-                      roles.isSuccess && hasCourseJsonTransferRole(roles.data)
-                    }
-                    zone={zone}
-                  />
-                </Suspense>
-              )}
               {!global && (
                 <Button
                   onClick={() => openPersonalEditor({})}
@@ -1421,6 +1408,24 @@ export function CalendarPage() {
               writePreference(displayZonePreference, nextZone);
             }}
             showingCourses={global}
+            jsonAction={
+              online &&
+              session && (
+                <Suspense fallback={null}>
+                  <CalendarPlanningTool
+                    session={session}
+                    scopes={jsonScopes}
+                    initialScope={
+                      global && canManageGlobal ? "global" : "personal"
+                    }
+                    canManagePlatform={
+                      roles.isSuccess && hasCourseJsonTransferRole(roles.data)
+                    }
+                    zone={zone}
+                  />
+                </Suspense>
+              )
+            }
             onToggleCourses={() => {
               if (global) closeGlobalDraft();
               else clearGridSelection();

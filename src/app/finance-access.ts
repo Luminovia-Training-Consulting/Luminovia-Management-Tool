@@ -28,18 +28,21 @@ export function financeWorkspaceAccess(
     personal: {
       overview: teaching,
       accounting: teaching,
+      exports: teaching,
       analytics: teaching,
       learning: teaching,
     },
     company: {
       overview: false,
       accounting: company,
+      exports: company,
       analytics: company,
       learning: company,
     },
     staff: {
       overview,
       accounting: overview,
+      exports: overview,
       analytics,
       learning: management && (analytics || can("courses.manage")),
     },

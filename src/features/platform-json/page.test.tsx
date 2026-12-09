@@ -21,6 +21,7 @@ import {
 
 const services = vi.hoisted(() => ({
   roles: ["management"],
+  permissions: ["courses.manage"],
   execute: vi.fn(),
   targets: vi.fn(),
   resume: vi.fn(),
@@ -34,6 +35,10 @@ vi.mock("../auth/mutation-session", () => ({
   checkedMutationSession: vi.fn(),
 }));
 vi.mock("../../lib/queries", () => ({
+  permissionsQuery: () => ({
+    queryKey: ["permissions", "manager"],
+    queryFn: async () => services.permissions,
+  }),
   userRolesQuery: () => ({
     queryKey: ["roles", "manager"],
     queryFn: async () => services.roles,
@@ -66,6 +71,7 @@ function open() {
 beforeEach(async () => {
   vi.clearAllMocks();
   services.roles = ["management"];
+  services.permissions = ["courses.manage"];
   await i18n.changeLanguage("de");
 });
 afterEach(cleanup);
@@ -277,4 +283,17 @@ it("finds a scoped target on demand, then reuses its read revision in the update
         .value,
     ).operations[0],
   ).toMatchObject({ action: "update", id, revision: fingerprint });
+});
+
+it("links to contextual data tools without showing finance or log without their permissions", async () => {
+  open();
+  expect(
+    await screen.findByRole("link", { name: "Kurs- und Auftragsimport" }),
+  ).toHaveAttribute("href", "/courses?courseJson=import");
+  expect(screen.getByRole("link", { name: "Kalender" })).toHaveAttribute(
+    "href",
+    "/calendar",
+  );
+  expect(screen.queryByRole("link", { name: "Finanzexporte" })).toBeNull();
+  expect(screen.queryByRole("link", { name: "Verwaltungslog" })).toBeNull();
 });

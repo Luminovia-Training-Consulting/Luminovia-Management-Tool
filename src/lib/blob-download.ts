@@ -15,3 +15,13 @@ export function saveBlob(blob: Blob, filename: string) {
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
 }
+
+/** Deliver an already authorised JSON snapshot as a standalone file. */
+export function saveJson(value: unknown, filename: string) {
+  saveBlob(
+    new Blob([JSON.stringify(value, null, 2) + "\n"], {
+      type: "application/json",
+    }),
+    filename,
+  );
+}

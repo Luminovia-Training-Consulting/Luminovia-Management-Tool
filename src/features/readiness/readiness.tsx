@@ -29,6 +29,10 @@ import {
   RefreshCw,
 } from "lucide-react";
 import { useAuth } from "../auth/auth-context";
+import { hasCourseJsonTransferRole } from "../auth/internal-capabilities";
+import "../operations/course-json-transfer-i18n";
+import { portalInternalEdition } from "../../lib/installation-brand";
+import { userRolesQuery } from "../../lib/queries";
 import { DocumentAttachment } from "../files/document-attachment";
 import { courseWorkspaceNavigationQuery } from "../learning/api";
 import { isDatabasePermissionDenied } from "../../lib/database-errors";
@@ -701,8 +705,17 @@ function CourseDetail({
   actor: string;
   embedded?: boolean;
 }) {
-  const { t, i18n } = useTranslation("readiness");
+  const { t, i18n } = useTranslation(["readiness", "courseJsonTransfer"]);
   const online = useOnline();
+  const canEditPlanning =
+    online &&
+    portalInternalEdition &&
+    course.can_manage &&
+    !course.company_preparation;
+  const roles = useQuery({
+    ...userRolesQuery(actor),
+    enabled: canEditPlanning,
+  });
   const workspace = `/courses/${course.id}/workspace`;
   const [checklistFilter, setChecklistFilter] =
     useState<ChecklistFilter>("allChecks");
@@ -801,6 +814,19 @@ function CourseDetail({
               {dateTime(deadline, i18n.language, course.time_zone)}
             </p>
           )}
+          {canEditPlanning &&
+            roles.isSuccess &&
+            hasCourseJsonTransferRole(roles.data) && (
+              <div className="readiness-controls">
+                <Button asChild variant="secondary">
+                  <Link
+                    to={`/admin/platform/json?kind=course_readiness&id=${encodeURIComponent(course.id)}`}
+                  >
+                    {t("courseJsonTransfer:readinessSettingsJson")}
+                  </Link>
+                </Button>
+              </div>
+            )}
           <div
             className="readiness-checklist-filters"
             role="group"

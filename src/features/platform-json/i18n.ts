@@ -8,6 +8,14 @@ const labels = {
     "Plan changes across several areas in one file. Preview the plan before applying it.",
   ],
   templates: ["Vorlagen", "Templates"],
+  relatedAreas: [
+    "Import und Export in den Fachbereichen",
+    "Import and export by area",
+  ],
+  courseExchange: ["Kurs- und Auftragsimport", "Course and assignment import"],
+  financeExports: ["Finanzexporte", "Finance exports"],
+  auditExport: ["Verwaltungslog", "Administration log"],
+  chats: ["Chats", "Chats"],
   apiCatalogue: [
     "API-Operationen und Vorlagen",
     "API operations and templates",

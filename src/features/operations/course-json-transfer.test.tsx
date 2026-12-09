@@ -17,12 +17,14 @@ import {
 } from "./course-json-transfer";
 
 const api = vi.hoisted(() => ({
+  importCompanyCourseJsonPackage: vi.fn(),
   importCourseJsonPackage: vi.fn(),
   exportCourseJsonPackage: vi.fn(),
 }));
 const read = vi.hoisted(() => vi.fn());
 const downloadExample = vi.hoisted(() => vi.fn());
 vi.mock("./course-json-download", () => ({
+  downloadCompanyCourseJsonExample: vi.fn(),
   downloadCourseJsonExample: downloadExample,
   downloadCourseJsonSchema: vi.fn(),
 }));
@@ -81,6 +83,85 @@ beforeEach(async () => {
   read.mockResolvedValue(packageData);
 });
 afterEach(cleanup);
+
+it("submits a company's standalone gross request through its own review workflow", async () => {
+  const request = "00000000-0000-4000-8000-000000000001";
+  read.mockResolvedValue({
+    ...packageData,
+    offer: {
+      linked_course: false,
+      audience: "marketplace",
+      publication: "published",
+      pricing: {
+        basis: "gross",
+        amount: 175,
+        total_amount: 175,
+        rate_unit: "fixed_total",
+        currency: "EUR",
+      },
+    },
+  });
+  api.importCompanyCourseJsonPackage.mockResolvedValue({
+    template_id: null,
+    course_run_id: null,
+    job_id: null,
+    client_request_id: request,
+    published: false,
+  });
+  mount(
+    <CourseJsonImportTool
+      session={session}
+      organisations={[company]}
+      canManageOffers={false}
+      companyOnly
+    />,
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Import JSON" }));
+  selectJson();
+  const submit = await screen.findByRole("button", {
+    name: "Submit assignment request",
+  });
+  expect(submit).toBeDisabled();
+  const confirmation = screen.getByRole("checkbox", {
+    name: /I reviewed/i,
+  });
+  fireEvent.click(confirmation);
+  expect(screen.queryAllByRole("checkbox")).toHaveLength(1);
+  fireEvent.click(submit);
+  expect(
+    await screen.findByRole("link", { name: "Open assignment request" }),
+  ).toHaveAttribute("href", `/client?request=${request}`);
+  expect(api.importCompanyCourseJsonPackage).toHaveBeenCalledWith(
+    expect.objectContaining({
+      organisationId: company.id,
+      publish: false,
+      assign: false,
+    }),
+  );
+  expect(api.importCourseJsonPackage).not.toHaveBeenCalled();
+});
+
+it("refuses a company upload that contains lecturer assignment or linked work", async () => {
+  mount(
+    <CourseJsonImportTool
+      session={session}
+      organisations={[company]}
+      canManageOffers={false}
+      companyOnly
+    />,
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Import JSON" }));
+  selectJson();
+  expect(
+    await screen.findByText(
+      /needs a standalone assignment with a gross budget/i,
+    ),
+  ).toBeVisible();
+  expect(
+    screen.getByRole("button", { name: "Submit assignment request" }),
+  ).toBeDisabled();
+  expect(api.importCompanyCourseJsonPackage).not.toHaveBeenCalled();
+});
 
 it("preselects an exact company match but separately confirms publication and lecturer assignment", async () => {
   const onRouteClose = vi.fn();

@@ -63,6 +63,7 @@ const state = vi.hoisted(() => ({
     assignment_sessions: { id: string; starts_at: string; ends_at: string }[];
   }[],
   permissions: [] as string[],
+  roles: ["lecturer"] as string[],
   events: [] as unknown[],
   loadEvents: vi.fn(),
   loadProfile: vi.fn(),
@@ -136,7 +137,7 @@ vi.mock("../../lib/queries", () => ({
   }),
   userRolesQuery: (actor: string) => ({
     queryKey: ["user-roles", actor],
-    queryFn: async () => ["lecturer"],
+    queryFn: async () => state.roles,
   }),
 }));
 vi.mock("./calendar-window-api", () => ({
@@ -343,6 +344,7 @@ afterEach(() => {
   cleanup();
   state.claims = [];
   state.permissions = [];
+  state.roles = ["lecturer"];
   state.events = [];
   state.loadEvents.mockReset();
   vi.clearAllMocks();
@@ -377,7 +379,14 @@ it("puts calendar navigation first and preserves a flat set of tools across loca
   });
   expect(tools).toHaveAttribute("open", "");
   expect(tools.querySelectorAll("details")).toHaveLength(0);
-  expect(within(group).getAllByRole("button")).toHaveLength(5);
+  expect(
+    await within(group).findByRole(
+      "button",
+      { name: "Kalender per JSON bearbeiten" },
+      { timeout: 5000 },
+    ),
+  ).toHaveAttribute("aria-haspopup", "dialog");
+  expect(within(group).getAllByRole("button")).toHaveLength(6);
   expect(
     within(group).getByRole("button", { name: "Anzeige" }),
   ).toHaveAttribute("aria-pressed", "true");
@@ -414,6 +423,81 @@ it("puts calendar navigation first and preserves a flat set of tools across loca
   ).toBeVisible();
   client.clear();
 });
+it.each([
+  {
+    role: "client",
+    permissions: [],
+    scopes: ["Eigene Termine"],
+    initial: "personal",
+  },
+  {
+    role: "lecturer",
+    permissions: [],
+    scopes: ["Eigene Termine", "Eigene Verfügbarkeit"],
+    initial: "personal",
+  },
+  {
+    role: "management",
+    permissions: ["courses.manage"],
+    scopes: ["Eigene Termine", "Eigene Verfügbarkeit", "Plattformtermine"],
+    initial: "global",
+  },
+])(
+  "opens one JSON editor from calendar tools with the current $role scopes",
+  async ({ role, permissions, scopes, initial }) => {
+    state.roles = [role];
+    state.permissions = permissions;
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    const user = userEvent.setup();
+    render(
+      <QueryClientProvider client={client}>
+        <MemoryRouter>
+          <CalendarPage />
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+    const summary = await screen.findByText("Kalenderfunktionen");
+    const tools = summary.closest("details")!;
+    const json = "Kalender per JSON bearbeiten";
+    expect(
+      screen.queryByRole("button", { name: json }),
+    ).not.toBeInTheDocument();
+
+    await user.click(summary);
+    const action = await within(tools).findByRole(
+      "button",
+      { name: json },
+      { timeout: 5000 },
+    );
+    expect(screen.getAllByRole("button", { name: json })).toEqual([action]);
+    await user.click(
+      within(tools).getByRole("button", { name: "Kurskalender öffnen" }),
+    );
+    await user.click(action);
+
+    const dialog = await screen.findByRole("dialog", { name: json });
+    const scope = within(dialog).getByRole("combobox", {
+      name: "Kalenderbereich",
+    });
+    expect(
+      within(scope)
+        .getAllByRole("option")
+        .map((option) => option.textContent),
+    ).toEqual(scopes);
+    expect(scope).toHaveValue(initial);
+    await user.keyboard("{Escape}");
+    await waitFor(() => {
+      expect(
+        screen.queryByRole("dialog", { name: json }),
+      ).not.toBeInTheDocument();
+      expect(action).toHaveFocus();
+    });
+    client.clear();
+  },
+);
+
 it("keeps a populated grid stable when the search input changes without changing its filter", async () => {
   state.events = Array.from({ length: 200 }, (_, index) => ({
     id: `private-${index}`,

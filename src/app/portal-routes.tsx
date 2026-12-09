@@ -516,6 +516,16 @@ export default function PortalRoutes() {
               element={<AccountingPage key="personal" scope="personal" />}
             />
             <Route
+              path="exports"
+              element={
+                <AccountingPage
+                  key="personal-exports"
+                  scope="personal"
+                  exportsOnly
+                />
+              }
+            />
+            <Route
               path="analytics"
               element={<AnalyticsPage key="personal" scope="personal" />}
             />
@@ -533,6 +543,16 @@ export default function PortalRoutes() {
             <Route
               path="accounting"
               element={<AccountingPage key="company" scope="company" />}
+            />
+            <Route
+              path="exports"
+              element={
+                <AccountingPage
+                  key="company-exports"
+                  scope="company"
+                  exportsOnly
+                />
+              }
             />
             <Route
               path="analytics"
@@ -642,6 +662,16 @@ export default function PortalRoutes() {
                   element={<AccountingPage key="staff" scope="staff" />}
                 />
                 <Route
+                  path="exports"
+                  element={
+                    <AccountingPage
+                      key="staff-exports"
+                      scope="staff"
+                      exportsOnly
+                    />
+                  }
+                />
+                <Route
                   path="analytics"
                   element={<AnalyticsPage key="staff" scope="staff" />}
                 />
@@ -666,7 +696,7 @@ export default function PortalRoutes() {
               <Route path="white-label" element={<WhiteLabelSetupPage />} />
               <Route path="reset" element={<PlatformResetPage />} />
               <Route path="deletions" element={<DeletionsPage />} />
-              <Route path="audit" element={<AdminAuditPage />} />
+              <Route path="audit" element={<AdminAuditRoute />} />
               <Route
                 path="announcements"
                 element={<AdminAnnouncementsPage />}
@@ -719,6 +749,13 @@ function ControlCenterRoute() {
   const online = useOnline();
   const { t } = useTranslation();
   return online ? <ControlCenterPage /> : <Notice>{t("offline")}</Notice>;
+}
+
+/** Audit reads and exports use current server-side authority. */
+function AdminAuditRoute() {
+  const online = useOnline();
+  const { t } = useTranslation();
+  return online ? <AdminAuditPage /> : <Notice>{t("offline")}</Notice>;
 }
 
 /** Use the existing offline shell for the live database rehearsal workspace. */

@@ -42,6 +42,7 @@ import {
 import { requireOnline, useOnline } from "../../lib/online";
 import { selectableTopics } from "../taxonomy/selection";
 import { useAuth } from "../auth/auth-context";
+import { checkedMutationSession } from "../auth/mutation-session";
 import {
   changeCandidatesQuery,
   lifecycleQuery,
@@ -557,6 +558,7 @@ type CourseStep = (typeof courseSteps)[number];
 /** Plan a run from a template with specific local times, customer and delivery mode. */
 export function RunForm({
   original,
+  companyDraftRevision,
   templates,
   organisations,
   initialTemplateId,
@@ -575,6 +577,7 @@ export function RunForm({
   onUnconfirmedSnapshot,
 }: {
   original?: CourseRun;
+  companyDraftRevision?: string;
   templates: (Pick<Template, "id" | "title"> &
     Partial<
       Pick<
@@ -784,6 +787,7 @@ export function RunForm({
   const currentOrganisation = organisations.find(
     (item) => item.id === original?.organisation_id,
   );
+  const fixedCompanySource = companyOnly && Boolean(original);
   const needsContent = !original && !selectedTemplateId;
   const linkedJobs = academy ? [] : (original?.jobs ?? []);
   const canContinueToOffer =
@@ -1065,10 +1069,31 @@ export function RunForm({
           };
         }
       }
-      const { data, error } = await db().rpc("save_course_run", {
+      const request = {
         p_id: original?.id ?? null,
         p_payload: { ...payload, ...offerChange },
-      });
+      };
+      let response;
+      if (companyOnly && original) {
+        if (!companyDraftRevision)
+          throw new Error("company_course_draft_revision_required");
+        const { client, session: current } = await checkedMutationSession(
+          actor,
+          session,
+        );
+        response = await client
+          .rpc("save_course_run", {
+            ...request,
+            p_payload: {
+              ...request.p_payload,
+              expected_revision: companyDraftRevision,
+            },
+          })
+          .setHeader("Authorization", `Bearer ${current.access_token}`);
+      } else {
+        response = await db().rpc("save_course_run", request);
+      }
+      const { data, error } = response;
       if (error) throw error;
       return {
         kind: "run",
@@ -1289,7 +1314,25 @@ export function RunForm({
               )}
             </dl>
           )}
-          {canEditCourseDetails && (
+          {fixedCompanySource && (
+            <dl className="course-run-retained-details">
+              <input type="hidden" {...register("template_id")} />
+              <input type="hidden" {...register("organisation_id")} />
+              <div>
+                <dt>{t("template")}</dt>
+                <dd>
+                  {selectedTemplate?.title ?? t("courseRecordUnavailable")}
+                </dd>
+              </div>
+              <div>
+                <dt>{t("organisation")}</dt>
+                <dd>
+                  {currentOrganisation?.name ?? t("courseRecordUnavailable")}
+                </dd>
+              </div>
+            </dl>
+          )}
+          {canEditCourseDetails && !fixedCompanySource && (
             <Field
               id="run-template"
               label={t("template")}
@@ -1350,49 +1393,51 @@ export function RunForm({
               </span>
             </div>
           )}
-          {canEditCompany && !creator?.saved?.from_enquiry && (
-            <Field
-              id="run-org"
-              label={t("organisation")}
-              error={Boolean(errors.organisation_id)}
-              hint={
-                focusTarget === "organisation"
-                  ? t("offerOrganisationRequired")
-                  : undefined
-              }
-            >
-              <select id="run-org" {...register("organisation_id")}>
-                {!selectedTemplate?.owner_organisation_id &&
-                  (!linked || !original?.organisation_id) && (
-                    <option value="" disabled={linked || academy}>
-                      {t(academy ? "learning:choose" : "none")}
+          {canEditCompany &&
+            !fixedCompanySource &&
+            !creator?.saved?.from_enquiry && (
+              <Field
+                id="run-org"
+                label={t("organisation")}
+                error={Boolean(errors.organisation_id)}
+                hint={
+                  focusTarget === "organisation"
+                    ? t("offerOrganisationRequired")
+                    : undefined
+                }
+              >
+                <select id="run-org" {...register("organisation_id")}>
+                  {!selectedTemplate?.owner_organisation_id &&
+                    (!linked || !original?.organisation_id) && (
+                      <option value="" disabled={linked || academy}>
+                        {t(academy ? "learning:choose" : "none")}
+                      </option>
+                    )}
+                  {original?.organisation_id && !currentOrganisation && (
+                    <option value={original.organisation_id}>
+                      {t("courseRecordUnavailable")}
                     </option>
                   )}
-                {original?.organisation_id && !currentOrganisation && (
-                  <option value={original.organisation_id}>
-                    {t("courseRecordUnavailable")}
-                  </option>
-                )}
-                {organisations
-                  .filter(
-                    (org) =>
-                      (!selectedTemplate?.owner_organisation_id ||
-                        org.id === selectedTemplate.owner_organisation_id) &&
-                      (!org.archived_at ||
-                        org.id === original?.organisation_id),
-                  )
-                  .map((org) => (
-                    <option
-                      value={org.id}
-                      key={org.id}
-                      disabled={Boolean(org.archived_at)}
-                    >
-                      {org.name}
-                    </option>
-                  ))}
-              </select>
-            </Field>
-          )}
+                  {organisations
+                    .filter(
+                      (org) =>
+                        (!selectedTemplate?.owner_organisation_id ||
+                          org.id === selectedTemplate.owner_organisation_id) &&
+                        (!org.archived_at ||
+                          org.id === original?.organisation_id),
+                    )
+                    .map((org) => (
+                      <option
+                        value={org.id}
+                        key={org.id}
+                        disabled={Boolean(org.archived_at)}
+                      >
+                        {org.name}
+                      </option>
+                    ))}
+                </select>
+              </Field>
+            )}
           {creator &&
             !academy &&
             !companyOnly &&
@@ -1796,6 +1841,12 @@ export function RunForm({
             )}
           </>
         )}
+        {fixedCompanySource && (
+          <label className="checkbox-label">
+            <input type="checkbox" {...register("archived")} />
+            {t("archive")}
+          </label>
+        )}
         <div
           className={
             original ? "form-actions" : "form-actions course-step-actions"
@@ -1871,10 +1922,16 @@ export function RunForm({
       )}
       {save.isError && !timeError && save.error?.message !== "time" && (
         <Notice kind="error">
-          {creator?.saved?.from_enquiry &&
+          {companyOnly &&
+          original &&
           save.error &&
           "code" in save.error &&
           save.error.code === "PT409" ? (
+            t("companyDraftStale")
+          ) : creator?.saved?.from_enquiry &&
+            save.error &&
+            "code" in save.error &&
+            save.error.code === "PT409" ? (
             <>
               {creatorText("enquirySourceConflict")}{" "}
               <Link to="/enquiries">{creatorText("backToEnquiries")}</Link>

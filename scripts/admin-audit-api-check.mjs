@@ -117,6 +117,18 @@ await withApiFixture(
             all.map((item) => item.id),
             [...ids].sort().reverse(),
         );
+        const exportArgs = {p_from: first.from, p_to: first.to, p_action: "taxonomy.created", p_search: label};
+        for (const [who, get] of [[administrator, false], [manager, true]]) {
+            const exported = await checked(
+                who.client.rpc("export_admin_audit_events", exportArgs, {get}),
+                "Export the complete authorized native audit snapshot",
+            );
+            assert.deepEqual(exported, {
+                format: "luminovia.audit.export", version: 1,
+                from: first.from, to: first.to, items: all,
+            });
+        }
+        assert.equal((await teacher.client.rpc("export_admin_audit_events", exportArgs)).error?.code, "42501");
         assert.equal(
             (
                 await checked(
@@ -185,6 +197,7 @@ await withApiFixture(
         const denied = await anonymous.rpc("admin_audit_events");
         assert.ok(denied.error);
         assert.equal(denied.data, null);
+        assert.ok((await anonymous.rpc("export_admin_audit_events", exportArgs)).error);
         assert.ok((await anonymous.rpc("clear_administration_activity", {p_confirm: true})).error);
         console.log(
             "PASS: native Auth and REST activity reads, admin-only clearing, preserved business receipts, no private JSON, keyset pagination and old-token revocation.",

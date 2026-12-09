@@ -68,6 +68,7 @@ function open(path: string) {
             element={<FinanceWorkspace scope="personal" />}
           >
             <Route index element={<h1>Overview</h1>} />
+            <Route path="exports" element={<h1>Personal exports</h1>} />
             <Route path="accounting" element={<AccountingFixture />} />
             <Route path="analytics" element={<h1>Analytics</h1>} />
           </Route>
@@ -76,6 +77,7 @@ function open(path: string) {
             element={<FinanceWorkspace scope="staff" />}
           >
             <Route index element={<h1>Platform overview</h1>} />
+            <Route path="exports" element={<h1>Platform exports</h1>} />
             <Route path="accounting" element={<AccountingFixture />} />
             <Route path="analytics" element={<h1>Platform analytics</h1>} />
             <Route path="analytics/learning" element={<h1>LMS reports</h1>} />
@@ -85,6 +87,7 @@ function open(path: string) {
             element={<FinanceWorkspace scope="company" />}
           >
             <Route path="accounting" element={<AccountingFixture />} />
+            <Route path="exports" element={<h1>Company exports</h1>} />
             <Route path="analytics" element={<h1>Company analytics</h1>} />
           </Route>
           <Route
@@ -121,7 +124,7 @@ it("keeps management tabs together and forwards query and fragment from legacy a
     screen.getByRole("link", { name: /^financeOverview(?: |$)/ }),
   ).toHaveAttribute("href", "/admin/finance");
   expect(
-    screen.getByRole("link", { name: /^accountingExports(?: |$)/ }),
+    screen.getByRole("link", { name: /^financeAccounting(?: |$)/ }),
   ).toHaveAttribute("aria-current", "page");
   expect(screen.getByRole("link", { name: /^analytics(?: |$)/ })).toBeVisible();
   expect(
@@ -181,10 +184,10 @@ it.each(["admin", "management"])(
       within(personal).getByRole("link", { name: /^analytics(?: |$)/ }),
     ).toHaveAttribute("href", "/finance/analytics");
     expect(
-      within(personal).queryByRole("link", {
-        name: /^accountingExports(?: |$)/,
+      within(personal).getByRole("link", {
+        name: /^financeAccounting(?: |$)/,
       }),
-    ).toBeNull();
+    ).toHaveAttribute("href", "/finance/accounting");
 
     const scopes = () =>
       screen.getByRole("navigation", { name: "financeScope" });
@@ -301,3 +304,25 @@ it("keeps old personal invoice links out of the company finance view", async () 
     await screen.findByRole("heading", { name: "Company portal" }),
   ).toBeVisible();
 });
+
+it.each([
+  ["lecturer", [], "/finance/exports", "Personal exports"],
+  ["client", [], "/client/finance/exports", "Company exports"],
+  [
+    "management",
+    ["finance.manage"],
+    "/admin/finance/exports",
+    "Platform exports",
+  ],
+] as const)(
+  "opens the export route for %s directly",
+  async (role, permissions, path, heading) => {
+    state.roles = [role];
+    state.permissions = [...permissions];
+    open(path);
+    expect(await screen.findByRole("heading", { name: heading })).toBeVisible();
+    expect(
+      screen.getByRole("link", { name: "financeExports" }),
+    ).toHaveAttribute("aria-current", "page");
+  },
+);

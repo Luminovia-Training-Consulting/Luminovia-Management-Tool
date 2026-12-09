@@ -24,3 +24,23 @@ export const runSchema = z.object({
     .min(1)
     .max(60),
 });
+
+/** Use the complete reviewed company draft and its revision as one form input. */
+export const companyCourseDraftSnapshot = z.object({
+  revision: z.string().regex(/^[0-9a-f]{64}$/),
+  run: z.object({
+    id: z.uuid(),
+    template_id: z.uuid(),
+    organisation_id: z.uuid(),
+    time_zone: z.string(),
+    delivery_type: z.enum(["online", "onsite"]),
+    venue: z.string(),
+    teaching_language: z.enum(["de", "en"]).nullable(),
+    published: z.literal(false),
+    archived_at: z.string().nullable(),
+    creation_origin: z.literal("company"),
+    course_sessions: z.array(
+      z.object({ id: z.uuid(), starts_at: z.string(), ends_at: z.string() }),
+    ),
+  }),
+});
