@@ -174,7 +174,7 @@ test("administration navigation keeps shared workflows together on desktop and m
     await expect(page).toHaveURL(/\/changes$/);
 });
 
-test("section cards remain visible and file search clears its icon on desktop and mobile", async ({page}) => {
+test("section controls remain usable and file search clears its icon on desktop and mobile", async ({page}, testInfo) => {
     await login(page, process.env.E2E_ADMIN_EMAIL!);
     await page.goto("/chats");
     const forum = page.getByRole("link", {name: /^Forum(?: |$)/});
@@ -190,11 +190,21 @@ test("section cards remain visible and file search clears its icon on desktop an
     await expect(courseSections.getByText("Kursbereitschaft", {exact: true})).toBeVisible();
     await expect(courseSections.getByText("Klassenbuch", {exact: true})).toHaveCount(0);
     await page.goto("/lms");
-    const lmsSections = page.getByRole("navigation", {name: "LMS-Bereiche"});
-    await expect(lmsSections.getByRole("link", {name: "Kurse", exact: true})).toHaveAttribute("aria-current", "page");
-    await expect(lmsSections.getByRole("link", {name: "Klassenbuch"})).toHaveCount(0);
-    await page.goto("/lms?view=classLog");
-    await expect(lmsSections.getByRole("link", {name: "Klassenbuch"})).toHaveAttribute("aria-current", "page");
+    const lmsSections = page.getByRole("navigation", {name: "LMS-Bereiche", exact: true});
+    const classLog = {name: "Klassenbuch", exact: true};
+    if (testInfo.project.use.isMobile) {
+        const section = lmsSections.getByRole("combobox", {name: "LMS-Bereich", exact: true});
+        await expect(section).toHaveValue("courses");
+        await expect(section.getByRole("option", classLog)).toHaveCount(0);
+        await page.goto("/lms?view=classLog");
+        await expect(section).toHaveValue("classLog");
+    } else {
+        await expect(lmsSections.getByRole("link", {name: "Kurse", exact: true})).toHaveAttribute("aria-current", "page");
+        await expect(lmsSections.getByRole("link", classLog)).toHaveCount(0);
+        await page.goto("/lms?view=classLog");
+        await expect(lmsSections.getByRole("link", classLog)).toHaveAttribute("aria-current", "page");
+    }
+    await expect(page.getByRole("group", classLog)).toBeVisible();
 
     await page.goto("/assistance");
     const helpSections = page.getByRole("navigation", {name: "Hilfe & Support", exact: true});

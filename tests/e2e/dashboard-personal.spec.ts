@@ -238,10 +238,10 @@ test("personal cards and teaching preparation persist in the real account across
     ).toBeEnabled();
     await expect(
         teaching.getByRole("link", {
-            name: "Kursbereich und alle freigegebenen Fassungen öffnen",
+            name: "Alle freigegebenen Kursunterlagen öffnen",
             exact: true,
         }),
-    ).toHaveAttribute("href", `/courses/${run}/workspace`);
+    ).toHaveAttribute("href", `/courses/${run}/workspace#course-materials`);
     await expect(
         teaching.getByText("Private daily note never shown", {exact: true}),
     ).toHaveCount(0);

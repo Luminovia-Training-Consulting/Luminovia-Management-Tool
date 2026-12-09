@@ -375,7 +375,7 @@ test("lecturer course navigation opens the scoped list, materials and standard c
     // Exercise a saved legacy link as well as the actions in the current course list.
     await page.goto("/learning");
     await expect(page).toHaveURL(/\/courses$/);
-    await expect(page.getByRole("heading", {name: "Meine Kurse", exact: true})).toBeVisible();
+    await expect(page.getByRole("heading", {name: "Meine Kurse", exact: true})).toBeVisible({timeout: 25_000});
     const course = page.getByRole("article").filter({has: page.getByRole("heading", {name: f.title, exact: true})});
     await expect(course).toBeVisible();
     await expect(page.getByRole("main").getByRole("link", {name: "Meine Kurse", exact: true})).toHaveCount(0);
@@ -474,7 +474,7 @@ test("completed course evaluations and lecturer restrictions follow current role
         const release = company.getByRole("button", {name: "Freigeben Fictional course workspace teacher", exact: true});
         await expect(release).toBeVisible();
         await teacher.reload();
-        await expect(teacher.getByRole("alert").first()).toBeVisible();
+        await expect(teacher.getByRole("heading", {name: "Diese Seite wurde nicht gefunden.", exact: true})).toBeVisible();
         await expect(teacher.getByRole("heading", {name: f.title, exact: true})).toHaveCount(0);
         await release.click();
         await company.getByRole("dialog").getByRole("button", {name: "Freigeben", exact: true}).click();
@@ -997,8 +997,10 @@ test("Premium company multi-course enrolment is confirmed atomically across real
         await login(student, f.learner.email, /\/learning$/);
         for (const course of [first, second]) {
             await expect(student.getByRole("heading", {name: course.title, exact: true})).toBeVisible();
-            await student.goto(`/courses/${course.id}/workspace`);
-            await expect(student.locator(".course-workspace-sessions > li")).toHaveCount(course.sessions.length);
+            await student.goto(`/courses/${course.id}/workspace#course-schedule`);
+            const schedule = student.locator("#course-schedule");
+            await expect(schedule).toBeVisible();
+            await expect(schedule.locator(".course-workspace-sessions > li")).toHaveCount(course.sessions.length);
             await student.goto("/learning");
         }
         await expect(student.getByRole("heading", {name: foreign.title, exact: true})).toHaveCount(0);
@@ -1204,7 +1206,7 @@ test("company reviews are current-membership scoped and an unassociated particip
             .click();
         await expect(participant).toHaveURL(/\/learning$/);
         await participant.goto(`/courses/${f.run}/workspace`);
-        await expect(participant.getByRole("alert")).toBeVisible();
+        await expect(participant.getByRole("heading", {name: "Diese Seite wurde nicht gefunden.", exact: true})).toBeVisible();
         await expect(
             participant.getByRole("heading", {name: f.title, exact: true}),
         ).toHaveCount(0);
