@@ -1,0 +1,18 @@
+{
+  "format": "luminovia.platform.plan",
+  "version": 1,
+  "operations": [
+    {
+      "key": "read_company",
+      "kind": "company",
+      "action": "read",
+      "id": "00000000-0000-4000-8000-000000000001"
+    },
+    {
+      "key": "read_course",
+      "kind": "course_run",
+      "action": "read",
+      "id": "00000000-0000-4000-8000-000000000002"
+    }
+  ]
+}

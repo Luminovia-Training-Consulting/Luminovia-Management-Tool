@@ -1,6 +1,7 @@
 /** Download an authorised calendar window and apply a versioned batch of commands. */
 import type { Session } from "@supabase/supabase-js";
 import { useId, useRef, useState } from "react";
+import { Link } from "react-router-dom";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { DateTime } from "luxon";
@@ -86,6 +87,7 @@ type ToolProps = {
   scopes: readonly JsonCalendarScope[];
   initialScope: JsonCalendarScope;
   zone: string;
+  canManagePlatform?: boolean;
 };
 
 /** Use the display zone for chosen wall dates, including daylight-saving transitions. */
@@ -94,6 +96,7 @@ export function CalendarPlanningTool({
   scopes,
   initialScope,
   zone,
+  canManagePlatform,
 }: ToolProps) {
   const { t, i18n } = useTranslation("jsonPlanning");
   const prefix = useId();
@@ -270,6 +273,13 @@ export function CalendarPlanningTool({
             >
               {t("guide")}
             </Button>
+            {canManagePlatform && (
+              <Button asChild variant="ghost">
+                <Link to={`/admin/platform/json?kind=calendar_${scope}`}>
+                  {i18n.t("adminPlatformJson")}
+                </Link>
+              </Button>
+            )}
           </div>
           <Field id={`${prefix}-file`} label={t("choose")}>
             <input

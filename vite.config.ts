@@ -328,6 +328,7 @@ export default defineConfig(({ mode }) => {
             "**/record-tool-*.{js,css}",
             "**/calendar-tool-*.{js,css}",
             "**/course-json-transfer-*.{js,css}",
+            "**/platform-json-page-*.{js,css}",
             // Spreadsheet processing is loaded on demand during online imports.
             "**/attendance-xlsx-*.js",
             // Private company contracts cannot be viewed or filed offline.

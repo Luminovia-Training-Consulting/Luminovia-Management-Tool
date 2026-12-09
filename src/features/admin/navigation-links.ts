@@ -73,6 +73,20 @@ export function administrationLinks(
       visible: has("jobs.manage"),
     },
     {
+      to: "/admin/platform/json",
+      label: "adminPlatformJson",
+      description: "adminPlatformJsonDescription",
+      area: "platform",
+      visible:
+        management &&
+        (has("jobs.manage") ||
+          has("courses.manage") ||
+          has("organisations.manage") ||
+          has("taxonomy.manage") ||
+          has("finance.gross.read") ||
+          has("announcements.manage")),
+    },
+    {
       to: "/topics",
       label: "topics",
       description: "adminDestination_topics",

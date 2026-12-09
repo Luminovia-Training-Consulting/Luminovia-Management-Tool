@@ -62,7 +62,10 @@ import {
   profileQuery,
   userRolesQuery,
 } from "../../lib/queries";
-import { hasJobStaffRole } from "../auth/internal-capabilities";
+import {
+  hasCourseJsonTransferRole,
+  hasJobStaffRole,
+} from "../auth/internal-capabilities";
 import type { JsonCalendarScope } from "../json-planning/contracts";
 import { db } from "../../lib/supabase";
 import {
@@ -1143,6 +1146,9 @@ export function CalendarPage() {
                     session={session}
                     scopes={jsonScopes}
                     initialScope={global ? "global" : "personal"}
+                    canManagePlatform={
+                      roles.isSuccess && hasCourseJsonTransferRole(roles.data)
+                    }
                     zone={zone}
                   />
                 </Suspense>

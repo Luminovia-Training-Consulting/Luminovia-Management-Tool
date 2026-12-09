@@ -22,6 +22,10 @@ import {
   peerReadRound,
 } from "./peer-feedback-contract.ts";
 import { currencyCodes } from "../../lib/currencies.ts";
+import {
+  platformDocumentSchema,
+  platformPlanResultSchema,
+} from "../platform-json/contracts.ts";
 import { dashboardFinancialSummarySchema } from "../commercial/financial-summary-schema.ts";
 import { administrationAuditPaths } from "./administration-audit-contract.ts";
 import { withPortalHttpAliases } from "./portal-http-contract.ts";
@@ -2347,6 +2351,18 @@ const nativePaths = {
       },
     },
     z.toJSONSchema(courseJsonImportReceiptSchema),
+  ),
+  "/rest/v1/rpc/platform_json_plan": rpc(
+    "native_platform_json_plan",
+    "Administration",
+    "Preview or apply an ordered platform JSON plan",
+    "Internal owners, administrators and management only. Each operation also checks the owning feature's current permissions. A false p_apply rehearses the ordered plan and rolls back all writes. A true p_apply applies the plan atomically and confirms the same result identity on an exact retry. Each file contains up to 25 operations and 512 KiB. Existing writes use current revisions. A single permanent deletion uses the current deletion preview revision and the literal confirmation DELETE, then the native deletion worker must finish the queued operation.",
+    {
+      p_document: platformDocumentSchema(),
+      p_request_id: uuid,
+      p_apply: boolean,
+    },
+    z.toJSONSchema(platformPlanResultSchema),
   ),
   "/rest/v1/rpc/job_direct_edit_snapshot": planningReadRpc(
     "native_job_direct_edit_snapshot",

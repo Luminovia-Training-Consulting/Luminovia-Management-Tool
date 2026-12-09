@@ -7,6 +7,11 @@ node scripts/db-rpc-tests.mjs
 node scripts/lecturer-expenses-db-tests.mjs
 node scripts/assignment-finance-export-db-tests.mjs
 node scripts/course-creator-db-tests.mjs
+node scripts/platform-json-plan-db-tests.mjs
+node scripts/platform-json-catalogue-db-tests.mjs
+node scripts/platform-json-learning-db-tests.mjs
+node scripts/platform-json-settings-db-tests.mjs
+node scripts/platform-json-deletion-db-tests.mjs
 node scripts/course-json-import-db-tests.mjs
 node scripts/course-json-offer-db-tests.mjs
 node scripts/staff-assignment-direct-edit-db-tests.mjs

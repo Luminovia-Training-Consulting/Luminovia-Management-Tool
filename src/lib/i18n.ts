@@ -330,6 +330,11 @@ const pairs: Record<string, [string, string]> = {
     "Portalweite Mitteilungen verfassen und veröffentlichen.",
     "Write and publish announcements for the portal.",
   ],
+  adminPlatformJson: ["Plattform als JSON", "Platform as JSON"],
+  adminPlatformJsonDescription: [
+    "Konfigurationen exportieren und Änderungen mit JSON-Vorlagen planen.",
+    "Export configurations and plan changes with JSON templates.",
+  ],
   adminSupportTickets: ["Supporttickets", "Support tickets"],
   adminDestination_supportTickets: [
     "Supportanfragen zuweisen und beantworten.",

@@ -415,6 +415,13 @@ function RecordDialog({
                     </Link>
                   </Button>
                 )}
+                <Button asChild variant="ghost">
+                  <Link
+                    to={`/admin/platform/json?${new URLSearchParams({ kind, ...(id ? { id } : {}) })}`}
+                  >
+                    {i18n.t("adminPlatformJson")}
+                  </Link>
+                </Button>
               </div>
             </>
           )}

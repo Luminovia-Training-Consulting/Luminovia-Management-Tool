@@ -1,0 +1,45 @@
+{
+  "format": "luminovia.platform.plan",
+  "version": 1,
+  "operations": [
+    {
+      "key": "training_company",
+      "kind": "company",
+      "action": "create",
+      "values": {
+        "name": "Beispiel Lernbetrieb GmbH",
+        "country": "Deutschland",
+        "city": "Berlin",
+        "time_zone": "Europe/Berlin"
+      }
+    },
+    {
+      "key": "course_template",
+      "kind": "course_template",
+      "action": "create",
+      "values": {
+        "title": "Tabellen für die Kursorganisation",
+        "description": "Grundlagen für strukturierte Termin- und Aufgabenlisten.",
+        "owner_organisation_id": { "$ref": "training_company" }
+      }
+    },
+    {
+      "key": "course_draft",
+      "kind": "course_run",
+      "action": "create",
+      "values": {
+        "template_id": { "$ref": "course_template" },
+        "organisation_id": { "$ref": "training_company" },
+        "delivery_type": "online",
+        "time_zone": "Europe/Berlin",
+        "teaching_language": "de",
+        "sessions": [
+          {
+            "starts_at": "2030-10-10T09:00:00+02:00",
+            "ends_at": "2030-10-10T12:00:00+02:00"
+          }
+        ]
+      }
+    }
+  ]
+}

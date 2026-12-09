@@ -1,0 +1,609 @@
+/** Manage versioned cross-feature plans with a database rehearsal and explicit apply. */
+import { useId, useRef, useState } from "react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useTranslation } from "react-i18next";
+import { Link, useSearchParams } from "react-router-dom";
+import { Download, Play } from "lucide-react";
+import { z, ZodError } from "zod";
+import {
+  ErrorState,
+  Field,
+  Loading,
+  Notice,
+  PageHeading,
+} from "../../components/common";
+import { Button } from "../../components/ui/button";
+import { saveBlob } from "../../lib/blob-download";
+import { useOnline } from "../../lib/online";
+import { userRolesQuery } from "../../lib/queries";
+import { useAuth } from "../auth/auth-context";
+import { hasCourseJsonTransferRole } from "../auth/internal-capabilities";
+import { checkedMutationSession } from "../auth/mutation-session";
+import { refreshAfterDeletion, resumeDeletion } from "../deletions/api";
+import { executePlatformPlan } from "./api";
+import {
+  platformDocumentSchema,
+  platformPlanSchema,
+  type PlatformAction,
+  type PlatformPlan,
+  type PlatformPlanResult,
+} from "./contracts";
+import {
+  editableResultPlan,
+  linkedPlanExample,
+  platformResources,
+  resourcePlan,
+} from "./resources";
+import "./i18n";
+import "./platform-json.css";
+
+const maximumPlanBytes = 512 * 1024;
+const formatJson = (value: unknown) => JSON.stringify(value, null, 2) + "\n";
+const deletionOperation = z.object({
+  operation_id: z.uuid(),
+  status: z.enum(["pending", "failed", "completed"]),
+  kind: z.string(),
+  id: z.uuid(),
+});
+
+function download(value: unknown, name: string) {
+  saveBlob(new Blob([formatJson(value)], { type: "application/json" }), name);
+}
+
+function operationLabel(kind: string, language: string) {
+  return (
+    platformResources.find((resource) => resource.kind === kind)?.label[
+      language.startsWith("de") ? 0 : 1
+    ] ?? kind
+  );
+}
+
+/** Do not echo native exception messages or authored/private input in the editor. */
+function PlanError({ error }: { error: unknown }) {
+  const { t } = useTranslation("platformJson");
+  if (!error) return null;
+  let label = "failed";
+  let detail: string | undefined;
+  if (error instanceof SyntaxError || error instanceof ZodError)
+    label = "invalid";
+  else if (error instanceof Error && error.message === "size")
+    label = "fileSize";
+  else if (typeof error === "object" && "code" in error) {
+    if (error.code === "42501") label = "denial";
+    if (error.code === "40001" || error.code === "PT409") label = "conflict";
+    if (error.code === "22023") label = "invalid";
+    if ("details" in error && typeof error.details === "string")
+      detail = /^platform-operation:([A-Za-z][A-Za-z0-9_-]{0,63})$/.exec(
+        error.details,
+      )?.[1];
+  }
+  return (
+    <Notice kind="error">
+      {t(label)} {detail && <code>{detail}</code>}
+      {error instanceof ZodError && (
+        <ul>
+          {error.issues.slice(0, 5).map((issue, index) => (
+            <li key={index}>
+              <code>{issue.path.join(".") || "$"}</code>
+            </li>
+          ))}
+        </ul>
+      )}
+    </Notice>
+  );
+}
+
+function ResultList({
+  result,
+  isDeletion,
+}: {
+  result: PlatformPlanResult;
+  isDeletion: boolean;
+}) {
+  const { t, i18n } = useTranslation("platformJson");
+  const editable = editableResultPlan(result);
+  return (
+    <section
+      className="panel platform-json-results"
+      aria-labelledby="platform-json-result"
+    >
+      <h2 id="platform-json-result">{t("outputs")}</h2>
+      <div className="page-actions">
+        <Button
+          type="button"
+          variant="secondary"
+          onClick={() => download(result, "luminovia-plattform-ergebnis.json")}
+        >
+          <Download size={16} aria-hidden="true" />
+          {t("export")}
+        </Button>
+        {editable && (
+          <Button
+            type="button"
+            variant="secondary"
+            onClick={() =>
+              download(editable, "luminovia-bearbeitungsplan.json")
+            }
+          >
+            {t("editPlan")}
+          </Button>
+        )}
+      </div>
+      <ul className="platform-json-output">
+        {result.results.map((entry) => (
+          <li key={entry.key}>
+            <div>
+              <strong>{operationLabel(entry.kind, i18n.language)}</strong> ·{" "}
+              {t(entry.action)} · <code>{entry.key}</code>
+            </div>
+            {(entry.id || entry.revision) && (
+              <dl>
+                {entry.id && (
+                  <div>
+                    <dt>{t("recordId")}</dt>
+                    <dd>
+                      <code>{entry.id}</code>
+                    </dd>
+                  </div>
+                )}
+                {entry.revision && (
+                  <div>
+                    <dt>{t("version")}</dt>
+                    <dd>
+                      <code>{entry.revision}</code>
+                    </dd>
+                  </div>
+                )}
+              </dl>
+            )}
+            {isDeletion &&
+              !result.applied &&
+              (entry.values?.counts || entry.values?.blockers) && (
+                <details open>
+                  <summary>{t("deleteLabel")}</summary>
+                  <pre>
+                    {formatJson({
+                      counts: entry.values?.counts,
+                      blockers: entry.values?.blockers,
+                    })}
+                  </pre>
+                </details>
+              )}
+            {entry.values && (
+              <details>
+                <summary>{t("values")}</summary>
+                <pre>{formatJson(entry.values)}</pre>
+              </details>
+            )}
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
+/** Mount the workspace for the Internal management roles; each operation has its own server ACL. */
+export function PlatformJsonPage() {
+  const { t } = useTranslation("platformJson");
+  const { session } = useAuth();
+  const roles = useQuery({
+    ...userRolesQuery(session?.user.id ?? ""),
+    enabled: Boolean(session),
+  });
+  if (roles.isPending) return <Loading />;
+  if (roles.isError) return <ErrorState retry={() => void roles.refetch()} />;
+  if (!session || !hasCourseJsonTransferRole(roles.data))
+    return (
+      <>
+        <PageHeading title={t("title")} />
+        <Notice kind="error">{t("noAccess")}</Notice>
+      </>
+    );
+  return <PlanWorkspace key={session.user.id} session={session} />;
+}
+
+function PlanWorkspace({
+  session,
+}: {
+  session: NonNullable<ReturnType<typeof useAuth>["session"]>;
+}) {
+  const { t, i18n } = useTranslation("platformJson");
+  const prefix = useId();
+  const online = useOnline();
+  const client = useQueryClient();
+  const [params] = useSearchParams();
+  const [kind, setKind] = useState(
+    () =>
+      platformResources.find((resource) => resource.kind === params.get("kind"))
+        ?.kind ?? "company",
+  );
+  const [action, setAction] = useState<PlatformAction>("read");
+  const [target, setTarget] = useState(
+    () => z.uuid().safeParse(params.get("id")).data ?? "",
+  );
+  const [source, setSource] = useState(() => {
+    const selection = platformResources.find(
+      (resource) => resource.kind === params.get("kind"),
+    );
+    const id = z.uuid().safeParse(params.get("id")).data;
+    return formatJson(
+      selection ? resourcePlan(selection, "read", id) : linkedPlanExample,
+    );
+  });
+  const [error, setError] = useState<unknown>();
+  const [confirmation, setConfirmation] = useState("");
+  const [preview, setPreview] = useState<{
+    document: PlatformPlan;
+    result: PlatformPlanResult;
+    requestId: string;
+  }>();
+  const [receipt, setReceipt] = useState<PlatformPlanResult>();
+  const [operation, setOperation] =
+    useState<z.infer<typeof deletionOperation>>();
+  const request = useRef<{ document: string; id: string } | undefined>(
+    undefined,
+  );
+  const selected =
+    platformResources.find((resource) => resource.kind === kind) ??
+    platformResources[0];
+  const deleteCommand = preview?.document.operations[0]?.action === "delete";
+  const deleteResult = deleteCommand ? preview?.result.results[0] : undefined;
+  const canDelete = Boolean(
+    deleteResult?.revision &&
+    deleteResult.values?.can_confirm &&
+    confirmation === "DELETE",
+  );
+  const writable = preview?.document.operations.some(
+    ({ action }) => action !== "read",
+  );
+  const resume = useMutation({
+    mutationFn: async (target: z.infer<typeof deletionOperation>) => {
+      await checkedMutationSession(session.user.id, session);
+      const result = await resumeDeletion(target);
+      await checkedMutationSession(session.user.id, session);
+      return result;
+    },
+    retry: false,
+    onSuccess: async (result) => {
+      setOperation(result);
+      if (result.status === "completed") await refreshAfterDeletion(client);
+    },
+  });
+  const execute = useMutation({
+    mutationFn: ({
+      document,
+      apply,
+      requestId,
+    }: {
+      document: PlatformPlan;
+      apply: boolean;
+      requestId: string;
+    }) => executePlatformPlan(session, document, requestId, apply),
+    retry: false,
+    onSuccess: async (result, command) => {
+      if (!command.apply) {
+        setPreview({
+          document: command.document,
+          result,
+          requestId: command.requestId,
+        });
+        return;
+      }
+      setReceipt(result);
+      const deletion = result.results.find(
+        (entry) => entry.action === "delete",
+      );
+      if (deletion) {
+        const queued = deletionOperation.safeParse(deletion.values);
+        if (queued.success) {
+          setOperation(queued.data);
+          if (queued.data.status === "pending") resume.mutate(queued.data);
+        }
+      }
+      await client.invalidateQueries({
+        predicate: ({ queryKey }) => queryKey.includes(session.user.id),
+      });
+    },
+  });
+  const busy = execute.isPending || resume.isPending;
+  function changeSource(text: string) {
+    setSource(text);
+    setError(undefined);
+    setPreview(undefined);
+    setReceipt(undefined);
+    setConfirmation("");
+    setOperation(undefined);
+    execute.reset();
+    resume.reset();
+  }
+  function previewPlan() {
+    setError(undefined);
+    setPreview(undefined);
+    setReceipt(undefined);
+    setConfirmation("");
+    try {
+      if (new TextEncoder().encode(source).length > maximumPlanBytes)
+        throw new Error("size");
+      const document = platformPlanSchema.parse(JSON.parse(source));
+      const first = document.operations[0];
+      if (
+        first.action === "delete" &&
+        first.values?.confirmation === "DELETE" &&
+        Object.keys(first.values).length === 1
+      )
+        delete first.values;
+      const canonical = JSON.stringify(document);
+      if (request.current?.document !== canonical)
+        request.current = { document: canonical, id: crypto.randomUUID() };
+      execute.mutate({ document, apply: false, requestId: request.current.id });
+    } catch (error) {
+      setError(error);
+    }
+  }
+  function applyPlan() {
+    if (!preview || !writable) return;
+    if (deleteCommand && !canDelete) return;
+    const document: PlatformPlan = deleteCommand
+      ? {
+          ...preview.document,
+          operations: [
+            {
+              ...preview.document.operations[0],
+              revision: deleteResult!.revision,
+              values: { confirmation: "DELETE" },
+            },
+          ],
+        }
+      : preview.document;
+    execute.mutate({ document, apply: true, requestId: preview.requestId });
+  }
+
+  return (
+    <>
+      <PageHeading
+        title={t("title")}
+        description={t("description")}
+        tone="violet"
+      />
+      {!online && <Notice>{t("offline")}</Notice>}
+      <div className="platform-json-workspace">
+        <section
+          className="panel platform-json-column"
+          aria-labelledby="platform-json-templates"
+        >
+          <h2 id="platform-json-templates">{t("templates")}</h2>
+          <Field id={`${prefix}-resource`} label={t("resource")}>
+            <select
+              value={kind}
+              disabled={busy}
+              onChange={(event) => {
+                const resource = platformResources.find(
+                  (choice) => choice.kind === event.target.value,
+                );
+                if (resource) {
+                  setKind(resource.kind);
+                  setAction(resource.actions[0]);
+                  setTarget("");
+                }
+              }}
+            >
+              {(["courses", "directory", "calendar", "platform"] as const).map(
+                (section) => (
+                  <optgroup key={section} label={t(section)}>
+                    {platformResources
+                      .filter((resource) => resource.section === section)
+                      .map((resource) => (
+                        <option value={resource.kind} key={resource.kind}>
+                          {operationLabel(resource.kind, i18n.language)}
+                        </option>
+                      ))}
+                  </optgroup>
+                ),
+              )}
+            </select>
+          </Field>
+          <Field id={`${prefix}-action`} label={t("action")}>
+            <select
+              value={action}
+              disabled={busy}
+              onChange={(event) => {
+                const action = selected.actions.find(
+                  (choice) => choice === event.target.value,
+                );
+                if (action) setAction(action);
+              }}
+            >
+              {selected.actions.map((choice) => (
+                <option key={choice} value={choice}>
+                  {t(choice)}
+                </option>
+              ))}
+            </select>
+          </Field>
+          {action !== "create" &&
+            (!selected.singleton || selected.kind === "chat_retention") && (
+              <Field
+                id={`${prefix}-target`}
+                label={t("recordId")}
+                hint={t("idHint")}
+              >
+                <input
+                  spellCheck={false}
+                  autoComplete="off"
+                  disabled={busy}
+                  value={target}
+                  onChange={(event) => setTarget(event.target.value)}
+                />
+              </Field>
+            )}
+          <div className="page-actions">
+            <Button
+              type="button"
+              variant="secondary"
+              disabled={busy}
+              onClick={() =>
+                changeSource(
+                  formatJson(
+                    resourcePlan(selected, action, target.trim() || undefined),
+                  ),
+                )
+              }
+            >
+              {t("useTemplate")}
+            </Button>
+            <Button
+              type="button"
+              variant="ghost"
+              disabled={busy}
+              onClick={() =>
+                download(
+                  resourcePlan(selected, action, target.trim() || undefined),
+                  `luminovia-${selected.kind}-${action}.json`,
+                )
+              }
+            >
+              {t("downloadTemplate")}
+            </Button>
+            <Button
+              type="button"
+              variant="ghost"
+              onClick={() =>
+                download(
+                  platformDocumentSchema(),
+                  "luminovia-plattform-v1.schema.json",
+                )
+              }
+            >
+              {t("schema")}
+            </Button>
+            <Button
+              type="button"
+              variant="ghost"
+              onClick={() =>
+                download(linkedPlanExample, "luminovia-plattform-beispiel.json")
+              }
+            >
+              {t("related")}
+            </Button>
+          </div>
+        </section>
+        <section
+          className="panel platform-json-plan"
+          aria-labelledby="platform-json-plan"
+        >
+          <h2 id="platform-json-plan">{t("editor")}</h2>
+          <Field id={`${prefix}-file`} label={t("upload")}>
+            <input
+              type="file"
+              accept=".json,application/json"
+              disabled={busy}
+              onChange={(event) => {
+                const file = event.target.files?.[0];
+                event.target.value = "";
+                if (!file) return;
+                if (!file.size || file.size > maximumPlanBytes) {
+                  setError(new Error("size"));
+                  return;
+                }
+                void file.text().then(changeSource, setError);
+              }}
+            />
+          </Field>
+          <Field id={`${prefix}-source`} label={t("editor")} hint={t("revise")}>
+            <textarea
+              spellCheck={false}
+              value={source}
+              disabled={busy}
+              onChange={(event) => changeSource(event.target.value)}
+            />
+          </Field>
+          <PlanError error={error ?? execute.error} />
+          {receipt && <Notice>{t("applied")}</Notice>}
+          {!receipt && preview && (
+            <Notice>{t(writable ? "previewed" : "readOnly")}</Notice>
+          )}
+          {deleteResult && !receipt && (
+            <div className="platform-json-column">
+              {deleteResult.values?.can_confirm ? (
+                <>
+                  <p>{t("deletionInfo")}</p>
+                  <Field
+                    id={`${prefix}-delete`}
+                    label={t("deleteConfirmation")}
+                  >
+                    <input
+                      autoComplete="off"
+                      value={confirmation}
+                      disabled={busy}
+                      onChange={(event) => setConfirmation(event.target.value)}
+                    />
+                  </Field>
+                </>
+              ) : (
+                <Notice kind="error">{t("blocked")}</Notice>
+              )}
+            </div>
+          )}
+          {operation && (
+            <Notice>
+              {t(
+                operation.status === "completed"
+                  ? "deletionComplete"
+                  : "deletionPending",
+              )}{" "}
+              <Link to="/admin/deletions">{t("deletionWorkspace")}</Link>
+            </Notice>
+          )}
+          <div className="page-actions">
+            <Button
+              type="button"
+              disabled={!online || busy || !source.trim()}
+              onClick={previewPlan}
+            >
+              <Play size={16} aria-hidden="true" />
+              {t(
+                execute.isPending && !execute.variables?.apply
+                  ? "previewing"
+                  : "preview",
+              )}
+            </Button>
+            {preview && writable && !receipt && (
+              <Button
+                type="button"
+                variant={deleteCommand ? "danger" : "secondary"}
+                onClick={applyPlan}
+                disabled={!online || busy || (deleteCommand && !canDelete)}
+              >
+                {t(
+                  execute.isPending && execute.variables?.apply
+                    ? "applying"
+                    : "apply",
+                )}
+              </Button>
+            )}
+            <Button
+              type="button"
+              variant="ghost"
+              disabled={!source.trim()}
+              onClick={() => {
+                saveBlob(
+                  new Blob([source], { type: "application/json" }),
+                  "luminovia-plattform-plan.json",
+                );
+              }}
+            >
+              <Download size={16} aria-hidden="true" />
+              {t("downloadPlan")}
+            </Button>
+          </div>
+        </section>
+      </div>
+      {(receipt ?? preview?.result) && (
+        <ResultList
+          result={(receipt ?? preview?.result)!}
+          isDeletion={Boolean(deleteCommand)}
+        />
+      )}
+    </>
+  );
+}

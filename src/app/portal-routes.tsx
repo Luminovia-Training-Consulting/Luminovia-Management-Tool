@@ -145,6 +145,13 @@ const AdminMailPage = lazy(() =>
     default: module.AdminMailPage,
   })),
 );
+const PlatformJsonPage = lazy(() =>
+  import("../features/platform-json/platform-json-page").then(
+    ({ PlatformJsonPage }) => ({
+      default: PlatformJsonPage,
+    }),
+  ),
+);
 const ApiExplorer = lazy(() =>
   import("../features/developer-api/portal-explorer").then((module) => ({
     default: module.ApiExplorer,
@@ -608,6 +615,7 @@ export default function PortalRoutes() {
                 path="platform"
                 element={<AdministrationSection area="platform" />}
               />
+              <Route path="platform/json" element={<PlatformJsonRoute />} />
               <Route
                 path="platform/support"
                 element={<SupportDeskPage staff />}
@@ -711,6 +719,13 @@ function ControlCenterRoute() {
   const online = useOnline();
   const { t } = useTranslation();
   return online ? <ControlCenterPage /> : <Notice>{t("offline")}</Notice>;
+}
+
+/** Use the existing offline shell for the live database rehearsal workspace. */
+function PlatformJsonRoute() {
+  const online = useOnline();
+  const { t } = useTranslation();
+  return online ? <PlatformJsonPage /> : <Notice>{t("offline")}</Notice>;
 }
 
 /** Keep bookmarks for the former separate expertise directory working. */
