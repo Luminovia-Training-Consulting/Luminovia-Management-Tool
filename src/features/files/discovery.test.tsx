@@ -27,13 +27,20 @@ const state = vi.hoisted(() => ({
   exact: vi.fn(),
   upload: vi.fn(),
   online: true,
-  lmsAvailable: true,
+  internalEdition: true,
+  lmsAvailable: true as boolean | undefined,
   roles: ["lecturer"],
   permissions: [] as string[],
 }));
 const actor = "47000000-0000-4000-8000-000000000001";
 vi.mock("../learning/platform-lms-access", () => ({
-  useInternalLmsAvailability: () => state.lmsAvailable,
+  useInternalLmsAvailabilityQuery: () => ({ data: state.lmsAvailable }),
+}));
+vi.mock("../../lib/installation-brand", async (load) => ({
+  ...(await load<typeof import("../../lib/installation-brand")>()),
+  get portalInternalEdition() {
+    return state.internalEdition;
+  },
 }));
 vi.mock("../auth/auth-context", () => ({
   useAuth: () => ({
@@ -122,6 +129,7 @@ const documents = Array.from({ length: 1001 }, (_, n) => ({
 const clients: QueryClient[] = [];
 beforeEach(async () => {
   state.online = true;
+  state.internalEdition = true;
   state.lmsAvailable = true;
   vi.spyOn(navigator, "onLine", "get").mockImplementation(() => state.online);
   state.roles = ["lecturer"];
@@ -239,18 +247,35 @@ it("keeps staff file discovery available without an unpermitted course materials
   ).toBeNull();
 });
 
-it("keeps the document catalogue while the platform LMS is off", async () => {
+it.each([false, undefined])(
+  "keeps the document catalogue without an LMS shortcut when platform availability is %s",
+  async (available) => {
+    state.roles = ["admin"];
+    state.permissions = ["courses.manage"];
+    state.lmsAvailable = available;
+    state.rpc.mockReturnValue(
+      response({ items: [item()], has_more: false, next_cursor: null }),
+    );
+    mount(<FilesPage entry="operations" />, "/admin/files");
+    expect(await screen.findByText(item().original_name)).toBeVisible();
+    expect(
+      screen.queryByRole("link", { name: "Kursmaterialien öffnen" }),
+    ).toBeNull();
+  },
+);
+
+it("keeps Academy course materials independent of the internal platform switch", async () => {
   state.roles = ["admin"];
   state.permissions = ["courses.manage"];
-  state.lmsAvailable = false;
+  state.internalEdition = false;
+  state.lmsAvailable = undefined;
   state.rpc.mockReturnValue(
     response({ items: [item()], has_more: false, next_cursor: null }),
   );
   mount(<FilesPage entry="operations" />, "/admin/files");
-  expect(await screen.findByText(item().original_name)).toBeVisible();
   expect(
-    screen.queryByRole("link", { name: "Kursmaterialien öffnen" }),
-  ).toBeNull();
+    await screen.findByRole("link", { name: "Kursmaterialien öffnen" }),
+  ).toHaveAttribute("href", "/learning?view=materials");
 });
 
 it.each(["#", "?"])(

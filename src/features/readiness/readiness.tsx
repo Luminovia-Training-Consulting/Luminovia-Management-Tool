@@ -758,6 +758,7 @@ function CourseDetail({
     enabled: canEditPlanning,
   });
   const workspace = `/courses/${course.id}/workspace`;
+  const courseDetail = `/courses?run=${course.id}`;
   const [checklistFilter, setChecklistFilter] =
     useState<ChecklistFilter>("allChecks");
   const checklistId = useId();
@@ -934,11 +935,14 @@ function CourseDetail({
                     {!check.complete && check.href && check.code !== "exam" && (
                       <TextLink
                         to={
-                          course.company_preparation &&
-                          check.code === "delivery" &&
-                          check.href === `${workspace}#course-overview`
-                            ? `${workspace}#course-schedule`
-                            : check.href
+                          !allowLms &&
+                          check.href.split(/[?#]/, 1)[0] === workspace
+                            ? courseDetail
+                            : course.company_preparation &&
+                                check.code === "delivery" &&
+                                check.href === `${workspace}#course-overview`
+                              ? `${workspace}#course-schedule`
+                              : check.href
                         }
                       >
                         {t(
@@ -1046,9 +1050,7 @@ function CourseDetail({
                 </a>
               )}
               <div className="readiness-controls">
-                <TextLink to={`/courses?run=${course.id}`}>
-                  {t("openCourse")}
-                </TextLink>
+                <TextLink to={courseDetail}>{t("openCourse")}</TextLink>
                 {course.can_manage && (
                   <Button
                     variant="secondary"
@@ -1557,7 +1559,11 @@ export function CourseReadinessPage() {
     origin?.actor === actor &&
     origin.course === id &&
     (origin.entry === "title" || origin.entry === "progress");
-  const returnToLms = openedFromOverview && origin.lms === true;
+  const lmsAvailability = useInternalLmsAvailability();
+  const returnToLms =
+    openedFromOverview &&
+    origin.lms === true &&
+    (!portalInternalEdition || lmsAvailability === true);
   const overviewParams = new URLSearchParams(search);
   overviewParams.delete("q");
   if (returnToLms) overviewParams.set("view", "readiness");

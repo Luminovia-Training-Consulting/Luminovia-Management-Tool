@@ -107,6 +107,7 @@ import {
   orgQuery,
   runsQuery,
   type Template,
+  templateLinkedRunsQuery,
   templatesQuery,
 } from "./data";
 import { BuildingBlockReference, CourseRunOfferLink } from "./building-blocks";
@@ -542,6 +543,45 @@ export function CoursesPage() {
     (manage || companyViewer) && params.get("tab") === "templates"
       ? "templates"
       : "runs";
+  const requestedRun = params.get("run")?.toLowerCase() ?? null;
+  const editId = params.get("editRun")?.toLowerCase() ?? null;
+  const requestsRunEdit = manage && editId !== null;
+  const linkedRunRoute = requestedRun ?? (requestsRunEdit ? editId : null);
+  const linkedRunId = courseRunIdSchema.safeParse(linkedRunRoute).data;
+  const needsRuns = tab === "runs";
+  const catalogue = runsQuery(
+    actor,
+    canPrepareOffer,
+    companyOnlyCatalogue,
+    teachingCourseList,
+  );
+  const listedRun =
+    linkedRunRoute &&
+    client.getQueryState(catalogue.queryKey)?.status === "success"
+      ? client
+          .getQueryData(catalogue.queryKey)
+          ?.find(({ id }) => id === linkedRunRoute)
+      : undefined;
+  const readLinkedRun =
+    scopeReady && online && Boolean(linkedRunId) && !listedRun;
+  const linkedRun = useQuery({
+    ...runsQuery(
+      actor,
+      canPrepareOffer,
+      true,
+      teachingCourseList,
+      linkedRunId ?? null,
+    ),
+    enabled: readLinkedRun,
+    gcTime: 0,
+    retry: false,
+  });
+  const waitingForLinkedRun = readLinkedRun && linkedRun.isPending;
+  // Fetch the bookmarked row before starting full catalogue reads on a cold link.
+  const runs = useQuery({
+    ...catalogue,
+    enabled: scopeReady && needsRuns && !waitingForLinkedRun,
+  });
   // A company library already has its owner names. Taxonomy is needed by run
   // cards and is loaded separately by editors when their fields are opened.
   const needsOrganisationDirectory =
@@ -549,11 +589,11 @@ export function CoursesPage() {
   const needsTopics = tab === "runs" && !canPrepareOffer;
   const orgs = useQuery({
     ...orgQuery(actor),
-    enabled: scopeReady && needsOrganisationDirectory,
+    enabled: scopeReady && needsOrganisationDirectory && !waitingForLinkedRun,
   });
   const topics = useQuery({
     ...topicsQuery,
-    enabled: scopeReady && needsTopics,
+    enabled: scopeReady && needsTopics && !waitingForLinkedRun,
   });
   const recoveredCompany = companyViewer
     ? companyOrganisations.find(
@@ -580,13 +620,11 @@ export function CoursesPage() {
     !needsCompanyLibrary && Boolean(templateCompanyId) && planningOpen;
   const companyLibrary = useQuery({
     ...templatesQuery(actor, templateCompanyId),
-    enabled: needsCompanyLibrary || companyLibraryForTools,
+    enabled:
+      (needsCompanyLibrary || companyLibraryForTools) && !waitingForLinkedRun,
   });
   // Pure company accounts receive RLS-filtered metadata with the visible runs.
   // Other actors retain their independent template catalogue.
-  const requestedRun = params.get("run")?.toLowerCase() ?? null;
-  const editId = params.get("editRun")?.toLowerCase() ?? null;
-  const requestsRunEdit = manage && editId !== null;
   const useRunMetadata =
     !companyOnlyCatalogue &&
     (!companyViewer ||
@@ -595,45 +633,12 @@ export function CoursesPage() {
       requestsRunEdit);
   const templates = useQuery({
     ...templatesQuery(actor),
-    enabled: scopeReady && useRunMetadata,
-  });
-  // Only the manager's template deletion preview needs linked runs.
-  const needsRuns = tab === "runs" || (manage && params.has("template"));
-  const runs = useQuery({
-    ...runsQuery(
-      actor,
-      canPrepareOffer,
-      companyOnlyCatalogue,
-      teachingCourseList,
-    ),
-    // Choose the projection once permissions resolve. Otherwise staff first
-    // download the basic catalogue and then request it again with assignments.
-    enabled: scopeReady && needsRuns,
-  });
-  const linkedRunRoute = requestedRun ?? (requestsRunEdit ? editId : null);
-  const linkedRunId = courseRunIdSchema.safeParse(linkedRunRoute).data;
-  const listedRun =
-    runs.isSuccess && runs.data.find(({ id }) => id === linkedRunRoute);
-  const readLinkedRun =
-    scopeReady && online && Boolean(linkedRunId) && !listedRun;
-  // Calendar and edit bookmarks should open before the background catalogue has finished paging.
-  const linkedRun = useQuery({
-    ...runsQuery(
-      actor,
-      canPrepareOffer,
-      true,
-      teachingCourseList,
-      linkedRunId ?? null,
-    ),
-    enabled: readLinkedRun,
-    gcTime: 0,
-    retry: false,
+    enabled: scopeReady && useRunMetadata && !waitingForLinkedRun,
   });
   const linkedRunData = linkedRun.isSuccess
     ? linkedRun.data.find(({ id }) => id === linkedRunId)
     : undefined;
   const linkedTemplate = linkedRunData?.course_templates ?? undefined;
-  const waitingForLinkedRun = readLinkedRun && linkedRun.isPending;
   const failedLinkedRun =
     readLinkedRun &&
     linkedRun.isError &&
@@ -981,6 +986,17 @@ export function CoursesPage() {
         ? runTemplateDetail
         : undefined))
     : runTemplateDetail;
+  const templateRuns = useQuery({
+    ...templateLinkedRunsQuery(actor, templateDetail?.id ?? ""),
+    enabled: scopeReady && online && manage && Boolean(templateDetail),
+  });
+  const templateRunLinks = manage
+    ? templateRuns.isSuccess
+      ? templateRuns.data
+      : []
+    : templateDetail && runs.isSuccess
+      ? runs.data.filter(({ template_id }) => template_id === templateDetail.id)
+      : [];
   const editRun = (
     run: CourseRun | null,
     target?: "schedule" | "organisation" | "delivery",
@@ -2851,21 +2867,10 @@ export function CoursesPage() {
         }}
         title={templateDetail?.title ?? t("template")}
         description={t("template")}
+        wide
       >
         {templateDetail && (
-          <>
-            <h3>{t("description")}</h3>
-            <p className="curriculum-syllabus">{templateDetail.description}</p>
-            <h3>{t("syllabus")}</h3>
-            <p className="curriculum-syllabus">{templateDetail.syllabus}</p>
-            {templateDetail.prerequisites && (
-              <>
-                <h3>{t("prerequisites")}</h3>
-                <p className="curriculum-syllabus">
-                  {templateDetail.prerequisites}
-                </p>
-              </>
-            )}
+          <div className="course-record-detail" key={templateDetail.id}>
             {canManageTemplate(templateDetail) && (
               <div className="form-actions">
                 <Button
@@ -2919,21 +2924,49 @@ export function CoursesPage() {
                     kind="course_template"
                     id={templateDetail.id}
                     label={templateDetail.title}
-                    linkedRuns={(runs.data ?? [])
-                      .filter((run) => run.template_id === templateDetail.id)
-                      .map((run) => ({
+                    linkedRuns={templateRunLinks.map((run) => {
+                      const first = run.course_sessions[0];
+                      return {
                         id: run.id,
-                        title: run.course_sessions.length
+                        title: first
                           ? dateTime(
-                              run.course_sessions[0].starts_at,
+                              first.starts_at,
                               i18n.language,
                               run.time_zone,
                             )
                           : t("courseRunWithoutSessions"),
-                      }))}
+                      };
+                    })}
                   />
                 )}
               </div>
+            )}
+            {(templateDetail.description.trim() ||
+              templateDetail.syllabus.trim() ||
+              templateDetail.prerequisites.trim()) && (
+              <section
+                className="course-description-panel"
+                aria-labelledby="template-course-description"
+              >
+                <h3 id="template-course-description">{t("description")}</h3>
+                {templateDetail.description.trim() && (
+                  <DescriptionText text={templateDetail.description} />
+                )}
+                {templateDetail.syllabus.trim() && (
+                  <details>
+                    <summary>{t("syllabus")}</summary>
+                    <p className="preserve-text">{templateDetail.syllabus}</p>
+                  </details>
+                )}
+                {templateDetail.prerequisites.trim() && (
+                  <details>
+                    <summary>{t("prerequisites")}</summary>
+                    <p className="preserve-text">
+                      {templateDetail.prerequisites}
+                    </p>
+                  </details>
+                )}
+              </section>
             )}
             {manage && templateDetail.building_block_id && (
               <BuildingBlockReference
@@ -2942,7 +2975,7 @@ export function CoursesPage() {
               />
             )}
             <ResourceComments kind="template" resourceId={templateDetail.id} />
-          </>
+          </div>
         )}
       </Dialog>
       <Dialog

@@ -434,8 +434,10 @@ Recorded staffing and visibility are shown independently. A manager can save the
 course details first, then use the assignment overview to review its teaching
 offer and explicitly publish it to the intended audience. The overview includes
 the current authorized price split and the lecturer's own accepted compensation.
-Open the same course overview from the course list or calendar. The upper action
-row shows the available editing options. On an eligible confirmed single-position
+Open the same course overview from the course list or calendar. A direct course
+link loads that course before the full catalogue. The upper action row shows the
+available editing options. The template preview keeps its actions above the
+expandable description, syllabus and prerequisites. On an eligible confirmed single-position
 assignment, **Termine oder Honorar korrigieren / Correct dates or compensation**
 opens the direct staff editor. **Kursdaten bearbeiten / Edit course details**
 opens the course run settings. The full course and assignment descriptions expand

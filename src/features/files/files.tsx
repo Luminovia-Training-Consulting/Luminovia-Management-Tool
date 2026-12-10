@@ -38,7 +38,8 @@ import { PermanentDeleteAction } from "../deletions/deletions";
 import { useAuth } from "../auth/auth-context";
 import { hasTeachingRole } from "../auth/internal-capabilities";
 import { canOpenPortalMaterials } from "../learning/portal-audience";
-import { useInternalLmsAvailability } from "../learning/platform-lms-access";
+import { useInternalLmsAvailabilityQuery } from "../learning/platform-lms-access";
+import { portalInternalEdition } from "../../lib/installation-brand";
 import { db } from "../../lib/supabase";
 import { permissionsQuery, userRolesQuery } from "../../lib/queries";
 import { dateTime } from "../../lib/dates";
@@ -1263,11 +1264,18 @@ export function FilesPage({
   const permissions = useQuery(permissionsQuery(session!.user.id));
   const roles = useQuery(userRolesQuery(session!.user.id));
   const teaching = roles.isSuccess && hasTeachingRole(roles.data);
-  const lmsAvailable = useInternalLmsAvailability() !== false;
-  const canBrowseCourseMaterials =
-    lmsAvailable &&
+  const permitsCourseMaterials =
     entry === "operations" &&
-    canOpenPortalMaterials(roles.data, permissions.data);
+    canOpenPortalMaterials(
+      roles.isSuccess ? roles.data : undefined,
+      permissions.isSuccess ? permissions.data : undefined,
+    );
+  const lmsAvailability = useInternalLmsAvailabilityQuery(
+    permitsCourseMaterials,
+  );
+  const canBrowseCourseMaterials =
+    permitsCourseMaterials &&
+    (!portalInternalEdition || lmsAvailability.data === true);
   const canViewContracts = Boolean(
     permissions.data?.includes("contracts.read") ||
     permissions.data?.includes("contracts.manage") ||

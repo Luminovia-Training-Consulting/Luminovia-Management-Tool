@@ -269,6 +269,29 @@ export const templatesQuery = (actor: string, company?: string) =>
           .abortSignal(signal);
       }),
   });
+/** Read the first date of each linked course for the template deletion preview. */
+export const templateLinkedRunsQuery = (actor: string, templateId: string) =>
+  queryOptions({
+    queryKey: ["operations", "template-linked-runs", actor, templateId],
+    queryFn: ({ signal }) =>
+      readDirectoryPages<{
+        id: string;
+        time_zone: string;
+        course_sessions: { starts_at: string }[];
+      }>((from, to) =>
+        db()
+          .from("course_runs")
+          .select("id,time_zone,course_sessions(starts_at)")
+          .eq("template_id", templateId)
+          .order("created_at", { ascending: false })
+          .order("id")
+          .order("starts_at", { referencedTable: "course_sessions" })
+          .limit(1, { referencedTable: "course_sessions" })
+          .range(from, to)
+          .abortSignal(signal),
+      ),
+  });
+
 /** Read a selected private planning estimate without exposing it in the public course catalogue. */
 export const templatePlanningBudgetQuery = (actor: string, template?: string) =>
   queryOptions({

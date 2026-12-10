@@ -21,12 +21,17 @@ it("shows the complete original description on demand and can collapse it again"
   const paragraph = document.getElementById(
     toggle.getAttribute("aria-controls")!,
   );
+  expect(toggle.compareDocumentPosition(paragraph!)).toBe(
+    Node.DOCUMENT_POSITION_FOLLOWING,
+  );
+  toggle.focus();
   expect(toggle).toHaveAttribute("aria-expanded", "false");
   expect(paragraph?.textContent).not.toContain("Abschluss");
 
   fireEvent.click(toggle);
   expect(toggle).toHaveAccessibleName("Beschreibung einklappen");
   expect(toggle).toHaveAttribute("aria-expanded", "true");
+  expect(toggle).toHaveFocus();
   expect(paragraph?.textContent).toBe(copy);
 
   fireEvent.click(toggle);

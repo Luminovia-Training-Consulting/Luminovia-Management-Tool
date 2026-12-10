@@ -19,7 +19,7 @@ import type { CourseReadiness } from "./api";
 const state = vi.hoisted(() => ({
   rpc: vi.fn(),
   online: true,
-  internalLms: true,
+  internalLms: true as boolean | undefined,
   roles: [] as string[],
 }));
 vi.mock("../../lib/supabase", () => ({
@@ -149,14 +149,16 @@ function examNavigation(premium: boolean, required = false) {
   });
 }
 
-function mount(path = `/readiness/${run}`) {
+function mount(
+  entry: string | { pathname: string; state: unknown } = `/readiness/${run}`,
+) {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
   });
   clients.push(client);
   return render(
     <QueryClientProvider client={client}>
-      <MemoryRouter initialEntries={[path]}>
+      <MemoryRouter initialEntries={[entry]}>
         <Routes>
           <Route path="/lms" element={<CourseReadinessPage />} />
           <Route path="/readiness" element={<CourseReadinessPage />} />
@@ -190,6 +192,35 @@ it.each([
         name: "Unterrichtsort oder Meeting öffnen",
       }),
     ).toHaveAttribute("href", `/courses/${run}/workspace${section}`);
+  },
+);
+
+it.each([
+  { company: true, available: false },
+  { company: false, available: false },
+  { company: true, available: undefined },
+])(
+  "opens core course delivery for company=$company while LMS is $available",
+  async ({ company, available }) => {
+    state.internalLms = available;
+    data[0].company_preparation = company;
+    data[0].can_manage = !company;
+    data[0].checks = [
+      {
+        code: "delivery",
+        applicable: true,
+        complete: false,
+        blocking: true,
+        responsible: company ? "company" : "management",
+        href: `/courses/${run}/workspace#course-overview`,
+      },
+    ];
+    mount();
+    expect(
+      await screen.findByRole("link", {
+        name: "Unterrichtsort oder Meeting öffnen",
+      }),
+    ).toHaveAttribute("href", `/courses?run=${run}`);
   },
 );
 
@@ -403,6 +434,34 @@ it("returns to the chosen LMS readiness tab and the same visible progress link",
   const opener = await screen.findByRole("link", { name });
   await waitFor(() => expect(opener).toHaveFocus());
 });
+
+it.each([false, undefined])(
+  "returns stale LMS entry history to core readiness while availability is %s",
+  async (available) => {
+    state.internalLms = available;
+    const user = userEvent.setup();
+    mount({
+      pathname: `/readiness/${run}`,
+      state: {
+        readinessOrigin: {
+          actor: teacher,
+          course: run,
+          lms: true,
+          entry: "progress",
+        },
+      },
+    });
+    const overview = await screen.findByRole("link", {
+      name: "Alle Vorbereitungen",
+    });
+    expect(overview).toHaveAttribute("href", "/readiness");
+    await user.click(overview);
+    const opener = await screen.findByRole("link", {
+      name: `75% 3 von 4 Schritten erledigt – ${data[0].title}`,
+    });
+    await waitFor(() => expect(opener).toHaveFocus());
+  },
+);
 
 it("selects checklist filters by rotation without treating the drag as another click", async () => {
   mount();

@@ -347,6 +347,7 @@ beforeEach(async () => {
     let rows = state.tables[table] ?? [];
     const metadata = state.metadata[table];
     let exactRunId: string | undefined;
+    let linkedTemplateId: string | undefined;
     const query = {
       select: (projection: string) => {
         state.select(table, projection);
@@ -368,6 +369,12 @@ beforeEach(async () => {
         if (table === "course_runs" && column === "id") {
           exactRunId = value;
           rows = (rows as CourseRun[]).filter(({ id }) => id === exactRunId);
+        }
+        if (table === "course_runs" && column === "template_id") {
+          linkedTemplateId = value;
+          rows = (rows as CourseRun[]).filter(
+            ({ template_id }) => template_id === linkedTemplateId,
+          );
         }
         if (table === "course_templates" && column === "owner_organisation_id")
           rows = (rows as Template[]).filter(
@@ -396,7 +403,11 @@ beforeEach(async () => {
       },
       range: (from: number, to: number) => ({
         abortSignal: async () =>
-          (exactRunId ? undefined : metadata?.()) ?? {
+          (exactRunId
+            ? state.metadata.course_run_exact?.()
+            : linkedTemplateId
+              ? undefined
+              : metadata?.()) ?? {
             data: structuredClone(rows.slice(from, to + 1)),
             error: null,
           },
@@ -2969,9 +2980,18 @@ it.each(["run", "editRun"])(
         finishTemplates = resolve;
       },
     );
+    let finishExact!: (result: { data: CourseRun[]; error: null }) => void;
+    const pendingExact = new Promise<{ data: CourseRun[]; error: null }>(
+      (resolve) => {
+        finishExact = resolve;
+      },
+    );
     const catalogue = vi.fn(() => pendingCatalogue);
+    const templateDirectory = vi.fn(() => pendingTemplates);
+    const exact = vi.fn(() => pendingExact);
     state.metadata.course_runs = catalogue;
-    state.metadata.course_templates = () => pendingTemplates;
+    state.metadata.course_templates = templateDirectory;
+    state.metadata.course_run_exact = exact;
     const client = renderCourses({
       path: `/courses?${route}=${runId}`,
       runs: [run],
@@ -2979,6 +2999,16 @@ it.each(["run", "editRun"])(
     });
     const editor = route === "editRun";
     try {
+      await waitFor(() => expect(exact).toHaveBeenCalledTimes(1));
+      expect(catalogue).not.toHaveBeenCalled();
+      expect(templateDirectory).not.toHaveBeenCalled();
+      expect(state.from).not.toHaveBeenCalledWith("organisations");
+      await act(async () =>
+        finishExact({
+          data: [{ ...run, course_templates: template }],
+          error: null,
+        }),
+      );
       const dialog = within(
         await screen.findByRole("dialog", {
           name: editor ? "Bearbeiten" : template.title,
@@ -3011,12 +3041,59 @@ it.each(["run", "editRun"])(
       }
     } finally {
       await act(async () => {
+        finishExact({
+          data: [{ ...run, course_templates: template }],
+          error: null,
+        });
         finishCatalogue({ data: [run], error: null });
         finishTemplates({ data: [template], error: null });
       });
     }
   },
 );
+
+it("opens a wide template preview with readable sections and reads linked courses by template", async () => {
+  const description =
+    "Fiktive Beschreibung mit längeren Übungsabschnitten. ".repeat(12) +
+    "Ende der Beschreibung.";
+  const client = renderCourses({
+    path: `/courses?tab=templates&template=${templateId}`,
+    templates: [{ ...template, description }],
+    runs: [run, { ...run, id: "foreign-run", template_id: "another-template" }],
+  });
+  const element = await screen.findByRole("dialog", { name: template.title });
+  const dialog = within(element);
+  expect(element).toHaveAttribute("data-wide", "true");
+  expect(
+    dialog.getByRole("button", { name: "Aus Vorlage erstellen" }),
+  ).toBeVisible();
+  expect(dialog.getByText(template.syllabus)).not.toBeVisible();
+  await userEvent.click(dialog.getByText("Lehrplan", { exact: true }));
+  expect(dialog.getByText(template.syllabus)).toBeVisible();
+  expect(dialog.queryByText(description)).not.toBeInTheDocument();
+  await userEvent.click(
+    dialog.getByRole("button", { name: "Gesamte Beschreibung anzeigen" }),
+  );
+  expect(dialog.getByText(description)).toBeVisible();
+  await waitFor(() =>
+    expect(
+      client.getQueryData([
+        "operations",
+        "template-linked-runs",
+        actor,
+        templateId,
+      ]),
+    ).toEqual([expect.objectContaining({ id: runId })]),
+  );
+  expect(state.select).toHaveBeenCalledWith(
+    "course_runs",
+    "id,time_zone,course_sessions(starts_at)",
+  );
+  expect(state.select).not.toHaveBeenCalledWith(
+    "course_runs",
+    expect.stringContaining("course_sessions(id,starts_at,ends_at)"),
+  );
+});
 
 it("opens a direct course edit from templates even with an empty catalogue cache", async () => {
   renderCourses({
@@ -4045,7 +4122,10 @@ it("opens a company template without fetching course pages, taxonomy or the orga
   });
 
   const details = await screen.findByRole("dialog", { name: source.title });
-  expect(within(details).getByText(source.syllabus)).toBeVisible();
+  const dialog = within(details);
+  expect(dialog.getByText(source.syllabus)).not.toBeVisible();
+  await userEvent.click(dialog.getByText("Lehrplan", { exact: true }));
+  expect(dialog.getByText(source.syllabus)).toBeVisible();
   expect(state.from.mock.calls.map(([table]) => table)).toEqual([
     "course_templates",
   ]);

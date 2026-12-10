@@ -17,9 +17,6 @@ export function DescriptionText({ text }: { text: string }) {
 
   return (
     <div className="description-text">
-      <p className="preserve-text" id={id}>
-        {long && !expanded ? `${preview.trimEnd()}…` : text}
-      </p>
       {long && (
         <Button
           type="button"
@@ -31,6 +28,9 @@ export function DescriptionText({ text }: { text: string }) {
           {t(expanded ? "collapseDescription" : "expandDescription")}
         </Button>
       )}
+      <p className="preserve-text" id={id}>
+        {long && !expanded ? `${preview.trimEnd()}…` : text}
+      </p>
     </div>
   );
 }
