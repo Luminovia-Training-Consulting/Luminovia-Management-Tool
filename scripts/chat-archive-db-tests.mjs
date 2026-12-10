@@ -192,12 +192,11 @@ await withTestDatabase(
       before = page.next_before_position;
     } while (before !== null);
     assert.deepEqual(
-      allPages.map(({ position, ...item }) => item),
-      file.messages,
-    );
-    assert.deepEqual(
-      allPages.map(({ position }) => position),
-      Array.from({ length: 502 }, (_, index) => index + 1),
+      allPages,
+      file.messages.map((message, index) => ({
+        ...message,
+        position: index + 1,
+      })),
     );
     await assert.rejects(read(archiveId, { before: 0 }), /22023/);
     console.log(
