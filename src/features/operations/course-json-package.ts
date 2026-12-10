@@ -211,7 +211,7 @@ const offer = z
     requires_contract: z.boolean().optional(),
     claim_deadline: instant.nullable().optional(),
     publication: z
-      .enum(["draft", "published"])
+      .enum(["draft", "published", "recorded"])
       .optional()
       .describe(
         "Source or requested state. The import review still explicitly authorizes publication.",
@@ -447,6 +447,24 @@ function checkPortableLinks(
   },
   context: z.RefinementCtx,
 ) {
+  if (
+    input.offer?.publication === "recorded" &&
+    (!input.offer.linked_course ||
+      input.offer.audience !== "company" ||
+      !input.offer.assignee ||
+      !input.offer.terms?.trim() ||
+      input.offer.pricing != null ||
+      input.offer.claim_deadline !== undefined ||
+      input.offer.requires_contract !== undefined ||
+      input.offer.training_components !== undefined ||
+      input.offer.location !== undefined)
+  )
+    context.addIssue({
+      code: "custom",
+      path: ["offer"],
+      message:
+        "Recorded assignments require a named internal lecturer and terms, without pricing or publication settings.",
+    });
   if (input.offer && !input.run)
     context.addIssue({
       code: "custom",

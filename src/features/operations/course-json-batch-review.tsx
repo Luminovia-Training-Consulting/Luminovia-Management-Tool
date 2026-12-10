@@ -191,6 +191,13 @@ export function CourseJsonBatchReview({
   const prefix = useId();
   const [entries, setEntries] = useState<CourseJsonBatchEntry[]>();
   const [destinations, setDestinations] = useState<Record<string, string>>({});
+  const [batchCompany, setBatchCompany] = useState(
+    preferredOrganisationId ?? "",
+  );
+  const [batchLecturer, setBatchLecturer] = useState("");
+  const [lecturerOverrides, setLecturerOverrides] = useState<
+    Record<string, string>
+  >({});
   const [expandedKey, setExpandedKey] = useState<string>();
   const [plan, setPlan] = useState<Record<string, CourseJsonBatchAttempt>>({});
   const [outcomes, setOutcomes] = useState<Record<string, Outcome>>({});
@@ -239,8 +246,24 @@ export function CourseJsonBatchReview({
   const mayPublish = canManageOffers && !companyOnly;
   const reviewed = useMemo(
     () =>
-      (entries ?? []).map((entry) => {
-        if (entry.status !== "ready") return { entry, review: undefined };
+      (entries ?? []).map((original) => {
+        if (original.status !== "ready")
+          return { entry: original, review: undefined };
+        const originalOffer = original.packageData.offer;
+        const lecturer = lecturerOverrides[original.key];
+        const entry =
+          lecturer && originalOffer?.audience === "company"
+            ? {
+                ...original,
+                packageData: {
+                  ...original.packageData,
+                  offer: {
+                    ...originalOffer,
+                    assignee: { display_name: lecturer },
+                  },
+                },
+              }
+            : original;
         const { offer } = entry.packageData;
         const total = courseJsonOfferTotal(entry.packageData);
         const companyRejection = companyOnly
@@ -278,6 +301,7 @@ export function CourseJsonBatchReview({
       canManageOffers,
       companyOnly,
       destinations,
+      lecturerOverrides,
       entries,
       preferredOrganisationId,
     ],
@@ -360,6 +384,27 @@ export function CourseJsonBatchReview({
     void matchSelection();
     return () => request.abort();
   }, [matchFingerprint, matchRetry, online, session]);
+  const draftable = available.filter(
+    ({ entry }) => entry.packageData.offer?.publication !== "recorded",
+  );
+  const openRows = reviewed.filter(
+    ({ entry }) => entry.status === "ready" && !plan[entry.key],
+  );
+  const internalRows = openRows.filter(
+    ({ entry }) =>
+      entry.status === "ready" &&
+      entry.packageData.offer?.audience === "company",
+  );
+  const namesFromFiles = Array.from(
+    new Set(
+      internalRows.flatMap(({ entry }) =>
+        entry.status === "ready" && entry.packageData.offer?.assignee
+          ? [entry.packageData.offer.assignee.display_name]
+          : [],
+      ),
+    ),
+  );
+
   const withPublish = available.filter(
     ({ entry, review }) => !entry.packageData.offer || !review.publishIssue,
   );
@@ -469,7 +514,7 @@ export function CourseJsonBatchReview({
 
   /** Run one staff publishing action or one draft/company action for the reviewed, valid rows. */
   function importAvailable(publish: boolean) {
-    const selected = publish ? withPublish : available;
+    const selected = publish ? withPublish : draftable;
     void run({
       selections: selected.map(({ entry, review }) => ({
         entry,
@@ -484,6 +529,29 @@ export function CourseJsonBatchReview({
             matchedRows.get(entry.key)?.confirmation,
       })),
     });
+  }
+
+  /** Apply a reviewed batch default only to rows the operator can still edit. */
+  function applyCompanyToBatch(onlyUnmatched: boolean) {
+    if (!activeCompanies.some(({ id }) => id === batchCompany)) return;
+    const targets = openRows.filter(
+      ({ review }) => !onlyUnmatched || !review?.valid,
+    );
+    setDestinations((previous) => ({
+      ...previous,
+      ...Object.fromEntries(
+        targets.map(({ entry }) => [entry.key, batchCompany]),
+      ),
+    }));
+  }
+
+  function applyInternalLecturerToBatch() {
+    const name = batchLecturer.trim();
+    if (!mayPublish || !name || name.length > 200) return;
+    setLecturerOverrides((previous) => ({
+      ...previous,
+      ...Object.fromEntries(internalRows.map(({ entry }) => [entry.key, name])),
+    }));
   }
 
   /** Change visibility only after an explicit action and a known rolled-back assignment error. */
@@ -597,6 +665,82 @@ export function CourseJsonBatchReview({
             </Button>
           </Notice>
         )}
+        {openRows.length > 1 && activeCompanies.length > 0 && (
+          <div className="course-json-batch-matches">
+            <Field
+              id={`${prefix}-batch-company`}
+              label={t("batchCompanyTarget")}
+            >
+              <select
+                id={`${prefix}-batch-company`}
+                value={batchCompany}
+                disabled={running}
+                onChange={(event) => setBatchCompany(event.target.value)}
+              >
+                <option value="">{t("chooseCompany")}</option>
+                {activeCompanies.map(({ id, name }) => (
+                  <option key={id} value={id}>
+                    {name}
+                  </option>
+                ))}
+              </select>
+            </Field>
+            <div className="page-actions">
+              <Button
+                type="button"
+                variant="secondary"
+                disabled={
+                  running ||
+                  !batchCompany ||
+                  openRows.every(({ review }) => review?.valid)
+                }
+                onClick={() => applyCompanyToBatch(true)}
+              >
+                {t("batchApplyCompany")}
+              </Button>
+              <Button
+                type="button"
+                variant="secondary"
+                disabled={running || !batchCompany}
+                onClick={() => applyCompanyToBatch(false)}
+              >
+                {t("batchApplyCompanyAll")}
+              </Button>
+            </div>
+          </div>
+        )}
+        {mayPublish && internalRows.length > 1 && (
+          <div className="course-json-batch-matches">
+            <Field
+              id={`${prefix}-batch-lecturer`}
+              label={t("batchLecturerName")}
+            >
+              <input
+                id={`${prefix}-batch-lecturer`}
+                list={`${prefix}-batch-names`}
+                value={batchLecturer}
+                maxLength={200}
+                disabled={running}
+                onChange={(event) => setBatchLecturer(event.target.value)}
+              />
+              <datalist id={`${prefix}-batch-names`}>
+                {namesFromFiles.map((name) => (
+                  <option key={name} value={name} />
+                ))}
+              </datalist>
+            </Field>
+            <div className="page-actions">
+              <Button
+                type="button"
+                variant="secondary"
+                disabled={running || !batchLecturer.trim()}
+                onClick={applyInternalLecturerToBatch}
+              >
+                {t("batchApplyLecturer")}
+              </Button>
+            </div>
+          </div>
+        )}
         {runError && <Notice kind="error">{t("importError")}</Notice>}
         {!online && <p>{t("offline")}</p>}
         <div className="page-actions">
@@ -609,7 +753,7 @@ export function CourseJsonBatchReview({
               {t(internalAssignmentsOnly ? "batchAssign" : "batchPublish")}
             </Button>
           )}
-          {available.length > 0 && (
+          {draftable.length > 0 && (
             <Button
               type="button"
               variant={publishCount > 0 && mayPublish ? "secondary" : "default"}
@@ -659,6 +803,7 @@ export function CourseJsonBatchReview({
           const mayOmitLecturer =
             mayPublish &&
             attempt?.assign &&
+            attempt.packageData.offer?.publication !== "recorded" &&
             (rejection === "assigneeNotFound" ||
               rejection === "assigneeIneligible");
           const expanded = key === expandedKey;

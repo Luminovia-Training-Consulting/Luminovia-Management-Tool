@@ -616,7 +616,8 @@
               "type": "string",
               "enum": [
                 "draft",
-                "published"
+                "published",
+                "recorded"
               ]
             },
             "assignee": {

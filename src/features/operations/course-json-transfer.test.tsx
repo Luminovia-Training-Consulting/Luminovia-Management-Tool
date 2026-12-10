@@ -509,6 +509,106 @@ const batchSuccess = {
   published: true,
 };
 
+it("applies a destination to unresolved files and a named lecturer to the internal batch", async () => {
+  read.mockImplementation(async (file: File) => ({
+    ...packageData,
+    organisation_name:
+      file.name === "unmatched.json" ? "Unknown company" : company.name,
+    course: { title: file.name },
+  }));
+  api.importCourseJsonPackage.mockResolvedValue(batchSuccess);
+  mount(
+    <CourseJsonImportTool
+      session={session}
+      organisations={[batchCompany, anotherBatchCompany]}
+      canManageOffers
+    />,
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Import JSON" }));
+  selectBatch("matched.json", "unmatched.json");
+  const companyTarget = await screen.findByLabelText(
+    "Destination company for multiple files",
+  );
+  fireEvent.change(companyTarget, {
+    target: { value: anotherBatchCompany.id },
+  });
+  fireEvent.click(
+    screen.getByRole("button", {
+      name: "Apply to files without a destination",
+    }),
+  );
+  fireEvent.change(
+    screen.getByLabelText("Lecturer account for internal assignments"),
+    { target: { value: "Selected Lecturer" } },
+  );
+  fireEvent.click(
+    screen.getByRole("button", { name: "Apply name to internal assignments" }),
+  );
+  const assign = await screen.findByRole("button", {
+    name: "Import and assign lecturers",
+  });
+  await waitFor(() => expect(assign).toBeEnabled());
+  fireEvent.click(assign);
+  await waitFor(() =>
+    expect(api.importCourseJsonPackage).toHaveBeenCalledTimes(2),
+  );
+  const requests = api.importCourseJsonPackage.mock.calls.map(
+    ([input]) => input,
+  );
+  expect(requests.map((input) => input.organisationId).sort()).toEqual(
+    [batchCompany.id, anotherBatchCompany.id].sort(),
+  );
+  expect(
+    requests.every(
+      (input) =>
+        input.assign &&
+        input.packageData.offer.assignee.display_name === "Selected Lecturer",
+    ),
+  ).toBe(true);
+});
+
+it("imports a started internal block as recorded staffing with a named lecturer", async () => {
+  read.mockResolvedValue({
+    ...packageData,
+    run: {
+      ...packageData.run,
+      sessions: [
+        { starts_at: "2020-01-02T09:00:00Z", ends_at: "2020-01-02T12:00:00Z" },
+      ],
+    },
+    offer: {
+      ...packageData.offer,
+      publication: "recorded",
+      terms: "Previously assigned internal course.",
+    },
+  });
+  api.importCourseJsonPackage.mockResolvedValue(batchSuccess);
+  mount(
+    <CourseJsonImportTool
+      session={session}
+      organisations={[batchCompany]}
+      canManageOffers
+    />,
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Import JSON" }));
+  selectJson();
+  const submit = await screen.findByRole("button", {
+    name: "Record existing assignment",
+  });
+  fireEvent.click(screen.getByRole("checkbox", { name: /I reviewed/i }));
+  await waitFor(() => expect(submit).toBeEnabled());
+  fireEvent.click(submit);
+  await waitFor(() =>
+    expect(api.importCourseJsonPackage).toHaveBeenCalledWith(
+      expect.objectContaining({
+        assign: true,
+        publish: true,
+        createCopy: false,
+      }),
+    ),
+  );
+});
+
 /** Feed the browser's multiple selection without changing the existing single-file cases. */
 function selectBatch(...names: string[]) {
   const input = screen.getByLabelText("Choose JSON or ZIP files");

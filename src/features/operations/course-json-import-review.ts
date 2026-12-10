@@ -93,6 +93,8 @@ export function getCourseJsonTimingIssue({ run, offer }: CourseJsonPackage) {
   const firstStart = Math.min(
     ...run.sessions.map(({ starts_at }) => Date.parse(starts_at)),
   );
+  if (offer.publication === "recorded")
+    return firstStart <= now ? undefined : "recordedScheduleInvalid";
   if (firstStart <= now) return "invalidOfferSchedule";
   if (offer.claim_deadline) {
     const deadline = Date.parse(offer.claim_deadline);
@@ -114,6 +116,10 @@ export function getCourseJsonRejection(error: unknown) {
     return "batchExistingConflict";
   if (error.code !== "22023") return undefined;
   switch (error.message) {
+    case "course_json_recorded_terms_invalid":
+      return "recordedTermsInvalid";
+    case "course_json_recorded_schedule_invalid":
+      return "recordedScheduleInvalid";
     case "course_json_assignee_unresolved":
       return "assigneeNotFound";
     case "course_json_assignee_ineligible":

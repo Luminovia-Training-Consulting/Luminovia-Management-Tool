@@ -264,5 +264,40 @@ await withTestDatabase("course_json_offers", async ({ sql, actor }) => {
       and claim.status='confirmed' and job.company_internal`),
     "1",
   );
-  console.log("Portable offers, private pricing, native publication and optional assignment verified.");
+  // Recorded staffing has no claim on the marketplace or on billing.
+  const recorded = coursePackage("09", {
+    linked_course: true,
+    audience: "company",
+    publication: "recorded",
+    terms: "Fiktiver bereits organisierter Unterricht. Kalendersatz 45 EUR je Stunde.",
+    assignee: { display_name: instructor },
+    claim_deadline: undefined,
+    requires_contract: undefined,
+    pricing: undefined,
+  });
+  const futureOnly = structuredClone(recorded);
+  await assert.rejects(load(futureOnly, { publish: true }), /course_json_recorded_schedule_invalid/);
+  recorded.run.sessions = [{ starts_at: "2020-09-11T08:00:00Z", ends_at: "2020-09-11T10:00:00Z" }];
+  await assert.rejects(load(recorded), /course_json_recorded_terms_invalid/);
+  const historicalRequest = randomUUID();
+  const historical = await load(recorded, { publish: true, request: historicalRequest });
+  assert.deepEqual(await load(recorded, { publish: true, request: historicalRequest }), historical);
+  assert.equal(await state(historical.job_id), "filled");
+  assert.equal(await sql(`select published from public.course_runs where id=${q(historical.course_run_id)}`), "t");
+  assert.equal(await sql(`select count(*) from public.job_claims claim join public.assignment_sessions slot on claim.id=slot.claim_id
+    where claim.job_id=${q(historical.job_id)} and claim.lecturer_id=${q(lecturer)} and claim.status='confirmed'
+    and claim.total_amount=0 and slot.starts_at='2020-09-11T08:00:00Z'`), "1");
+  assert.equal(await sql(`select count(*) from private.job_commission_offers where job_id=${q(historical.job_id)}`), "0");
+  assert.equal(await sql(`select count(*) from public.notifications where resource_id=${q(historical.job_id)}`), "0");
+  const historicalExport = (await dump(historical.job_id, { assignee: true })).offer;
+  assert.equal(historicalExport.publication, "recorded");
+  assert.equal(historicalExport.assignee.display_name, instructor);
+  assert.equal(historicalExport.pricing, undefined);
+  assert.equal((await dump(historical.job_id)).offer.assignee, undefined);
+  const ongoing = structuredClone(recorded);
+  ongoing.run.sessions = [{ starts_at: "2020-09-12T08:00:00Z", ends_at: "2020-09-12T10:00:00Z" }, ...futureOnly.run.sessions];
+  const inProgress = await load(ongoing, { publish: true });
+  assert.equal(await state(inProgress.job_id), "filled");
+  assert.equal(await sql(`select count(*) from public.job_sessions where job_id=${q(inProgress.job_id)}`), "2");
+  console.log("Portable offers, private pricing, native publication and recorded staffing verified.");
 });

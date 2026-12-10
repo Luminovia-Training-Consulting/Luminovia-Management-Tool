@@ -101,6 +101,40 @@ const labels = {
     "Importieren und Aufträge veröffentlichen",
     "Import and publish assignments",
   ],
+  publicationRecorded: ["Bestandsauftrag", "Existing assignment record"],
+  recordedApply: ["Bestandsauftrag erfassen", "Record existing assignment"],
+  recordedHelp: [
+    "Erfasst eine bereits begonnene interne Durchführung mit Dozentenzuweisung. Der Auftrag bleibt außerhalb der Stellenbörse und der Abrechnung.",
+    "Records an internal course that has already started and its named lecturer. The assignment stays outside the job board and billing.",
+  ],
+  recordedTermsInvalid: [
+    "Ein Bestandsauftrag benötigt eine interne Zuweisung und Auftragsbedingungen ohne Abrechnungsdaten.",
+    "An existing assignment record requires internal allocation and terms without billing data.",
+  ],
+  recordedScheduleInvalid: [
+    "Ein Bestandsauftrag benötigt mindestens einen bereits begonnenen Termin.",
+    "An existing assignment record needs at least one session that has already started.",
+  ],
+  batchCompanyTarget: [
+    "Zielunternehmen für mehrere Dateien",
+    "Destination company for multiple files",
+  ],
+  batchApplyCompany: [
+    "Für ungeklärte Ziele übernehmen",
+    "Apply to files without a destination",
+  ],
+  batchApplyCompanyAll: [
+    "Für alle offenen Dateien übernehmen",
+    "Apply to all remaining files",
+  ],
+  batchLecturerName: [
+    "Dozentenkonto für interne Aufträge",
+    "Lecturer account for internal assignments",
+  ],
+  batchApplyLecturer: [
+    "Namen für interne Aufträge übernehmen",
+    "Apply name to internal assignments",
+  ],
   batchAssign: [
     "Importieren und Dozierende zuweisen",
     "Import and assign lecturers",

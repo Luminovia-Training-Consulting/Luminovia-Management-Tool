@@ -184,6 +184,7 @@ function CourseJsonImportDialog({
     : "course";
   const source = readFile.data;
   const offer = source?.packageData.offer;
+  const recorded = offer?.publication === "recorded";
   const companyRejection =
     companyOnly && source
       ? companyCourseJsonRejection(source.packageData)
@@ -305,11 +306,13 @@ function CourseJsonImportDialog({
   const submitLabel =
     companyOnly && offer
       ? t("submitCompanyOffer")
-      : publish
-        ? t("importAndPublish")
-        : run || offer
-          ? t("importAsDraft")
-          : t("importTemplate");
+      : recorded
+        ? t("recordedApply")
+        : publish
+          ? t("importAndPublish")
+          : run || offer
+            ? t("importAsDraft")
+            : t("importTemplate");
   const receipt = applyPackage.data;
   const clientRequest =
     receipt &&
@@ -379,8 +382,8 @@ function CourseJsonImportDialog({
       packageData: source.packageData,
       organisationId:
         selectedCompany === withoutCompany ? null : selectedCompany,
-      publish,
-      assign: publish && assign,
+      publish: recorded || publish,
+      assign: recorded || (publish && assign),
       createCopy,
       requestId: crypto.randomUUID(),
     };
@@ -707,7 +710,8 @@ function CourseJsonImportDialog({
                     </label>
                   </div>
                 )}
-                {offer && canManageOffers && (
+                {recorded && <p>{t("recordedHelp")}</p>}
+                {offer && canManageOffers && !recorded && (
                   <label className="course-json-check">
                     <input
                       type="checkbox"
@@ -732,7 +736,7 @@ function CourseJsonImportDialog({
                     </span>
                   </label>
                 )}
-                {offer?.assignee && publish && canManageOffers && (
+                {offer?.assignee && publish && canManageOffers && !recorded && (
                   <label className="course-json-check">
                     <input
                       type="checkbox"
@@ -943,7 +947,9 @@ function CourseJsonPreview({
                   {t(
                     offer.publication === "published"
                       ? "publicationPublished"
-                      : "publicationDraft",
+                      : offer.publication === "recorded"
+                        ? "publicationRecorded"
+                        : "publicationDraft",
                   )}
                 </dd>
               </div>
