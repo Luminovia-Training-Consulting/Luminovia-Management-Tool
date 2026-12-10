@@ -62,6 +62,7 @@ import { CustomerInvoiceMetadata } from "./customer-invoice-metadata";
 import { CustomerSettlementPanel } from "./customer-settlement";
 import { SettlementJournalButton } from "./settlement-journal";
 import { CompanySpendingExports } from "../commercial/company-spending-chart";
+import { refreshCustomerCashReports } from "../analytics/report-cache";
 import "./i18n";
 import "./accounting.css";
 
@@ -569,6 +570,7 @@ function CustomerPaymentForm({
     },
     onSuccess: () => {
       onDone();
+      void refreshCustomerCashReports(client, actor);
       // Keep other financial projections and already loaded invoice pages
       // available while the affected customer views refresh in the background.
       for (const source of ["customer", "company"] as const) {

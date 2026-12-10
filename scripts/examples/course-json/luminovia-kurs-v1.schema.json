@@ -621,7 +621,7 @@
               ]
             },
             "assignee": {
-              "description": "Optional lecturer. Portable files can specify just the exact display name. An internal assignment can also identify the destination account.",
+              "description": "Optional lecturer. Portable files can specify just the exact display name. A reviewed direct assignment can also identify the destination account.",
               "anyOf": [
                 {
                   "type": "object",
@@ -632,7 +632,7 @@
                       "maxLength": 200
                     },
                     "account_id": {
-                      "description": "Destination lecturer account ID for a reviewed internal assignment.",
+                          "description": "Destination lecturer account ID for a reviewed direct assignment.",
                       "type": "string",
                       "format": "uuid",
                       "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"

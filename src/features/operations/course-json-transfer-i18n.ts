@@ -156,6 +156,10 @@ const labels = {
     "Alle internen Aufträge ({{count}})",
     "All internal assignments ({{count}})",
   ],
+  batchLecturerGroupAllAssignments: [
+    "Alle vorbereiteten Zuweisungen ({{count}})",
+    "All assignments with staffing options ({{count}})",
+  ],
   batchLecturerGroupUnassigned: [
     "Ohne Dozentenzuordnung",
     "Without an assigned lecturer",
@@ -164,8 +168,13 @@ const labels = {
     "Konto für Auswahl übernehmen ({{count}})",
     "Apply account to selected files ({{count}})",
   ],
+  batchApplyLecturerAction: [
+    "Dozentenkonto übernehmen",
+    "Apply lecturer account",
+  ],
   batchRowLecturer: ["Zieldozentenkonto", "Destination lecturer account"],
   batchChooseLecturer: ["Dozentenkonto auswählen", "Choose a lecturer account"],
+  batchLecturerSearch: ["Dozierende suchen", "Search lecturers"],
   batchLecturerFromFile: [
     "Zuordnung aus der Datei",
     "Use assignment from file",
@@ -173,6 +182,10 @@ const labels = {
   batchLecturerChooseCompany: [
     "Wähle zuerst das Zielunternehmen für die ausgewählten Dateien.",
     "Choose the destination company for the selected files first.",
+  ],
+  batchLecturerChooseGroup: [
+    "Wähle zuerst eine Dateigruppe für die Dozentenzuweisung aus.",
+    "Choose a file group for the lecturer assignment first.",
   ],
   batchLecturerCompanyChanged: [
     "Das Zielunternehmen wurde geändert. Prüfe das Dozentenkonto dieser Datei vor der Veröffentlichung erneut.",
@@ -194,6 +207,10 @@ const labels = {
   batchLecturerEmpty: [
     "Für diese Auswahl ist kein gemeinsames aktives Dozentenkonto hinterlegt. Prüfe die Zielunternehmen oder wähle ein Konto in den Dateidetails.",
     "There is no shared active lecturer account for this selection. Check the destination companies or choose an account in the file details.",
+  ],
+  batchMarketplaceLecturerEmpty: [
+    "Für diese Auswahl gibt es keine passenden aktiven Konten. Suche nach einem anderen Namen oder prüfe die Dateigruppe.",
+    "No active accounts match this selection. Search for another name or check the file group.",
   ],
   batchLecturerDuplicateName: [
     "{{name}} · Konto {{id}}",

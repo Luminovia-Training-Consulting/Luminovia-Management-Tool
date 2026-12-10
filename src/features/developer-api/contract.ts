@@ -1268,7 +1268,7 @@ const courseJsonExportOptions = {
   },
 };
 const courseJsonAccountSelection =
-  "For a reviewed company-audience offer, send the destination roster member’s UUID as offer.assignee.account_id and their current display_name. When the account ID is omitted, the display name must match exactly one active lecturer. Current roster, eligibility and schedule checks still apply.";
+  "To assign a reviewed marketplace offer, use the account ID and current display name from course_json_marketplace_lecturer_candidates. For a company-audience or recorded offer, use a current member of the destination company's lecturer roster. Send the ID as offer.assignee.account_id and the name as offer.assignee.display_name. A name without an ID must match exactly one active lecturer. The import checks the current agreement, schedule and applicable company restrictions.";
 const courseJsonExport = rpc(
   "native_course_json_export",
   "Courses",
@@ -2441,6 +2441,43 @@ const nativePaths = {
       published: { const: false },
     }),
   ),
+  "/rest/v1/rpc/course_json_marketplace_lecturer_candidates": {
+    post: {
+      ...rpc(
+        "native_course_json_marketplace_lecturer_candidates",
+        "Courses",
+        "Find lecturer accounts for a marketplace JSON import",
+        "Requires an active Internal admin or management account with courses.manage and jobs.manage. Returns active lecturers and senior lecturers, ordered by display name and account ID. Pass all reviewed destination companies to exclude lecturers blocked by any of them. Use the actual import to validate the current agreement, schedule, amount and company restrictions. The response exposes only the account ID and current display name.",
+        {
+          p_organisation_ids: {
+            type: "array",
+            items: uuid,
+            maxItems: 120,
+            default: [],
+            description: "Current destination companies for the selected marketplace records.",
+          },
+          p_search: {
+            ...text,
+            maxLength: 120,
+            default: "",
+            description: "Literal case-insensitive search within the current display name.",
+          },
+          p_limit: { type: "integer", minimum: 1, maximum: 50, default: 30 },
+        },
+        {
+          type: "array",
+          maxItems: 50,
+          items: object({
+            id: uuid,
+            display_name: { ...text, minLength: 1, maxLength: 200 },
+          }),
+        },
+        ["p_organisation_ids", "p_search", "p_limit"],
+      ).post,
+      "x-portal-request-body-only":
+        "Keep names and selected company IDs out of URLs and access logs.",
+    },
+  },
   "/rest/v1/rpc/import_course_json": rpc(
     "native_import_course_json",
     "Courses",

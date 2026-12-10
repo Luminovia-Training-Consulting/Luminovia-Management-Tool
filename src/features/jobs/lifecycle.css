@@ -191,14 +191,10 @@
   }
 }
 
-.job-detail-toolbar {
+.page-heading.job-detail-toolbar {
   display: grid;
   gap: 1rem;
   min-inline-size: 0;
-}
-
-.job-detail-toolbar .job-detail-heading {
-  margin: 0;
 }
 
 .job-detail-heading h1 {

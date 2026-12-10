@@ -30,6 +30,7 @@ import {
 import { useTranslation } from "react-i18next";
 import { Link, useLocation, useSearchParams } from "react-router-dom";
 import { financeRoots } from "../../app/finance-access";
+import { matchesFinanceReport } from "../analytics/report-cache";
 import { canRetryNextPage } from "../../lib/paged-read";
 import { mergeCursorItems } from "../../lib/cursor-rows";
 import { requireExportSession } from "../auth/export-session";
@@ -117,10 +118,14 @@ const AssignmentFinanceExport = lazy(
 
 /** Refresh live invoice projections after a confirmed financial mutation. */
 async function refreshInvoiceViews(client: QueryClient, actor: string) {
-  await Promise.all([
-    client.invalidateQueries({ queryKey: commercialKeys.finance(actor) }),
-    client.invalidateQueries({ queryKey: ["accounting", actor, "invoices"] }),
-  ]);
+  const [financeFamily] = commercialKeys.finance(actor);
+  await client.invalidateQueries({
+    predicate: ({ queryKey }) =>
+      queryKey[1] === actor &&
+      (queryKey[0] === financeFamily ||
+        (queryKey[0] === "accounting" && queryKey[2] === "invoices") ||
+        matchesFinanceReport(queryKey, "lecturer")),
+  });
 }
 
 /** Validate form input locally; the server independently enforces permissions, references and business-state constraints. */

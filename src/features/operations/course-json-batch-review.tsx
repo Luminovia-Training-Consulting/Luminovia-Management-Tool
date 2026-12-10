@@ -54,7 +54,7 @@ import {
 } from "./course-json-lecturer-picker";
 
 const withoutCompany = "none";
-const allInternalRows = "all";
+const allStaffingRows = "all";
 
 type SourceAssignee = NonNullable<
   NonNullable<CourseJsonPackage["offer"]>["assignee"]
@@ -295,9 +295,7 @@ export function CourseJsonBatchReview({
           override && override.company !== destination.destination,
         );
         const entry =
-          override &&
-          !lecturerNeedsReview &&
-          originalOffer?.audience === "company"
+          override && !lecturerNeedsReview && originalOffer
             ? {
                 ...original,
                 packageData: {
@@ -460,17 +458,19 @@ export function CourseJsonBatchReview({
   const openRows = reviewed.filter(
     ({ entry }) => entry.status === "ready" && !plan[entry.key],
   );
-  const internalRows = reviewed.filter(
-    ({ entry }) =>
+  // Keep open marketplace listings out of the default group assignment. An operator can
+  // still explicitly choose a lecturer from such a file's individual review.
+  const staffingRows = reviewed.filter(
+    ({ entry, sourceAssignee }) =>
       entry.status === "ready" &&
-      entry.packageData.offer?.audience === "company" &&
+      (entry.packageData.offer?.audience === "company" || sourceAssignee) &&
       (!plan[entry.key] || isAssignmentRejection(outcomes[entry.key])),
   );
   const lecturerGroups = new Map<
     string,
     { sourceAssignee: SourceAssignee | null; count: number }
   >();
-  for (const { sourceAssignee } of internalRows) {
+  for (const { sourceAssignee } of staffingRows) {
     const group = lecturerGroupKey(sourceAssignee);
     lecturerGroups.set(group, {
       sourceAssignee,
@@ -478,25 +478,35 @@ export function CourseJsonBatchReview({
     });
   }
   const activeLecturerGroup =
-    lecturerGroup === allInternalRows || lecturerGroups.has(lecturerGroup)
+    lecturerGroup === allStaffingRows || lecturerGroups.has(lecturerGroup)
       ? lecturerGroup
       : lecturerGroups.size === 1
-        ? allInternalRows
+        ? allStaffingRows
         : "";
   const lecturerRows =
-    activeLecturerGroup === allInternalRows
-      ? internalRows
-      : internalRows.filter(
+    activeLecturerGroup === allStaffingRows
+      ? staffingRows
+      : staffingRows.filter(
           ({ sourceAssignee }) =>
             lecturerGroupKey(sourceAssignee) === activeLecturerGroup,
         );
-  const lecturerCompanies = [
-    ...new Set(
-      lecturerRows.flatMap(({ review }) =>
-        review?.valid ? [review.destination] : [],
-      ),
-    ),
-  ].sort();
+  const rosterCompanies = new Set<string>();
+  const marketplaceCompanies = new Set<string>();
+  for (const { entry, review } of lecturerRows) {
+    if (entry.status !== "ready" || !review?.valid) continue;
+    const companies =
+      entry.packageData.offer?.audience === "marketplace"
+        ? marketplaceCompanies
+        : rosterCompanies;
+    companies.add(review.destination);
+  }
+  const lecturerCompanies = [...rosterCompanies].sort();
+  const marketplaceLecturerCompanies = [...marketplaceCompanies].sort();
+  const hasMarketplaceStaffing = staffingRows.some(
+    ({ entry }) =>
+      entry.status === "ready" &&
+      entry.packageData.offer?.audience === "marketplace",
+  );
   const missingLecturerCompany = lecturerRows.some(
     ({ review }) => !review?.valid,
   );
@@ -662,7 +672,7 @@ export function CourseJsonBatchReview({
   }
 
   /** Scope the selection to each reviewed company and retain the original file fallback. */
-  function setInternalLecturer(
+  function applyLecturerSelection(
     targets: readonly { key: string; company: string }[],
     account: CourseJsonLecturerAccount | undefined,
   ) {
@@ -840,7 +850,7 @@ export function CourseJsonBatchReview({
             </div>
           </div>
         )}
-        {mayPublish && internalRows.length > 0 && (
+        {mayPublish && staffingRows.length > 0 && (
           <div className="course-json-batch-matches section-stack">
             <Field
               id={`${prefix}-lecturer-group`}
@@ -853,8 +863,13 @@ export function CourseJsonBatchReview({
                 onChange={(event) => setLecturerGroup(event.target.value)}
               >
                 <option value="">{t("batchLecturerGroupPrompt")}</option>
-                <option value={allInternalRows}>
-                  {t("batchLecturerGroupAll", { count: internalRows.length })}
+                <option value={allStaffingRows}>
+                  {t(
+                    hasMarketplaceStaffing
+                      ? "batchLecturerGroupAllAssignments"
+                      : "batchLecturerGroupAll",
+                    { count: staffingRows.length },
+                  )}
                 </option>
                 {lecturerGroups.size > 1 &&
                   Array.from(
@@ -874,29 +889,40 @@ export function CourseJsonBatchReview({
                   )}
               </select>
             </Field>
-            {lecturerRows.length > 0 && (
-              <CourseJsonLecturerPicker
-                key={JSON.stringify([activeLecturerGroup, lecturerCompanies])}
-                id={`${prefix}-batch-lecturer`}
-                actor={session.user.id}
-                organisationIds={lecturerCompanies}
-                blocked={missingLecturerCompany}
-                disabled={!online || running}
-                applyLabel={t("batchApplyLecturer", {
-                  count: lecturerRows.length,
-                })}
-                onSelect={(account) =>
-                  setInternalLecturer(
-                    lecturerRows.flatMap(({ entry, review }) =>
-                      review?.valid
-                        ? [{ key: entry.key, company: review.destination }]
-                        : [],
-                    ),
-                    account,
-                  )
-                }
-              />
-            )}
+            <CourseJsonLecturerPicker
+              key={JSON.stringify([
+                activeLecturerGroup,
+                lecturerCompanies,
+                marketplaceLecturerCompanies,
+              ])}
+              id={`${prefix}-batch-lecturer`}
+              actor={session.user.id}
+              organisationIds={lecturerCompanies}
+              marketplaceOrganisationIds={marketplaceLecturerCompanies}
+              blocked={
+                !activeLecturerGroup
+                  ? "group"
+                  : missingLecturerCompany
+                    ? "company"
+                    : undefined
+              }
+              disabled={!online || running}
+              applyLabel={
+                lecturerRows.length
+                  ? t("batchApplyLecturer", { count: lecturerRows.length })
+                  : t("batchApplyLecturerAction")
+              }
+              onSelect={(account) =>
+                applyLecturerSelection(
+                  lecturerRows.flatMap(({ entry, review }) =>
+                    review?.valid
+                      ? [{ key: entry.key, company: review.destination }]
+                      : [],
+                  ),
+                  account,
+                )
+              }
+            />
           </div>
         )}
         {parallelGroups.length > 0 && (
@@ -1231,16 +1257,25 @@ export function CourseJsonBatchReview({
                   {expanded && (
                     <div id={`${rowId}-preview`} className="section-stack">
                       {mayPublish &&
-                        entry.packageData.offer?.audience === "company" &&
+                        entry.packageData.offer &&
                         (!attempt || assignmentRejected) && (
                           <CourseJsonLecturerPicker
                             key={`${key}:${review.destination}`}
                             id={`${rowId}-lecturer`}
                             actor={session.user.id}
                             organisationIds={
-                              review.valid ? [review.destination] : []
+                              review.valid &&
+                              entry.packageData.offer.audience === "company"
+                                ? [review.destination]
+                                : []
                             }
-                            blocked={!review.valid}
+                            marketplaceOrganisationIds={
+                              review.valid &&
+                              entry.packageData.offer.audience === "marketplace"
+                                ? [review.destination]
+                                : []
+                            }
+                            blocked={review.valid ? undefined : "company"}
                             selected={
                               review.lecturerNeedsReview
                                 ? undefined
@@ -1249,7 +1284,7 @@ export function CourseJsonBatchReview({
                             hasSourceLecturer={Boolean(sourceAssignee)}
                             disabled={!online || running}
                             onSelect={(account) =>
-                              setInternalLecturer(
+                              applyLecturerSelection(
                                 [{ key, company: review.destination }],
                                 account,
                               )
@@ -1262,7 +1297,7 @@ export function CourseJsonBatchReview({
                           variant="secondary"
                           disabled={running}
                           onClick={() =>
-                            setInternalLecturer(
+                            applyLecturerSelection(
                               [{ key, company: review.destination }],
                               undefined,
                             )

@@ -29,7 +29,10 @@ const labels = {
     "Verbinde dich mit dem Internet, um aktuelle Dozierendenfinanzen zu laden.",
     "Connect to the internet to load current lecturer finances.",
   ],
-  assignments: ["Bestätigte Aufträge", "Confirmed assignments"],
+  assignments: [
+    "Auftragsstarts im Zeitraum",
+    "Assignment starts in this period",
+  ],
   assignmentDetails: ["Aufträge im Zeitraum", "Assignments in this period"],
   assignmentBasis: [
     "Die Liste erfasst alle Aufträge mit Unterricht im Zeitraum. Die Honorare hier gelten jeweils für den gesamten Auftrag.",
@@ -40,6 +43,12 @@ const labels = {
   in_progress: ["Laufend", "In progress"],
   completed: ["Abgeschlossen", "Completed"],
   assignmentFee: ["Vereinbartes Honorar", "Agreed fee"],
+  assignmentGross: ["Erfasster Kundenpreis", "Recorded customer price"],
+  assignmentPlatform: [
+    "Plattformanteil laut Vereinbarung",
+    "Agreed platform share",
+  ],
+  amountNotRecorded: ["Nicht hinterlegt", "Not recorded"],
   assignmentFeeTotal: [
     "Gesamthonorare · {{currency}}",
     "Total assignment fees · {{currency}}",
@@ -67,6 +76,10 @@ const labels = {
   missingGross: ["Fehlende Kundenpreiswerte", "Missing customer price records"],
   currencyTotals: ["Beträge in {{currency}}", "Amounts in {{currency}}"],
   month: ["Monat", "Month"],
+  monthlyWorkload: [
+    "Unterricht und Auftragsstarts",
+    "Teaching and assignment starts",
+  ],
   monthlyTeaching: ["Unterricht je Monat", "Teaching by month"],
   monthlyFinance: [
     "Monatswerte in {{currency}}",

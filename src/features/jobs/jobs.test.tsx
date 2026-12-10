@@ -185,6 +185,17 @@ it("returns from an offer to the same committed marketplace filters", async () =
   client.clear();
 });
 
+it("keeps both exact session times together without repeating the calendar date", () => {
+  const client = setup();
+  const schedule = within(screen.getByRole("region", { name: "Termine" }));
+  const firstDate = schedule.getAllByRole("listitem")[0];
+  expect(firstDate).toHaveTextContent("01.01.2027, 09:00–15:00 Uhr");
+  expect(firstDate.textContent?.match(/01\.01\.2027/g)).toHaveLength(1);
+  expect(screen.getAllByText(/Europe\/Berlin/)).toHaveLength(1);
+  expect(document.querySelector(".job-detail-disclosures")).toBeNull();
+  client.clear();
+});
+
 it("checks the calendar during the exact eligibility reads while keeping the claim gated", async () => {
   let releaseAllocation = () => {};
   let releaseImport = () => {};

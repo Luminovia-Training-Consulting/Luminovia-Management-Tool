@@ -237,16 +237,17 @@ it("keeps the filter search focused when Enter changes the URL", async () => {
   const user = userEvent.setup();
   const search = await screen.findByRole("searchbox", { name: "Suchtext" });
   await user.type(search, "Remote{Enter}");
-  await waitFor(() =>
-    expect(screen.getByLabelText("route")).toHaveTextContent("q=Remote"),
-  );
+  // The URL commits before the discovery observer starts reading its new key.
+  await waitFor(() => {
+    expect(screen.getByLabelText("route")).toHaveTextContent("q=Remote");
+    expect(
+      state.rpc.mock.calls
+        .filter(([name]) => name === "job_discovery")
+        .at(-1)?.[1].p_filters,
+    ).toMatchObject({ q: "Remote", delivery: "online" });
+  });
   expect(search).toHaveFocus();
   expect(document.querySelector(".result-filter")).not.toHaveAttribute("open");
-  expect(
-    state.rpc.mock.calls
-      .filter(([name]) => name === "job_discovery")
-      .at(-1)?.[1].p_filters,
-  ).toMatchObject({ q: "Remote", delivery: "online" });
 });
 
 it("keeps the first page live but avoids polling every expanded page", async () => {

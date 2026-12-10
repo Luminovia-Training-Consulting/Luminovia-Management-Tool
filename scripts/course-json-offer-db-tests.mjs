@@ -4,8 +4,8 @@ import { quoteSql as q, withTestDatabase } from "./testing/database.mjs";
 import { takeoverCompanyFixture, takeoverLecturerFixtures } from "./testing/takeover-fixtures.mjs";
 
 await withTestDatabase("course_json_offers", async ({ sql, actor }) => {
-  const [admin, manager, lecturer, duplicate, company, customTopic] = Array.from(
-    { length: 6 },
+  const [admin, manager, lecturer, duplicate, company, customTopic, contact, otherCompany, archivedCompany] = Array.from(
+    { length: 9 },
     randomUUID,
   );
   const roles = [
@@ -13,6 +13,7 @@ await withTestDatabase("course_json_offers", async ({ sql, actor }) => {
     [manager, "management"],
     [lecturer, "lecturer"],
     [duplicate, "lecturer"],
+    [contact, "client"],
   ];
   const instructor = "Fictional JSON Instructor";
   await sql(`
@@ -21,7 +22,12 @@ await withTestDatabase("course_json_offers", async ({ sql, actor }) => {
     insert into public.user_roles(user_id,role) values
       ${roles.map(([id, role]) => `(${q(id)},${q(role)})`).join(",")};
     update public.profiles set display_name = ${q(instructor)} where id = ${q(lecturer)};
-    insert into public.organisations(id,name) values (${q(company)},'Fictional JSON company');
+    insert into public.organisations(id,name,archived_at) values
+      (${q(company)},'Fictional JSON company',null),
+      (${q(otherCompany)},'Other fictional JSON company',null),
+      (${q(archivedCompany)},'Archived fictional JSON company',now());
+    insert into public.client_organisation_memberships(user_id,organisation_id)
+      values (${q(contact)},${q(company)});
     insert into public.topics(id,kind,label_de,label_en)
       values (${q(customTopic)},'topic','JSON-Fachthema','JSON subject');
     insert into private.compensation_policy(singleton,version,regular_percent,senior_percent,updated_by)
@@ -336,7 +342,6 @@ await withTestDatabase("course_json_offers", async ({ sql, actor }) => {
   await assert.rejects(() => accountBatch(accountPackage), /course_json_assignee_unresolved/);
   await assert.rejects(() => accountBatch(withAccount(accountPackage, lecturer, "Fictional former display name")), /course_json_assignee_unresolved/);
   await assert.rejects(() => accountBatch(withAccount(accountPackage, "invalid UUID")), /22023/);
-  await assert.rejects(() => accountBatch(withAccount(coursePackage("12"), lecturer)), /22023/);
   await assert.rejects(() => accountBatch(withAccount(accountPackage, duplicate)), /course_json_assignee_ineligible/);
   await assert.rejects(() => accountBatch(withAccount(accountPackage, lecturer), { who: lecturer }), /42501/);
   assert.equal(await sql("select count(*) from public.jobs"), beforeAccountChoices);
@@ -348,6 +353,65 @@ await withTestDatabase("course_json_offers", async ({ sql, actor }) => {
   assert.equal(await state(accountReceipt.job_id), "filled");
   assert.equal(await sql(`select lecturer_id from public.job_claims where job_id=${q(accountReceipt.job_id)} and status='confirmed'`), lecturer);
   assert.deepEqual((await dump(accountReceipt.job_id, { assignee: true })).offer.assignee, { display_name: instructor });
+
+  // An independent lecturer can be selected explicitly for a priced offer even
+  // when another active teacher has the same name. The commercial allocation
+  // still owns the live agreement, calendar, exact fee and ledger checks.
+  const marketplace = coursePackage("12", {
+    title: "Fictional marketplace lecturer assignment",
+    pricing: paid.offer.pricing,
+  });
+  const pricedAccount = withAccount(marketplace, duplicate);
+  const picker = (who, ids = [company], search = "  fIcTiOnAl JSON Instructor  ", limit = 30) =>
+    rpc(who, `course_json_marketplace_lecturer_candidates(array[${ids.map(q).join(",")}]::uuid[],${q(search)},${limit})`);
+  const bothAccounts = [lecturer, duplicate].sort().map((id) => ({ id, display_name: instructor }));
+  assert.deepEqual(await picker(admin), bothAccounts);
+  assert.deepEqual(await picker(manager, [company], instructor, 1), bothAccounts.slice(0, 1));
+  await assert.rejects(() => actor(admin, `set local request.method='GET';
+    select public.course_json_marketplace_lecturer_candidates(p_search=>${q(instructor)})`), /PT405/);
+  await assert.rejects(() => picker(contact), /42501/);
+  await assert.rejects(() => picker(lecturer), /42501/);
+  await assert.rejects(() => picker(admin, [archivedCompany]), /22023/);
+  await assert.rejects(() => picker(admin, [company], "%".repeat(121)), /22023/);
+  await assert.rejects(() => picker(admin, [company], "", 51), /22023/);
+  assert.deepEqual(await picker(admin, [company], "%"), []);
+  await sql(`insert into private.company_lecturer_blocks(organisation_id,lecturer_id,blocked,version)
+    values (${q(otherCompany)},${q(duplicate)},true,1), (${q(company)},${q(duplicate)},true,1)`);
+  assert.deepEqual(await picker(manager, [company, otherCompany]), [{ id: lecturer, display_name: instructor }]);
+  assert.deepEqual(await picker(admin, []), bothAccounts);
+  const beforePricedAccount = await sql("select count(*) from public.jobs");
+  await assert.rejects(() => accountBatch(pricedAccount), /course_json_assignee_ineligible/);
+  const blockedNetAccount = withAccount(coursePackage("12"), duplicate);
+  await assert.rejects(() => accountBatch(blockedNetAccount), /course_json_assignee_ineligible/);
+  await assert.rejects(() => accountBatch(pricedAccount, { who: contact }), /42501/);
+  const companyRequest = withAccount(coursePackage("12", {
+    pricing: { basis: "gross", amount: 400, total_amount: 800, currency, rate_unit: "per_hour" },
+  }), duplicate);
+  await assert.rejects(() => rpc(contact,
+    `company_import_course_json(${q(randomUUID())},${q(company)},${q(JSON.stringify(companyRequest))}::jsonb)`), /22023/);
+  assert.equal(await sql("select count(*) from public.jobs"), beforePricedAccount);
+  await sql(`update private.company_lecturer_blocks set blocked=false,version=2
+    where organisation_id=${q(company)} and lecturer_id=${q(duplicate)};`);
+  assert.deepEqual(await picker(manager), bothAccounts);
+  assert.deepEqual(await picker(manager, [company, otherCompany]), [{ id: lecturer, display_name: instructor }]);
+  await assert.rejects(() => accountBatch(withAccount(marketplace, duplicate, "Former name")), /course_json_assignee_unresolved/);
+  await assert.rejects(() => accountBatch({ ...marketplace, offer: { ...marketplace.offer, assignee: { display_name: instructor } } }), /course_json_assignee_unresolved/);
+  const pricedRequest = randomUUID();
+  const pricedReceipt = await accountBatch(pricedAccount, { request: pricedRequest });
+  assert.deepEqual(await accountBatch(pricedAccount, { request: pricedRequest }), pricedReceipt);
+  assert.equal(await state(pricedReceipt.job_id), "filled");
+  assert.deepEqual(JSON.parse(await sql(`select jsonb_build_array(
+      claim.lecturer_id, claim.total_amount, ledger.gross_total_amount, ledger.platform_total_amount,
+      ledger.lecturer_net_total_amount, ledger.currency, claim.contract_id is not null)
+    from public.job_claims claim join private.claim_revenue_ledger ledger on ledger.claim_id=claim.id
+    where claim.job_id=${q(pricedReceipt.job_id)} and claim.status='confirmed'`)),
+    [duplicate, 508, 800, 292, 508, currency, true]);
+  const publicReceipt = await accountBatch({
+    ...marketplace,
+    offer: { ...marketplace.offer, title: "Fictional unassigned marketplace offer" },
+  });
+  assert.equal(await state(publicReceipt.job_id), "published");
+  assert.equal(await sql(`select count(*) from public.job_claims where job_id=${q(publicReceipt.job_id)}`), "0");
 
   // Recorded blocks keep their original staffing-only behavior with an ID.
   const historicalAccount = withAccount(recorded, lecturer);
@@ -383,8 +447,13 @@ await withTestDatabase("course_json_offers", async ({ sql, actor }) => {
   assert.deepEqual(managerRoster.members, [{ id: lecturer, display_name: instructor }]);
   assert.deepEqual(managerRoster.candidates, []);
   assert.equal(managerRoster.can_add, false);
+  assert.deepEqual(await picker(manager), bothAccounts);
   await assert.rejects(() => rpc(manager, `set_company_lecturer(${q(company)},${q(duplicate)},false)`), /42501/);
   await assert.rejects(() => rpc(lecturer, `company_lecturer_roster(${q(company)})`), /42501/);
+  await sql("delete from public.role_permissions where role='management' and permission='jobs.manage'");
+  await assert.rejects(() => picker(manager), /42501/);
+  assert.equal(await sql("select has_function_privilege('anon','public.course_json_marketplace_lecturer_candidates(uuid[],text,integer)','EXECUTE')"), "f");
+  assert.equal(await sql("select has_function_privilege('service_role','public.course_json_marketplace_lecturer_candidates(uuid[],text,integer)','EXECUTE')"), "f");
   assert.equal(await sql("select has_function_privilege('authenticated','private.course_json_assignee_id(jsonb,boolean)','EXECUTE')"), "f");
 
   console.log("Portable offers, private pricing, native publication, company account selection and recorded staffing verified.");

@@ -18,6 +18,7 @@ import {
 } from "@tanstack/react-query";
 import { MemoryRouter } from "react-router-dom";
 import i18n from "../../lib/i18n";
+import { analyticsReportQuery } from "../analytics/api";
 import { AccountingPage } from "./accounting";
 import { accountingKeys } from "./api";
 const { rpc, upload, download, auth, getSession, saveBlob } = vi.hoisted(
@@ -962,13 +963,22 @@ it("opens an overdue customer invoice directly with its PDF and payment workflow
     }
     throw new Error(`Unexpected fixture RPC ${name}`);
   });
-  show(
+  const { client } = show(
     true,
     false,
     false,
     false,
     `/admin/finance/accounting?customerInvoice=${id.toUpperCase()}`,
   );
+  const report = analyticsReportQuery("teacher", "staff", null, {
+    from: "2001-02-01",
+    through: "2001-02-28",
+  }).queryKey;
+  client.setQueryData(report, {
+    time_zone: "Europe/Berlin",
+    can_model_pipeline: false,
+    months: [],
+  });
   const balance = screen.getByRole("dialog", { name: "Unternehmenssaldo" });
   expect(
     await within(balance).findByRole("heading", { name: number }),
@@ -1015,6 +1025,7 @@ it("opens an overdue customer invoice directly with its PDF and payment workflow
     name: "Unternehmenssaldo",
   });
   expect(await within(updated).findByText("80.00 EUR")).toBeVisible();
+  expect(client.getQueryState(report)?.isInvalidated).toBe(true);
   expect(rpc).toHaveBeenCalledWith(
     "record_customer_invoice_payment",
     expect.objectContaining({

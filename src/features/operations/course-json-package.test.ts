@@ -93,6 +93,19 @@ describe("portable course JSON", () => {
     },
   );
 
+  it("reads a reviewed account UUID on a priced marketplace package and refuses company-side staffing", async () => {
+    const example = courseJsonExample("marketplace");
+    const assignee = {
+      display_name: "Fictional lecturer",
+      account_id: "00000000-0000-4000-8000-000000000075",
+    };
+    const payload = { ...example, offer: { ...example.offer!, assignee } };
+    const parsed = await readCourseJsonPackage(jsonFile(payload));
+    expect(parsed.offer?.assignee).toEqual(assignee);
+    expect(parsed.offer?.pricing).toEqual(example.offer?.pricing);
+    expect(companyCourseJsonRejection(parsed)).toBe("companyOfferOptions");
+  });
+
   it.each(["course", "template", "marketplace"] as const)(
     "accepts the actual company %s download in the company importer",
     async (kind) => {

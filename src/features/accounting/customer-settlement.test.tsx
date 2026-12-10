@@ -9,6 +9,7 @@ import {
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import i18n from "../../lib/i18n";
+import { analyticsReportQuery } from "../analytics/api";
 import { CustomerSettlementPanel } from "./customer-settlement";
 import { customerSettlementSchema, type CustomerSettlement } from "./schema";
 import "./i18n";
@@ -57,7 +58,7 @@ function renderPanel() {
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
   });
   clients.push(client);
-  return render(
+  render(
     <QueryClientProvider client={client}>
       <CustomerSettlementPanel
         company={false}
@@ -67,6 +68,7 @@ function renderPanel() {
       />
     </QueryClientProvider>,
   );
+  return client;
 }
 function response(data: unknown, error: unknown = null) {
   return Object.assign(Promise.resolve({ data, error }), {
@@ -116,7 +118,32 @@ it("posts only a confirmed actual refund within the net surplus and retries the 
         : fixture,
     );
   });
-  renderPanel();
+  const client = renderPanel();
+  const dates = { from: "2020-01-01", through: "2020-01-31" };
+  const staffReport = analyticsReportQuery(
+    "fixture",
+    "staff",
+    null,
+    dates,
+  ).queryKey;
+  const companyReport = analyticsReportQuery(
+    "fixture",
+    "company",
+    invoice.id,
+    dates,
+  ).queryKey;
+  const foreignReport = analyticsReportQuery(
+    "other",
+    "staff",
+    null,
+    dates,
+  ).queryKey;
+  for (const key of [staffReport, companyReport, foreignReport])
+    client.setQueryData(key, {
+      time_zone: "Europe/Berlin",
+      can_model_pipeline: false,
+      months: [],
+    });
   const user = userEvent.setup();
   expect(await screen.findByText("Rückzahlung offen")).toBeVisible();
   await user.selectOptions(screen.getByLabelText("Vorgang"), "recordRefund");
@@ -143,8 +170,13 @@ it("posts only a confirmed actual refund within the net surplus and retries the 
   await user.click(screen.getByRole("checkbox"));
   await user.click(save);
   expect(await screen.findByText(/Prüfe den aktuellen Saldo/)).toBeVisible();
+  expect(client.getQueryState(staffReport)?.isInvalidated).toBe(false);
+  expect(client.getQueryState(companyReport)?.isInvalidated).toBe(false);
   await user.click(save);
   await waitFor(() => expect(screen.getByText("7.67 AUD")).toBeVisible());
+  expect(client.getQueryState(staffReport)?.isInvalidated).toBe(true);
+  expect(client.getQueryState(companyReport)?.isInvalidated).toBe(true);
+  expect(client.getQueryState(foreignReport)?.isInvalidated).toBe(false);
   const recorded = rpc.mock.calls.filter(
     ([name]) => name === "record_customer_invoice_refund",
   );

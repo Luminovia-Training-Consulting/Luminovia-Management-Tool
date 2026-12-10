@@ -23,6 +23,8 @@ import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import i18n from "../../lib/i18n";
 import { monthlyInvoiceTrend } from "../../test/monthly-invoice-trend";
+import { analyticsAccessQuery, analyticsReportQuery } from "../analytics/api";
+import { staffLecturerFinanceReportQuery } from "../analytics/lecturer-finance-api";
 import { FinancePage } from "./finance";
 import { FinanceTrendChart } from "./finance-trend";
 import * as commercialApi from "./api";
@@ -1479,7 +1481,47 @@ describe("invoice confirmation and safe retry", () => {
 describe("recorded payment confirmation and validation", () => {
   it("preserves input after a lost response and retries the identical payment without confirming it early", async () => {
     state.mutate.mockRejectedValueOnce(new TypeError("Network response lost"));
-    view(["/admin/finance"], ["management"]);
+    const client = view(["/admin/finance"], ["management"]);
+    client.setQueryDefaults(["analytics"], { gcTime: Infinity });
+    client.setQueryDefaults(["lecturer-finance"], { gcTime: Infinity });
+    const dates = { from: "2030-05-01", through: "2030-05-31" };
+    const staffReport = analyticsReportQuery(
+      actor,
+      "staff",
+      null,
+      dates,
+    ).queryKey;
+    const lecturerReport = staffLecturerFinanceReportQuery(
+      actor,
+      actor,
+      dates,
+    ).queryKey;
+    const accessKey = analyticsAccessQuery(actor).queryKey;
+    const time_zone = "Europe/Berlin";
+    const totals = {
+      assignments: 0,
+      sessions: 0,
+      teaching_minutes: 0,
+      currencies: [],
+    };
+    client.setQueryData(staffReport, {
+      time_zone,
+      can_model_pipeline: false,
+      months: [],
+    });
+    client.setQueryData(lecturerReport, {
+      lecturer: { id: actor, display_name: "Fictional lecturer" },
+      time_zone,
+      can_gross: false,
+      totals,
+      months: [{ month: dates.from, ...totals }],
+    });
+    client.setQueryData(accessKey, {
+      personal: false,
+      staff: true,
+      time_zone,
+      organisations: [],
+    });
     const { dialog, fields, submit } = await paymentForm();
     expect(fields.getByLabelText("Zahlungsbetrag (EUR)")).toHaveValue("100.00");
     await userEvent.click(submit);
@@ -1490,10 +1532,15 @@ describe("recorded payment confirmation and validation", () => {
     expect(fields.getByLabelText("Verwendungszweck / Referenz")).toHaveValue(
       "Fictional received payment",
     );
+    expect(client.getQueryState(staffReport)?.isInvalidated).toBe(false);
+    expect(client.getQueryState(lecturerReport)?.isInvalidated).toBe(false);
     await userEvent.click(submit);
     await waitFor(() =>
       expect(screen.queryByRole("dialog")).not.toBeInTheDocument(),
     );
+    expect(client.getQueryState(staffReport)?.isInvalidated).toBe(true);
+    expect(client.getQueryState(lecturerReport)?.isInvalidated).toBe(true);
+    expect(client.getQueryState(accessKey)?.isInvalidated).toBe(false);
     const attempts = calls("record_invoice_payment");
     expect(attempts).toHaveLength(2);
     expect(attempts[0][1]).toEqual(attempts[1][1]);

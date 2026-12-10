@@ -12,6 +12,7 @@ import { ErrorState, Field, Loading, Notice } from "../../components/common";
 import { Button } from "../../components/ui/button";
 import { dateTime, zonedInstant } from "../../lib/dates";
 import { useOnline } from "../../lib/online";
+import { refreshCustomerCashReports } from "../analytics/report-cache";
 import {
   accountingKeys,
   accountingWrite,
@@ -246,6 +247,8 @@ function SettlementJournal({
       setAt("");
       setConfirmed(false);
       retry.clear();
+      if (command === "recordRefund" || command === "reverseRefund")
+        void refreshCustomerCashReports(client, actor);
       await client.invalidateQueries({
         queryKey: accountingKeys.customerSettlement(actor, result.invoice_id),
       });

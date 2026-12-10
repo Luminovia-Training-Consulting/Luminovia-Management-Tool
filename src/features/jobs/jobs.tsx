@@ -52,6 +52,11 @@ import { requireOnline, useOnline } from "../../lib/online";
 import { Button } from "../../components/ui/button";
 import { ErrorState, Loading, Notice } from "../../components/common";
 import { AssignmentViewExport } from "./assignment-view-export";
+import { sessionCacheBoundary } from "../auth/session-cache-boundary";
+import {
+  lecturerFinanceNavigation,
+  lecturerFinancePath,
+} from "../analytics/lecturer-finance-navigation";
 
 declare const __PORTAL_INTERNAL_EDITION__: boolean;
 
@@ -111,24 +116,39 @@ const TrainingAssignmentCompensation = lazy(() =>
   })),
 );
 
-/** Restore marketplace filters while keeping company and direct-link fallbacks. */
+/** Restore the originating view and its filters. */
 function BackLink({
   companyDispatchOnly = false,
 }: { companyDispatchOnly?: boolean } = {}) {
   const { t } = useTranslation();
-  const search: unknown = useLocation().state?.marketplaceSearch;
+  const { session } = useAuth();
+  const { state } = useLocation();
+  const search: unknown = state?.marketplaceSearch;
+  const finance =
+    !companyDispatchOnly && session
+      ? lecturerFinanceNavigation(
+          state?.lecturerFinance,
+          session.user.id,
+          sessionCacheBoundary(session.access_token),
+        )
+      : null;
   const destination = companyDispatchOnly
     ? "/client"
-    : {
-        pathname: "/jobs",
-        search:
-          typeof search === "string"
-            ? new URLSearchParams(search).toString()
-            : "",
-      };
+    : finance
+      ? lecturerFinancePath
+      : {
+          pathname: "/jobs",
+          search:
+            typeof search === "string"
+              ? new URLSearchParams(search).toString()
+              : "",
+        };
   return (
     <Button variant="ghost" asChild>
-      <Link to={destination}>
+      <Link
+        to={destination}
+        state={finance ? { lecturerFinance: finance } : undefined}
+      >
         <ChevronLeft size={18} />
         {t("back")}
       </Link>
@@ -461,12 +481,10 @@ export function JobDetail() {
     <>
       <BackLink companyDispatchOnly={companyDispatchOnly} />
       <div className="section-stack job-detail-sections">
-        <header className="panel job-detail-toolbar">
-          <div className="page-heading job-detail-heading">
-            <div>
-              <h1>{job.title}</h1>
-              <JobDetailLabels job={job} confirmed={confirmedClaims} />
-            </div>
+        <header className="page-heading job-detail-toolbar">
+          <div className="job-detail-heading">
+            <h1>{job.title}</h1>
+            <JobDetailLabels job={job} confirmed={confirmedClaims} />
           </div>
           {!companyDispatchOnly && (
             <JobRelatedNavigation
@@ -509,11 +527,8 @@ export function JobDetail() {
             )}
           </div>
         )}
-        <div className="panel job-detail-disclosures">
-          {ordinaryJob && permissions.data?.includes("jobs.manage") && (
-            <JobPricingPanel job={job} openOnLink />
-          )}
-          {personalAssignment && (
+        {personalAssignment && (
+          <div className="panel job-detail-disclosures">
             <details
               className="job-detail-disclosure"
               onToggle={({ currentTarget }) => {
@@ -542,8 +557,8 @@ export function JobDetail() {
                 </section>
               )}
             </details>
-          )}
-        </div>
+          </div>
+        )}
         {showTermsPanel && !personalAssignment && !claimDetail.isPending && (
           <JobWithdrawalPanel
             key={job.id}
@@ -582,7 +597,8 @@ export function JobDetail() {
               <div className="job-delivery-period">
                 <h3>{lifeText("deliveryPeriod")}</h3>
                 <p>
-                  {period} · {job.time_zone}
+                  {period}
+                  {zone !== job.time_zone && ` · ${job.time_zone}`}
                 </p>
               </div>
             )}
@@ -599,7 +615,6 @@ export function JobDetail() {
             ) : (
               <p className="muted">
                 {t("timezone")}: {zone}
-                {zone !== job.time_zone && ` · ${job.time_zone}`}
               </p>
             )}
             {sessions.length > 0 && (
@@ -610,20 +625,21 @@ export function JobDetail() {
                       <CalendarDays size={18} aria-hidden="true" />
                       <div>
                         <strong>
-                          {dateTime(s.starts_at, i18n.language, zone)}
+                          {dateTimeRange(
+                            s.starts_at,
+                            s.ends_at,
+                            i18n.language,
+                            zone,
+                          )}
                         </strong>
-                        <span>
-                          {t("end")}: {dateTime(s.ends_at, i18n.language, zone)}
-                        </span>
                         {zone !== job.time_zone && (
                           <small>
-                            {dateTime(
+                            {dateTimeRange(
                               s.starts_at,
+                              s.ends_at,
                               i18n.language,
                               job.time_zone,
-                            )}{" "}
-                            –{" "}
-                            {dateTime(s.ends_at, i18n.language, job.time_zone)}
+                            )}
                             {" · "}
                             {job.time_zone}
                           </small>
@@ -654,7 +670,12 @@ export function JobDetail() {
               ) : (
                 <div className="job-terms-fee">
                   <p className="eyebrow">
-                    {i18n.getFixedT(i18n.language, "platform")("lecturerShare")}
+                    {!ownClaim && canManageStaffJob
+                      ? lifeText("offeredLecturerFee")
+                      : i18n.getFixedT(
+                          i18n.language,
+                          "platform",
+                        )("lecturerShare")}
                   </p>
                   <div className="amount">
                     {terms.total_amount === null
@@ -797,6 +818,11 @@ export function JobDetail() {
           )}
         </div>
         <div className="section-stack job-detail-sections">
+          {ordinaryJob && permissions.data?.includes("jobs.manage") && (
+            <div className="panel job-detail-disclosures">
+              <JobPricingPanel job={job} openOnLink />
+            </div>
+          )}
           {(description.trim() || trainingBlock || !companyDispatchOnly) && (
             <section className="panel job-detail-description">
               {description.trim() && (

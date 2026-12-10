@@ -6,6 +6,7 @@ import i18n from "../../lib/i18n";
 
 const en = {
   deliveryPeriod: "Delivery period",
+  offeredLecturerFee: "Offered lecturer fee",
   correctAssignment: "Correct dates and fees",
   manageAttachments: "Manage job attachments",
   scheduleLocked:
@@ -112,6 +113,7 @@ const en = {
 };
 const de: typeof en = {
   deliveryPeriod: "Durchführungszeitraum",
+  offeredLecturerFee: "Angebotenes Dozierendenhonorar",
   correctAssignment: "Termine und Honorar korrigieren",
   manageAttachments: "Auftragsdateien verwalten",
   scheduleLocked:

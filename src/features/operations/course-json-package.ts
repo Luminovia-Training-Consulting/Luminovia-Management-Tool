@@ -227,13 +227,13 @@ const offer = z
           .uuid()
           .optional()
           .describe(
-            "Destination lecturer account ID for a reviewed internal assignment.",
+            "Destination lecturer account ID for a reviewed direct assignment.",
           ),
       })
       .nullable()
       .optional()
       .describe(
-        "Optional lecturer. Portable files can specify just the exact display name. An internal assignment can also identify the destination account.",
+        "Optional lecturer. Portable files can specify just the exact display name. A reviewed direct assignment can also identify the destination account.",
       ),
     pricing: z
       .strictObject({
@@ -266,13 +266,6 @@ const offer = z
       .optional(),
   })
   .superRefine((entry, context) => {
-    if (entry.assignee?.account_id && entry.audience !== "company")
-      context.addIssue({
-        code: "custom",
-        path: ["assignee", "account_id"],
-        message:
-          "A destination account ID is only supported for internal offers.",
-      });
     const pricing = entry.pricing;
     if (
       pricing &&

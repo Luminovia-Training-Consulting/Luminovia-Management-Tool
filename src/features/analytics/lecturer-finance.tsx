@@ -6,13 +6,19 @@ import {
   type FormEvent,
   type ReactNode,
 } from "react";
-import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
+import {
+  useInfiniteQuery,
+  useQuery,
+  type InfiniteData,
+  type UseInfiniteQueryResult,
+} from "@tanstack/react-query";
 import { DateTime } from "luxon";
-import { Link } from "react-router-dom";
+import { Link, useLocation } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import { ErrorState, Field, Loading, Notice } from "../../components/common";
 import { Button } from "../../components/ui/button";
 import { dateTimeRange, money, validZone } from "../../lib/dates";
+import { isDatabasePermissionDenied } from "../../lib/database-errors";
 import { useOnline } from "../../lib/online";
 import { profileQuery } from "../../lib/queries";
 import { canRetryNextPage } from "../../lib/paged-read";
@@ -24,13 +30,19 @@ import {
 } from "./lecturer-finance-api";
 import { LecturerFinanceExport } from "./lecturer-finance-export";
 import {
+  lecturerFinanceNavigation,
+  type LecturerFinanceNavigation,
+} from "./lecturer-finance-navigation";
+import {
   visibleLecturerFinance,
   visibleLecturerFinanceAssignments,
   type StaffLecturerFinanceAccount,
+  type StaffLecturerFinanceAssignmentPage,
   type StaffLecturerFinanceReport,
 } from "./lecturer-finance-schema";
 import {
   analyticsPreset,
+  analyticsUntil,
   reportDateLabel,
   type AnalyticsPeriod,
   type AnalyticsPreset,
@@ -138,34 +150,40 @@ function LecturerFinanceData({
 
   return (
     <>
-      <Totals
-        items={[
-          { label: t("assignments"), value: number.format(totals.assignments) },
-          { label: t("sessions"), value: number.format(totals.sessions) },
-          {
-            label: t("teachingTime"),
-            value: hours.format(totals.teaching_minutes / 60),
-          },
-        ]}
-      />
-      <MonthlyTable
-        label={t("monthlyTeaching")}
-        headings={[
-          t("month"),
-          t("assignments"),
-          t("sessions"),
-          t("teachingTime"),
-        ]}
-      >
-        {months.map((row, i) => (
-          <tr key={row.month}>
-            <th scope="row">{monthLabels[i]}</th>
-            <td>{number.format(row.assignments)}</td>
-            <td>{number.format(row.sessions)}</td>
-            <td>{hours.format(row.teaching_minutes / 60)}</td>
-          </tr>
-        ))}
-      </MonthlyTable>
+      <section className="panel" aria-labelledby="lecturer-monthly-workload">
+        <h3 id="lecturer-monthly-workload">{t("monthlyWorkload")}</h3>
+        <Totals
+          items={[
+            {
+              label: t("assignments"),
+              value: number.format(totals.assignments),
+            },
+            { label: t("sessions"), value: number.format(totals.sessions) },
+            {
+              label: t("teachingTime"),
+              value: hours.format(totals.teaching_minutes / 60),
+            },
+          ]}
+        />
+        <MonthlyTable
+          label={t("monthlyTeaching")}
+          headings={[
+            t("month"),
+            t("assignments"),
+            t("sessions"),
+            t("teachingTime"),
+          ]}
+        >
+          {months.map((row, i) => (
+            <tr key={row.month}>
+              <th scope="row">{monthLabels[i]}</th>
+              <td>{number.format(row.assignments)}</td>
+              <td>{number.format(row.sessions)}</td>
+              <td>{hours.format(row.teaching_minutes / 60)}</td>
+            </tr>
+          ))}
+        </MonthlyTable>
+      </section>
       {totals.currencies.map((entry) => (
         <section
           key={entry.currency}
@@ -253,22 +271,19 @@ function LecturerFinanceData({
 
 /** Load named assignment pages independently of monthly reporting and keep their money basis explicit. */
 function LecturerFinanceAssignments({
-  actor,
-  lecturer,
-  period,
+  assignments,
   zone,
   allowGross,
+  navigation,
 }: {
-  actor: string;
-  lecturer: string;
-  period: AnalyticsPeriod;
+  assignments: UseInfiniteQueryResult<
+    InfiniteData<StaffLecturerFinanceAssignmentPage>
+  >;
   zone: string;
   allowGross: boolean;
+  navigation: LecturerFinanceNavigation | null;
 }) {
   const { t, i18n } = useTranslation("lecturerFinance");
-  const assignments = useInfiniteQuery(
-    staffLecturerFinanceAssignmentsQuery(actor, lecturer, period),
-  );
   // A denied refresh supersedes retained pages. A transient next-page error
   // leaves prior records available while the viewer retries that page.
   const retryNext = canRetryNextPage(assignments);
@@ -283,6 +298,11 @@ function LecturerFinanceAssignments({
     [assignments.data, allowGross, unavailable],
   );
   const summary = pages[0]?.summary;
+  // A null missing-count is the native redaction marker, including when a
+  // previously cached browser capability still says gross values were allowed.
+  const canShowMissingGross =
+    allowGross &&
+    summary?.currencies.some((entry) => entry.missing_gross !== null);
   const items = pages.flatMap((page) => page.items);
   const locale = i18n.resolvedLanguage ?? i18n.language;
   const number = new Intl.NumberFormat(locale);
@@ -336,7 +356,7 @@ function LecturerFinanceAssignments({
                   ? []
                   : [
                       {
-                        label: t("gross"),
+                        label: t("assignmentGross"),
                         value: moneyText(entry.gross, entry.currency),
                       },
                     ]),
@@ -344,7 +364,7 @@ function LecturerFinanceAssignments({
                   ? []
                   : [
                       {
-                        label: t("platform"),
+                        label: t("assignmentPlatform"),
                         value: moneyText(entry.platform, entry.currency),
                       },
                     ]),
@@ -371,7 +391,13 @@ function LecturerFinanceAssignments({
               <div className="analytics-section-heading">
                 <h4>
                   {item.job_id ? (
-                    <Link className="text-link" to={`/jobs/${item.job_id}`}>
+                    <Link
+                      className="text-link"
+                      state={
+                        navigation ? { lecturerFinance: navigation } : undefined
+                      }
+                      to={`/jobs/${item.job_id}`}
+                    >
                       {item.title}
                     </Link>
                   ) : (
@@ -394,16 +420,24 @@ function LecturerFinanceAssignments({
                       <dt>{t("assignmentFee")}</dt>
                       <dd>{moneyText(item.confirmed_fee, item.currency)}</dd>
                     </div>
-                    {item.gross !== null && (
+                    {(item.gross !== null || canShowMissingGross) && (
                       <div>
-                        <dt>{t("gross")}</dt>
-                        <dd>{moneyText(item.gross, item.currency)}</dd>
+                        <dt>{t("assignmentGross")}</dt>
+                        <dd>
+                          {item.gross === null
+                            ? t("amountNotRecorded")
+                            : moneyText(item.gross, item.currency)}
+                        </dd>
                       </div>
                     )}
-                    {item.platform !== null && (
+                    {(item.platform !== null || canShowMissingGross) && (
                       <div>
-                        <dt>{t("platform")}</dt>
-                        <dd>{moneyText(item.platform, item.currency)}</dd>
+                        <dt>{t("assignmentPlatform")}</dt>
+                        <dd>
+                          {item.platform === null
+                            ? t("amountNotRecorded")
+                            : moneyText(item.platform, item.currency)}
+                        </dd>
                       </div>
                     )}
                   </dl>
@@ -451,16 +485,30 @@ export default function LecturerFinance({
 }) {
   const { t, i18n } = useTranslation("lecturerFinance");
   const { t: analytics } = useTranslation("analytics");
+  const { state } = useLocation();
+  const [restored] = useState(() => {
+    const selection = lecturerFinanceNavigation(
+      state?.lecturerFinance,
+      actor,
+      boundary,
+    );
+    return selection && analyticsUntil(selection) ? selection : null;
+  });
   const online = useOnline();
   // The shell already owns the profile request. Subscribe here without a second network read.
   const profile = useQuery({ ...profileQuery(actor), enabled: false });
   const [search, setSearch] = useState("");
-  const [account, setAccount] = useState<StaffLecturerFinanceAccount>();
+  const [account, setAccount] = useState<
+    StaffLecturerFinanceAccount | undefined
+  >(() => (restored ? { id: restored.lecturer, display_name: "" } : undefined));
   const [preset, setPreset] = useState<AnalyticsPreset>("around");
   const [customPeriod, setCustomPeriod] = useState<AnalyticsPeriod | null>(
-    null,
+    () =>
+      restored ? { from: restored.from, through: restored.through } : null,
   );
-  const [choosingCustomDates, setChoosingCustomDates] = useState(false);
+  const [choosingCustomDates, setChoosingCustomDates] = useState(
+    restored !== null,
+  );
   useEffect(onReady, [onReady]);
   const profileZone = profile.data?.time_zone ?? "UTC";
   const period =
@@ -483,11 +531,27 @@ export default function LecturerFinance({
     enabled: online && reportOptions.enabled,
     select: (data) => visibleLecturerFinance(data, allowGross),
   });
+  const assignmentOptions = staffLecturerFinanceAssignmentsQuery(
+    actor,
+    account?.id ?? "",
+    period,
+  );
+  const assignmentPages = useInfiniteQuery({
+    ...assignmentOptions,
+    enabled: online && assignmentOptions.enabled,
+  });
+  // Both projections use the same permission. A fresh denial for one must
+  // also hide the other, even if its query still holds authorised data.
+  const permissionDenied =
+    isDatabasePermissionDenied(report.error) ||
+    isDatabasePermissionDenied(assignmentPages.error);
   const accountOptions = accounts.data ?? [];
+  const namedAccount =
+    !permissionDenied && report.isSuccess ? report.data.lecturer : account;
   // A new name search does not silently change the displayed account.
   const choices =
-    account && !accountOptions.some(({ id }) => id === account.id)
-      ? [account, ...accountOptions]
+    namedAccount && !accountOptions.some(({ id }) => id === namedAccount.id)
+      ? [namedAccount, ...accountOptions]
       : accountOptions;
   const duplicateNames = new Set(
     choices
@@ -568,7 +632,7 @@ export default function LecturerFinance({
                 <option key={id} value={id}>
                   {duplicateNames.has(display_name)
                     ? `${display_name} · ${id.slice(0, 8)}`
-                    : display_name}
+                    : display_name || t("account")}
                 </option>
               ))}
             </select>
@@ -593,11 +657,19 @@ export default function LecturerFinance({
           />
         )}
       </section>
-      {account && report.isPending && <Loading />}
-      {account && report.isError && (
+      {permissionDenied && (
+        <ErrorState
+          retry={() => {
+            void report.refetch();
+            void assignmentPages.refetch();
+          }}
+        />
+      )}
+      {!permissionDenied && account && report.isPending && <Loading />}
+      {!permissionDenied && account && report.isError && (
         <ErrorState retry={() => void report.refetch()} />
       )}
-      {report.isSuccess && (
+      {!permissionDenied && report.isSuccess && (
         <section className="panel">
           <div className="analytics-section-heading">
             <div>
@@ -642,16 +714,19 @@ export default function LecturerFinance({
           )}
         </section>
       )}
-      {account && (
+      {!permissionDenied && account && (
         <LecturerFinanceAssignments
-          actor={actor}
-          lecturer={account.id}
-          period={period}
+          assignments={assignmentPages}
           zone={report.data?.time_zone ?? profileZone}
           allowGross={allowGross}
+          navigation={
+            boundary
+              ? { actor, boundary, lecturer: account.id, ...period }
+              : null
+          }
         />
       )}
-      {report.isSuccess && hasData && (
+      {!permissionDenied && report.isSuccess && hasData && (
         <LecturerFinanceData
           key={report.data.lecturer.id}
           report={report.data}

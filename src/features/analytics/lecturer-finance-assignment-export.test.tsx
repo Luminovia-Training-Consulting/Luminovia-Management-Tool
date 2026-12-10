@@ -129,23 +129,51 @@ async function readFile() {
   });
 }
 
-function respondWithDetails(lastPage = last) {
+function respondWithDetails({
+  lastPage = last,
+  revokeOnLastPage,
+}: {
+  lastPage?: StaffLecturerFinanceAssignmentPage;
+  revokeOnLastPage?: "gross" | "finance";
+} = {}) {
+  let revoked = false;
+  // A grant can change without altering the authenticated session. The last
+  // page can have been authorised just before the broader finance grant ends.
+  function read(name: string, laterPage: boolean) {
+    if (name === "staff_lecturer_finance_report") {
+      if (revoked && revokeOnLastPage === "finance")
+        return { data: null, error: { code: "42501" }, status: 403 };
+      return {
+        data: { ...report, can_gross: !revoked },
+        error: null,
+        status: 200,
+      };
+    }
+    if (!laterPage) return { data: first, error: null, status: 200 };
+    revoked = revokeOnLastPage !== undefined;
+    return {
+      data:
+        revokeOnLastPage === "gross"
+          ? {
+              ...lastPage,
+              items: lastPage.items.map((row) => ({
+                ...row,
+                gross: null,
+                platform: null,
+              })),
+            }
+          : lastPage,
+      error: null,
+      status: 200,
+    };
+  }
   rpc.mockImplementation(
     (name: string, args: { p_after_claim_id?: string }) => ({
       setHeader: (...header: unknown[]) => {
         setHeader(...header);
         return {
           abortSignal: () =>
-            Promise.resolve({
-              data:
-                name === "staff_lecturer_finance_report"
-                  ? report
-                  : args.p_after_claim_id
-                    ? lastPage
-                    : first,
-              error: null,
-              status: 200,
-            }),
+            Promise.resolve(read(name, Boolean(args.p_after_claim_id))),
         };
       },
     }),
@@ -171,12 +199,17 @@ it("reads all pages with the verified bearer and exports safe named rows with or
   expect(csv).toContain('"390.25"');
   expect(csv).toContain(last.items[0].title);
   expect(csv).toContain('"100.00"');
-  expect(rpc).toHaveBeenLastCalledWith("staff_lecturer_finance_assignments", {
+  expect(rpc).toHaveBeenNthCalledWith(2, "staff_lecturer_finance_assignments", {
     p_lecturer_id: lecturer.id,
     p_from: period.from,
     p_until: period.through,
     p_after_at: first.next_cursor?.at,
     p_after_claim_id: first.next_cursor?.claim_id,
+  });
+  expect(rpc).toHaveBeenLastCalledWith("staff_lecturer_finance_report", {
+    p_lecturer_id: lecturer.id,
+    p_from: period.from,
+    p_until: period.through,
   });
   expect(getSession).toHaveBeenCalledTimes(2);
   expect(setHeader.mock.calls).toEqual(
@@ -214,7 +247,35 @@ it("preserves every named course in JSON and redacts gross from item and currenc
 });
 
 it("reports a changed course selection instead of releasing an incomplete file", async () => {
-  respondWithDetails({ ...last, items: [] });
+  respondWithDetails({ lastPage: { ...last, items: [] } });
+  open(true);
+  await userEvent.click(screen.getByRole("button", { name: "Download CSV" }));
+  expect(await screen.findByRole("alert")).toHaveTextContent(
+    "The export could not be created.",
+  );
+  expect(saveBlob).not.toHaveBeenCalled();
+  expect(getSession).toHaveBeenCalledOnce();
+});
+
+it("applies the gross grant checked after pagination to all courses and their summary", async () => {
+  respondWithDetails({ revokeOnLastPage: "gross" });
+  open(true);
+  await userEvent.click(screen.getByRole("button", { name: "Download JSON" }));
+  const { report, assignments } = JSON.parse(await readFile());
+  expect(report.can_gross).toBe(false);
+  expect(assignments.items).toMatchObject([
+    { title: first.items[0].title, gross: null, platform: null },
+    { title: last.items[0].title, gross: null, platform: null },
+  ]);
+  expect(assignments.summary.currencies[0]).toMatchObject({
+    gross: null,
+    platform: null,
+    missing_gross: null,
+  });
+});
+
+it("does not release earlier pages when staff finance access expires before file creation", async () => {
+  respondWithDetails({ revokeOnLastPage: "finance" });
   open(true);
   await userEvent.click(screen.getByRole("button", { name: "Download CSV" }));
   expect(await screen.findByRole("alert")).toHaveTextContent(

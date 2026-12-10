@@ -164,10 +164,19 @@ export function LecturerFinanceExport({
   const online = useOnline();
   const [deliveryFailed, setDeliveryFailed] = useState(false);
   const download = useFinanceReportExport(actor, boundary, async (access) => {
-    const [freshReport, assignments] = await Promise.all([
-      readStaffLecturerFinanceReport(lecturer, period, access),
-      readAllStaffLecturerFinanceAssignments(lecturer, period, access),
-    ]);
+    const assignments = await readAllStaffLecturerFinanceAssignments(
+      lecturer,
+      period,
+      access,
+    );
+    access.signal.throwIfAborted();
+    // The final report read checks current finance and gross access after
+    // pagination, including grant changes within the same native session.
+    const freshReport = await readStaffLecturerFinanceReport(
+      lecturer,
+      period,
+      access,
+    );
     const report = visibleLecturerFinance(freshReport, allowGross);
     return {
       report,

@@ -39,7 +39,10 @@ await withTestDatabase("staff_lecturer_finance", async ({ sql, actor }) => {
       insert into public.assignment_sessions(claim_id,lecturer_id,starts_at,ends_at)
       values (${q(claim)},${q(owner)},${q(from)},${q(until)});`);
     if (gross !== undefined) {
-      await sql(`insert into private.claim_revenue_ledger(claim_id,job_id,organisation_id,lecturer_id,gross_amount,gross_total_amount,platform_percent,platform_total_amount,lecturer_net_amount,lecturer_net_total_amount,currency)
+      await sql(`insert into private.job_commission_offers(job_id,organisation_id,gross_amount,gross_total_amount,platform_percent,platform_total_amount,
+          lecturer_net_amount,lecturer_net_total_amount,currency,pricing_mode)
+        values (${q(job)},${q(organisation)},${gross},${gross},50,${gross-amount},${amount},${amount},${q(currency)},'legacy');
+        insert into private.claim_revenue_ledger(claim_id,job_id,organisation_id,lecturer_id,gross_amount,gross_total_amount,platform_percent,platform_total_amount,lecturer_net_amount,lecturer_net_total_amount,currency)
         values (${q(claim)},${q(job)},${q(organisation)},${q(owner)},${gross},${gross},50,${gross-amount},${amount},${amount},${q(currency)});`);
     }
     return claim;
@@ -224,8 +227,8 @@ await withTestDatabase("staff_lecturer_finance", async ({ sql, actor }) => {
   }
   assert.deepEqual(amounts(managerSummary.totals,"EUR"),[100.25,118,50,67]);
 
-  // An accepted amendment governs the current fee. The original amount and
-  // platform share still come from the separate immutable revenue snapshot.
+  // Named course amounts follow the accepted accounting split. The first-day
+  // monthly aggregate still reads the original immutable revenue snapshot.
   const amendment = randomUUID();
   const original = q('{"amount":100.25,"total_amount":100.25,"currency":"EUR","rate_unit":"fixed_total"}');
   const accepted = q('{"amount":124.50,"total_amount":124.50,"currency":"EUR","rate_unit":"fixed_total"}');
@@ -235,8 +238,15 @@ await withTestDatabase("staff_lecturer_finance", async ({ sql, actor }) => {
       ${original},${accepted},'fixture');
     insert into private.assignment_amendments(claim_id,change_id,version,original,accepted,manager_id,lecturer_id)
     values (${q(claim)},${q(amendment)},1,${original},${accepted},${q(admin)},${q(lecturer)});`);
-  const amended = (await courses(admin,"2026-04-02","2026-04-02")).items.find(({ claim_id }) => claim_id === claim);
-  assert.deepEqual([amended.confirmed_fee,amended.gross,amended.platform],["124.50","170.25","70.00"]);
+  const amendedReport = await courses(admin,"2026-04-02","2026-04-02");
+  const amended = amendedReport.items.find(({ claim_id }) => claim_id === claim);
+  const amendedDetails = [amended.confirmed_fee,amended.gross,amended.platform];
+  const commissionAmounts = await actor(admin,`select jsonb_build_array(lecturer_net_total_amount::text,
+    gross_total_amount::text,platform_total_amount::text) from public.commission_report(null) where claim_id=${q(claim)};`).then(JSON.parse);
+  assert.deepEqual(amendedDetails,["124.50","170.25","45.75"]);
+  assert.deepEqual(amendedDetails,commissionAmounts);
+  assert.equal(readMoney(amendedReport.summary,"EUR").platform,"45.75");
+  assert.equal(readMoney((await report(admin)).totals,"EUR").platform,"70.00");
   assert.equal(await sql(`select total_amount from public.job_claims where id=${q(claim)}`),"100.25");
 
   await sql("delete from public.role_permissions where role='management' and permission='jobs.manage'");

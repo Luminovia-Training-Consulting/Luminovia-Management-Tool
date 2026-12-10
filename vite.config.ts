@@ -381,6 +381,8 @@ export default defineConfig(({ mode }) => {
             "**/revenue-forecast-*.js",
             // Selected-session cover validates live finance and availability.
             "**/partial-replacement-*.{js,css}",
+            // Direct allocation opens an online review only from its trigger.
+            "**/manual-assignment-dialog-????????.js",
             // These private LMS workflows require a live session and load on entry.
             "**/portfolio-*.js",
             "**/peer-feedback-*.js",

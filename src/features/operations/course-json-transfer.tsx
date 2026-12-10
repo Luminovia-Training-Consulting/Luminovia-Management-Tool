@@ -216,7 +216,8 @@ function CourseJsonImportDialog({
     ? (attempt.organisationId ?? withoutCompany)
     : destination || companyDestination?.id || suggestedCompany?.id || "";
   const canChooseLecturer =
-    !companyOnly && canManageOffers && sourceOffer?.audience === "company";
+    !companyOnly && canManageOffers && Boolean(sourceOffer);
+  const isMarketplace = sourceOffer?.audience === "marketplace";
   const selectedLecturer =
     canChooseLecturer && lecturerOverride?.company === selectedCompany
       ? lecturerOverride.account
@@ -739,10 +740,17 @@ function CourseJsonImportDialog({
                     key={selectedCompany}
                     id={`${prefix}-lecturer`}
                     actor={session.user.id}
-                    organisationIds={destinationValid ? [selectedCompany] : []}
+                    organisationIds={
+                      destinationValid && !isMarketplace
+                        ? [selectedCompany]
+                        : []
+                    }
+                    marketplaceOrganisationIds={
+                      destinationValid && isMarketplace ? [selectedCompany] : []
+                    }
                     selected={selectedLecturer}
                     hasSourceLecturer={Boolean(sourceOffer?.assignee)}
-                    blocked={!destinationValid}
+                    blocked={destinationValid ? undefined : "company"}
                     disabled={!online || busy || Boolean(attempt)}
                     onSelect={(account) => {
                       setLecturerOverride(

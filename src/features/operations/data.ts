@@ -79,6 +79,37 @@ export const companyLecturersQuery = (actor: string, organisation: string) =>
     },
   });
 
+const marketplaceLecturerCandidates = z
+  .array(z.object({ id: z.uuid(), display_name: z.string() }))
+  .max(30);
+
+/** Load a bounded name-and-ID projection for the current staff sign-in and destination set. */
+export const courseJsonMarketplaceLecturersQuery = (
+  actor: string,
+  organisations: readonly string[],
+  search: string,
+) =>
+  queryOptions({
+    queryKey: [
+      "course-json-marketplace-lecturers",
+      actor,
+      organisations,
+      search,
+    ],
+    queryFn: async ({ signal }) => {
+      const { data, error } = await db()
+        .rpc("course_json_marketplace_lecturer_candidates", {
+          p_organisation_ids: organisations,
+          p_search: search,
+          p_limit: 30,
+        })
+        .abortSignal(signal);
+      if (error) throw error;
+      return marketplaceLecturerCandidates.parse(data);
+    },
+    retry: false,
+  });
+
 /** Business contact in its separately authorized organization context. */
 export interface Contact {
   id: string;

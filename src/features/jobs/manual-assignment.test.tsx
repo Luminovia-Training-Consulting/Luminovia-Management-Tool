@@ -5,7 +5,7 @@ import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MemoryRouter } from "react-router-dom";
 import { ManualAssignment } from "./manual-assignment";
-import "../../lib/i18n";
+import i18n from "../../lib/i18n";
 
 const state = vi.hoisted(() => ({ rpc: vi.fn() }));
 vi.mock("../../lib/supabase", () => ({ db: () => ({ rpc: state.rpc }) }));
@@ -13,55 +13,59 @@ vi.mock("../auth/auth-context", () => ({
   useAuth: () => ({ session: { user: { id: "admin" } } }),
 }));
 afterEach(cleanup);
-beforeEach(() => {
+beforeEach(async () => {
+  await i18n.changeLanguage("de");
   state.rpc.mockReset();
 });
+
+/** Use the native builder shape so candidate queries can consume AbortSignal. */
+const candidateRead = (data: unknown) => ({
+  abortSignal: () => Promise.resolve({ error: null, data }),
+});
+
 it("submits the exact lecturer and reviewed version; keeps dialog pending until online confirmation", async () => {
   let resolve!: (value: unknown) => void;
   const pending = new Promise((r) => (resolve = r));
-  state.rpc.mockImplementation(async (name: string) =>
+  state.rpc.mockImplementation((name: string) =>
     name === "manual_assignment_candidates"
-      ? {
-          error: null,
-          data: [
-            {
-              id: "teacher-a",
-              name: "Fictional Teacher",
-              eligibility: "eligible",
-              terms_version: 1000021,
-              match_reasons: ["format", "weekdays"],
-              quote: { amount: 200, total_amount: 400, currency: "EUR" },
-            },
-            {
-              id: "busy",
-              name: "Busy teacher",
-              eligibility: "conflict",
-              terms_version: 1000021,
-              quote: null,
-            },
-            {
-              id: "agreement-missing",
-              name: "Teacher without agreement",
-              eligibility: "prerequisite_missing",
-              terms_version: 1000021,
-              quote: null,
-            },
-            {
-              id: "outside-audience",
-              name: "Teacher outside audience",
-              eligibility: "not_eligible",
-              terms_version: 1000021,
-              quote: null,
-            },
-            {
-              id: "exception",
-              name: "Teacher with possible exception",
-              eligibility: "exception_available",
-              terms_version: 1000021,
-              quote: { amount: 200, total_amount: 400, currency: "EUR" },
-            },
-          ],
-        }
+      ? candidateRead([
+          {
+            id: "teacher-a",
+            name: "Fictional Teacher",
+            eligibility: "eligible",
+            terms_version: 1000021,
+            match_reasons: ["format", "weekdays"],
+            quote: { amount: 200, total_amount: 400, currency: "EUR" },
+          },
+          {
+            id: "busy",
+            name: "Busy teacher",
+            eligibility: "conflict",
+            terms_version: 1000021,
+            quote: null,
+          },
+          {
+            id: "agreement-missing",
+            name: "Teacher without agreement",
+            eligibility: "prerequisite_missing",
+            terms_version: 1000021,
+            quote: null,
+          },
+          {
+            id: "outside-audience",
+            name: "Teacher outside audience",
+            eligibility: "not_eligible",
+            terms_version: 1000021,
+            quote: null,
+          },
+          {
+            id: "exception",
+            name: "Teacher with possible exception",
+            eligibility: "exception_available",
+            terms_version: 1000021,
+            quote: { amount: 200, total_amount: 400, currency: "EUR" },
+          },
+        ])
       : pending,
   );
   const client = new QueryClient({
@@ -131,30 +135,40 @@ it("submits the exact lecturer and reviewed version; keeps dialog pending until 
   client.clear();
 });
 
-it("keeps replacement open and shows the agreement block when eligibility changes", async () => {
-  let eligibility = "eligible";
-  state.rpc.mockImplementation(async (name: string) => {
+it("shows the replacement refusal immediately while availability is rechecked", async () => {
+  let replacementAttempted = false;
+  let resolveCandidates!: (value: unknown) => void;
+  const pendingAvailability = new Promise(
+    (resolve) => (resolveCandidates = resolve),
+  );
+  const candidate = {
+    id: "teacher-a",
+    name: "Fictional Teacher",
+    eligibility: "eligible",
+    terms_version: 42,
+    quote: { amount: 200, total_amount: 400, currency: "EUR" },
+  };
+  state.rpc.mockImplementation((name: string) => {
     if (name === "job_replacement_candidates")
-      return {
-        error: null,
-        data: [
-          {
-            id: "teacher-a",
-            name: "Fictional Teacher",
-            eligibility,
-            terms_version: 42,
-            quote: { amount: 200, total_amount: 400, currency: "EUR" },
-          },
-        ],
-      };
+      return replacementAttempted
+        ? { abortSignal: () => pendingAvailability }
+        : candidateRead([candidate]);
     if (name !== "replace_job_lecturer")
       throw new Error(`Unexpected request ${name}`);
-    eligibility = "prerequisite_missing";
-    return { data: { status: eligibility }, error: null };
+    replacementAttempted = true;
+    return { data: { status: "prerequisite_missing" }, error: null };
   });
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
+  const reportKey = [
+    "analytics",
+    "admin",
+    "staff",
+    null,
+    { from: "2040-01-01", through: "2040-12-31" },
+  ];
+  client.setQueryData(reportKey, { retained: true });
   const user = userEvent.setup();
   render(
     <QueryClientProvider client={client}>
@@ -191,6 +205,7 @@ it("keeps replacement open and shows the agreement block when eligibility change
     screen.getByRole("dialog", { name: "Previous teacher ersetzen" }),
   ).toBeVisible();
   expect(submit).toBeDisabled();
+  expect(client.getQueryState(reportKey)?.isInvalidated).toBe(false);
   expect(state.rpc).toHaveBeenCalledWith("replace_job_lecturer", {
     p_lecturer_id: "teacher-a",
     p_terms_version: 42,
@@ -199,6 +214,17 @@ it("keeps replacement open and shows the agreement block when eligibility change
     p_claim_id: "previous-claim",
     p_reason: "Fiktiver Grund",
   });
+  await act(async () =>
+    resolveCandidates({
+      data: [{ ...candidate, eligibility: "prerequisite_missing" }],
+      error: null,
+    }),
+  );
+  expect(
+    await screen.findByRole("option", {
+      name: "Fictional Teacher · Passender Vertrag fehlt",
+    }),
+  ).toBeDisabled();
   client.clear();
 });
 
@@ -211,9 +237,9 @@ it("requires review of a revised fee after the server rejects an outdated quote"
     quote: { amount: 200, total_amount: 400, currency: "EUR" },
   };
   state.rpc.mockImplementation(
-    async (name: string, input: { p_terms_version?: number }) => {
+    (name: string, input: { p_terms_version?: number }) => {
       if (name === "manual_assignment_candidates")
-        return { data: [quote], error: null };
+        return candidateRead([quote]);
       if (name !== "manual_assign_job")
         throw new Error(`Unexpected request ${name}`);
       if (input.p_terms_version === 1000021) {
@@ -276,5 +302,114 @@ it("requires review of a revised fee after the server rejects an outdated quote"
     p_terms_version: 1000022,
   });
   expect(writes()[1]?.[1].p_request_id).not.toBe(writes()[0]?.[1].p_request_id);
+  client.clear();
+});
+
+const availableLecturer = {
+  id: "teacher-a",
+  name: "Fictional Teacher",
+  eligibility: "eligible",
+  terms_version: 42,
+  quote: null,
+};
+
+/** Use the ordinary manual assignment dialog with a fresh actor cache. */
+function renderAssignment() {
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+  render(
+    <QueryClientProvider client={client}>
+      <MemoryRouter>
+        <ManualAssignment jobId="job-a" version={7} published />
+      </MemoryRouter>
+    </QueryClientProvider>,
+  );
+  return client;
+}
+
+it("waits for a trimmed search, aborts the obsolete request, and clears the old selection", async () => {
+  await i18n.changeLanguage("en");
+  let abandoned: AbortSignal | undefined;
+  state.rpc.mockImplementation((name, input: { p_search: string }) => {
+    if (name !== "manual_assignment_candidates") throw new Error(name);
+    if (input.p_search === "Busy")
+      return {
+        abortSignal: (signal: AbortSignal) => {
+          abandoned = signal;
+          return new Promise(() => {});
+        },
+      };
+    return candidateRead(input.p_search ? [] : [availableLecturer]);
+  });
+  const client = renderAssignment();
+  const user = userEvent.setup();
+  await user.click(screen.getByRole("button", { name: "Assign lecturer" }));
+  await user.selectOptions(
+    await screen.findByLabelText("Lecturer", { exact: true }),
+    availableLecturer.id,
+  );
+  const search = screen.getByRole("searchbox", { name: "Find lecturers" });
+  const submit = screen.getByRole("button", { name: "Assign complete block" });
+  expect(submit).toBeEnabled();
+  await user.type(search, " Busy ");
+  expect(submit).toBeDisabled();
+  await waitFor(() => expect(abandoned).toBeDefined());
+  await user.clear(search);
+  await user.type(search, " Nobody ");
+  expect(abandoned?.aborted).toBe(true);
+  expect(await screen.findByText("No matching lecturers found.")).toBeVisible();
+  expect(state.rpc.mock.calls.map(([, input]) => input.p_search)).toEqual([
+    "",
+    "Busy",
+    "Nobody",
+  ]);
+  await user.clear(search);
+  expect(await screen.findByLabelText("Lecturer", { exact: true })).toHaveValue(
+    "",
+  );
+  expect(submit).toBeDisabled();
+  client.clear();
+});
+
+it("retries the frozen request after an uncertain response even after closing the dialog", async () => {
+  const writes = vi
+    .fn()
+    .mockResolvedValueOnce({ data: null, error: new Error("Connection lost") })
+    .mockResolvedValueOnce({
+      data: { status: "confirmed", claim_id: "claim-a" },
+      error: null,
+    });
+  state.rpc.mockImplementation((name, input) =>
+    name === "manual_assignment_candidates"
+      ? candidateRead([availableLecturer])
+      : writes(name, input),
+  );
+  const client = renderAssignment();
+  const user = userEvent.setup();
+  const open = screen.getByRole("button", { name: "Dozent:in zuweisen" });
+  await user.click(open);
+  await user.selectOptions(
+    await screen.findByLabelText("Dozent:in"),
+    availableLecturer.id,
+  );
+  await user.click(
+    screen.getByRole("button", { name: "Gesamten Auftrag zuweisen" }),
+  );
+  const retryName = "Dieselbe Zuweisung erneut prüfen";
+  await screen.findByRole("button", { name: retryName });
+  expect(screen.getByLabelText("Dozent:innen suchen")).toBeDisabled();
+  await user.click(screen.getByRole("button", { name: "Schließen" }));
+  const reviewAgain = screen.getByRole("button", {
+    name: "Dozent:in zuweisen",
+  });
+  await waitFor(() => expect(reviewAgain).toHaveFocus());
+  await user.click(reviewAgain);
+  await user.click(await screen.findByRole("button", { name: retryName }));
+  await waitFor(() =>
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument(),
+  );
+  expect(writes).toHaveBeenCalledTimes(2);
+  expect(writes.mock.calls[0]).toEqual(writes.mock.calls[1]);
   client.clear();
 });

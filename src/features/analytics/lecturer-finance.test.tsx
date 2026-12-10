@@ -157,6 +157,7 @@ function open(
       </MemoryRouter>
     </QueryClientProvider>,
   );
+  return query;
 }
 
 function readBlob(blob: Blob) {
@@ -312,7 +313,8 @@ it("keeps paged assignments named and linked only where authorized, and hides re
       "This fee is attributed to the first session, outside these dates.",
     ),
   ).toBeVisible();
-  expect(section.queryByText("Recorded customer prices")).toBeNull();
+  expect(section.queryByText("Recorded customer price")).toBeNull();
+  expect(section.queryByText("Agreed platform share")).toBeNull();
 
   await user.click(
     section.getByRole("button", { name: "Load more assignments" }),
@@ -334,12 +336,95 @@ it("keeps paged assignments named and linked only where authorized, and hides re
   await user.click(
     section.getByRole("button", { name: "Load more assignments" }),
   );
-  await waitFor(() => expect(section.queryByText(assignment.title)).toBeNull());
-  expect(section.queryByText(internalAssignment.title)).toBeNull();
+  await waitFor(() => expect(screen.queryByText(assignment.title)).toBeNull());
+  expect(screen.queryByText(internalAssignment.title)).toBeNull();
   expect(
-    screen.getByRole("heading", { name: lecturer.display_name }),
-  ).toBeVisible();
+    screen.queryByRole("heading", { name: lecturer.display_name }),
+  ).toBeNull();
+  expect(screen.queryByRole("button", { name: "Download CSV" })).toBeNull();
 });
+
+it("hides still-loaded assignment names after the monthly report denies access", async () => {
+  let deny = false;
+  rpc.mockImplementation((name: string) => {
+    if (name === "staff_lecturer_finance_accounts") return respond([lecturer]);
+    if (name === "staff_lecturer_finance_assignments")
+      return respond(assignmentPage);
+    return deny ? respond(null, { code: "42501" }, 403) : respond(report);
+  });
+  const query = open({ gross: true });
+  const picker = await screen.findByRole("combobox", {
+    name: "Lecturer account",
+  });
+  await within(picker).findByRole("option", { name: lecturer.display_name });
+  await userEvent.selectOptions(picker, lecturer.id);
+  expect(
+    await screen.findByRole("link", { name: assignment.title }),
+  ).toBeVisible();
+  expect(
+    await screen.findByRole("region", {
+      name: "Teaching and assignment starts",
+    }),
+  ).toBeVisible();
+
+  deny = true;
+  await act(async () =>
+    query.refetchQueries({
+      queryKey: ["lecturer-finance", session.user.id, lecturer.id],
+      // Keep the assignment query's successful pages cached to exercise cross-query denial.
+      predicate: ({ queryKey }) => !queryKey.includes("assignments"),
+    }),
+  );
+  await waitFor(() =>
+    expect(screen.queryByRole("link", { name: assignment.title })).toBeNull(),
+  );
+  expect(screen.queryByRole("region", { name: "Amounts in EUR" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Download CSV" })).toBeNull();
+  expect(picker).toHaveValue(lecturer.id);
+});
+
+it.each([true, false])(
+  "marks missing billable prices only with a current gross projection (%s)",
+  async (grossProjection) => {
+    rpc.mockImplementation((name: string) => {
+      if (name === "staff_lecturer_finance_accounts")
+        return respond([lecturer]);
+      if (name === "staff_lecturer_finance_assignments")
+        return respond({
+          ...assignmentPage,
+          items: [
+            { ...assignment, gross: null, platform: null },
+            internalAssignment,
+          ],
+          summary: {
+            ...assignmentPage.summary,
+            currencies: [
+              {
+                ...euro,
+                gross: null,
+                platform: null,
+                missing_gross: grossProjection ? 1 : null,
+              },
+            ],
+          },
+        });
+      return respond(report);
+    });
+    open({ gross: true });
+    const picker = await screen.findByRole("combobox", {
+      name: "Lecturer account",
+    });
+    await within(picker).findByRole("option", { name: lecturer.display_name });
+    await userEvent.selectOptions(picker, lecturer.id);
+    const section = within(
+      await screen.findByRole("region", { name: "Assignments in this period" }),
+    );
+    await section.findByText(internalAssignment.title);
+    expect(section.queryAllByText("Not recorded")).toHaveLength(
+      grossProjection ? 2 : 0,
+    );
+  },
+);
 
 it("loads the chosen lecturer and inclusive date range, and exports only fresh authorised figures", async () => {
   const user = userEvent.setup();
@@ -440,7 +525,7 @@ it("aborts the old lecturer export when changing the report selection", async ()
   );
   const { rerender } = render(selection("2026-01-01"));
   await userEvent.click(screen.getByRole("button", { name: "Download JSON" }));
-  await waitFor(() => expect(abortSignal).toHaveBeenCalledTimes(2));
+  await waitFor(() => expect(abortSignal).toHaveBeenCalledOnce());
   rerender(selection("2026-02-01"));
   expect(abortSignal.mock.calls.every(([signal]) => signal.aborted)).toBe(true);
   await act(async () => finish(result));

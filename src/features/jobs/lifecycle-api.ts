@@ -10,6 +10,7 @@ import {
 import { z } from "zod";
 import { db } from "../../lib/supabase";
 import { requireOnline } from "../../lib/online";
+import { matchesFinanceReport } from "../analytics/report-cache";
 
 /** Accessible claim with permitted history and exact reserved/released intervals. */
 export interface LifecycleClaim {
@@ -202,20 +203,6 @@ const allocationQueryPrefixes = new Set<unknown>([
   "teaching-day",
 ]);
 
-const allocationAnalyticsScopes = new Set<unknown>([
-  "personal",
-  "company",
-  "staff",
-]);
-
-/** Allocations update analytic results, while report access and account choices stay current. */
-function matchesAllocationAnalytics(key: QueryKey) {
-  return (
-    (key[0] === "analytics" && allocationAnalyticsScopes.has(key[2])) ||
-    (key[0] === "lecturer-finance" && key[2] !== "accounts")
-  );
-}
-
 /** Refresh connected projections in one batch rather than scanning the cache for each prefix. */
 export async function refreshJobState(
   client: QueryClient,
@@ -224,7 +211,7 @@ export async function refreshJobState(
   await client.invalidateQueries({
     predicate: ({ queryKey }) =>
       allocationQueryPrefixes.has(queryKey[0]) ||
-      matchesAllocationAnalytics(queryKey) ||
+      matchesFinanceReport(queryKey) ||
       alsoMatches?.(queryKey) === true,
   });
 }
