@@ -507,6 +507,11 @@ await withTestDatabase("accounting", async ({ sql, actor }) => {
         q("Fictional bank receipt"), q(randomUUID()),
       ]);
       const booked = await read("accounting_customer_settlement", [q(own)]);
+      assert.equal(booked.invoice_number, staffInvoice.number);
+      assert.deepEqual(booked.invoice_pdf, {
+        document_id: staffInvoice.document_id,
+        document_version_id: staffInvoice.document_version_id,
+      });
       assert.equal(booked.received_total, "33.34");
       assert.deepEqual(booked.payments.map(({ id }) => id), [payment.id]);
       const reversal = await read("reverse_customer_invoice_payment", [
@@ -518,6 +523,8 @@ await withTestDatabase("accounting", async ({ sql, actor }) => {
       assert.equal(scopedSettlement.credit_applications, null);
       assert.equal(scopedSettlement.refunds, null);
       assert.equal(Object.hasOwn(scopedSettlement, "payments"), false);
+      assert.equal(Object.hasOwn(scopedSettlement, "invoice_number"), false);
+      assert.equal(Object.hasOwn(scopedSettlement, "invoice_pdf"), false);
       await assert.rejects(
         rpc(client, "accounting_customer_settlement", [q(own)]),
         /42501/,
@@ -527,6 +534,7 @@ await withTestDatabase("accounting", async ({ sql, actor }) => {
       );
       assert.equal(activeCompanyContact.can_manage, false);
       assert.equal(Object.hasOwn(activeCompanyContact, "payments"), false);
+      assert.equal(Object.hasOwn(activeCompanyContact, "invoice_pdf"), false);
       const staffSettlement = await read("accounting_customer_settlement", [q(own)]);
       assert.equal(staffSettlement.original_total, scopedSettlement.original_total);
       assert.equal(staffSettlement.can_manage, true);

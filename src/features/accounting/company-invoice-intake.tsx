@@ -48,6 +48,7 @@ import {
   intakeStatuses,
   type IntakeCursor,
   type IntakeDecision,
+  type IntakePayload,
   type IntakeRow,
   type IntakeStatus,
 } from "./company-invoice-intake-schema";
@@ -70,6 +71,16 @@ function useIntakeSession() {
 
 const intakeKeys = (actor: string) =>
   ["company-invoice-intake", actor] as const;
+
+/** Treat conflicts reported by PostgreSQL separately from uncertain transport failures. */
+function isIntakeConflict(error: unknown) {
+  return (
+    typeof error === "object" &&
+    error !== null &&
+    "code" in error &&
+    ["40001", "PT409"].includes(String(error.code))
+  );
+}
 
 /** Use the current session, selected company and status for every cursor read. */
 function useIntakePages(
@@ -449,15 +460,20 @@ function SubmissionDialog({
     gcTime: 0,
     retry: false,
     networkMode: "always",
-    mutationFn: async () => {
-      if (!payload || !signature || reviewed !== signature)
-        throw new Error("intake_unreviewed");
+    mutationFn: async (attempt: {
+      payload: IntakePayload;
+      signature: string;
+    }) => {
+      if (reviewed !== attempt.signature) throw new Error("intake_unreviewed");
       return submitInvoiceIntake(
         session,
         company.id,
-        payload,
-        key.forInput(signature),
+        attempt.payload,
+        key.forInput(attempt.signature),
       );
+    },
+    onError(error) {
+      if (isIntakeConflict(error)) setReviewed(null);
     },
     onSuccess() {
       void client.invalidateQueries({ queryKey: intakeKeys(session.user.id) });
@@ -465,6 +481,15 @@ function SubmissionDialog({
     },
   });
   const saving = submission.isPending || upload.isPending || loadingMetadata;
+  const failedCurrentAttempt =
+    submission.isError &&
+    signature !== null &&
+    submission.variables?.signature === signature;
+  const conflict = failedCurrentAttempt && isIntakeConflict(submission.error);
+  const canConfirm = Boolean(
+    online && !saving && !agreements.isFetching && !conflict && signature,
+  );
+  const canSubmit = canConfirm && reviewed === signature;
   const set = (name: keyof typeof formDefaults, value: string) => {
     setReviewed(null);
     setForm((previous) => ({ ...previous, [name]: value }));
@@ -482,8 +507,8 @@ function SubmissionDialog({
         className="stack"
         onSubmit={(event) => {
           event.preventDefault();
-          if (online && !saving && signature && reviewed === signature)
-            submission.mutate();
+          if (canSubmit && payload && signature)
+            submission.mutate({ payload, signature });
         }}
       >
         <CustomerInvoiceMetadata
@@ -706,7 +731,7 @@ function SubmissionDialog({
           <input
             type="checkbox"
             checked={signature !== null && reviewed === signature}
-            disabled={saving || !signature}
+            disabled={!canConfirm}
             onChange={(event) =>
               setReviewed(event.target.checked ? signature : null)
             }
@@ -714,14 +739,28 @@ function SubmissionDialog({
           <span>{t("accounting:confirmDocument")}</span>
         </label>
         {!online && <Notice kind="error">{t("accounting:offline")}</Notice>}
-        {submission.isError && (
-          <Notice kind="error">{t("submissionError")}</Notice>
+        {failedCurrentAttempt && (
+          <Notice kind="error">
+            {t(conflict ? "submissionConflict" : "submissionError")}
+          </Notice>
         )}
         <div className="page-actions">
-          <Button
-            type="submit"
-            disabled={!online || saving || !signature || reviewed !== signature}
-          >
+          {conflict && (
+            <Button
+              type="button"
+              variant="secondary"
+              disabled={!online || saving || agreements.isFetching}
+              onClick={async () => {
+                const refreshed = await agreements.refetch({
+                  cancelRefetch: false,
+                });
+                if (refreshed.isSuccess) submission.reset();
+              }}
+            >
+              {t("refreshAgreements")}
+            </Button>
+          )}
+          <Button type="submit" disabled={!canSubmit}>
             {t("submit")}
           </Button>
         </div>
@@ -884,11 +923,7 @@ function ReviewDialog({
     onSuccess: (decision) => onDecision(decision.status),
   });
   const blocked = !online || review.isPending;
-  const stale =
-    typeof review.error === "object" &&
-    review.error !== null &&
-    "code" in review.error &&
-    ["40001", "PT409"].includes(String(review.error.code));
+  const stale = isIntakeConflict(review.error);
   return (
     <Dialog
       open

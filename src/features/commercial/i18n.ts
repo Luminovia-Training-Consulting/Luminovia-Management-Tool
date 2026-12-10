@@ -159,6 +159,23 @@ const pairs: Record<string, [string, string]> = {
   ],
   invoiceMatches_one: ["{{count}} Rechnung", "{{count}} invoice"],
   invoiceMatches_other: ["{{count}} Rechnungen", "{{count}} invoices"],
+  invoiceMatchesLoaded_one: [
+    "{{count}} Rechnung geladen",
+    "{{count}} invoice loaded",
+  ],
+  invoiceMatchesLoaded_other: [
+    "{{count}} Rechnungen geladen",
+    "{{count}} invoices loaded",
+  ],
+  loadMoreInvoices: ["Weitere Rechnungen laden", "Load more invoices"],
+  invoiceExportLoading: [
+    "Rechnungsexport wird vorbereitet",
+    "Preparing invoice export",
+  ],
+  invoiceExportFailed: [
+    "Der Rechnungsexport konnte nicht vollständig geladen werden. Versuche es erneut.",
+    "The complete invoice export could not be loaded. Try again.",
+  ],
   financeTrends: ["Monatliche Entwicklung", "Monthly trends"],
   earningsTrendSource: [
     "Eigene oder ausdrücklich freigegebene Honorare nach lokalem Terminmonat; Originalwährungen bleiben getrennt.",

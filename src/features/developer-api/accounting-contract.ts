@@ -231,7 +231,7 @@ export const accountingPaths = {
   ),
   "/rest/v1/rpc/accounting_customer_settlement": accountingOperation(
     "accounting_customer_settlement",
-    "Reads a separate net balance for the original customer invoice, including applied credits, actual cash receipts and recorded refunds. Gross-finance staff can also read its append-only payment, application and refund histories. Company access is limited to the invoice totals in its current organisation.",
+    "Reads a separate net balance for the original customer invoice, including applied credits, actual cash receipts and recorded refunds. Gross-finance staff can also read the invoice number, exact PDF identifiers and append-only payment, application and refund histories. PDF download still requires current document access. Company access is limited to the invoice totals in its current organisation.",
     z.strictObject({ p_invoice_id: id }),
     customerSettlementSchema,
   ),

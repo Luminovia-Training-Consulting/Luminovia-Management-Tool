@@ -130,7 +130,8 @@ export const briefingQuery = (actor: string, job: string) =>
       return responseSchema.parse(data) as JobBriefingData;
     },
     retry: (count, error) => !briefingDenied(error) && count < 1,
-    refetchInterval: 30000,
+    refetchInterval: ({ state }) =>
+      briefingDenied(state.error) ? false : 30000,
   });
 
 /** Select only writable fields; view capabilities and response metadata never enter a mutation. */

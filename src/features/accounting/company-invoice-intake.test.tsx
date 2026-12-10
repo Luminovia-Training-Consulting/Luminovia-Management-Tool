@@ -142,6 +142,7 @@ function renderWorkflow(page: "company" | "review") {
 
 it("uses only current company membership and stages a JSON invoice before submitting exact evidence and claims", async () => {
   const user = userEvent.setup();
+  let submissions = 0;
   fake.rpc.mockImplementation((name: string) => {
     if (name === "client_organisations")
       return binding([
@@ -158,8 +159,11 @@ it("uses only current company membership and stages a JSON invoice before submit
           accepted_charge: "100.00",
         },
       ]);
-    if (name === "submit_company_invoice_intake")
+    if (name === "submit_company_invoice_intake") {
+      if (++submissions === 1)
+        return binding(null, { message: "Response unavailable" }, 503);
       return binding({ ...row, total_amount: "100.00", difference_reason: "" });
+    }
     return intakePage([]);
   });
   renderWorkflow("company");
@@ -240,8 +244,24 @@ it("uses only current company membership and stages a JSON invoice before submit
   await user.click(confirmation);
   await user.click(submit);
   expect(
+    await dialog.findByText(
+      "The submission could not be confirmed. Retry with the same details.",
+    ),
+  ).toBeVisible();
+  expect(
+    dialog.queryByRole("button", { name: "Refresh agreements" }),
+  ).not.toBeInTheDocument();
+  expect(confirmation).toBeChecked();
+  expect(submit).toBeEnabled();
+  await user.click(submit);
+  expect(
     await screen.findByText("The invoice was submitted for review."),
   ).toBeVisible();
+  const attempts = fake.rpc.mock.calls.filter(
+    ([name]) => name === "submit_company_invoice_intake",
+  );
+  expect(attempts).toHaveLength(2);
+  expect(attempts[1]).toEqual(attempts[0]);
   expect(fake.rpc).toHaveBeenCalledWith("submit_company_invoice_intake", {
     p_organisation_id: company,
     p_request_id: expect.any(String),
@@ -273,7 +293,7 @@ it("uses only current company membership and stages a JSON invoice before submit
   ).toBe(false);
 });
 
-it("keeps metadata and the verified PDF while replacing unavailable agreements after a refresh", async () => {
+it("recovers from a submission conflict by refreshing agreements in place", async () => {
   const first = {
     claim_id: claim,
     job_id: job,
@@ -283,15 +303,26 @@ it("keeps metadata and the verified PDF while replacing unavailable agreements a
   };
   const second = { ...first, claim_id: request, title: "Second course" };
   let candidates = [first, second];
+  let submissions = 0;
   fake.rpc.mockImplementation((name: string) => {
     if (name === "client_organisations")
       return binding([{ id: company, name: row.organisation_name }]);
     if (name === "company_invoice_intake_candidates")
       return binding(candidates);
-    if (name === "submit_company_invoice_intake") return binding(row);
+    if (name === "submit_company_invoice_intake") {
+      if (++submissions === 1) {
+        candidates = [first];
+        return binding(
+          null,
+          { code: "PT409", message: "Fictional unavailable agreement" },
+          409,
+        );
+      }
+      return binding(row);
+    }
     return intakePage([]);
   });
-  const client = renderWorkflow("company");
+  renderWorkflow("company");
   const user = userEvent.setup();
   await user.click(
     await screen.findByRole("button", { name: "Submit an invoice for review" }),
@@ -319,6 +350,10 @@ it("keeps metadata and the verified PDF while replacing unavailable agreements a
   expect(
     dialog.getByText(/Explain the difference from the agreed amount/),
   ).toBeVisible();
+  await user.type(
+    dialog.getByLabelText("Explanation of a difference"),
+    "Only the first course is on the invoice.",
+  );
   await user.upload(
     dialog.getByLabelText("Invoice PDF"),
     new File(["%PDF-1.6 fictional"], "original.pdf", {
@@ -327,24 +362,29 @@ it("keeps metadata and the verified PDF while replacing unavailable agreements a
   );
   expect(await dialog.findByText("original.pdf")).toBeVisible();
 
-  candidates = [first];
-  await act(() =>
-    client.invalidateQueries({
-      predicate: (query) => query.queryKey.includes("agreements"),
-    }),
-  );
+  const confirmation = dialog.getByRole("checkbox", { name: /I checked.*PDF/ });
+  const submit = dialog.getByRole("button", { name: "Submit invoice" });
+  await user.click(confirmation);
+  await user.click(submit);
+  const refresh = await dialog.findByRole("button", {
+    name: "Refresh agreements",
+  });
+  expect(submit).toBeDisabled();
+  expect(confirmation).not.toBeChecked();
+  expect(submissions).toBe(1);
+  await user.click(refresh);
   const remove = await dialog.findByRole("button", {
     name: "Remove unavailable agreements",
   });
-  expect(dialog.getByRole("button", { name: "Submit invoice" })).toBeDisabled();
+  expect(submit).toBeDisabled();
   await user.click(remove);
   expect(dialog.getByLabelText("Invoice number")).toHaveValue("INV-1");
+  expect(dialog.getByLabelText("Due on")).toHaveValue("2027-02-05");
   expect(dialog.getByLabelText("Recorded invoice total")).toHaveValue("100");
   expect(dialog.getByText("original.pdf")).toBeVisible();
-  const confirmation = dialog.getByRole("checkbox", { name: /I checked.*PDF/ });
   expect(confirmation).not.toBeChecked();
   await user.click(confirmation);
-  await user.click(dialog.getByRole("button", { name: "Submit invoice" }));
+  await user.click(submit);
   expect(
     await screen.findByText("The invoice was submitted for review."),
   ).toBeVisible();
@@ -359,6 +399,7 @@ it("keeps metadata and the verified PDF while replacing unavailable agreements a
     }),
   );
   expect(fake.uploadDocument).toHaveBeenCalledTimes(1);
+  expect(submissions).toBe(2);
 });
 
 it("hides prior company names and rows when a membership refresh is denied", async () => {

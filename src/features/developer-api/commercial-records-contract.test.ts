@@ -23,7 +23,12 @@ const responses = (download: boolean, name: string) =>
 const example = "62861e9a-912d-4a5e-bb72-3909568180ce";
 const time = "2026-11-22T09:30:00+10:00";
 const response = (
-  name: "contract_records" | "invoice_records" | "invoice_payments",
+  name:
+    | "contract_records"
+    | "invoice_records"
+    | "invoice_payments"
+    | "invoice_history"
+    | "invoice_history_overview",
 ) =>
   z.fromJSONSchema(
     responses(true, name)["200"].content["application/json"].schema,
@@ -82,6 +87,23 @@ describe("restricted contract and finance record schemas", () => {
     };
     expect(response("invoice_records").safeParse([record]).success).toBe(true);
     expect(
+      response("invoice_history").safeParse({
+        items: [{ ...record, total_amount: 0, status: "paid" }],
+        next_cursor: {
+          rank: 4,
+          due: record.due_on,
+          id: record.id,
+          created_at: time,
+        },
+      }).success,
+    ).toBe(true);
+    expect(
+      response("invoice_history").safeParse({
+        items: Array.from({ length: 81 }, () => record),
+        next_cursor: null,
+      }).success,
+    ).toBe(false);
+    expect(
       response("invoice_records").safeParse([{ ...record, currency: "USD" }])
         .success,
     ).toBe(true);
@@ -139,6 +161,31 @@ describe("restricted contract and finance record schemas", () => {
       { p_all: false, p_before_at: time, p_before_id: example },
     ])
       expect(request.safeParse(payload).success).toBe(false);
+  });
+
+  it("describes a compact currency overview independently of filtered pages", () => {
+    const totals = {
+      currency: "AUD",
+      invoiced: "100.01",
+      paid: "23.45",
+      outstanding: "76.56",
+    };
+    const recent = { ...totals, month: "2026-11" };
+    const schema = response("invoice_history_overview");
+    expect(
+      schema.safeParse({
+        labels: ["Fictional"],
+        totals: [totals],
+        months: [recent],
+      }).success,
+    ).toBe(true);
+    expect(
+      schema.safeParse({
+        labels: [],
+        totals: [{ ...totals, paid: 23.45 }],
+        months: [],
+      }).success,
+    ).toBe(false);
   });
 
   it("keeps voided payments in the history and documents a bodyless reversal", () => {

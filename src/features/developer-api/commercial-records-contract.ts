@@ -68,3 +68,48 @@ export const invoicePaymentsSchema = z.array(
     void_reason: z.string().nullable(),
   }),
 );
+
+/** History adds only the cursor and keeps invoice records in original currencies. */
+export const invoiceHistoryFiltersSchema = z.strictObject({
+  search: z.string().max(160).optional(),
+  status: z
+    .enum(["", "submitted", "approved", "paid", "rejected", "cancelled"])
+    .optional(),
+  currency: z.enum(["", ...currencyCodes]).optional(),
+  label: z.string().max(50).optional(),
+});
+export const invoiceHistoryCursorSchema = z.strictObject({
+  rank: z.int().min(0).max(5),
+  due: retainedDate,
+  created_at: retainedInstant,
+  id,
+});
+export const invoiceHistoryPageSchema = z.strictObject({
+  items: z
+    .array(
+      invoiceRecordsSchema.element.extend({
+        total_amount: z.number().nonnegative(),
+        created_at: retainedInstant,
+      }),
+    )
+    .max(80),
+  next_cursor: invoiceHistoryCursorSchema.nullable(),
+});
+const decimal = z.string().regex(/^(0|[1-9][0-9]*)(\.[0-9]{1,2})?$/);
+const invoiceOverviewAmounts = z.strictObject({
+  currency,
+  invoiced: decimal,
+  paid: decimal,
+  outstanding: decimal,
+});
+export const invoiceHistoryOverviewSchema = z.strictObject({
+  labels: z.array(z.string()),
+  totals: z.array(invoiceOverviewAmounts).max(currencyCodes.length),
+  months: z
+    .array(
+      invoiceOverviewAmounts.extend({
+        month: z.string().regex(/^[0-9]{4}-(0[1-9]|1[0-2])$/),
+      }),
+    )
+    .max(currencyCodes.length * 12),
+});

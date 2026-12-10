@@ -487,6 +487,8 @@ function CustomerInvoiceForm({
 
 /** Record known payments or immutable reversals; the server locks the invoice
  * and rechecks its current outstanding balance before committing. */
+type PaymentInvoice = Pick<AccountingInvoice, "id" | "number" | "payments">;
+
 function CustomerPaymentForm({
   invoice,
   actor,
@@ -494,7 +496,7 @@ function CustomerPaymentForm({
   onDenied,
   onPending,
 }: {
-  invoice: AccountingInvoice;
+  invoice: PaymentInvoice;
   actor: string;
   onDone: () => void;
   onDenied: () => void;
@@ -793,7 +795,7 @@ export function AccountingPage({
     access.data?.can_manage_customer_invoices === true;
   const [params, setParams] = useSearchParams();
   const requestedInvoice = canManageCustomer
-    ? z.uuid().safeParse(params.get("customerInvoice")).data
+    ? z.uuid().safeParse(params.get("customerInvoice")).data?.toLowerCase()
     : undefined;
   const defaultSource =
     !exportsOnly && scope === "staff" && sources.includes("customer")
@@ -802,15 +804,18 @@ export function AccountingPage({
   const source =
     scope === "personal"
       ? "own"
-      : (selectedSource ?? (requestedInvoice ? "customer" : defaultSource));
+      : requestedInvoice
+        ? "customer"
+        : (selectedSource ?? defaultSource);
   // The company route uses membership and the customer projection even when
   // the same account has fetched platform finance data in another route.
   const requestSource = scope === "company" ? "company" : source;
+  const sourceAllowed = access.isSuccess && sources.includes(source);
   const [selected, setSelected] = useState<string[]>([]);
   const [register, setRegister] = useState(false);
   const [registerPending, setRegisterPending] = useState(false);
   const [paymentPending, setPaymentPending] = useState(false);
-  const [payment, setPayment] = useState<AccountingInvoice | null>(null);
+  const [payment, setPayment] = useState<PaymentInvoice | null>(null);
   const [creditInvoice, setCreditInvoice] = useState<AccountingInvoice | null>(
     null,
   );
@@ -819,6 +824,9 @@ export function AccountingPage({
   const activeSettlement =
     settlementInvoice ??
     (requestedInvoice ? { id: requestedInvoice, number: "" } : null);
+  const showSettlement =
+    Boolean(activeSettlement) && sourceAllowed && source === "customer";
+  const showPayment = Boolean(payment) && canManageCustomer && sourceAllowed;
   const [saved, setSaved] = useState(false);
   const [snapshot, setSnapshot] = useState<{
     id: string;
@@ -827,14 +835,14 @@ export function AccountingPage({
   } | null>(null);
   const [downloadFailed, setDownloadFailed] = useState(false);
   const [denied, setDenied] = useState(false);
-  const sourceAllowed = access.isSuccess && sources.includes(source);
   const invoices = useInfiniteQuery({
     ...accountingInvoicesQuery(actor, requestSource),
-    enabled: sourceAllowed,
+    enabled: sourceAllowed && !requestedInvoice,
   });
   const retryNext = canRetryNextPage(invoices);
   const invoicesFailed = invoices.isError && !retryNext;
-  const invoicesDenied = isDatabasePermissionDenied(invoices.error);
+  const invoicesDenied =
+    !requestedInvoice && isDatabasePermissionDenied(invoices.error);
   if (invoicesDenied && !denied) setDenied(true);
   const pages =
     sourceAllowed && !invoicesFailed ? invoices.data?.pages : undefined;
@@ -892,7 +900,12 @@ export function AccountingPage({
     setPayment(null);
   };
   const pdf = useMutation({
-    mutationFn: (invoice: AccountingInvoice) => {
+    mutationFn: (
+      invoice: Pick<
+        AccountingInvoice,
+        "number" | "document_id" | "document_version_id"
+      >,
+    ) => {
       requireOnline();
       return saveDownload(
         invoice.document_id,
@@ -1038,7 +1051,7 @@ export function AccountingPage({
         </div>
       )}
       {!online && <Notice kind="error">{t("offline")}</Notice>}
-      {saved && <Notice>{t("saved")}</Notice>}
+      {saved && !showSettlement && <Notice>{t("saved")}</Notice>}
       {(exportRecords.isError || downloadFailed || pdf.isError) && (
         <Notice kind="error">{t("error")}</Notice>
       )}
@@ -1090,7 +1103,7 @@ export function AccountingPage({
         </Notice>
       )}
       <div className="accounting-grid">
-        {!sourceAllowed ? (
+        {requestedInvoice ? null : !sourceAllowed ? (
           <ErrorState retry={() => void access.refetch()} />
         ) : invoices.isPending ? (
           <Loading />
@@ -1218,7 +1231,8 @@ export function AccountingPage({
           ))
         )}
       </div>
-      {sourceAllowed &&
+      {!requestedInvoice &&
+        sourceAllowed &&
         (retryNext ? (
           <NextPageError
             retry={loadNextPage}
@@ -1258,11 +1272,11 @@ export function AccountingPage({
       </Dialog>
       <Dialog
         wide
-        open={
-          Boolean(activeSettlement) && sourceAllowed && source === "customer"
-        }
+        open={showSettlement || showPayment}
+        closeDisabled={paymentPending}
         onOpenChange={(open) => {
           if (!open) {
+            setPayment(null);
             setSettlementInvoice(null);
             if (requestedInvoice)
               setParams(
@@ -1275,18 +1289,55 @@ export function AccountingPage({
               );
           }
         }}
-        title={t("customerSettlement")}
-        description={t("customerSettlementHint")}
+        title={t(showPayment ? "payment" : "customerSettlement")}
+        description={t(showPayment ? "paymentHint" : "customerSettlementHint")}
       >
-        {activeSettlement && sourceAllowed && source === "customer" && (
-          <CustomerSettlementPanel
-            key={activeSettlement.id}
-            actor={actor}
-            company={scope === "company"}
-            invoice={activeSettlement}
-            onDenied={() => setDenied(true)}
-          />
-        )}
+        {payment && showPayment ? (
+          <div className="section-stack">
+            {showSettlement && (
+              <Button
+                variant="secondary"
+                autoFocus
+                disabled={paymentPending}
+                onClick={() => setPayment(null)}
+              >
+                {t("backToSettlement")}
+              </Button>
+            )}
+            <CustomerPaymentForm
+              key={payment.id}
+              invoice={payment}
+              actor={actor}
+              onDone={complete}
+              onDenied={() => setDenied(true)}
+              onPending={setPaymentPending}
+            />
+          </div>
+        ) : activeSettlement && showSettlement ? (
+          <>
+            {saved && <Notice>{t("saved")}</Notice>}
+            {pdf.isError && <Notice kind="error">{t("error")}</Notice>}
+            <CustomerSettlementPanel
+              key={activeSettlement.id}
+              actor={actor}
+              company={scope === "company"}
+              invoice={activeSettlement}
+              onDenied={() => setDenied(true)}
+              onOpenPayment={
+                canManageCustomer
+                  ? (invoice) => {
+                      setSaved(false);
+                      setPayment(invoice);
+                    }
+                  : undefined
+              }
+              onDownloadPdf={
+                canManageCustomer ? (invoice) => pdf.mutate(invoice) : undefined
+              }
+              pdfPending={pdf.isPending}
+            />
+          </>
+        ) : null}
       </Dialog>
       <Dialog
         open={Boolean(creditInvoice) && canManageCustomer}
@@ -1303,26 +1354,6 @@ export function AccountingPage({
             actor={actor}
             invoice={creditInvoice}
             onDenied={() => setDenied(true)}
-          />
-        )}
-      </Dialog>
-      <Dialog
-        open={Boolean(payment) && canManageCustomer}
-        closeDisabled={paymentPending}
-        wide
-        onOpenChange={(open) => {
-          if (!open) setPayment(null);
-        }}
-        title={t("payment")}
-        description={t("paymentHint")}
-      >
-        {payment && canManageCustomer && (
-          <CustomerPaymentForm
-            invoice={payment}
-            actor={actor}
-            onDone={complete}
-            onDenied={() => setDenied(true)}
-            onPending={setPaymentPending}
           />
         )}
       </Dialog>

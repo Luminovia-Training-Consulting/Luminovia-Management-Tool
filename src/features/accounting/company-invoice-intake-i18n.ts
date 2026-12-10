@@ -83,9 +83,14 @@ const copy = {
     "The invoice was submitted for review.",
   ],
   submissionError: [
-    "Die Einreichung konnte nicht bestätigt werden. Prüfe Beleg und Vereinbarungen oder lade den aktuellen Stand.",
-    "The submission could not be confirmed. Check the document and agreements or refresh the current records.",
+    "Die Einreichung konnte nicht bestätigt werden. Versuche es mit denselben Daten erneut.",
+    "The submission could not be confirmed. Retry with the same details.",
   ],
+  submissionConflict: [
+    "Rechnungsnummer, Betrag oder ausgewählte Vereinbarungen stimmen nicht mit dem aktuellen Abrechnungsstand überein. Aktualisiere die Vereinbarungen und prüfe die Rechnung.",
+    "The invoice number, amount or selected agreements conflict with the current billing records. Refresh the agreements and check the invoice.",
+  ],
+  refreshAgreements: ["Vereinbarungen aktualisieren", "Refresh agreements"],
   pending: ["In Prüfung", "Pending review"],
   approved: ["Freigegeben", "Approved"],
   rejected: ["Abgelehnt", "Rejected"],

@@ -195,27 +195,42 @@ export function CompanyDecisions({
 /** Include organisation-owned jobs that were created by staff without a request. */
 export function AdditionalCompanyDecisions({
   actor,
+  organisationId,
   excludedJobs,
   zone,
 }: {
   actor: string;
-  excludedJobs: string[];
+  organisationId: string | null;
+  excludedJobs: string[] | null;
   zone: string;
 }) {
   const { t } = useTranslation("platform");
   const jobs = useQuery({
     queryKey: ["company-decision-jobs", actor],
-    queryFn: async () => {
-      const { data, error } = await db().rpc("company_jobs_for_deletion");
-      if (error) throw error;
-      return data as { id: string; title: string; organisation_name: string }[];
+    queryFn: async ({ signal }) => {
+      const { data, error } = await db()
+        .rpc("company_jobs_for_deletion")
+        .abortSignal(signal);
+      if (error || !Array.isArray(data))
+        throw error ?? new Error("Invalid company assignment list");
+      return data as {
+        id: string;
+        title: string;
+        organisation_id: string;
+        organisation_name: string;
+      }[];
     },
   });
-  if (jobs.isPending) return null;
+  // Read in parallel, and distinguish linked jobs after the enquiries finish.
+  if (jobs.isPending || excludedJobs === null) return null;
   if (jobs.isError)
     return <Notice kind="error">{t("companyDecisionFailed")}</Notice>;
   const excluded = new Set(excludedJobs);
-  const additional = jobs.data.filter((job) => !excluded.has(job.id));
+  const additional = jobs.data.filter(
+    (job) =>
+      (!organisationId || job.organisation_id === organisationId) &&
+      !excluded.has(job.id),
+  );
   if (!additional.length) return null;
   return (
     <section>

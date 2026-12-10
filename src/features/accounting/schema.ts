@@ -202,6 +202,10 @@ const customerRefundSchema = z.object({
 export const customerSettlementSchema = z
   .object({
     invoice_id: uuid,
+    invoice_number: z.string().min(1).max(80).optional(),
+    invoice_pdf: z
+      .object({ document_id: uuid, document_version_id: uuid })
+      .optional(),
     currency: accountingCurrency,
     can_manage: z.boolean(),
     original_total: accountingDecimal,
@@ -253,7 +257,10 @@ export const customerSettlementSchema = z
       accountingCents(value.refund_due_total) !== refundable ||
       (value.credit_applications !== null) !== value.can_manage ||
       (value.refunds !== null) !== value.can_manage ||
-      (value.payments !== undefined && !value.can_manage)
+      (!value.can_manage &&
+        (value.payments !== undefined ||
+          value.invoice_number !== undefined ||
+          value.invoice_pdf !== undefined))
     ) {
       context.addIssue({
         code: "custom",

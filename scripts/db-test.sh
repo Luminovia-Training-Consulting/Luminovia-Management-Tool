@@ -26,6 +26,7 @@ node scripts/course-catalogue-json-db-tests.mjs
 node scripts/calendar-json-commands-db-tests.mjs
 node scripts/company-assignment-change-db-tests.mjs
 node scripts/company-invoice-intake-db-tests.mjs
+node scripts/lecturer-invoice-history-db-tests.mjs
 node scripts/course-closeout-followups-db-tests.mjs
 node scripts/course-series-db-tests.mjs
 node scripts/academy-lms-packages-db-tests.mjs

@@ -3,7 +3,7 @@
  * reviewed version; only explicit reload replaces a draft, and errors hide retained reads.
  */
 import { useRequestKey } from "../../lib/request-key";
-import { type FormEvent, useCallback, useState } from "react";
+import { type FormEvent, type ReactNode, useCallback, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { useLocation } from "react-router-dom";
@@ -31,20 +31,53 @@ export function JobBriefing({
   jobId,
   managementHint = false,
   archived = false,
+  deferred = false,
 }: {
   jobId: string;
   managementHint?: boolean;
   archived?: boolean;
+  deferred?: boolean;
 }) {
   const { session } = useAuth();
-  return (
+  const identity = `${session!.user.id}:${jobId}`;
+  const content = (
     <BriefingContent
-      key={`${session!.user.id}:${jobId}`}
+      key={identity}
       actor={session!.user.id}
       jobId={jobId}
       managementHint={managementHint}
       archived={archived}
+      embedded={deferred}
     />
+  );
+  return deferred ? (
+    <OfferBriefingDisclosure key={identity}>{content}</OfferBriefingDisclosure>
+  ) : (
+    content
+  );
+}
+
+/** Load optional offer contacts only during a visit to their disclosure. */
+function OfferBriefingDisclosure({ children }: { children: ReactNode }) {
+  const { t } = useTranslation("jobBriefing");
+  const { hash } = useLocation();
+  const [opened, setOpened] = useState(hash === "#job-briefing");
+  const revealTarget = useCallback(
+    (element: HTMLDetailsElement | null) => {
+      if (element && hash === "#job-briefing") element.open = true;
+    },
+    [hash],
+  );
+  return (
+    <details
+      id="job-briefing"
+      ref={revealTarget}
+      className="panel job-briefing job-detail-disclosure"
+      onToggle={({ currentTarget }) => setOpened(currentTarget.open)}
+    >
+      <summary>{t("title")}</summary>
+      {opened && <div className="job-disclosure-content">{children}</div>}
+    </details>
   );
 }
 
@@ -62,11 +95,13 @@ function BriefingContent({
   jobId,
   managementHint,
   archived,
+  embedded,
 }: {
   actor: string;
   jobId: string;
   managementHint: boolean;
   archived: boolean;
+  embedded: boolean;
 }) {
   const { t } = useTranslation("jobBriefing");
   const { hash } = useLocation();
@@ -91,7 +126,11 @@ function BriefingContent({
   );
   const client = useQueryClient();
   const online = useOnline();
-  const query = useQuery(briefingQuery(actor, jobId));
+  const query = useQuery({
+    ...briefingQuery(actor, jobId),
+    // Reopening an offer section must check whether its contact is still public.
+    refetchOnMount: embedded ? "always" : undefined,
+  });
   const [draft, setDraft] = useState<{
     version: number;
     values: BriefingValues;
@@ -136,18 +175,19 @@ function BriefingContent({
     },
   });
   const deniedNotice = <Notice kind="error">{t("permissionRequired")}</Notice>;
+  const sectionProps = {
+    id: embedded ? undefined : "job-briefing",
+    ref: focusSection,
+    tabIndex: -1,
+    className: embedded ? undefined : "panel job-briefing",
+    "aria-label": t("title"),
+  };
   // React Query may retain the previous success after a failed refresh. Do not render
   // those private contacts or an open editing draft once a current read has failed.
   if (query.isError || briefingDenied(save.error))
     return (
-      <section
-        id="job-briefing"
-        ref={focusSection}
-        tabIndex={-1}
-        className="panel job-briefing"
-        aria-label={t("title")}
-      >
-        <h2>{t("title")}</h2>
+      <section {...sectionProps}>
+        {!embedded && <h2>{t("title")}</h2>}
         {managementHint &&
         (briefingDenied(query.error) || briefingDenied(save.error)) ? (
           deniedNotice
@@ -168,7 +208,8 @@ function BriefingContent({
         </Button>
       </section>
     );
-  if (query.isPending) return managementHint ? <Loading /> : null;
+  if (query.isPending || (embedded && !query.isFetchedAfterMount))
+    return embedded || managementHint ? <Loading /> : null;
   const current = query.data;
   const href = briefingWebUrl(current.reference_url);
   const hasReference = Boolean(
@@ -181,7 +222,11 @@ function BriefingContent({
     !current.can_manage &&
     !managementHint
   )
-    return null;
+    return embedded ? (
+      <section {...sectionProps}>
+        <p className="muted">{t("empty")}</p>
+      </section>
+    ) : null;
   const parsed = draft ? briefingValuesSchema.safeParse(draft.values) : null;
   const invalid = new Set(
     parsed && !parsed.success
@@ -245,15 +290,9 @@ function BriefingContent({
     "code" in save.error &&
     save.error.code === "40001";
   return (
-    <section
-      id="job-briefing"
-      ref={focusSection}
-      tabIndex={-1}
-      className="panel job-briefing"
-      aria-label={t("title")}
-    >
+    <section {...sectionProps}>
       <div className="job-briefing-heading">
-        <h2>{t("title")}</h2>
+        {!embedded && <h2>{t("title")}</h2>}
         {current.can_edit && (
           <Button
             type="button"

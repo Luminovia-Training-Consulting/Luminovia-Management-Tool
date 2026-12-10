@@ -172,6 +172,12 @@ test("early assignments keep customer data hidden until the configured disclosur
     try {
         const lecturer = await context.newPage();
         await login(lecturer, teacher.email);
+        const isBriefingRequest = (url: string) =>
+            new URL(url).pathname.endsWith("/rest/v1/rpc/job_briefing");
+        let briefingReads = 0;
+        lecturer.on("request", (request) => {
+            if (isBriefingRequest(request.url())) briefingReads++;
+        });
         await lecturer.goto(`/jobs/${job}`);
         const visible = lecturer.getByRole("region", {
             name: "Kontakt und Auftragsreferenz",
@@ -185,6 +191,18 @@ test("early assignments keep customer data hidden until the configured disclosur
         await expect(referenceLink).toHaveCount(0);
         await expect(contactLink).toHaveCount(0);
         await expect(customer).toHaveCount(0);
+        const briefingDisclosure = lecturer.locator("#job-briefing");
+        await expect(briefingDisclosure.locator("summary")).toBeVisible();
+        expect(briefingReads).toBe(0);
+        const projection = lecturer.waitForResponse((response) =>
+            isBriefingRequest(response.url()),
+        );
+        await briefingDisclosure.locator("summary").click();
+        expect((await projection).ok()).toBe(true);
+        await expect(visible).toBeVisible();
+        await expect(referenceLink).toHaveCount(0);
+        await expect(contactLink).toHaveCount(0);
+        await briefingDisclosure.locator("summary").click();
         await lecturer.getByLabel("Konditionen akzeptieren", {exact: true}).check();
         await lecturer
             .getByRole("button", {name: "Auftrag übernehmen", exact: true})

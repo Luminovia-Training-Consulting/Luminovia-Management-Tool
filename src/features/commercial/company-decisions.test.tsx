@@ -118,11 +118,13 @@ it("loads only the selected staffing panel on the company's order list", async (
             {
               id: "order-a",
               title: "Fiktiver Kurs A",
+              organisation_id: "company",
               organisation_name: "Fiktive Akademie",
             },
             {
               id: "order-b",
               title: "Fiktiver Kurs B",
+              organisation_id: "company",
               organisation_name: "Fiktive Akademie",
             },
           ]
@@ -138,6 +140,7 @@ it("loads only the selected staffing panel on the company's order list", async (
       <MemoryRouter>
         <AdditionalCompanyDecisions
           actor="company"
+          organisationId={null}
           excludedJobs={[]}
           zone="Europe/Berlin"
         />

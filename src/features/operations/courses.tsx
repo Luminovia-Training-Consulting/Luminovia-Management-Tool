@@ -28,7 +28,12 @@ import {
   type ReactNode,
 } from "react";
 import { useDeadlineClock } from "../../lib/deadline-clock";
-import { Link, useNavigate, useSearchParams } from "react-router-dom";
+import {
+  Link,
+  useLocation,
+  useNavigate,
+  useSearchParams,
+} from "react-router-dom";
 import { z } from "zod";
 import "../learning/i18n";
 import "./course-json-transfer-i18n";
@@ -56,6 +61,7 @@ import {
   BookOpen,
   CalendarDays,
   ChevronDown,
+  ClipboardCheck,
   Copy,
   Layers,
   Plus,
@@ -380,6 +386,7 @@ export function CoursesPage() {
     "courseJsonTransfer",
   ]);
   const { session } = useAuth();
+  const { search: routeSearch, hash } = useLocation();
   const actor = session!.user.id;
   const permissions = useQuery(permissionsQuery(actor));
   const manage = permissions.data?.includes("courses.manage") === true;
@@ -820,6 +827,20 @@ export function CoursesPage() {
     ownCompanies.isSuccess &&
     companyOrganisations.some(({ id }) => id === detail?.organisation_id),
   );
+  const canOpenPreparation =
+    detail &&
+    !detail.archived_at &&
+    (manage ||
+      companyOwnsDetail ||
+      (teachingCourseList &&
+        detail.jobs?.some((job) =>
+          job.own_claim?.some(({ lecturer_id }) => lecturer_id === actor),
+        )));
+  // An existing checklist bookmark still resolves against the live readiness
+  // endpoint, including when its role-scoped course metadata is sparse.
+  const preparationRequested =
+    hash === "#course-preparation" &&
+    (manage || companyViewer || teachingCourseList);
   const companyPortableOrganisationId =
     portalInternalEdition &&
     companyOwnsDetail &&
@@ -3145,6 +3166,16 @@ export function CoursesPage() {
                       {t("courseEditLinkedTemplate")}
                     </Button>
                   )}
+                {canOpenPreparation && (
+                  <Button asChild variant="secondary">
+                    <Link
+                      to={{ search: routeSearch, hash: "#course-preparation" }}
+                    >
+                      <ClipboardCheck size={16} aria-hidden="true" />
+                      {t("detail", { ns: "readiness" })}
+                    </Link>
+                  </Button>
+                )}
                 {showsCollaboration && (
                   <>
                     <Button asChild variant="secondary">
@@ -3400,12 +3431,11 @@ export function CoursesPage() {
                   </Button>
                 ))}
             </div>
-            {!detail.archived_at &&
-              (manage || companyViewer || teachingCourseList) && (
-                <Suspense fallback={<Loading />}>
-                  <CoursePreparationPanel run={detail.id} actor={actor} />
-                </Suspense>
-              )}
+            {!detail.archived_at && preparationRequested && (
+              <Suspense fallback={<Loading />}>
+                <CoursePreparationPanel run={detail.id} actor={actor} />
+              </Suspense>
+            )}
             {!detail.archived_at && (manage || companyViewer) && online && (
               <Suspense fallback={null}>
                 <CourseSeriesRevision

@@ -3,6 +3,8 @@ import i18n from "../../lib/i18n";
 
 const de = {
   title: "Kontakt und Auftragsreferenz",
+  empty:
+    "Für diesen Auftrag sind keine zusätzlichen Kontaktangaben oder Webverweise hinterlegt.",
   introduction:
     "Ergänze bei Bedarf einen Webverweis und Kontaktangaben für diesen Auftrag.",
   edit: "Kontakt oder Webverweis bearbeiten",
@@ -46,6 +48,7 @@ const de = {
 };
 const en: Record<keyof typeof de, string> = {
   title: "Contact and job reference",
+  empty: "This offer has no additional contact details or web references.",
   introduction:
     "Optionally add a web reference and contact details for this job.",
   edit: "Edit contact or web reference",

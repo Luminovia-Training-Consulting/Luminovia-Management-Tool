@@ -1,0 +1,115 @@
+/** Exercise the additive invoice history contract against disposable PostgreSQL data only. */
+import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
+import { quoteSql as q, withTestDatabase } from "./testing/database.mjs";
+
+await withTestDatabase("lecturer_invoice_history", async ({ sql, actor }) => {
+  const [owner, outsider, staff, document, version, otherDocument, otherVersion] =
+    Array.from({ length: 7 }, randomUUID);
+  const ownFile = [document, version];
+  const foreignFile = [otherDocument, otherVersion];
+  await sql(`
+    insert into auth.users(id,email) values ${[owner, outsider, staff]
+      .map((id) => `(${q(id)},${q(id + "@example.invalid")})`).join(",")};
+    insert into public.user_roles(user_id,role) values
+      (${q(owner)},'lecturer'),(${q(outsider)},'lecturer'),(${q(staff)},'admin');
+    update public.profiles set display_name='Fictional Payee' where id=${q(owner)};
+  `);
+  async function file(who, [id, fileVersion]) {
+    const key = randomUUID();
+    await sql(`
+      insert into public.documents(id,owner_id,uploaded_by,scope,kind,original_name,mime_type,size_bytes,status,client_id)
+        values(${q(id)},${q(who)},${q(who)},'personal','invoice','Fictional invoice.pdf','application/pdf',100,'clean',${q(key)});
+      insert into public.document_versions(id,document_id,uploaded_by,client_id,version,object_path,original_name,mime_type,size_bytes,status,sha256)
+        values(${q(fileVersion)},${q(id)},${q(who)},${q(key)},1,${q(who + "/" + fileVersion)},'Fictional invoice.pdf','application/pdf',100,'clean',repeat('c',64));
+      update public.documents set current_version_id=${q(fileVersion)} where id=${q(id)};
+    `);
+  }
+  await file(owner, ownFile);
+  await file(outsider, foreignFile);
+  const [late, soon, paid, rejected, historical] = Array.from({ length: 5 }, randomUUID);
+  await sql(`
+    insert into public.invoices(user_id,number,issued_on,due_on,currency,total_amount,document_version_id,client_id,created_at,status,labels)
+      select ${q(owner)},'FICT-HISTORY-'||seq,date '2024-01-01' + (seq % 18) * interval '1 month',
+        '2027-02-01','EUR',100.01,${q(version)},gen_random_uuid(),'2026-11-15T14:30:00.123456Z','approved','{Fictional}'
+      from generate_series(1,1201) seq;
+    insert into public.invoices(id,user_id,number,issued_on,due_on,currency,total_amount,document_version_id,client_id,status,note,labels)
+    values
+      (${q(late)},${q(owner)},'Fixture urgent %_!','2026-11-01','2026-12-05','EUR',123.47,${q(version)},gen_random_uuid(),'approved','Fictional urgent detail','{Urgent}'),
+      (${q(soon)},${q(owner)},'Fixture due soon','2026-11-01','2026-12-11','AUD',50.05,${q(version)},gen_random_uuid(),'approved','', '{}'),
+      (${q(paid)},${q(owner)},'Fixture already paid','2026-11-01','2026-12-06','EUR',66.61,${q(version)},gen_random_uuid(),'approved','', '{}'),
+      (${q(rejected)},${q(owner)},'Fixture rejected','2026-11-01','2026-12-11','EUR',30.09,${q(version)},gen_random_uuid(),'rejected','', '{}'),
+      (${q(historical)},${q(owner)},'Fixture inherited date','infinity','infinity','EUR',19.03,${q(version)},gen_random_uuid(),'approved','', '{Inherited}'),
+      (gen_random_uuid(),${q(outsider)},'Fixture other scope','2026-11-01','2026-12-02','CHF',30.09,${q(otherVersion)},gen_random_uuid(),'approved','', '{PrivateLabel}');
+    insert into public.payment_records(invoice_id,amount,currency,paid_at,reference,recorded_by,client_id,voided_at,voided_by)
+    values
+      (${q(late)},23.45,'EUR','2026-12-04Z','Fictional partial payment',${q(staff)},gen_random_uuid(),null,null),
+      (${q(late)},3.47,'EUR','2026-12-05Z','Fictional reversal',${q(staff)},gen_random_uuid(),'2026-12-06Z',${q(staff)}),
+      (${q(paid)},66.61,'EUR','2026-12-06Z','Fictional legacy full balance',${q(staff)},gen_random_uuid(),null,null),
+      (${q(rejected)},9.99,'EUR','2026-12-07Z','Fictional retained receipt',${q(staff)},gen_random_uuid(),null,null);
+  `);
+
+  const rpc = (who, expression) => actor(who, `select ${expression}`).then(JSON.parse);
+  const read = ({ who = owner, all = false, day = "2026-12-10", filters = {}, cursor = null, limit = 40 } = {}) =>
+    rpc(who, `public.invoice_history(${all},${day ? q(day) : "null"},${q(JSON.stringify(filters))},${cursor ? q(JSON.stringify(cursor)) : "null"},${limit})`);
+
+  const first = await read();
+  assert.equal(first.items.length, 40);
+  assert.deepEqual(first.items.slice(0, 2).map(({ id }) => id), [late, soon]);
+  assert.equal(Number(first.items[0].paid_amount), 23.45);
+  assert.ok(first.next_cursor);
+  const next = await read({ cursor: first.next_cursor });
+  assert.equal(next.items.length, 40);
+  assert.ok(next.items.every(({ id }) => first.items.every((previous) => previous.id !== id)));
+  assert.equal(next.items[0].created_at, "2026-11-15T14:30:00.123456+00:00");
+
+  for (const search of ["urgent %_!", "FICTIONAL URGENT DETAIL"])
+    assert.deepEqual((await read({ filters: { search } })).items.map(({ id }) => id), [late]);
+  assert.equal((await read({ filters: { search: "%_not_a_match" } })).items.length, 0);
+  assert.deepEqual((await read({ filters: { search: "Fictional Payee", currency: "AUD", status: "approved" } })).items.map(({ id }) => id), [soon]);
+  assert.deepEqual((await read({ filters: { label: "Urgent" } })).items.map(({ id }) => id), [late]);
+  assert.deepEqual((await read({ filters: { label: "urgent" } })).items, []);
+
+  const legacy = await rpc(owner, "coalesce((select jsonb_agg(i) from public.invoice_records() i),'[]'::jsonb)");
+  const allExported = [];
+  for (let cursor = null; ;) {
+    const page = await read({ day: null, cursor, limit: 80 });
+    allExported.push(...page.items);
+    cursor = page.next_cursor;
+    if (!cursor) break;
+  }
+  assert.equal(new Set(allExported.map(({ id }) => id)).size, legacy.length);
+  assert.deepEqual(
+    allExported.map(({ id }) => id).sort(),
+    legacy.map(({ id }) => id).sort(),
+  );
+  for (const record of first.items)
+    assert.deepEqual(record, legacy.find(({ id }) => id === record.id));
+
+  const overview = await rpc(owner, "public.invoice_history_overview()");
+  assert.deepEqual(overview.labels, ["Fictional", "Inherited", "Urgent"]);
+  const eur = overview.totals.find(({ currency }) => currency === "EUR");
+  assert.equal(eur.invoiced, "120302.09");
+  assert.equal(eur.paid, "100.05");
+  assert.equal(eur.outstanding, "120212.03");
+  assert.equal(overview.months.filter(({ currency }) => currency === "EUR").length, 12);
+  assert.ok(overview.months.every(({ month }) => /^\d{4}-\d{2}$/.test(month)));
+
+  assert.deepEqual((await read({ who: outsider, filters: { label: "Urgent" } })).items, []);
+  assert.equal((await read({ who: staff, all: true, filters: { label: "PrivateLabel" } })).items.length, 1);
+  await assert.rejects(read({ all: true }), /42501/);
+  await assert.rejects(rpc(owner, "public.invoice_history_overview(true)"), /42501/);
+  await assert.rejects(read({ limit: 81 }), /22023/);
+  await assert.rejects(read({ cursor: {} }), /22023/);
+  assert.equal(await sql("select has_function_privilege('anon','public.invoice_history(boolean,date,jsonb,jsonb,integer)','execute')"), "f");
+
+  await sql(`update public.profiles set active=false where id=${q(staff)}`);
+  await assert.rejects(read({ who: staff, all: true }), /42501/);
+  await assert.rejects(rpc(staff, "public.invoice_history_overview(true)"), /42501/);
+
+  const pageBytes = Buffer.byteLength(JSON.stringify(first));
+  const legacyBytes = Buffer.byteLength(JSON.stringify(legacy));
+  const overviewBytes = Buffer.byteLength(JSON.stringify(overview));
+  assert.ok((pageBytes + overviewBytes) * 20 < legacyBytes);
+  console.log(`PASS scoped due order, literal filters, full exports, exact cents and labels; first page ${first.items.length} invoices / ${pageBytes} bytes plus ${overviewBytes} overview bytes versus ${legacy.length} / ${legacyBytes} bytes legacy`);
+});

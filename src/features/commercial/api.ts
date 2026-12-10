@@ -4,7 +4,14 @@
  * protect CSV cells against formula execution.
  */
 import type { CurrencyCode } from "../../lib/currencies.ts";
-import { queryOptions } from "@tanstack/react-query";
+import { infiniteQueryOptions, queryOptions } from "@tanstack/react-query";
+import { z } from "zod";
+import { throwPagedReadError } from "../../lib/paged-read";
+import {
+  invoiceHistoryCursorSchema,
+  invoiceHistoryFiltersSchema,
+  invoiceHistoryOverviewSchema,
+} from "../developer-api/commercial-records-contract";
 import { db } from "../../lib/supabase";
 import {
   financePendingInvoiceExceptionsSchema,
@@ -165,47 +172,126 @@ export const financePendingInvoiceExceptionsQuery = (actor: string) =>
     },
     retry: false,
   });
-/** Read an exact invoice or load the authorised listing in stable pages. */
-export const invoicesQuery = (
-  actor: string,
-  all: boolean,
-  invoiceId?: string,
-) =>
+/** Preserve exact source receipts independently of the visible history page. */
+export const invoiceRecordQuery = (actor: string, all: boolean, id: string) =>
   queryOptions({
-    queryKey: [
-      ...commercialKeys.finance(actor),
-      "invoices",
-      all,
-      ...(invoiceId ? [invoiceId] : []),
-    ],
+    queryKey: [...commercialKeys.finance(actor), "invoice", all, id],
     queryFn: async ({ signal }) => {
-      if (invoiceId) {
-        const { data, error } = await db()
-          .rpc("invoice_record", { p_invoice_id: invoiceId, p_all: all })
-          .abortSignal(signal);
-        if (error) throw error;
-        return (data ?? []) as InvoiceRecord[];
-      }
-      const size = 250;
-      const invoices: InvoiceRecord[] = [];
-      let cursor: InvoiceRecord | undefined;
-      for (;;) {
-        const { data, error } = await db()
-          .rpc("invoice_records", {
-            p_all: all,
-            p_page_limit: size,
-            p_before_at: cursor?.created_at ?? null,
-            p_before_id: cursor?.id ?? null,
-          })
-          .abortSignal(signal);
-        if (error) throw error;
-        const page = (data ?? []) as InvoiceRecord[];
-        invoices.push(...page);
-        if (page.length < size) return invoices;
-        cursor = page.at(-1);
-      }
+      const { data, error } = await db()
+        .rpc("invoice_record", { p_invoice_id: id, p_all: all })
+        .abortSignal(signal);
+      if (error) throw error;
+      return (data ?? []) as InvoiceRecord[];
     },
   });
+
+export type InvoiceHistoryFilters = z.infer<typeof invoiceHistoryFiltersSchema>;
+type InvoiceHistoryCursor = z.infer<typeof invoiceHistoryCursorSchema>;
+type InvoiceHistoryPage = {
+  items: InvoiceRecord[];
+  next_cursor: InvoiceHistoryCursor | null;
+};
+
+/** Look up one page. A null day keeps export cursors in immutable creation order. */
+async function readInvoiceHistory(
+  all: boolean,
+  today: string | null,
+  filters: InvoiceHistoryFilters,
+  cursor: InvoiceHistoryCursor | null,
+  signal: AbortSignal,
+  pageSize: number,
+) {
+  const { data, error, status } = await db()
+    .rpc("invoice_history", {
+      p_all: all,
+      p_today: today,
+      p_filters: filters,
+      p_cursor: cursor,
+      p_limit: pageSize,
+    })
+    .abortSignal(signal);
+  if (error) throwPagedReadError(error, status);
+  const page = data as InvoiceHistoryPage | null;
+  if (
+    !page ||
+    !Array.isArray(page.items) ||
+    (page.next_cursor === null
+      ? false
+      : !invoiceHistoryCursorSchema.safeParse(page.next_cursor).success)
+  )
+    throw new Error("invoice_history_response_invalid");
+  return page;
+}
+
+/** Visible history reads only the first page until the user asks for more. */
+export const invoiceHistoryQuery = (
+  actor: string,
+  all: boolean,
+  today: string,
+  filters: InvoiceHistoryFilters,
+) =>
+  infiniteQueryOptions({
+    queryKey: [
+      ...commercialKeys.finance(actor),
+      "invoice-history",
+      all,
+      today,
+      filters,
+    ],
+    initialPageParam: null as InvoiceHistoryCursor | null,
+    queryFn: ({ pageParam, signal }) =>
+      readInvoiceHistory(all, today, filters, pageParam, signal, 40),
+    getNextPageParam: (page) => page.next_cursor ?? undefined,
+    staleTime: 10000,
+  });
+
+/** Full-scope totals and label options stay separate from the selected page. */
+export const invoiceOverviewQuery = (actor: string, all: boolean) =>
+  queryOptions({
+    queryKey: [...commercialKeys.finance(actor), "invoice-overview", all],
+    queryFn: async ({ signal }) => {
+      const { data, error } = await db()
+        .rpc("invoice_history_overview", {
+          p_all: all,
+        })
+        .abortSignal(signal);
+      if (error) throw error;
+      return invoiceHistoryOverviewSchema.parse(data);
+    },
+    staleTime: 10000,
+  });
+
+/** Drain the complete authorised selection only for a requested export. */
+export async function collectInvoiceHistory(
+  all: boolean,
+  filters: InvoiceHistoryFilters,
+  signal: AbortSignal,
+) {
+  const rows = new Map<string, InvoiceRecord>();
+  const seenCursors = new Set<string>();
+  let cursor: InvoiceHistoryCursor | null = null;
+  do {
+    signal.throwIfAborted();
+    const page = await readInvoiceHistory(
+      all,
+      null,
+      filters,
+      cursor,
+      signal,
+      80,
+    );
+    for (const invoice of page.items) rows.set(invoice.id, invoice);
+    cursor = page.next_cursor;
+    if (cursor) {
+      const key = JSON.stringify(cursor);
+      if (seenCursors.has(key))
+        throw new Error("invoice_history_cursor_repeated");
+      seenCursors.add(key);
+    }
+  } while (cursor);
+  return [...rows.values()];
+}
+
 /** Read the invoice_payments server projection, propagate RPC errors and scope cached data to the actor and requested resource. */
 export const paymentsQuery = (actor: string, invoice: string) =>
   queryOptions({

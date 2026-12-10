@@ -833,13 +833,20 @@ export function ClientPortalPage() {
   const { hash } = useLocation();
   const linkedCompanyContact = hash === "#company-dispatch";
   const [params, setParams] = useSearchParams();
+  const hasRequestLink = params.has("request");
   const linkedRequest = parseClientRequestId(params.get("request"));
   const linkedCompany = z
     .uuid()
     .safeParse(params.get("company"))
     .data?.toLowerCase();
+  const validRequestLink = Boolean(
+    linkedRequest &&
+    params.getAll("request").length === 1 &&
+    (!params.has("company") ||
+      (linkedCompany && params.getAll("company").length === 1)),
+  );
   const clearRequestLink = () => {
-    if (!linkedRequest && !linkedCompany) return;
+    if (!hasRequestLink && !params.has("company")) return;
     const next = new URLSearchParams(params);
     next.delete("request");
     next.delete("company");
@@ -852,32 +859,38 @@ export function ClientPortalPage() {
   );
   const orgs = useQuery({
     ...clientOrganisationsQuery(actor),
-    enabled: eligible && (linkedCompanyContact || !linkedRequest),
+    enabled: eligible && (linkedCompanyContact || !hasRequestLink),
   });
   const [selectedOrganisation, setOrganisation] = useState("");
   // Exact links without a company use the actor's whole permitted scope.
   const organisation =
-    linkedCompany ?? (linkedRequest ? "" : selectedOrganisation);
+    linkedCompany ?? (hasRequestLink ? "" : selectedOrganisation);
   const requests = useQuery({
     ...clientRequestsQuery(actor, organisation || null, linkedRequest),
-    enabled: eligible && !linkedCompanyContact,
+    enabled:
+      eligible &&
+      !linkedCompanyContact &&
+      (!hasRequestLink || validRequestLink),
     refetchInterval: 30000,
   });
   const spend = useQuery({
     ...clientSpendQuery(actor),
-    enabled: eligible && !linkedRequest && !linkedCompanyContact,
+    enabled: eligible && !hasRequestLink && !linkedCompanyContact,
   });
   const monthly = useQuery({
     ...companyMonthlySpendingQuery(actor, organisation || null),
     enabled: Boolean(
       eligible &&
-      !linkedRequest &&
+      !hasRequestLink &&
       !linkedCompanyContact &&
       access.data?.can_request &&
       !access.data?.can_manage_gross,
     ),
   });
-  const profile = useQuery(profileQuery(actor));
+  const profile = useQuery({
+    ...profileQuery(actor),
+    enabled: eligible && !hasRequestLink && !linkedCompanyContact,
+  });
   const [writing, setWriting] = useState(false);
   const savingRequest =
     useIsMutating({ mutationKey: requestSaveKey(actor), exact: true }) > 0;
@@ -888,7 +901,7 @@ export function ClientPortalPage() {
   const now = Math.max(phaseClock, requests.dataUpdatedAt);
   const { matchingPhase, nextBoundary } = useMemo(() => {
     let nextBoundary = Infinity;
-    if (linkedRequest || phase === "all")
+    if (hasRequestLink || phase === "all")
       return { matchingPhase: null, nextBoundary };
     const matchingPhase = new Set<string>();
     for (const request of requests.data ?? []) {
@@ -897,7 +910,7 @@ export function ClientPortalPage() {
       nextBoundary = Math.min(nextBoundary, schedule.nextBoundary);
     }
     return { matchingPhase, nextBoundary };
-  }, [linkedRequest, phase, requests.data, now]);
+  }, [hasRequestLink, phase, requests.data, now]);
   useDeadlineClock(requests.isSuccess ? nextBoundary : Infinity, setPhaseClock);
   if (isDatabasePermissionDenied(access.failureReason)) return <PageNotFound />;
   if (access.isPending) return <Loading />;
@@ -935,7 +948,7 @@ export function ClientPortalPage() {
       </>
     );
   }
-  if (linkedRequest) {
+  if (hasRequestLink) {
     const request = requests.data?.find((row) => row.id === linkedRequest);
     return (
       <>
@@ -951,7 +964,9 @@ export function ClientPortalPage() {
             </Button>
           }
         />
-        {requests.isError ? (
+        {!validRequestLink ? (
+          <Notice>{t("linkedRequestUnavailable")}</Notice>
+        ) : requests.isError ? (
           <ErrorState retry={() => void requests.refetch()} />
         ) : requests.isPending ? (
           <Loading />
@@ -986,6 +1001,11 @@ export function ClientPortalPage() {
   const courseImportParams = new URLSearchParams({ courseJson: "import" });
   if (orgs.data?.some(({ id }) => id === organisation))
     courseImportParams.set("company", organisation);
+  const requestJobs = requests.isSuccess
+    ? requests.data.flatMap(({ job_id }) => (job_id ? [job_id] : []))
+    : requests.isPending
+      ? null
+      : [];
   return (
     <>
       <PageHeading
@@ -1239,9 +1259,8 @@ export function ClientPortalPage() {
       {!access.data.can_manage_gross && (
         <AdditionalCompanyDecisions
           actor={actor}
-          excludedJobs={(requests.data ?? []).flatMap((request) =>
-            request.job_id ? [request.job_id] : [],
-          )}
+          organisationId={organisation || null}
+          excludedJobs={requestJobs}
           zone={profile.data?.time_zone ?? "Europe/Berlin"}
         />
       )}

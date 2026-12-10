@@ -778,7 +778,7 @@ function CourseDetail({
     if (embedded && hash === "#course-preparation") {
       checklistHeading.current?.focus();
     }
-  }, [embedded, hash]);
+  }, [embedded, hash, key]);
   const nextFilter =
     checklistFilter === "openChecks" ? "completedChecks" : "openChecks";
   const visibleChecks = course.checks.filter((check) => {
@@ -1533,8 +1533,10 @@ export function CoursePreparationPanel({
   run: string;
   actor: string;
 }) {
+  const { t } = useTranslation("readiness");
   const courses = useQuery(readinessQuery(actor, run));
-  if (isDatabasePermissionDenied(courses.error)) return null;
+  if (isDatabasePermissionDenied(courses.error))
+    return <Notice kind="error">{t("unavailableCourse")}</Notice>;
   if (courses.isError)
     return <ErrorState retry={() => void courses.refetch()} />;
   if (courses.isPending) return <Loading />;
@@ -1546,7 +1548,9 @@ export function CoursePreparationPanel({
       actor={actor}
       embedded
     />
-  ) : null;
+  ) : (
+    <Notice kind="error">{t("unavailableCourse")}</Notice>
+  );
 }
 
 /** Load either the scoped overview or an exact permitted run; denied reads suppress retained preparation data. */

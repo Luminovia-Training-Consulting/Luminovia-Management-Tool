@@ -689,7 +689,16 @@ it("acknowledges the exact displayed issue and retains its corrective link", asy
         { currency: "EUR", invoiced: 100, received: 20, outstanding: 80 },
         { currency: "AUD", invoiced: 50, received: 0, outstanding: 50 },
       ],
-      overdue: [],
+      overdue: [
+        {
+          id: job,
+          number: "FICT-001",
+          organisation: "Fiktives Unternehmen",
+          due_on: "2029-12-31",
+          currency: "EUR",
+          outstanding_total: 80,
+        },
+      ],
     },
   };
   fake.responses.training_escalation_assignees = [
@@ -716,6 +725,10 @@ it("acknowledges the exact displayed issue and retains its corrective link", asy
   await user.click(await screen.findByText("Kursbetrieb und Forderungen"));
   const link = await screen.findByRole("link", { name: issue.title });
   expect(link).toHaveAttribute("href", `/courses?run=${job}`);
+  expect(screen.getByRole("link", { name: "FICT-001" })).toHaveAttribute(
+    "href",
+    `/admin/finance/accounting?customerInvoice=${job}`,
+  );
   expect(screen.getByLabelText("EUR")).toHaveTextContent("80,00");
   expect(screen.getByLabelText("AUD")).toHaveTextContent("50,00");
   await user.selectOptions(screen.getByLabelText("Unternehmen"), job);

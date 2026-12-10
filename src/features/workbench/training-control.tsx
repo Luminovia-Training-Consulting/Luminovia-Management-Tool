@@ -8,6 +8,7 @@ import {
 } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router-dom";
+import { financeRoots } from "../../app/finance-access";
 import { Button } from "../../components/ui/button";
 import { ErrorState, Field, Loading, Notice } from "../../components/common";
 import { dateTime, formatUtcDate, money } from "../../lib/dates";
@@ -363,7 +364,7 @@ export default function TrainingControl({
                     <li key={invoice.id}>
                       <div>
                         <Link
-                          to={`/finance/accounting?customerInvoice=${invoice.id}`}
+                          to={`${financeRoots.staff}/accounting?customerInvoice=${invoice.id}`}
                         >
                           {invoice.number}
                         </Link>

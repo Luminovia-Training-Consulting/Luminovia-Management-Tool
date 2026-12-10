@@ -13,6 +13,7 @@ import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import i18n from "../../lib/i18n";
 import { ClientPortalPage } from "./client-portal";
+import type { ClientRequest } from "./commission-api";
 
 const mock = vi.hoisted(() => ({
   rpc: vi.fn(),
@@ -54,11 +55,6 @@ vi.mock("../operations/company-participants", () => ({
 vi.mock("../deletions/deletions", () => ({
   CompanyJobDeletions: () => null,
 }));
-vi.mock("./company-decisions", () => ({
-  CompanyDecisionDisclosure: () => null,
-  AdditionalCompanyDecisions: () => null,
-}));
-
 const companies = [
   { id: "4c022cca-fe1a-4472-b4b2-fad7408cb5a2", name: "Fiktive Akademie" },
   { id: "622e5b34-4ed1-420b-be28-530be8e9fdb9", name: "Fiktives Lernteam" },
@@ -66,7 +62,11 @@ const companies = [
 let queryClient: QueryClient;
 
 function response(data: unknown) {
-  const request = Object.assign(Promise.resolve({ data, error: null }), {
+  const result = Promise.resolve(data).then((value) => ({
+    data: value,
+    error: null,
+  }));
+  const request = Object.assign(result, {
     abortSignal: () => request,
     setHeader: (name: string, value: string) => {
       mock.setHeader(name, value);
@@ -125,6 +125,155 @@ function openPortal(path = "/client") {
     </QueryClientProvider>,
   );
 }
+
+const linkedEnquiry: ClientRequest = {
+  id: "f6164ed8-b3c1-4092-8d15-fdfa5408a6de",
+  organisation_id: companies[0].id,
+  organisation_name: companies[0].name,
+  title: "Anfrage mit verknüpftem Auftrag",
+  description: "Fiktiver Kurs",
+  delivery_type: "online",
+  location: "Online",
+  time_zone: "Europe/Berlin",
+  gross_amount: 540,
+  gross_total_amount: 540,
+  currency: "EUR",
+  rate_unit: "fixed_total",
+  sessions: [],
+  topic_ids: [],
+  status: "published",
+  job_id: "8f9db98a-734e-4023-9969-a41492410c78",
+  assigned_lecturer_id: null,
+  assigned_lecturer_name: null,
+  created_at: "2040-01-03T08:00:00Z",
+};
+
+it.each([
+  "/client?request=invalid",
+  "/client?request=",
+  `/client?request=${linkedEnquiry.id}&company=invalid`,
+  `/client?request=${linkedEnquiry.id}&request=another`,
+])(
+  "shows a recovery action for an invalid exact enquiry link %s",
+  async (path) => {
+    const user = userEvent.setup();
+    openPortal(path);
+    expect(
+      await screen.findByText("Die verlinkte Anfrage ist nicht verfügbar."),
+    ).toBeVisible();
+    expect(mock.rpc.mock.calls.map(([name]) => name)).toEqual([
+      "commission_access",
+    ]);
+    expect(mock.from).not.toHaveBeenCalled();
+    expect(
+      screen.queryByRole("button", { name: "Kurs anfragen" }),
+    ).not.toBeInTheDocument();
+    await user.click(
+      screen.getByRole("button", { name: "Alle Anfragen anzeigen" }),
+    );
+    expect(
+      await screen.findByRole("heading", { name: "Kursanfragen" }),
+    ).toBeVisible();
+  },
+);
+
+it("keeps valid enquiry links exact and loads only that request", async () => {
+  const defaults = mock.rpc.getMockImplementation()!;
+  mock.rpc.mockImplementation((name: string, args: unknown) =>
+    name === "client_requests"
+      ? response([linkedEnquiry])
+      : defaults(name, args),
+  );
+  openPortal(`/client?request=${linkedEnquiry.id}&company=${companies[0].id}`);
+  expect(
+    await screen.findByRole("heading", { name: linkedEnquiry.title }),
+  ).toBeVisible();
+  expect(screen.getByRole("link", { name: "Auftrag öffnen" })).toHaveAttribute(
+    "href",
+    `/jobs/${linkedEnquiry.job_id}`,
+  );
+  expect(mock.rpc.mock.calls).toEqual([
+    ["commission_access"],
+    [
+      "client_requests",
+      { p_organisation_id: companies[0].id, p_request_id: linkedEnquiry.id },
+    ],
+  ]);
+  expect(mock.from).not.toHaveBeenCalled();
+});
+
+it("waits for pending enquiries before classifying other assignments and follows the selected company", async () => {
+  const defaults = mock.rpc.getMockImplementation()!;
+  let resolveEnquiries!: (rows: ClientRequest[]) => void;
+  const enquiries = new Promise<ClientRequest[]>((resolve) => {
+    resolveEnquiries = resolve;
+  });
+  const rows = [
+    {
+      id: linkedEnquiry.job_id,
+      title: linkedEnquiry.title,
+      organisation_id: companies[0].id,
+      organisation_name: companies[0].name,
+    },
+    ...companies.map((company, index) => ({
+      id: `own-job-${index}`,
+      title: `Direkt angelegter Auftrag ${index + 1}`,
+      organisation_id: company.id,
+      organisation_name: company.name,
+    })),
+  ];
+  mock.rpc.mockImplementation(
+    (name: string, args: { p_organisation_id?: string }) => {
+      if (name === "client_requests")
+        return response(args.p_organisation_id ? [] : enquiries);
+      if (name === "company_jobs_for_deletion") return response(rows);
+      return defaults(name, args);
+    },
+  );
+
+  const user = userEvent.setup();
+  openPortal();
+  await waitFor(() =>
+    expect(
+      queryClient.getQueryState(["company-decision-jobs", mock.session.user.id])
+        ?.status,
+    ).toBe("success"),
+  );
+  expect(
+    screen.queryByRole("heading", { name: "Weitere Aufträge" }),
+  ).not.toBeInTheDocument();
+  await act(async () => resolveEnquiries([linkedEnquiry]));
+  expect(
+    await screen.findByRole("heading", { name: "Direkt angelegter Auftrag 1" }),
+  ).toBeVisible();
+  expect(
+    screen.getByRole("heading", { name: "Direkt angelegter Auftrag 2" }),
+  ).toBeVisible();
+  expect(
+    screen.getAllByRole("heading", { name: linkedEnquiry.title }),
+  ).toHaveLength(1);
+
+  const filters = within(screen.getByRole("region", { name: "Kursanfragen" }));
+  await user.click(filters.getByText("Filter", { exact: true }));
+  await user.selectOptions(
+    filters.getByRole("combobox", { name: "Organisation" }),
+    companies[1].id,
+  );
+  expect(
+    await screen.findByRole("heading", { name: "Direkt angelegter Auftrag 2" }),
+  ).toBeVisible();
+  expect(
+    screen.queryByRole("heading", { name: "Direkt angelegter Auftrag 1" }),
+  ).not.toBeInTheDocument();
+  expect(
+    screen.queryByRole("heading", { name: linkedEnquiry.title }),
+  ).not.toBeInTheDocument();
+  expect(
+    mock.rpc.mock.calls.filter(
+      ([name]) => name === "company_jobs_for_deletion",
+    ),
+  ).toHaveLength(1);
+});
 
 it("opens and saves the readiness contact only for the linked company", async () => {
   const defaults = mock.rpc.getMockImplementation()!;

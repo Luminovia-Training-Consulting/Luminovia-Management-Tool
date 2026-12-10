@@ -709,6 +709,11 @@ export function JobDetail() {
               <JobBriefing
                 jobId={job.id}
                 archived={job.status === "archived"}
+                deferred={
+                  job.status === "published" &&
+                  !ownClaim &&
+                  !permissions.data?.includes("jobs.manage")
+                }
                 managementHint={
                   permissions.data?.includes("jobs.manage") ?? false
                 }

@@ -169,6 +169,7 @@ const de = {
   creditDownload: "PDF für Gutschrift {{reference}} herunterladen",
   creditMore: "Weitere Gutschriften laden",
   customerSettlement: "Unternehmenssaldo",
+  backToSettlement: "Zurück zum Unternehmenssaldo",
   customerSettlementHint:
     "Verrechnete Gutschriften, Zahlungseingänge und Rückzahlungen zur Originalrechnung.",
   originalInvoiceOutstanding: "Offen vor Verrechnung",
@@ -375,6 +376,7 @@ const en: typeof de = {
   creditDownload: "Download PDF for credit note {{reference}}",
   creditMore: "Load more credit notes",
   customerSettlement: "Company balance",
+  backToSettlement: "Back to company balance",
   customerSettlementHint:
     "Applied credits, received payments and refunds for the original invoice.",
   originalInvoiceOutstanding: "Outstanding before credits",

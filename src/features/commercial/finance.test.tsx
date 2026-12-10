@@ -42,9 +42,25 @@ const state = vi.hoisted(() => ({
   download: vi.fn(),
   exportCsv: vi.fn(),
 }));
-vi.mock("../../lib/supabase", () => ({ db: () => ({ rpc: state.rpc }) }));
+const authFixture = vi.hoisted(() => ({
+  user: { id: "fictional-lecturer" },
+  access_token: `header.${btoa(
+    JSON.stringify({
+      session_id: "76e94c94-b3fb-45b7-84c1-faf3ee7f52a0",
+      aal: "aal1",
+    }),
+  )}.fixture`,
+}));
+vi.mock("../../lib/supabase", () => ({
+  db: () => ({
+    rpc: state.rpc,
+    auth: {
+      getSession: async () => ({ data: { session: authFixture }, error: null }),
+    },
+  }),
+}));
 vi.mock("../auth/auth-context", () => ({
-  useAuth: () => ({ session: { user: { id: "fictional-lecturer" } } }),
+  useAuth: () => ({ session: authFixture }),
 }));
 vi.mock("../files/api", () => ({
   uploadDocument: state.upload,
@@ -191,22 +207,80 @@ beforeEach(async () => {
       name === "finance_pending_invoice_exceptions"
     )
       return Promise.resolve({ data: [], error: null });
-    if (name === "invoice_records") {
-      const cursor = payload as {
-        p_page_limit: number;
-        p_before_at: string | null;
-        p_before_id: string | null;
+    if (name === "invoice_history") {
+      const { p_today, p_cursor, p_limit, p_filters } = payload as {
+        p_today: string | null;
+        p_cursor: { id: string } | null;
+        p_limit: number;
+        p_filters: commercialApi.InvoiceHistoryFilters;
       };
-      const start = cursor.p_before_id
-        ? invoices.findIndex(
-            ({ id, created_at }) =>
-              id === cursor.p_before_id && created_at === cursor.p_before_at,
-          ) + 1
+      const needle = p_filters.search?.toLowerCase();
+      const matched = invoices.filter(
+        (row) =>
+          (!p_filters.status || row.status === p_filters.status) &&
+          (!p_filters.currency || row.currency === p_filters.currency) &&
+          (!p_filters.label || row.labels.includes(p_filters.label)) &&
+          (!needle ||
+            `${row.number} ${row.user_name} ${row.note ?? ""}`
+              .toLowerCase()
+              .includes(needle)),
+      );
+      const ordered = p_today
+        ? commercialApi.invoicesDueFirst(matched, p_today)
+        : matched;
+      const start = p_cursor
+        ? ordered.findIndex(({ id }) => id === p_cursor.id) + 1
         : 0;
+      const items = ordered.slice(start, start + p_limit);
+      const last = items.at(-1);
       return {
         abortSignal: async () => ({
-          data: invoices.slice(start, start + cursor.p_page_limit),
+          data: {
+            items,
+            next_cursor:
+              last && start + items.length < ordered.length
+                ? {
+                    id: last.id,
+                    created_at: last.created_at,
+                    rank: 0,
+                    due: last.due_on,
+                  }
+                : null,
+          },
           error: invoiceReadError,
+          status: invoiceReadError ? 400 : 200,
+        }),
+      };
+    }
+    if (name === "invoice_history_overview") {
+      const original = commercialApi.monthlyInvoiceTrend(invoices);
+      const months = original.map((row) => ({
+        ...row,
+        invoiced: row.invoiced.toFixed(2),
+        paid: row.paid.toFixed(2),
+        outstanding: row.outstanding.toFixed(2),
+      }));
+      const totals = [...new Set(original.map(({ currency }) => currency))].map(
+        (currency) => {
+          const scope = original.filter((row) => row.currency === currency);
+          const sum = (field: "invoiced" | "paid" | "outstanding") =>
+            scope.reduce((total, row) => total + row[field], 0).toFixed(2);
+          return {
+            currency,
+            invoiced: sum("invoiced"),
+            paid: sum("paid"),
+            outstanding: sum("outstanding"),
+          };
+        },
+      );
+      return {
+        abortSignal: async () => ({
+          data: {
+            labels: [...new Set(invoices.flatMap(({ labels }) => labels))],
+            totals,
+            months,
+          },
+          error: null,
         }),
       };
     }
@@ -302,7 +376,7 @@ it("keeps available earnings usable and retries only the failed invoice list", a
     await list.findByRole("heading", { name: "FICTIONAL-001" }),
   ).toBeVisible();
   expect(calls("finance_earnings")).toHaveLength(1);
-  expect(calls("invoice_records")).toHaveLength(2);
+  expect(calls("invoice_history")).toHaveLength(2);
 });
 
 it("keeps the invoice list visible when earnings fail independently", async () => {
@@ -354,7 +428,7 @@ it("opens the exact staff invoice beyond the first page for a manager who also t
       },
     ],
   ]);
-  expect(calls("invoice_records")).toHaveLength(0);
+  expect(calls("invoice_history")).toHaveLength(0);
 });
 
 it("opens a paid personal invoice directly for a lecturer who also manages finance", async () => {
@@ -380,7 +454,7 @@ it("opens a paid personal invoice directly for a lecturer who also manages finan
   expect(calls("invoice_record")).toEqual([
     ["invoice_record", { p_invoice_id: target, p_all: false }],
   ]);
-  expect(calls("invoice_records")).toHaveLength(0);
+  expect(calls("invoice_history")).toHaveLength(0);
   expect(calls("finance_earnings")).toHaveLength(0);
 });
 
@@ -505,7 +579,7 @@ it("opens only the linked pending request in staff finance without loading the i
   expect(await screen.findByText("Exact review request")).toBeVisible();
   expect(readExact).toHaveBeenCalledWith("id", target);
   expect(
-    state.rpc.mock.calls.some(([name]) => name === "invoice_records"),
+    state.rpc.mock.calls.some(([name]) => name === "invoice_history"),
   ).toBe(false);
 });
 
@@ -582,7 +656,7 @@ it("formats only the latest twelve months per currency and reuses the history ca
   rerender(
     <FinanceTrendChart
       earnings={history}
-      invoices={[invoice()]}
+      invoiceMonths={commercialApi.monthlyInvoiceTrend([invoice()])}
       source="earnings"
       zone="Europe/Berlin"
     />,
@@ -594,22 +668,25 @@ it("limits mounted invoices while searches and exports span the REST response ca
   const template = invoice();
   invoices = Array.from({ length: 1_001 }, (_, index) => ({
     ...template,
-    id: `batch-invoice-${index + 1}`,
+    id: `76e94c94-b3fb-45b7-84c1-${String(index + 1).padStart(12, "0")}`,
     number: `FICT-INVOICE-${String(index + 1).padStart(4, "0")}`,
   }));
   view();
   const region = () =>
     within(screen.getByRole("region", { name: "Rechnungen" }));
   await screen.findByRole("heading", { name: "FICT-INVOICE-0001" });
-  expect(screen.getAllByRole("article")).toHaveLength(12);
+  expect(screen.getAllByRole("article")).toHaveLength(40);
+  expect(calls("invoice_history")).toHaveLength(1);
   expect(region().queryByText("FICT-INVOICE-1001")).not.toBeInTheDocument();
   expect(
     screen.queryByRole("button", { name: "Rechnungen als CSV" }),
   ).toBeNull();
   await userEvent.click(
-    region().getByRole("button", { name: "Weitere Einträge laden" }),
+    region().getByRole("button", { name: "Weitere Rechnungen laden" }),
   );
-  expect(region().getAllByRole("article")).toHaveLength(24);
+  await waitFor(() =>
+    expect(region().getAllByRole("article")).toHaveLength(80),
+  );
   const search = screen.getByRole("searchbox", {
     name: "Rechnungen durchsuchen",
   });
@@ -618,16 +695,20 @@ it("limits mounted invoices while searches and exports span the REST response ca
     await region().findByRole("heading", { name: "FICT-INVOICE-1001" }),
   ).toBeVisible();
   expect(region().getAllByRole("article")).toHaveLength(1);
-  expect(calls("invoice_records")).toHaveLength(5);
-  expect(calls("invoice_records").at(-1)).toEqual([
-    "invoice_records",
-    {
+  expect(calls("invoice_history").at(-1)).toEqual([
+    "invoice_history",
+    expect.objectContaining({
       p_all: false,
-      p_page_limit: 250,
-      p_before_at: template.created_at,
-      p_before_id: "batch-invoice-1000",
-    },
+      p_limit: 40,
+      p_cursor: null,
+      p_filters: expect.objectContaining({ search: "FICT-INVOICE-1001" }),
+    }),
   ]);
+  expect(
+    calls("invoice_history").some(
+      ([, args]) => (args as { p_today: string | null }).p_today === null,
+    ),
+  ).toBe(false);
   await userEvent.click(screen.getByRole("link", { name: "Exporte" }));
   const exportButton = await screen.findByRole("button", {
     name: "Rechnungen als CSV",
@@ -637,9 +718,13 @@ it("limits mounted invoices while searches and exports span the REST response ca
   });
   expect(exportSearch).toHaveValue("FICT-INVOICE-1001");
   await userEvent.click(exportButton);
-  expect(state.exportCsv.mock.calls[0][1]).toHaveLength(2);
+  await waitFor(() =>
+    expect(state.exportCsv.mock.calls[0]?.[1]).toHaveLength(2),
+  );
   await userEvent.clear(exportSearch);
+  await waitFor(() => expect(exportButton).toBeEnabled());
   await userEvent.click(exportButton);
+  await waitFor(() => expect(state.exportCsv).toHaveBeenCalledTimes(2));
   expect(state.exportCsv).toHaveBeenLastCalledWith(
     "luminovia-invoices.csv",
     expect.arrayContaining([expect.arrayContaining(["FICT-INVOICE-1001"])]),
@@ -712,7 +797,7 @@ it("keeps invoice review open when a pending search narrows to that invoice", as
   const search = await screen.findByRole("searchbox", {
     name: "Rechnungen durchsuchen",
   });
-  const target = screen.getByRole("heading", { name: "FICTIONAL-001" });
+  const target = await screen.findByRole("heading", { name: "FICTIONAL-001" });
   const card = within(target.closest("article")!);
   await userEvent.click(card.getByRole("button", { name: "Rechnung prüfen" }));
   // Model the deferred search committing after the user opened the review.
@@ -1086,12 +1171,10 @@ describe("invoice confirmation and safe retry", () => {
     ).toBeChecked();
     expect(fields.getByText(/PDF geprüft und bereit/)).toBeVisible();
     expect(
-      client.getQueryData([
-        ...commercialKeys.finance(actor),
-        "invoices",
-        false,
-      ]),
-    ).toEqual(invoices);
+      client.getQueriesData({
+        queryKey: [...commercialKeys.finance(actor), "invoice-history", false],
+      })[0]?.[1],
+    ).toMatchObject({ pages: [{ items: invoices }] });
     await userEvent.click(submit);
     await waitFor(() =>
       expect(screen.queryByRole("dialog")).not.toBeInTheDocument(),
@@ -1373,15 +1456,14 @@ describe("finance capability and connection boundaries", () => {
     expect(calls("finance_earnings")).toEqual([
       ["finance_earnings", { p_all: false }],
     ]);
-    expect(calls("invoice_records")).toEqual([
+    expect(calls("invoice_history")).toEqual([
       [
-        "invoice_records",
-        {
+        "invoice_history",
+        expect.objectContaining({
           p_all: false,
-          p_page_limit: 250,
-          p_before_at: null,
-          p_before_id: null,
-        },
+          p_limit: 40,
+          p_cursor: null,
+        }),
       ],
     ]);
   });
@@ -1402,15 +1484,14 @@ describe("finance capability and connection boundaries", () => {
     expect(calls("finance_earnings")).toEqual([
       ["finance_earnings", { p_all: false }],
     ]);
-    expect(calls("invoice_records")).toEqual([
+    expect(calls("invoice_history")).toEqual([
       [
-        "invoice_records",
-        {
+        "invoice_history",
+        expect.objectContaining({
           p_all: false,
-          p_page_limit: 250,
-          p_before_at: null,
-          p_before_id: null,
-        },
+          p_limit: 40,
+          p_cursor: null,
+        }),
       ],
     ]);
     expect(calls("commission_report")).toHaveLength(0);

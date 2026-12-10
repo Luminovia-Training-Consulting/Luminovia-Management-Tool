@@ -190,6 +190,8 @@ export const portalHttpMethods: Readonly<Record<string, PortalHttpMethod>> = {
   get_welcome_progress: "GET",
   global_calendar_events: "GET",
   invoice_exception_options: "GET",
+  invoice_history: "GET",
+  invoice_history_overview: "GET",
   invoice_payments: "GET",
   invoice_records: "GET",
   invoice_record: "GET",

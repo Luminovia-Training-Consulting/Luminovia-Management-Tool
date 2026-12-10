@@ -416,6 +416,8 @@ Submitting a course request queues a receipt for the submitting company account.
 
 When a receipt refers to a course request, its email and portal inbox links open that request after sign-in. A receipt for an assignment without a linked request opens the company portal.
 
+If the linked request is unavailable, choose **Alle Anfragen anzeigen / Show all requests** to return to the overview. The company filter also applies to **Weitere Aufträge / Other assignments**, which lists assignments created separately from course requests.
+
 Open **Unterrichtsbedarf und Unterlagen / Teaching brief and documents** on the request card to review or revise this brief. Before publication, changes use the original observed revision; a conflict retains your draft until you explicitly reload/review current state. Upload/share only your own supported materials or reports for this organisation. Contracts, CVs, qualification evidence and invoices are excluded. The share fixes a specific format-validated version and can be removed before publication; later
 private replacements are not automatically shared. The paged request history retains earlier briefs and publication/cancellation events. A temporary connection or gateway failure on the next page keeps confirmed versions visible while you retry that page. Other errors, including access denial or an expired session, hide the history until it loads successfully again. Published/cancelled requests are read-only. Cancellation of converted work follows the job lifecycle, not a request shortcut. See [Request briefs](GUIDE.md#section-client-request-briefs).
 
@@ -886,7 +888,7 @@ Staff with the required permissions can open **Unternehmensverträge / Company c
 
 Choose **Exporte / Exports** in the appropriate finance workspace for your own or company invoices and spending, or for the accounting snapshots and reports your staff access allows. Invoice PDFs, payment actions and the accounting register remain accessible in the accounting workspace. In staff **Buchhaltung / Accounting**, authorised finance staff can load a `luminovia.invoice-metadata/1` JSON file into the external invoice registration form. It fills invoice number, dates and amount for review. The ordinary workflow still requires the exact clean PDF, the eligible underlying assignments and explicit confirmation.
 
-In **Meine Finanzen / My finances**, search directly above the invoice list. Use **Filter / Filters** for status, currency and available labels. The list shows the number of matching invoices. Clear the filters beside the results to return to the whole permitted list.
+In **Meine Finanzen / My finances** or the staff finance view, search directly above the invoice list. Use **Filter / Filters** for status, currency and available labels. The first page contains up to 40 invoices, with due items first. **Weitere Rechnungen laden / Load more invoices** continues the current search. Finance totals cover the complete permitted history. A CSV export reads all invoices matching the current filters when you request it.
 
 Earnings and invoices load independently. A retry in one section leaves the other available. In **Plattformfinanzen / Platform finances**, open **Auftragsvolumen & Plattformerlöse / Assignment volume & platform revenue** when you need the detailed revenue report.
 
@@ -932,9 +934,11 @@ With current gross-finance permission, choose **Record an external invoice to a 
 
 Staff with access to customer invoices start in that register. The agreement picker starts with up to 40 entries. Use **Vereinbarungen nach Auftrag oder Unternehmen suchen / Search agreements by assignment or company** to search the eligible agreements, or **Weitere Vereinbarungen laden / Load more agreements** to browse the next page. Your selections stay in the form. **Zahlung dokumentieren / Record payment** shows fresh booked entries and the outstanding balance. To correct an entry, select **Zahlungseintrag berichtigen / Correct a payment entry** next to it, enter the reason, then choose **Gegenbuchung dokumentieren / Record reversal**. The original entry and its reversal remain in the journal.
 
+In the Control Center, open a number under **Überfällige Kundenrechnungen / Overdue customer invoices** to review that invoice in the staff accounting area. The invoice balance has a direct action to download the reviewed PDF or record and correct payments. Closing the balance opens the general invoice register.
+
 Company contacts open **Unternehmen → Finanzen → Buchhaltung → Rechnungseinreichungen / Company → Finance → Accounting → Invoice submissions** for their current organisation. Choose **Rechnung zur Prüfung einreichen / Submit an invoice for review**. Download the example or load a `luminovia.invoice-metadata/1` JSON file, choose the eligible agreements in one currency, and attach the dedicated validated invoice PDF. Review the exact amount, dates and document before submitting. The company can track the decision and review explanation there. In the company history and management review queue, **Weitere Einreichungen laden / Load more submissions** opens the next group of 25 entries in the current selection.
 
-Use **Vereinbarungen suchen / Find agreements** for large agreement lists. If an agreement becomes unavailable, remove it in the form and review the updated total. Your other inputs and PDF stay in the form. If a replacement PDF fails, upload it again or restore the last verified PDF and confirm the declaration again. If a submission changes during review, **Einreichungen aktualisieren / Refresh submissions** reloads the queue before another decision.
+Use **Vereinbarungen suchen / Find agreements** for large agreement lists. If a submission conflicts with a change, refresh agreements in the open form and review the updated selection. Your other inputs and PDF stay in the form. If a replacement PDF fails, upload it again or restore the last verified PDF and confirm the declaration again. If a submission changes during review, **Einreichungen aktualisieren / Refresh submissions** reloads the queue before another decision.
 
 Authorised management and finance staff open **Verwaltung → Plattformfinanzen → Rechnungseingang / Administration → Platform finances → Incoming invoices**. Inspect the submitted invoice, its exact PDF and the related agreed charges before deciding. A rejection or an invoice total that differs from the agreed charges requires a reason. Approval registers the reviewed invoice once in Accounting. Pending and rejected submissions have no effect on recorded balances. Review access is restricted to this queue and its evidence. Other finance views keep their existing permissions.
 
@@ -2055,7 +2059,7 @@ No real learner records, production course data, real email recipients, hosting 
 
 # Course Readiness Centre
 
-The course view includes **Schritte vor dem Kursstart / Steps before the course starts**. It uses the same server-calculated checks as the Control Center. Existing `/readiness` and `/readiness/:id` links still open the readiness overview and detailed workspace.
+In the course view, choose **Vorbereitung öffnen / Open preparation** to load and jump to **Schritte vor dem Kursstart / Steps before the course starts**. It uses the same server-calculated checks as the Control Center. Existing `/readiness` and `/readiness/:id` links still open the readiness overview and detailed workspace.
 
 In **Unterrichtsablauf / Teaching outline**, the assigned lecturer uploads the plan for the whole course. The check completes when all currently assigned lecturers have linked a scanned file version. Select the file and upload it from the checklist. The author and authorised course managers can open the linked file. Daily material confirmations remain separate and continue to appear on their respective teaching days. The management Log records changed confirmations for daily materials and access, attached teaching outlines and explicit no-exam decisions. It shows the actor, course and time. File names, access credentials and teaching content stay in the course.
 
@@ -4035,6 +4039,8 @@ The contact has optional name, email, telephone and notes. The manager chooses *
 
 Only current authorised staff can read this job projection. By default a currently confirmed lecturer sees contact fields; an unassigned viewer receives only a contact-availability hint. Cancellation removes after-claim contact visibility immediately through the refreshed server projection. Role revocation, suspension and loss of job access apply even with an existing token or historical claim. Management reads/writes retain the existing current MFA/capability requirements. Archived jobs remain
 readable under their existing ACL and cannot be edited.
+
+Before claiming a published offer, expand **Contact and job reference** to load the details available to your account. A direct link to the section opens it automatically. Each opening refreshes access with the server before displaying contact details.
 
 <a id="section-job-briefing-saving-and-safety"></a>
 

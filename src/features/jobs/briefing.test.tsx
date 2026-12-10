@@ -64,6 +64,7 @@ function setup(
   managementHint = false,
   archived = false,
   path = "/",
+  deferred = false,
 ) {
   const client = new QueryClient({
     defaultOptions: {
@@ -83,6 +84,7 @@ function setup(
           jobId={job}
           managementHint={managementHint}
           archived={archived}
+          deferred={deferred}
         />
       </MemoryRouter>
     </QueryClientProvider>
@@ -102,6 +104,63 @@ beforeEach(async () => {
 afterEach(() => {
   cleanup();
   clients.splice(0).forEach((client) => client.clear());
+});
+
+it("keeps unopened offer details outside the briefing query and rechecks on reopen", async () => {
+  server = {
+    ...empty,
+    can_manage: false,
+    can_edit: false,
+    has_contact: true,
+    contact_name: "Released offer contact",
+  };
+  const { client } = setup(null, false, false, "/jobs/job-a", true);
+  const summary = screen.getByText("Kontakt und Auftragsreferenz");
+  const readKey = briefingKey(state.actor, "job-a");
+  const user = userEvent.setup();
+  expect(state.rpc).not.toHaveBeenCalled();
+  expect(client.getQueryState(readKey)).toBeUndefined();
+  await user.click(summary);
+  expect(await screen.findByText("Released offer contact")).toBeVisible();
+  expect(state.rpc).toHaveBeenCalledTimes(1);
+
+  await user.click(summary);
+  await waitFor(() => {
+    expect(
+      screen.queryByText("Released offer contact"),
+    ).not.toBeInTheDocument();
+  });
+  await client.invalidateQueries({ queryKey: readKey, exact: true });
+  expect(state.rpc).toHaveBeenCalledTimes(1);
+
+  let deny!: (response: unknown) => void;
+  const pending = new Promise((resolve) => (deny = resolve));
+  state.rpc.mockImplementation(() =>
+    Object.assign(pending, { abortSignal: () => pending }),
+  );
+  await user.click(summary);
+  expect(await screen.findByRole("status")).toBeVisible();
+  expect(screen.queryByText("Released offer contact")).not.toBeInTheDocument();
+  await act(async () => deny({ data: null, error: { code: "42501" } }));
+  expect(await screen.findByRole("alert")).toBeVisible();
+  expect(state.rpc).toHaveBeenCalledTimes(2);
+  expect(client.getQueryState(readKey)).toMatchObject({ status: "error" });
+});
+
+it("opens a directly linked offer briefing and explains empty authorized results", async () => {
+  server = { ...empty, can_manage: false, can_edit: false };
+  setup(null, false, false, "/jobs/job-a#job-briefing", true);
+  expect(
+    await screen.findByText(
+      "Für diesen Auftrag sind keine zusätzlichen Kontaktangaben oder Webverweise hinterlegt.",
+    ),
+  ).toBeVisible();
+  expect(document.getElementById("job-briefing")).toHaveAttribute("open");
+  expect(state.rpc).toHaveBeenCalledTimes(1);
+  await userEvent.click(screen.getByText("Kontakt und Auftragsreferenz"));
+  await waitFor(() =>
+    expect(document.getElementById("job-briefing")).not.toHaveAttribute("open"),
+  );
 });
 
 it.each([

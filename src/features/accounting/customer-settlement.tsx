@@ -47,13 +47,27 @@ export function CustomerSettlementPanel({
   invoice,
   company,
   onDenied,
+  onOpenPayment,
+  onDownloadPdf,
+  pdfPending,
 }: {
   actor: string;
   invoice: Pick<AccountingInvoice, "id" | "number">;
   company: boolean;
   onDenied: () => void;
+  onOpenPayment?: (
+    invoice: Pick<AccountingInvoice, "id" | "number" | "payments">,
+  ) => void;
+  onDownloadPdf?: (
+    invoice: Pick<
+      AccountingInvoice,
+      "number" | "document_id" | "document_version_id"
+    >,
+  ) => void;
+  pdfPending?: boolean;
 }) {
   const { t } = useTranslation("accounting");
+  const online = useOnline();
   const query = useQuery(customerSettlementQuery(actor, invoice.id, company));
   const result = query.data;
   if (
@@ -63,9 +77,11 @@ export function CustomerSettlementPanel({
     return <Loading />;
   if (query.isError || !result)
     return <ErrorState retry={() => void query.refetch()} />;
+  const number = result.invoice_number ?? invoice.number;
+  const pdf = result.invoice_pdf;
   return (
     <div>
-      {invoice.number && <h3>{invoice.number}</h3>}
+      {number && <h3>{number}</h3>}
       <p role="status">{t(`settlementState.${result.status}`)}</p>
       <dl className="accounting-settlement-values">
         <dt>{t("total")}</dt>
@@ -97,6 +113,33 @@ export function CustomerSettlementPanel({
           {result.refund_due_total} {result.currency}
         </dd>
       </dl>
+      {result.can_manage && (onOpenPayment || (pdf && onDownloadPdf)) && (
+        <div className="accounting-actions">
+          {onOpenPayment && (
+            <Button
+              disabled={!online}
+              onClick={() =>
+                onOpenPayment({
+                  id: result.invoice_id,
+                  number,
+                  payments: result.payments ?? [],
+                })
+              }
+            >
+              {t("payment")}
+            </Button>
+          )}
+          {pdf && onDownloadPdf && (
+            <Button
+              variant="secondary"
+              disabled={!online || pdfPending}
+              onClick={() => onDownloadPdf({ number, ...pdf })}
+            >
+              {t("document")}
+            </Button>
+          )}
+        </div>
+      )}
       {result.can_manage && (
         <SettlementJournal actor={actor} result={result} onDenied={onDenied} />
       )}

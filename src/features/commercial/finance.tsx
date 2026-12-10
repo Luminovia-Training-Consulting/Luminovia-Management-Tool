@@ -3,7 +3,7 @@
  * confirmed server rows; payment reversals require their own auditable action.
  */
 import { FinanceRows } from "./finance-rows";
-import { currencyCodes } from "../../lib/currencies.ts";
+import { currencyCodes, type CurrencyCode } from "../../lib/currencies.ts";
 import { useRequestKey } from "../../lib/request-key";
 import { useDeadlineClock } from "../../lib/deadline-clock";
 import {
@@ -11,7 +11,7 @@ import {
   memo,
   Suspense,
   useCallback,
-  useDeferredValue,
+  useEffect,
   useMemo,
   useRef,
   useState,
@@ -22,6 +22,7 @@ import { z } from "zod";
 import { DateTime } from "luxon";
 import {
   type QueryClient,
+  useInfiniteQuery,
   useMutation,
   useQuery,
   useQueryClient,
@@ -29,6 +30,10 @@ import {
 import { useTranslation } from "react-i18next";
 import { Link, useLocation, useSearchParams } from "react-router-dom";
 import { financeRoots } from "../../app/finance-access";
+import { canRetryNextPage } from "../../lib/paged-read";
+import { mergeCursorItems } from "../../lib/cursor-rows";
+import { requireExportSession } from "../auth/export-session";
+import { invoiceHistoryFiltersSchema } from "../developer-api/commercial-records-contract";
 import {
   AlertCircle,
   BadgeCheck,
@@ -57,9 +62,11 @@ import {
   Field,
   Loading,
   Notice,
+  NextPageError,
   PageHeading,
 } from "../../components/common";
 import {
+  collectInvoiceHistory,
   commercialAccessQuery,
   commercialKeys,
   downloadCsv,
@@ -67,9 +74,10 @@ import {
   groupedEarnings,
   invoiceDueState,
   invoicesDueFirst,
-  invoicesQuery,
+  invoiceHistoryQuery,
+  invoiceOverviewQuery,
+  invoiceRecordQuery,
   invoiceSeriesRecordsQuery,
-  monthlyInvoiceTrend,
   paymentsQuery,
 } from "./api";
 import type { EarningRecord, InvoicePayment, InvoiceRecord } from "./types";
@@ -1161,13 +1169,9 @@ function EarningsTable({
   );
 }
 
-const financeInvoiceExportFilters = z.object({
+const financeInvoiceExportFilters = invoiceHistoryFiltersSchema.extend({
   actor: z.string(),
   scope: z.enum(["personal", "staff"]),
-  search: z.string(),
-  status: z.string(),
-  currency: z.string(),
-  label: z.string(),
 });
 
 /** Combine permissions, fees, invoices, export and payment actions for the current actor. */
@@ -1235,9 +1239,9 @@ export function FinancePage({
     ...earningsQuery(actor, effectiveAll),
     enabled: mayRead && !linkedRecord,
   });
-  const invoices = useQuery({
-    ...invoicesQuery(actor, effectiveAll, linkedInvoice),
-    enabled: mayRead && !linkedReviewRequest,
+  const exactInvoice = useQuery({
+    ...invoiceRecordQuery(actor, effectiveAll, linkedInvoice ?? ""),
+    enabled: mayRead && Boolean(linkedInvoice),
   });
   const [openedInvoiceForm, setSubmitting] = useState(false);
   const [invoiceBusy, setInvoiceBusy] = useState(false);
@@ -1344,56 +1348,76 @@ export function FinancePage({
   );
   const invoiceSearchField = useRef<HTMLInputElement>(null);
   const zone = profile.data?.time_zone ?? "Europe/Berlin";
-  const now = DateTime.now();
-  const today = now.setZone(zone).toISODate()!;
+  const today = DateTime.now().setZone(zone).toISODate()!;
   const language = i18n.language;
-  const normalizedSearch = invoiceSearch.trim().toLocaleLowerCase(language);
-  const needle = useDeferredValue(normalizedSearch);
-  const invoiceLabels = useMemo(() => {
-    const labels = new Set<string>();
-    for (const row of invoices.data ?? [])
-      for (const label of row.labels ?? []) labels.add(label);
-    return [...labels].sort((a, b) => a.localeCompare(b, language));
-  }, [invoices.data, language]);
+  const normalizedSearch = invoiceSearch.trim();
+  const [needle, setNeedle] = useState(normalizedSearch);
+  // A new server filter gets its own cursor sequence and aborts stale reads.
+  useEffect(() => {
+    const timeout = window.setTimeout(() => setNeedle(normalizedSearch), 250);
+    return () => window.clearTimeout(timeout);
+  }, [normalizedSearch]);
+  const filters = {
+    search: needle,
+    status: invoiceStatus,
+    currency: invoiceCurrency,
+    label: invoiceLabel,
+  };
+  const history = useInfiniteQuery({
+    ...invoiceHistoryQuery(actor, effectiveAll, today, filters),
+    enabled: mayRead && !linkedRecord,
+    // Preserve open invoice dialogs while a new filter reads the same scope.
+    // A previous account or role scope can never provide placeholder rows.
+    placeholderData: (previous, query) =>
+      query?.queryKey[1] === actor &&
+      query.queryKey[3] === effectiveAll &&
+      query.queryKey[4] === today
+        ? previous
+        : undefined,
+  });
+  const overview = useQuery({
+    ...invoiceOverviewQuery(actor, effectiveAll),
+    enabled: mayRead && !linkedRecord,
+  });
+  const retryNext = canRetryNextPage(history);
+  const historyFailed = history.isError && !retryNext;
+  const waitingForSearch =
+    normalizedSearch !== needle ||
+    history.isPending ||
+    history.isPlaceholderData;
+  const invoicePages = historyFailed ? undefined : history.data?.pages;
   const visibleInvoices = useMemo(
+    () => mergeCursorItems(invoicePages),
+    [invoicePages],
+  );
+  const loadNextInvoices = () =>
+    void history.fetchNextPage({ cancelRefetch: false });
+  const invoiceLabels = useMemo(
     () =>
-      invoicesDueFirst(
-        (invoices.data ?? []).filter(
-          (row) =>
-            (!invoiceStatus || row.status === invoiceStatus) &&
-            (!invoiceLabel || (row.labels ?? []).includes(invoiceLabel)) &&
-            (!invoiceCurrency || row.currency === invoiceCurrency) &&
-            (!needle ||
-              `${row.number} ${row.user_name} ${row.note ?? ""}`
-                .toLocaleLowerCase(language)
-                .includes(needle)),
-        ),
-        today,
+      [...(overview.data?.labels ?? [])].sort((a, b) =>
+        a.localeCompare(b, language),
       ),
-    [
-      invoices.data,
-      invoiceStatus,
-      invoiceLabel,
-      invoiceCurrency,
-      language,
-      needle,
-      today,
-    ],
+    [overview.data?.labels, language],
+  );
+  const invoiceMonths = useMemo(
+    () =>
+      (overview.data?.months ?? []).map((month) => ({
+        currency: month.currency,
+        month: month.month,
+        invoiced: Number(month.invoiced),
+        paid: Number(month.paid),
+        outstanding: Number(month.outstanding),
+      })),
+    [overview.data?.months],
   );
   const summaries = useMemo(() => {
     const earningGroups = groupedEarnings(earnings.data ?? []);
-    const invoiceMonths = monthlyInvoiceTrend(invoices.data ?? []);
     return currencyCodes.flatMap((currency) => {
       const fees = earningGroups.find((group) => group.currency === currency);
-      const months = invoiceMonths.filter(
-        (month) => month.currency === currency,
+      const totals = overview.data?.totals.find(
+        (group) => group.currency === currency,
       );
-      if (!fees && months.length === 0) return [];
-      const sum = (field: "invoiced" | "outstanding" | "paid") =>
-        months.reduce(
-          (cents, month) => cents + Math.round(month[field] * 100),
-          0,
-        ) / 100;
+      if (!fees && !totals) return [];
       // Fees and invoices have separate sources. A single invoice can cover
       // several assignments, and partially paid invoices contribute cash.
       return [
@@ -1406,15 +1430,70 @@ export function FinancePage({
               fees.invoiced +
               fees.paid
             : null,
-          invoiced: sum("invoiced"),
-          outstanding: sum("outstanding"),
-          paid: sum("paid"),
+          invoiced: Number(totals?.invoiced ?? 0),
+          outstanding: Number(totals?.outstanding ?? 0),
+          paid: Number(totals?.paid ?? 0),
         },
       ];
     });
-  }, [earnings.data, invoices.data]);
+  }, [earnings.data, overview.data?.totals]);
   const trendSource = manager || canSubmit ? "earnings" : "invoices";
-  const trendQuery = trendSource === "earnings" ? earnings : invoices;
+  const trendQuery = trendSource === "earnings" ? earnings : overview;
+
+  const exportController = useRef<AbortController | null>(null);
+  useEffect(() => () => exportController.current?.abort(), []);
+  const invoiceExport = useMutation({
+    networkMode: "always",
+    gcTime: 0,
+    mutationFn: async ({ signal }: AbortController) => {
+      await requireExportSession(actor, boundary);
+      const rows = await collectInvoiceHistory(effectiveAll, filters, signal);
+      await requireExportSession(actor, boundary);
+      signal.throwIfAborted();
+      if (!rows.length) throw new Error("invoice_history_empty");
+      return invoicesDueFirst(rows, today);
+    },
+  });
+  /** Deliver only the complete filtered result to the session that requested it. */
+  function exportInvoices() {
+    const controller = new AbortController();
+    exportController.current = controller;
+    invoiceExport.mutate(controller, {
+      onSuccess(rows) {
+        downloadCsv("luminovia-invoices.csv", [
+          [
+            t("invoiceNumber"),
+            t("lecturer"),
+            t("issued"),
+            t("due"),
+            t("total"),
+            t("received"),
+            "ISO 4217",
+            t("status"),
+            platformText("invoiceLabels"),
+          ],
+          ...rows.map((row) => [
+            row.number,
+            row.user_name,
+            row.issued_on,
+            row.due_on,
+            row.total_amount,
+            row.paid_amount,
+            row.currency,
+            t(
+              seriesByInvoice.has(row.id) &&
+                row.status === "paid" &&
+                Number(row.total_amount) === 0
+                ? "invoiceSeriesFullyCredited"
+                : row.status,
+            ),
+            (row.labels ?? []).join(" | "),
+          ]),
+        ]);
+        invoiceExport.reset();
+      },
+    });
+  }
   const invoiceFilterCount = [
     invoiceStatus,
     invoiceLabel,
@@ -1425,6 +1504,7 @@ export function FinancePage({
   /** Return keyboard focus to the search when the now-redundant reset action disappears. */
   function resetInvoiceFilters() {
     setInvoiceSearch("");
+    setNeedle("");
     setInvoiceStatus("");
     setInvoiceLabel("");
     setInvoiceCurrency("");
@@ -1438,8 +1518,12 @@ export function FinancePage({
             ref={invoiceSearchField}
             id="invoice-search"
             type="search"
+            maxLength={160}
             value={invoiceSearch}
             onChange={(event) => setInvoiceSearch(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key === "Enter") setNeedle(normalizedSearch);
+            }}
           />
         </Field>
         <ResultFilter
@@ -1454,7 +1538,11 @@ export function FinancePage({
               <select
                 id="invoice-status-filter"
                 value={invoiceStatus}
-                onChange={(event) => setInvoiceStatus(event.target.value)}
+                onChange={(event) =>
+                  setInvoiceStatus(
+                    event.target.value as InvoiceRecord["status"] | "",
+                  )
+                }
               >
                 <option value="">{platformText("allStatuses")}</option>
                 {["submitted", "approved", "paid", "rejected", "cancelled"].map(
@@ -1490,7 +1578,9 @@ export function FinancePage({
               <select
                 id="invoice-currency-filter"
                 value={invoiceCurrency}
-                onChange={(event) => setInvoiceCurrency(event.target.value)}
+                onChange={(event) =>
+                  setInvoiceCurrency(event.target.value as CurrencyCode | "")
+                }
               >
                 <option value="">{platformText("allCurrencies")}</option>
                 {currencyCodes.map((code) => (
@@ -1504,9 +1594,16 @@ export function FinancePage({
         </ResultFilter>
       </div>
       <div className="finance-invoice-list-meta">
-        <p role="status" className="result-filter-context">
-          {t("invoiceMatches", { count: visibleInvoices.length })}
-        </p>
+        {!waitingForSearch && !historyFailed && (
+          <p role="status" className="result-filter-context">
+            {t(
+              history.hasNextPage ? "invoiceMatchesLoaded" : "invoiceMatches",
+              {
+                count: visibleInvoices.length,
+              },
+            )}
+          </p>
+        )}
         {hasInvoiceFilters && (
           <Button type="button" variant="ghost" onClick={resetInvoiceFilters}>
             {t("resetInvoiceFilters")}
@@ -1543,101 +1640,80 @@ export function FinancePage({
             />
           </Suspense>
         )}
-        {earnings.isError || invoices.isError ? (
-          <ErrorState
-            retry={() => {
-              void earnings.refetch();
-              void invoices.refetch();
-            }}
-          />
-        ) : earnings.isSuccess && invoices.isSuccess ? (
-          <>
-            <div>
-              <Button
-                variant="secondary"
-                disabled={!online || !earnings.data.length}
-                onClick={() =>
-                  downloadCsv("luminovia-earnings.csv", [
-                    [
-                      t("assignment"),
-                      t("lecturer"),
-                      t("client"),
-                      t("dates"),
-                      t("total"),
-                      "ISO 4217",
-                      t("status"),
-                    ],
-                    ...earnings.data.map((row) => [
-                      row.title,
-                      row.lecturer_name,
-                      row.customer_name,
-                      row.starts_at,
-                      row.total_amount,
-                      row.currency,
-                      row.stage === "review"
-                        ? t("invoiceReviewStage")
-                        : t(row.stage),
-                    ]),
-                  ])
-                }
-              >
-                <Download size={16} />
-                {t("exportEarnings")}
-              </Button>
-            </div>
-            <div className="section-stack">
-              <h3>{t("invoiceListExportTitle")}</h3>
-              {invoiceFilters}
-              <div>
-                <Button
-                  variant="secondary"
-                  disabled={
-                    !online ||
-                    !visibleInvoices.length ||
-                    normalizedSearch !== needle
-                  }
-                  onClick={() =>
-                    downloadCsv("luminovia-invoices.csv", [
-                      [
-                        t("invoiceNumber"),
-                        t("lecturer"),
-                        t("issued"),
-                        t("due"),
-                        t("total"),
-                        t("received"),
-                        "ISO 4217",
-                        t("status"),
-                        platformText("invoiceLabels"),
-                      ],
-                      ...visibleInvoices.map((row) => [
-                        row.number,
-                        row.user_name,
-                        row.issued_on,
-                        row.due_on,
-                        row.total_amount,
-                        row.paid_amount,
-                        row.currency,
-                        t(
-                          seriesByInvoice.has(row.id) &&
-                            row.status === "paid" &&
-                            Number(row.total_amount) === 0
-                            ? "invoiceSeriesFullyCredited"
-                            : row.status,
-                        ),
-                        (row.labels ?? []).join(" | "),
-                      ]),
-                    ])
-                  }
-                >
-                  <Download size={16} />
-                  {t("exportInvoices")}
-                </Button>
-              </div>
-            </div>
-          </>
+        {earnings.isError ? (
+          <ErrorState retry={() => void earnings.refetch()} />
+        ) : earnings.isSuccess ? (
+          <div>
+            <Button
+              variant="secondary"
+              disabled={!online || !earnings.data.length}
+              onClick={() =>
+                downloadCsv("luminovia-earnings.csv", [
+                  [
+                    t("assignment"),
+                    t("lecturer"),
+                    t("client"),
+                    t("dates"),
+                    t("total"),
+                    "ISO 4217",
+                    t("status"),
+                  ],
+                  ...earnings.data.map((row) => [
+                    row.title,
+                    row.lecturer_name,
+                    row.customer_name,
+                    row.starts_at,
+                    row.total_amount,
+                    row.currency,
+                    row.stage === "review"
+                      ? t("invoiceReviewStage")
+                      : t(row.stage),
+                  ]),
+                ])
+              }
+            >
+              <Download size={16} />
+              {t("exportEarnings")}
+            </Button>
+          </div>
         ) : (
           <Loading />
         )}
+        <div className="section-stack">
+          <h3>{t("invoiceListExportTitle")}</h3>
+          {invoiceFilters}
+          {historyFailed && <ErrorState retry={() => void history.refetch()} />}
+          {overview.isError && (
+            <ErrorState retry={() => void overview.refetch()} />
+          )}
+          {waitingForSearch && <Loading />}
+          {(effectiveAll || canSubmit) && seriesRecords.isError && (
+            <ErrorState retry={() => void seriesRecords.refetch()} />
+          )}
+          {invoiceExport.isError && (
+            <Notice kind="error">{t("invoiceExportFailed")}</Notice>
+          )}
+          <div>
+            <Button
+              variant="secondary"
+              disabled={
+                !online ||
+                waitingForSearch ||
+                !visibleInvoices.length ||
+                ((effectiveAll || canSubmit) && !seriesRecords.isSuccess) ||
+                invoiceExport.isPending
+              }
+              onClick={exportInvoices}
+            >
+              <Download size={16} />
+              {t(
+                invoiceExport.isPending
+                  ? "invoiceExportLoading"
+                  : "exportInvoices",
+              )}
+            </Button>
+          </div>
+        </div>
       </section>
     );
   }
@@ -1718,8 +1794,8 @@ export function FinancePage({
     </Notice>
   );
   if (linkedRecord) {
-    const invoice = invoices.isSuccess
-      ? invoices.data.find(
+    const invoice = exactInvoice.isSuccess
+      ? exactInvoice.data.find(
           ({ id, user_id }) =>
             id === linkedInvoice &&
             (scope === "staff" ? user_id !== actor : user_id === actor),
@@ -1748,10 +1824,10 @@ export function FinancePage({
             actor={actor}
             request={linkedReviewRequest}
           />
-        ) : invoices.isPending ? (
+        ) : exactInvoice.isPending ? (
           <Loading />
-        ) : invoices.isError ? (
-          <ErrorState retry={() => void invoices.refetch()} />
+        ) : exactInvoice.isError ? (
+          <ErrorState retry={() => void exactInvoice.refetch()} />
         ) : invoice ? (
           <InvoiceCard
             key={invoice.id}
@@ -1809,7 +1885,7 @@ export function FinancePage({
       <div className="section-stack finance-overview">
         {mayRead &&
           earnings.isSuccess &&
-          invoices.isSuccess &&
+          overview.isSuccess &&
           summaries.length > 0 && (
             <section aria-label={t("financeSummary")}>
               <h2>{t("financeSummary")}</h2>
@@ -1854,6 +1930,9 @@ export function FinancePage({
               </div>
             </section>
           )}
+        {mayRead && overview.isError && (
+          <ErrorState retry={() => void overview.refetch()} />
+        )}
         {manager && (
           <Suspense fallback={<Loading />}>
             <RevenueForecast actor={actor} zone={zone} compact />
@@ -1868,7 +1947,7 @@ export function FinancePage({
         {mayRead && trendQuery.isSuccess && (
           <FinanceTrendChart
             earnings={earnings.data}
-            invoices={invoices.data}
+            invoiceMonths={invoiceMonths}
             source={trendSource}
             zone={zone}
           />
@@ -1963,9 +2042,13 @@ export function FinancePage({
               <p className="muted">{t("noEarnings")}</p>
             )}
           </section>
-          <section className="commercial-section">
+          <section
+            className="commercial-section"
+            aria-labelledby="finance-invoice-list-title"
+            aria-busy={waitingForSearch}
+          >
             <div className="commercial-section-heading">
-              <h2>
+              <h2 id="finance-invoice-list-title">
                 <FileText size={22} />
                 {t("invoices")}
               </h2>
@@ -1988,52 +2071,55 @@ export function FinancePage({
                 </Link>
               </Button>
             </div>
-            {invoices.isSuccess && invoiceFilters}
-            {invoices.isPending ? (
-              <Loading />
-            ) : invoices.isError ? (
-              <ErrorState retry={() => void invoices.refetch()} />
+            {invoiceFilters}
+            {waitingForSearch && <Loading />}
+            {historyFailed ? (
+              <ErrorState retry={() => void history.refetch()} />
             ) : visibleInvoices.length ? (
-              <FinanceRows
-                filterKey={JSON.stringify([
-                  needle,
-                  invoiceStatus,
-                  invoiceLabel,
-                  invoiceCurrency,
-                ])}
-                label={t("invoices")}
-                total={visibleInvoices.length}
-                scroll={false}
-              >
-                {(shown) => (
-                  <div className="commercial-contract-grid">
-                    {visibleInvoices.slice(0, shown).map((invoice) => (
-                      <InvoiceCard
-                        key={invoice.id}
-                        actor={actor}
-                        invoice={invoice}
-                        manager={manager}
-                        zone={zone}
-                        today={today}
-                        series={seriesByInvoice.get(invoice.id)}
-                        onResubmit={
-                          canSubmit && seriesRecords.isSuccess
-                            ? prepareCorrection
-                            : undefined
-                        }
-                      />
-                    ))}
-                  </div>
-                )}
-              </FinanceRows>
-            ) : (
+              <div className="commercial-contract-grid">
+                {visibleInvoices.map((invoice) => (
+                  <InvoiceCard
+                    key={invoice.id}
+                    actor={actor}
+                    invoice={invoice}
+                    manager={manager}
+                    zone={zone}
+                    today={today}
+                    series={seriesByInvoice.get(invoice.id)}
+                    onResubmit={
+                      canSubmit && seriesRecords.isSuccess
+                        ? prepareCorrection
+                        : undefined
+                    }
+                  />
+                ))}
+              </div>
+            ) : !waitingForSearch ? (
               <div className="panel commercial-empty">
                 <Receipt size={34} aria-hidden="true" />
                 <p>
                   {t(hasInvoiceFilters ? "noMatchingInvoices" : "noInvoices")}
                 </p>
               </div>
-            )}
+            ) : null}
+            {!waitingForSearch &&
+              (retryNext ? (
+                <NextPageError
+                  retry={loadNextInvoices}
+                  disabled={!online || history.isFetching}
+                />
+              ) : !historyFailed && history.hasNextPage ? (
+                <div className="form-actions">
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    disabled={!online || history.isFetching}
+                    onClick={loadNextInvoices}
+                  >
+                    {t("loadMoreInvoices")}
+                  </Button>
+                </div>
+              ) : null)}
           </section>
         </>
       ) : null}

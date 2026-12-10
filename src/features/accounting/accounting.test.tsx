@@ -20,15 +20,18 @@ import { MemoryRouter } from "react-router-dom";
 import i18n from "../../lib/i18n";
 import { AccountingPage } from "./accounting";
 import { accountingKeys } from "./api";
-const { rpc, upload, auth, getSession, saveBlob } = vi.hoisted(() => ({
-  rpc: vi.fn(),
-  upload: vi.fn(),
-  getSession: vi.fn(),
-  saveBlob: vi.fn(),
-  auth: {
-    session: { user: { id: "teacher" }, access_token: "fictional-initial" },
-  },
-}));
+const { rpc, upload, download, auth, getSession, saveBlob } = vi.hoisted(
+  () => ({
+    rpc: vi.fn(),
+    upload: vi.fn(),
+    download: vi.fn(),
+    getSession: vi.fn(),
+    saveBlob: vi.fn(),
+    auth: {
+      session: { user: { id: "teacher" }, access_token: "fictional-initial" },
+    },
+  }),
+);
 vi.mock("../../lib/supabase", () => ({
   db: () => ({ rpc, auth: { getSession } }),
 }));
@@ -42,7 +45,7 @@ vi.mock("../analytics/analytics", () => ({
 }));
 vi.mock("../files/api", () => ({
   uploadDocument: upload,
-  saveDownload: vi.fn(),
+  saveDownload: download,
 }));
 const acceptedAt = "2026-11-30T12:15:00Z";
 const agreementPage = (items: readonly object[], hasMore = false) => ({
@@ -57,6 +60,7 @@ function show(
   companyView = false,
   personalView = false,
   exportsOnly = false,
+  entry = "/",
 ) {
   const client = new QueryClient({
     defaultOptions: {
@@ -90,7 +94,7 @@ function show(
   });
   const page = () => (
     <QueryClientProvider client={client}>
-      <MemoryRouter>
+      <MemoryRouter initialEntries={[entry]}>
         <AccountingPage
           exportsOnly={exportsOnly}
           scope={
@@ -820,6 +824,124 @@ it("loads more agreements and keeps the selected claim across server searches", 
     "register_customer_invoice",
     expect.anything(),
   );
+});
+
+it("opens an overdue customer invoice directly with its PDF and payment workflow", async () => {
+  const user = userEvent.setup();
+  const { id, document_id, document_version_id } = pagedInvoice;
+  const number = "FICT-OVERDUE-EXACT";
+  let recorded = false;
+  rpc.mockImplementation((name: string) => {
+    if (name === "accounting_customer_settlement")
+      return {
+        abortSignal: async () => ({
+          error: null,
+          data: {
+            invoice_id: id,
+            invoice_number: number,
+            invoice_pdf: { document_id, document_version_id },
+            currency: "EUR",
+            can_manage: true,
+            original_total: "100.00",
+            credit_total: "0.00",
+            net_total: "100.00",
+            received_total: recorded ? "20.00" : "0.00",
+            refunded_total: "0.00",
+            retained_total: recorded ? "20.00" : "0.00",
+            outstanding_total: recorded ? "80.00" : "100.00",
+            refund_due_total: "0.00",
+            status: recorded ? "partially_paid" : "open",
+            credit_applications: [],
+            refunds: [],
+            payments: [],
+          },
+        }),
+      };
+    if (
+      name === "accounting_customer_credit_notes" ||
+      name === "accounting_invoices"
+    )
+      return {
+        abortSignal: async () => ({
+          data: { items: [], has_more: false },
+          error: null,
+        }),
+      };
+    if (name === "record_customer_invoice_payment") {
+      recorded = true;
+      return Promise.resolve({ data: { id }, error: null });
+    }
+    throw new Error(`Unexpected fixture RPC ${name}`);
+  });
+  show(
+    true,
+    false,
+    false,
+    false,
+    `/admin/finance/accounting?customerInvoice=${id.toUpperCase()}`,
+  );
+  const balance = screen.getByRole("dialog", { name: "Unternehmenssaldo" });
+  expect(
+    await within(balance).findByRole("heading", { name: number }),
+  ).toBeVisible();
+  expect(
+    rpc.mock.calls.filter(([name]) => name === "accounting_invoices"),
+  ).toHaveLength(0);
+  await user.click(
+    within(balance).getByRole("button", {
+      name: "Geprüfte Rechnungs-PDF herunterladen",
+    }),
+  );
+  expect(download).toHaveBeenCalledWith(
+    document_id,
+    `${number}.pdf`,
+    document_version_id,
+  );
+  await user.click(
+    within(balance).getByRole("button", { name: "Zahlung dokumentieren" }),
+  );
+  const payment = screen.getByRole("dialog", { name: "Zahlung dokumentieren" });
+  expect(await within(payment).findByText(number)).toBeVisible();
+  await user.type(
+    within(payment).getByLabelText("Betrag (z. B. 100.01)"),
+    "20.00",
+  );
+  fireEvent.change(
+    within(payment).getByLabelText("Tatsächlicher Zahlungszeitpunkt (UTC)"),
+    {
+      target: { value: "2001-02-04T12:00" },
+    },
+  );
+  await user.type(
+    within(payment).getByLabelText("Zahlungsreferenz"),
+    "Fictional bank memo",
+  );
+  await user.click(
+    within(payment).getByRole("button", { name: "Zahlung erfassen" }),
+  );
+  const updated = await screen.findByRole("dialog", {
+    name: "Unternehmenssaldo",
+  });
+  expect(await within(updated).findByText("80.00 EUR")).toBeVisible();
+  expect(rpc).toHaveBeenCalledWith(
+    "record_customer_invoice_payment",
+    expect.objectContaining({
+      p_invoice_id: id,
+      p_amount: "20.00",
+      p_reference: "Fictional bank memo",
+    }),
+  );
+  expect(
+    rpc.mock.calls.filter(([name]) => name === "accounting_invoices"),
+  ).toHaveLength(0);
+  await user.click(within(updated).getByRole("button", { name: "Schließen" }));
+  await waitFor(() =>
+    expect(rpc).toHaveBeenCalledWith(
+      "accounting_invoices",
+      expect.objectContaining({ p_source: "customer" }),
+    ),
+  );
+  expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
 });
 
 it("corrects a payment from the fresh invoice history and closes on the confirmed receipt", async () => {

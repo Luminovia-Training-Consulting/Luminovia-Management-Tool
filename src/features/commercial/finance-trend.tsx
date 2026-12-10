@@ -6,11 +6,10 @@ import { DateTime } from "luxon";
 import { money } from "../../lib/dates";
 import {
   monthlyEarningsTrend,
-  monthlyInvoiceTrend,
   type MonthlyEarningsTrend,
   type MonthlyInvoiceTrend,
 } from "./api";
-import type { EarningRecord, InvoiceRecord } from "./types";
+import type { EarningRecord } from "./types";
 import "./i18n";
 
 type TrendMonth = MonthlyEarningsTrend | MonthlyInvoiceTrend;
@@ -26,22 +25,22 @@ const earningStages = [
 /** Group visible values without querying other companies or converting currencies. */
 export function FinanceTrendChart({
   earnings,
-  invoices,
+  invoiceMonths,
   source,
   zone,
 }: {
   earnings?: EarningRecord[];
-  invoices?: InvoiceRecord[];
+  invoiceMonths?: MonthlyInvoiceTrend[];
   source: "earnings" | "invoices";
   zone: string;
 }) {
   const { t, i18n } = useTranslation("commercial");
   const shownEarnings = source === "earnings" ? earnings : undefined;
-  const shownInvoices = source === "invoices" ? invoices : undefined;
+  const shownInvoices = source === "invoices" ? invoiceMonths : undefined;
   const byCurrency = useMemo(() => {
     const months = shownEarnings
       ? monthlyEarningsTrend(shownEarnings, zone)
-      : monthlyInvoiceTrend(shownInvoices ?? []);
+      : (shownInvoices ?? []);
     const groups = new Map<CurrencyCode, TrendMonth[]>();
     for (const month of months) {
       const group = groups.get(month.currency);

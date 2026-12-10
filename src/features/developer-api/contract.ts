@@ -145,6 +145,10 @@ import {
 import { companyLecturerBlockPaths } from "./company-lecturer-block-contract.ts";
 import {
   contractRecordsSchema,
+  invoiceHistoryCursorSchema,
+  invoiceHistoryFiltersSchema,
+  invoiceHistoryOverviewSchema,
+  invoiceHistoryPageSchema,
   invoicePaymentsSchema,
   invoiceRecordsSchema,
 } from "./commercial-records-contract.ts";
@@ -2837,6 +2841,30 @@ const nativePaths = {
       },
     },
   },
+  "/rest/v1/rpc/invoice_history": rpc(
+    "listLecturerInvoiceHistory",
+    "Finance",
+    "Read one bounded page of filtered lecturer invoices",
+    "Active callers receive their own invoices. Set p_all to use current finance.manage authority. Pass a local calendar day for due-priority sorting, or null for immutable creation order. A literal search matches invoice number, lecturer name or note. Use the same filter and day when passing the exact next_cursor. A null cursor in the response ends the listing.",
+    {
+      p_all: { type: "boolean", default: false },
+      p_today: { type: ["string", "null"], format: "date", default: null },
+      p_filters: z.toJSONSchema(invoiceHistoryFiltersSchema),
+      p_cursor: z.toJSONSchema(invoiceHistoryCursorSchema.nullable()),
+      p_limit: { type: "integer", minimum: 1, maximum: 80, default: 40 },
+    },
+    z.toJSONSchema(invoiceHistoryPageSchema),
+    ["p_all", "p_today", "p_filters", "p_cursor", "p_limit"],
+  ),
+  "/rest/v1/rpc/invoice_history_overview": rpc(
+    "readLecturerInvoiceHistoryOverview",
+    "Finance",
+    "Read authorised invoice totals, labels and recent issue months",
+    "Uses the same current own or finance.manage scope as invoice history. Unfiltered totals remain in original currencies. Voided payments are excluded and each currency has at most its latest twelve issue months.",
+    { p_all: { type: "boolean", default: false } },
+    z.toJSONSchema(invoiceHistoryOverviewSchema),
+    ["p_all"],
+  ),
   "/rest/v1/rpc/invoice_payments": rpc(
     "listLecturerInvoicePayments",
     "Finance",

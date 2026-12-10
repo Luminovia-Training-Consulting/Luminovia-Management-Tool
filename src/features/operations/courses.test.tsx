@@ -2016,6 +2016,87 @@ it("keeps an exact preparation link for an older own course omitted from the ove
   expect(link).toHaveAttribute("href", `/readiness/${runId}`);
   expect(within(link).queryByRole("progressbar")).toBeNull();
 });
+
+it.each(["action", "bookmark"])(
+  "loads and focuses only the selected course preparation through the %s",
+  async (entry) => {
+    const readiness = {
+      id: runId,
+      title: template.title,
+      organisation_name: null,
+      time_zone: run.time_zone,
+      delivery_type: run.delivery_type,
+      venue: "",
+      meeting_url: "",
+      starts_at: run.course_sessions[0].starts_at,
+      ends_at: run.course_sessions[0].ends_at,
+      status: "attention_required",
+      percentage: 0,
+      applicable_count: 1,
+      completed_count: 0,
+      can_manage: false,
+      can_acknowledge: false,
+      settings: {
+        version: 0,
+        materials_required: false,
+        customer_required: false,
+        contact_required: false,
+        agreement_required: false,
+        instructions_required: false,
+        instructions: "",
+        instruction_version: 1,
+        meeting_url: "",
+        preparation_deadline: null,
+        sessions_confirmed: false,
+      },
+      checks: [],
+      tasks: [],
+      lecturers: [],
+      responsible_people: [],
+      documents: [],
+      jobs: [],
+      as_of: "2026-03-20T08:00:00Z",
+    };
+    const otherRead = state.rpc.getMockImplementation()!;
+    state.rpc.mockImplementation((name: string, ...args: unknown[]) =>
+      name === "course_readiness"
+        ? { abortSignal: async () => ({ data: [readiness], error: null }) }
+        : otherRead(name, ...args),
+    );
+    const href = `/courses?run=${runId}#course-preparation`;
+    renderCourses({
+      runs: [
+        { ...run, jobs: [{ ...job, own_claim: [{ lecturer_id: actor }] }] },
+      ],
+      roles: ["lecturer"],
+      permissions: [],
+      path: entry === "bookmark" ? href : `/courses?run=${runId}`,
+    });
+    const dialog = within(
+      await screen.findByRole("dialog", { name: template.title }),
+    );
+    if (entry === "action") {
+      const link = dialog.getByRole("link", { name: "Vorbereitung öffnen" });
+      expect(link).toHaveAttribute("href", href);
+      expect(state.rpc).not.toHaveBeenCalledWith(
+        "course_readiness",
+        expect.anything(),
+      );
+      expect(
+        dialog.queryByRole("heading", { name: "Schritte vor dem Kursstart" }),
+      ).toBeNull();
+      await userEvent.click(link);
+    }
+    const title = await dialog.findByRole("heading", {
+      name: "Schritte vor dem Kursstart",
+    });
+    expect(title).toHaveFocus();
+    expect(
+      state.rpc.mock.calls.filter(([name]) => name === "course_readiness"),
+    ).toEqual([["course_readiness", { p_course_run_id: runId }]]);
+  },
+);
+
 it("starts a linked assignment directly from the course card", async () => {
   renderCourses({
     permissions: ["courses.manage", "jobs.manage"],
