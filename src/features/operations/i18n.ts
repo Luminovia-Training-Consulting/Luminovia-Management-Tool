@@ -442,6 +442,18 @@ const pairs: Record<string, [string, string]> = {
     "{{title}} ({{company}}) auswählen",
     "Select {{title}} ({{company}})",
   ],
+  bulkSelectVisible: [
+    "Alle {{count}} angezeigten Kurse auswählen",
+    "Select all {{count}} displayed courses",
+  ],
+  bulkSelectMatching: [
+    "Alle {{count}} Treffer auswählen",
+    "Select all {{count}} matching courses",
+  ],
+  bulkBatchLimit: [
+    "Pro Vorschau werden bis zu {{count}} Kurse bearbeitet. Die übrigen bleiben ausgewählt.",
+    "Each review handles up to {{count}} courses. The rest stay selected.",
+  ],
   bulkCoursesSelected: [
     "{{count}} Kurse ausgewählt",
     "{{count}} courses selected",
@@ -449,6 +461,18 @@ const pairs: Record<string, [string, string]> = {
   bulkClearSelection: ["Auswahl aufheben", "Clear selection"],
   bulkArchiveReview: ["Archivierung prüfen", "Review archive"],
   bulkRestoreReview: ["Wiederherstellung prüfen", "Review restore"],
+  bulkArchiveBatchReview: [
+    "Erste {{count}} Kurse zum Archivieren prüfen",
+    "Review archiving the first {{count}} courses",
+  ],
+  bulkRestoreBatchReview: [
+    "Erste {{count}} Kurse zum Wiederherstellen prüfen",
+    "Review restoring the first {{count}} courses",
+  ],
+  bulkDeleteBatchReview: [
+    "Erste {{count}} Kurse zum Löschen prüfen",
+    "Review deleting the first {{count}} courses",
+  ],
   bulkReviewHelp: [
     "Prüfe die ausgewählten Kurse. Wenn ein Kurs gesperrt oder der angezeigte Stand veraltet ist, wird die gesamte Aktion abgelehnt.",
     "Review the selected courses. If any course is locked or has changed since review, the whole action is rejected.",

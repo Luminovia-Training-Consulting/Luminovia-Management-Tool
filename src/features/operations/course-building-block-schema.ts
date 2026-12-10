@@ -155,6 +155,12 @@ const commissionOfferPayload = z.strictObject({
   ...offerFields,
   gross_amount: amount,
   gross_total_amount: amount,
+  platform_share_per_teaching_day: z
+    .number()
+    .min(0)
+    .max(9999999999.99)
+    .multipleOf(0.01)
+    .optional(),
 });
 const legacyNetOfferPayload = z.strictObject({
   ...offerFields,

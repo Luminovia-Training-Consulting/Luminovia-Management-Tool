@@ -1,0 +1,915 @@
+/** Review and run an actor-bound collection of independently idempotent course JSON imports. */
+import {
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+  type ComponentType,
+} from "react";
+import { useQueryClient } from "@tanstack/react-query";
+import type { Session } from "@supabase/supabase-js";
+import { useTranslation } from "react-i18next";
+import { Link } from "react-router-dom";
+import { Field, Notice } from "../../components/common";
+import { Button } from "../../components/ui/button";
+import { requireOnline, useOnline } from "../../lib/online";
+import {
+  applyCourseJsonBatch,
+  createCourseJsonBatchPlan,
+  maxCourseJsonBatchBytes,
+  maxCourseJsonBatchFiles,
+  readCourseJsonBatch,
+  type CourseJsonBatchAttempt,
+  type CourseJsonBatchEntry,
+  type CourseJsonBatchOutcome,
+  type CourseJsonBatchReadyEntry,
+  type CourseJsonBatchSelection,
+} from "./course-json-batch";
+import {
+  previewExistingCourseJsonItems,
+  type CourseJsonExistingCandidate as MatchCandidate,
+  type CourseJsonExistingMatch as ExistingMatch,
+} from "./course-json-batch-existing";
+import {
+  getCourseJsonRejection,
+  getCourseJsonTimingIssue,
+  invalidateCourseJsonImports,
+  type CourseJsonImportResult,
+} from "./course-json-import-review";
+import {
+  CourseJsonValidationError,
+  companyCourseJsonRejection,
+  type CourseJsonPackage,
+} from "./course-json-package";
+
+const withoutCompany = "none";
+
+type Company = { id: string; name: string; archived_at?: string | null };
+type Outcome = CourseJsonBatchOutcome<CourseJsonImportResult>;
+type PreviewProps = { name: string; packageData: CourseJsonPackage };
+type ExistingMatches = Awaited<
+  ReturnType<typeof previewExistingCourseJsonItems>
+>;
+
+/** A linked package can match either an existing course run or its related offer. */
+function matchCandidates(
+  entry: CourseJsonBatchReadyEntry,
+  destination: string,
+): MatchCandidate[] {
+  const { course, run, offer } = entry.packageData;
+  const organisation_id = destination === withoutCompany ? null : destination;
+  const sessions =
+    run?.sessions.map(({ starts_at, ends_at }) => ({ starts_at, ends_at })) ??
+    [];
+  if (!run)
+    return [
+      {
+        key: `${entry.key}:course_template`,
+        organisation_id,
+        kind: "course_template",
+        title: course.title,
+        sessions,
+      },
+    ];
+  const candidates: MatchCandidate[] = [];
+  if (!offer || offer.linked_course)
+    candidates.push({
+      key: `${entry.key}:course_run`,
+      organisation_id,
+      kind: "course_run",
+      title: course.title,
+      sessions,
+    });
+  if (offer)
+    candidates.push({
+      key: `${entry.key}:job`,
+      organisation_id,
+      kind: "job",
+      title: offer.title ?? course.title,
+      sessions,
+    });
+  return candidates;
+}
+
+/** Open a current, actor-visible record returned by matching. */
+function existingMatchHref({ kind, id }: ExistingMatch) {
+  switch (kind) {
+    case "course_template":
+      return `/courses?tab=templates&template=${id}`;
+    case "course_run":
+      return `/courses?run=${id}`;
+    case "job":
+      return `/jobs/${id}`;
+    case "client_request":
+      return `/client?request=${id}`;
+  }
+}
+
+/** Resolve only current, authorized companies. An ambiguous named source needs a human choice. */
+function reviewDestination(
+  entry: CourseJsonBatchReadyEntry,
+  organisations: readonly Company[],
+  companyOnly: boolean,
+  preferredOrganisationId: string | undefined,
+  destinationOverride: string | undefined,
+) {
+  const {
+    organisation_name: sourceName,
+    offer,
+    materials,
+    run,
+  } = entry.packageData;
+  const namedMatches = sourceName
+    ? organisations.filter(({ name }) => name === sourceName)
+    : [];
+  const requiresCompany = Boolean(
+    companyOnly ||
+    offer ||
+    run?.delivery?.defaults.venue_name ||
+    run?.delivery?.overrides?.some(({ config }) => config.venue_name) ||
+    materials?.some(
+      ({ audience }) => !["job_before", "job_after"].includes(audience),
+    ),
+  );
+  const ownCompany = companyOnly
+    ? (organisations.find(({ id }) => id === preferredOrganisationId) ??
+      (organisations.length === 1 ? organisations[0] : undefined))
+    : undefined;
+  const destination =
+    destinationOverride ??
+    ownCompany?.id ??
+    (namedMatches.length === 1 ? namedMatches[0].id : undefined) ??
+    (!requiresCompany && !sourceName ? withoutCompany : "");
+  const valid =
+    destination === withoutCompany
+      ? !requiresCompany
+      : organisations.some(({ id }) => id === destination);
+  return {
+    destination,
+    requiresCompany,
+    namedMatches: namedMatches.length,
+    valid,
+  };
+}
+
+/** An unconfirmed response is retryable with the original request identity. */
+function isRetryable(outcome: Outcome | undefined) {
+  return outcome?.status === "failed" && !getBatchRejection(outcome.error);
+}
+
+/** A record may be created after the preview; the transactional import will decline that copy. */
+function getBatchRejection(error: unknown) {
+  if (
+    typeof error === "object" &&
+    error &&
+    "code" in error &&
+    "message" in error &&
+    error.code === "PT409" &&
+    error.message === "course_json_existing_match"
+  )
+    return "batchExistingConflict";
+  return getCourseJsonRejection(error);
+}
+
+/** Receipt links mirror the single-file dialog and close the import before navigating. */
+function BatchReceiptLinks({
+  receipt,
+  onNavigate,
+}: {
+  receipt: CourseJsonImportResult;
+  onNavigate: () => void;
+}) {
+  const { t } = useTranslation("courseJsonTransfer");
+  return (
+    <div className="page-actions">
+      {receipt.client_request_id && (
+        <Link
+          className="text-link"
+          onClick={onNavigate}
+          to={`/client?request=${encodeURIComponent(receipt.client_request_id)}`}
+        >
+          {t("openCompanyRequest")}
+        </Link>
+      )}
+      {receipt.job_id && (
+        <Link
+          className="text-link"
+          onClick={onNavigate}
+          to={`/jobs/${receipt.job_id}`}
+        >
+          {t("openOffer")}
+        </Link>
+      )}
+      {receipt.course_run_id && (
+        <Link
+          className="text-link"
+          onClick={onNavigate}
+          to={`/courses?run=${receipt.course_run_id}`}
+        >
+          {t("openCourse")}
+        </Link>
+      )}
+      {receipt.template_id && (
+        <Link
+          className="text-link"
+          onClick={onNavigate}
+          to={`/courses?tab=templates&template=${receipt.template_id}`}
+        >
+          {t("openTemplate")}
+        </Link>
+      )}
+    </div>
+  );
+}
+
+export function CourseJsonBatchReview({
+  files,
+  session,
+  organisations,
+  companyOnly,
+  preferredOrganisationId,
+  canManageOffers,
+  Preview,
+  onBusyChange,
+  onStarted,
+  onReset,
+  onNavigate,
+}: {
+  files: File[];
+  session: Session;
+  organisations: readonly Company[];
+  companyOnly: boolean;
+  preferredOrganisationId?: string;
+  canManageOffers: boolean;
+  Preview: ComponentType<PreviewProps>;
+  onBusyChange: (busy: boolean) => void;
+  onStarted: (started: boolean) => void;
+  onReset: () => void;
+  onNavigate: () => void;
+}) {
+  const { t } = useTranslation("courseJsonTransfer");
+  const client = useQueryClient();
+  const online = useOnline();
+  const prefix = useId();
+  const [entries, setEntries] = useState<CourseJsonBatchEntry[]>();
+  const [destinations, setDestinations] = useState<Record<string, string>>({});
+  const [expandedKey, setExpandedKey] = useState<string>();
+  const [plan, setPlan] = useState<Record<string, CourseJsonBatchAttempt>>({});
+  const [outcomes, setOutcomes] = useState<Record<string, Outcome>>({});
+  const [additionalCopies, setAdditionalCopies] = useState<
+    Record<string, string>
+  >({});
+  const [matchLookup, setMatchLookup] = useState<{
+    fingerprint: string;
+    matches: ExistingMatches | null;
+  }>();
+  const [matchRetry, setMatchRetry] = useState(0);
+  const [readError, setReadError] = useState(false);
+  const [runError, setRunError] = useState(false);
+  const [running, setRunning] = useState(false);
+  const activeRun = useRef<AbortController | null>(null);
+
+  // Reading is local. Remount on a new selection or Auth identity so an old batch cannot submit.
+  useEffect(() => {
+    const reader = new AbortController();
+    async function readSelection() {
+      try {
+        const reviewed = await readCourseJsonBatch(files, reader.signal);
+        if (!reader.signal.aborted) setEntries(reviewed);
+      } catch {
+        if (!reader.signal.aborted) setReadError(true);
+      } finally {
+        if (!reader.signal.aborted) onBusyChange(false);
+      }
+    }
+    void readSelection();
+    return () => {
+      reader.abort();
+      activeRun.current?.abort();
+    };
+  }, [files, onBusyChange]);
+
+  const activeCompanies = useMemo(
+    () => organisations.filter(({ archived_at }) => !archived_at),
+    [organisations],
+  );
+  const mayPublish = canManageOffers && !companyOnly;
+  const reviewed = useMemo(
+    () =>
+      (entries ?? []).map((entry) => {
+        if (entry.status !== "ready") return { entry, review: undefined };
+        const { offer } = entry.packageData;
+        const companyRejection = companyOnly
+          ? companyCourseJsonRejection(entry.packageData)
+          : undefined;
+        const rejection =
+          companyRejection ??
+          getCourseJsonTimingIssue(entry.packageData) ??
+          (offer && !companyOnly && !canManageOffers
+            ? "needsOfferPermission"
+            : undefined);
+        const publishIssue =
+          offer &&
+          offer.audience !== "company" &&
+          (!offer.pricing || !offer.terms?.trim());
+        return {
+          entry,
+          review: {
+            ...reviewDestination(
+              entry,
+              activeCompanies,
+              companyOnly,
+              preferredOrganisationId,
+              destinations[entry.key],
+            ),
+            rejection,
+            publishIssue,
+          },
+        };
+      }),
+    [
+      activeCompanies,
+      canManageOffers,
+      companyOnly,
+      destinations,
+      entries,
+      preferredOrganisationId,
+    ],
+  );
+  const candidateRows = useMemo(
+    () =>
+      reviewed.flatMap(({ entry, review }) =>
+        entry.status === "ready" && review?.valid && !review.rejection
+          ? [
+              {
+                entry,
+                review,
+                candidates: matchCandidates(entry, review.destination),
+              },
+            ]
+          : [],
+      ),
+    [reviewed],
+  );
+  const matchFingerprint = useMemo(
+    () => JSON.stringify(candidateRows.flatMap(({ candidates }) => candidates)),
+    [candidateRows],
+  );
+  const observedMatches =
+    matchLookup?.fingerprint === matchFingerprint
+      ? matchLookup.matches
+      : undefined;
+  const matchedRows = useMemo(
+    () =>
+      new Map(
+        candidateRows.map(({ entry, candidates }) => {
+          const matches = candidates.flatMap(
+            ({ key }) => observedMatches?.[key] ?? [],
+          );
+          const confirmation = JSON.stringify([
+            candidates,
+            matches.map(({ kind, id }) => [kind, id]),
+          ]);
+          return [entry.key, { matches, confirmation }];
+        }),
+      ),
+    [candidateRows, observedMatches],
+  );
+  const available = candidateRows.filter(({ entry }) => {
+    const existing = matchedRows.get(entry.key);
+    return (
+      observedMatches !== undefined &&
+      observedMatches !== null &&
+      !plan[entry.key] &&
+      (!existing?.matches.length ||
+        additionalCopies[entry.key] === existing.confirmation)
+    );
+  });
+
+  // Match once per exact destination snapshot. Superseded responses cannot authorize any import.
+  useEffect(() => {
+    if (!online || matchFingerprint === "[]") return;
+    const request = new AbortController();
+    async function matchSelection() {
+      try {
+        const candidates = JSON.parse(matchFingerprint) as MatchCandidate[];
+        const matches = await previewExistingCourseJsonItems(
+          candidates,
+          session,
+          request.signal,
+        );
+        if (!request.signal.aborted)
+          setMatchLookup({ fingerprint: matchFingerprint, matches });
+      } catch {
+        if (!request.signal.aborted)
+          setMatchLookup({ fingerprint: matchFingerprint, matches: null });
+      }
+    }
+    void matchSelection();
+    return () => request.abort();
+  }, [matchFingerprint, matchRetry, online, session]);
+  const withPublish = available.filter(
+    ({ entry, review }) => !entry.packageData.offer || !review.publishIssue,
+  );
+  const publishCount = withPublish.filter(
+    ({ entry }) => entry.packageData.offer,
+  ).length;
+  const assignCount = withPublish.filter(
+    ({ entry }) => entry.packageData.offer?.assignee,
+  ).length;
+  const importedCount = Object.values(outcomes).filter(
+    (entry) => entry.status === "imported",
+  ).length;
+  const failedCount = Object.values(outcomes).filter(
+    (entry) => entry.status === "failed",
+  ).length;
+  const skippedCount =
+    (entries?.length ?? 0) - available.length - Object.keys(plan).length;
+  const matching = matchFingerprint !== "[]" && observedMatches === undefined;
+  const retryable = Object.values(plan).filter(
+    ({ key }) => !outcomes[key] || isRetryable(outcomes[key]),
+  );
+
+  /** Freeze each exact attempt before dispatch. Confirmed rows never participate in a retry. */
+  async function run(
+    input:
+      | { attempts: readonly CourseJsonBatchAttempt[] }
+      | { selections: readonly CourseJsonBatchSelection[] },
+  ) {
+    if (!online || activeRun.current) return;
+    const operation = new AbortController();
+    activeRun.current = operation;
+    const succeeded: CourseJsonImportResult[] = [];
+    setRunning(true);
+    setRunError(false);
+    onBusyChange(true);
+    try {
+      const attempts =
+        "attempts" in input
+          ? input.attempts
+          : await createCourseJsonBatchPlan(
+              input.selections,
+              session.user.id,
+              companyOnly ? "company" : "staff",
+            );
+      operation.signal.throwIfAborted();
+      if (!attempts.length) return;
+      onStarted(true);
+      setPlan((current) => ({
+        ...current,
+        ...Object.fromEntries(
+          attempts.map((attempt) => [attempt.key, attempt]),
+        ),
+      }));
+      setOutcomes((current) => {
+        const next = { ...current };
+        for (const attempt of attempts) delete next[attempt.key];
+        return next;
+      });
+      const importer = import("./course-json-api");
+      await applyCourseJsonBatch(
+        attempts,
+        async (attempt, signal) => {
+          requireOnline();
+          const { importCompanyCourseJsonPackage, importCourseJsonPackage } =
+            await importer;
+          const importInput = {
+            ...attempt,
+            createCopy: attempt.createCopy ?? false,
+            session,
+            signal,
+          };
+          return companyOnly
+            ? importCompanyCourseJsonPackage(importInput)
+            : importCourseJsonPackage(importInput);
+        },
+        {
+          signal: operation.signal,
+          onOutcome: (outcome) => {
+            if (outcome.status === "imported") succeeded.push(outcome.receipt);
+            if (!operation.signal.aborted)
+              setOutcomes((current) => ({
+                ...current,
+                [outcome.key]: outcome,
+              }));
+          },
+        },
+      );
+    } catch {
+      if (!operation.signal.aborted) setRunError(true);
+    } finally {
+      if (!operation.signal.aborted) {
+        invalidateCourseJsonImports(client, session.user.id, succeeded);
+        setRunning(false);
+        onBusyChange(false);
+      }
+      activeRun.current = null;
+    }
+  }
+
+  /** Run one staff publishing action or one draft/company action for the reviewed, valid rows. */
+  function importAvailable(publish: boolean) {
+    const selected = publish ? withPublish : available;
+    void run({
+      selections: selected.map(({ entry, review }) => ({
+        entry,
+        organisationId:
+          review.destination === withoutCompany ? null : review.destination,
+        publish: publish && mayPublish && Boolean(entry.packageData.offer),
+        assign:
+          publish && mayPublish && Boolean(entry.packageData.offer?.assignee),
+        createCopy:
+          Boolean(additionalCopies[entry.key]) &&
+          additionalCopies[entry.key] ===
+            matchedRows.get(entry.key)?.confirmation,
+      })),
+    });
+  }
+
+  /** Change visibility only after an explicit action and a known rolled-back assignment error. */
+  function publishWithoutAssignment(entry: CourseJsonBatchReadyEntry) {
+    const previous = plan[entry.key];
+    if (
+      !previous ||
+      !mayPublish ||
+      !activeCompanies.some(({ id }) => id === previous.organisationId)
+    )
+      return;
+    void run({
+      selections: [
+        {
+          entry,
+          organisationId: previous.organisationId,
+          publish: true,
+          assign: false,
+          createCopy: previous.createCopy,
+        },
+      ],
+    });
+  }
+
+  /** The server confirmed no write. Reopen this row's review and keep the other receipts. */
+  function reviewCurrentMatch(key: string) {
+    setPlan((current) => {
+      const next = { ...current };
+      delete next[key];
+      return next;
+    });
+    setOutcomes((current) => {
+      const next = { ...current };
+      delete next[key];
+      return next;
+    });
+    setAdditionalCopies((current) => ({ ...current, [key]: "" }));
+    setMatchLookup(undefined);
+    setMatchRetry((retry) => retry + 1);
+  }
+
+  if (readError)
+    return (
+      <Notice kind="error">
+        {t("batchReadError", {
+          files: maxCourseJsonBatchFiles,
+          megabytes: maxCourseJsonBatchBytes / 1024 / 1024,
+        })}
+      </Notice>
+    );
+  if (!entries)
+    return <p role="status">{t("batchReading", { count: files.length })}</p>;
+
+  return (
+    <section className="course-json-transfer" aria-label={t("batchReview")}>
+      <header className="course-json-batch-header">
+        <h3>{t("batchReview")}</h3>
+        <p>
+          {t(
+            companyOnly
+              ? "batchCompanyHelp"
+              : mayPublish
+                ? "batchPublishHelp"
+                : "batchReviewHelp",
+          )}
+        </p>
+        {!matching && (
+          <p role="status">
+            {t("batchProgress", {
+              ready: available.length,
+              imported: importedCount,
+              failed: failedCount,
+              skipped: skippedCount,
+            })}
+          </p>
+        )}
+        {publishCount > 0 && mayPublish && (
+          <p>
+            {t("batchPublishingImpact", {
+              published: publishCount,
+              assigned: assignCount,
+              drafts: withPublish.length - publishCount,
+            })}
+          </p>
+        )}
+        {matching && online && (
+          <p role="status">{t("batchCheckingExisting")}</p>
+        )}
+        {observedMatches === null && (
+          <Notice kind="error">
+            {t("batchExistingCheckFailed")}
+            <Button
+              type="button"
+              variant="secondary"
+              disabled={!online || running}
+              onClick={() => {
+                setMatchLookup(undefined);
+                setMatchRetry((retry) => retry + 1);
+              }}
+            >
+              {t("retry")}
+            </Button>
+          </Notice>
+        )}
+        {runError && <Notice kind="error">{t("importError")}</Notice>}
+        {!online && <p>{t("offline")}</p>}
+        <div className="page-actions">
+          {publishCount > 0 && mayPublish && (
+            <Button
+              type="button"
+              disabled={!online || running}
+              onClick={() => importAvailable(true)}
+            >
+              {t("batchPublish")}
+            </Button>
+          )}
+          {available.length > 0 && (
+            <Button
+              type="button"
+              variant={publishCount > 0 && mayPublish ? "secondary" : "default"}
+              disabled={!online || running}
+              onClick={() => importAvailable(false)}
+            >
+              {t(
+                companyOnly
+                  ? "batchSubmitCompany"
+                  : publishCount > 0
+                    ? "batchSaveDrafts"
+                    : "batchImport",
+              )}
+            </Button>
+          )}
+          {retryable.length > 0 && (
+            <Button
+              type="button"
+              disabled={!online || running}
+              onClick={() => void run({ attempts: retryable })}
+            >
+              {t("batchRetry")}
+            </Button>
+          )}
+          {Object.keys(plan).length > 0 && (
+            <Button
+              type="button"
+              variant="secondary"
+              disabled={running}
+              onClick={onReset}
+            >
+              {t("batchNextSelection")}
+            </Button>
+          )}
+        </div>
+        {running && <p role="status">{t("importing")}</p>}
+      </header>
+      <ol className="course-json-batch-list" aria-label={t("batchFiles")}>
+        {reviewed.map(({ entry, review }) => {
+          const { key, name } = entry;
+          const attempt = plan[key];
+          const outcome = outcomes[key];
+          const rejection =
+            outcome?.status === "failed"
+              ? getBatchRejection(outcome.error)
+              : undefined;
+          const mayOmitLecturer =
+            mayPublish &&
+            attempt?.assign &&
+            (rejection === "assigneeNotFound" ||
+              rejection === "assigneeIneligible");
+          const expanded = key === expandedKey;
+          const rowId = `${prefix}-${key}`;
+          const rowTitle = `${rowId}-title`;
+          const existing = matchedRows.get(key);
+          const matches = existing?.matches ?? [];
+          const matchKey = existing?.confirmation ?? "";
+          return (
+            <li key={key} aria-labelledby={rowTitle}>
+              <h4 id={rowTitle}>{name}</h4>
+              {entry.status === "duplicate" && (
+                <p>{t("batchDuplicate", { filename: entry.firstFilename })}</p>
+              )}
+              {entry.status === "invalid" && (
+                <div>
+                  <p>{t("invalidFile")}</p>
+                  {entry.error instanceof CourseJsonValidationError &&
+                    entry.error.issues.length > 0 && (
+                      <ul className="course-json-list">
+                        {entry.error.issues
+                          .slice(0, 3)
+                          .map(({ path, message }, index) => (
+                            <li key={index}>
+                              <code>{path}</code> {message}
+                            </li>
+                          ))}
+                      </ul>
+                    )}
+                </div>
+              )}
+              {entry.status === "ready" && review && (
+                <>
+                  <p>
+                    {entry.packageData.offer?.title ??
+                      entry.packageData.course.title}
+                  </p>
+                  {entry.packageData.offer?.assignee && mayPublish && (
+                    <p>
+                      {t("batchFileAssignee", {
+                        name: entry.packageData.offer.assignee.display_name,
+                      })}
+                    </p>
+                  )}
+                  {!attempt && (
+                    <>
+                      <Field
+                        id={`${rowId}-destination`}
+                        label={t("company")}
+                        hint={
+                          entry.packageData.organisation_name
+                            ? t(
+                                review.namedMatches === 1
+                                  ? "sourceCompanyMatched"
+                                  : review.namedMatches > 1
+                                    ? "sourceCompanyAmbiguous"
+                                    : "sourceCompanyUnavailable",
+                                {
+                                  company: entry.packageData.organisation_name,
+                                },
+                              )
+                            : undefined
+                        }
+                      >
+                        <select
+                          value={review.destination}
+                          disabled={running}
+                          onChange={(event) => {
+                            const destination = event.target.value;
+                            setDestinations((current) => ({
+                              ...current,
+                              [key]: destination,
+                            }));
+                          }}
+                        >
+                          <option value="">{t("chooseCompany")}</option>
+                          {!review.requiresCompany && (
+                            <option value={withoutCompany}>
+                              {t("noCompany")}
+                            </option>
+                          )}
+                          {activeCompanies.map(({ id, name }) => (
+                            <option key={id} value={id}>
+                              {name}
+                            </option>
+                          ))}
+                        </select>
+                      </Field>
+                      {review.rejection && (
+                        <p className="course-json-batch-error">
+                          {t(review.rejection)}
+                        </p>
+                      )}
+                      {!review.valid && (
+                        <p className="course-json-batch-error">
+                          {t(
+                            activeCompanies.length
+                              ? "chooseCompany"
+                              : "noDestinationAvailable",
+                          )}
+                        </p>
+                      )}
+                      {mayPublish && review.publishIssue && (
+                        <p>{t("publishNeedsPrice")}</p>
+                      )}
+                      {matches.length > 0 && (
+                        <div className="course-json-batch-matches">
+                          <p>{t("batchExistingFound")}</p>
+                          <ul className="course-json-list">
+                            {matches.map((match) => (
+                              <li key={`${match.kind}:${match.id}`}>
+                                {!running ? (
+                                  <Link
+                                    className="text-link"
+                                    onClick={onNavigate}
+                                    to={existingMatchHref(match)}
+                                  >
+                                    {match.label}
+                                  </Link>
+                                ) : (
+                                  match.label
+                                )}
+                              </li>
+                            ))}
+                          </ul>
+                          <label className="course-json-check">
+                            <input
+                              type="checkbox"
+                              disabled={running}
+                              checked={additionalCopies[key] === matchKey}
+                              onChange={(event) => {
+                                const value = event.target.checked
+                                  ? matchKey
+                                  : "";
+                                setAdditionalCopies((current) => ({
+                                  ...current,
+                                  [key]: value,
+                                }));
+                              }}
+                            />
+                            <span>{t("batchCreateCopy")}</span>
+                          </label>
+                        </div>
+                      )}
+                    </>
+                  )}
+                  {attempt && !outcome && <p>{t("batchAwaitingResult")}</p>}
+                  {outcome?.status === "imported" && (
+                    <div className="course-json-batch-result">
+                      <p>
+                        {t(
+                          outcome.receipt.client_request_id
+                            ? "submittedCompanyOffer"
+                            : outcome.receipt.published
+                              ? attempt?.assign
+                                ? "importedAssigned"
+                                : "importedPublished"
+                              : "imported",
+                        )}
+                      </p>
+                      {!running && (
+                        <BatchReceiptLinks
+                          receipt={outcome.receipt}
+                          onNavigate={onNavigate}
+                        />
+                      )}
+                    </div>
+                  )}
+                  {outcome?.status === "failed" && (
+                    <p className="course-json-batch-error">
+                      {t(rejection ?? "importError")}
+                    </p>
+                  )}
+                  {rejection === "batchExistingConflict" && (
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      disabled={!online || running}
+                      onClick={() => reviewCurrentMatch(key)}
+                    >
+                      {t("batchReviewExisting")}
+                    </Button>
+                  )}
+                  {mayOmitLecturer && (
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      disabled={
+                        !online ||
+                        running ||
+                        !activeCompanies.some(
+                          ({ id }) => id === attempt.organisationId,
+                        )
+                      }
+                      onClick={() => publishWithoutAssignment(entry)}
+                    >
+                      {t("batchPublishWithoutAssignee")}
+                    </Button>
+                  )}
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    aria-expanded={expanded}
+                    aria-controls={expanded ? `${rowId}-preview` : undefined}
+                    onClick={() => setExpandedKey(expanded ? undefined : key)}
+                  >
+                    {t(expanded ? "batchCloseDetails" : "batchShowDetails")}
+                  </Button>
+                  {expanded && (
+                    <div id={`${rowId}-preview`}>
+                      <Preview name={name} packageData={entry.packageData} />
+                    </div>
+                  )}
+                </>
+              )}
+            </li>
+          );
+        })}
+      </ol>
+    </section>
+  );
+}

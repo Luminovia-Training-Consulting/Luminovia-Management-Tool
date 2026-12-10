@@ -55,10 +55,95 @@ const labels = {
   openCompanyRequest: ["Auftragsanfrage ansehen", "Open assignment request"],
   importTitle: ["JSON importieren", "Import JSON"],
   importDescription: [
-    "Wähle eine Luminovia-JSON-Datei und prüfe Inhalt und Ziel vor dem Import.",
-    "Choose a Luminovia JSON file and review its contents and destination before importing.",
+    "Wähle eine oder mehrere Luminovia-JSON-Dateien und prüfe Inhalt und Ziel vor dem Import.",
+    "Choose one or more Luminovia JSON files and review their contents and destinations before importing.",
   ],
-  chooseFile: ["JSON-Datei auswählen", "Choose JSON file"],
+  chooseFile: ["JSON-Dateien auswählen", "Choose JSON files"],
+  batchReview: ["Import prüfen", "Review batch import"],
+  batchReviewHelp: [
+    "Prüfe für jede Datei den Inhalt und das Ziel. Du kannst alle fertigen Dateien gemeinsam importieren.",
+    "Review the contents and destination of each file. You can import all ready files together.",
+  ],
+  batchPublishHelp: [
+    "Die Veröffentlichung nutzt die Zielgruppe und eine angegebene Dozierendenperson aus der Datei. Ohne Dozierendenangabe bleibt der Auftrag für seine Zielgruppe offen.",
+    "Publication uses the audience and any lecturer specified in the file. If no lecturer is specified, the assignment stays open to its audience.",
+  ],
+  batchCompanyHelp: [
+    "Kurse werden als Entwürfe gespeichert. Geeignete Aufträge werden zur Prüfung eingereicht.",
+    "Courses are saved as drafts. Eligible assignments are submitted for review.",
+  ],
+  batchFiles: ["Ausgewählte JSON-Dateien", "Selected JSON files"],
+  batchReading: [
+    "JSON-Dateien werden geprüft ({{count}}) …",
+    "Checking JSON files ({{count}})…",
+  ],
+  batchReadError: [
+    "Die Dateien konnten nicht gemeinsam geprüft werden. Wähle bis zu {{files}} Dateien mit insgesamt höchstens {{megabytes}} MiB.",
+    "The files could not be reviewed together. Choose up to {{files}} files totalling no more than {{megabytes}} MiB.",
+  ],
+  batchProgress: [
+    "{{ready}} bereit · {{imported}} importiert · {{failed}} fehlgeschlagen · {{skipped}} übersprungen",
+    "{{ready}} ready · {{imported}} imported · {{failed}} failed · {{skipped}} skipped",
+  ],
+  batchPublishingImpact: [
+    "{{published}} Aufträge zur Veröffentlichung, davon {{assigned}} direkt zugewiesen. {{drafts}} weitere Dateien bleiben im Entwurf oder in den Vorlagen.",
+    "{{published}} assignments to publish, including {{assigned}} direct allocations. {{drafts}} other files are saved as drafts or templates.",
+  ],
+  batchPublish: [
+    "Importieren und Aufträge veröffentlichen",
+    "Import and publish assignments",
+  ],
+  batchSaveDrafts: ["Alles als Entwurf importieren", "Import all as drafts"],
+  batchImport: ["Fertige Dateien importieren", "Import ready files"],
+  batchSubmitCompany: [
+    "Kurse importieren und Aufträge einreichen",
+    "Import courses and submit assignments",
+  ],
+  batchNextSelection: ["Nächste Dateien auswählen", "Select another batch"],
+  batchRetry: [
+    "Unbestätigte Importe erneut versuchen",
+    "Retry unconfirmed imports",
+  ],
+  batchDuplicate: [
+    "Gleicher Inhalt wie {{filename}}. Diese Datei wird übersprungen.",
+    "Same content as {{filename}}. This file will be skipped.",
+  ],
+  batchFileAssignee: [
+    "Zuweisung aus der Datei an {{name}}",
+    "File specifies {{name}} for assignment",
+  ],
+  batchAwaitingResult: [
+    "Serverbestätigung steht aus.",
+    "Awaiting server confirmation.",
+  ],
+  batchPublishWithoutAssignee: [
+    "Ohne direkte Zuweisung veröffentlichen",
+    "Publish without direct assignment",
+  ],
+  batchShowDetails: ["Datei im Detail prüfen", "Review file details"],
+  batchCloseDetails: ["Dateidetails schließen", "Close file details"],
+  batchCheckingExisting: [
+    "Vorhandene Kurse und Aufträge werden abgeglichen …",
+    "Checking for existing courses and assignments…",
+  ],
+  batchExistingCheckFailed: [
+    "Vorhandene Einträge konnten nicht geprüft werden. Wiederhole die Prüfung vor dem Import.",
+    "Existing records could not be checked. Retry the check before importing.",
+  ],
+  batchLoadError: [
+    "Die Mehrfachauswahl konnte nicht geöffnet werden.",
+    "The batch review could not be opened.",
+  ],
+  batchExistingConflict: [
+    "Ein passender Eintrag wurde seit der Prüfung angelegt. Prüfe den aktuellen Treffer vor einem weiteren Import.",
+    "A matching record was created after review. Check the current match before importing again.",
+  ],
+  batchReviewExisting: ["Aktuellen Treffer prüfen", "Review current match"],
+  batchExistingFound: [
+    "Ein passender Eintrag ist vorhanden. Diese Datei wird übersprungen, wenn du keine weitere Kopie anlegst.",
+    "A matching record already exists. This file is skipped unless you choose to create another copy.",
+  ],
+  batchCreateCopy: ["Weitere Kopie importieren", "Import another copy"],
   readFile: ["JSON-Datei wird geprüft …", "Checking JSON file…"],
   invalidFile: [
     "Diese Datei ist kein gültiges Luminovia-Paket. Prüfe das Format mit dem Beispieldownload oder Schema.",

@@ -1,0 +1,360 @@
+// @vitest-environment node
+/** Validate collection parsing and the browser's use of stable native request identities. */
+import { describe, expect, it, vi } from "vitest";
+import { z } from "zod";
+import {
+  applyCourseJsonBatch,
+  createCourseJsonBatchPlan,
+  maxCourseJsonBatchBytes,
+  maxCourseJsonBatchFiles,
+  readCourseJsonBatch,
+  type CourseJsonBatchAttempt,
+  type CourseJsonBatchReadyEntry,
+  type CourseJsonBatchSelection,
+} from "./course-json-batch";
+import { courseJsonExample } from "./course-json-package";
+
+const actor = "b7f914fb-5ed0-4715-a433-cf5f52dd5339";
+const otherActor = "f4573bbd-ab98-4384-bee5-b2e05a62a8b7";
+const company = "bc71ad30-e75b-470b-a9e1-9ae0936d25ac";
+const otherCompany = "7b8aff91-f229-4923-9eb3-13bd3d9d80dd";
+
+function template(title: string, extra = {}) {
+  return {
+    format: "luminovia.course",
+    version: 1,
+    course: { title },
+    ...extra,
+  };
+}
+
+function file(name: string, payload: unknown) {
+  return new File([JSON.stringify(payload)], name, {
+    type: "application/json",
+  });
+}
+
+async function offers() {
+  const entries = await readCourseJsonBatch([
+    file("Unveröffentlicht.json", template("Fiktiver Kurs")),
+    file("Auftrag.json", courseJsonExample("offer")),
+  ]);
+  return entries.filter((entry) => entry.status === "ready");
+}
+
+function selection(entry: CourseJsonBatchReadyEntry): CourseJsonBatchSelection {
+  return {
+    entry,
+    organisationId: company,
+    publish: Boolean(entry.packageData.offer),
+    assign: Boolean(entry.packageData.offer?.assignee),
+  };
+}
+
+describe("batch portable course JSON preview", () => {
+  it("verifies every file, accepts distinct payloads with the same filename and identifies renamed copies", async () => {
+    const broken = structuredClone(courseJsonExample("course"));
+    broken.materials![0].sha256 = "f".repeat(64);
+    const entries = await readCourseJsonBatch([
+      file("Kurs.json", template("Erster Kurs")),
+      new File(["{"], "Defekt.json"),
+      file("Kurs.json", template("Zweiter Kurs")),
+      new File(
+        [
+          '{ "version": 1, "materials": [], "format":"luminovia.course","course": { "title": "Erster Kurs" }, "run": null}',
+        ],
+        "Umbenannte Kopie.json",
+      ),
+      file("Nicht verifiziert.json", broken),
+      file("Datei mit anderem Format.json", {
+        format: "luminovia.record.change",
+        version: 1,
+      }),
+    ]);
+    expect(entries).toMatchObject([
+      {
+        key: "0",
+        name: "Kurs.json",
+        status: "ready",
+        packageData: { course: { title: "Erster Kurs" } },
+      },
+      {
+        key: "1",
+        name: "Defekt.json",
+        status: "invalid",
+        error: { issues: [{ path: "$" }] },
+      },
+      {
+        key: "2",
+        name: "Kurs.json",
+        status: "ready",
+        packageData: { course: { title: "Zweiter Kurs" } },
+      },
+      {
+        key: "3",
+        name: "Umbenannte Kopie.json",
+        status: "duplicate",
+        firstFilename: "Kurs.json",
+      },
+      {
+        key: "4",
+        name: "Nicht verifiziert.json",
+        status: "invalid",
+        error: { issues: [{ path: "materials.0.sha256" }] },
+      },
+      {
+        key: "5",
+        name: "Datei mit anderem Format.json",
+        status: "invalid",
+        error: {
+          issues: expect.arrayContaining([
+            expect.objectContaining({ path: "format" }),
+          ]),
+        },
+      },
+    ]);
+  });
+
+  it("accepts one selection of 105 structurally valid course packages", async () => {
+    const files = Array.from({ length: 105 }, (_, index) =>
+      file(`Kurs-${index}.json`, template(`Fiktiver Kurs ${index}`)),
+    );
+    const previews = await readCourseJsonBatch(files);
+    expect(previews.filter(({ status }) => status === "ready")).toHaveLength(
+      105,
+    );
+  });
+
+  it("checks aggregate bounds before reading any file", async () => {
+    const input = file("Fiktiv.json", template("Kurs"));
+    const read = vi.spyOn(input, "text");
+    await expect(
+      readCourseJsonBatch(
+        Array.from({ length: maxCourseJsonBatchFiles + 1 }, () => input),
+      ),
+    ).rejects.toThrow("course_json_batch_file_count");
+    Object.defineProperty(input, "size", {
+      value: maxCourseJsonBatchBytes + 1,
+    });
+    await expect(readCourseJsonBatch([input])).rejects.toThrow(
+      "course_json_batch_bytes",
+    );
+    expect(read).not.toHaveBeenCalled();
+  });
+});
+
+describe("batch native import requests", () => {
+  it("uses the same reviewed command after renaming, reordering or reselecting files", async () => {
+    const [draft, offer] = await offers();
+    const first = await createCourseJsonBatchPlan(
+      [selection(draft), selection(offer)],
+      actor,
+    );
+    const reparsed = await readCourseJsonBatch([
+      file("Anderer Name.json", courseJsonExample("offer")),
+      file(
+        "Gleicher Inhalt.json",
+        template("Fiktiver Kurs", {
+          run: null,
+          organisation_name: null,
+          offer: null,
+          materials: [],
+        }),
+      ),
+    ]);
+    const next = await createCourseJsonBatchPlan(
+      reparsed.filter((entry) => entry.status === "ready").map(selection),
+      actor,
+    );
+    expect(next.map(({ requestId }) => requestId)).toEqual(
+      first.map(({ requestId }) => requestId).reverse(),
+    );
+    expect(next.map(({ packageData }) => packageData)).toEqual(
+      first.map(({ packageData }) => packageData).reverse(),
+    );
+    expect(first[1]).toMatchObject({
+      organisationId: company,
+      publish: true,
+      assign: true,
+    });
+    expect(
+      first.every(({ requestId }) => z.uuid().safeParse(requestId).success),
+    ).toBe(true);
+
+    const [differentActor] = await createCourseJsonBatchPlan(
+      [selection(offer)],
+      otherActor,
+    );
+    const resolutions = await Promise.all([
+      createCourseJsonBatchPlan(
+        [{ ...selection(offer), organisationId: otherCompany }],
+        actor,
+      ),
+      createCourseJsonBatchPlan(
+        [{ ...selection(offer), assign: false }],
+        actor,
+      ),
+      createCourseJsonBatchPlan(
+        [{ ...selection(offer), publish: false, assign: false }],
+        actor,
+      ),
+    ]);
+    const requestKeys = [first[1], differentActor, ...resolutions.flat()].map(
+      ({ requestId }) => requestId,
+    );
+    expect(new Set(requestKeys).size).toBe(5);
+  });
+
+  it("copies reviewed values and checks destination, publication, assignment and duplicate selection before execution", async () => {
+    const [draft, offer] = await offers();
+    await expect(
+      createCourseJsonBatchPlan(
+        [selection(draft), { ...selection(offer), organisationId: null }],
+        actor,
+      ),
+    ).rejects.toThrow("course_json_batch_destination");
+    await expect(
+      createCourseJsonBatchPlan(
+        [{ ...selection(draft), publish: true }],
+        actor,
+      ),
+    ).rejects.toThrow("course_json_offer_required");
+    await expect(
+      createCourseJsonBatchPlan(
+        [{ ...selection(offer), publish: false }],
+        actor,
+      ),
+    ).rejects.toThrow("course_json_assignment_requires_publication");
+    await expect(
+      createCourseJsonBatchPlan([selection(draft), selection(draft)], actor),
+    ).rejects.toThrow("course_json_batch_duplicate_selection");
+
+    const [attempt] = await createCourseJsonBatchPlan(
+      [selection(draft)],
+      actor,
+    );
+    draft.packageData.course.title = "Geänderter Titel";
+    expect(attempt.packageData.course.title).toBe("Fiktiver Kurs");
+  });
+
+  it("keeps company and staff requests separate for the same dual-role account", async () => {
+    const [draft, offer] = await offers();
+    const [companyDraft] = await createCourseJsonBatchPlan(
+      [selection(draft)],
+      actor,
+      "company",
+    );
+    const [staffDraft] = await createCourseJsonBatchPlan(
+      [selection(draft)],
+      actor,
+      "staff",
+    );
+    expect(companyDraft.requestId).not.toBe(staffDraft.requestId);
+    await expect(
+      createCourseJsonBatchPlan([selection(offer)], actor, "company"),
+    ).rejects.toThrow("company_course_json_package");
+  });
+
+  it("creates a distinct plan only for an explicitly reviewed additional copy and keeps its retry key", async () => {
+    const [entry] = await offers();
+    const request = selection(entry);
+    const [original] = await createCourseJsonBatchPlan([request], actor);
+    const [copy] = await createCourseJsonBatchPlan(
+      [{ ...request, createCopy: true }],
+      actor,
+    );
+    const [anotherCopy] = await createCourseJsonBatchPlan(
+      [{ ...request, createCopy: true }],
+      actor,
+    );
+    expect(copy.createCopy).toBe(true);
+    expect(
+      new Set([original.requestId, copy.requestId, anotherCopy.requestId]).size,
+    ).toBe(3);
+
+    const importer = vi
+      .fn()
+      .mockRejectedValueOnce(new Error("No reply"))
+      .mockResolvedValueOnce({});
+    await applyCourseJsonBatch([copy], importer);
+    await applyCourseJsonBatch([copy], importer);
+    expect(importer.mock.calls.map(([attempt]) => attempt.requestId)).toEqual([
+      copy.requestId,
+      copy.requestId,
+    ]);
+  });
+
+  it("executes serially, recovers a lost response and safely reselects an already committed batch", async () => {
+    const ready = await offers();
+    const initial = await createCourseJsonBatchPlan(
+      ready.map(selection),
+      actor,
+    );
+    const commits = new Map<string, { course: string }>();
+    let active = 0;
+    let peak = 0;
+    const importer = vi.fn(
+      async ({ requestId, packageData }: CourseJsonBatchAttempt) => {
+        active += 1;
+        peak = Math.max(peak, active);
+        await Promise.resolve();
+        active -= 1;
+        const previous = commits.get(requestId);
+        if (previous) return previous;
+        const receipt = { course: packageData.course.title };
+        commits.set(requestId, receipt);
+        if (commits.size === 1) throw new Error("Lost reply after commit");
+        return receipt;
+      },
+    );
+    const progress = vi.fn();
+    const outcomes = await applyCourseJsonBatch(initial, importer, {
+      onOutcome: progress,
+    });
+    expect(outcomes.map(({ status }) => status)).toEqual([
+      "failed",
+      "imported",
+    ]);
+    expect(progress.mock.calls.flat()).toEqual(outcomes);
+    const [retry] = await createCourseJsonBatchPlan(
+      [selection(ready[0])],
+      actor,
+    );
+    expect(retry.requestId).toBe(initial[0].requestId);
+    await expect(
+      applyCourseJsonBatch([retry], importer),
+    ).resolves.toMatchObject([
+      { status: "imported", receipt: { course: "Fiktiver Kurs" } },
+    ]);
+    const reopened = await createCourseJsonBatchPlan(
+      ready.map(selection),
+      actor,
+    );
+    expect(
+      (await applyCourseJsonBatch(reopened, importer)).map(
+        ({ status }) => status,
+      ),
+    ).toEqual(["imported", "imported"]);
+    expect(commits.size).toBe(2);
+    expect(peak).toBe(1);
+  });
+
+  it("stops after losing the initiating account and leaves remaining rows available for review", async () => {
+    const initial = await createCourseJsonBatchPlan(
+      (await offers()).map(selection),
+      actor,
+    );
+    const denied = new Error("account_changed");
+    const importer = vi.fn().mockRejectedValue(denied);
+    const outcomes = await applyCourseJsonBatch(initial, importer);
+    expect(outcomes).toEqual([
+      {
+        key: initial[0].key,
+        name: initial[0].name,
+        status: "failed",
+        error: denied,
+      },
+    ]);
+    expect(importer).toHaveBeenCalledTimes(1);
+  });
+});

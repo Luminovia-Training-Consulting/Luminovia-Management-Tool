@@ -13,6 +13,7 @@ import {
   onlineManager,
   QueryClient,
   QueryClientProvider,
+  useQuery,
 } from "@tanstack/react-query";
 import i18n from "../../lib/i18n";
 import {
@@ -455,6 +456,89 @@ describe("reassigning a referenced organisation contact", () => {
 });
 
 describe("permanent deletion confirmation", () => {
+  it("cancels the exact preview request when the review is dismissed", async () => {
+    const request = state.request.getMockImplementation()!;
+    let previewSignal: AbortSignal | undefined;
+    state.request.mockImplementation((...args) => {
+      if (args[0] !== "deletions/preview") return request(...args);
+      previewSignal = args[3] as AbortSignal;
+      return new Promise(() => {});
+    });
+    setup();
+    const user = userEvent.setup();
+    await user.click(
+      await screen.findByRole("button", {
+        name: "Endgültig löschen: Fictional workshop",
+      }),
+    );
+    const dialog = within(screen.getByRole("dialog"));
+    expect(await dialog.findByRole("status")).toHaveTextContent(
+      "Der Löschumfang wird geprüft",
+    );
+    expect(previewSignal?.aborted).toBe(false);
+    await user.click(dialog.getAllByRole("button", { name: "Schließen" })[0]);
+    await waitFor(() => expect(previewSignal?.aborted).toBe(true));
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("shows a verified completion without waiting for a slow active catalogue reload", async () => {
+    const catalogueKey = ["course-runs", "actor-a"];
+    const loadCatalogue = vi.fn(() => new Promise<string[]>(() => {}));
+    function CatalogueObserver() {
+      useQuery({
+        queryKey: catalogueKey,
+        queryFn: loadCatalogue,
+        initialData: ["Fictional course"],
+        staleTime: Infinity,
+      });
+      return null;
+    }
+
+    const request = state.request.getMockImplementation()!;
+    let finish!: (value: typeof operation) => void;
+    state.request.mockImplementation((...args) =>
+      args[0] === "deletions/confirm"
+        ? new Promise<typeof operation>((resolve) => {
+            finish = resolve;
+          })
+        : request(...args),
+    );
+    const { client } = setup(
+      <>
+        <CatalogueObserver />
+        <PermanentDeleteAction
+          kind="job"
+          id="job-a"
+          label="Fictional workshop"
+        />
+      </>,
+    );
+    await open();
+    await acknowledge();
+    const dialog = within(screen.getByRole("dialog"));
+    await userEvent.click(
+      dialog.getByRole("button", { name: "Jetzt unwiderruflich löschen" }),
+    );
+    expect(await dialog.findByRole("status")).toHaveTextContent(
+      "Die Löschung wird ausgeführt",
+    );
+    expect(dialog.queryByText(/wurde vollständig bestätigt/)).toBeNull();
+
+    await act(async () => finish({ ...operation, status: "completed" }));
+    expect(
+      await dialog.findByText(
+        "Die endgültige Löschung wurde vollständig bestätigt.",
+      ),
+    ).toBeVisible();
+    const close = dialog.getAllByRole("button", { name: "Schließen" })[0];
+    expect(close).toBeEnabled();
+    expect(loadCatalogue).toHaveBeenCalledOnce();
+    await userEvent.click(close);
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(client.isFetching({ queryKey: catalogueKey })).toBe(1);
+    await client.cancelQueries({ queryKey: catalogueKey });
+  });
+
   it("loads operation receipts only after the server grants a deletion scope", async () => {
     access = { can_admin: false, kinds: [] };
     const { client } = setup();

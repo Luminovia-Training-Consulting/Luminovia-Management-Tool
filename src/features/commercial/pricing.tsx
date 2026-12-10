@@ -11,6 +11,7 @@ import type { Job } from "../../lib/types";
 import { db } from "../../lib/supabase";
 import { lifecycleQuery } from "../jobs/lifecycle-api";
 import { money } from "../../lib/dates";
+import { portalInternalEdition } from "../../lib/installation-brand";
 import { requireOnline, useOnline } from "../../lib/online";
 import { Button } from "../../components/ui/button";
 import { Dialog } from "../../components/ui/dialog";
@@ -23,11 +24,19 @@ import {
   authoredPlatformShareDefault,
   type CommissionRecord,
   commissionReportJobQuery,
+  fixedDailyPlatformSplit,
   offerPolicyQuery,
   parseCourseCommission,
   revenueTotals,
   splitFee,
 } from "./commission-api";
+import {
+  countTeachingDays,
+  rateTotalAtSavedQuantity,
+  scheduledRateQuote,
+} from "./scheduled-rate";
+import { trainingOfferCompensationKey } from "./training-commercial-api";
+import { templateTeachingUnitMinutes } from "../operations/course-building-block-schema";
 import "./platform-i18n";
 import "./platform.css";
 
@@ -46,6 +55,7 @@ export function RoleFeePreview({
   currency,
   access,
   platformPercent,
+  fixedSplit,
   grossLabel,
 }: {
   gross: number;
@@ -53,6 +63,7 @@ export function RoleFeePreview({
   currency: string;
   access: CommissionAccess | undefined;
   platformPercent?: number | null;
+  fixedSplit?: ReturnType<typeof splitFee>;
   grossLabel?: string;
 }) {
   const { t, i18n } = useTranslation("platform");
@@ -62,9 +73,25 @@ export function RoleFeePreview({
   if (!Number.isFinite(gross) || gross < 0) return null;
   if (
     !access?.can_manage_gross &&
-    !(access?.can_manage_own_course_pricing && platformPercent != null)
+    !(
+      access?.can_manage_own_course_pricing &&
+      (platformPercent != null || fixedSplit)
+    )
   )
     return null;
+  if (fixedSplit) {
+    return (
+      <section>
+        <h3>{t("courseCommissionPreview")}</h3>
+        <FeeSplitAmounts
+          {...fixedSplit}
+          currency={currency}
+          grossLabel={grossLabel}
+          label={t("pricePreview")}
+        />
+      </section>
+    );
+  }
   if (platformPercent != null) {
     if (!Number.isFinite(platformPercent)) return null;
     const lecturerPercent = 100 - platformPercent;
@@ -331,6 +358,44 @@ export function CourseCommissionField({
   );
 }
 
+export function CourseShareModeField({
+  id,
+  daily,
+  enableDaily,
+  disabled,
+  onChange,
+}: {
+  id: string;
+  daily: boolean;
+  enableDaily: boolean;
+  disabled?: boolean;
+  onChange: (daily: boolean) => void;
+}) {
+  const { t } = useTranslation("platform");
+  return (
+    <Field id={id} label={t("courseShareMode")}>
+      <select
+        id={id}
+        value={daily ? "daily" : "percent"}
+        disabled={disabled}
+        onChange={(event) => onChange(event.target.value === "daily")}
+      >
+        <option value="percent">{t("courseSharePercentMode")}</option>
+        <option value="daily" disabled={!enableDaily}>
+          {t("courseShareDailyMode")}
+        </option>
+      </select>
+    </Field>
+  );
+}
+
+function parseGrossInput(value: string) {
+  const amount = Number(value);
+  return /^\d+(?:\.\d{1,2})?$/.test(value) && amount <= maximumGross
+    ? amount
+    : Number.NaN;
+}
+
 /** Edit only price/share fields permitted by current capabilities and offer state. */
 function EditPrice({
   actor,
@@ -338,6 +403,7 @@ function EditPrice({
   record,
   access,
   platformPercentOverride,
+  recordedDailyShare,
   onDone,
 }: {
   actor: string;
@@ -346,12 +412,14 @@ function EditPrice({
     Pick<CommissionRecord, "gross_amount" | "gross_total_amount"> | undefined;
   access: CommissionAccess;
   platformPercentOverride?: number | null;
+  recordedDailyShare?: number | null;
   onDone: () => void;
 }) {
-  const { t } = useTranslation("platform");
+  const { t, i18n } = useTranslation("platform");
   const online = useOnline();
   const client = useQueryClient();
-  const fixedTotal = job.rate_unit === "fixed_total";
+  const rateUnit = job.rate_unit;
+  const fixedTotal = rateUnit === "fixed_total";
   const grossLabel =
     (job.capacity ?? 1) > 1 ? t("grossPositionTotal") : undefined;
   const [amount, setAmount] = useState(String(record?.gross_amount ?? ""));
@@ -359,27 +427,62 @@ function EditPrice({
   const [commission, setCommission] = useState(
     String(platformPercentOverride ?? ""),
   );
-  // The RPC still expects both amounts. A fixed price uses the entered total for both.
-  const grossTotal = Number(total);
-  const grossRate = fixedTotal ? grossTotal : Number(amount);
+  const [useDailyShare, setUseDailyShare] = useState(
+    recordedDailyShare != null,
+  );
+  const [enteredDailyShare, setEnteredDailyShare] = useState(
+    String(recordedDailyShare ?? ""),
+  );
+  const grossRate = parseGrossInput(fixedTotal ? total : amount);
+  const savedRate = Number(record?.gross_amount);
+  const savedTotal = Number(record?.gross_total_amount);
+  const rateTotal = fixedTotal
+    ? null
+    : savedRate > 0 && savedTotal > 0
+      ? rateTotalAtSavedQuantity(grossRate, savedRate, savedTotal)
+      : scheduledRateQuote(
+          grossRate,
+          rateUnit,
+          job.job_sessions,
+          job.time_zone,
+          templateTeachingUnitMinutes,
+        )?.total;
+  // Changing the share leaves the saved unit price and gross total intact. When
+  // changing a unit price, reuse the saved quantity before considering the schedule.
+  const grossTotal = fixedTotal ? grossRate : (rateTotal ?? Number.NaN);
   const percent = parseCourseCommission(commission);
+  const dailyShareAmount = parseGrossInput(enteredDailyShare);
+  const teachingDays = countTeachingDays(job.job_sessions, job.time_zone);
+  const fixedSplit = useDailyShare
+    ? fixedDailyPlatformSplit(grossTotal, dailyShareAmount, teachingDays)
+    : null;
+  const requiresPercent =
+    !access.can_manage_gross || recordedDailyShare != null;
+  const validPrice =
+    grossRate > 0 && grossTotal > 0 && grossTotal <= maximumGross;
   const valid =
-    grossRate > 0 &&
-    grossRate <= maximumGross &&
-    grossTotal > 0 &&
-    grossTotal <= maximumGross &&
-    !Number.isNaN(percent) &&
-    (access.can_manage_gross || percent !== null);
+    validPrice &&
+    (useDailyShare
+      ? portalInternalEdition && fixedSplit !== null
+      : !Number.isNaN(percent) && (!requiresPercent || percent !== null));
   const save = useMutation({
     mutationFn: async () => {
       requireOnline();
       if (!valid) throw new Error("invalid_price");
-      const { error } = await db().rpc("set_job_commission", {
+      const price = {
         p_job_id: job.id,
         p_gross_amount: grossRate,
         p_gross_total_amount: grossTotal,
-        p_platform_percent: percent,
-      });
+      };
+      const { error } = useDailyShare
+        ? await db().rpc("set_job_commission_daily", {
+            ...price,
+            p_platform_share_per_teaching_day: dailyShareAmount,
+          })
+        : await db().rpc("set_job_commission", {
+            ...price,
+            p_platform_percent: percent,
+          });
       if (error) throw error;
     },
     onSuccess: async () => {
@@ -392,14 +495,23 @@ function EditPrice({
         client.invalidateQueries({
           queryKey: ["commission-offer-policy", actor, job.id],
         }),
+        client.invalidateQueries({
+          queryKey: trainingOfferCompensationKey(actor, job.id),
+        }),
         client.invalidateQueries({ queryKey: commissionKeys.report(actor) }),
         client.invalidateQueries({ queryKey: commissionKeys.requests(actor) }),
       ]);
       onDone();
     },
   });
+  const dailyShareIssue = !teachingDays
+    ? "courseShareDailyMissingDays"
+    : Number.isFinite(dailyShareAmount) && validPrice && !fixedSplit
+      ? "courseShareDailyExceeds"
+      : undefined;
   return (
     <form
+      className="offer-price-edit"
       onSubmit={(event) => {
         event.preventDefault();
         save.mutate();
@@ -421,39 +533,83 @@ function EditPrice({
             />
           </Field>
         )}
-        <Field
-          id="edit-gross-total"
-          label={grossLabel ?? t("grossTotal")}
-          hint={job.currency}
-        >
-          <input
+        {fixedTotal && (
+          <Field
             id="edit-gross-total"
-            type="number"
-            required
-            min="0.01"
-            max={maximumGross}
-            step="0.01"
-            value={total}
-            onChange={(event) => setTotal(event.target.value)}
+            label={grossLabel ?? t("grossTotal")}
+            hint={job.currency}
+          >
+            <input
+              id="edit-gross-total"
+              type="number"
+              required
+              min="0.01"
+              max={maximumGross}
+              step="0.01"
+              value={total}
+              onChange={(event) => setTotal(event.target.value)}
+              disabled={save.isPending}
+            />
+          </Field>
+        )}
+        {portalInternalEdition && (
+          <CourseShareModeField
+            id="edit-course-share-mode"
+            daily={useDailyShare}
+            enableDaily
+            disabled={save.isPending}
+            onChange={setUseDailyShare}
+          />
+        )}
+        {useDailyShare ? (
+          <Field
+            id="edit-course-daily-share"
+            label={t("courseShareDailyAmount", { currency: job.currency })}
+            hint={t(dailyShareIssue ?? "courseShareDailyHint")}
+            error={Boolean(dailyShareIssue)}
+          >
+            <input
+              id="edit-course-daily-share"
+              type="number"
+              required
+              min="0"
+              max={maximumGross}
+              step="0.01"
+              value={enteredDailyShare}
+              onChange={(event) => setEnteredDailyShare(event.target.value)}
+              disabled={save.isPending}
+            />
+          </Field>
+        ) : (
+          <CourseCommissionField
+            id="edit-course-commission"
+            value={commission}
+            onChange={setCommission}
+            required={requiresPercent}
             disabled={save.isPending}
           />
-        </Field>
+        )}
       </div>
-      <CourseCommissionField
-        id="edit-course-commission"
-        value={commission}
-        onChange={setCommission}
-        required={!access.can_manage_gross}
-        disabled={save.isPending}
-      />
-      <RoleFeePreview
-        gross={grossTotal}
-        grossRate={grossRate}
-        grossLabel={grossLabel}
-        access={access}
-        currency={job.currency}
-        platformPercent={percent}
-      />
+      {!fixedTotal && Number.isFinite(grossRate) && (
+        <p className="muted" aria-live="polite">
+          {validPrice
+            ? t("courseShareCalculatedEditTotal", {
+                amount: money(grossTotal, job.currency, i18n.language),
+              })
+            : t("courseShareMissingEditTotal")}
+        </p>
+      )}
+      {validPrice && (!useDailyShare || fixedSplit) && (
+        <RoleFeePreview
+          gross={grossTotal}
+          grossRate={fixedTotal ? undefined : grossRate}
+          grossLabel={grossLabel}
+          access={access}
+          currency={job.currency}
+          platformPercent={percent}
+          fixedSplit={fixedSplit ?? undefined}
+        />
+      )}
       <p className="muted commercial-small">
         {t("splitHint")} {t("feeBasis")}
       </p>
@@ -530,6 +686,20 @@ export function JobPricingPanel({
           gross_total_amount: policy.data.gross_total_amount,
         }
       : undefined;
+  const fixedDailyAmount = policy.data?.platform_share_per_teaching_day;
+  const fixedDailyTotal = policy.data?.platform_total_amount;
+  const fixedGross = policy.data?.gross_total_amount;
+  const fixedSplit =
+    fixedDailyAmount != null && fixedDailyTotal != null && fixedGross != null
+      ? {
+          dailyAmount: fixedDailyAmount,
+          gross: fixedGross,
+          platform: fixedDailyTotal,
+          lecturer:
+            (Math.round(fixedGross * 100) - Math.round(fixedDailyTotal * 100)) /
+            100,
+        }
+      : undefined;
   const locked =
     lifecycle.isPending ||
     lifecycle.isError ||
@@ -558,6 +728,25 @@ export function JobPricingPanel({
         )}
         {confirmed.length > 0 ? (
           <ConfirmedFees claims={confirmed} perPosition={perPosition} />
+        ) : fixedSplit ? (
+          <>
+            <p className="muted commercial-small">
+              {t("courseShareDailyRecorded", {
+                amount: money(
+                  fixedSplit.dailyAmount,
+                  job.currency,
+                  i18n.language,
+                ),
+              })}
+            </p>
+            <RoleFeePreview
+              gross={fixedSplit.gross}
+              currency={job.currency}
+              grossLabel={grossLabel}
+              fixedSplit={fixedSplit}
+              access={access.data}
+            />
+          </>
         ) : offer?.pricing_model === "commission" &&
           offer.gross_total_amount !== null &&
           policy.data ? (
@@ -613,14 +802,16 @@ export function JobPricingPanel({
           onOpenChange={setEditing}
           title={t("pricingTitle")}
           description={t("splitHint")}
+          wide
         >
           {editing && (
             <EditPrice
               actor={actor}
               job={job}
-              record={offer ?? scopePolicy}
+              record={scopePolicy ?? offer}
               access={access.data}
               platformPercentOverride={policy.data?.platform_percent_override}
+              recordedDailyShare={fixedDailyAmount}
               onDone={() => setEditing(false)}
             />
           )}

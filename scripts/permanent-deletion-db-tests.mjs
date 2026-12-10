@@ -220,6 +220,14 @@ await withTestDatabase("permanent_deletion", async ({sql, actor}) => {
         const preview = await plan("course_run", run, manager);
         assert.equal(preview.can_confirm, true);
         assert.equal(preview.counts["public.course_sessions"], 1);
+        const dateSelector = await sql(`
+          select item->>'predicate' from private.deletion_plans p,
+          lateral jsonb_array_elements(p.snapshot->'scope') item
+          where p.id=${q(preview.plan_id)} and item->>'table'='public.course_sessions'
+        `);
+        // The frozen date list must use the UUID primary key index and include
+        // the reviewed session only, even when both runs use the same template.
+        assert.equal(dateSelector, `x.id = any(array[${q(session)}]::uuid[])`);
         const operation = await confirm(preview, manager);
         await expectCode(sql(`insert into private.course_attendance_evidence(
           session_id,version_id,attached_by,source
@@ -1572,8 +1580,8 @@ await withTestDatabase("permanent_deletion", async ({sql, actor}) => {
             await worker("complete", `${key(results[0], ex)},true,true`);
         },
     );
-    await check(
-        "An already-started incoming foreign-key writer changes the scope before the irreversible confirmation",
+    for (const kind of ["course_template", "course_run"]) await check(
+        `An already-started foreign-key writer changes the reviewed ${kind} scope before irreversible confirmation`,
         async () => {
             const template = randomUUID(),
                 run = randomUUID(),
@@ -1581,9 +1589,17 @@ await withTestDatabase("permanent_deletion", async ({sql, actor}) => {
             await sql(
                 `insert into public.course_templates(id,title) values(${q(template)},'Fictional concurrent template')`,
             );
-            const p = await plan("course_template", template);
+            const target = kind === "course_template" ? template : run;
+            const insertRun = `insert into public.course_runs(id,template_id) values(${q(run)},${q(template)})`;
+            if (kind === "course_run") await sql(insertRun);
+            const insertReference = kind === "course_template"
+                ? insertRun
+                : `insert into private.support_tickets(requester_id,category,title,description,course_run_id)
+                    values(${q(admin)},'scheduling','Independent support case','Fictional issue',${q(run)})`;
+            const p = await plan(kind, target);
+            assert.equal(p.can_confirm, true);
             const writer = sql(
-                `set application_name=${q(marker)};begin;insert into public.course_runs(id,template_id) values(${q(run)},${q(template)});select pg_sleep(2);commit;`,
+                `set application_name=${q(marker)};begin;${insertReference};select pg_sleep(2);commit;`,
             );
             let waiting = false;
             for (let attempt = 0; attempt < 50; attempt++) {
@@ -1604,13 +1620,13 @@ await withTestDatabase("permanent_deletion", async ({sql, actor}) => {
             assert.equal(result[1].status, "fulfilled");
             assert.equal(
                 await sql(
-                    `select count(*) from public.course_templates where id=${q(template)}`,
+                        `select count(*) from ${kind === "course_template" ? "public.course_templates" : "public.course_runs"} where id=${q(target)}`,
                 ),
                 "1",
             );
             assert.equal(
                 await sql(
-                    `select count(*) from private.deletion_operations where target_id=${q(template)}`,
+                        `select count(*) from private.deletion_operations where target_id=${q(target)}`,
                 ),
                 "0",
             );

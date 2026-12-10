@@ -50,6 +50,7 @@ export const offerDraftSnapshot = z.object({
     amount: z.number().nullable(),
     total_amount: z.number().nullable(),
     capacity: z.number().nullable(),
+    platform_daily_amount: z.string().max(64).nullable().optional(),
     time_zone: z.string(),
     claim_deadline_time_zone: z.string().refine(validZone).optional(),
     sessions: z

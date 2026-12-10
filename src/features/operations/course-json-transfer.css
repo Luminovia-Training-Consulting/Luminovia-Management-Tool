@@ -83,3 +83,52 @@
   font-size: 0.9rem;
   line-height: 1.5;
 }
+
+/* The reviewed actions stay together before the per-file list on desktop and mobile. */
+.course-json-batch-header,
+.course-json-batch-list,
+.course-json-batch-list > li,
+.course-json-batch-matches {
+  display: grid;
+  min-inline-size: 0;
+  gap: 0.75rem;
+}
+
+.course-json-batch-header > .page-actions,
+.course-json-batch-result > .page-actions {
+  margin-block: 0;
+}
+
+.course-json-batch-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.course-json-batch-list > li {
+  padding: clamp(0.75rem, 3vw, 1.25rem);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--surface-raised);
+  overflow-wrap: anywhere;
+}
+
+.course-json-batch-list > li > :is(.field, .button) {
+  justify-self: start;
+  min-inline-size: 0;
+  max-inline-size: 100%;
+  margin: 0;
+}
+
+.course-json-batch-list select {
+  max-inline-size: 100%;
+}
+
+.course-json-batch-error {
+  color: var(--status-danger-ink);
+}
+
+.course-json-batch-result {
+  display: grid;
+  gap: 0.5rem;
+}

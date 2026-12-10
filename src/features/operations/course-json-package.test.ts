@@ -164,6 +164,32 @@ describe("portable course JSON", () => {
     ).toBe(false);
   });
 
+  it("round-trips an exact daily platform share in staff packages and rejects it in company packages", async () => {
+    const payload = courseJsonExample("marketplace");
+    const offer = payload.offer!;
+    const pricing = {
+      ...offer.pricing!,
+      platform_share_per_teaching_day: 137.13,
+    };
+    delete pricing.platform_percent;
+    const reopened = await readCourseJsonPackage(
+      jsonFile({ ...payload, offer: { ...offer, pricing } }),
+    );
+    expect(reopened.offer?.pricing).toEqual(pricing);
+    expect(companyCourseJsonRejection(reopened)).toBe("companyOfferOptions");
+    for (const invalid of [
+      { ...pricing, platform_percent: 50 },
+      { ...pricing, basis: "net" },
+      { ...pricing, platform_share_per_teaching_day: 13.123 },
+    ])
+      expect(
+        courseJsonPackageSchema.safeParse({
+          ...payload,
+          offer: { ...offer, pricing: invalid },
+        }).success,
+      ).toBe(false);
+  });
+
   it("requires a complete non-overlapping schedule and marketplace terms", () => {
     const payload = courseJsonExample("offer");
     expect(

@@ -1,6 +1,7 @@
 import {
   CourseBulkArchiveActions,
   CourseBulkArchiveSelection,
+  CourseBulkSelectionActions,
 } from "./course-bulk-archive";
 import { BulkCourseDeleteAction } from "../deletions/bulk-course-deletion";
 import { useCourseBulkArchive } from "./use-course-bulk-archive";
@@ -327,15 +328,8 @@ function dismissRecordActionsOnEscape(event: KeyboardEvent) {
   closeCourseActions(disclosure);
 }
 
-function CourseActionDisclosure({
-  children,
-  label,
-}: {
-  children: ReactNode;
-  label?: string;
-}) {
+function CourseActionDisclosure({ children }: { children: ReactNode }) {
   const { t } = useTranslation("operations");
-  const actionLabel = label ?? t("courseMoreActions");
   return (
     <details
       className="course-card-more"
@@ -354,7 +348,7 @@ function CourseActionDisclosure({
       }}
     >
       <summary className="button button-ghost">
-        {actionLabel}
+        {t("courseMoreActions")}
         <ChevronDown size={16} aria-hidden="true" />
       </summary>
       <div className="operations-actions course-secondary-actions">
@@ -367,9 +361,11 @@ function CourseActionDisclosure({
 /** Record tools share one native disclosure, with data transfer kept together. */
 function CourseRecordMoreActions({
   dataActions,
+  dataLabel = "courseData",
   children,
 }: {
   dataActions?: ReactNode;
+  dataLabel?: "courseData" | "orderData";
   children?: ReactNode;
 }) {
   const { t } = useTranslation("courseJsonTransfer");
@@ -381,9 +377,9 @@ function CourseRecordMoreActions({
           <div
             className="course-record-data-actions"
             role="group"
-            aria-label={t("courseData")}
+            aria-label={t(dataLabel)}
           >
-            <p>{t("courseData")}</p>
+            <p>{t(dataLabel)}</p>
             <div className="operations-actions">{dataActions}</div>
           </div>
         )}
@@ -1411,6 +1407,15 @@ export function CoursesPage() {
         0,
       )
     : Math.min(visibleList.count, total);
+  const visibleRuns = useMemo(
+    () =>
+      offerTables.length
+        ? offerTables.flatMap(({ entries }) =>
+            entries.slice(0, offerTableLimit),
+          )
+        : filteredRuns.slice(0, shownCount),
+    [offerTables, offerTableLimit, filteredRuns, shownCount],
+  );
   const readinessBatches = useMemo(() => {
     if (
       !scopeReady ||
@@ -1419,10 +1424,7 @@ export function CoursesPage() {
       (!manage && !teachingCourseList)
     )
       return [];
-    const visible = offerTables.length
-      ? offerTables.flatMap(({ entries }) => entries.slice(0, offerTableLimit))
-      : filteredRuns.slice(0, shownCount);
-    const ids = visible.flatMap(({ run }) =>
+    const ids = visibleRuns.flatMap(({ run }) =>
       !run.archived_at &&
       (manage ||
         run.jobs?.some((job) =>
@@ -1435,18 +1437,7 @@ export function CoursesPage() {
     for (let index = 0; index < ids.length; index += courseCardReadinessLimit)
       batches.push(ids.slice(index, index + courseCardReadinessLimit));
     return batches;
-  }, [
-    scopeReady,
-    online,
-    tab,
-    manage,
-    teachingCourseList,
-    offerTables,
-    offerTableLimit,
-    filteredRuns,
-    shownCount,
-    actor,
-  ]);
+  }, [scopeReady, online, tab, manage, teachingCourseList, visibleRuns, actor]);
   const preparationSummaries = useQueries({
     queries: readinessBatches.map((ids) =>
       courseCardReadinessQuery(actor, ids),
@@ -2189,12 +2180,36 @@ export function CoursesPage() {
           {t(archiveRun.error.message === "course_locked" ? "locked" : "error")}
         </Notice>
       )}
+      {manage &&
+        tab === "runs" &&
+        runs.isSuccess &&
+        !catalogueError &&
+        !cataloguePending &&
+        visibleRuns.length > 1 &&
+        search === deferredSearch && (
+          <CourseBulkSelectionActions
+            controls={bulkArchive}
+            visible={visibleRuns.map(({ run }) => bulkItem(run))}
+            matching={
+              filteredRuns.length > visibleRuns.length
+                ? filteredRuns.map(({ run }) => bulkItem(run))
+                : []
+            }
+          />
+        )}
       {manage && tab === "runs" && (
         <CourseBulkArchiveActions
           controls={bulkArchive}
           selectionAction={
             <BulkCourseDeleteAction
-              selection={bulkArchive.selection}
+              selection={bulkArchive.nextBatch}
+              triggerLabel={
+                bulkArchive.nextBatch.length < bulkArchive.selection.length
+                  ? t("bulkDeleteBatchReview", {
+                      count: bulkArchive.nextBatch.length,
+                    })
+                  : undefined
+              }
               onCompleted={bulkArchive.remove}
             />
           }
@@ -3437,22 +3452,23 @@ export function CoursesPage() {
                     canTransferJson &&
                     canPrepareOffer &&
                     session && (
-                      <CourseActionDisclosure
-                        label={t("courseJsonTransfer:orderData")}
-                      >
-                        <Suspense fallback={null}>
-                          <CourseJsonExportTool
-                            session={session}
-                            title={job.title}
-                            jobId={job.id}
-                          />
-                          <RecordPlanningTool
-                            session={session}
-                            kind="job"
-                            id={job.id}
-                          />
-                        </Suspense>
-                      </CourseActionDisclosure>
+                      <CourseRecordMoreActions
+                        dataLabel="orderData"
+                        dataActions={
+                          <Suspense fallback={null}>
+                            <CourseJsonExportTool
+                              session={session}
+                              title={job.title}
+                              jobId={job.id}
+                            />
+                            <RecordPlanningTool
+                              session={session}
+                              kind="job"
+                              id={job.id}
+                            />
+                          </Suspense>
+                        }
+                      />
                     )
                   }
                   offerTypeUnavailable={

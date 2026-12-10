@@ -1,5 +1,8 @@
 import { z } from "zod";
 
+/** The native archive RPC and the reviewed deletion flow accept at most 50 runs. */
+export const courseBulkBatchLimit = 50;
+
 const courseArchiveState = z.strictObject({
   id: z.uuid(),
   published: z.boolean(),
@@ -8,11 +11,11 @@ const courseArchiveState = z.strictObject({
 });
 
 export const courseBulkArchiveRequest = z.strictObject({
-  p_items: z.array(courseArchiveState).min(2).max(50),
+  p_items: z.array(courseArchiveState).min(2).max(courseBulkBatchLimit),
   p_archive: z.boolean(),
 });
 
-export const courseBulkArchiveResult = z.int().min(2).max(50);
+export const courseBulkArchiveResult = z.int().min(2).max(courseBulkBatchLimit);
 
 export const academyCourseArchiveRequest = z.strictObject({
   p_archived: z.boolean(),

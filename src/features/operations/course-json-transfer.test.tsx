@@ -6,6 +6,7 @@ import {
   fireEvent,
   render,
   screen,
+  waitFor,
   within,
 } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
@@ -23,6 +24,10 @@ const api = vi.hoisted(() => ({
 }));
 const read = vi.hoisted(() => vi.fn());
 const downloadExample = vi.hoisted(() => vi.fn());
+const matching = vi.hoisted(() => vi.fn());
+vi.mock("./course-json-batch-existing", () => ({
+  previewExistingCourseJsonItems: matching,
+}));
 vi.mock("./course-json-download", () => ({
   downloadCompanyCourseJsonExample: vi.fn(),
   downloadCourseJsonExample: downloadExample,
@@ -70,7 +75,7 @@ function mount(children: React.ReactNode) {
 }
 
 function selectJson() {
-  fireEvent.change(screen.getByLabelText("Choose JSON file"), {
+  fireEvent.change(screen.getByLabelText("Choose JSON files"), {
     target: {
       files: [new File(["{}"], "course.json", { type: "application/json" })],
     },
@@ -81,6 +86,7 @@ beforeEach(async () => {
   await i18n.changeLanguage("en");
   vi.resetAllMocks();
   read.mockResolvedValue(packageData);
+  matching.mockResolvedValue({});
 });
 afterEach(cleanup);
 
@@ -447,4 +453,300 @@ it("flags elapsed offer dates before filing a draft or publishing", async () => 
     screen.getByRole("checkbox", { name: /Publish assignment on import/ }),
   ).toBeDisabled();
   expect(api.importCourseJsonPackage).not.toHaveBeenCalled();
+});
+
+const batchCompany = { ...company, id: "00000000-0000-4000-8000-000000000022" };
+const anotherBatchCompany = {
+  id: "00000000-0000-4000-8000-000000000033",
+  name: "Another fictional company",
+};
+const batchSuccess = {
+  template_id: null,
+  course_run_id: "imported-run",
+  job_id: "imported-job",
+  published: true,
+};
+
+/** Feed the browser's multiple selection without changing the existing single-file cases. */
+function selectBatch(...names: string[]) {
+  const input = screen.getByLabelText("Choose JSON files");
+  expect(input).toHaveAttribute("multiple");
+  fireEvent.change(input, {
+    target: {
+      files: names.map(
+        (name) => new File(["{}"], name, { type: "application/json" }),
+      ),
+    },
+  });
+}
+
+it("runs publication once for valid files and retains each retry identity and known staffing decision", async () => {
+  read.mockImplementation(async (file: File) => {
+    if (file.name === "invalid.json")
+      throw new Error("private malformed contents");
+    return { ...packageData, course: { title: file.name } };
+  });
+  const operations = new Map<string, number>();
+  api.importCourseJsonPackage.mockImplementation(async (input) => {
+    const title = input.packageData.course.title as string;
+    const attempt = operations.get(title) ?? 0;
+    operations.set(title, attempt + 1);
+    if (title === "retry.json" && attempt === 0)
+      throw new Error("unconfirmed fixture");
+    if (title === "unknown-lecturer.json" && input.assign)
+      throw { code: "22023", message: "course_json_assignee_unresolved" };
+    return batchSuccess;
+  });
+  mount(
+    <CourseJsonImportTool
+      session={session}
+      organisations={[batchCompany]}
+      canManageOffers
+    />,
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Import JSON" }));
+  selectBatch(
+    "valid.json",
+    "retry.json",
+    "unknown-lecturer.json",
+    "invalid.json",
+  );
+  const publish = await screen.findByRole("button", {
+    name: "Import and publish assignments",
+  });
+  expect(
+    await screen.findByText(/This file is not a valid Luminovia package/),
+  ).toBeVisible();
+  expect(api.importCourseJsonPackage).not.toHaveBeenCalled();
+  fireEvent.click(publish);
+  const retry = await screen.findByRole("button", {
+    name: "Retry unconfirmed imports",
+  });
+  await waitFor(() => expect(retry).toBeEnabled());
+  expect(api.importCourseJsonPackage).toHaveBeenCalledTimes(3);
+  expect(api.importCourseJsonPackage).toHaveBeenCalledWith(
+    expect.objectContaining({
+      publish: true,
+      assign: true,
+      organisationId: batchCompany.id,
+    }),
+  );
+  fireEvent.click(retry);
+  await waitFor(() =>
+    expect(api.importCourseJsonPackage).toHaveBeenCalledTimes(4),
+  );
+  const [first, repeated] = api.importCourseJsonPackage.mock.calls
+    .map(([input]) => input)
+    .filter((input) => input.packageData.course.title === "retry.json");
+  expect(repeated.requestId).toBe(first.requestId);
+  const fallback = screen.getByRole("button", {
+    name: "Publish without direct assignment",
+  });
+  await waitFor(() => expect(fallback).toBeEnabled());
+  fireEvent.click(fallback);
+  await waitFor(() =>
+    expect(api.importCourseJsonPackage).toHaveBeenCalledTimes(5),
+  );
+  const [assigned, published] = api.importCourseJsonPackage.mock.calls
+    .map(([input]) => input)
+    .filter(
+      (input) => input.packageData.course.title === "unknown-lecturer.json",
+    );
+  expect(published).toMatchObject({ publish: true, assign: false });
+  expect(published.requestId).not.toBe(assigned.requestId);
+  expect(operations.get("valid.json")).toBe(1);
+  expect(await screen.findByText(/3 imported/)).toBeVisible();
+});
+
+it("skips a matching target until the operator explicitly opts into another copy", async () => {
+  read.mockImplementation(async (file: File) => ({
+    ...packageData,
+    course: { title: file.name },
+  }));
+  matching.mockResolvedValue({
+    "0:course_run": [
+      {
+        id: "existing-run",
+        kind: "course_run",
+        label: "Existing fictional course",
+      },
+    ],
+  });
+  api.importCourseJsonPackage.mockResolvedValue(batchSuccess);
+  mount(
+    <CourseJsonImportTool
+      session={session}
+      organisations={[batchCompany]}
+      canManageOffers
+    />,
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Import JSON" }));
+  selectBatch("known.json", "new.json");
+  expect(
+    await screen.findByRole("link", { name: "Existing fictional course" }),
+  ).toHaveAttribute("href", "/courses?run=existing-run");
+  fireEvent.click(
+    screen.getByRole("button", { name: "Import and publish assignments" }),
+  );
+  await waitFor(() =>
+    expect(api.importCourseJsonPackage).toHaveBeenCalledTimes(1),
+  );
+  expect(
+    api.importCourseJsonPackage.mock.calls[0][0].packageData.course.title,
+  ).toBe("new.json");
+  const copy = screen.getByRole("checkbox", { name: "Import another copy" });
+  await waitFor(() => expect(copy).toBeEnabled());
+  fireEvent.click(copy);
+  fireEvent.click(
+    screen.getByRole("button", { name: "Import and publish assignments" }),
+  );
+  await waitFor(() =>
+    expect(api.importCourseJsonPackage).toHaveBeenCalledTimes(2),
+  );
+  expect(api.importCourseJsonPackage.mock.calls[1][0]).toMatchObject({
+    createCopy: true,
+    packageData: { course: { title: "known.json" } },
+  });
+});
+
+it("checks the changed destination and rejects superseded match responses", async () => {
+  read.mockImplementation(async (file: File) => ({
+    ...packageData,
+    course: { title: file.name },
+  }));
+  let finishOldMatch!: (result: unknown) => void;
+  matching
+    .mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finishOldMatch = resolve;
+        }),
+    )
+    .mockResolvedValueOnce({});
+  mount(
+    <CourseJsonImportTool
+      session={session}
+      organisations={[batchCompany, anotherBatchCompany]}
+      canManageOffers
+    />,
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Import JSON" }));
+  selectBatch("changed.json", "other.json");
+  const row = await screen.findByRole("listitem", { name: "changed.json" });
+  await waitFor(() => expect(matching).toHaveBeenCalledTimes(1));
+  expect(
+    screen.queryByRole("button", { name: "Import and publish assignments" }),
+  ).not.toBeInTheDocument();
+  fireEvent.change(within(row).getByRole("combobox"), {
+    target: { value: anotherBatchCompany.id },
+  });
+  await screen.findByRole("button", { name: "Import and publish assignments" });
+  expect(matching.mock.calls[1][0]).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({
+        key: "0:course_run",
+        organisation_id: anotherBatchCompany.id,
+      }),
+    ]),
+  );
+  expect(matching.mock.calls[0][2].aborted).toBe(true);
+  finishOldMatch({
+    "0:course_run": [
+      { id: "obsolete", kind: "course_run", label: "Superseded record" },
+    ],
+  });
+  expect(screen.queryByText("Superseded record")).not.toBeInTheDocument();
+});
+
+it("keeps multi-file company intake in its own draft and request workflow", async () => {
+  read.mockImplementation(async (file: File) => ({
+    ...packageData,
+    course: { title: file.name },
+    offer: file.name === "blocked.json" ? packageData.offer : null,
+  }));
+  api.importCompanyCourseJsonPackage.mockResolvedValue({
+    ...batchSuccess,
+    job_id: null,
+    published: false,
+  });
+  mount(
+    <CourseJsonImportTool
+      session={session}
+      organisations={[batchCompany]}
+      canManageOffers={false}
+      companyOnly
+    />,
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Import JSON" }));
+  selectBatch("own-course.json", "blocked.json");
+  const submit = await screen.findByRole("button", {
+    name: "Import courses and submit assignments",
+  });
+  expect(
+    screen.queryByRole("button", { name: "Import and publish assignments" }),
+  ).not.toBeInTheDocument();
+  fireEvent.click(submit);
+  expect(
+    await screen.findByRole("link", { name: "Open course" }),
+  ).toBeVisible();
+  expect(api.importCompanyCourseJsonPackage).toHaveBeenCalledTimes(1);
+  expect(api.importCompanyCourseJsonPackage).toHaveBeenCalledWith(
+    expect.objectContaining({
+      organisationId: batchCompany.id,
+      publish: false,
+      assign: false,
+    }),
+  );
+  expect(api.importCourseJsonPackage).not.toHaveBeenCalled();
+});
+
+it("returns a concurrent existing match to review without retrying a confirmed refusal", async () => {
+  read.mockImplementation(async (file: File) => ({
+    ...packageData,
+    course: { title: file.name },
+  }));
+  matching.mockResolvedValueOnce({}).mockResolvedValueOnce({
+    "0:course_run": [
+      {
+        id: "concurrent-run",
+        kind: "course_run",
+        label: "New matching course",
+      },
+    ],
+  });
+  api.importCourseJsonPackage.mockImplementation(async (input) => {
+    if (input.packageData.course.title === "concurrent.json")
+      throw { code: "PT409", message: "course_json_existing_match" };
+    return batchSuccess;
+  });
+  mount(
+    <CourseJsonImportTool
+      session={session}
+      organisations={[batchCompany]}
+      canManageOffers
+    />,
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Import JSON" }));
+  selectBatch("concurrent.json", "valid.json");
+  fireEvent.click(
+    await screen.findByRole("button", {
+      name: "Import and publish assignments",
+    }),
+  );
+  const review = await screen.findByRole("button", {
+    name: "Review current match",
+  });
+  await waitFor(() => expect(review).toBeEnabled());
+  expect(
+    screen.queryByRole("button", { name: "Retry unconfirmed imports" }),
+  ).not.toBeInTheDocument();
+  fireEvent.click(review);
+  expect(
+    await screen.findByRole("link", { name: "New matching course" }),
+  ).toHaveAttribute("href", "/courses?run=concurrent-run");
+  expect(screen.getByRole("link", { name: "Open assignment" })).toHaveAttribute(
+    "href",
+    "/jobs/imported-job",
+  );
+  expect(api.importCourseJsonPackage).toHaveBeenCalledTimes(2);
 });

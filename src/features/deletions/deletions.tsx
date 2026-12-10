@@ -753,7 +753,9 @@ function DeletionDialog({
           result,
         ],
       );
-      if (result.status === "completed") await refreshAfterDeletion(client);
+      // The exact server receipt is complete. Refresh affected views in the
+      // background so slow catalogue or dashboard requests cannot hold it open.
+      if (result.status === "completed") void refreshAfterDeletion(client);
     },
     onError: (error) => {
       if (
@@ -852,7 +854,11 @@ function DeletionDialog({
       description={t("irreversible")}
     >
       <div className="permanent-deletion-dialog">
-        {operation ? (
+        {change.isPending ? (
+          <p role="status" className="deletion-pending">
+            {t("confirming")}
+          </p>
+        ) : operation ? (
           <>
             {operation.status === "pending" ? (
               <p role="status" className="deletion-pending">
@@ -890,7 +896,9 @@ function DeletionDialog({
             </Button>
           </>
         ) : preview.isPending || preview.isFetching ? (
-          <Loading />
+          <p role="status" className="deletion-pending">
+            {t("previewLoading")}
+          </p>
         ) : preview.isError ? (
           <ErrorState retry={() => void refreshReview()} />
         ) : (

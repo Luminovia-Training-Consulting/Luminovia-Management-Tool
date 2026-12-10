@@ -135,6 +135,8 @@ export const offerPolicyQuery = (actor: string, job: string) =>
             | "policy_version"
           > & {
             platform_percent_override?: number | null;
+            platform_share_per_teaching_day?: number | null;
+            platform_total_amount?: number | null;
             gross_amount?: number;
             gross_total_amount?: number;
           })
@@ -268,6 +270,34 @@ export function parseCourseCommission(value: string): number | null {
   if (value === "") return null;
   const percent = Number(value);
   return /^\d+(?:\.\d{1,2})?$/.test(value) && percent <= 100 ? percent : NaN;
+}
+
+/** Price a fixed amount per teaching day in cents and keep the exact remainder. */
+export function fixedDailyPlatformSplit(
+  gross: number,
+  dailyAmount: number,
+  teachingDays: number | null,
+) {
+  const grossCents = Math.round(gross * 100);
+  const dailyCents = Math.round(dailyAmount * 100);
+  if (
+    !Number.isSafeInteger(grossCents) ||
+    !Number.isSafeInteger(dailyCents) ||
+    dailyCents / 100 !== dailyAmount ||
+    dailyCents < 0 ||
+    teachingDays === null ||
+    !Number.isSafeInteger(teachingDays) ||
+    teachingDays < 1
+  )
+    return null;
+  const platformCents = dailyCents * teachingDays;
+  if (!Number.isSafeInteger(platformCents) || platformCents > grossCents)
+    return null;
+  return {
+    gross: grossCents / 100,
+    platform: platformCents / 100,
+    lecturer: (grossCents - platformCents) / 100,
+  };
 }
 
 /** Match the server quote: round the lecturer share first, then subtract from gross. */

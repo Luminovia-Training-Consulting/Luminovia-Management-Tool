@@ -68,6 +68,13 @@ export const commissionOfferPolicySchema = z
   .strictObject({
     ...commissionPolicy,
     platform_percent_override: percent.optional(),
+    platform_share_per_teaching_day: z
+      .number()
+      .min(0)
+      .max(9999999999.99)
+      .multipleOf(0.01)
+      .optional(),
+    platform_total_amount: z.number().nonnegative().nullable().optional(),
     gross_amount: z.number().nonnegative().optional(),
     gross_total_amount: z.number().nonnegative().optional(),
   })

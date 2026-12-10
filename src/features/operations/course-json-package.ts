@@ -234,11 +234,34 @@ const offer = z
           .max(100)
           .multipleOf(0.01)
           .optional(),
+        platform_share_per_teaching_day: z
+          .number()
+          .min(0)
+          .max(9999999999.99)
+          .multipleOf(0.01)
+          .optional()
+          .describe(
+            "Exact platform fee per distinct local teaching day in the original currency.",
+          ),
       })
       .nullable()
       .optional(),
   })
   .superRefine((entry, context) => {
+    const pricing = entry.pricing;
+    if (
+      pricing &&
+      ((pricing.platform_percent !== undefined && pricing.basis !== "gross") ||
+        (pricing.platform_share_per_teaching_day !== undefined &&
+          (pricing.basis !== "gross" ||
+            pricing.platform_percent !== undefined)))
+    )
+      context.addIssue({
+        code: "custom",
+        path: ["pricing"],
+        message:
+          "Gross pricing can specify one platform share, either a percent or an exact daily amount.",
+      });
     if (entry.training_components && entry.pricing?.basis !== "gross")
       context.addIssue({
         code: "custom",
@@ -443,6 +466,32 @@ export function courseJsonPortableSchema() {
       "A template, scheduled course, or full assignment. Destination lookups, schedule and pricing checks, file hashes and publication are checked by the portal.",
     allOf: [
       {
+        properties: {
+          offer: {
+            properties: {
+              pricing: {
+                if: {
+                  type: "object",
+                  anyOf: [
+                    { required: ["platform_percent"] },
+                    { required: ["platform_share_per_teaching_day"] },
+                  ],
+                },
+                then: {
+                  properties: { basis: { const: "gross" } },
+                  not: {
+                    required: [
+                      "platform_percent",
+                      "platform_share_per_teaching_day",
+                    ],
+                  },
+                },
+              },
+            },
+          },
+        },
+      },
+      {
         if: { required: ["offer"], properties: { offer: { type: "object" } } },
         then: { required: ["run"], properties: { run: { type: "object" } } },
       },
@@ -566,6 +615,7 @@ export function companyCourseJsonRejection({
     offer.audience !== "marketplace" ||
     offer.pricing?.basis !== "gross" ||
     offer.pricing.platform_percent !== undefined ||
+    offer.pricing.platform_share_per_teaching_day !== undefined ||
     offer.assignee ||
     offer.training_components
   )

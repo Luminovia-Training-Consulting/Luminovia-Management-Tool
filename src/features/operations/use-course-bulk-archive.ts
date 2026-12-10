@@ -2,7 +2,10 @@ import { useMemo, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { requireOnline } from "../../lib/online";
 import { db } from "../../lib/supabase";
-import type { CourseBulkArchiveItem } from "./course-bulk-archive-schema";
+import {
+  courseBulkBatchLimit,
+  type CourseBulkArchiveItem,
+} from "./course-bulk-archive-schema";
 
 export function useCourseBulkArchive(
   items: CourseBulkArchiveItem[],
@@ -15,6 +18,7 @@ export function useCourseBulkArchive(
   const [preview, setPreview] = useState<{
     archive: boolean;
     items: CourseBulkArchiveItem[];
+    hasRemaining: boolean;
   }>();
   const displayed = useMemo(
     () => new Map(items.map((item) => [item.id, item])),
@@ -23,6 +27,20 @@ export function useCourseBulkArchive(
   const selection = [...selected.values()].map(
     (item) => displayed.get(item.id) ?? item,
   );
+  const nextBatch = selection.slice(0, courseBulkBatchLimit);
+  // The archive RPC requires at least two records. Leave a pair for the final
+  // confirmation when a full batch would otherwise leave one selected course.
+  const archiveBatch =
+    selection.length === courseBulkBatchLimit + 1
+      ? nextBatch.slice(0, -1)
+      : nextBatch;
+  function remove(ids: readonly string[]) {
+    setSelected((current) => {
+      const next = new Map(current);
+      for (const id of ids) next.delete(id);
+      return next;
+    });
+  }
   const save = useMutation({
     mutationFn: async (review: NonNullable<typeof preview>) => {
       requireOnline();
@@ -41,9 +59,9 @@ export function useCourseBulkArchive(
       if (data !== review.items.length)
         throw new Error("invalid_archive_receipt");
     },
-    onSuccess: async () => {
+    onSuccess: async (_result, review) => {
       setPreview(undefined);
-      setSelected(new Map());
+      remove(review.items.map(({ id }) => id));
       await Promise.all([
         client.invalidateQueries({ queryKey: ["operations"] }),
         client.invalidateQueries({ queryKey: ["course-workspaces"] }),
@@ -56,27 +74,32 @@ export function useCourseBulkArchive(
   return {
     selected,
     selection,
+    nextBatch,
+    archiveBatch,
     preview,
     save,
     setSelected: (item: CourseBulkArchiveItem, checked: boolean) => {
       setSelected((current) => {
         const next = new Map(current);
-        if (checked && next.size < 50) next.set(item.id, item);
+        if (checked) next.set(item.id, item);
         if (!checked) next.delete(item.id);
         return next;
       });
     },
-    clear: () => setSelected(new Map()),
-    remove: (ids: readonly string[]) => {
-      setSelected((current) => {
-        const next = new Map(current);
-        for (const id of ids) next.delete(id);
-        return next;
-      });
+    // Replace the exact reviewed scope when the user selects a whole list or
+    // filter. Earlier selections hidden by a different filter stay out of it.
+    replaceSelection: (items: readonly CourseBulkArchiveItem[]) => {
+      setSelected(new Map(items.map((item) => [item.id, item])));
     },
+    clear: () => setSelected(new Map()),
+    remove,
     review: (archive: boolean) => {
       save.reset();
-      setPreview({ archive, items: selection });
+      setPreview({
+        archive,
+        items: archiveBatch,
+        hasRemaining: archiveBatch.length < selection.length,
+      });
     },
     close: () => setPreview(undefined),
   };

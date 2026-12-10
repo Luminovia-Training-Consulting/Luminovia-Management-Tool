@@ -2174,6 +2174,47 @@ it("opens a saved offer draft for editing and publication review", async () => {
   ).not.toBeInTheDocument();
 });
 
+it("keeps linked assignment JSON under that assignment's secondary actions", async () => {
+  const user = userEvent.setup();
+  renderCourses({
+    roles: ["admin"],
+    permissions: ["courses.manage", "jobs.manage"],
+    runs: [{ ...run, jobs: [{ ...job, status: "draft" }] }],
+    path: `/courses?run=${runId}`,
+  });
+  const order = within(
+    await screen.findByRole("dialog", { name: template.title }),
+  );
+  const lifecycle = order.getByRole("link", {
+    name: "Ausschreibung und Verlauf",
+  });
+  const assignment = within(lifecycle.closest("section")!);
+  expect(lifecycle).toHaveAttribute("href", `/jobs/${job.id}`);
+  expect(
+    assignment.queryByText("Auftragsdaten (JSON)", { selector: "summary" }),
+  ).toBeNull();
+  await user.click(
+    await assignment.findByText("Weitere Aktionen", { selector: "summary" }),
+  );
+  const data = within(
+    assignment.getByRole("group", { name: "Auftragsdaten (JSON)" }),
+  );
+  expect(
+    await data.findByRole("button", { name: "Planung per JSON" }),
+  ).toBeVisible();
+  await user.click(
+    data.getByRole("button", { name: "Auftrag als Importdatei exportieren" }),
+  );
+  const transfer = within(
+    await screen.findByRole("dialog", {
+      name: "Auftrag als Importdatei exportieren",
+    }),
+  );
+  expect(
+    transfer.getByText(`Erstelle ein übertragbares Paket für ${job.title}.`),
+  ).toBeVisible();
+});
+
 it("opens the linked template and teaching dates directly from the course", async () => {
   const user = userEvent.setup();
   renderCourses({ runs: [run], path: `/courses?run=${runId}` });
@@ -5225,6 +5266,153 @@ it("previews a keyboard-selected course batch before submitting the reviewed sta
       })),
     ),
   });
+});
+
+it("selects the displayed courses or all valid filter matches and replaces hidden prior selections", async () => {
+  const user = userEvent.setup();
+  const otherTemplates = Array.from({ length: 30 }, (_, index) => ({
+    ...template,
+    id: `selection-template-${index}`,
+    title: `Fictional workshop ${index + 1}`,
+  }));
+  renderCourses({
+    permissions: ["courses.manage", "jobs.manage"],
+    templates: [template, ...otherTemplates],
+    runs: [
+      run,
+      ...otherTemplates.map(({ id }, index) => ({
+        ...run,
+        id: `selection-run-${index}`,
+        template_id: id,
+        published: index < 2,
+        jobs: index < 2 ? [{ ...job, id: `selection-job-${index}` }] : [],
+      })),
+    ],
+  });
+  await user.click(
+    screen.getByRole("checkbox", { name: new RegExp(template.title) }),
+  );
+  fireEvent.change(screen.getByRole("searchbox", { name: "Suchen" }), {
+    target: { value: "Fictional workshop" },
+  });
+  const matching = await screen.findByRole("button", {
+    name: "Alle 30 Treffer auswählen",
+  });
+  const visible = screen.getByRole("button", {
+    name: "Alle 14 angezeigten Kurse auswählen",
+  });
+  visible.focus();
+  await user.keyboard("{Enter}");
+  expect(screen.getAllByRole("checkbox", { checked: true })).toHaveLength(14);
+  expect(screen.getByText("14 Kurse ausgewählt")).toBeVisible();
+  await user.click(matching);
+  expect(screen.getByText("30 Kurse ausgewählt")).toBeVisible();
+  await user.click(screen.getByRole("button", { name: "Archivierung prüfen" }));
+  const preview = within(
+    await screen.findByRole("dialog", { name: "Archivierung prüfen" }),
+  );
+  expect(preview.getAllByRole("listitem")).toHaveLength(30);
+  expect(preview.getByRole("list")).not.toHaveTextContent(template.title);
+  expect(
+    state.rpc.mock.calls.some(([name]) => name === "archive_course_runs"),
+  ).toBe(false);
+});
+
+it("selects all 51 courses and reviews only the exact next operation batch", async () => {
+  const user = userEvent.setup();
+  const runs = Array.from({ length: 51 }, (_, index) => ({
+    ...run,
+    id: `c5000000-0000-4000-8000-${String(index).padStart(12, "0")}`,
+  }));
+  const expectedIds = runs.map(({ id }) => id);
+  const archiveCalls = vi.fn<(archiveIds: string[]) => void>();
+  const respond = state.rpc.getMockImplementation()!;
+  state.rpc.mockImplementation((name: string, ...args: unknown[]) => {
+    if (name !== "archive_course_runs") return respond(name, ...args);
+    const request = args[0] as { p_items: { id: string }[] };
+    archiveCalls(request.p_items.map(({ id }) => id));
+    return Promise.resolve({ data: request.p_items.length, error: null });
+  });
+  const deletionPreviews = vi.fn<(id: string) => void>();
+  state.accountRequest.mockImplementation(
+    async (path: string, _method: string, request: { id: string }) => {
+      if (path === "deletions/access")
+        return { can_admin: true, kinds: ["course_run"] };
+      if (path === "deletions/preview") {
+        deletionPreviews(request.id);
+        return {
+          plan_id: `fixture-${request.id}`,
+          kind: "course_run",
+          id: request.id,
+          label: template.title,
+          counts: { "public.course_runs": 1 },
+          blockers: [],
+          can_confirm: true,
+          expires_at: "2099-01-01T00:00:00Z",
+        };
+      }
+      throw new Error("The test only opens the deletion review");
+    },
+  );
+  renderCourses({ runs });
+  await user.click(
+    screen.getByRole("button", { name: "Alle 51 Treffer auswählen" }),
+  );
+  expect(screen.getByText("51 Kurse ausgewählt")).toBeVisible();
+  for (let page = 0; page < 2; page++)
+    await user.click(
+      screen.getByRole("button", { name: "Weitere Kurse laden" }),
+    );
+  expect(
+    screen.getByRole("button", { name: "Alle 51 angezeigten Kurse auswählen" }),
+  ).toBeDisabled();
+  expect(screen.getAllByRole("checkbox", { checked: true })).toHaveLength(51);
+  await user.click(screen.getByRole("button", { name: "Auswahl aufheben" }));
+  expect(screen.getAllByRole("checkbox", { checked: false })).toHaveLength(51);
+  await user.click(
+    screen.getByRole("button", { name: "Alle 51 angezeigten Kurse auswählen" }),
+  );
+  expect(screen.getAllByRole("checkbox", { checked: true })).toHaveLength(51);
+
+  await user.click(
+    await screen.findByRole("button", {
+      name: "Erste 50 Kurse zum Löschen prüfen",
+    }),
+  );
+  const deletion = within(
+    await screen.findByRole("dialog", { name: "Ausgewählte Kurse löschen" }),
+  );
+  await waitFor(() =>
+    expect(deletionPreviews.mock.calls.flat()).toEqual(
+      expectedIds.slice(0, 50),
+    ),
+  );
+  await user.click(deletion.getByRole("button", { name: "Schließen" }));
+
+  const firstReview = "Erste 49 Kurse zum Archivieren prüfen";
+  await user.click(screen.getByRole("button", { name: firstReview }));
+  const first = within(
+    await screen.findByRole("dialog", { name: firstReview }),
+  );
+  expect(first.getAllByRole("listitem")).toHaveLength(49);
+  expect(archiveCalls).not.toHaveBeenCalled();
+  await user.click(first.getByRole("button", { name: "Änderung bestätigen" }));
+  expect(await screen.findByText("2 Kurse ausgewählt")).toBeVisible();
+  expect(archiveCalls.mock.calls[0]).toEqual([expectedIds.slice(0, 49)]);
+  expect(screen.getAllByRole("checkbox", { checked: true })).toHaveLength(2);
+
+  await user.click(screen.getByRole("button", { name: "Archivierung prüfen" }));
+  const last = within(
+    await screen.findByRole("dialog", { name: "Archivierung prüfen" }),
+  );
+  expect(last.getAllByRole("listitem")).toHaveLength(2);
+  await user.click(last.getByRole("button", { name: "Änderung bestätigen" }));
+  await waitFor(() =>
+    expect(archiveCalls.mock.calls[1]).toEqual([expectedIds.slice(49)]),
+  );
+  await waitFor(() =>
+    expect(screen.queryByText("2 Kurse ausgewählt")).toBeNull(),
+  );
 });
 
 it("shows the course dates and staff milestones chronologically in German and English", async () => {

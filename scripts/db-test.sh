@@ -18,9 +18,11 @@ node scripts/platform-json-course-tools-db-tests.mjs
 node scripts/platform-json-operations-db-tests.mjs
 node scripts/platform-json-preferences-db-tests.mjs
 node scripts/course-json-import-db-tests.mjs
+node scripts/course-json-batch-existing-db-tests.mjs
 node scripts/course-json-offer-db-tests.mjs
 node scripts/course-json-offer-location-db-tests.mjs
 node scripts/course-json-compensation-db-tests.mjs
+node scripts/fixed-daily-platform-db-tests.mjs
 node scripts/company-course-json-db-tests.mjs
 node scripts/staff-assignment-direct-edit-db-tests.mjs
 node scripts/course-catalogue-json-db-tests.mjs

@@ -75,6 +75,23 @@ it("keeps a fixed total available before sessions have been entered", () => {
   });
 });
 
+it("keeps the teaching date crossed by an imported end instant just after midnight", () => {
+  expect(
+    clientRequestBudgetQuote(
+      80,
+      "per_day",
+      [
+        {
+          starts_at: "2030-06-02T21:00:00Z",
+          ends_at: "2030-06-02T22:00:00.000001Z",
+        },
+      ],
+      "Europe/Berlin",
+      0,
+    ),
+  ).toEqual({ total: 160, quantity: 2 });
+});
+
 it("calculates hourly amounts from elapsed teaching time and rounds only the whole price", () => {
   expect(
     clientRequestBudgetQuote(

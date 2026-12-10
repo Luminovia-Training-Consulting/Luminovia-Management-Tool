@@ -343,7 +343,7 @@ export const commercialOperationDocumentation = {
   set_job_commission: {
     summary: "Set original-currency gross pricing on an unaccepted offer",
     description:
-      "Requires finance.gross.read or Management authority for an own offer with an explicit platform share. The offer must be draft or published, belong to an organisation and have no assignment history. Gross amounts have two decimal places in the offer's currency. Equal unit and total amounts are required for a fixed total. An explicit platform share fixes the fee for every position. With no override, the server uses the applicable role or individual rates. A changed price advances the offer terms version.",
+      "Requires finance.gross.read or Management authority for an own offer with an explicit platform share. The offer must be draft or published, belong to an organisation and have no assignment history. Gross amounts have two decimal places in the offer's currency. Equal unit and total amounts are required for a fixed total. An explicit platform percentage fixes the fee for every position and replaces a prior daily amount. A gross-only change retains an existing daily amount. Other offers use the applicable role or individual rates when the percentage is omitted. A changed price advances the offer terms version.",
     parameters: {
       p_job_id: uuid,
       p_gross_amount: {
@@ -368,6 +368,27 @@ export const commercialOperationDocumentation = {
       "400":
         "The amounts, applicability to the job or platform percentage are invalid (SQLSTATE 22023).",
       "403": "Current gross finance permission is required (SQLSTATE 42501).",
+    },
+  },
+  set_job_commission_daily: {
+    summary:
+      "Set the exact platform amount per teaching day on an unaccepted offer",
+    description:
+      "Uses the authorised draft or published offer's current schedule, time zone and currency. Sessions on the same local date count once. The server checks that the daily total fits the gross price and uses the existing version and audit workflow. Requires finance.gross.read or scoped Management pricing access to the matching company offer.",
+    parameters: {
+      p_job_id: uuid,
+      p_gross_amount: grossAmount,
+      p_gross_total_amount: grossAmount,
+      p_platform_share_per_teaching_day: {
+        type: "number",
+        minimum: 0,
+        maximum: 9999999999.99,
+        multipleOf: 0.01,
+      },
+    },
+    errors: {
+      "400": "The reviewed amounts, teaching days or offer state are invalid.",
+      "403": "Current pricing authority is required for this offer.",
     },
   },
 };

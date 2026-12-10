@@ -1,0 +1,142 @@
+/** Test exact fixed daily margins through native authoring, quotes and accepted revenue. */
+import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
+import { quoteSql as q, withTestDatabase } from "./testing/database.mjs";
+import { takeoverLecturerFixtures } from "./testing/takeover-fixtures.mjs";
+
+await withTestDatabase("fixed_daily_platform", async ({ sql, actor }) => {
+  const [admin, manager, teacher, company, org, run, template] = Array.from({ length: 7 }, () => randomUUID());
+  await sql(`insert into auth.users(id) values (${q(admin)}),(${q(manager)}),(${q(teacher)}),(${q(company)});
+    insert into public.user_roles(user_id,role) values
+      (${q(admin)},'admin'),(${q(manager)},'management'),(${q(teacher)},'lecturer'),(${q(company)},'client');
+    insert into public.organisations(id,name) values (${q(org)},'Fictional fixed fee company');
+    insert into public.course_templates(id,title) values (${q(template)},'Fictional fixed fee template');
+    insert into public.course_runs(id,template_id,organisation_id,time_zone,delivery_type)
+      values (${q(run)},${q(template)},${q(org)},'Europe/Berlin','online');
+    insert into public.course_sessions(course_run_id,starts_at,ends_at) values
+      (${q(run)},'2042-06-07T08:00:00+02:00','2042-06-07T10:00:00+02:00'),
+      (${q(run)},'2042-06-07T23:30:00+02:00','2042-06-08T00:00:00+02:00'),
+      (${q(run)},'2042-06-08T09:00:00+02:00','2042-06-08T10:00:00+02:00');`);
+  await takeoverLecturerFixtures(sql, [teacher]);
+  const rpc = (who, expression) => actor(who, `select ${expression}`);
+  const json = (data) => `${q(JSON.stringify(data))}::jsonb`;
+  const base = {
+    title: "Fictional fixed daily course", description: "Fictional planning brief",
+    time_zone: "Europe/Berlin", delivery_type: "online", gross_amount: 1234.56,
+    gross_total_amount: 1234.56, currency: "EUR", rate_unit: "fixed_total", status: "published",
+    terms: "Fictional reviewed terms", requires_contract: false, topic_ids: [],
+    platform_share_per_teaching_day: 137.13,
+    sessions: [
+      { starts_at: "2042-06-07T08:00:00+02:00", ends_at: "2042-06-07T10:00:00+02:00" },
+      { starts_at: "2042-06-07T23:30:00+02:00", ends_at: "2042-06-08T00:00:00+02:00" },
+      { starts_at: "2042-06-08T09:00:00+02:00", ends_at: "2042-06-08T10:00:00+02:00" },
+    ],
+  };
+  const standalone = (who, body = base, request = randomUUID(), percent = "null") =>
+    rpc(who, `public.create_capacity_job(${json(body)},1,${q(request)},${q(org)},${percent})`);
+  const policy = (who, job) => rpc(who, `public.commission_offer_policy(${q(job)})`).then(JSON.parse);
+  const detail = (who, job) => rpc(who, `public.job_detail(${q(job)})`).then(JSON.parse);
+  const split = (job) => sql(`select jsonb_build_array(gross_total_amount,lecturer_net_total_amount,
+    platform_total_amount,platform_share_per_teaching_day) from private.job_commission_offers where job_id=${q(job)}`).then(JSON.parse);
+
+  const request = randomUUID();
+  const job = await standalone(admin, base, request);
+  assert.equal(await standalone(admin, base, request), job);
+  await assert.rejects(standalone(admin, { ...base, platform_share_per_teaching_day: 137.14 }, request), /22023/);
+  await assert.rejects(standalone(admin, base, randomUUID(), "21.5"), /22023/);
+  await assert.rejects(standalone(admin, { ...base, platform_share_per_teaching_day: 137.131 }), /22023/);
+  await assert.rejects(standalone(admin, { ...base, platform_share_per_teaching_day: 618 }), /22023/);
+  await assert.rejects(standalone(teacher), /42501/);
+  await assert.rejects(standalone(company), /42501/);
+  assert.deepEqual(await split(job), [1234.56, 960.30, 274.26, 137.13]);
+  const record = await policy(admin, job);
+  assert.equal(record.platform_total_amount, 274.26);
+  assert.equal(record.platform_share_per_teaching_day, 137.13);
+  assert.equal(record.platform_percent_override, undefined);
+  assert.equal(Math.round((1234.56 * record.regular_lecturer_percent) / 100 * 100) / 100 === 960.30, false);
+  const offer = await detail(teacher, job);
+  assert.equal(offer.total_amount, 960.30);
+  assert.equal(offer.amount, 960.30);
+  for (const field of ["platform_share_per_teaching_day", "platform_total_amount", "gross_total_amount"])
+    assert(!Object.hasOwn(offer, field));
+  await assert.rejects(policy(teacher, job), /42501/);
+  await assert.rejects(policy(company, job), /42501/);
+  await assert.rejects(policy(manager, job), /42501/);
+  console.log("PASS Two half-open local days give an exact cent result that the rounded percentage cannot reproduce; projections preserve scope");
+
+  const claim = await rpc(teacher, `public.claim_job(${q(job)},${q(randomUUID())},${offer.terms_version})`).then(JSON.parse);
+  assert.equal(claim.status, "confirmed");
+  const accepted = await sql(`select jsonb_build_array(ledger.gross_total_amount,ledger.lecturer_net_total_amount,ledger.platform_total_amount,
+    claim.total_amount) from private.claim_revenue_ledger ledger join public.job_claims claim on claim.id=ledger.claim_id where ledger.claim_id=${q(claim.claim_id)}`).then(JSON.parse);
+  assert.deepEqual(accepted, [1234.56, 960.30, 274.26, 960.30]);
+  await assert.rejects(rpc(admin, `public.set_job_commission(${q(job)},1400,1400,null)`), /22023/);
+  await assert.rejects(rpc(admin, `public.set_job_commission_daily(${q(job)},1400,1400,150)`), /22023/);
+  assert.deepEqual(await sql(`select jsonb_build_array(ledger.gross_total_amount,ledger.lecturer_net_total_amount,
+    ledger.platform_total_amount,claim.total_amount) from private.claim_revenue_ledger ledger
+    join public.job_claims claim on claim.id=ledger.claim_id where ledger.claim_id=${q(claim.claim_id)}`).then(JSON.parse), accepted);
+  assert.deepEqual(await split(job), [1234.56, 960.30, 274.26, 137.13]);
+  console.log("PASS The native confirmed claim captures immutable customer, lecturer and platform totals");
+
+  const defaults = await rpc(manager, `public.course_run_job_defaults(${q(run)})`).then(JSON.parse);
+  const courseOffer = { status: "draft", gross_amount: 500, gross_total_amount: 1000, currency: "EUR", rate_unit: "per_day",
+    terms: "Fictional course terms", requires_contract: false, source_revision: defaults.source_revision,
+    platform_share_per_teaching_day: 123.45 };
+  const courseRequest = randomUUID();
+  const createCourse = (body) => rpc(manager, `public.create_course_run_job(${q(run)},${json(body)},null,${q(courseRequest)})`);
+  const courseJob = await createCourse(courseOffer);
+  assert.equal(await createCourse(courseOffer), courseJob);
+  await assert.rejects(createCourse({ ...courseOffer, platform_share_per_teaching_day: 122.45 }), /22023/);
+  assert.deepEqual(await split(courseJob), [1000, 753.10, 246.90, 123.45]);
+  assert.equal((await policy(manager, courseJob)).platform_total_amount, 246.90);
+  const copyOptions = { template: "copy", title: "Fictional fixed pricing copy", schedule: "same", offer_id: courseJob,
+    delivery: false, venue: false, preparation: false, contact: false, materials: false };
+  const copyCourse = (action, revision = "null", request = "null") =>
+    rpc(admin, `public.copy_training_course(${q(run)},${q(action)},${json(copyOptions)},${revision},${request})`).then(JSON.parse);
+  const review = await copyCourse("preview");
+  const freshRun = await copyCourse("save", q(review.revision), q(randomUUID()));
+  const freshJob = await sql(`select id from public.jobs where course_run_id=${q(freshRun.course_run_id)}`);
+  assert.deepEqual(await split(freshJob), [1000, 753.10, 246.90, 123.45]);
+  const portable = await rpc(manager, `public.course_json_export(null,null,${q(courseJob)},false,false,false)`).then(JSON.parse);
+  assert.equal(portable.offer.pricing.platform_share_per_teaching_day, 123.45);
+  assert.equal(portable.offer.pricing.platform_percent, undefined);
+  const readPortable = (pack) => rpc(admin, `public.import_course_json(${q(randomUUID())},${q(org)},${json(pack)},false)`).then(JSON.parse);
+  const copied = await readPortable(portable);
+  assert.deepEqual(await split(copied.job_id), [1000, 753.10, 246.90, 123.45]);
+  // Authoring another destination date preserves the exact daily policy
+  // and recalculates the fee, while the actual original claim stays intact.
+  portable.run.sessions.push({ starts_at: "2042-06-09T08:00:00+02:00", ends_at: "2042-06-09T09:00:00+02:00" });
+  const longer = await readPortable(portable);
+  assert.deepEqual(await split(longer.job_id), [1000, 629.65, 370.35, 123.45]);
+  await assert.rejects(readPortable({ ...portable, offer: { ...portable.offer, pricing: { ...portable.offer.pricing, platform_percent: 25 } } }), /22023/);
+  assert.deepEqual(await split(job), [1234.56, 960.30, 274.26, 137.13]);
+  console.log("PASS Portable exchange preserves the exact daily fee and calculates the destination teaching days without rewriting the original claim");
+  await rpc(manager, `public.set_job_commission(${q(courseJob)},600,1200,null)`);
+  assert.deepEqual(await split(courseJob), [1200, 953.10, 246.90, 123.45]);
+  await sql(`insert into public.job_sessions(job_id,starts_at,ends_at) values (${q(courseJob)},'2042-06-09T08:00:00+02:00','2042-06-09T09:00:00+02:00')`);
+  assert.equal((await policy(manager, courseJob)).platform_total_amount, 370.35);
+  await sql(`update public.jobs set status='published' where id=${q(courseJob)}`);
+  const report = await rpc(admin, `to_jsonb(row) from public.commission_report(${q(org)}) row where row.job_id=${q(courseJob)}`).then(JSON.parse);
+  assert.equal(report.gross_total_amount, 1200);
+  assert.equal(report.lecturer_net_total_amount, 829.65);
+  assert.equal(report.platform_total_amount, 370.35);
+  const forecast = await rpc(admin, "public.finance_forecast('2042-06-01','2042-07-01','full',1)").then(JSON.parse);
+  assert.equal(forecast.months[0].pipeline_lecturer_cost_known, 829.65);
+  assert.equal(forecast.months[0].pipeline_margin_known, 370.35);
+  assert.equal(forecast.months[0].accepted_margin_known, 274.26);
+  await rpc(manager, `public.set_job_commission(${q(courseJob)},600,1200,40)`);
+  assert.deepEqual(await split(courseJob), [1200, 720, 480, null]);
+  await assert.rejects(rpc(teacher, `public.set_job_commission_daily(${q(courseJob)},650,1300,111.11)`), /42501/);
+  await assert.rejects(rpc(manager, `public.set_job_commission_daily(${q(courseJob)},650,1300,null)`), /22023/);
+  await assert.rejects(rpc(manager, `public.set_job_commission_daily(${q(courseJob)},650,1300,111.111)`), /22023/);
+  const setFixed = () => rpc(manager, `public.set_job_commission_daily(${q(courseJob)},650,1300,111.11)`);
+  await setFixed();
+  assert.deepEqual(await split(courseJob), [1300, 966.67, 333.33, 111.11]);
+  const revised = await sql(`select terms_version from public.jobs where id=${q(courseJob)}`);
+  await setFixed();
+  assert.equal(await sql(`select terms_version from public.jobs where id=${q(courseJob)}`), revised);
+  for (const role of ["anon", "authenticated", "service_role"])
+    assert.equal(await sql(`select has_function_privilege(${q(role)}, 'public.set_job_commission_daily(uuid,numeric,numeric,numeric)', 'EXECUTE')`), role === "authenticated" ? "t" : "f");
+  const noMargin = await standalone(admin, { ...base, platform_share_per_teaching_day: 0 });
+  assert.deepEqual(await split(noMargin), [1234.56, 1234.56, 0, 0]);
+  console.log("PASS Owned drafts persist the selected exact rule, support zero, retain it on gross repricing and permit an explicit percent change");
+});

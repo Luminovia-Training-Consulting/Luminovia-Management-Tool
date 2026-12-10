@@ -406,6 +406,14 @@ const pairs: Record<string, [string, string]> = {
     "I reviewed the impact and want to permanently delete this job and the listed records.",
   ],
   confirm: ["Jetzt unwiderruflich löschen", "Delete irreversibly now"],
+  previewLoading: [
+    "Der Löschumfang wird geprüft …",
+    "Checking what will be deleted …",
+  ],
+  confirming: [
+    "Die Löschung wird ausgeführt …",
+    "Permanent deletion is in progress …",
+  ],
   pending: [
     "Löschung läuft noch. Die Bereinigung ist noch nicht vollständig bestätigt.",
     "Deletion is still pending. Cleanup has not been fully confirmed.",

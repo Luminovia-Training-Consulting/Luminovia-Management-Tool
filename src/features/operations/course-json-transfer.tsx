@@ -11,7 +11,11 @@ import { Dialog } from "../../components/ui/dialog";
 import { dateTime, dateTimeRange, money } from "../../lib/dates";
 import { requireOnline, useOnline } from "../../lib/online";
 import { sessionCacheBoundary } from "../auth/session-cache-boundary";
-import { commissionKeys } from "../commercial/commission-api";
+import {
+  getCourseJsonRejection,
+  getCourseJsonTimingIssue,
+  invalidateCourseJsonImports,
+} from "./course-json-import-review";
 import {
   downloadCompanyCourseJsonExample,
   downloadCourseJsonExample,
@@ -49,6 +53,12 @@ type ExportProps = {
   runId?: string | null;
   jobId?: string | null;
 };
+
+type BatchReview =
+  typeof import("./course-json-batch-review").CourseJsonBatchReview;
+type BatchSelection = { key: string; files: File[] } & (
+  { status: "loading" | "error" } | { status: "ready"; Review: BatchReview }
+);
 
 type ImportAttempt = {
   packageData: CourseJsonPackage;
@@ -109,6 +119,9 @@ function CourseJsonImportDialog({
   const [assign, setAssign] = useState(false);
   const [attempt, setAttempt] = useState<ImportAttempt>();
   const [trigger, setTrigger] = useState<HTMLButtonElement | null>(null);
+  const [batch, setBatch] = useState<BatchSelection>();
+  const [batchBusy, setBatchBusy] = useState(false);
+  const [batchStarted, setBatchStarted] = useState(false);
 
   const readFile = useMutation({
     gcTime: 0,
@@ -137,18 +150,14 @@ function CourseJsonImportDialog({
         return importCompanyCourseJsonPackage({ session, signal, ...input });
       return importCourseJsonPackage({ session, signal, ...input });
     },
-    onSuccess: (receipt) => {
-      void client.invalidateQueries({ queryKey: ["operations"] });
-      if (receipt.course_run_id)
-        void client.invalidateQueries({ queryKey: ["course-workspaces"] });
-      if (receipt.job_id) void client.invalidateQueries({ queryKey: ["jobs"] });
-      if ("client_request_id" in receipt && receipt.client_request_id)
-        void client.invalidateQueries({
-          queryKey: commissionKeys.requests(session.user.id),
-        });
-    },
+    onSuccess: (receipt) =>
+      invalidateCourseJsonImports(client, session.user.id, [receipt]),
   });
-  const busy = readFile.isPending || applyPackage.isPending;
+  const busy =
+    readFile.isPending ||
+    applyPackage.isPending ||
+    batchBusy ||
+    batch?.status === "loading";
   const availableExamples = courseJsonExampleKinds.filter(
     (kind) =>
       canManageOffers ||
@@ -232,6 +241,7 @@ function CourseJsonImportDialog({
 
   function changeOpen(nextOpen: boolean) {
     setOpen(nextOpen);
+    if (!nextOpen && batch) reset();
     if (!nextOpen && routeOpen) onRouteClose?.();
   }
 
@@ -243,6 +253,29 @@ function CourseJsonImportDialog({
     setPublish(false);
     setAssign(false);
     setAttempt(undefined);
+    setBatch(undefined);
+    setBatchBusy(false);
+    setBatchStarted(false);
+  }
+
+  /** Keep the larger batch and duplicate-check code off the single-file and export paths. */
+  async function reviewBatch(files: File[]) {
+    const key = crypto.randomUUID();
+    setBatch({ key, files, status: "loading" });
+    try {
+      const { CourseJsonBatchReview } =
+        await import("./course-json-batch-review");
+      setBatchBusy(true);
+      setBatch((current) =>
+        current?.key === key
+          ? { key, files, status: "ready", Review: CourseJsonBatchReview }
+          : current,
+      );
+    } catch {
+      setBatch((current) =>
+        current?.key === key ? { key, files, status: "error" } : current,
+      );
+    }
   }
 
   function returnToReview() {
@@ -362,18 +395,56 @@ function CourseJsonImportDialog({
               <input
                 type="file"
                 accept=".json,application/json"
-                disabled={busy || Boolean(attempt)}
+                multiple
+                disabled={busy || batchStarted || Boolean(attempt)}
                 onChange={(event) => {
-                  const file = event.currentTarget.files?.[0];
-                  if (!file) return;
+                  const files = Array.from(event.currentTarget.files ?? []);
+                  if (!files.length) return;
                   // Allow choosing the same file again after correcting it.
                   event.currentTarget.value = "";
                   reset();
-                  readFile.mutate(file);
+                  if (files.length === 1) {
+                    readFile.mutate(files[0]);
+                  } else {
+                    void reviewBatch(files);
+                  }
                 }}
               />
             </Field>
-            {!source && (
+            {batch?.status === "loading" && (
+              <p role="status">
+                {t("batchReading", { count: batch.files.length })}
+              </p>
+            )}
+            {batch?.status === "error" && (
+              <Notice kind="error">
+                {t("batchLoadError")}
+                <Button
+                  type="button"
+                  variant="secondary"
+                  onClick={() => void reviewBatch(batch.files)}
+                >
+                  {t("retry")}
+                </Button>
+              </Notice>
+            )}
+            {batch?.status === "ready" && (
+              <batch.Review
+                key={batch.key}
+                files={batch.files}
+                session={session}
+                organisations={organisations}
+                companyOnly={companyOnly}
+                preferredOrganisationId={preferredOrganisationId}
+                canManageOffers={canManageOffers}
+                Preview={CourseJsonPreview}
+                onBusyChange={setBatchBusy}
+                onStarted={setBatchStarted}
+                onReset={reset}
+                onNavigate={() => changeOpen(false)}
+              />
+            )}
+            {!source && !batch && (
               <>
                 <Field label={t("exampleKind")} id={`${prefix}-example`}>
                   <select
@@ -585,63 +656,6 @@ function CourseJsonImportDialog({
       </Dialog>
     </>
   );
-}
-
-/** Match native offer timing before review while leaving course-only archives importable. */
-function getCourseJsonTimingIssue({ run, offer }: CourseJsonPackage) {
-  if (!offer || !run) return undefined;
-  const now = Date.now();
-  const firstStart = Math.min(
-    ...run.sessions.map(({ starts_at }) => Date.parse(starts_at)),
-  );
-  if (firstStart <= now) return "invalidOfferSchedule";
-  if (offer.claim_deadline) {
-    const deadline = Date.parse(offer.claim_deadline);
-    if (deadline <= now || deadline > firstStart) return "invalidDeadline";
-  }
-  return undefined;
-}
-
-function getCourseJsonRejection(error: unknown) {
-  if (
-    typeof error !== "object" ||
-    !error ||
-    !("code" in error) ||
-    error.code !== "22023" ||
-    !("message" in error)
-  )
-    return undefined;
-  switch (error.message) {
-    case "course_json_assignee_unresolved":
-      return "assigneeNotFound";
-    case "course_json_assignee_ineligible":
-      return "assigneeIneligible";
-    case "course_json_offer_deadline_invalid":
-      return "invalidDeadline";
-    case "course_json_offer_schedule_invalid":
-      return "invalidOfferSchedule";
-    case "course_json_offer_location_invalid":
-      return "invalidOfferLocation";
-    case "course_json_training_gross_required":
-      return "invalidCompensationPricing";
-    case "course_json_training_session_unmatched":
-      return "unmatchedCompensationSession";
-    case "course_json_training_delivery_mismatch":
-      return "unmatchedCompensationDelivery";
-    case "course_json_delivery_venue_unavailable":
-      return "unmatchedVenue";
-    case "course_json_delivery_session_invalid":
-      return "unmatchedDeliverySession";
-    case "Course topics must each match one active destination topic":
-    case "course_json_offer_topics_unresolved":
-      return "unmatchedTopics";
-    case "course_json_offer_split_schedule_unsupported":
-      return "splitScheduleExport";
-    case "course_json_offer_company_pricing_unsupported":
-      return "companyPricingExport";
-    default:
-      return undefined;
-  }
 }
 
 function CourseJsonPreview({

@@ -368,6 +368,60 @@ const pairs: Record<string, [string, string]> = {
     "Plattformanteil für diesen Auftrag (%)",
     "Platform share for this offer (%)",
   ],
+  courseShareMode: ["Berechnung des Plattformanteils", "Platform share basis"],
+  courseShareCalculatedEditTotal: [
+    "Gesamtbetrag aus der Abrechnungsmenge: {{amount}}",
+    "Total based on the billed quantity: {{amount}}",
+  ],
+  courseShareMissingEditTotal: [
+    "Der Gesamtbetrag lässt sich so nicht berechnen. Prüfe den Einheitspreis und die Kurstermine.",
+    "The total cannot be calculated from these values. Check the unit price and scheduled sessions.",
+  ],
+  courseSharePercentMode: ["Prozentual", "Percentage"],
+  courseShareDailyMode: [
+    "Fester Betrag je Unterrichtstag",
+    "Fixed amount per teaching day",
+  ],
+  courseShareDailyAmount: [
+    "Plattformanteil je Unterrichtstag ({{currency}})",
+    "Platform share per teaching day ({{currency}})",
+  ],
+  courseShareDailyHint: [
+    "Jeder Unterrichtstag zählt einmal. Der Rest des Auftragsbetrags ist das Dozierendenhonorar.",
+    "Each teaching day counts once. The rest of the assignment amount is the lecturer fee.",
+  ],
+  courseShareDailyInvalid: [
+    "Gib einen Betrag mit höchstens zwei Nachkommastellen ein.",
+    "Enter an amount with at most two decimal places.",
+  ],
+  courseShareDailyMissingDays: [
+    "Ergänze die Unterrichtstermine mit gültigen Beginn- und Endzeiten.",
+    "Add teaching sessions with valid start and end times.",
+  ],
+  courseShareDailyMissingTotal: [
+    "Gib einen gültigen Auftragspreis ein.",
+    "Enter a valid assignment price.",
+  ],
+  courseShareDailyExceeds: [
+    "Der gesamte Plattformanteil darf den Auftragspreis nicht übersteigen.",
+    "The total platform share cannot exceed the assignment price.",
+  ],
+  courseShareDailyUnavailable: [
+    "Wähle ein Unternehmen ohne aktive Kundenvorlage oder verwende einen prozentualen Anteil.",
+    "Select a company without an applied customer preset or use a percentage.",
+  ],
+  courseShareDailyCalculation_one: [
+    "{{amount}} × {{count}} Unterrichtstag = {{total}} Plattformanteil",
+    "{{amount}} × {{count}} teaching day = {{total}} platform share",
+  ],
+  courseShareDailyCalculation_other: [
+    "{{amount}} × {{count}} Unterrichtstage = {{total}} Plattformanteil",
+    "{{amount}} × {{count}} teaching days = {{total}} platform share",
+  ],
+  courseShareDailyRecorded: [
+    "Fester Plattformanteil je Unterrichtstag: {{amount}}",
+    "Fixed platform share per teaching day: {{amount}}",
+  ],
   courseCommissionDefault: [
     "Standard sind {{percent}} %. Der Rest des Auftragspreises ist das Dozierendenhonorar.",
     "The default is {{percent}}%. The rest of the assignment price is the lecturer fee.",

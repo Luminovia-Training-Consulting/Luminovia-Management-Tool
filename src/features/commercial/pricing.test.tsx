@@ -68,7 +68,9 @@ function renderPrice(
     pricePolicy?: {
       gross_amount: number;
       gross_total_amount: number;
-      platform_percent_override: number;
+      platform_percent_override: number | null;
+      platform_share_per_teaching_day?: number;
+      platform_total_amount?: number;
     } | null;
     jobOptions?: Partial<Job>;
     grossBudget?: number | null;
@@ -203,7 +205,7 @@ it("edits one fixed price per position and sends the same total as the unit amou
   });
 });
 
-it("retains independent unit and total amounts for scoped management's day-rate offers", async () => {
+it("updates the total using the saved billed quantity for scoped management's day-rate offers", async () => {
   await i18n.changeLanguage("en");
   rpc.mockResolvedValue({ error: null });
   const user = userEvent.setup();
@@ -224,21 +226,22 @@ it("retains independent unit and total amounts for scoped management's day-rate 
   const rate = dialog.getByRole("spinbutton", {
     name: "Full contract fee per unit",
   });
-  const total = dialog.getByRole("spinbutton", {
-    name: "Full total contract fee",
-  });
   const share = dialog.getByRole("spinbutton", {
     name: "Platform share for this offer (%)",
   });
   const save = dialog.getByRole("button", { name: "Save fee split" });
   expect(rate).toHaveValue(100);
-  expect(total).toHaveValue(300);
+  expect(
+    dialog.queryByRole("spinbutton", { name: "Full total contract fee" }),
+  ).not.toBeInTheDocument();
+  expect(
+    dialog.getByText("Total based on the billed quantity: €300.00"),
+  ).toBeVisible();
   await user.clear(rate);
   await user.type(rate, "150.25");
-  expect(total).toHaveValue(300);
-  await user.clear(total);
-  await user.type(total, "450.75");
-  expect(rate).toHaveValue(150.25);
+  expect(
+    dialog.getByText("Total based on the billed quantity: €450.75"),
+  ).toBeVisible();
   await user.clear(share);
   expect(save).toBeDisabled();
   await user.type(share, "37.5");
@@ -422,4 +425,61 @@ it("keeps internal staffing outside the fee display even when finance rows were 
     jobOptions: { company_internal: true },
   });
   expect(container).toBeEmptyDOMElement();
+});
+
+it("edits an exact fixed daily split without repricing a saved offer", async () => {
+  await i18n.changeLanguage("en");
+  rpc.mockResolvedValue({ error: null });
+  const user = userEvent.setup();
+  renderPrice([], {
+    fullFinance: false,
+    scopedPricing: true,
+    canEdit: true,
+    jobOptions: {
+      status: "draft",
+      rate_unit: "per_teaching_unit",
+      job_sessions: [3, 4, 5].map((day) => ({
+        id: `session-${day}`,
+        job_id: job.id,
+        starts_at: `2030-06-0${day}T08:00:00Z`,
+        ends_at: `2030-06-0${day}T09:00:00Z`,
+      })),
+    },
+    pricePolicy: {
+      gross_amount: 77.17,
+      gross_total_amount: 987.65,
+      platform_percent_override: null,
+      platform_share_per_teaching_day: 14.03,
+      platform_total_amount: 42.09,
+    },
+  });
+  expect(
+    screen.getByText("Fixed platform share per teaching day: €14.03"),
+  ).toBeVisible();
+  expect(screen.getByText("€42.09")).toBeVisible();
+  expect(screen.getByText("€945.56")).toBeVisible();
+  await user.click(screen.getByRole("button", { name: "Edit fee split" }));
+  expect(screen.getByRole("dialog")).toHaveAttribute("data-wide", "true");
+  const dialog = within(screen.getByRole("dialog"));
+  const basis = dialog.getByLabelText("Platform share basis");
+  const save = dialog.getByRole("button", { name: "Save fee split" });
+  expect(basis).toHaveValue("daily");
+  await user.selectOptions(basis, "percent");
+  expect(save).toBeDisabled();
+  await user.selectOptions(basis, "daily");
+  const amount = dialog.getByLabelText("Platform share per teaching day (EUR)");
+  expect(amount).toHaveValue(14.03);
+  await user.clear(amount);
+  await user.type(amount, "21.01");
+  expect(dialog.getByText("€63.03")).toBeVisible();
+  expect(dialog.getByText("€924.62")).toBeVisible();
+  await user.click(save);
+  await waitFor(() =>
+    expect(rpc).toHaveBeenCalledWith("set_job_commission_daily", {
+      p_job_id: job.id,
+      p_gross_amount: 77.17,
+      p_gross_total_amount: 987.65,
+      p_platform_share_per_teaching_day: 21.01,
+    }),
+  );
 });

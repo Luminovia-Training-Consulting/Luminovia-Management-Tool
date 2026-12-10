@@ -7,7 +7,10 @@ import { Dialog } from "../../components/ui/dialog";
 import { dateTime } from "../../lib/dates";
 import { useOnline } from "../../lib/online";
 import type { useCourseBulkArchive } from "./use-course-bulk-archive";
-import type { CourseBulkArchiveItem } from "./course-bulk-archive-schema";
+import {
+  courseBulkBatchLimit,
+  type CourseBulkArchiveItem,
+} from "./course-bulk-archive-schema";
 import "./i18n";
 
 type ArchiveControls = ReturnType<typeof useCourseBulkArchive>;
@@ -31,7 +34,6 @@ export function CourseBulkArchiveSelection({
         type="checkbox"
         className={tile ? "sr-only" : undefined}
         checked={checked}
-        disabled={!checked && controls.selected.size >= 50}
         aria-label={t("bulkSelectCourse", {
           title: item.title,
           company: item.organisation_name,
@@ -51,6 +53,44 @@ export function CourseBulkArchiveSelection({
   );
 }
 
+/** Scope bulk selection to the displayed cards or the fully loaded filter. */
+export function CourseBulkSelectionActions({
+  controls,
+  visible,
+  matching,
+}: {
+  controls: ArchiveControls;
+  visible: readonly CourseBulkArchiveItem[];
+  matching: readonly CourseBulkArchiveItem[];
+}) {
+  const { t } = useTranslation("operations");
+  const isExactSelection = (items: readonly CourseBulkArchiveItem[]) =>
+    controls.selected.size === items.length &&
+    items.every(({ id }) => controls.selected.has(id));
+  return (
+    <div className="page-actions">
+      <Button
+        type="button"
+        variant="secondary"
+        disabled={isExactSelection(visible)}
+        onClick={() => controls.replaceSelection(visible)}
+      >
+        {t("bulkSelectVisible", { count: visible.length })}
+      </Button>
+      {matching.length > visible.length && (
+        <Button
+          type="button"
+          variant="secondary"
+          disabled={isExactSelection(matching)}
+          onClick={() => controls.replaceSelection(matching)}
+        >
+          {t("bulkSelectMatching", { count: matching.length })}
+        </Button>
+      )}
+    </div>
+  );
+}
+
 export function CourseBulkArchiveActions({
   controls,
   selectionAction,
@@ -60,14 +100,25 @@ export function CourseBulkArchiveActions({
 }) {
   const { t, i18n } = useTranslation("operations");
   const online = useOnline();
-  const { selection, preview, save } = controls;
+  const { selection, archiveBatch, preview, save } = controls;
   if (!selection.length) return null;
+  const reviewLabel = (archive: boolean, count?: number) =>
+    count === undefined
+      ? t(archive ? "bulkArchiveReview" : "bulkRestoreReview")
+      : t(archive ? "bulkArchiveBatchReview" : "bulkRestoreBatchReview", {
+          count,
+        });
   return (
     <>
       <div className="page-actions">
         <span aria-live="polite">
           {t("bulkCoursesSelected", { count: selection.length })}
         </span>
+        {selection.length > courseBulkBatchLimit && (
+          <small className="muted">
+            {t("bulkBatchLimit", { count: courseBulkBatchLimit })}
+          </small>
+        )}
         {[true, false].map((archive) => (
           <Button
             key={String(archive)}
@@ -75,12 +126,17 @@ export function CourseBulkArchiveActions({
             variant="secondary"
             disabled={
               !online ||
-              selection.length < 2 ||
-              selection.some((item) => Boolean(item.archived_at) === archive)
+              archiveBatch.length < 2 ||
+              archiveBatch.some((item) => Boolean(item.archived_at) === archive)
             }
             onClick={() => controls.review(archive)}
           >
-            {t(archive ? "bulkArchiveReview" : "bulkRestoreReview")}
+            {reviewLabel(
+              archive,
+              archiveBatch.length < selection.length
+                ? archiveBatch.length
+                : undefined,
+            )}
           </Button>
         ))}
         {selectionAction}
@@ -90,7 +146,10 @@ export function CourseBulkArchiveActions({
       </div>
       <Dialog
         open={Boolean(preview)}
-        title={t(preview?.archive ? "bulkArchiveReview" : "bulkRestoreReview")}
+        title={reviewLabel(
+          preview?.archive ?? true,
+          preview?.hasRemaining ? preview.items.length : undefined,
+        )}
         description={t("bulkReviewHelp")}
         closeDisabled={save.isPending}
         onOpenChange={(open) => {

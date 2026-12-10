@@ -2455,6 +2455,79 @@ const nativePaths = {
     },
     z.toJSONSchema(courseJsonImportReceiptSchema),
   ),
+  "/rest/v1/rpc/course_json_batch_existing": rpc(
+    "native_course_json_batch_existing",
+    "Courses",
+    "Find exact matches for a course JSON batch",
+    "For a reviewed destination company, returns IDs and labels with the same title and complete schedule. An authorised staff account can compare courses, templates and assignments; a company account can compare its own eligible records and requests. ISO session timestamps require explicit offsets. Parallel matches are separate records.",
+    {
+      p_items: {
+        type: "array",
+        maxItems: 240,
+        items: object({
+          key: { type: "string", pattern: "^[a-zA-Z0-9:_-]{1,120}$" },
+          kind: { enum: ["course_template", "course_run", "job"] },
+          organisation_id: nullableUuid,
+          title: { ...text, minLength: 1, maxLength: 200 },
+          sessions: {
+            type: "array",
+            maxItems: 60,
+            items: object({
+              starts_at: sessionInstant,
+              ends_at: sessionInstant,
+            }),
+          },
+        }),
+      },
+    },
+    {
+      type: "object",
+      additionalProperties: {
+        type: "array",
+        maxItems: 8,
+        items: object({
+          id: uuid,
+          label: text,
+          kind: {
+            enum: ["course_template", "course_run", "job", "client_request"],
+          },
+        }),
+      },
+    },
+  ),
+  "/rest/v1/rpc/import_course_json_batch_item": rpc(
+    "native_import_course_json_batch_item",
+    "Courses",
+    "Import one reviewed course or assignment from a batch",
+    "Uses current course, publishing and assignment authority. An exact existing match returns a conflict. Supply p_create_copy only when the operator explicitly wants a new copy. Retries reuse their original request UUID and reviewed package. Each successful item commits independently.",
+    {
+      ...idempotency,
+      p_organisation_id: nullableUuid,
+      p_payload: z.toJSONSchema(courseJsonImportPayloadSchema, { io: "input" }),
+      p_publish: boolean,
+      p_create_copy: boolean,
+    },
+    z.toJSONSchema(courseJsonImportReceiptSchema),
+  ),
+  "/rest/v1/rpc/company_import_course_json_batch_item": rpc(
+    "native_company_import_course_json_batch_item",
+    "Courses",
+    "Import one reviewed batch item for the current company",
+    "Creates a company course/template draft or a company request for management review. Current company membership applies throughout the write. Existing exact records produce a conflict unless the operator chooses an additional copy. Reuse the same request UUID and payload on retry.",
+    {
+      ...idempotency,
+      p_organisation_id: uuid,
+      p_payload: z.toJSONSchema(courseJsonImportPayloadSchema, { io: "input" }),
+      p_create_copy: boolean,
+    },
+    object({
+      template_id: nullableUuid,
+      course_run_id: nullableUuid,
+      client_request_id: nullableUuid,
+      job_id: { type: "null" },
+      published: { const: false },
+    }),
+  ),
   "/rest/v1/rpc/platform_json_plan": rpc(
     "native_platform_json_plan",
     "Administration",

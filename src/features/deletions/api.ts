@@ -138,7 +138,7 @@ export async function fetchDeletionPreview(
   requireOnline();
   signal.throwIfAborted();
   const result = deletionPreviewSchema.parse(
-    await accountRequest("deletions/preview", "POST", { kind, id }),
+    await accountRequest("deletions/preview", "POST", { kind, id }, signal),
   );
   signal.throwIfAborted();
   if (result.kind !== kind || result.id !== id)
@@ -248,14 +248,12 @@ export async function resumeDeletion(operation: DeletionOperation) {
 
 /** Prevent older in-flight reads from resurrecting metadata after confirmed completion. */
 export async function refreshAfterDeletion(client: QueryClient) {
-  await client.cancelQueries({
-    predicate: (query) => query.queryKey[0] !== "deletions",
-  });
-  await client.cancelQueries({ queryKey: ["deletions", "resources"] });
-  await client.invalidateQueries({
-    predicate: (query) =>
-      query.queryKey[0] !== "deletions" || query.queryKey[1] === "resources",
-  });
+  const affected = {
+    predicate: ({ queryKey }: { queryKey: readonly unknown[] }) =>
+      queryKey[0] !== "deletions" || queryKey[1] === "resources",
+  };
+  await client.cancelQueries(affected);
+  await client.invalidateQueries(affected);
 }
 
 export function deletionDenied(error: unknown) {

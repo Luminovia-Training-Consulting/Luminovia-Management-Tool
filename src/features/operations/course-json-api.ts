@@ -168,6 +168,7 @@ type ImportInput = {
   requestId: string;
   publish: boolean;
   assign: boolean;
+  createCopy?: boolean;
   signal?: AbortSignal;
 };
 
@@ -178,6 +179,7 @@ export async function importCourseJsonPackage({
   requestId,
   publish,
   assign,
+  createCopy,
   signal,
 }: ImportInput): Promise<CourseJsonImportReceipt> {
   const requestKey = z.uuid().parse(requestId);
@@ -219,14 +221,20 @@ export async function importCourseJsonPackage({
   }
   const { client, session } = await checkedMutationSession(actor, initial);
   signal?.throwIfAborted();
-  const request = client
-    .rpc("import_course_json", {
-      p_request_id: requestKey,
-      p_organisation_id: target,
-      p_payload: courseJsonImportPayloadSchema.parse({ ...json, materials }),
-      p_publish: publish,
-    })
-    .setHeader("Authorization", `Bearer ${session.access_token}`);
+  const args = {
+    p_request_id: requestKey,
+    p_organisation_id: target,
+    p_payload: courseJsonImportPayloadSchema.parse({ ...json, materials }),
+    p_publish: publish,
+  };
+  const request = (
+    createCopy === undefined
+      ? client.rpc("import_course_json", args)
+      : client.rpc("import_course_json_batch_item", {
+          ...args,
+          p_create_copy: createCopy,
+        })
+  ).setHeader("Authorization", `Bearer ${session.access_token}`);
   const { data, error } = await (signal
     ? request.abortSignal(signal)
     : request);
@@ -242,6 +250,7 @@ export async function importCompanyCourseJsonPackage({
   packageData,
   organisationId,
   requestId,
+  createCopy,
   signal,
 }: Omit<ImportInput, "publish" | "assign">) {
   const parsed = courseJsonPackageSchema.parse(packageData);
@@ -250,16 +259,22 @@ export async function importCompanyCourseJsonPackage({
   const actor = initial.user.id;
   const { client, session } = await checkedMutationSession(actor, initial);
   signal?.throwIfAborted();
-  const request = client
-    .rpc("company_import_course_json", {
-      p_request_id: z.uuid().parse(requestId),
-      p_organisation_id: z.uuid().parse(organisationId),
-      p_payload: courseJsonImportPayloadSchema.parse({
-        ...parsed,
-        materials: [],
-      }),
-    })
-    .setHeader("Authorization", `Bearer ${session.access_token}`);
+  const args = {
+    p_request_id: z.uuid().parse(requestId),
+    p_organisation_id: z.uuid().parse(organisationId),
+    p_payload: courseJsonImportPayloadSchema.parse({
+      ...parsed,
+      materials: [],
+    }),
+  };
+  const request = (
+    createCopy === undefined
+      ? client.rpc("company_import_course_json", args)
+      : client.rpc("company_import_course_json_batch_item", {
+          ...args,
+          p_create_copy: createCopy,
+        })
+  ).setHeader("Authorization", `Bearer ${session.access_token}`);
   const { data, error } = await (signal
     ? request.abortSignal(signal)
     : request);

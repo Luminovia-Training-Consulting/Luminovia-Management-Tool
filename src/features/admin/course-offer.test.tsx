@@ -599,6 +599,79 @@ it("keeps a unit-priced offer at compensation when the course has no attributabl
   );
 });
 
+it("keeps the fixed daily platform amount exact and counts each local teaching day once", async () => {
+  mock.source.sessions.push(
+    {
+      source_course_session_id: "fa785f9e-4d85-48e8-a6f6-39699df90b3b",
+      starts_at: "2038-06-07T14:00:00Z",
+      ends_at: "2038-06-07T15:00:00Z",
+    },
+    {
+      source_course_session_id: "f64db60a-b4ee-4659-9bc5-e2b01d44ff79",
+      starts_at: "2038-06-08T07:00:00Z",
+      ends_at: "2038-06-08T13:00:00Z",
+    },
+  );
+  const user = userEvent.setup();
+  setup(`/courses?offer=${source.course_run_id}`);
+  await nextStep(user);
+  fireEvent.change(screen.getByLabelText("Voller Auftragspreis gesamt"), {
+    target: { value: "100.01" },
+  });
+  await user.selectOptions(
+    screen.getByLabelText("Berechnung des Plattformanteils"),
+    "daily",
+  );
+  expect(
+    screen.queryByLabelText("Plattformanteil für diesen Auftrag (%)"),
+  ).toBeNull();
+  fireEvent.change(
+    screen.getByLabelText("Plattformanteil je Unterrichtstag (EUR)"),
+    {
+      target: { value: "50.01" },
+    },
+  );
+  await nextStep(user);
+  expect(
+    screen.getByText(
+      /gesamte Plattformanteil darf den Auftragspreis nicht übersteigen/,
+    ),
+  ).toBeVisible();
+  expect(
+    screen.queryByRole("button", { name: "Auftragsentwurf speichern" }),
+  ).not.toBeInTheDocument();
+
+  fireEvent.change(
+    screen.getByLabelText("Plattformanteil je Unterrichtstag (EUR)"),
+    {
+      target: { value: "17.33" },
+    },
+  );
+  expect(screen.getByText(/2 Unterrichtstage = 34,66/)).toBeVisible();
+  const split = within(
+    screen.getByRole("group", { name: "Vorschau der Vergütung" }),
+  );
+  expect(split.getByText(/65,35/)).toBeVisible();
+  await nextStep(user);
+  await user.click(
+    screen.getByRole("button", { name: "Auftragsentwurf speichern" }),
+  );
+  await waitFor(() =>
+    expect(mock.rpc).toHaveBeenCalledWith(
+      "create_course_run_job",
+      expect.objectContaining({
+        p_payload: expect.objectContaining({
+          gross_total_amount: 100.01,
+          platform_share_per_teaching_day: 17.33,
+        }),
+      }),
+    ),
+  );
+  expect(
+    mock.rpc.mock.calls.find(([name]) => name === "create_course_run_job")?.[1],
+  ).not.toHaveProperty("p_platform_percent");
+});
+
 it("creates two per-position allocations sharing the trusted schedule and a single request identity", async () => {
   mock.planningBudget = { amount: 1250.45, currency: "AUD" };
   const user = userEvent.setup();

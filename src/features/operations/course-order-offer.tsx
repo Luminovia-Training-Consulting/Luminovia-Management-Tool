@@ -117,7 +117,6 @@ export function CourseOrderOffer({
         </>
       )}
       <div className="operations-actions">
-        {canManage && ordinaryOffer && fileActions}
         {assignment?.can_manage &&
           manageOffer &&
           ordinaryOffer &&
@@ -166,6 +165,7 @@ export function CourseOrderOffer({
             </Button>
           )}
       </div>
+      {canManage && ordinaryOffer && fileActions}
     </section>
   );
 }

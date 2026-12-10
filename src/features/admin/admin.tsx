@@ -34,17 +34,25 @@ import { useTranslation } from "react-i18next";
 import { Link, useSearchParams } from "react-router-dom";
 import { Plus, Trash2 } from "lucide-react";
 import { DateTime } from "luxon";
-import { CourseCommissionField, RoleFeePreview } from "../commercial/pricing";
+import {
+  CourseCommissionField,
+  CourseShareModeField,
+  RoleFeePreview,
+} from "../commercial/pricing";
 
 import {
   trainingCommercialPresets,
   trainingCommercialPresetsKey,
 } from "../commercial/training-commercial-api";
-import { scheduledRateQuote } from "../commercial/scheduled-rate";
+import {
+  countTeachingDays,
+  scheduledRateQuote,
+} from "../commercial/scheduled-rate";
 import {
   commissionAccessQuery,
   commissionKeys,
   authoredPlatformShareDefault,
+  fixedDailyPlatformSplit,
   parseCourseCommission,
 } from "../commercial/commission-api";
 import "../commercial/platform-i18n";
@@ -206,8 +214,14 @@ function JobForm({
   const pricing = useQuery(commissionAccessQuery(actor));
   const fullFinance = Boolean(pricing.data?.can_manage_gross);
   const scopedPricing = Boolean(pricing.data?.can_manage_own_course_pricing);
+  const canSetShare = fullFinance || scopedPricing;
+  const [dailyShareInput, setDailyShareInput] = useState<string | null>(
+    draft?.restored?.values.platform_daily_amount ?? null,
+  );
   const legacyBlankShare =
     draft?.restored?.commission === "" &&
+    dailyShareInput === null &&
+    draft.restored.values.platform_daily_amount === undefined &&
     draft.restored.values.total_amount != null;
   const defaultOfferShare = legacyBlankShare
     ? undefined
@@ -219,8 +233,7 @@ function JobForm({
   const commission = enteredCommission ?? defaultShare;
   // An old draft with an entered amount and no explicit split keeps its
   // reviewed basis. New drafts record the explicit default before autosave.
-  const authorisedShare =
-    fullFinance || scopedPricing ? commission || defaultShare : "";
+  const authorisedShare = canSetShare ? commission || defaultShare : "";
   const [appliedPreset, setAppliedPreset] = useState<
     | (NonNullable<OfferDraftSnapshot["preset"]> & {
         configuration?: { unit_minutes: number };
@@ -265,9 +278,15 @@ function JobForm({
   );
   // An internal-only draft must not silently become billable if its roster disappears.
   const internalOfferBlocked = internalOnly && !hasCompanyRoster;
+  const usesDailyShare =
+    !internalOnly && canSetShare && dailyShareInput !== null;
   const gross =
-    !internalOnly && (fullFinance || (scopedPricing && authorisedShare !== ""));
-  const percent = gross ? parseCourseCommission(authorisedShare) : null;
+    !internalOnly &&
+    (fullFinance ||
+      (scopedPricing && authorisedShare !== "") ||
+      usesDailyShare);
+  const percent =
+    gross && !usesDailyShare ? parseCourseCommission(authorisedShare) : null;
   const commissionArg = percent === null ? {} : { p_platform_percent: percent };
   const organisations = useQuery({ ...orgQuery(actor), enabled: !courseRun });
   const courseCompanyId = courseRun?.organisation_id;
@@ -441,6 +460,31 @@ function JobForm({
   const watchedTotal = showUnitRate
     ? (scheduledPrice?.total ?? Number.NaN)
     : flatTotal;
+  const dailyShareAvailable =
+    __PORTAL_INTERNAL_EDITION__ &&
+    !appliedPreset &&
+    (fullFinance || Boolean(courseRun)) &&
+    Boolean(courseRun ? courseRun.organisation_id : selectedOrganisation);
+  const dailyShareAmount =
+    dailyShareInput !== null && /^\d+(?:\.\d{1,2})?$/.test(dailyShareInput)
+      ? Number(dailyShareInput)
+      : Number.NaN;
+  const teachingDays = useMemo(
+    () =>
+      usesDailyShare && pricingSessions
+        ? countTeachingDays(pricingSessions, valuesTimeZone)
+        : null,
+    [pricingSessions, usesDailyShare, valuesTimeZone],
+  );
+  const dailySplit =
+    usesDailyShare && dailyShareAvailable
+      ? fixedDailyPlatformSplit(watchedTotal, dailyShareAmount, teachingDays)
+      : null;
+  const invalidDailyShare = usesDailyShare && !dailySplit;
+  const [showDailyShareError, setShowDailyShareError] = useState(false);
+  const dailySharePayload = dailySplit
+    ? { platform_share_per_teaching_day: dailyShareAmount }
+    : {};
   const companyZone = courseRun
     ? courseCompanyZone.data
     : organisations.data?.find(
@@ -500,8 +544,9 @@ function JobForm({
         amount: Number.isFinite(amount) ? amount : null,
         total_amount: Number.isFinite(total) ? total : null,
         capacity: 1,
+        platform_daily_amount: usesDailyShare ? dailyShareInput : undefined,
       },
-      commission: authorisedShare,
+      commission: usesDailyShare ? "" : authorisedShare,
       internal_only: internalOnly,
       preset: appliedPreset && {
         id: appliedPreset.id,
@@ -523,6 +568,7 @@ function JobForm({
         staleDraft ||
         internalOfferBlocked ||
         Number.isNaN(percent) ||
+        invalidDailyShare ||
         (appliedPreset &&
           !internalOnly &&
           appliedPreset.currency !== values.currency)
@@ -583,7 +629,11 @@ function JobForm({
                 rate_unit: values.rate_unit,
                 requires_contract: true,
                 ...(gross
-                  ? { gross_amount: amount, gross_total_amount: total_amount }
+                  ? {
+                      gross_amount: amount,
+                      gross_total_amount: total_amount,
+                      ...dailySharePayload,
+                    }
                   : { amount, total_amount }),
               }),
         };
@@ -631,7 +681,12 @@ function JobForm({
         return courseRecordId.parse(data);
       }
       const payload = gross
-        ? { ...base, gross_amount: amount, gross_total_amount: total_amount }
+        ? {
+            ...base,
+            gross_amount: amount,
+            gross_total_amount: total_amount,
+            ...dailySharePayload,
+          }
         : { ...base, amount, total_amount };
       if (draft) {
         const receipt = await draft.write(currentSnapshot(values), {
@@ -678,6 +733,7 @@ function JobForm({
     !staleDraft &&
     !internalOfferBlocked &&
     !Number.isNaN(percent) &&
+    !invalidDailyShare &&
     !create.isPending &&
     !done;
   const draftConflict =
@@ -783,7 +839,14 @@ function JobForm({
         return;
     } else {
       const valid = await trigger(compensationFields, { shouldFocus: true });
-      if (!valid || internalOfferBlocked || Number.isNaN(percent)) return;
+      if (invalidDailyShare) setShowDailyShareError(true);
+      if (
+        !valid ||
+        internalOfferBlocked ||
+        Number.isNaN(percent) ||
+        invalidDailyShare
+      )
+        return;
     }
     goToStep(next);
   }
@@ -807,6 +870,7 @@ function JobForm({
               onApply={(selected) => {
                 setAppliedPreset(selected);
                 if (!selected) return;
+                setDailyShareInput(null);
                 setValue("currency", selected.currency, {
                   shouldDirty: true,
                   shouldValidate: true,
@@ -911,7 +975,53 @@ function JobForm({
             />
           </Field>
         )}
-        {(fullFinance || scopedPricing) && (
+        {canSetShare && (dailyShareAvailable || usesDailyShare) && (
+          <CourseShareModeField
+            id="job-course-share-mode"
+            daily={usesDailyShare}
+            enableDaily={dailyShareAvailable}
+            onChange={(daily) => {
+              setDailyShareInput(daily ? "" : null);
+              setShowDailyShareError(false);
+            }}
+          />
+        )}
+        {usesDailyShare && (
+          <Field
+            id="job-course-daily-share"
+            label={priceText("courseShareDailyAmount", {
+              currency: watchedCurrency,
+            })}
+            error={showDailyShareError && invalidDailyShare}
+            hint={
+              showDailyShareError && invalidDailyShare
+                ? priceText(
+                    !dailyShareAvailable
+                      ? "courseShareDailyUnavailable"
+                      : !Number.isFinite(dailyShareAmount)
+                        ? "courseShareDailyInvalid"
+                        : !teachingDays
+                          ? "courseShareDailyMissingDays"
+                          : !schema.shape.total_amount.safeParse(watchedTotal)
+                                .success
+                            ? "courseShareDailyMissingTotal"
+                            : "courseShareDailyExceeds",
+                  )
+                : priceText("courseShareDailyHint")
+            }
+          >
+            <input
+              id="job-course-daily-share"
+              type="number"
+              min="0"
+              max="1000000"
+              step="0.01"
+              value={dailyShareInput ?? ""}
+              onChange={(event) => setDailyShareInput(event.target.value)}
+            />
+          </Field>
+        )}
+        {canSetShare && !usesDailyShare && (
           <CourseCommissionField
             id="job-course-commission"
             value={commission}
@@ -959,7 +1069,16 @@ function JobForm({
               : courseText("scheduledPriceHint")}
         </p>
       )}
-      {gross && (
+      {dailySplit && (
+        <p className="muted" aria-live="polite">
+          {priceText("courseShareDailyCalculation", {
+            amount: money(dailyShareAmount, watchedCurrency, i18n.language),
+            count: teachingDays ?? 0,
+            total: money(dailySplit.platform, watchedCurrency, i18n.language),
+          })}
+        </p>
+      )}
+      {gross && (!usesDailyShare || dailySplit) && (
         <>
           <RoleFeePreview
             gross={Number(watchedTotal)}
@@ -967,6 +1086,7 @@ function JobForm({
             access={pricing.data}
             currency={watchedCurrency}
             platformPercent={percent}
+            fixedSplit={dailySplit ?? undefined}
           />
           <p className="muted commercial-small">
             {priceText("splitHint")} {priceText("feeBasis")}
@@ -1410,6 +1530,30 @@ function JobForm({
                         : "—"}
                   </dd>
                 </div>
+                {dailySplit && (
+                  <>
+                    <div>
+                      <dt>{priceText("platformShare")}</dt>
+                      <dd>
+                        {money(
+                          dailySplit.platform,
+                          watchedCurrency,
+                          i18n.language,
+                        )}
+                      </dd>
+                    </div>
+                    <div>
+                      <dt>{priceText("lecturerShare")}</dt>
+                      <dd>
+                        {money(
+                          dailySplit.lecturer,
+                          watchedCurrency,
+                          i18n.language,
+                        )}
+                      </dd>
+                    </div>
+                  </>
+                )}
               </dl>
             )}
             <Field

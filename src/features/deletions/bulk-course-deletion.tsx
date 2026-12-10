@@ -49,9 +49,11 @@ async function reviewCourses(courses: readonly Course[], signal: AbortSignal) {
 /** Offers permanent deletion only when the active account can delete course runs. */
 export function BulkCourseDeleteAction({
   selection,
+  triggerLabel,
   onCompleted,
 }: {
   selection: readonly Course[];
+  triggerLabel?: string;
   onCompleted: (ids: readonly string[]) => void;
 }) {
   const { t } = useTranslation("deletions");
@@ -71,7 +73,7 @@ export function BulkCourseDeleteAction({
         disabled={!online || !selection.length}
         onClick={() => setReview({ actor, courses: [...selection] })}
       >
-        {t("bulkCourseReview")}
+        {triggerLabel ?? t("bulkCourseReview")}
       </Button>
       {review?.actor === actor && (
         <BulkCourseDeletionDialog

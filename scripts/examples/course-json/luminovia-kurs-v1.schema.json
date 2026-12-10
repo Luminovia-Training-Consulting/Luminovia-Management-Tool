@@ -688,6 +688,13 @@
                       "minimum": 0,
                       "maximum": 100,
                       "multipleOf": 0.01
+                    },
+                    "platform_share_per_teaching_day": {
+                      "description": "Exact platform fee per distinct local teaching day in the original currency.",
+                      "type": "number",
+                      "minimum": 0,
+                      "maximum": 9999999999.99,
+                      "multipleOf": 0.01
                     }
                   },
                   "required": [
@@ -799,6 +806,44 @@
   "title": "Luminovia course and assignment exchange v1",
   "description": "A template, scheduled course, or full assignment. Destination lookups, schedule and pricing checks, file hashes and publication are checked by the portal.",
   "allOf": [
+    {
+      "properties": {
+        "offer": {
+          "properties": {
+            "pricing": {
+              "if": {
+                "type": "object",
+                "anyOf": [
+                  {
+                    "required": [
+                      "platform_percent"
+                    ]
+                  },
+                  {
+                    "required": [
+                      "platform_share_per_teaching_day"
+                    ]
+                  }
+                ]
+              },
+              "then": {
+                "properties": {
+                  "basis": {
+                    "const": "gross"
+                  }
+                },
+                "not": {
+                  "required": [
+                    "platform_percent",
+                    "platform_share_per_teaching_day"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     {
       "if": {
         "required": [

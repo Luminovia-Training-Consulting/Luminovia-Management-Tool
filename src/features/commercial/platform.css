@@ -3,6 +3,25 @@
  * surface variables.
  */
 /* Keep local fee allocation as one preview, separate from confirmed reports. */
+.offer-price-edit {
+  display: grid;
+  gap: 1rem;
+}
+
+.offer-price-edit > .form-row {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
+  align-items: start;
+}
+
+.offer-price-edit > p,
+.offer-price-edit > .form-row > .field {
+  margin: 0;
+}
+
+.offer-price-edit > .button {
+  justify-self: start;
+}
+
 .platform-split {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
