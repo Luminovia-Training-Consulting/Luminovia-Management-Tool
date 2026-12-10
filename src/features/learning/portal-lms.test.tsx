@@ -89,13 +89,16 @@ vi.mock("./api", () => ({
       page.next_cursor ?? undefined,
     staleTime: 15000,
   }),
-  courseHubQuery: (actor: string) => ({
-    queryKey: ["courses", actor],
-    queryFn: async () => samples,
-  }),
-  courseWorkspaceNavigationQuery: (actor: string, id: string) => ({
-    queryKey: ["workspace", actor, id],
-    queryFn: () => navigationRead(id),
+  courseWorkspaceNavigationQuery: (
+    actor: string,
+    id: string,
+    includeSyllabus: boolean,
+  ) => ({
+    queryKey: ["workspace", actor, id, includeSyllabus],
+    queryFn: async () => {
+      const current = await navigationRead(id, includeSyllabus);
+      return { course: samples.find((row) => row.id === id), ...current };
+    },
     staleTime: 0,
     refetchOnMount: "always",
   }),
@@ -215,10 +218,59 @@ it("lists company courses and retains the company-scoped programme catalogue", a
 
 it("links company contacts to the scoped material library from course documents", async () => {
   await i18n.changeLanguage("en");
+  navigationRead.mockResolvedValue({ access: { client: true } });
   mount("/lms?view=materials&course=course-one");
   expect(
     await screen.findByRole("link", { name: "Material library" }),
   ).toHaveAttribute("href", "/learning?view=materials");
+});
+
+it("resolves an older selected course even while the first search page is still loading", async () => {
+  await i18n.changeLanguage("en");
+  directoryRead.mockReturnValue(new Promise(() => {}));
+  navigationRead.mockResolvedValue({
+    course: olderCourse,
+    access: { client: true },
+    lms_enabled: true,
+  });
+  mount(`/lms?view=exams&course=${olderCourse.id}`);
+  expect(
+    await screen.findByRole("link", { name: "Open exams" }),
+  ).toHaveAttribute("href", `/courses/${olderCourse.id}/workspace#course-exam`);
+  expect(screen.getByRole("combobox", { name: "Choose a course" })).toHaveValue(
+    olderCourse.id,
+  );
+  expect(navigationRead).toHaveBeenCalledWith(olderCourse.id, false);
+});
+
+it("finds other catalogue pages from the tool and never shows an action for a denied bookmark", async () => {
+  await i18n.changeLanguage("en");
+  const user = userEvent.setup();
+  directoryRead.mockImplementation((search) => ({
+    items: search ? [olderCourse] : samples,
+    next_cursor: search ? null : pageCursor,
+  }));
+  navigationRead.mockRejectedValueOnce({ code: "42501" }).mockResolvedValue({
+    course: olderCourse,
+    access: { client: true },
+    lms_enabled: true,
+  });
+  mount("/lms?view=exams&course=denied-course");
+  expect(
+    await screen.findByText(/The linked course is unavailable/),
+  ).toBeVisible();
+  expect(screen.queryByRole("link", { name: "Open exams" })).toBeNull();
+  await user.type(
+    screen.getByRole("searchbox", { name: "Search courses" }),
+    "older",
+  );
+  await screen.findByRole("option", { name: /Older fictional course/ });
+  expect(directoryRead).toHaveBeenCalledWith("older", null);
+  await user.selectOptions(
+    screen.getByRole("combobox", { name: "Choose a course" }),
+    olderCourse.id,
+  );
+  expect(await screen.findByRole("link", { name: "Open exams" })).toBeVisible();
 });
 
 it("opens a bookmarked class only for the selected authorised course", async () => {
@@ -478,13 +530,14 @@ it.each([
   },
 );
 
-it("rejects unknown courses on old tool bookmarks before making a navigation read", async () => {
+it("keeps an unknown course hidden when the exact navigation read denies it", async () => {
   await i18n.changeLanguage("en");
+  navigationRead.mockRejectedValue({ code: "42501" });
   mount("/lms?view=attendance&course=unknown-course");
   expect(
     await screen.findByText(/The linked course is unavailable/),
   ).toBeVisible();
-  expect(navigationRead).not.toHaveBeenCalled();
+  expect(navigationRead).toHaveBeenCalledWith("unknown-course", false);
   expect(
     screen.queryByRole("link", { name: "Open attendance register" }),
   ).toBeNull();

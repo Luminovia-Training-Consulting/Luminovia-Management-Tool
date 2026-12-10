@@ -7,6 +7,7 @@ import { requireOnline } from "../../lib/online";
 import {
   courseCardReadinessListSchema,
   readinessListSchema,
+  readinessOverviewSchema,
   readinessReceiptSchema,
   type SettingsInput,
   type TaskInput,
@@ -26,6 +27,22 @@ export const readinessQuery = (actor: string, run?: string) =>
         .abortSignal(signal);
       if (error) throw error;
       return readinessListSchema.parse(data);
+    },
+    staleTime: 10000,
+    refetchInterval: 30000,
+    retry: false,
+  });
+
+/** Exclude ended courses on the server unless the actor asks to include them. */
+export const readinessOverviewQuery = (actor: string, includePast: boolean) =>
+  queryOptions({
+    queryKey: ["readiness", actor, "overview", includePast],
+    queryFn: async ({ signal }) => {
+      const { data, error } = await db()
+        .rpc("course_readiness_overview", { p_include_past: includePast })
+        .abortSignal(signal);
+      if (error) throw error;
+      return readinessOverviewSchema.parse(data);
     },
     staleTime: 10000,
     refetchInterval: 30000,

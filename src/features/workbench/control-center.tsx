@@ -306,8 +306,11 @@ export function ControlCenterPage() {
         {info && !query.isError && (
           <Button
             variant="secondary"
-            disabled={query.isFetching}
-            onClick={() => void query.refetch()}
+            disabled={query.isFetching || (canFinance && forecast.isFetching)}
+            onClick={() => {
+              void query.refetch();
+              if (canFinance) void forecast.refetch();
+            }}
           >
             {t("refresh")}
           </Button>

@@ -98,6 +98,8 @@ await withTestDatabase("course_workspace", async ({sql, actor}) => {
         select public.course_workspace(${q(course)},'browser');`).then(JSON.parse);
     const navigation = (who, course = run) =>
         rpc(who, "course_workspace_navigation", [q(course)]);
+    const navigationPicker = (who, course = run, includeSyllabus = false) =>
+        rpc(who, "course_workspace_navigation", [q(course), String(includeSyllabus)]);
     const action = (who, name, payload = {}, version = 0, course = run) =>
         rpc(who, "course_workspace_action", [
             q(course),
@@ -207,7 +209,20 @@ await withTestDatabase("course_workspace", async ({sql, actor}) => {
                     exam_required: full.exams.required,
                 });
                 assert.ok(Buffer.byteLength(JSON.stringify(result)) < Buffer.byteLength(JSON.stringify(full)));
+                const picker = courseWorkspaceNavigationSchema.parse(await navigationPicker(who, course));
+                assert.deepEqual(picker.access, result.access);
+                assert.equal(picker.course.id, course);
+                assert.equal(picker.course.title, full.title);
+                assert.equal(picker.course.starts_at, full.sessions[0]?.starts_at ?? null);
+                const catalogue = await rpc(who, "my_course_workspaces", ["null", "null", "null"]);
+                assert.equal(picker.course.organisation_name,
+                    catalogue.items.find(({id}) => id === course)?.organisation_name);
+                assert.equal(picker.course.syllabus, undefined);
             }
+            const syllabus = courseWorkspaceNavigationSchema.parse(await navigationPicker(client, run, true));
+            assert.equal(syllabus.course.syllabus, (await workspace(client)).syllabus);
+            await assert.rejects(navigationPicker(foreign), /42501/);
+            await assert.rejects(navigationPicker(learner, empty, true), /42501/);
             await assert.rejects(navigation(client, empty), /42501/);
             await assert.rejects(navigation(foreign, run), /42501/);
             await assert.rejects(navigation(learner, empty), /42501/);
@@ -221,6 +236,12 @@ await withTestDatabase("course_workspace", async ({sql, actor}) => {
                 const payload = JSON.parse((await invoke(method)).trim());
                 assert.equal(payload.access.learner, true);
             }
+            const participantPicker = JSON.parse(await actor(learner, `
+              set local request.path='/rpc/course_workspace_navigation';
+              set local request.method='POST';
+              select public.require_portal_access();
+              select public.course_workspace_navigation(${q(run)},false);`));
+            assert.equal(participantPicker.course.id, run);
             await assert.rejects(invoke("DELETE"), /42501/);
             await assert.rejects(invoke("GET", '{"accept-profile":"private"}'), /42501/);
         } finally {

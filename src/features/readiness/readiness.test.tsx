@@ -234,10 +234,56 @@ beforeEach(async () => {
     if (name === "course_workspace_navigation") return examNavigation(true);
     if (name === "course_workspace_entitlement")
       return response({ lms_enabled: true });
+    if (name === "course_readiness_overview")
+      return response(
+        data.map((item) => ({
+          id: item.id,
+          title: item.title,
+          organisation_name: item.organisation_name,
+          time_zone: item.time_zone,
+          starts_at: item.starts_at,
+          ends_at: item.ends_at,
+          as_of: item.as_of,
+          status: item.status,
+          percentage: item.percentage,
+          completed_count: item.completed_count,
+          applicable_count: item.applicable_count,
+          checks: item.checks,
+          preparation_deadline: item.settings.preparation_deadline,
+          is_mine: item.lecturers.some(({ id }) => id === teacher),
+        })),
+      );
     return response(name === "course_readiness" ? structuredClone(data) : run);
   });
   await i18n.changeLanguage("de");
 });
+it("keeps the readiness filters in place while asking the server for ended courses", async () => {
+  mount("/readiness");
+  await screen.findByRole("link", { name: data[0].title });
+  expect(state.rpc).toHaveBeenCalledWith("course_readiness_overview", {
+    p_include_past: false,
+  });
+  const user = userEvent.setup();
+  await user.click(
+    screen.getByText("Filter", { selector: "summary", exact: true }),
+  );
+  const includePast = screen.getByRole("checkbox", {
+    name: "Beendete Kurse anzeigen",
+  });
+  await user.click(includePast);
+  await waitFor(() =>
+    expect(state.rpc).toHaveBeenCalledWith("course_readiness_overview", {
+      p_include_past: true,
+    }),
+  );
+  expect(includePast).toBeChecked();
+  expect(includePast).toHaveFocus();
+  expect(state.rpc).not.toHaveBeenCalledWith(
+    "course_readiness",
+    expect.anything(),
+  );
+});
+
 it("keeps the exact management JSON action in a keyboard disclosure outside the status filters", async () => {
   state.roles = ["management"];
   mount();
@@ -415,6 +461,7 @@ it("opens the readiness ring and switches between open and completed checks by k
     state.rpc.mock.calls.every(
       ([name]) =>
         name === "course_readiness" ||
+        name === "course_readiness_overview" ||
         name === "course_start_planning" ||
         name === "course_workspace_entitlement",
     ),
@@ -432,6 +479,41 @@ it("returns to the chosen LMS readiness tab and the same visible progress link",
   expect(overview).toHaveAttribute("href", "/lms?view=readiness");
   await user.click(overview);
   const opener = await screen.findByRole("link", { name });
+  await waitFor(() => expect(opener).toHaveFocus());
+});
+
+it("waits for the readiness cards before restoring focus on a cold return", async () => {
+  const normal = state.rpc.getMockImplementation()!;
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  state.rpc.mockImplementation((name, args) => {
+    if (name !== "course_readiness_overview") return normal(name, args);
+    return Object.assign(
+      gate.then(() => normal(name, args)),
+      {
+        abortSignal() {
+          return this;
+        },
+      },
+    );
+  });
+  mount({
+    pathname: "/readiness",
+    state: {
+      readinessReturnFocus: { actor: teacher, course: run, entry: "progress" },
+    },
+  });
+  await act(
+    () =>
+      new Promise<void>((done) => window.requestAnimationFrame(() => done())),
+  );
+  expect(document.body).toHaveFocus();
+  release();
+  const opener = await screen.findByRole("link", {
+    name: `75% 3 von 4 Schritten erledigt – ${data[0].title}`,
+  });
   await waitFor(() => expect(opener).toHaveFocus());
 });
 

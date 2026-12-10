@@ -120,6 +120,31 @@ function mount(view: React.ReactNode) {
   );
 }
 
+it.each([true, false])(
+  "refreshes the Control Center with finance access set to %s",
+  async (canFinance) => {
+    fake.responses.get_my_permissions = canFinance
+      ? ["jobs.manage", "finance.manage"]
+      : ["jobs.manage"];
+    mount(<ControlCenterPage />);
+    if (canFinance) await screen.findByRole("table");
+    const refresh = await screen.findByRole("button", {
+      name: "Aktualisieren",
+    });
+    expect(refresh).toBeEnabled();
+    fake.rpc.mockClear();
+    await userEvent.click(refresh);
+    await waitFor(() =>
+      expect(fake.rpc).toHaveBeenCalledWith(
+        "control_center",
+        expect.anything(),
+      ),
+    );
+    const projections = fake.rpc.mock.calls.map(([name]) => name);
+    expect(projections.includes("finance_forecast")).toBe(canFinance);
+  },
+);
+
 it("loads the Control Center's confirmed figures only when its shared period is applied", async () => {
   const user = userEvent.setup();
   fake.responses.get_my_permissions = [

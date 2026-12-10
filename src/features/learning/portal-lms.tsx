@@ -39,12 +39,12 @@ import { useOnline } from "../../lib/online";
 import { dateTime } from "../../lib/dates";
 import { courseOptionLabel } from "./course-option-label";
 import { canRetryNextPage } from "../../lib/paged-read";
+import { mergeCursorItems } from "../../lib/cursor-rows";
 import { isDatabasePermissionDenied } from "../../lib/database-errors";
 import { permissionsQuery, userRolesQuery } from "../../lib/queries";
 import { useAuth } from "../auth/auth-context";
 import {
   courseDirectoryQuery,
-  courseHubQuery,
   courseWorkspaceNavigationQuery,
   type CourseOverview,
 } from "./api";
@@ -201,7 +201,18 @@ function actionsFor(
   }
 }
 
-/** Use the existing scoped catalogue and load only the explicitly selected course detail. */
+/** Use the same debounced, privacy-scoped search for the directory and tool picker. */
+function useCourseSearch() {
+  const [search, setSearch] = useState("");
+  const [term, setTerm] = useState("");
+  useEffect(() => {
+    const timer = setTimeout(() => setTerm(search.trim()), 250);
+    return () => clearTimeout(timer);
+  }, [search]);
+  return { search, setSearch, term };
+}
+
+/** Page through scoped courses. A bookmark resolves independently of the visible catalogue page. */
 function CourseToolPicker({
   actor,
   tool,
@@ -215,42 +226,40 @@ function CourseToolPicker({
   const field = useId();
   const [params, setParams] = useSearchParams();
   const picked = params.get("course");
+  const { search, setSearch, term } = useCourseSearch();
   function pickCourse(id: string) {
     const next = new URLSearchParams(params);
     if (id) next.set("course", id);
     else next.delete("course");
     setParams(next, { replace: true });
   }
-  const catalogue = useQuery({
-    ...courseHubQuery(actor),
-    refetchOnMount: "always",
-  });
-  const courses = catalogue.data ?? [];
-  const availableCourses =
-    catalogue.isFetchedAfterMount && catalogue.isSuccess ? courses : [];
-  const selected = picked
-    ? availableCourses.find((course) => course.id === picked)
-    : availableCourses.length === 1
-      ? availableCourses[0]
+  const catalogue = useInfiniteQuery(courseDirectoryQuery(actor, term));
+  const retryNext = canRetryNextPage(catalogue);
+  const pending =
+    catalogue.isPending ||
+    (catalogue.isStale && !catalogue.isFetchedAfterMount);
+  const failed = catalogue.isError && !retryNext;
+  const pages = pending || failed ? undefined : catalogue.data?.pages;
+  const courses = useMemo(() => mergeCursorItems(pages), [pages]);
+  const automatic =
+    !search.trim() && !term && !catalogue.hasNextPage && courses.length === 1
+      ? courses[0]?.id
       : undefined;
-  const courseId = selected?.id ?? "";
-  const needsNavigation = tool !== "materials" && tool !== "dates";
+  const courseId = picked ?? automatic ?? "";
   const navigation = useQuery({
-    ...courseWorkspaceNavigationQuery(actor, courseId),
-    enabled: Boolean(courseId && needsNavigation),
+    ...courseWorkspaceNavigationQuery(actor, courseId, tool === "curriculum"),
+    enabled: Boolean(courseId),
   });
   const current =
     navigation.isFetchedAfterMount && navigation.isSuccess
       ? navigation.data
       : undefined;
-  const actions = !needsNavigation
-    ? [courseActions[tool]]
-    : current
-      ? actionsFor(tool, current)
-      : [];
+  const denied = isDatabasePermissionDenied(navigation.error);
+  const linkedCourse = current?.course;
+  const actions = current ? actionsFor(tool, current) : [];
   const syllabus =
     current && tool === "curriculum" && actions.length === 0
-      ? selected?.syllabus?.trim()
+      ? linkedCourse?.syllabus?.trim()
       : undefined;
   const links = syllabus
     ? [{ label: "courseOverview", anchor: "course-overview" }]
@@ -262,65 +271,95 @@ function CourseToolPicker({
     >
       <h2 id={field + "-title"}>{t(tool)}</h2>
       <p className="muted">{t(`${tool}Description`)}</p>
-      {catalogue.isError ? (
-        <ErrorState retry={() => void catalogue.refetch()} />
-      ) : catalogue.isPending || !catalogue.isFetchedAfterMount ? (
-        <Loading />
-      ) : courses.length === 0 ? (
-        <p>{t("empty")}</p>
-      ) : (
-        <>
-          <Field id={field} label={t("course")}>
-            <select
-              id={field}
-              value={courseId}
-              onChange={(event) => pickCourse(event.target.value)}
-            >
-              <option value="">{t("course")}</option>
-              {courses.map((course) => (
+      <Field id={`${field}-search`} label={t("searchCourses")}>
+        <input
+          id={`${field}-search`}
+          type="search"
+          value={search}
+          onChange={(event) => setSearch(event.currentTarget.value)}
+        />
+      </Field>
+      {(courses.length > 0 || linkedCourse) && (
+        <Field id={field} label={t("course")}>
+          <select
+            id={field}
+            value={denied ? "" : courseId}
+            onChange={(event) => pickCourse(event.target.value)}
+          >
+            <option value="">{t("course")}</option>
+            {linkedCourse &&
+              !courses.some(({ id }) => id === linkedCourse.id) && (
+                <option value={linkedCourse.id}>
+                  {courseOptionLabel(linkedCourse, i18n.language)}
+                </option>
+              )}
+            {courses
+              .filter(({ id }) => !denied || id !== courseId)
+              .map((course) => (
                 <option key={course.id} value={course.id}>
                   {courseOptionLabel(course, i18n.language)}
                 </option>
               ))}
-            </select>
-          </Field>
-          {picked && !courseId && <Notice>{t("courseUnavailable")}</Notice>}
-          {courseId &&
-            (needsNavigation &&
-            (navigation.isPending ||
-              (navigation.isFetching && !navigation.isFetchedAfterMount)) ? (
-              <Loading />
-            ) : needsNavigation &&
-              navigation.isError &&
-              !isDatabasePermissionDenied(navigation.error) ? (
-              <ErrorState retry={() => void navigation.refetch()} />
-            ) : links.length === 0 ||
-              (needsNavigation && navigation.isError) ? (
-              <Notice>{t("unavailable")}</Notice>
-            ) : (
-              <>
-                {syllabus && (
-                  <div className="portal-lms-syllabus">
-                    <h3>{t("courseSyllabus")}</h3>
-                    <p>{syllabus}</p>
-                  </div>
-                )}
-                <div className="portal-lms-actions">
-                  {links.map(({ label, anchor }, index) => (
-                    <Button
-                      asChild
-                      key={anchor}
-                      variant={index === 0 ? "default" : "secondary"}
-                    >
-                      <Link to={`/courses/${courseId}/workspace#${anchor}`}>
-                        {t(label)} <ArrowRight size={16} aria-hidden="true" />
-                      </Link>
-                    </Button>
-                  ))}
-                </div>
-              </>
-            ))}
-        </>
+          </select>
+        </Field>
+      )}
+      {failed ? (
+        <ErrorState retry={() => void catalogue.refetch()} />
+      ) : pending ? (
+        <Loading />
+      ) : courses.length === 0 && (term || !linkedCourse) ? (
+        <p role="status">{t(term ? "noMatchingCourses" : "empty")}</p>
+      ) : null}
+      {courseId &&
+        (navigation.isError ? (
+          denied ? (
+            <Notice>{t("courseUnavailable")}</Notice>
+          ) : (
+            <ErrorState retry={() => void navigation.refetch()} />
+          )
+        ) : !current ? (
+          <Loading />
+        ) : links.length === 0 ? (
+          <Notice>{t("unavailable")}</Notice>
+        ) : (
+          <div className="portal-lms-course-selection">
+            {linkedCourse && <h3>{linkedCourse.title}</h3>}
+            {syllabus && (
+              <div className="portal-lms-syllabus">
+                <h4>{t("courseSyllabus")}</h4>
+                <p>{syllabus}</p>
+              </div>
+            )}
+            <div className="portal-lms-actions">
+              {links.map(({ label, anchor }, index) => (
+                <Button
+                  asChild
+                  key={anchor}
+                  variant={index === 0 ? "default" : "secondary"}
+                >
+                  <Link to={`/courses/${courseId}/workspace#${anchor}`}>
+                    {t(label)} <ArrowRight size={16} aria-hidden="true" />
+                  </Link>
+                </Button>
+              ))}
+            </div>
+          </div>
+        ))}
+      {!pending && !failed && (catalogue.hasNextPage || retryNext) && (
+        <Button
+          type="button"
+          variant="secondary"
+          disabled={catalogue.isFetching}
+          onClick={() => void catalogue.fetchNextPage({ cancelRefetch: false })}
+        >
+          {t(
+            retryNext
+              ? "retryMoreCourses"
+              : catalogue.isFetchingNextPage
+                ? "loadingMoreCourses"
+                : "loadMoreCourses",
+          )}
+        </Button>
       )}
       {tool === "materials" && library && (
         <Link className="text-link" to="/learning?view=materials">
@@ -364,15 +403,10 @@ function CourseDirectory({
 }) {
   const { t, i18n } = useTranslation("portalLms");
   const field = useId();
-  const [search, setSearch] = useState("");
-  const [term, setTerm] = useState("");
+  const { search, setSearch, term } = useCourseSearch();
   const [colouredIds, setColouredIds] = useState<Set<string>>(() => new Set());
   const courseList = useRef<HTMLUListElement>(null);
   const pagingFrom = useRef<{ term: string; ids: Set<string> } | null>(null);
-  useEffect(() => {
-    const timer = setTimeout(() => setTerm(search.trim()), 250);
-    return () => clearTimeout(timer);
-  }, [search]);
   const catalogue = useInfiniteQuery(courseDirectoryQuery(actor, term));
   const retryNext = canRetryNextPage(catalogue);
   // Reuse a still-fresh page on return. Older data waits for the scoped refresh.

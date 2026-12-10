@@ -71,6 +71,7 @@ import {
   readinessQuery,
   type ReadinessTask,
   refreshReadiness,
+  readinessOverviewQuery,
   saveReadinessSettings,
   saveReadinessTask,
 } from "./api";
@@ -78,6 +79,7 @@ import {
   isCourseStartCheck,
   readinessSettingsInputSchema,
   readinessTaskInputSchema,
+  type ReadinessOverviewItem,
 } from "./schema";
 import "./i18n";
 import { CourseStartPanel } from "./course-start";
@@ -132,7 +134,14 @@ function Status({ value }: { value: CourseReadiness["status"] }) {
 }
 
 /** Display the same server-calculated progress in the overview and detail. */
-function CourseProgressRing({ course }: { course: CourseReadiness }) {
+function CourseProgressRing({
+  course,
+}: {
+  course: Pick<
+    CourseReadiness,
+    "percentage" | "completed_count" | "applicable_count"
+  >;
+}) {
   const { t } = useTranslation("readiness");
   return (
     <ProgressRing
@@ -1244,11 +1253,13 @@ function Overview({
   privateSearch,
   actor,
   returnFocus,
+  pending,
 }: {
-  courses: CourseReadiness[];
+  courses: ReadinessOverviewItem[];
   privateSearch: string;
   actor: string;
   returnFocus: string | null;
+  pending: boolean;
 }) {
   const { t, i18n } = useTranslation("readiness");
   const { pathname } = useLocation();
@@ -1257,7 +1268,7 @@ function Overview({
   const accents = useMemo(() => courseCardAccents(courses), [courses]);
   const [filters, setFilters] = useSearchParams();
   useEffect(() => {
-    if (!returnFocus) return;
+    if (!returnFocus || pending) return;
     const frame = window.requestAnimationFrame(() => {
       if (document.activeElement === document.body)
         (
@@ -1265,7 +1276,7 @@ function Overview({
         )?.focus();
     });
     return () => window.cancelAnimationFrame(frame);
-  }, [returnFocus]);
+  }, [pending, returnFocus]);
   const statuses = [
     "ready",
     "attention_required",
@@ -1277,9 +1288,7 @@ function Overview({
     statuses.find((value) => value === filters.get("status")) ?? "";
   const past = filters.get("past") === "1";
   const own = filters.get("own") === "1";
-  const canFilterOwn =
-    own ||
-    courses.some((course) => course.lecturers.some(({ id }) => id === actor));
+  const canFilterOwn = own || courses.some(({ is_mine }) => is_mine);
   const activeCount = [search.trim(), status, past, own].filter(Boolean).length;
   function setFilter(key: "q" | "status" | "past" | "own", value: string) {
     setFilters(
@@ -1315,7 +1324,7 @@ function Overview({
     (course) =>
       (past || !course.ends_at || Date.parse(course.ends_at) >= now) &&
       (!status || status === course.status) &&
-      (!own || course.lecturers.some(({ id }) => id === actor)) &&
+      (!own || course.is_mine) &&
       [course.title, course.organisation_name]
         .join(" ")
         .toLowerCase()
@@ -1329,7 +1338,7 @@ function Overview({
           ref={resultSummary}
           tabIndex={-1}
         >
-          {t("matchingCourses", { count: filtered.length })}
+          {!pending && t("matchingCourses", { count: filtered.length })}
         </p>
         <ResultFilter label={t("listFilters")} activeCount={activeCount}>
           <div className="readiness-filters">
@@ -1401,7 +1410,9 @@ function Overview({
           </div>
         </ResultFilter>
       </div>
-      {!courses.length ? (
+      {pending ? (
+        <Loading />
+      ) : !courses.length ? (
         <section className="panel">
           <p>{t("empty")}</p>
         </section>
@@ -1480,9 +1491,7 @@ function Overview({
                       (check) =>
                         check.applicable &&
                         !check.complete &&
-                        isCourseStartCheck(check.code) &&
-                        (check.code !== "exam" ||
-                          Boolean(course.exam_decision)),
+                        isCourseStartCheck(check.code),
                     )
                     .slice(0, 3)
                     .map((check) => (
@@ -1492,11 +1501,11 @@ function Overview({
                       </li>
                     ))}
                 </ul>
-                {course.settings.preparation_deadline && (
+                {course.preparation_deadline && (
                   <p className="muted">
                     {t("deadline")}:{" "}
                     {dateTime(
-                      course.settings.preparation_deadline,
+                      course.preparation_deadline,
                       i18n.language,
                       course.time_zone,
                     )}
@@ -1572,8 +1581,13 @@ export function CourseReadinessPage() {
   const online = useOnline();
   const courses = useQuery({
     ...readinessQuery(actor, id),
-    enabled: valid,
+    enabled: valid && Boolean(id),
   });
+  const list = useQuery({
+    ...readinessOverviewQuery(actor, overviewParams.get("past") === "1"),
+    enabled: !id,
+  });
+  const active = id ? courses : list;
   const course = id ? courses.data?.find((item) => item.id === id) : undefined;
   const overviewLink = (
     <Link
@@ -1608,9 +1622,8 @@ export function CourseReadinessPage() {
         {overviewLink}
       </>
     );
-  if (courses.isError)
-    return <ErrorState retry={() => void courses.refetch()} />;
-  if (courses.isPending) return <Loading />;
+  if (active.isError) return <ErrorState retry={() => void active.refetch()} />;
+  if (id && active.isPending) return <Loading />;
   return (
     <>
       <PageHeading
@@ -1619,8 +1632,8 @@ export function CourseReadinessPage() {
         action={
           <Button
             variant="secondary"
-            disabled={!online || courses.isFetching}
-            onClick={() => void courses.refetch()}
+            disabled={!online || active.isFetching}
+            onClick={() => void active.refetch()}
           >
             <RefreshCw size={17} aria-hidden="true" />
             {t("refresh")}
@@ -1638,7 +1651,8 @@ export function CourseReadinessPage() {
         />
       ) : (
         <Overview
-          courses={courses.data}
+          courses={list.data ?? []}
+          pending={list.isPending}
           privateSearch={privateSearch}
           actor={actor}
           returnFocus={

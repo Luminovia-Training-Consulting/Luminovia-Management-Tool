@@ -299,12 +299,28 @@ export const courseShareOptionsQuery = (actor: string, run: string) =>
   });
 
 /** Small, current permission projection for links into the selected course. */
-export const courseWorkspaceNavigationQuery = (actor: string, run: string) =>
+export const courseWorkspaceNavigationQuery = (
+  actor: string,
+  run: string,
+  includeSyllabus?: boolean,
+) =>
   queryOptions({
-    queryKey: ["course-workspace-navigation", actor, run] as const,
+    queryKey: [
+      "course-workspace-navigation",
+      actor,
+      run,
+      includeSyllabus,
+    ] as const,
     queryFn: async ({ signal }) => {
+      if (includeSyllabus !== undefined && !z.uuid().safeParse(run).success)
+        throw { code: "42501" };
       const { data, error } = await db()
-        .rpc("course_workspace_navigation", { p_run_id: run })
+        .rpc("course_workspace_navigation", {
+          p_run_id: run,
+          ...(includeSyllabus === undefined
+            ? {}
+            : { p_include_syllabus: includeSyllabus }),
+        })
         .abortSignal(signal);
       if (error) throw error;
       return courseWorkspaceNavigationSchema.parse(data);

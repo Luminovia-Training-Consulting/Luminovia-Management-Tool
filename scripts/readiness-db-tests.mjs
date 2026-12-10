@@ -45,7 +45,7 @@ await withTestDatabase("course_readiness", async ({sql, actor}) => {
         const [organisation, template, empty, historic, boundary, overlap, upcoming, archived] =
             Array.from({length: 8}, randomUUID);
         // Keep writes and the read in one transaction so the 30-day cutoff is exact.
-        const listed = JSON.parse(await sql(`begin;
+        const lists = JSON.parse(await sql(`begin;
             insert into public.organisations(id,name) values ('${organisation}','Fictional readiness dates');
             insert into public.course_templates(id,title,syllabus) values ('${template}','Readiness dates','Date boundaries');
             insert into public.course_runs(id,template_id,organisation_id)
@@ -58,13 +58,31 @@ await withTestDatabase("course_readiness", async ({sql, actor}) => {
               ('${overlap}',now()-interval '40 days',now()-interval '29 days'),
               ('${overlap}',now()-interval '32 days',now()-interval '31 days'),
               ('${upcoming}',now()+interval '1 day',now()+interval '2 days');
+            insert into private.course_readiness_settings(course_run_id,instructions)
+              values ('${upcoming}',repeat('Fictional details. ',500));
             set local role authenticated;
             set local request.jwt.claims=${quoteSql(JSON.stringify({sub:admin,aal:"aal1",role:"authenticated"}))};
-            select jsonb_agg(item->>'id' order by ordinal)
-            from jsonb_array_elements(public.course_readiness()) with ordinality snapshot(item,ordinal)
-            where item->>'id' in ('${empty}','${historic}','${boundary}','${overlap}','${upcoming}','${archived}');
+            select jsonb_build_object('full', public.course_readiness(),
+              'compact', public.course_readiness_overview(false), 'past', public.course_readiness_overview(true));
             rollback;`));
-        assert.deepEqual(listed, [empty, overlap, boundary, upcoming]);
+        const ids = (list) => list.map(({id}) => id);
+        assert.deepEqual(ids(lists.full), [empty, overlap, boundary, upcoming]);
+        assert.deepEqual(ids(lists.past), ids(lists.full));
+        assert.deepEqual(ids(lists.compact), [empty, upcoming]);
+        assertLmsResponse("course_readiness_overview", lists.compact);
+        for (const card of lists.past) {
+            const detail = lists.full.find(({id}) => id === card.id);
+            assert.equal(card.status, detail.status);
+            assert.equal(card.percentage, detail.percentage);
+            assert.equal(card.applicable_count, detail.applicable_count);
+            assert.equal(card.completed_count, detail.completed_count);
+            assert.equal(card.is_mine, false);
+            assert.deepEqual(card.checks, detail.checks.map(({code,applicable,complete,responsible}) =>
+                ({code,applicable,complete,responsible})));
+            for (const field of ["settings", "meeting_url", "tasks", "documents", "jobs", "lecturers", "prepared_days"])
+                assert.equal(card[field], undefined);
+        }
+        assert.ok(Buffer.byteLength(JSON.stringify(lists.past)) < Buffer.byteLength(JSON.stringify(lists.full)) / 3);
     });
     const read = async (who, run = null, aal = "aal1") => {
         const result = JSON.parse(await actor(

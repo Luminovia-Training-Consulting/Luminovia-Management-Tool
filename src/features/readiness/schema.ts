@@ -196,6 +196,37 @@ export type TeachingOutline = NonNullable<
 export type ReadinessTask = z.infer<typeof readinessTaskSchema>;
 export type ReadinessSettings = z.infer<typeof readinessSettingsSchema>;
 export const readinessListSchema = z.array(readinessSchema).max(250);
+
+/** Review cards need progress and due dates, without the detail's private records. */
+const readinessOverviewItem = readinessSchema
+  .pick({
+    id: true,
+    title: true,
+    organisation_name: true,
+    time_zone: true,
+    starts_at: true,
+    ends_at: true,
+    as_of: true,
+    status: true,
+    percentage: true,
+    completed_count: true,
+    applicable_count: true,
+  })
+  .extend({
+    preparation_deadline: instant.nullable(),
+    is_mine: z.boolean(),
+    checks: z.array(
+      z.object({
+        code: readinessCheckCode,
+        applicable: z.boolean(),
+        complete: z.boolean(),
+        responsible: readinessResponsible,
+      }),
+    ),
+  })
+  .strict();
+export type ReadinessOverviewItem = z.infer<typeof readinessOverviewItem>;
+export const readinessOverviewSchema = z.array(readinessOverviewItem).max(250);
 export const courseCardReadinessLimit = 24;
 const courseCardReadinessSchema = readinessSchema.pick({
   id: true,
