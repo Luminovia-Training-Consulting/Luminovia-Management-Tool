@@ -30,6 +30,7 @@ const state = vi.hoisted(() => ({
   from: vi.fn(),
   online: true,
   lmsAvailable: true,
+  roles: ["lecturer"],
 }));
 vi.mock("../learning/platform-lms-access", () => ({
   useInternalLmsAvailability: () => state.lmsAvailable,
@@ -153,13 +154,14 @@ beforeEach(async () => {
     },
   ];
   state.online = true;
+  state.roles = ["lecturer"];
   state.lmsAvailable = true;
   withdrawalRows = [];
   caseEvents = [];
   state.from.mockReset().mockImplementation((table: string) => {
     const value =
       table === "user_roles"
-        ? [{ role: "lecturer" }]
+        ? state.roles.map((role) => ({ role }))
         : table === "claim_events"
           ? caseEvents
           : table === "profiles"
@@ -200,11 +202,20 @@ beforeEach(async () => {
         ? structuredClone(data)
         : name === "changeable_assignments"
           ? structuredClone(candidates)
-          : name === "assignment_withdrawals"
-            ? { items: withdrawalRows }
-            : name === "get_my_permissions"
-              ? ["jobs.manage"]
-              : id,
+          : name === "assignment_withdrawal_cases"
+            ? {
+                items: withdrawalRows.filter(
+                  (row) =>
+                    ((row as { status: string }).status !== "pending") ===
+                    Boolean(args?.p_history),
+                ),
+                next_cursor: null,
+              }
+            : name === "assignment_withdrawals"
+              ? { items: withdrawalRows }
+              : name === "get_my_permissions"
+                ? ["jobs.manage"]
+                : id,
     );
   });
   await i18n.changeLanguage("de");
@@ -261,6 +272,57 @@ it("keeps existing cases readable when candidate discovery fails on demand", asy
   expect(form).toBeInTheDocument();
   await userEvent.keyboard("{Escape}");
   expect(existing).toBeVisible();
+});
+
+it("requests company candidates on demand and keeps the existing cases visible after a failed lookup", async () => {
+  state.roles = ["client"];
+  candidates = [
+    {
+      ...candidates[0],
+      customer_view: true,
+      company_change_editable: true,
+      company_source_version: 3,
+    },
+  ];
+  const normal = state.rpc.getMockImplementation()!;
+  let lookupCount = 0;
+  state.rpc.mockImplementation((name, args) => {
+    if (name === "get_my_permissions") return response([]);
+    if (name === "changeable_assignments" && ++lookupCount === 1)
+      return response(null, { code: "57014" });
+    return normal(name, args);
+  });
+
+  mount("/changes");
+  const existing = await screen.findByRole("link", { name: source().title });
+  const start = await screen.findByRole("button", {
+    name: "Änderung für Auftrag beantragen",
+  });
+  expect(existing).toBeVisible();
+  expect(lookupCount).toBe(0);
+
+  await userEvent.click(start);
+  await waitFor(() => expect(start).toHaveAttribute("aria-busy", "false"));
+  expect(lookupCount).toBe(1);
+  expect(existing).toBeVisible();
+  expect(screen.queryByRole("dialog")).toBeNull();
+
+  await userEvent.click(start);
+  const dialog = within(
+    await screen.findByRole("dialog", { name: start.textContent! }),
+  );
+  expect(dialog.getByText(candidates[0].title)).toBeVisible();
+  expect(lookupCount).toBe(2);
+
+  await userEvent.keyboard("{Escape}");
+  expect(
+    await screen.findByRole("button", {
+      name: "Änderung für Auftrag beantragen",
+    }),
+  ).toHaveFocus();
+  await userEvent.click(screen.getByRole("button", { name: "Verlauf" }));
+  expect(lookupCount).toBe(2);
+  expect(screen.queryByRole("dialog")).toBeNull();
 });
 
 it("opens a course schedule proposal for the exact allowed claim and can dismiss it", async () => {
@@ -1272,6 +1334,72 @@ it("shows pending withdrawals, then separates completed amendments and the exact
   expect(
     screen.queryByText("Fictional withdrawal job"),
   ).not.toBeInTheDocument();
+});
+
+it("loads older withdrawal decisions in the selected history without fetching the pending queue again", async () => {
+  const newest = {
+    id: crypto.randomUUID(),
+    claim_id: claim,
+    job_id: job,
+    job_title: "Fictional latest withdrawal decision",
+    lecturer_name: "Fictional lecturer",
+    status: "rejected",
+    created_at: "2026-11-17T01:00:00Z",
+    resolved_at: "2026-11-19T01:00:00Z",
+    can_review: false,
+  };
+  const older = {
+    ...newest,
+    id: crypto.randomUUID(),
+    job_title: "Fictional older withdrawal decision",
+    resolved_at: "2026-11-18T01:00:00Z",
+  };
+  const normal = state.rpc.getMockImplementation()!;
+  state.rpc.mockImplementation((name, args) => {
+    if (name !== "assignment_withdrawal_cases" || !args?.p_history)
+      return normal(name, args);
+    return response(
+      args.p_after_id
+        ? { items: [older], next_cursor: null }
+        : {
+            items: [newest],
+            next_cursor: { at: newest.resolved_at, id: newest.id },
+          },
+    );
+  });
+  mount("/changes");
+  await screen.findByRole("heading", { name: "Rücktritte zur Prüfung" });
+  await userEvent.click(screen.getByRole("button", { name: "Verlauf" }));
+  expect(
+    await screen.findByRole("link", { name: newest.job_title }),
+  ).toBeVisible();
+  expect(screen.queryByRole("link", { name: older.job_title })).toBeNull();
+  await userEvent.click(
+    screen.getByRole("button", { name: "Weitere Rücktritte laden" }),
+  );
+  expect(
+    await screen.findByRole("link", { name: older.job_title }),
+  ).toBeVisible();
+  expect(screen.getByRole("link", { name: newest.job_title })).toBeVisible();
+  expect(
+    state.rpc.mock.calls.filter(
+      ([name]) => name === "assignment_withdrawal_cases",
+    ),
+  ).toEqual([
+    ["assignment_withdrawal_cases", { p_history: false }],
+    ["assignment_withdrawal_cases", { p_history: true }],
+    [
+      "assignment_withdrawal_cases",
+      {
+        p_history: true,
+        p_after_at: newest.resolved_at,
+        p_after_id: newest.id,
+      },
+    ],
+  ]);
+  expect(state.rpc).not.toHaveBeenCalledWith("assignment_withdrawals", {
+    p_job_id: null,
+  });
 });
 
 it("opens an explicit cancellation draft from the same request desk", async () => {

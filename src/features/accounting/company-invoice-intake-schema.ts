@@ -12,6 +12,8 @@ export const intakeAgreementSchema = z.object({
   currency: accountingCurrency,
   accepted_charge: accountingDecimal,
 });
+export type IntakeAgreement = z.infer<typeof intakeAgreementSchema>;
+
 export const intakeRowSchema = z.strictObject({
   id: z.uuid(),
   organisation_id: z.uuid(),
@@ -61,6 +63,16 @@ export const intakePayloadSchema = z
 export type IntakePayload = z.infer<typeof intakePayloadSchema>;
 
 export const intakeCandidatesSchema = z.array(intakeAgreementSchema).max(200);
+const intakeAgreementCursorSchema = z.strictObject({
+  accepted_at: z.iso.datetime({ offset: true }),
+  claim_id: z.uuid(),
+});
+export type IntakeAgreementCursor = z.infer<typeof intakeAgreementCursorSchema>;
+export const intakeAgreementPageSchema = z.strictObject({
+  items: z.array(intakeAgreementSchema).max(25),
+  next_cursor: intakeAgreementCursorSchema.nullable(),
+  selected: z.array(intakeAgreementSchema).max(50),
+});
 export const intakeListSchema = z.array(intakeRowSchema).max(100);
 
 const intakeCursorSchema = z.strictObject({

@@ -19,11 +19,7 @@ const forumCategory: KnowledgeCategory = {
   label_en: "Questions",
   archived: false,
 };
-const articleCategory: KnowledgeCategory = {
-  ...forumCategory,
-  id: "d9ee682a-62b1-47d9-b550-617052958787",
-  kind: "wiki",
-};
+const missingCategory = "d9ee682a-62b1-47d9-b550-617052958787";
 const date = "2026-12-03T00:00:00Z";
 const reply = (data: unknown) => ({ data, error: null });
 let client: QueryClient;
@@ -40,16 +36,13 @@ function HistoryControls() {
   );
 }
 
-function open(url: string, discussionsOnly = false) {
+function open(url: string) {
   client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(
     <QueryClientProvider client={client}>
       <MemoryRouter initialEntries={[url]}>
         <HistoryControls />
-        <ForumDirectory
-          actor="forum-reader"
-          discussionsOnly={discussionsOnly}
-        />
+        <ForumDirectory actor="forum-reader" />
       </MemoryRouter>
     </QueryClientProvider>,
   );
@@ -67,24 +60,14 @@ beforeEach(async () => {
             can_moderate_forum: true,
           });
         case "knowledge_categories":
-          return reply([
-            params?.p_kind === "forum" ? forumCategory : articleCategory,
-          ]);
+          expect(params?.p_kind).toBe("forum");
+          return reply([forumCategory]);
         case "forum_threads_list":
           return reply([
             {
               id: "thread",
               title: `Thread ${params?.p_search}`,
               updated_at: date,
-            },
-          ]);
-        case "wiki_pages_list":
-          return reply([
-            {
-              id: "article",
-              title: `Article ${params?.p_search}`,
-              updated_at: date,
-              status: "published",
             },
           ]);
         default:
@@ -102,7 +85,7 @@ afterEach(() => {
 
 it("keeps the normal forum search and its history scoped to discussions", async () => {
   const user = userEvent.setup();
-  open(`/chats/forum?q=first&category=${forumCategory.id}&type=article`, true);
+  open(`/chats/forum?q=first&category=${forumCategory.id}&type=article`);
   expect(await screen.findByText("Thread first")).toBeVisible();
   await user.click(screen.getByText(/^Filters/, { selector: "summary" }));
   expect(screen.getByRole("combobox", { name: "Category" })).toBeVisible();
@@ -140,7 +123,7 @@ it("labels the available moderation, answer and subscription state on a discussi
         ])
       : defaults(name, params),
   );
-  open("/chats/forum?archived=1", true);
+  open("/chats/forum?archived=1");
 
   expect(
     await screen.findByRole("complementary", { name: "Discussions" }),
@@ -163,7 +146,6 @@ it("resets a no-match search without discarding the currently open thread or URL
   const user = userEvent.setup();
   open(
     `/chats/forum?thread=retained&q=no+match&category=${forumCategory.id}&archived=1#context`,
-    true,
   );
   expect(
     await screen.findByText(
@@ -203,7 +185,7 @@ it("keeps bookmarked category results hidden until the correct category source r
     expect(rpc).toHaveBeenCalledWith("knowledge_categories", {
       p_kind: "forum",
     });
-    expect(rpc).toHaveBeenCalledWith("knowledge_categories", {
+    expect(rpc).not.toHaveBeenCalledWith("knowledge_categories", {
       p_kind: "wiki",
     });
   });
@@ -234,7 +216,7 @@ it("offers recovery for a failed or stale category without showing results from 
   );
   const user = userEvent.setup();
   open(
-    `/chats/forum?type=article&q=kept&category=${articleCategory.id}#reference`,
+    `/chats/forum?type=article&q=kept&category=${missingCategory}#reference`,
   );
   const retry = await screen.findByRole("button", { name: "Try again" });
   expect(rpc).not.toHaveBeenCalledWith("wiki_pages_list", expect.anything());
@@ -251,29 +233,32 @@ it("offers recovery for a failed or stale category without showing results from 
   await user.click(
     screen.getByRole("button", { name: "Clear category filter" }),
   );
-  expect(await screen.findByText("Article kept")).toBeVisible();
+  expect(await screen.findByText("Thread kept")).toBeVisible();
   expect(screen.getByLabelText("URL state")).toHaveTextContent(
     "?type=article&q=kept#reference",
   );
-  expect(rpc).not.toHaveBeenCalledWith("forum_threads_list", expect.anything());
+  expect(rpc).toHaveBeenCalledWith(
+    "forum_threads_list",
+    expect.objectContaining({ p_category_id: null }),
+  );
 });
 
 it("restores the applied query and search field across browser history", async () => {
   const user = userEvent.setup();
   open("/chats/forum?q=first&language=de&archived=1#reference");
-  expect(await screen.findByText("Article first")).toBeVisible();
-  const search = screen.getByRole("searchbox", { name: "Search posts" });
+  expect(await screen.findByText("Thread first")).toBeVisible();
+  const search = screen.getByRole("searchbox", { name: "Search the forum" });
   await user.clear(search);
   await user.type(search, "second{Enter}");
-  expect(await screen.findByText("Article second")).toBeVisible();
+  expect(await screen.findByText("Thread second")).toBeVisible();
   expect(screen.getByLabelText("URL state")).toHaveTextContent(
     "?q=second&language=de&archived=1#reference",
   );
 
   await user.click(screen.getByRole("button", { name: "Browser back" }));
-  expect(await screen.findByText("Article first")).toBeVisible();
+  expect(await screen.findByText("Thread first")).toBeVisible();
   expect(search).toHaveValue("first");
   await user.click(screen.getByRole("button", { name: "Browser forward" }));
-  expect(await screen.findByText("Article second")).toBeVisible();
+  expect(await screen.findByText("Thread second")).toBeVisible();
   expect(search).toHaveValue("second");
 });

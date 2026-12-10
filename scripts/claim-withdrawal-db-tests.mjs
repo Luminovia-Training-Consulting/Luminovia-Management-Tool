@@ -1352,6 +1352,41 @@ await withTestDatabase(
                 }
             },
         );
+        await check("Desk reads pending and closed records before the cap, with complete scoped keyset history", async () => {
+            const fixture = await create();
+            const foreign = await create({who: peer});
+            const ids = Array.from({length: 205}, randomUUID).sort();
+            await sql(`insert into private.assignment_withdrawals(id,claim_id,lecturer_id,status,reason,created_at,resolved_at)
+              select id,${q(fixture.claim)},${q(teacher)},'rejected','Fictional private older reason',now()-interval '1 day',now()
+              from unnest(array[${ids.map(q).join(",")}]::uuid[]) as ids(id);`);
+            const pending = await request(fixture);
+            const otherPending = await request(foreign);
+            const desk = (who, history, cursor) => rpc(who, "assignment_withdrawal_cases", [
+                String(history),
+                ...(cursor ? [q(cursor.at), q(cursor.id)] : []),
+            ]);
+
+            const open = await desk(teacher, false);
+            assert.ok(open.items.some(({id}) => id === pending.id));
+            assert.ok(open.items.every(({status,can_review}) => status === "pending" && !can_review));
+            assert.ok(open.items.every(({id}) => id !== otherPending.id));
+            const managed = await desk(admin, false);
+            assert.equal(managed.items.find(({id}) => id === otherPending.id)?.can_review, true);
+            await assert.rejects(() => desk(participant, false), /42501/);
+
+            const history = await desk(teacher, true);
+            assert.equal(history.items.length, 200);
+            assert.deepEqual(history.items.map(({id}) => id), ids.slice(0, 200));
+            assert.ok(history.next_cursor);
+            const previous = await desk(teacher, true, history.next_cursor);
+            assert.deepEqual(previous.items.slice(0, 5).map(({id}) => id), ids.slice(200));
+            assert.ok([...history.items, ...previous.items].every((row) => row.status !== "pending" && !row.can_review && !("reason" in row)));
+            assert.ok((await desk(peer, true)).items.every(({id}) => !ids.includes(id)));
+            assert.ok((await list(teacher, fixture.job)).items.some(({id}) => id === pending.id));
+            await assert.rejects(() => rpc(teacher, "assignment_withdrawal_cases", ["true", q(history.next_cursor.at)]), /22023/);
+            for (const role of ["anon", "service_role"])
+                assert.equal(await sql(`select has_function_privilege(${q(role)}, 'public.assignment_withdrawal_cases(boolean,timestamptz,uuid)', 'EXECUTE')`), "f");
+        });
         console.log(`${checks} withdrawal SQL groups passed`);
     },
 );

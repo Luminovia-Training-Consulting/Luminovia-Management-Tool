@@ -126,16 +126,18 @@ function RelatedFields({
 
 /** Create a private ticket from reviewed input and retain the same retry identity across uncertain transport results. */
 function NewTicket({
-  context,
+  actor,
   onClose,
   onCreated,
 }: {
-  context: SupportContext;
+  actor: string;
   onClose: () => void;
   onCreated: (id: string) => void;
 }) {
   const { t } = useTranslation("support");
   const online = useOnline();
+  const options = useQuery(supportContextQuery(actor));
+  const context = options.data;
   const [values, setValues] = useState({
     title: "",
     description: "",
@@ -161,6 +163,7 @@ function NewTicket({
   });
   const canSubmit =
     online &&
+    options.isSuccess &&
     !create.isPending &&
     values.title.trim() &&
     values.description.trim();
@@ -221,21 +224,22 @@ function NewTicket({
           }
         />
       </Field>
-      {Boolean(
-        context.courses.length ||
-        context.claims.length ||
-        context.organisations.length,
-      ) && (
-        <details className="support-related-disclosure">
-          <summary>{t("related")}</summary>
-          <RelatedFields
-            context={context}
-            values={values}
-            disabled={create.isPending}
-            onChange={(key, value) => setValues({ ...values, [key]: value })}
-          />
-        </details>
-      )}
+      {context &&
+        Boolean(
+          context.courses.length ||
+          context.claims.length ||
+          context.organisations.length,
+        ) && (
+          <details className="support-related-disclosure">
+            <summary>{t("related")}</summary>
+            <RelatedFields
+              context={context}
+              values={values}
+              disabled={create.isPending}
+              onChange={(key, value) => setValues({ ...values, [key]: value })}
+            />
+          </details>
+        )}
       <Button disabled={!canSubmit}>
         {t(create.isPending ? "creating" : "create")}
       </Button>
@@ -254,7 +258,13 @@ function NewTicket({
       description={t("privacy")}
       closeDisabled={create.isPending}
     >
-      {form}
+      {options.isError ? (
+        <ErrorState retry={() => void options.refetch()} />
+      ) : options.isPending ? (
+        <Loading />
+      ) : (
+        form
+      )}
     </Dialog>
   );
 }
@@ -266,9 +276,9 @@ function TicketList({
   staff,
 }: {
   actor: string;
-  context: SupportContext;
-  staff: boolean;
-}) {
+} & (
+  { staff: false; context?: never } | { staff: true; context: SupportContext }
+)) {
   const { t, i18n } = useTranslation("support");
   const online = useOnline();
   const navigate = useNavigate();
@@ -290,11 +300,18 @@ function TicketList({
         ? initialStatus
         : defaultStatus,
   };
+  const [appliedFilter, setAppliedFilter] = useState(filter);
   const [search, setSearch] = useState(filter.search);
-  const [status, setStatus] = useState(filter.status);
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [pages, setPages] = useState<{ at: string; id: string }[]>([]);
-  const cursor = pages.at(-1) ?? null;
+  const searchChanged = filter.search !== appliedFilter.search;
+  const filterChanged = searchChanged || filter.status !== appliedFilter.status;
+  if (filterChanged) {
+    setAppliedFilter(filter);
+    setPages([]);
+    if (searchChanged) setSearch(filter.search);
+  }
+  const cursor = filterChanged ? null : (pages.at(-1) ?? null);
   const searchField = useRef<HTMLInputElement>(null);
   const creating = !staff && params.get("new") === "1";
   const basePath = staff ? supportInboxPath : ownTicketsPath;
@@ -334,7 +351,6 @@ function TicketList({
 
   function resetFilters() {
     setSearch("");
-    setStatus(defaultStatus);
     applyFilters("", defaultStatus);
     if (filtersOpen) searchField.current?.focus();
     else setFiltersOpen(true);
@@ -376,10 +392,7 @@ function TicketList({
               data-tone={tone}
               aria-pressed={filter.status === status}
               disabled={!online}
-              onClick={() => {
-                setStatus(status);
-                applyFilters(filter.search, status);
-              }}
+              onClick={() => applyFilters(filter.search, status)}
             >
               <strong>{t(label)}</strong>
             </button>
@@ -406,9 +419,8 @@ function TicketList({
             onSubmit={(event) => {
               event.preventDefault();
               const term = search.trim();
-              if (!cursor && filter.search === term && filter.status === status)
-                void tickets.refetch();
-              applyFilters(term, status);
+              if (!cursor && filter.search === term) void tickets.refetch();
+              applyFilters(term, filter.status);
             }}
           >
             <Field id="support-search" label={t("search")}>
@@ -422,13 +434,11 @@ function TicketList({
             </Field>
             <Field id="support-filter-status" label={t("status")}>
               <select
-                value={status}
+                value={filter.status}
                 disabled={!online}
-                onChange={(event) => {
-                  const next = event.target.value;
-                  setStatus(next);
-                  applyFilters(filter.search, next);
-                }}
+                onChange={(event) =>
+                  applyFilters(filter.search, event.target.value)
+                }
               >
                 <option value="">{t("all")}</option>
                 {statuses.map((value) => (
@@ -594,7 +604,7 @@ function TicketList({
       )}
       {creating && (
         <NewTicket
-          context={context}
+          actor={actor}
           onClose={() => setCreating(false)}
           onCreated={(id) => {
             navigate(ticketPath(id), { replace: true });
@@ -1428,15 +1438,26 @@ function TicketDetail({
 
 /** Switch own list/detail routes with actor-scoped queries and keep offline mutations disabled. */
 export function SupportDeskPage({ staff = false }: { staff?: boolean }) {
-  const { t } = useTranslation("support");
   const { session } = useAuth();
   const { id } = useParams();
   const actor = session?.user.id ?? "";
-  const context = useQuery({
-    ...supportContextQuery(actor),
-    enabled: Boolean(actor),
-  });
   if (!actor) return null;
+  if (!id && !staff)
+    return <TicketList key={actor} actor={actor} staff={false} />;
+  return <ContextualSupportDesk actor={actor} id={id} staff={staff} />;
+}
+
+function ContextualSupportDesk({
+  actor,
+  id,
+  staff,
+}: {
+  actor: string;
+  id: string | undefined;
+  staff: boolean;
+}) {
+  const { t } = useTranslation("support");
+  const context = useQuery(supportContextQuery(actor));
   if (context.isError)
     return <ErrorState retry={() => void context.refetch()} />;
   if (context.isPending) return <Loading />;
@@ -1455,7 +1476,7 @@ export function SupportDeskPage({ staff = false }: { staff?: boolean }) {
       key={`${actor}:${staff}`}
       actor={actor}
       context={context.data}
-      staff={staff}
+      staff
     />
   );
 }

@@ -3,7 +3,7 @@ import { act, cleanup, render, screen } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MemoryRouter } from "react-router-dom";
 import i18n from "../../lib/i18n";
-import { messageDay, messageDayLabel } from "./message-days";
+import { messageDay, messageDayLabelFormatter } from "./message-days";
 import { ChatThread } from "./thread";
 import type { ChatMessage, ChatRoom } from "./types";
 
@@ -19,7 +19,11 @@ vi.mock("../../lib/supabase", () => ({
   }),
 }));
 vi.mock("./realtime", () => ({
-  useChatRealtime: () => ({ status: "connected", revoked: false }),
+  useChatRealtime: () => ({
+    status: "connected",
+    revoked: false,
+    refreshAfterSend: () => undefined,
+  }),
 }));
 afterEach(() => {
   cleanup();
@@ -41,10 +45,10 @@ it("groups UTC instants by the reader's day across Berlin DST and Brisbane midni
     "2026-10-25",
   );
   expect(
-    messageDayLabel("2026-10-25T00:30:00Z", "Europe/Berlin", "de"),
+    messageDayLabelFormatter("Europe/Berlin", "de")("2026-10-25T00:30:00Z"),
   ).toContain("25. Oktober 2026");
   expect(
-    messageDayLabel("2026-10-25T00:30:00Z", "Europe/Berlin", "en"),
+    messageDayLabelFormatter("Europe/Berlin", "en")("2026-10-25T00:30:00Z"),
   ).toContain("October 25, 2026");
 });
 it("renders one chronological day separator per reader-local day across overlapping pages", async () => {

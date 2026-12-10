@@ -144,10 +144,6 @@ const pairs: Record<string, [string, string]> = {
     "Expertise und Qualifikationen verwalten",
     "Manage expertise and qualifications",
   ],
-  peopleVerificationHint: [
-    "Prüfe die Qualifikationsnachweise vor der Freigabe. Nachweisdateien werden derzeit außerhalb des Portals verwaltet.",
-    "Review qualification evidence before verifying expertise. Evidence files are currently managed outside the portal.",
-  ],
   peopleDelegatedEvidence: [
     "Dateien werden im Profil dieser Person gespeichert. Hier siehst du die Qualifikationsdateien, die du für sie hochgeladen hast. Freigegebene Nachweise findest du beim jeweiligen Thema.",
     "Files are saved to this person's profile. You can see the qualification files you uploaded for them here. Shared evidence appears under the relevant topic.",
@@ -211,25 +207,12 @@ const pairs: Record<string, [string, string]> = {
     "Dieser Link ist ungültig oder abgelaufen. Bitte kontaktiere die Verwaltung.",
     "This link is invalid or has expired. Please contact management.",
   ],
-  inviteTitle: ["Dozierende einladen", "Invite lecturers"],
-  inviteHint: [
-    "Die eingeladene Person erhält einen Zugangslink per E-Mail und die Rolle Dozent:in. Verwaltungsrechte werden damit nicht vergeben.",
-    "The invited person receives an access link by email and the lecturer role. This does not grant administrative permissions.",
-  ],
   inviteNameHint: [
     "Optional; der Name kann später im Profil geändert werden.",
     "Optional; the name can be changed in the profile later.",
   ],
   inviteSend: ["Einladung senden", "Send invitation"],
   inviteSending: ["Einladung wird gesendet …", "Sending invitation …"],
-  invite_sent: [
-    "Die Einladung wurde versandt und der Zugang als Dozent:in angelegt.",
-    "The invitation was sent and lecturer access was created.",
-  ],
-  invite_already_sent: [
-    "Für diese Adresse wurde bereits eine Einladung versandt. Es wurde keine weitere E-Mail gesendet.",
-    "An invitation has already been sent to this address. No additional email was sent.",
-  ],
   invite_in_progress: [
     "Für diese Adresse besteht bereits eine Anfrage. Der Versand ist noch nicht bestätigt. Bitte prüfe den Einladungsstatus, bevor du einen erneuten Versand veranlasst.",
     "A request already exists for this address. Sending has not been confirmed. Check the invitation status before arranging another send.",
@@ -264,7 +247,6 @@ const pairs: Record<string, [string, string]> = {
   ],
 
   workspace: ["Arbeitsbereich", "Workspace"],
-  opportunities: ["Neue Möglichkeiten", "New opportunities"],
   connect: ["LERNEN. VERBINDEN. WACHSEN.", "LEARN. CONNECT. GROW."],
   portal: ["Dein Raum für gute Lehre.", "Your space for great teaching."],
   tagline: [
@@ -655,10 +637,6 @@ const pairs: Record<string, [string, string]> = {
   nextSessions: ["Deine nächsten Termine", "Your next sessions"],
   noSessions: ["Noch keine bestätigten Termine.", "No confirmed sessions yet."],
   greeting: ["Schön, dass du da bist, {{name}}.", "Good to see you, {{name}}."],
-  heroText: [
-    "Finde deinen nächsten Lehrauftrag und behalte deine Termine im Blick.",
-    "Find your next teaching assignment and keep your schedule in view.",
-  ],
   explore: ["Möglichkeiten entdecken", "Explore opportunities"],
   today: ["Heute", "Today"],
   displayName: ["Anzeigename", "Display name"],
@@ -736,8 +714,6 @@ const pairs: Record<string, [string, string]> = {
   unit: ["Einheit", "Rate unit"],
   newSession: ["Termin ergänzen", "Add session"],
   remove: ["Entfernen", "Remove"],
-  saveJob: ["Auftrag speichern", "Save assignment"],
-  jobSaved: ["Auftrag gespeichert.", "Assignment saved."],
   publish: ["Sofort veröffentlichen", "Publish immediately"],
   amount: ["Honorar", "Fee"],
   status: ["Status", "Status"],
@@ -821,11 +797,6 @@ const pairs: Record<string, [string, string]> = {
     "Originalwährung; keine Umrechnung. Der Gesamtbetrag ist das verbindliche Angebot für den Block.",
     "Original currency; no conversion. The total is the binding offer for this block.",
   ],
-  notificationClaim: ["Auftrag bestätigt", "Assignment confirmed"],
-  contractRequired: [
-    "Gültiger Rahmenvertrag erforderlich",
-    "Valid master contract required",
-  ],
   courseTakeoverRequirements: [
     "Für die Übernahme braucht es einen passenden Vertrag und freie Kurstermine.",
     "To claim, you need an applicable agreement and no schedule conflicts.",
@@ -838,7 +809,6 @@ const pairs: Record<string, [string, string]> = {
   validation: ["Bitte prüfe deine Eingaben.", "Please check your input."],
   assignment: ["Auftrag", "Assignment"],
   privateEvent: ["Privater Termin", "Private appointment"],
-  openCount: ["{{count}} offene Stellen", "{{count}} open jobs"],
   copyright: ["Training & Consulting", "Training & Consulting"],
   collapse: ["Navigation einklappen", "Collapse navigation"],
   expand: ["Navigation ausklappen", "Expand navigation"],

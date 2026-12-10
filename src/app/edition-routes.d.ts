@@ -13,3 +13,7 @@ declare module "@edition-course-offers" {
   export const refreshJobState: typeof import("../features/jobs/lifecycle-api").refreshJobState;
   export const OfferPublicationAction: typeof import("../features/jobs/publish-draft").OfferPublicationAction;
 }
+
+declare module "@edition-training-block-course" {
+  export const AuthorizedTrainingBlockCourseDetails: typeof import("../features/training-block-import/course").AuthorizedTrainingBlockCourseDetails;
+}

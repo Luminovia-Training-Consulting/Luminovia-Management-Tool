@@ -29,6 +29,7 @@ const state = vi.hoisted(() => ({
   actor: "actor-a",
   hasSession: true,
   initialPassword: false,
+  lmsAvailable: true,
   roles: ["lecturer"],
   permissions: [] as string[],
   callback: null as
@@ -119,9 +120,9 @@ vi.mock("../lib/supabase", () => ({
   }),
 }));
 vi.mock("../features/learning/platform-lms-access", () => ({
-  useInternalLmsAvailability: () => true,
+  useInternalLmsAvailability: () => state.lmsAvailable,
   useInternalLmsAvailabilityQuery: () => ({
-    data: true,
+    data: state.lmsAvailable,
     isPending: false,
     isError: false,
   }),
@@ -152,6 +153,13 @@ const { deliveryPage, reviewPage } = vi.hoisted(() => ({
   deliveryPage: vi.fn(),
   reviewPage: vi.fn(),
 }));
+const { courseWorkspaceModule } = vi.hoisted(() => ({
+  courseWorkspaceModule: vi.fn(),
+}));
+vi.mock("../features/learning/learning", () => {
+  courseWorkspaceModule();
+  return { CourseWorkspacePage: () => <h1>Fictional LMS course workspace</h1> };
+});
 vi.mock("../features/changes/delivery", () => ({
   DeliveryPage: () => {
     deliveryPage();
@@ -214,6 +222,7 @@ afterEach(() => {
   state.actor = "actor-a";
   state.hasSession = true;
   state.initialPassword = false;
+  state.lmsAvailable = true;
   state.roles = ["lecturer"];
   state.permissions = [];
   state.callback = null;
@@ -325,6 +334,29 @@ it("keeps the public invitation/recovery callback mounted when Auth establishes 
   expect(screen.getByLabelText("Public callback state")).toHaveValue(
     "Pending native callback continuation",
   );
+});
+
+it("does not import a course workspace from a deep link while LMS is disabled", async () => {
+  state.lmsAvailable = false;
+  const url = `/courses/${readinessCourse}/workspace#course-materials`;
+  setup(url);
+  expect(
+    await screen.findByRole("heading", {
+      name: /Diese Seite wurde nicht gefunden|This page could not be found/,
+    }),
+  ).toBeVisible();
+  expect(screen.getByLabelText("Current location")).toHaveTextContent(url);
+  expect(courseWorkspaceModule).not.toHaveBeenCalled();
+
+  cleanup();
+  state.lmsAvailable = true;
+  setup(url);
+  expect(
+    await screen.findByRole("heading", {
+      name: "Fictional LMS course workspace",
+    }),
+  ).toBeVisible();
+  expect(courseWorkspaceModule).toHaveBeenCalledOnce();
 });
 
 it.each([

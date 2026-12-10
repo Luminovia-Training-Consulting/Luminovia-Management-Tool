@@ -10,5 +10,9 @@
   "@edition-course-offers": {
     "internal": "src/features/operations/course-offers.portal.ts",
     "academy": "src/features/operations/course-offers.academy.ts"
+  },
+  "@edition-training-block-course": {
+    "internal": "src/features/training-block-import/course.tsx",
+    "academy": "src/features/training-block-import/course.academy.ts"
   }
 }

@@ -16,7 +16,11 @@ vi.mock("../../lib/supabase", () => ({
   }),
 }));
 vi.mock("./realtime", () => ({
-  useChatRealtime: () => ({ status: "connected", revoked: false }),
+  useChatRealtime: () => ({
+    status: "connected",
+    revoked: false,
+    refreshAfterSend: () => undefined,
+  }),
 }));
 afterEach(() => {
   cleanup();

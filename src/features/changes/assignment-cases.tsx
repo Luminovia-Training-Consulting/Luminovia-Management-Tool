@@ -1,11 +1,12 @@
 /** Request-desk entry points and history for withdrawal, sickness and teaching cover. */
 import { useId, useState } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import { ErrorState, Field, Loading, TextLink } from "../../components/common";
 import { Button } from "../../components/ui/button";
 import { dateTime } from "../../lib/dates";
+import { canRetryNextPage } from "../../lib/paged-read";
 import { ownJobClaimQuery, profileQuery } from "../../lib/queries";
 import { JobSickDay } from "../jobs/sick-day";
 import { JobWithdrawalPanel } from "../jobs/withdrawal";
@@ -207,24 +208,22 @@ export function AssignmentCaseLog({
 }) {
   const { t, i18n } = useTranslation(["changes", "withdrawal"]);
   const [page, setPage] = useState(0);
-  const withdrawals = useQuery(withdrawalCasesQuery(actor));
+  const withdrawals = useInfiniteQuery(withdrawalCasesQuery(actor, history));
   const events = useQuery({
     ...assignmentCaseHistoryQuery(actor, page),
     enabled: history,
   });
   const profile = useQuery(profileQuery(actor));
-  const relevant = withdrawals.isSuccess
-    ? withdrawals.data.filter(({ status }) =>
-        history ? status !== "pending" : status === "pending",
-      )
-    : [];
+  const retryWithdrawalsPage = canRetryNextPage(withdrawals);
+  const withdrawalUnavailable = withdrawals.isError && !retryWithdrawalsPage;
+  const relevant = withdrawalUnavailable
+    ? []
+    : (withdrawals.data?.pages.flatMap((entry) => entry.items) ?? []);
   // An approved withdrawal or applied cancellation already has its own meaningful receipt.
   const representedCancellations = new Set([
-    ...(withdrawals.isSuccess
-      ? withdrawals.data
-          .filter(({ status }) => status === "approved")
-          .map(({ claim_id }) => claim_id)
-      : []),
+    ...relevant
+      .filter(({ status }) => status === "approved")
+      .map(({ claim_id }) => claim_id),
     ...changes
       .filter(({ status, proposed }) => status === "applied" && proposed.cancel)
       .map(({ claim_id }) => claim_id),
@@ -259,8 +258,11 @@ export function AssignmentCaseLog({
     <section className="panel changes-case-log">
       <h2>{t(history ? "closedCaseLog" : "withdrawalQueue")}</h2>
       {(withdrawals.isPending || (history && events.isPending)) && <Loading />}
-      {withdrawals.isError && (
+      {withdrawalUnavailable && (
         <ErrorState retry={() => void withdrawals.refetch()} />
+      )}
+      {retryWithdrawalsPage && (
+        <ErrorState retry={() => void withdrawals.fetchNextPage()} />
       )}
       {history && events.isError && (
         <ErrorState retry={() => void events.refetch()} />
@@ -283,6 +285,15 @@ export function AssignmentCaseLog({
             </li>
           ))}
         </ul>
+      )}
+      {withdrawals.isSuccess && withdrawals.hasNextPage && (
+        <Button
+          variant="secondary"
+          disabled={withdrawals.isFetching}
+          onClick={() => void withdrawals.fetchNextPage()}
+        >
+          {t("moreWithdrawals")}
+        </Button>
       )}
       {history && (page > 0 || events.data?.hasMore) && (
         <div className="changes-controls">

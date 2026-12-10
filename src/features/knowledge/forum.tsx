@@ -4,7 +4,6 @@
  */
 import { useRequestKey } from "../../lib/request-key";
 import {
-  type ReactNode,
   type Ref,
   useEffect,
   useImperativeHandle,
@@ -49,12 +48,13 @@ import {
 } from "../../components/common";
 import {
   categoriesQuery,
-  forumListQuery,
   forumPostsQuery,
   forumReportsQuery,
   forumThreadQuery,
   knowledgeAccessQuery,
   knowledgeKeys,
+  refreshForumMetadata,
+  refreshForumPostWrite,
 } from "./api";
 import { contentIsValid, documentText, emptyDocument } from "./content";
 import type { ForumPost, ForumThread, KnowledgeCategory } from "./types";
@@ -62,9 +62,12 @@ import { KnowledgeEditor } from "./editor-loader";
 import { KnowledgeDocument } from "./reader";
 import { ForumMetadataEditor } from "./forum-metadata";
 import { CategoryManager } from "./categories";
-import { KnowledgeCategoryFilter, KnowledgeListSearch } from "./list-filters";
+import { ForumDirectory } from "./forum-directory";
 import "./i18n";
 import "./knowledge.css";
+
+// Match the server cap, which counts deleted post tombstones as well.
+const maxThreadPosts = 500;
 
 const threadId = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 
@@ -123,7 +126,9 @@ function CreateThread({
       return data as string;
     },
     onSuccess: async (id) => {
-      await client.invalidateQueries({ queryKey: knowledgeKeys.forum(actor) });
+      await client.invalidateQueries({
+        queryKey: knowledgeKeys.forumList(actor),
+      });
       onDone(id);
     },
   });
@@ -198,12 +203,16 @@ function ReplyForm({
   thread,
   ref,
   quoting,
+  full,
+  onStartDiscussion,
   onReplyPending,
 }: {
   actor: string;
   thread: ForumThread;
   ref: Ref<{ append: (text: string) => void }>;
   quoting: boolean;
+  full: boolean;
+  onStartDiscussion: () => void;
   onReplyPending: (pending: boolean) => void;
 }) {
   const { t } = useTranslation("knowledge");
@@ -266,7 +275,7 @@ function ReplyForm({
       if (error || !data) throw error ?? new Error("unconfirmed");
     },
     onSuccess: async () => {
-      await client.invalidateQueries({ queryKey: knowledgeKeys.forum(actor) });
+      await refreshForumPostWrite(client, actor, thread.id);
       contentRef.current = emptyDocument;
       setContent(emptyDocument);
       setGeneration((value) => value + 1);
@@ -278,10 +287,11 @@ function ReplyForm({
       className="knowledge-reply panel"
       onSubmit={(event) => {
         event.preventDefault();
-        if (!quoting && !reply.isPending) reply.mutate();
+        if (!full && !quoting && !reply.isPending) reply.mutate();
       }}
     >
       <h3>{t("reply")}</h3>
+      {full && <Notice>{t("threadFull")}</Notice>}
       <KnowledgeEditor
         key={generation}
         value={content}
@@ -290,18 +300,29 @@ function ReplyForm({
           setContent(value);
         }}
         label={t("reply")}
-        disabled={reply.isPending || quoting}
+        disabled={full || reply.isPending || quoting}
       />
       <div className="form-actions">
-        <Button disabled={!online || reply.isPending || quoting}>
-          {t(reply.isPending ? "replying" : "postReply")}
-        </Button>
+        {full ? (
+          <Button
+            type="button"
+            variant="secondary"
+            disabled={!online}
+            onClick={onStartDiscussion}
+          >
+            {t("newThread")}
+          </Button>
+        ) : (
+          <Button disabled={!online || reply.isPending || quoting}>
+            {t(reply.isPending ? "replying" : "postReply")}
+          </Button>
+        )}
       </div>
       {reply.isSuccess && <Notice>{t("replySent")}</Notice>}
       {(contentError || quoteLimit) && (
         <Notice kind="error">{t("contentLimit")}</Notice>
       )}
-      {reply.isError && !contentError && (
+      {reply.isError && !contentError && !full && (
         <Notice kind="error">{t("replyFailed")}</Notice>
       )}
     </form>
@@ -340,8 +361,7 @@ function ForumPostView({
   const [reporting, setReporting] = useState(false);
   const [reason, setReason] = useState("");
   const [contentError, setContentError] = useState(false);
-  const invalidate = () =>
-    client.invalidateQueries({ queryKey: knowledgeKeys.forum(actor) });
+  const refreshPosts = () => refreshForumPostWrite(client, actor, thread.id);
   const edit = useMutation({
     mutationFn: async () => {
       requireOnline();
@@ -358,7 +378,7 @@ function ForumPostView({
       if (error) throw error;
     },
     onSuccess: async () => {
-      await invalidate();
+      await refreshPosts();
       setEditing(null);
     },
   });
@@ -371,7 +391,7 @@ function ForumPostView({
       if (error) throw error;
     },
     onSuccess: async () => {
-      await invalidate();
+      await refreshPosts();
       setDeleting(false);
     },
   });
@@ -384,7 +404,7 @@ function ForumPostView({
       });
       if (error) throw error;
     },
-    onSuccess: invalidate,
+    onSuccess: () => refreshForumMetadata(client, actor, thread.id),
   });
   const report = useMutation({
     mutationFn: async () => {
@@ -398,7 +418,10 @@ function ForumPostView({
       if (error) throw error;
     },
     onSuccess: async () => {
-      await invalidate();
+      await client.invalidateQueries({
+        queryKey: forumReportsQuery(actor).queryKey,
+        exact: true,
+      });
       setReporting(false);
       setReason("");
     },
@@ -624,11 +647,13 @@ function ForumThreadView({
   thread: value,
   canModerate,
   onBack,
+  onStartDiscussion,
 }: {
   actor: string;
   thread: ForumThread;
   canModerate: boolean;
   onBack: () => void;
+  onStartDiscussion: () => void;
 }) {
   const { t, i18n } = useTranslation("knowledge");
   const online = useOnline();
@@ -683,8 +708,7 @@ function ForumThreadView({
       });
       if (error) throw error;
     },
-    onSuccess: () =>
-      client.invalidateQueries({ queryKey: knowledgeKeys.forum(actor) }),
+    onSuccess: () => refreshForumMetadata(client, actor, id),
   });
   const moderate = useMutation({
     mutationFn: async (field: "locked" | "pinned" | "archived") => {
@@ -697,12 +721,12 @@ function ForumThreadView({
       });
       if (error) throw error;
     },
-    onSuccess: () =>
-      client.invalidateQueries({ queryKey: knowledgeKeys.forum(actor) }),
+    onSuccess: () => refreshForumMetadata(client, actor, id),
   });
   if (isDatabasePermissionDenied(posts.failureReason)) return <PageNotFound />;
   if (posts.isPending) return <Loading />;
   if (posts.isError) return <ErrorState retry={() => void posts.refetch()} />;
+  const full = posts.data.length >= maxThreadPosts;
   const acceptedAnswer = posts.data.find(
     (post) => post.id === value.accepted_post_id && !post.deleted_at,
   );
@@ -802,7 +826,7 @@ function ForumThreadView({
             canModerate={canModerate}
             zone={profile.data?.time_zone ?? "Europe/Berlin"}
             onQuote={(postId) => quote.mutate(postId)}
-            quoteDisabled={quote.isPending || replyPending}
+            quoteDisabled={full || quote.isPending || replyPending}
             acceptedAnswerRef={
               acceptedAnswer?.id === post.id ? acceptedAnswerRef : undefined
             }
@@ -820,6 +844,8 @@ function ForumThreadView({
           thread={value}
           ref={replyRef}
           quoting={quote.isPending}
+          full={full}
+          onStartDiscussion={onStartDiscussion}
           onReplyPending={setReplyPending}
         />
       )}
@@ -886,7 +912,10 @@ function Reports({
       if (error) throw error;
     },
     onSuccess: () =>
-      client.invalidateQueries({ queryKey: knowledgeKeys.forum(actor) }),
+      client.invalidateQueries({
+        queryKey: forumReportsQuery(actor).queryKey,
+        exact: true,
+      }),
   });
   return (
     <Dialog
@@ -945,8 +974,8 @@ function Reports({
 }
 
 /** Coordinate category/thread selection, search and authorized forum moderation. */
-export function ForumPage({ directory }: { directory?: ReactNode } = {}) {
-  const { t, i18n } = useTranslation("knowledge");
+export function ForumPage() {
+  const { t } = useTranslation("knowledge");
   const online = useOnline();
   const { session } = useAuth();
   const actor = session!.user.id;
@@ -965,27 +994,17 @@ export function ForumPage({ directory }: { directory?: ReactNode } = {}) {
     enabled: validThread && access.isSuccess && access.data.can_author,
     refetchInterval: 10000,
   });
-  const [input, setInput] = useState("");
-  const [search, setSearch] = useState("");
-  const [category, setCategory] = useState("");
-  const [archived, setArchived] = useState(false);
-  const [writingHere, setWriting] = useState(false);
-  const writing = directory ? params.has("compose") : writingHere;
+  const writing = params.has("compose");
   const [managing, setManaging] = useState(false);
   const [reports, setReports] = useState(false);
   const forumHeading = useRef<HTMLHeadingElement>(null);
-  const threads = useQuery({
-    ...forumListQuery(actor, search, category, archived),
-    enabled: !directory && Boolean(access.data?.can_author),
-  });
   const select = (nextId: string | null, compose = false) => {
     const next = new URLSearchParams(params);
-    if (directory && compose) next.set("compose", "1");
+    if (compose) next.set("compose", "1");
     else next.delete("compose");
     if (nextId) next.set("thread", nextId);
     else next.delete("thread");
     setParams(next);
-    setWriting(compose && !directory);
   };
   if (access.isPending) return <Loading />;
   if (access.isError) return <ErrorState retry={() => void access.refetch()} />;
@@ -1035,80 +1054,7 @@ export function ForumPage({ directory }: { directory?: ReactNode } = {}) {
       <div
         className={`knowledge-workspace ${id || writing ? "knowledge-has-selection" : ""}`}
       >
-        {directory ?? (
-          <aside className="knowledge-directory panel">
-            <KnowledgeListSearch
-              kind="forum"
-              draft={input}
-              onDraftChange={setInput}
-              onSearch={setSearch}
-            />
-            <details className="knowledge-directory-filters">
-              <summary>
-                {t("knowledgeFilters")}
-                {(category || archived) && " •"}
-              </summary>
-              <KnowledgeCategoryFilter
-                kind="forum"
-                categories={categories.data}
-                value={category}
-                onChange={setCategory}
-              />
-              {access.data.can_moderate_forum && (
-                <label className="checkbox-label">
-                  <input
-                    type="checkbox"
-                    checked={archived}
-                    onChange={(event) => setArchived(event.target.checked)}
-                  />
-                  {t("includeArchived")}
-                </label>
-              )}
-            </details>
-            {threads.isPending ? (
-              <Loading />
-            ) : threads.isError ? (
-              <ErrorState retry={() => void threads.refetch()} />
-            ) : threads.data.length ? (
-              <ul className="knowledge-item-list forum-thread-list">
-                {threads.data.map((thread) => (
-                  <li key={thread.id}>
-                    <button
-                      className={id === thread.id ? "is-selected" : ""}
-                      type="button"
-                      aria-pressed={id === thread.id}
-                      onClick={() => select(thread.id)}
-                    >
-                      <span>
-                        <strong>{thread.title}</strong>
-                        <small>
-                          {i18n.language.startsWith("de")
-                            ? thread.category_label_de
-                            : thread.category_label_en}{" "}
-                          · {t("replies", { count: Number(thread.post_count) })}
-                        </small>
-                      </span>
-                      <span className="forum-list-icons">
-                        {thread.pinned && (
-                          <Pin size={14} aria-label={t("pinned")} />
-                        )}
-                        {thread.locked && (
-                          <LockKeyhole size={14} aria-label={t("locked")} />
-                        )}
-                      </span>
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            ) : (
-              <div className="knowledge-empty-list">
-                <MessageCircle size={28} />
-                <h3>{t("noThreads")}</h3>
-                <p>{t("noThreadsHint")}</p>
-              </div>
-            )}
-          </aside>
-        )}
+        <ForumDirectory actor={actor} />
         <div className="knowledge-main">
           {writing ? (
             categories.isPending ? (
@@ -1132,19 +1078,14 @@ export function ForumPage({ directory }: { directory?: ReactNode } = {}) {
               actor={actor}
               thread={thread.data}
               canModerate={access.data.can_moderate_forum}
+              onStartDiscussion={() => select(null, true)}
               onBack={() => {
                 forumHeading.current?.focus();
                 select(null);
               }}
             />
           ) : (
-            <div
-              className={
-                directory
-                  ? "panel knowledge-welcome knowledge-unified-welcome"
-                  : "panel knowledge-welcome"
-              }
-            >
+            <div className="panel knowledge-welcome knowledge-unified-welcome">
               <MessageCircle size={42} />
               <h2>{t("chooseThread")}</h2>
             </div>
@@ -1153,7 +1094,6 @@ export function ForumPage({ directory }: { directory?: ReactNode } = {}) {
       </div>
       <CategoryManager
         actor={actor}
-        kind="forum"
         open={managing}
         onOpenChange={setManaging}
       />

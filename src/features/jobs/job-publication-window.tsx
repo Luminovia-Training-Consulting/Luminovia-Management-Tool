@@ -139,8 +139,6 @@ export function JobPublicationWindow({
       {open &&
         (!online && !plan ? (
           <Notice>{t("failed")}</Notice>
-        ) : read.isPending ? (
-          <Loading />
         ) : read.isError ? (
           <ErrorState retry={() => void read.refetch()} />
         ) : (

@@ -109,7 +109,14 @@ export function checkBundleBudget(directory, limits = budgets) {
     return join(directory, asset);
   }
   const read = (asset) => readFileSync(filePath(asset));
-  const gzip = (asset) => gzipSync(read(asset), { level: 9 }).length;
+  const compressedSizes = new Map();
+  function gzip(asset) {
+    const previous = compressedSizes.get(asset);
+    if (previous !== undefined) return previous;
+    const bytes = gzipSync(read(asset), { level: 9 }).length;
+    compressedSizes.set(asset, bytes);
+    return bytes;
+  }
   const manifest = JSON.parse(read(".vite/manifest.json"));
   const startup = staticAssets(manifest, "index.html");
   startup.add("index.html");

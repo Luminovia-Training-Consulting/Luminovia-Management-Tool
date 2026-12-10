@@ -18,8 +18,7 @@ afterEach(() => {
   client?.clear();
   vi.clearAllMocks();
 });
-it("retains legacy experience and hidden labels until years are supplied", async () => {
-  await i18n.changeLanguage("de");
+function showDetails(experience: string) {
   fake.rpc.mockImplementation(async (name: string) => ({
     data:
       name === "own_profile_details"
@@ -27,7 +26,7 @@ it("retains legacy experience and hidden labels until years are supplied", async
             country: "Germany",
             languages: ["German"],
             labels: ["legacy"],
-            teaching_experience: "Teaching since 2012",
+            teaching_experience: experience,
             teaching_minutes: 105,
           }
         : null,
@@ -43,6 +42,11 @@ it("retains legacy experience and hidden labels until years are supplied", async
       </MemoryRouter>
     </QueryClientProvider>,
   );
+}
+
+it("retains legacy experience and hidden labels until years are supplied", async () => {
+  await i18n.changeLanguage("de");
+  showDetails("Teaching since 2012");
   const years = await screen.findByRole("spinbutton", {
     name: "Lehrerfahrung (Jahre)",
   });
@@ -74,6 +78,22 @@ it("retains legacy experience and hidden labels until years are supplied", async
         labels: ["legacy"],
         teaching_experience: "8",
       },
+    }),
+  );
+});
+
+it("clears previously saved numeric experience when the input is cleared", async () => {
+  await i18n.changeLanguage("de");
+  showDetails("8");
+  const years = await screen.findByRole("spinbutton", {
+    name: "Lehrerfahrung (Jahre)",
+  });
+  expect(years).toHaveValue(8);
+  await userEvent.clear(years);
+  await userEvent.click(screen.getByRole("button", { name: "Speichern" }));
+  await waitFor(() =>
+    expect(fake.rpc).toHaveBeenCalledWith("save_profile_details", {
+      p_payload: expect.objectContaining({ teaching_experience: "" }),
     }),
   );
 });

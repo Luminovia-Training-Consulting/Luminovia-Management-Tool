@@ -20,11 +20,13 @@ export function qualificationReviewQuery(
 ) {
   return queryOptions({
     queryKey: [...qualificationKey(actor, user, topic), "review"],
-    queryFn: async () => {
-      const { data, error } = await db().rpc("qualification_review", {
-        p_user_id: user,
-        p_topic_id: topic,
-      });
+    queryFn: async ({ signal }) => {
+      const { data, error } = await db()
+        .rpc("qualification_review", {
+          p_user_id: user,
+          p_topic_id: topic,
+        })
+        .abortSignal(signal);
       if (error) throw error;
       return qualificationReviewSchema.parse(data);
     },
@@ -40,13 +42,15 @@ export function certificatesQuery(
 ) {
   return queryOptions({
     queryKey: ["qualification-certificates", actor, search, cursor],
-    queryFn: async () => {
-      const { data, error } = await db().rpc("own_qualification_certificates", {
-        p_search: search,
-        p_before_at: cursor?.at ?? null,
-        p_before_id: cursor?.id ?? null,
-        p_limit: 20,
-      });
+    queryFn: async ({ signal }) => {
+      const { data, error } = await db()
+        .rpc("own_qualification_certificates", {
+          p_search: search,
+          p_before_at: cursor?.at ?? null,
+          p_before_id: cursor?.id ?? null,
+          p_limit: 20,
+        })
+        .abortSignal(signal);
       if (error) throw error;
       return qualificationCertificatePage.parse(data);
     },
@@ -63,14 +67,16 @@ export function qualificationHistoryQuery(
 ) {
   return queryOptions({
     queryKey: [...qualificationKey(actor, user, topic), "history", cursor],
-    queryFn: async () => {
-      const { data, error } = await db().rpc("qualification_history", {
-        p_user_id: user,
-        p_topic_id: topic,
-        p_before_at: cursor?.at ?? null,
-        p_before_id: cursor?.id ?? null,
-        p_limit: 20,
-      });
+    queryFn: async ({ signal }) => {
+      const { data, error } = await db()
+        .rpc("qualification_history", {
+          p_user_id: user,
+          p_topic_id: topic,
+          p_before_at: cursor?.at ?? null,
+          p_before_id: cursor?.id ?? null,
+          p_limit: 20,
+        })
+        .abortSignal(signal);
       if (error) throw error;
       return qualificationHistoryPage.parse(data);
     },

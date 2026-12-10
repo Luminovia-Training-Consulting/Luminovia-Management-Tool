@@ -14,6 +14,13 @@ from unittest.mock import patch
 import atomic_recovery as recovery
 
 
+def fixture_disk_headroom(directory):
+    """Separate simulated storage admission from the test host's capacity."""
+    gib = 1024**3
+    usage = shutil.disk_usage(directory)._replace(total=128 * gib, used=64 * gib, free=64 * gib)
+    return patch.object(shutil, "disk_usage", return_value=usage)
+
+
 # Own fixture files for directory swaps and rollback; record or inject process calls deliberately.
 class Installation:
     def __init__(self, directory):
@@ -102,6 +109,11 @@ class Installation:
 
 # Verify physical file preservation and a closed API fence through simulated recovery failures.
 class AtomicRecoveryTests(unittest.TestCase):
+    def setUp(self):
+        disk = fixture_disk_headroom(tempfile.gettempdir())
+        self.addCleanup(disk.stop)
+        disk.start()
+
     def test_real_copy_and_directory_swap_restore_pg_keys_storage_mailpit_and_preserve_failed_data(self):
         with tempfile.TemporaryDirectory() as directory:
             updater = Installation(directory)

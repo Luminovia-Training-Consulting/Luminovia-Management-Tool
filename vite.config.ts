@@ -17,6 +17,7 @@ import {
 import {
   academyExplorerOpenApi,
   academyOpenApi,
+  projectAcademyExplorer,
 } from "./src/features/developer-api/academy-contract.ts";
 import { internalExplorerPath } from "./src/features/developer-api/catalogue-url.ts";
 import { academyWorkflowIndex } from "./scripts/academy-workflows.ts";
@@ -81,8 +82,12 @@ export default defineConfig(({ mode }) => {
     value.replaceAll("&", "&amp;").replaceAll('"', "&quot;");
   const openApiPath = "/api/openapi.json";
   const backend = env.VITE_SUPABASE_URL ?? "";
-  const academyExplorer = academyExplorerOpenApi(backend, brand);
   const academyDocument = !internal ? academyOpenApi(backend, brand) : null;
+  const academyExplorer = academyDocument
+    ? projectAcademyExplorer(academyDocument)
+    : mode === "test"
+      ? academyExplorerOpenApi(backend, brand)
+      : null;
   const openApiDocument =
     academyDocument ?? portalOpenApi(backend, true, brand);
   const openApi =
@@ -90,7 +95,7 @@ export default defineConfig(({ mode }) => {
   const internalExplorer = internal
     ? JSON.stringify(internalExplorerDocument(backend, brand)) + "\n"
     : null;
-  if (academyDocument) {
+  if (academyDocument && academyExplorer) {
     assets.set(
       "api/workflows.json",
       Buffer.from(
@@ -122,7 +127,9 @@ export default defineConfig(({ mode }) => {
       __PORTAL_BUILD_VERSION__: JSON.stringify(portalBuildVersion()),
       __PORTAL_INSTALLATION_BRAND__: JSON.stringify(brand),
       __PORTAL_INTERNAL_EDITION__: JSON.stringify(internal),
-      __PORTAL_ACADEMY_EXPLORER__: JSON.stringify(academyExplorer),
+      ...(academyExplorer && {
+        __PORTAL_ACADEMY_EXPLORER__: JSON.stringify(academyExplorer),
+      }),
     },
     ...(!internal && {
       server: {
@@ -354,7 +361,6 @@ export default defineConfig(({ mode }) => {
             "**/course-series-revision-*.js",
             // The editor writes online and the core catalogue remains available offline.
             "**/course-editor-*.{js,css}",
-            "**/delivery-disclosure-*.js",
             "**/structured-delivery-*.{js,css}",
             "**/training-commercial-*.{js,css}",
             "**/training-course-preset-*.{js,css}",
@@ -380,7 +386,6 @@ export default defineConfig(({ mode }) => {
             "**/platform-lms-settings-*.{js,css}",
             "**/revenue-forecast-*.js",
             // Selected-session cover validates live finance and availability.
-            "**/partial-replacement-*.{js,css}",
             // Direct allocation opens an online review only from its trigger.
             "**/manual-assignment-dialog-????????.js",
             // These private LMS workflows require a live session and load on entry.

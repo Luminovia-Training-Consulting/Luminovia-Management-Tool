@@ -224,10 +224,22 @@ test("Draft checks are bounded while ready events and main/manual retain complet
     assert.equal(ageInstall.if, "needs.scope.outputs.profile == 'full'");
     assert.match(ageInstall.run, /apt-get install -y age/);
     assert.equal(recovery.if, "needs.scope.outputs.profile == 'full'");
+    assert.equal(recovery.shell, "bash");
     assert.equal(
         recovery.run,
         'node deploy/hostinger/backups/test_complete_restore.mjs | tee -a "$GITHUB_STEP_SUMMARY"',
     );
+    const failedRestore = spawnSync(
+        "bash",
+        ["--noprofile", "--norc", "-eo", "pipefail", "-c", `node() { return 73; }\n${recovery.run}`],
+        {
+            env: {PATH: process.env.PATH, GITHUB_STEP_SUMMARY: "/dev/null"},
+            timeout: 1000,
+            encoding: "utf8",
+        },
+    );
+    assert.ifError(failedRestore.error);
+    assert.equal(failedRestore.status, 73);
     assert.ok(selfhost.steps.indexOf(ageInstall) < selfhost.steps.indexOf(recovery));
     assert.ok(selfhost.steps.indexOf(recovery) < selfhost.steps.indexOf(native));
     // Ready/risky PRs/main/manual run both complete suites; proven Draft UI/docs

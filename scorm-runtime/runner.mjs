@@ -60,9 +60,9 @@ const mime = new Map([
   ["vtt", "text/vtt"],
 ]);
 
-function assetFor(files, address) {
+function assetFor(files, blobs, request) {
   try {
-    const parts = address.split("/").map(decodeURIComponent);
+    const parts = request.path.split("/").map(decodeURIComponent);
     if (
       parts.some(
         (segment) =>
@@ -76,7 +76,16 @@ function assetFor(files, address) {
     const path = parts.join("/");
     const bytes = files.get(path);
     const type = mime.get(path.split(".").pop().toLowerCase());
-    return bytes && type ? { bytes, type, policy: contentPolicy } : null;
+    if (!bytes || !type) return null;
+    const asset = { type, policy: contentPolicy };
+    if (request.head === true) return { ...asset, size: bytes.byteLength };
+    if (request.acceptsBlob !== true) return { ...asset, bytes };
+    let blob = blobs.get(path);
+    if (!blob) {
+      blob = new globalThis.Blob([bytes]);
+      blobs.set(path, blob);
+    }
+    return { ...asset, bytes: blob };
   } catch {
     return null;
   }
@@ -84,6 +93,7 @@ function assetFor(files, address) {
 
 async function openLesson(payload, send) {
   const files = new Map(payload.files);
+  const blobs = new Map();
   if (
     !files.has(payload.path) ||
     files.size > 512 ||
@@ -102,7 +112,7 @@ async function openLesson(payload, send) {
   const onFile = (event) => {
     if (event.source !== service.controller || event.ports.length !== 1) return;
     const port = event.ports[0];
-    port.postMessage(assetFor(files, event.data.path));
+    port.postMessage(assetFor(files, blobs, event.data));
     port.close();
   };
   service.addEventListener("message", onFile);

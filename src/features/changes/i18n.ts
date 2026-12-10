@@ -3,9 +3,7 @@
 import i18n from "../../lib/i18n";
 const de = {
   fixedSchedule:
-    "Agreed dates stay fixed. Management coordinates changes to the course schedule.",
-  linkedSessions:
-    "Die Termine dieses Kurses sind an weitere Vorgänge gebunden. Du kannst Ort und Leistungsumfang ändern.",
+    "Die vereinbarten Termine bleiben fest. Kursweite Terminänderungen koordiniert das Management.",
   linkedSessionCount:
     "Beim Verschieben bleiben die vorhandenen Kurstermine und ihre Anzahl erhalten.",
   title: "Änderungsanträge",
@@ -37,6 +35,7 @@ const de = {
     "Krankmeldung erfasst · Unterrichtstag freigegeben",
   newerEvents: "Neuere Einträge",
   olderEvents: "Ältere Einträge",
+  moreWithdrawals: "Weitere Rücktritte laden",
   classLog: "Klassenbuch",
   intro:
     "Bestätigte Aufträge gemeinsam ändern: Original und Änderung bleiben nachvollziehbar erhalten.",
@@ -199,9 +198,7 @@ const de = {
 };
 const en = {
   fixedSchedule:
-    "Die vereinbarten Termine bleiben fest. Kursweite Terminänderungen koordiniert das Management.",
-  linkedSessions:
-    "This course schedule has dependent records. You can change its location and scope here.",
+    "Agreed dates stay fixed. Management coordinates changes to the course schedule.",
   linkedSessionCount:
     "Rescheduling keeps the existing course sessions and their count.",
   title: "Change requests",
@@ -232,6 +229,7 @@ const en = {
   event_emergency_day_released: "Sickness reported · teaching day released",
   newerEvents: "Newer entries",
   olderEvents: "Older entries",
+  moreWithdrawals: "Load more withdrawals",
   classLog: "Class log",
   intro:
     "Agree changes to confirmed assignments while retaining the original and its amendment history.",

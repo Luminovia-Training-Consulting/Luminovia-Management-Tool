@@ -38,9 +38,7 @@ export function DocumentAttachment({ documentId }: { documentId: string }) {
       <FileText size={18} />
       <div>
         <strong>{file.data.original_name}</strong>
-        <small>
-          {t(file.data.status === "clean" ? "clean" : file.data.status)}
-        </small>
+        <small>{t(file.data.status)}</small>
       </div>
       <Button
         type="button"

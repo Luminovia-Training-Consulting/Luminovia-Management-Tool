@@ -122,11 +122,28 @@ function open(path: string) {
             path="/accounting"
             element={<LegacyFinanceRoute to="/finance/accounting" />}
           />
+          <Route
+            path="/analytics"
+            element={<LegacyFinanceRoute to="/finance/analytics" />}
+          />
         </Routes>
       </MemoryRouter>
     </QueryClientProvider>,
   );
 }
+
+it.each([
+  { roles: ["management", "lecturer", "client"], heading: "Company analytics" },
+  { roles: ["management", "lecturer"], heading: "Analytics" },
+])(
+  "honors a legacy company report link only for current company roles",
+  async ({ roles, heading }) => {
+    state.roles = roles;
+    state.permissions = ["finance.manage"];
+    open("/analytics?scope=company");
+    expect(await screen.findByRole("heading", { name: heading })).toBeVisible();
+  },
+);
 
 it("opens company invoices by default and keeps lecturer finance out of the company workspace", async () => {
   state.roles = ["client"];

@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
-import { createHash, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import { quoteSql as q, withTestDatabase } from "./testing/database.mjs";
+import { seedAccountingEvidenceDocument } from "./testing/accounting-pdf.mjs";
 
 await withTestDatabase("accounting_credit_notes", async ({ sql, actor }) => {
   const [finance, secondFinance, teacher, manager, customer, org] = Array.from(
@@ -25,24 +26,10 @@ await withTestDatabase("accounting_credit_notes", async ({ sql, actor }) => {
       await actor(who, `select public.${name}(${args.join(",")})`),
     );
   }
-  async function pdf(owner, status = "clean", sameHash) {
-    const document = randomUUID(),
-      version = randomUUID(),
-      key = randomUUID();
-    const sha = sameHash ?? createHash("sha256").update(document).digest("hex");
-    await sql(`
-      insert into public.documents(id,owner_id,uploaded_by,scope,kind,original_name,mime_type,size_bytes,status,client_id)
-        values(${q(document)},${q(owner)},${q(owner)},'personal','material','Fictional evidence.pdf','application/pdf',100,${q(status)},${q(key)});
-      insert into public.document_versions(id,document_id,uploaded_by,client_id,version,object_path,original_name,mime_type,size_bytes,sha256,status)
-        values(${q(version)},${q(document)},${q(owner)},${q(key)},1,${q(owner + "/" + version)},'Fictional evidence.pdf','application/pdf',100,${q(sha)},${q(status)});
-      update public.documents set current_version_id=${q(version)} where id=${q(document)};
-    `);
-    return { document, version, sha };
-  }
   async function invoice(number) {
     const job = randomUUID(),
       claim = randomUUID(),
-      evidence = await pdf(finance);
+      evidence = await seedAccountingEvidenceDocument(sql, finance);
     await sql(`
       insert into public.jobs(id,title,customer_name,delivery_type,status,amount,total_amount,currency,rate_unit,terms)
         values(${q(job)},'Fictional contract','Fictional credit note customer','online','filled',50.00,50.00,'AUD','fixed_total','Confirmed fictional terms');
@@ -99,7 +86,7 @@ await withTestDatabase("accounting_credit_notes", async ({ sql, actor }) => {
     sql(
       `select to_jsonb(ledger) from private.claim_revenue_ledger ledger where claim_id=${q(original.claim)}`,
     );
-  const privatePdf = await pdf(finance);
+  const privatePdf = await seedAccountingEvidenceDocument(sql, finance);
   for (const who of [teacher, manager, customer]) {
     await assert.rejects(history(who), /42501/);
     await assert.rejects(register(who, payload(privatePdf)), /42501/);
@@ -144,22 +131,30 @@ await withTestDatabase("accounting_credit_notes", async ({ sql, actor }) => {
     );
   }
   await assert.rejects(
-    register(finance, payload(await pdf(finance, "quarantined"))),
+    register(
+      finance,
+      payload(await seedAccountingEvidenceDocument(sql, finance, "quarantined")),
+    ),
     /42501/,
   );
   await assert.rejects(
-    register(finance, payload(await pdf(secondFinance))),
+    register(
+      finance,
+      payload(await seedAccountingEvidenceDocument(sql, secondFinance)),
+    ),
     /42501/,
   );
   await assert.rejects(register(finance, payload(original.evidence)), /42501/);
   await assert.rejects(
     register(
       finance,
-      payload(await pdf(finance, "clean", original.evidence.sha)),
+      payload(
+        await seedAccountingEvidenceDocument(sql, finance, "clean", original.evidence.sha),
+      ),
     ),
     /cannot be reused/,
   );
-  const attached = await pdf(finance);
+  const attached = await seedAccountingEvidenceDocument(sql, finance);
   const course = randomUUID(),
     template = randomUUID();
   await sql(`
@@ -221,13 +216,18 @@ await withTestDatabase("accounting_credit_notes", async ({ sql, actor }) => {
   await assert.rejects(
     register(
       finance,
-      payload(await pdf(finance), { reference: "fictional cr-01" }),
+      payload(await seedAccountingEvidenceDocument(sql, finance), {
+        reference: "fictional cr-01",
+      }),
       randomUUID(),
       other.id,
     ),
     /23505/,
   );
-  const jobs = await Promise.all([pdf(finance), pdf(secondFinance)]);
+  const jobs = await Promise.all([
+    seedAccountingEvidenceDocument(sql, finance),
+    seedAccountingEvidenceDocument(sql, secondFinance),
+  ]);
   const attempts = await Promise.allSettled(
     jobs.map((file, index) =>
       register(

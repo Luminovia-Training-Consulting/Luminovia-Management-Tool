@@ -9,14 +9,11 @@ export function messageDay(iso: string, zone: string): string {
   return day;
 }
 
-/** The full local date avoids ambiguous labels across month and year boundaries. */
-export function messageDayLabel(
-  iso: string,
-  zone: string,
-  language: string,
-): string {
-  return new Intl.DateTimeFormat(language, {
+/** Format all separators in the same display zone and locale with one ICU formatter. */
+export function messageDayLabelFormatter(zone: string, language: string) {
+  const formatter = new Intl.DateTimeFormat(language, {
     dateStyle: "full",
     timeZone: zone,
-  }).format(new Date(iso));
+  });
+  return (iso: string) => formatter.format(new Date(iso));
 }

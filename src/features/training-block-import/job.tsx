@@ -770,7 +770,6 @@ function TrainingBlockReplacement({
         <ManualAssignment
           jobId={jobId}
           version={version}
-          published={false}
           replacement={{ claimId: claim.id, lecturer: claim.lecturer_name }}
         />
       </div>

@@ -43,8 +43,14 @@ const ownedTemplate = (value) => {
     return value;
 };
 
-/** Streams SQL to psql in the caller's validated container and owned database. */
-function containerSql(container, database, {verbose = false} = {}) {
+/** Streams SQL to psql in a permitted local test container and owned database. */
+export function containerSql(container, database, {verbose = false} = {}) {
+    if (
+        !/^supabase_db_luminovia-portal(?:-test(?:-[a-zA-Z0-9_-]+)?)?$/.test(container)
+    )
+        throw new Error(
+            "Only the named local portal database container is permitted.",
+        );
     return (text, target = database) =>
         new Promise((resolve, reject) => {
             const child = spawn(

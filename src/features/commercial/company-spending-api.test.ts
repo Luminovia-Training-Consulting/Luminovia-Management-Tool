@@ -1,25 +1,80 @@
+/** Keep every browser page inside the same native company-local reporting window. */
 import { QueryClient } from "@tanstack/react-query";
-import { expect, it, vi } from "vitest";
-import { companyMonthlySpendingQuery, commissionKeys } from "./commission-api";
+import { afterEach, expect, it, vi } from "vitest";
+import {
+  companyMonthlySpendingQuery,
+  commissionKeys,
+  type CompanyMonthlySpending,
+} from "./commission-api";
 
 const rpc = vi.hoisted(() => vi.fn());
 vi.mock("../../lib/supabase", () => ({ db: () => ({ rpc }) }));
 
-it("requests only the company-scoped gross projection with an actor-bound cache key", async () => {
-  const abortSignal = vi.fn().mockResolvedValueOnce({
-    data: [{ organisation_id: "own", gross_amount: 100 }],
-    error: null,
-  });
-  rpc.mockReturnValueOnce({ abortSignal });
-  const query = companyMonthlySpendingQuery("actor", "own");
-  expect(query.queryKey).toEqual(
-    commissionKeys.monthlySpending("actor", "own"),
+afterEach(() => {
+  vi.useRealTimers();
+  rpc.mockReset();
+});
+
+it("pins the native reporting instant across pages, even when the browser clock advances", async () => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  const at = "2027-01-31T12:15:00.000Z";
+  vi.setSystemTime(new Date(at));
+  const dataset: CompanyMonthlySpending[] = Array.from(
+    { length: 251 },
+    (_, index) => ({
+      organisation_id: `company-${index}`,
+      organisation_name: `Fictional company ${index}`,
+      time_zone: "Pacific/Kiritimati",
+      currency: "EUR",
+      month_start: "2027-02-01",
+      gross_amount: index + 1,
+      claim_count: 1,
+    }),
   );
-  expect(await new QueryClient().fetchQuery(query)).toEqual([
-    { organisation_id: "own", gross_amount: 100 },
-  ]);
-  expect(rpc).toHaveBeenCalledWith("company_monthly_accepted_spending", {
-    p_organisation_id: "own",
+  const ranges = vi.fn();
+  const orders = vi.fn();
+  const aborts = vi.fn();
+  rpc.mockImplementation(() => {
+    let rows = dataset;
+    const request = {
+      order(column: string) {
+        orders(column);
+        return request;
+      },
+      range(from: number, to: number) {
+        ranges(from, to);
+        rows = dataset.slice(from, to + 1);
+        return request;
+      },
+      async abortSignal(signal: AbortSignal) {
+        aborts(signal);
+        vi.setSystemTime(new Date("2027-02-01T12:15:00Z"));
+        return { data: rows, error: null };
+      },
+    };
+    return request;
   });
-  expect(abortSignal).toHaveBeenCalledWith(expect.any(AbortSignal));
+  const query = companyMonthlySpendingQuery("actor", null);
+  expect(query.queryKey).toEqual(commissionKeys.monthlySpending("actor", null));
+  expect(await new QueryClient().fetchQuery(query)).toEqual(dataset);
+  expect(rpc.mock.calls).toEqual(
+    Array.from({ length: 2 }, () => [
+      "company_monthly_spending_window",
+      { p_organisation_id: null, p_as_of: at },
+    ]),
+  );
+  expect(ranges.mock.calls).toEqual([
+    [0, 249],
+    [250, 499],
+  ]);
+  expect(orders.mock.calls.slice(0, 4)).toEqual([
+    ["organisation_name"],
+    ["organisation_id"],
+    ["currency"],
+    ["month_start"],
+  ]);
+  expect(aborts.mock.calls).toEqual([
+    [expect.any(AbortSignal)],
+    [expect.any(AbortSignal)],
+  ]);
 });

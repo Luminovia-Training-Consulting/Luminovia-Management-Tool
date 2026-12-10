@@ -95,7 +95,6 @@ registerLearningTranslations({
   ltiReturnToTools: ["Zurück zu den Kurswerkzeugen", "Return to course tools"],
   ltiLaunchResource: ["{{title}} öffnen", "Launch {{title}}"],
   ltiWithdrawResource: ["{{title}} ausblenden", "Hide {{title}}"],
-  ltiWithdrawLink: ["Link ausblenden", "Hide link"],
   ltiDynamicTitle: [
     "Werkzeug dynamisch registrieren",
     "Register a tool dynamically",
@@ -127,7 +126,6 @@ registerLearningTranslations({
   ltiField_target_uri: ["Ziel-URL des Kurslinks", "Resource link target URL"],
   ltiEnabled: ["Für diesen Kurs freigeben", "Enable for this course"],
   ltiSave: ["Registrierung speichern", "Save registration"],
-  ltiLaunch: ["Externes Lernwerkzeug öffnen", "Open external learning tool"],
   ltiEmpty: [
     "Für diesen Kurs sind keine Lernwerkzeuge verfügbar.",
     "There are no learning tools available for this course.",

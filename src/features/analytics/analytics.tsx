@@ -47,11 +47,7 @@ import { ReportPanels } from "./report-panels";
 import { PersonalIncomeScenario } from "./personal-income-scenario";
 import { FinanceReportExport } from "./finance-report-export";
 import { financeReportSelectionSchema } from "./finance-report-selection";
-import {
-  analyticsScopes,
-  type AnalyticsAccess,
-  type AnalyticsCurrency,
-} from "./schema";
+import type { AnalyticsAccess, AnalyticsCurrency } from "./schema";
 import { PeriodForm, ReportingPeriodSelect } from "./report-ui";
 import "./i18n";
 import "./lecturer-finance-i18n";
@@ -63,16 +59,15 @@ const lecturerFinancePath = `${staffAnalyticsPath}?view=lecturer`;
 function AnalyticsView({
   actor,
   access,
-  fixedScope,
+  scope,
   exportBoundary,
 }: {
   actor: string;
   access: AnalyticsAccess;
-  fixedScope?: FinanceScope;
+  scope: FinanceScope;
   exportBoundary?: string | null;
 }) {
   const { t, i18n } = useTranslation("analytics");
-  const [searchParams, setSearchParams] = useSearchParams();
   const { state } = useLocation();
   const outlet = useOutletContext<FinanceWorkspaceOutlet | null>();
   const exportsOnly = exportBoundary !== undefined;
@@ -81,10 +76,9 @@ function AnalyticsView({
     exportsOnly &&
     saved.success &&
     saved.data.actor === actor &&
-    saved.data.scope === fixedScope
+    saved.data.scope === scope
       ? saved.data
       : undefined;
-  const requestedScope = searchParams.get("scope");
   const [companyId, setCompanyId] = useState(
     initial?.scope === "company" ? (initial.organisation ?? "") : "",
   );
@@ -102,13 +96,7 @@ function AnalyticsView({
   );
   const [currency, setCurrency] = useState<AnalyticsCurrency>("EUR");
   const companies = access.organisations.filter((item) => item.company);
-  const scopes = analyticsScopes.filter(
-    (scope) =>
-      (!fixedScope || fixedScope === scope) &&
-      (scope === "company" ? companies.length > 0 : access[scope]),
-  );
-  const defaultScope = scopes.includes("staff") ? "staff" : scopes[0];
-  const scope = scopes.find((item) => item === requestedScope) ?? defaultScope;
+  const allowed = scope === "company" ? companies.length > 0 : access[scope];
   const company = companyId
     ? companies.find(({ id }) => id === companyId)
     : companies[0];
@@ -136,7 +124,7 @@ function AnalyticsView({
     (scope === "staff" && Boolean(staffCompanyId) && !staffCompany);
   const reportQuery = analyticsReportQuery(
     actor,
-    scope ?? "personal",
+    scope,
     organisation ?? null,
     period,
   );
@@ -145,9 +133,9 @@ function AnalyticsView({
     enabled:
       !exportsOnly &&
       !unavailableCompany &&
-      Boolean(scope && analyticsUntil(period)),
+      Boolean(allowed && analyticsUntil(period)),
   });
-  if (!scope) return <p className="panel">{t("unavailable")}</p>;
+  if (!allowed) return <p className="panel">{t("unavailable")}</p>;
   const reportScope = unavailableCompany
     ? t("financeJsonCompanyUnavailable")
     : scope === "company"
@@ -194,33 +182,6 @@ function AnalyticsView({
         }
       >
         <div className="analytics-filters">
-          {scopes.length > 1 && (
-            <Field id="analytics-scope" label={t("scope")}>
-              <select
-                value={scope}
-                onChange={(event) => {
-                  setPreset("around");
-                  setCustomPeriod(null);
-                  setChoosingCustomDates(false);
-                  resetDateForm((version) => version + 1);
-                  setSearchParams(
-                    (previous) => {
-                      const next = new URLSearchParams(previous);
-                      next.set("scope", event.target.value);
-                      return next;
-                    },
-                    { replace: true },
-                  );
-                }}
-              >
-                {scopes.map((item) => (
-                  <option key={item} value={item}>
-                    {t(item)}
-                  </option>
-                ))}
-              </select>
-            </Field>
-          )}
           {scope === "company" && (
             <Field id="analytics-company" label={t("organisation")}>
               <select
@@ -428,7 +389,7 @@ export function FinanceAnalyticsExports({ scope }: { scope: FinanceScope }) {
         key={`${actor}:${boundary}`}
         actor={actor}
         access={access.data}
-        fixedScope={scope}
+        scope={scope}
         exportBoundary={boundary}
       />
     </section>
@@ -463,7 +424,7 @@ function LecturerFinanceView({
   );
 }
 
-export function AnalyticsPage({ scope }: { scope?: FinanceScope } = {}) {
+export function AnalyticsPage({ scope }: { scope: FinanceScope }) {
   const { t } = useTranslation();
   const { t: lecturerText } = useTranslation("lecturerFinance");
   const [params] = useSearchParams();
@@ -529,7 +490,7 @@ export function AnalyticsPage({ scope }: { scope?: FinanceScope } = {}) {
             key={actor}
             actor={actor}
             access={access.data}
-            fixedScope={scope}
+            scope={scope}
           />
         )
       ) : (

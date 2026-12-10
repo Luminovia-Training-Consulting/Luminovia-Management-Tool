@@ -145,28 +145,7 @@
   margin-top: auto;
 }
 
-.dashboard-count {
-  font-weight: 650;
-  font-size: 0.95rem;
-  margin: 0 0 14px;
-}
-
-.dashboard-unread {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 12px 0;
-  border-top: 1px solid var(--line);
-  font-size: 0.9rem;
-}
-
 /* Keep local widget errors and targeted retry visible without hiding the entire dashboard. */
-.dashboard-widget-error {
-  font-size: 0.86rem;
-  color: var(--muted);
-  margin-bottom: 12px;
-  line-height: 1.55;
-}
 
 .dashboard-matching-hint {
   font-size: 0.85rem;

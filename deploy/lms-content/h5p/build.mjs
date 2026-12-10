@@ -1,6 +1,6 @@
 /** Build a standalone static H5P origin from pinned upstream releases. */
 import { createHash } from "node:crypto";
-import { cp, mkdir, readFile, writeFile } from "node:fs/promises";
+import { cp, mkdir, mkdtemp, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Uint8ArrayReader, Uint8ArrayWriter, ZipReader } from "@zip.js/zip.js";
@@ -34,79 +34,119 @@ async function officialPackage(library, expectedHash) {
 const libraryFolder =
   /^(?:H5P(?:Editor)?\.[A-Za-z0-9]+|FontAwesome|jQuery\.ui)-\d+\.\d+$/;
 const safePart = /^[a-zA-Z0-9._-]+$/;
-const catalogue = new Set();
-const written = new Map();
-const testSample =
-  process.env.PORTAL_TEST_MODE === "1"
-    ? process.env.LUMINOVIA_H5P_BUILD_TEST_SAMPLE
-    : undefined;
-let verifiedSample;
-for (const [library, digest] of Object.entries(sources)) {
-  const bytes = await officialPackage(library, digest);
-  if (testSample && library === "H5P.TrueFalse") verifiedSample = bytes;
-  const zip = new ZipReader(new Uint8ArrayReader(bytes));
-  try {
-    for (const item of await zip.getEntries()) {
-      const parts = item.filename.split("/");
-      if (item.directory || !libraryFolder.test(parts[0]) || parts.length < 2)
-        continue;
-      if (
-        parts.some(
-          (part) => !safePart.test(part) || part === "." || part === "..",
+async function buildRuntime(output) {
+  const catalogue = new Set();
+  const written = new Map();
+  const testSample =
+    process.env.PORTAL_TEST_MODE === "1"
+      ? process.env.LUMINOVIA_H5P_BUILD_TEST_SAMPLE
+      : undefined;
+  let verifiedSample;
+  for (const [library, digest] of Object.entries(sources)) {
+    const bytes = await officialPackage(library, digest);
+    if (testSample && library === "H5P.TrueFalse") verifiedSample = bytes;
+    const zip = new ZipReader(new Uint8ArrayReader(bytes));
+    try {
+      for (const item of await zip.getEntries()) {
+        const parts = item.filename.split("/");
+        if (item.directory || !libraryFolder.test(parts[0]) || parts.length < 2)
+          continue;
+        if (
+          parts.some(
+            (part) => !safePart.test(part) || part === "." || part === "..",
+          )
         )
-      )
-        throw new Error(`Invalid filename in pinned H5P release ${library}`);
-      // No server or user-provided code enters this build directory.
-      if (
-        !/\.(?:js|css|json|png|jpe?g|gif|webp|svg|woff2?|ttf|eot|mp3|ogg|wav|txt|md|map)$/i.test(
-          item.filename,
+          throw new Error(`Invalid filename in pinned H5P release ${library}`);
+        // No server or user-provided code enters this build directory.
+        if (
+          !/\.(?:js|css|json|png|jpe?g|gif|webp|svg|woff2?|ttf|eot|mp3|ogg|wav|txt|md|map)$/i.test(
+            item.filename,
+          )
         )
-      )
-        continue;
-      const bytes = await item.getData(new Uint8ArrayWriter(), {
-        checkSignature: true,
-      });
-      const digest = createHash("sha256").update(bytes).digest("hex");
-      if (written.has(item.filename)) {
-        if (written.get(item.filename) !== digest)
-          throw new Error(`Conflicting pinned copies of ${item.filename}`);
-        continue;
+          continue;
+        const bytes = await item.getData(new Uint8ArrayWriter(), {
+          checkSignature: true,
+        });
+        const digest = createHash("sha256").update(bytes).digest("hex");
+        if (written.has(item.filename)) {
+          if (written.get(item.filename) !== digest)
+            throw new Error(`Conflicting pinned copies of ${item.filename}`);
+          continue;
+        }
+        if (parts.length === 2 && parts[1] === "library.json")
+          catalogue.add(parts[0]);
+        written.set(item.filename, digest);
+        const target = join(output, "libraries", ...parts);
+        await mkdir(dirname(target), { recursive: true });
+        await writeFile(target, bytes);
       }
-      if (parts.length === 2 && parts[1] === "library.json")
-        catalogue.add(parts[0]);
-      written.set(item.filename, digest);
-      const target = join(dist, "libraries", ...parts);
-      await mkdir(dirname(target), { recursive: true });
-      await writeFile(target, bytes);
+    } finally {
+      await zip.close();
     }
-  } finally {
-    await zip.close();
   }
+
+  await cp(player, join(output, "player"), { recursive: true });
+  for (const name of [
+    "index.html",
+    "launch.mjs",
+    "virtual-files.js",
+    "content-policy.mjs",
+    "serve.mjs",
+  ]) {
+    await cp(join(root, name), join(output, name));
+  }
+  const declared = JSON.parse(
+    await readFile(join(root, "library-catalogue.json"), "utf8"),
+  );
+  if (
+    JSON.stringify([...catalogue].sort()) !==
+      JSON.stringify(declared.installed) ||
+    declared.playable.some((name) => !catalogue.has(name))
+  )
+    throw new Error("Pinned library catalogue needs review");
+  await writeFile(join(output, "catalogue.json"), JSON.stringify(declared));
+  // Exercise the native upload using the exact bytes already verified by this
+  // build. Keep the archive out of the deployable content runtime.
+  if (testSample) await writeFile(testSample, verifiedSample, { mode: 0o600 });
+  return catalogue.size;
 }
 
-await cp(player, join(dist, "player"), { recursive: true });
-for (const name of [
-  "index.html",
-  "launch.mjs",
-  "virtual-files.js",
-  "content-policy.mjs",
-  "serve.mjs",
-]) {
-  await cp(join(root, name), join(dist, name));
+// Stage on the same filesystem so each complete tree can be renamed into place.
+const work = join(root, ".local");
+await mkdir(work, { recursive: true, mode: 0o700 });
+const stage = await mkdtemp(join(work, "h5p-build-"));
+const output = join(stage, "dist");
+const previous = join(stage, "previous");
+let retainPrevious = false;
+try {
+  const libraryCount = await buildRuntime(output);
+  try {
+    await rename(dist, previous);
+    retainPrevious = true;
+  } catch (error) {
+    if (error.code !== "ENOENT") throw error;
+  }
+  try {
+    await rename(output, dist);
+  } catch (error) {
+    if (retainPrevious) {
+      try {
+        await rename(previous, dist);
+        retainPrevious = false;
+      } catch (restoreError) {
+        throw new AggregateError(
+          [error, restoreError],
+          `H5P runtime replacement failed. Prior output remains in ${previous}`,
+          { cause: restoreError },
+        );
+      }
+    }
+    throw error;
+  }
+  retainPrevious = false;
+  console.log(
+    `Built trusted H5P runtime and ${libraryCount} pinned libraries in ${dist}`,
+  );
+} finally {
+  if (!retainPrevious) await rm(stage, { recursive: true, force: true });
 }
-const declared = JSON.parse(
-  await readFile(join(root, "library-catalogue.json"), "utf8"),
-);
-if (
-  JSON.stringify([...catalogue].sort()) !==
-    JSON.stringify(declared.installed) ||
-  declared.playable.some((name) => !catalogue.has(name))
-)
-  throw new Error("Pinned library catalogue needs review");
-await writeFile(join(dist, "catalogue.json"), JSON.stringify(declared));
-// Exercise the native upload using the exact bytes already verified by this
-// build. Keep the archive out of the deployable content runtime.
-if (testSample) await writeFile(testSample, verifiedSample, { mode: 0o600 });
-console.log(
-  `Built trusted H5P runtime and ${catalogue.size} pinned libraries in ${dist}`,
-);

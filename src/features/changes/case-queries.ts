@@ -1,6 +1,7 @@
 /** Read source records for the request desk under the existing assignment and withdrawal access rules. */
-import { queryOptions } from "@tanstack/react-query";
+import { infiniteQueryOptions, queryOptions } from "@tanstack/react-query";
 import { z } from "zod";
+import { throwPagedReadError } from "../../lib/paged-read";
 import { db } from "../../lib/supabase";
 
 const uuid = z.uuid();
@@ -22,6 +23,11 @@ const withdrawalItem = z.object({
   resolved_at: instant.nullable(),
   can_review: z.boolean(),
 });
+const withdrawalCaseCursor = z.object({ at: instant, id: uuid });
+const withdrawalCasePage = z.object({
+  items: z.array(withdrawalItem).max(200),
+  next_cursor: withdrawalCaseCursor.nullable(),
+});
 const lifecycleTypes = [
   "cancelled",
   "substituted_out",
@@ -42,17 +48,26 @@ const upcomingAssignment = z.object({
   jobs: z.object({ title: z.string(), time_zone: z.string() }),
 });
 
-/** The same RPC as the per-job panel, requesting its bounded cross-job projection. */
-export const withdrawalCasesQuery = (actor: string) =>
-  queryOptions({
-    queryKey: ["assignment-withdrawals", actor, "cases"],
-    queryFn: async ({ signal }) => {
-      const { data, error } = await db()
-        .rpc("assignment_withdrawals", { p_job_id: null })
+/** Page each desk view independently before expanding its visible withdrawals. */
+export const withdrawalCasesQuery = (actor: string, history: boolean) =>
+  infiniteQueryOptions({
+    queryKey: ["assignment-withdrawals", actor, "cases", history],
+    queryFn: async ({ signal, pageParam }) => {
+      const { data, error, status } = await db()
+        .rpc("assignment_withdrawal_cases", {
+          p_history: history,
+          ...(pageParam && {
+            p_after_at: pageParam.at,
+            p_after_id: pageParam.id,
+          }),
+        })
         .abortSignal(signal);
-      if (error) throw error;
-      return z.object({ items: z.array(withdrawalItem) }).parse(data).items;
+      signal.throwIfAborted();
+      if (error) throwPagedReadError(error, status);
+      return withdrawalCasePage.parse(data);
     },
+    initialPageParam: null as z.infer<typeof withdrawalCaseCursor> | null,
+    getNextPageParam: (page) => page.next_cursor,
     staleTime: 15000,
     retry: false,
   });

@@ -103,6 +103,7 @@ import {
 import {
   buildingBlockPlanningQuery,
   companyCourseAssignmentsQuery,
+  companyCourseDetailQuery,
   type CourseRun,
   orgQuery,
   runsQuery,
@@ -471,6 +472,7 @@ export function CoursesPage() {
   const [planningOpen, setPlanningOpen] = useState(false);
   const searchField = useRef<HTMLInputElement>(null);
   const planningToggle = useRef<HTMLButtonElement>(null);
+  const restorePlanningFocus = useRef(false);
   const deferredSearch = useDeferredValue(search);
   const needle = useMemo(
     () => deferredSearch.trim().toLowerCase(),
@@ -510,10 +512,12 @@ export function CoursesPage() {
   const courseJsonImportRoute =
     (canTransferJson || canImportCompanyJson) &&
     params.get("courseJson") === "import";
+  const offerRunId = scopeReady && canPrepareOffer ? params.get("offer") : null;
   const showPlanning = planningOpen || courseJsonImportRoute;
 
   /** Remove the direct import link and return keyboard focus to the planning control. */
   function dismissJsonImportRoute() {
+    restorePlanningFocus.current = true;
     setParams(
       (current) => {
         const updated = new URLSearchParams(current);
@@ -522,7 +526,6 @@ export function CoursesPage() {
       },
       { replace: true },
     );
-    requestAnimationFrame(() => planningToggle.current?.focus());
   }
   const creatorText = useTranslation("courseCreator").t;
   const creatorRoute = params.get("creator");
@@ -600,7 +603,10 @@ export function CoursesPage() {
     companyOnlyCatalogue,
     teachingCourseList,
   );
+  // Company cards carry a summary. Read fresh exact details before opening
+  // an editor or presenting content from any previously visible run.
   const listedRun =
+    !companyOnlyCatalogue &&
     linkedRunRoute &&
     client.getQueryState(catalogue.queryKey)?.status === "success"
       ? client
@@ -610,24 +616,30 @@ export function CoursesPage() {
   const readLinkedRun =
     scopeReady && online && Boolean(linkedRunId) && !listedRun;
   const linkedRun = useQuery({
-    ...runsQuery(
-      actor,
-      canPrepareOffer,
-      true,
-      teachingCourseList,
-      linkedRunId ?? null,
-    ),
+    ...(companyOnlyCatalogue
+      ? companyCourseDetailQuery(actor, linkedRunId ?? null)
+      : runsQuery(
+          actor,
+          canPrepareOffer,
+          true,
+          teachingCourseList,
+          linkedRunId ?? null,
+        )),
     enabled: readLinkedRun,
     gcTime: 0,
     retry: false,
   });
-  const waitingForLinkedRun = readLinkedRun && linkedRun.isPending;
+  const checkingCompanyRun =
+    companyOnlyCatalogue && !linkedRun.isFetchedAfterMount;
+  const waitingForLinkedRun =
+    readLinkedRun &&
+    (linkedRun.isPending || (checkingCompanyRun && linkedRun.isFetching));
   const linkedRunData = useMemo(
     () =>
-      linkedRun.isSuccess
+      linkedRun.isSuccess && !checkingCompanyRun
         ? linkedRun.data.find(({ id }) => id === linkedRunId)
         : undefined,
-    [linkedRun.data, linkedRun.isSuccess, linkedRunId],
+    [checkingCompanyRun, linkedRun.data, linkedRun.isSuccess, linkedRunId],
   );
   // A read-only bookmark owns its exact projection. Start the larger
   // directories when the reader returns to the list or opens a planning form.
@@ -646,7 +658,23 @@ export function CoursesPage() {
     !params.has("template") &&
     !courseJsonImportRoute,
   );
-  const catalogueReadyToLoad = !waitingForLinkedRun && !viewingLinkedRun;
+  // The offer reads its own run and pricing. A direct JSON import only needs
+  // the available destination companies until the reader returns to the list.
+  const openingCatalogueTool = Boolean(
+    (offerRunId || (online && courseJsonImportRoute)) &&
+    !linkedRunRoute &&
+    !creatorId &&
+    !calendarPlan &&
+    !params.has("editSeries") &&
+    !params.has("startCompanyCourse") &&
+    !params.has("template") &&
+    runEdit === undefined &&
+    templateEdit === undefined,
+  );
+  const importNeedsOrganisations =
+    openingCatalogueTool && courseJsonImportRoute && manage;
+  const catalogueReadyToLoad =
+    !waitingForLinkedRun && !viewingLinkedRun && !openingCatalogueTool;
   const runs = useQuery({
     ...catalogue,
     enabled: scopeReady && needsRuns && catalogueReadyToLoad,
@@ -661,7 +689,8 @@ export function CoursesPage() {
     enabled:
       scopeReady &&
       needsOrganisationDirectory &&
-      (catalogueReadyToLoad ||
+      (importNeedsOrganisations ||
+        catalogueReadyToLoad ||
         (viewingLinkedRun &&
           canPrepareOffer &&
           (!linkedRunData?.organisations ||
@@ -718,7 +747,7 @@ export function CoursesPage() {
     !isDatabasePermissionDenied(linkedRun.error);
   const blockPlanning = useQuery({
     ...buildingBlockPlanningQuery(actor),
-    enabled: manage && tab === "templates",
+    enabled: manage && tab === "templates" && !openingCatalogueTool,
   });
   const batchSize = 24;
   const listKey = JSON.stringify(
@@ -736,25 +765,29 @@ export function CoursesPage() {
     setCourseView(next === "templates" ? { tab: next } : {});
   };
   const canCreateTemplate = manage || Boolean(templateCompany);
-  const templatesById = useMemo(() => {
-    if (!companyOnlyCatalogue)
-      return new Map(templates.data?.map((item) => [item.id, item]));
-    const visible = new Map<string, Template>();
-    for (const { course_templates: template } of runs.data ?? []) {
-      if (template) visible.set(template.id, template);
-    }
-    return visible;
-  }, [companyOnlyCatalogue, runs.data, templates.data]);
+  const templatesById = useMemo(
+    () =>
+      new Map(
+        companyOnlyCatalogue
+          ? []
+          : templates.data?.map((item) => [item.id, item]),
+      ),
+    [companyOnlyCatalogue, templates.data],
+  );
   const runAccents = useMemo(
     () => courseCardAccents(runs.data ?? []),
     [runs.data],
   );
-  const findTemplate = useCallback(
+  const findFullTemplate = useCallback(
     (run: CourseRun) =>
       run.course_templates ??
       templatesById.get(run.template_id) ??
       (linkedTemplate?.id === run.template_id ? linkedTemplate : undefined),
     [linkedTemplate, templatesById],
+  );
+  const findTemplate = useCallback(
+    (run: CourseRun) => run.course_template_summary ?? findFullTemplate(run),
+    [findFullTemplate],
   );
   const organisationsById = useMemo(
     () =>
@@ -860,10 +893,8 @@ export function CoursesPage() {
         : { run: draft.course_run_id },
     );
   };
-  const detail = requestedRun
-    ? listedRun || (readLinkedRun ? linkedRunData : undefined)
-    : undefined;
-  const detailTemplate = detail ? findTemplate(detail) : undefined;
+  const detail = requestedRun ? listedRun || linkedRunData : undefined;
+  const detailTemplate = detail ? findFullTemplate(detail) : undefined;
   // A compound company/lecturer account can also open a course it only teaches.
   const companyOwnsDetail = Boolean(
     companyViewer &&
@@ -1024,7 +1055,7 @@ export function CoursesPage() {
       : linkedRunForEdit?.archived_at
         ? undefined
         : linkedRunForEdit;
-  const editTemplate = editedRun && findTemplate(editedRun);
+  const editTemplate = editedRun && findFullTemplate(editedRun);
   const editorTemplates = manage ? (templates.data ?? []) : [];
   const editedAssignment = directAssignment(editedRun);
   const closeRunEditor = () => {
@@ -1037,7 +1068,6 @@ export function CoursesPage() {
     });
   };
 
-  const offerRunId = canPrepareOffer ? params.get("offer") : null;
   function closeOffer() {
     if (!offerRunId) return;
     setOfferToClose(undefined);
@@ -1078,7 +1108,33 @@ export function CoursesPage() {
   const libraryDetail = companyLibrary.data?.find(
     (template) => template.id === templateId && canManageTemplate(template),
   );
-  const runTemplateDetail = templatesById.get(templateId ?? "");
+  // A company can open a platform template through a visible course. Hydrate
+  // through that same run's exact RLS projection before showing its contents.
+  const platformTemplateRunId =
+    companyOnlyCatalogue &&
+    !company &&
+    tab === "runs" &&
+    templateId &&
+    !libraryDetail
+      ? runs.data?.find(
+          ({ course_template_summary: summary }) =>
+            summary?.id === templateId && !summary.owner_organisation_id,
+        )?.id
+      : undefined;
+  const platformTemplateRun = useQuery({
+    ...companyCourseDetailQuery(actor, platformTemplateRunId ?? null),
+    enabled: scopeReady && online && Boolean(platformTemplateRunId),
+  });
+  const platformTemplate =
+    platformTemplateRun.isSuccess && platformTemplateRun.isFetchedAfterMount
+      ? platformTemplateRun.data[0]?.course_templates
+      : undefined;
+  const runTemplateDetail = companyOnlyCatalogue
+    ? platformTemplate?.id === templateId &&
+      !platformTemplate.owner_organisation_id
+      ? platformTemplate
+      : undefined
+    : templatesById.get(templateId ?? "");
   const templateDetail = companyViewer
     ? (libraryDetail ??
       (!company && tab === "runs" && !runTemplateDetail?.owner_organisation_id
@@ -1502,14 +1558,32 @@ export function CoursesPage() {
   const cataloguePending = catalogueQueries.some(
     (query) => query && query.isPending,
   );
+  useEffect(() => {
+    if (courseJsonImportRoute || !restorePlanningFocus.current) return;
+    const frame = requestAnimationFrame(() => {
+      if (!planningToggle.current) return;
+      restorePlanningFocus.current = false;
+      planningToggle.current.focus();
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [catalogueError, cataloguePending, courseJsonImportRoute]);
+  const pageQueries = openingCatalogueTool
+    ? [importNeedsOrganisations && orgs]
+    : linkedRunId
+      ? []
+      : catalogueQueries;
   const retryCatalogue = () => {
     if (scopeReady)
-      for (const query of catalogueQueries)
+      for (const query of openingCatalogueTool ? pageQueries : catalogueQueries)
         if (query && query.isError) void query.refetch();
   };
   // Actor authority still gates the whole page. A valid deep link owns its own
   // loading state so a slow directory cannot delay or dismiss the course dialog.
-  if (roles.isError || permissions.isError || (!linkedRunId && catalogueError))
+  if (
+    roles.isError ||
+    permissions.isError ||
+    pageQueries.some((query) => query && query.isError)
+  )
     return (
       <>
         {savedDraftFeedback}
@@ -1525,7 +1599,7 @@ export function CoursesPage() {
   if (
     roles.isPending ||
     permissions.isPending ||
-    (!linkedRunId && cataloguePending)
+    pageQueries.some((query) => query && query.isPending)
   )
     return (
       <>
@@ -1630,7 +1704,10 @@ export function CoursesPage() {
       </Button>
     );
   };
-  const manageRunActions = (run: CourseRun, template: Template | undefined) => (
+  const manageRunActions = (
+    run: CourseRun,
+    template: Pick<Template, "title"> | undefined,
+  ) => (
     <>
       <Button
         variant="ghost"
@@ -1813,6 +1890,14 @@ export function CoursesPage() {
       />
       {waitingForLinkedRun && <Loading />}
       {failedLinkedRun && <ErrorState retry={() => void linkedRun.refetch()} />}
+      {platformTemplateRunId && online && platformTemplateRun.isPending && (
+        <Loading />
+      )}
+      {platformTemplateRunId &&
+        platformTemplateRun.isError &&
+        !isDatabasePermissionDenied(platformTemplateRun.error) && (
+          <ErrorState retry={() => void platformTemplateRun.refetch()} />
+        )}
       {unavailableRunLink && (
         <Notice kind="error">
           <span>{t("courseLinkUnavailable")}</span>
@@ -1982,17 +2067,18 @@ export function CoursesPage() {
                     </Button>
                   )}
                 </div>
-                {(manage ? tab === "runs" : Boolean(templateCompanyId)) && (
-                  <Suspense fallback={null}>
-                    <CourseCreatorDraftLibrary
-                      actor={actor}
-                      courseOnly={!manage}
-                      hideWhenEmpty
-                      onOpen={openCreator}
-                      onContinue={continueCreator}
-                    />
-                  </Suspense>
-                )}
+                {!openingCatalogueTool &&
+                  (manage ? tab === "runs" : Boolean(templateCompanyId)) && (
+                    <Suspense fallback={null}>
+                      <CourseCreatorDraftLibrary
+                        actor={actor}
+                        courseOnly={!manage}
+                        hideWhenEmpty
+                        onOpen={openCreator}
+                        onContinue={continueCreator}
+                      />
+                    </Suspense>
+                  )}
               </>
             )}
           </section>
@@ -2223,7 +2309,8 @@ export function CoursesPage() {
           }
         />
       )}
-      {catalogueError ? (
+      {openingCatalogueTool &&
+      (catalogueError || cataloguePending) ? null : catalogueError ? (
         <ErrorState retry={retryCatalogue} />
       ) : cataloguePending ? (
         <Loading />
@@ -2270,7 +2357,6 @@ export function CoursesPage() {
                   <CourseOfferTable
                     key={label}
                     heading={t(label)}
-                    showHeading={false}
                     rows={entries.slice(0, offerTableLimit).map(offerRow)}
                   />
                 ))}

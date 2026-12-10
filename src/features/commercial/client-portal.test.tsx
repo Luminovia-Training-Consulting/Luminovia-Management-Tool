@@ -12,10 +12,11 @@ import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { DateTime } from "luxon";
 import i18n from "../../lib/i18n";
 import { internalLmsAvailabilityKey } from "../learning/platform-lms-access";
 import { ClientPortalPage } from "./client-portal";
-import type { ClientRequest } from "./commission-api";
+import { commissionKeys, type ClientRequest } from "./commission-api";
 
 const mock = vi.hoisted(() => ({
   rpc: vi.fn(),
@@ -61,10 +62,10 @@ const companies = [
 const createdRequestId = "1b21da2f-8412-4c02-9494-83d6480fbd22";
 let queryClient: QueryClient;
 
-function response(data: unknown) {
+function response(data: unknown, error: { code: string } | null = null) {
   const result = Promise.resolve(data).then((value) => ({
     data: value,
-    error: null,
+    error,
   }));
   const request = Object.assign(result, {
     abortSignal: () => request,
@@ -72,6 +73,15 @@ function response(data: unknown) {
       mock.setHeader(name, value);
       return request;
     },
+  });
+  return request;
+}
+
+/** Use the fluent monthly transport so scoped chart tests exercise its real query builder. */
+function spendingResponse(data: unknown, error?: { code: string }) {
+  const request = Object.assign(response(data, error), {
+    order: () => request,
+    range: () => request,
   });
   return request;
 }
@@ -96,6 +106,8 @@ beforeEach(async () => {
         return response({ can_request: true, can_manage_gross: false });
       case "client_organisations":
         return response(companies);
+      case "company_monthly_spending_window":
+        return spendingResponse([]);
       case "installation_capabilities":
         return response({ edition: "internal", lms_available: true });
       case "company_lms_activation":
@@ -586,4 +598,72 @@ it("requires a company choice across memberships and omits pricing for company-o
   });
   expect(request.p_payload).not.toHaveProperty("gross_amount");
   expect(request.p_payload).not.toHaveProperty("gross_total_amount");
+});
+
+it("hides prior monthly fees when the current company check is denied", async () => {
+  const defaults = mock.rpc.getMockImplementation()!;
+  let permitted = true;
+  const month = DateTime.now()
+    .setZone("Europe/Berlin")
+    .startOf("month")
+    .toISODate();
+  mock.rpc.mockImplementation((name: string, args: unknown) => {
+    if (name !== "company_monthly_spending_window") return defaults(name, args);
+    if (!permitted) return spendingResponse(null, { code: "42501" });
+    return spendingResponse([
+      {
+        organisation_id: companies[0].id,
+        organisation_name: companies[0].name,
+        time_zone: "Europe/Berlin",
+        currency: "EUR",
+        month_start: month,
+        gross_amount: 250,
+        claim_count: 1,
+      },
+    ]);
+  });
+  openPortal();
+  const heading = "Angenommene Auftragssummen pro Monat";
+  expect(await screen.findByRole("heading", { name: heading })).toBeVisible();
+  const key = commissionKeys.monthlySpending(mock.session.user.id, null);
+  permitted = false;
+  await act(async () => queryClient.refetchQueries({ queryKey: key }));
+  expect(queryClient.getQueryState(key)?.status).toBe("error");
+  expect(queryClient.getQueryData(key)).toBeDefined();
+  await waitFor(() =>
+    expect(screen.queryByRole("heading", { name: heading })).toBeNull(),
+  );
+});
+
+it("pages request cards and searches the complete loaded request list", async () => {
+  const defaults = mock.rpc.getMockImplementation()!;
+  const requests = Array.from({ length: 14 }, (_, index) => ({
+    ...linkedEnquiry,
+    id: `example-request-${index + 1}`,
+    title: `Fiktive Anfrage ${index + 1}`,
+    job_id: null,
+  }));
+  mock.rpc.mockImplementation((name: string, args: unknown) =>
+    name === "client_requests" ? response(requests) : defaults(name, args),
+  );
+  const user = userEvent.setup();
+  openPortal();
+  const more = () =>
+    screen.getByRole("button", { name: "Weitere Anfragen anzeigen" });
+  const result = () =>
+    screen.queryByRole("heading", { name: "Fiktive Anfrage 14" });
+  const search = await screen.findByRole("searchbox", {
+    name: "Anfragen suchen",
+  });
+  await screen.findByRole("heading", { name: "Fiktive Anfrage 12" });
+  expect(result()).toBeNull();
+  await user.type(search, "14");
+  expect(result()).toBeVisible();
+  await user.clear(search);
+  expect(result()).toBeNull();
+  await user.click(more());
+  expect(result()).toBeVisible();
+  expect(
+    screen.queryByRole("button", { name: "Weitere Anfragen anzeigen" }),
+  ).toBeNull();
 });

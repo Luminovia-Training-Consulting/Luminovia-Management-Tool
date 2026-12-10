@@ -4,6 +4,7 @@
 import { useState } from "react";
 import {
   Link,
+  useLocation,
   useNavigate,
   useParams,
   useSearchParams,
@@ -1138,6 +1139,7 @@ export function ChangeRequestsPage() {
   const lmsAvailable = !portalInternalEdition || lmsAvailability === true;
   const companyText = useTranslation("companyAssignmentChanges").t;
   const actor = session!.user.id;
+  const { key: locationKey } = useLocation();
   const history = params.get("view") === "history";
   const initialClaim = params.get("claim") ?? undefined;
   const initialJob = params.get("job");
@@ -1147,6 +1149,12 @@ export function ChangeRequestsPage() {
   const [savingDraft, setSavingDraft] = useState(false);
   const [startingCancellation, setStartingCancellation] = useState(false);
   const [needCaseCandidates, setNeedCaseCandidates] = useState(false);
+  const [companyDraftLocation, setCompanyDraftLocation] = useState<string>();
+  if (
+    companyDraftLocation !== undefined &&
+    companyDraftLocation !== locationKey
+  )
+    setCompanyDraftLocation(undefined);
   const changes = useQuery(changesQuery(actor, id, history));
   const roles = useQuery({
     ...userRolesQuery(actor),
@@ -1160,7 +1168,10 @@ export function ChangeRequestsPage() {
     permissions.isSuccess && permissions.data.includes("jobs.manage");
   const canTeach = roles.isSuccess && hasTeachingRole(roles.data);
   const hasCompanyRole = roles.isSuccess && roles.data.includes("client");
-  const discoveringCompany = !id && !history && hasCompanyRole;
+  const canStartCompany =
+    !id && !history && hasCompanyRole && permissions.isSuccess && !canManage;
+  const startingCompany =
+    canStartCompany && !requestedDraft && companyDraftLocation === locationKey;
   const candidates = useQuery({
     ...changeCandidatesQuery(
       actor,
@@ -1168,10 +1179,10 @@ export function ChangeRequestsPage() {
     ),
     enabled:
       online &&
-      (edit === null ||
-        requestedDraft ||
-        needCaseCandidates ||
-        (changes.isSuccess && discoveringCompany)),
+      (requestedDraft ||
+        (!id &&
+          !history &&
+          (edit === null || needCaseCandidates || startingCompany))),
   });
   const records = changes.isSuccess ? changes.data : [];
   const selected = id ? records[0] : undefined;
@@ -1196,6 +1207,10 @@ export function ChangeRequestsPage() {
     (change) => finishedChanges.has(change.status) === history,
   );
   function selectView(showHistory: boolean) {
+    setCompanyDraftLocation(undefined);
+    setEdit(undefined);
+    setStartingCancellation(false);
+    setNeedCaseCandidates(false);
     setParams(showHistory ? { view: "history" } : {});
   }
   const draftOptions =
@@ -1228,14 +1243,22 @@ export function ChangeRequestsPage() {
       : undefined;
   const canStartLegacy =
     roles.isSuccess &&
-    (canManage || canTeach || (hasCompanyRole && legacyOptions.length > 0)) &&
-    (!discoveringCompany || candidates.isSuccess);
+    (canManage ||
+      canTeach ||
+      (hasCompanyRole &&
+        companyOptions.length > 0 &&
+        legacyOptions.length > 0));
+  const openCompanyDraft =
+    matchingCompany || (startingCompany && companyDraftOptions.length > 0);
+  const openCompanyFallback =
+    startingCompany && candidates.isSuccess && !companyDraftOptions.length;
   const draftOpen =
-    (changes.isSuccess && edit !== undefined) ||
+    (changes.isSuccess && (edit !== undefined || openCompanyFallback)) ||
     (requestedDraft &&
       !matchingCompany &&
       (!candidates.isSuccess || matchingLegacy !== undefined));
   function closeDraft() {
+    setCompanyDraftLocation(undefined);
     setEdit(undefined);
     setStartingCancellation(false);
     if (requestedDraft || initialClaim || initialJob) {
@@ -1268,11 +1291,31 @@ export function ChangeRequestsPage() {
               <RefreshCw size={17} aria-hidden="true" />
               {t("refresh")}
             </Button>
-            {(changes.isSuccess || matchingCompany) && !id && !history && (
+            {changes.isSuccess && canStartCompany && !requestedDraft && (
+              <Button
+                type="button"
+                variant="secondary"
+                disabled={!online}
+                aria-busy={startingCompany && candidates.isFetching}
+                onClick={() => {
+                  if (startingCompany && candidates.isFetching) return;
+                  if (startingCompany && candidates.isError) {
+                    void candidates.refetch();
+                  } else {
+                    setCompanyDraftLocation(locationKey);
+                  }
+                }}
+              >
+                <GitCompareArrows size={17} aria-hidden="true" />
+                {companyText("title")}
+              </Button>
+            )}
+            {openCompanyDraft && (
               <CompanyAssignmentChangeLauncher
                 candidates={companyDraftOptions}
                 initialClaim={matchingCompany ? initialClaim : undefined}
-                routeOpen={matchingCompany}
+                routeOpen
+                hideTrigger
                 onRouteClose={closeDraft}
               />
             )}
@@ -1288,6 +1331,7 @@ export function ChangeRequestsPage() {
                     (requestedDraft && !matchingLegacy)
                   }
                   onClick={() => {
+                    setCompanyDraftLocation(undefined);
                     setStartingCancellation(false);
                     setEdit(null);
                   }}
@@ -1608,6 +1652,7 @@ export function ChangeRequestsPage() {
                   online &&
                   (!candidates.isSuccess || cancellable.length)
                     ? () => {
+                        setCompanyDraftLocation(undefined);
                         setStartingCancellation(true);
                         setEdit(null);
                       }
@@ -1678,7 +1723,8 @@ export function ChangeRequestsPage() {
               )}
             </section>
           )}
-          {discoveringCompany && candidates.isError && !requestedDraft && (
+          {startingCompany && candidates.isPending && <Loading />}
+          {startingCompany && candidates.isError && (
             <ErrorState retry={() => void candidates.refetch()} />
           )}
           <AssignmentCaseLog
@@ -1724,6 +1770,7 @@ export function ChangeRequestsPage() {
               onSavingChange={setSavingDraft}
               onDone={(change) => {
                 if (change) {
+                  setCompanyDraftLocation(undefined);
                   setEdit(undefined);
                   setStartingCancellation(false);
                   void navigate(`/changes/${change}`);

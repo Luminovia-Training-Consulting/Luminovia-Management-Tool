@@ -393,9 +393,9 @@ function AccountsDirectory({
       });
     },
     onSuccess: async () => {
-      await cache.invalidateQueries();
       setConfirm(false);
       setSelected(null);
+      await cache.invalidateQueries();
     },
   });
   const roleRefresh = useMutation({
@@ -618,8 +618,6 @@ function AccountsDirectory({
         <details className="account-directory-invite">
           <summary>{t("invite")}</summary>
           <InviteForm
-            allRoles
-            embedded
             canAssignRoles={canAssign}
             canCreateOrganisations={canManageCompanies}
           />
@@ -787,6 +785,7 @@ function AccountsDirectory({
       )}
       <Dialog
         open={selected !== null}
+        wide
         closeDisabled={rolesBusy || link.isPending}
         onOpenChange={(value) => {
           if (!value && !rolesBusy && !link.isPending) setSelected(null);

@@ -169,6 +169,99 @@ afterEach(() => {
 });
 
 describe("connected private support desk", () => {
+  it("loads the personal inbox independently of the ticket form context", async () => {
+    const original = state.rpc.getMockImplementation()!;
+    let finish!: (value: unknown) => void;
+    const contextRequest = new Promise((resolve) => {
+      finish = resolve;
+    });
+    state.rpc.mockImplementation((name, ...args) =>
+      name === "support_context"
+        ? Object.assign(contextRequest, { abortSignal: () => contextRequest })
+        : original(name, ...args),
+    );
+    mount("/support");
+    expect(
+      await screen.findByText("Hier sind noch keine Supporttickets."),
+    ).toBeVisible();
+    expect(state.rpc).not.toHaveBeenCalledWith("support_context");
+
+    const user = userEvent.setup();
+    await user.click(
+      screen.getByRole("button", { name: "Supportticket erstellen" }),
+    );
+    const dialog = within(screen.getByRole("dialog"));
+    expect(
+      state.rpc.mock.calls.filter(([name]) => name === "support_context"),
+    ).toHaveLength(1);
+    expect(dialog.getByRole("status")).toBeInTheDocument();
+
+    await act(() => finish({ data: null, error: { code: "503" } }));
+    expect(await dialog.findByRole("alert")).toBeInTheDocument();
+    await user.click(dialog.getByRole("button", { name: "Schließen" }));
+    expect(
+      screen.getByText("Hier sind noch keine Supporttickets."),
+    ).toBeVisible();
+    expect(
+      state.rpc.mock.calls.filter(([name]) => name === "support_inbox"),
+    ).toHaveLength(1);
+  });
+
+  it("clears an applied filter and its cursor when navigating to the unfiltered inbox", async () => {
+    const original = state.rpc.getMockImplementation()!;
+    state.rpc.mockImplementation((name, params) =>
+      name === "support_inbox"
+        ? response({
+            items: [
+              {
+                ...ticket,
+                title: params.p_before_id
+                  ? "Fictional later page"
+                  : "Fictional first page",
+              },
+            ],
+            has_more: !params.p_before_id,
+            next_cursor: params.p_before_id
+              ? null
+              : { id, at: ticket.updated_at },
+          })
+        : original(name, params),
+    );
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    clients.push(client);
+    const router = createMemoryRouter(
+      [{ path: "/support", element: <SupportDeskPage /> }],
+      { initialEntries: ["/support?q=Printer&status=in_progress"] },
+    );
+    render(
+      <QueryClientProvider client={client}>
+        <RouterProvider router={router} />
+      </QueryClientProvider>,
+    );
+    const user = userEvent.setup();
+    await user.click(
+      await screen.findByRole("button", { name: "Ältere Tickets" }),
+    );
+    await screen.findByRole("link", { name: "Fictional later page" });
+    await act(() => router.navigate("/support"));
+    expect(
+      await screen.findByRole("link", { name: "Fictional first page" }),
+    ).toBeVisible();
+    expect(state.rpc).toHaveBeenLastCalledWith(
+      "support_inbox",
+      expect.objectContaining({
+        p_search: "",
+        p_status: "",
+        p_before_id: null,
+      }),
+    );
+    await user.click(screen.getByText("Filter", { exact: true }));
+    expect(screen.getByRole("searchbox")).toHaveValue("");
+    expect(screen.getByRole("combobox", { name: "Status" })).toHaveValue("");
+  });
+
   it("renders authored text literally and withholds staff-only actions from ordinary requesters", async () => {
     const { container } = mount();
     expect(

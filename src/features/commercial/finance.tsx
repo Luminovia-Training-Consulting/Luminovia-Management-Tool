@@ -1916,7 +1916,7 @@ export function FinancePage({
             <ExpensesPanel actor={actor} zone={zone} manager={manager} />
           </Suspense>
         )}
-        {scope === "staff" && <RevenuePanel collapsible />}
+        {scope === "staff" && <RevenuePanel />}
         {mayRead && trendQuery.isSuccess && (
           <FinanceTrendChart
             earnings={earnings.data}

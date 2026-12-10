@@ -6,7 +6,6 @@ import { SessionScroll } from "../../components/session-scroll";
 import { templatePlanningBudgetQuery } from "../operations/data";
 import type { CourseTemplatePlanningBudget } from "../operations/course-building-block-schema";
 import { currencyCodes } from "../../lib/currencies.ts";
-import { useRequestKey } from "../../lib/request-key";
 import { PublishOfferDraft } from "../jobs/publish-draft";
 import { checkJobSessions, resolveJobSessions } from "../jobs/session-schedule";
 import {
@@ -161,11 +160,9 @@ function sessionFieldError(error?: FieldError) {
 function JobForm({
   courseRun: initialSource,
   draft,
-  onNewDraft,
 }: {
   courseRun?: CourseOfferSource;
-  draft?: OfferDraftEditor;
-  onNewDraft?: () => void;
+  draft: OfferDraftEditor;
 }) {
   // Keep the reviewed source stable while editing money. A background refetch
   // must not silently replace the schedule or bypass the server revision check.
@@ -216,10 +213,10 @@ function JobForm({
   const scopedPricing = Boolean(pricing.data?.can_manage_own_course_pricing);
   const canSetShare = fullFinance || scopedPricing;
   const [dailyShareInput, setDailyShareInput] = useState<string | null>(
-    draft?.restored?.values.platform_daily_amount ?? null,
+    draft.restored?.values.platform_daily_amount ?? null,
   );
   const legacyBlankShare =
-    draft?.restored?.commission === "" &&
+    draft.restored?.commission === "" &&
     dailyShareInput === null &&
     draft.restored.values.platform_daily_amount === undefined &&
     draft.restored.values.total_amount != null;
@@ -228,7 +225,7 @@ function JobForm({
     : authoredPlatformShareDefault(pricing.data);
   const defaultShare = defaultOfferShare?.toString() ?? "";
   const [enteredCommission, setCommission] = useState<string | null>(
-    draft?.restored?.commission || null,
+    draft.restored?.commission || null,
   );
   const commission = enteredCommission ?? defaultShare;
   // An old draft with an entered amount and no explicit split keeps its
@@ -239,7 +236,7 @@ function JobForm({
         configuration?: { unit_minutes: number };
       })
     | null
-  >(draft?.restored?.preset ?? null);
+  >(draft.restored?.preset ?? null);
   const presetOrganisation = courseRun?.organisation_id;
   const restoredPresets = useQuery({
     queryKey: trainingCommercialPresetsKey(actor, presetOrganisation ?? ""),
@@ -261,14 +258,14 @@ function JobForm({
       null)
     : templateTeachingUnitMinutes;
   const [reviewedSource, setReviewedSource] = useState(
-    draft?.restored?.source_revision ?? courseRun?.source_revision ?? null,
+    draft.restored?.source_revision ?? courseRun?.source_revision ?? null,
   );
   const staleDraft = Boolean(
     courseRun && reviewedSource !== courseRun.source_revision,
   );
 
   const [internalPreference, setInternalPreference] = useState(
-    draft?.restored?.internal_only ?? false,
+    draft.restored?.internal_only ?? false,
   );
   const internalOnly = Boolean(
     courseRun && (courseRun.company_only_course || internalPreference),
@@ -287,7 +284,6 @@ function JobForm({
       usesDailyShare);
   const percent =
     gross && !usesDailyShare ? parseCourseCommission(authorisedShare) : null;
-  const commissionArg = percent === null ? {} : { p_platform_percent: percent };
   const organisations = useQuery({ ...orgQuery(actor), enabled: !courseRun });
   const courseCompanyId = courseRun?.organisation_id;
   const courseCompanyZone = useQuery({
@@ -306,7 +302,7 @@ function JobForm({
     },
   });
   const profile = useQuery(profileQuery(actor));
-  const restoredValues = draft?.restored?.values;
+  const restoredValues = draft.restored?.values;
   // Persist the wall-time zone with manual and restored deadlines. Older drafts
   // used the teaching zone, so restoring one preserves its meaning.
   const [deadlineOverrideZone, setDeadlineOverrideZone] = useState(
@@ -314,7 +310,6 @@ function JobForm({
       ? (restoredValues.claim_deadline_time_zone ?? restoredValues.time_zone)
       : null,
   );
-  const retry = useRequestKey();
   const online = useOnline();
   const [openedTopics, setOpenedTopics] = useState(false);
   // Course-backed offers inherit requirements. Standalone offers can start
@@ -376,7 +371,7 @@ function JobForm({
     shouldFocusError: false,
     resolver: (values, context, options) =>
       validateOffer(withSchedulePrice(values), context, options),
-    defaultValues: draft?.restored
+    defaultValues: draft.restored
       ? {
           ...draft.restored.values,
           publish: false,
@@ -519,7 +514,7 @@ function JobForm({
     name: "sessions",
   });
   // Watch the unfinished form, including incomplete numeric and date fields.
-  useWatch({ control, disabled: !draft });
+  useWatch({ control });
   function currentSnapshot(values?: Values): OfferDraftSnapshot {
     const form = values ?? getValues();
     const amount =
@@ -637,48 +632,14 @@ function JobForm({
                   : { amount, total_amount }),
               }),
         };
-        if (draft) {
-          const receipt = await draft.write(currentSnapshot(values), {
-            offer: payload,
-            commission: percent,
-            preset_id: !internalOnly && fullFinance ? appliedPreset?.id : null,
-            preset_revision:
-              !internalOnly && fullFinance ? appliedPreset?.revision : null,
-          });
-          return courseRecordId.parse(receipt);
-        }
-        const signature = JSON.stringify([
-          courseRun.course_run_id,
-          payload,
-          commissionArg,
-          !internalOnly && appliedPreset
-            ? [appliedPreset.id, appliedPreset.revision]
-            : null,
-        ]);
-        const retryId = retry.forInput(signature);
-        if (appliedPreset && !internalOnly && fullFinance) {
-          const { data, error } = await db().rpc(
-            "create_training_offer_from_preset",
-            {
-              p_course_run_id: courseRun.course_run_id,
-              p_payload: payload,
-              p_platform_percent: percent,
-              p_client_id: retryId,
-              p_preset_id: appliedPreset.id,
-              p_preset_revision: appliedPreset.revision,
-            },
-          );
-          if (error || !data) throw error ?? new Error("unconfirmed");
-          return courseRecordId.parse(data);
-        }
-        const { data, error } = await db().rpc("create_course_run_job", {
-          p_course_run_id: courseRun.course_run_id,
-          p_payload: payload,
-          p_client_id: retryId,
-          ...commissionArg,
+        const receipt = await draft.write(currentSnapshot(values), {
+          offer: payload,
+          commission: percent,
+          preset_id: !internalOnly && fullFinance ? appliedPreset?.id : null,
+          preset_revision:
+            !internalOnly && fullFinance ? appliedPreset?.revision : null,
         });
-        if (error || !data) throw error ?? new Error("unconfirmed");
-        return courseRecordId.parse(data);
+        return courseRecordId.parse(receipt);
       }
       const payload = gross
         ? {
@@ -688,26 +649,13 @@ function JobForm({
             ...dailySharePayload,
           }
         : { ...base, amount, total_amount };
-      if (draft) {
-        const receipt = await draft.write(currentSnapshot(values), {
-          offer: payload,
-          commission: percent,
-          capacity: 1,
-          organisation_id: organisation || null,
-        });
-        return courseRecordId.parse(receipt);
-      }
-      const signature = JSON.stringify([organisation, payload, commissionArg]);
-      const retryId = retry.forInput(signature);
-      const { data, error } = await db().rpc("create_capacity_job", {
-        p_payload: payload,
-        p_capacity: 1,
-        p_request_id: retryId,
-        p_organisation_id: organisation || null,
-        ...commissionArg,
+      const receipt = await draft.write(currentSnapshot(values), {
+        offer: payload,
+        commission: percent,
+        capacity: 1,
+        organisation_id: organisation || null,
       });
-      if (error || !data) throw error ?? new Error("unconfirmed");
-      return data as string;
+      return courseRecordId.parse(receipt);
     },
     onSuccess: (jobId, values) => {
       reset(values);
@@ -1614,7 +1562,7 @@ function JobForm({
           )}
         </div>
       )}
-      {draft && !done && (
+      {!done && (
         <DraftSaveBar
           snapshot={currentSnapshot()}
           saver={draft}
@@ -1678,30 +1626,12 @@ function JobForm({
             />
           )}
           {done && courseRun && publishedDraft && (
-            <Button
-              type="button"
-              variant="secondary"
-              onClick={() => {
-                if (draft) {
-                  draft.start();
-                  return;
-                }
-                retry.clear();
-                setDone(false);
-                setPublishedDraft(false);
-                setCreatedId(null);
-                goToStep("detailsStep");
-              }}
-            >
+            <Button type="button" variant="secondary" onClick={draft.start}>
               {courseText("addAnother")}
             </Button>
           )}
           {!courseRun && (
-            <Button
-              type="button"
-              variant="secondary"
-              onClick={draft?.start ?? onNewDraft}
-            >
+            <Button type="button" variant="secondary" onClick={draft.start}>
               {draftText("newOfferDraft")}
             </Button>
           )}
@@ -1817,16 +1747,6 @@ function OfferEditor({
   course?: CourseOfferSource;
   onDraftPendingChange?: (pending: boolean) => void;
 }) {
-  const [formKey, setFormKey] = useState(0);
-  if (!__PORTAL_INTERNAL_EDITION__) {
-    return (
-      <JobForm
-        key={formKey}
-        courseRun={course}
-        onNewDraft={() => setFormKey((key) => key + 1)}
-      />
-    );
-  }
   return (
     <Suspense fallback={<Loading />}>
       <OfferCreatorDrafts

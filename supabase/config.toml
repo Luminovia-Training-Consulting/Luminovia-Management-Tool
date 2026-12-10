@@ -414,7 +414,7 @@ verify_jwt = false
 verify_jwt = false
 
 [functions.human-recovery]
-# Public recovery requires an allowed browser origin and server-side alias/rate checks.
+# Compatibility route returns HTTP 410. Use the native email recovery flow.
 verify_jwt = false
 
 [functions.files]

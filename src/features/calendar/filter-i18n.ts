@@ -18,15 +18,10 @@ const values = {
   timeGridWeek: ["Woche", "Week"],
   timeGridDay: ["Tag", "Day"],
   listMonth: ["Termine", "Agenda"],
-  calendarScope: ["Kalenderbereich", "Calendar scope"],
   weeklyCalendar: ["Kalenderwoche", "Calendar week"],
   scrollWeek: [
     "Seitlich scrollen, um alle Wochentage zu sehen.",
     "Scroll horizontally to see all days of the week.",
-  ],
-  selectFromGrid: [
-    "Wechsle zu Monat, Woche oder Tag, um einen Termin direkt im Kalender auszuwählen.",
-    "Switch to Month, Week or Day to select an appointment directly on the calendar.",
   ],
   selectPeriod: [
     "Tippe auf einen freien Zeitpunkt oder ziehe über mehrere Zeiten oder Tage. Auf dem Touchscreen zum Ziehen kurz gedrückt halten.",

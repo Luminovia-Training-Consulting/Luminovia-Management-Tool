@@ -30,7 +30,7 @@ vi.mock("../auth/auth-context", () => ({
 vi.mock("../auth/mutation-session", () => ({
   checkedMutationSession: app.checked,
 }));
-vi.mock("./course-json-download", () => ({ downloadCourseJson: app.download }));
+vi.mock("./course-json-save", () => ({ downloadCourseJson: app.download }));
 vi.mock("../../lib/online", () => ({ useOnline: () => true }));
 
 const run = "a0000000-0000-4000-8000-000000000001";

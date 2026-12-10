@@ -143,7 +143,6 @@ const labels = {
     "Die Vergütung und Freigabe folgen im Lehrauftrag. Teilnehmendenzugriff wird separat eingerichtet.",
     "Configure remuneration and publication in the teaching offer. Participant access is configured separately.",
   ],
-  backToDrafts: ["Zur Kursübersicht", "Back to courses"],
 } as const;
 
 for (const [language, index] of [

@@ -82,6 +82,7 @@ Deno.test(
     assert.ok(calls.indexOf("verify-object") < calls.indexOf("apply"));
     assert.ok(calls.indexOf("apply") < calls.indexOf("delete-auth"));
     assert.ok(calls.lastIndexOf("verify-auth") < calls.indexOf("complete"));
+    assert.equal(calls.filter((value) => value === "verify-auth").length, 2);
     assert.equal(calls.filter((value) => value === "authorize").length, 6);
   },
 );
@@ -157,6 +158,20 @@ Deno.test(
     }
   },
 );
+Deno.test("a pending retry checks an already absent identity once", async () => {
+  const { calls, deps } = fixture({}, { objects: [] });
+  let checks = 0;
+  deps.authUserAbsent = async (userId) => {
+    assert.equal(userId, target);
+    checks++;
+    return true;
+  };
+
+  assert.equal((await executeDeletion("caller", id, deps)).status, "completed");
+  assert.equal(checks, 1);
+  assert.ok(!calls.includes("delete-auth"));
+});
+
 Deno.test("completed retries never repeat external work", async () => {
   const { calls, deps } = fixture(
     {},

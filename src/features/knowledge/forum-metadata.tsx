@@ -8,7 +8,7 @@ import { requireOnline, useOnline } from "../../lib/online";
 import { Button } from "../../components/ui/button";
 import { Dialog } from "../../components/ui/dialog";
 import { ErrorState, Field, Loading, Notice } from "../../components/common";
-import { categoriesQuery, knowledgeKeys } from "./api";
+import { categoriesQuery, refreshForumMetadata } from "./api";
 import type { ForumThread } from "./types";
 import "./forum-metadata-i18n";
 import "./i18n";
@@ -59,7 +59,7 @@ export function ForumMetadataEditor({
       if (error) throw error;
     },
     onSuccess: async () => {
-      await client.invalidateQueries({ queryKey: knowledgeKeys.forum(actor) });
+      await refreshForumMetadata(client, actor, thread.id);
       setEditing(null);
     },
   });

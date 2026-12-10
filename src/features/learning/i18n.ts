@@ -460,21 +460,6 @@ const pairs: Record<string, [string, string]> = {
     "Unternehmensverknüpfung bestätigt. Die Kursanmeldung erfolgt separat.",
     "Company membership confirmed. Course enrolment is separate.",
   ],
-  cancelEnrolment: ["Kursteilnahme stornieren", "Cancel course enrolment"],
-  cancelEnrolmentHelp: [
-    "Du kannst deine gesamte Kursteilnahme bis spätestens sieben Tage vor Beginn des ersten Termins stornieren. Einzelne Kurstage können nicht storniert werden.",
-    "You can cancel your entire course enrolment up to seven days before the first session starts. Individual course days cannot be cancelled.",
-  ],
-  keepEnrolment: ["Teilnahme behalten", "Keep enrolment"],
-  confirmCancelEnrolment: [
-    "Gesamte Teilnahme verbindlich stornieren",
-    "Confirm cancellation of entire enrolment",
-  ],
-  cancelEnrolmentError: [
-    "Die Stornierung wurde nicht bestätigt. Möglicherweise ist die Frist abgelaufen oder eine Chatmitgliedschaft muss vom Kursteam geklärt werden. Bitte aktualisiere den Kursraum oder wende dich an das Kursteam.",
-    "Cancellation was not confirmed. The deadline may have passed or the course team may need to resolve a chat membership. Refresh the workspace or contact the course team.",
-  ],
-  reloadNotebook: ["Gespeicherte Notizen neu laden", "Reload saved notes"],
   unsupportedGlyph: [
     "Das Dokument enthält Zeichen, die die eingebettete Schrift nicht unterstützt. Bitte melde dies dem Lehrteam; der Name wird nicht stillschweigend verändert.",
     "The document contains characters unsupported by the embedded font. Contact the teaching team; your name will not be silently changed.",
@@ -658,10 +643,6 @@ const pairs: Record<string, [string, string]> = {
     "Could not request the invitation. Try again or contact your administrator.",
   ],
   prepareOffer: ["Auftrag vorbereiten", "Prepare assignment"],
-  prepareOfferHint: [
-    "Prüfe die Termine und die Konditionen für diesen Kurs.",
-    "Review the dates and terms for this course.",
-  ],
   myAttendance: ["Meine Anwesenheit", "My attendance"],
   workspaceRegister: ["Anwesenheit", "Attendance"],
   workspaceActivities: ["Lernaktivitäten", "Learning activities"],
@@ -701,10 +682,6 @@ const pairs: Record<string, [string, string]> = {
   unscheduled: ["Termine folgen", "Schedule to follow"],
   openWorkspace: ["Kurs öffnen", "Open course workspace"],
   courseChat: ["Kurs-Chat", "Course chat"],
-  workspaceHelp: [
-    "Kursinformationen, Termine, Vorbereitung und freigegebene Dateien.",
-    "Course information, dates, preparation and shared files.",
-  ],
   courseOverview: ["Kursübersicht", "Course overview"],
   courseTimeline: ["Kurszeitleiste", "Course timeline"],
   premiumOff: [
@@ -1184,10 +1161,6 @@ const pairs: Record<string, [string, string]> = {
     "Die Dateiprüfung ist bestätigt. Versuche die Kursfreigabe mit derselben Zielgruppe erneut.",
     "File validation is confirmed. Retry sharing it with the same audience.",
   ],
-  resourceHelp: [
-    "Jede Freigabe gilt für eine konkret geprüfte Dateifassung. Eine Bestätigung dokumentiert den Empfang dieser Fassung.",
-    "Each share refers to one reviewed file version. Acknowledgement records receipt of that version.",
-  ],
   noResources: [
     "Noch keine Dateien für dein Konto freigegeben.",
     "No files have been shared with your account yet.",
@@ -1221,17 +1194,7 @@ const pairs: Record<string, [string, string]> = {
   academyCreateDraft: ["Kursentwurf erstellen", "Create course draft"],
   academySearchOrganisations: ["Organisationen suchen", "Search organisations"],
   academyOrganisation: ["Organisation", "Organisation"],
-  academyNoOrganisation: [
-    "Für diese Suche ist keine aktive Organisation verfügbar.",
-    "No active organisation matches this search.",
-  ],
-  academyNewTemplate: [
-    "Neue Kursvorlage erstellen",
-    "Create a new course template",
-  ],
-  academyTemplateTitle: ["Titel der Kursvorlage", "Course template title"],
   academySearchTemplates: ["Kursvorlagen suchen", "Search course templates"],
-  academyTemplate: ["Kursvorlage", "Course template"],
   academyTimeZone: ["Zeitzone des Kurses (IANA)", "Course time zone (IANA)"],
   academyDelivery: ["Durchführung", "Delivery method"],
   academyOnline: ["Online", "Online"],
@@ -1244,7 +1207,6 @@ const pairs: Record<string, [string, string]> = {
     "Remove session {{number}}",
   ],
   academyAddSession: ["Termin hinzufügen", "Add session"],
-  academySaveDraft: ["Entwurf speichern", "Save draft"],
   academyEditDraftSchedule: [
     "Termine und Kursort bearbeiten",
     "Edit draft schedule and venue",
@@ -1268,10 +1230,6 @@ const pairs: Record<string, [string, string]> = {
     "Prüfe die Zeitzone und die Beginn- und Endzeiten aller Termine.",
     "Check the time zone and the start and end of each session.",
   ],
-  academyDraftFailed: [
-    "Der Kursentwurf konnte nicht bestätigt werden. Prüfe die Angaben und die Kursberechtigung.",
-    "The course draft could not be confirmed. Check the details and your course access.",
-  ],
   all: ["Alle berechtigten Kursmitglieder", "All authorised course members"],
   staff: ["Lehrteam", "Teaching team"],
   client: ["Unternehmen", "Company"],
@@ -1281,10 +1239,6 @@ const pairs: Record<string, [string, string]> = {
   sessionRegister: [
     "Anwesenheitsliste je Termin",
     "Attendance register by session",
-  ],
-  sessionRegisterHelp: [
-    "Nur berechtigtes Lehrteam, Kursverwaltung und Unternehmen sehen diese Liste. Jede Änderung wird versioniert und protokolliert.",
-    "Only authorised teaching staff, course management and company contacts can see this register. Every change is versioned and recorded.",
   ],
   attendanceSession: ["Kurstermin", "Course session"],
   attendanceFilters: ["Teilnehmende filtern", "Filter participants"],
@@ -1460,10 +1414,6 @@ const pairs: Record<string, [string, string]> = {
     "The PDF could not be checked or attached.",
   ],
   attendanceCorrections: ["Änderungsverlauf", "Correction history"],
-  attendanceHelp: [
-    "Eine eigene Anmeldung im Zeitfenster ist eine Meldung. Erst das Lehrteam bestätigt nach dem Termin die tatsächlich geprüfte Anwesenheit. Änderungen benötigen eine Begründung und bleiben nachvollziehbar.",
-    "Checking in during the session window is a report. The teaching team verifies attendance after the session. Corrections require a reason and remain auditable.",
-  ],
   attendanceState: ["Anwesenheitsstatus", "Attendance state"],
   attended: ["Bestätigt anwesend", "Verified present"],
   absent: ["Abwesend", "Absent"],
@@ -1479,7 +1429,6 @@ const pairs: Record<string, [string, string]> = {
     "Prüf- oder Korrekturbegründung",
     "Verification or correction reason",
   ],
-  verifyAttendance: ["Anwesenheit bestätigen", "Verify attendance"],
   checkIn: ["Meine Anwesenheit melden", "Report my attendance"],
   attendanceReportFor: [
     "Meine Anwesenheit melden · {{date}}",
@@ -1492,10 +1441,6 @@ const pairs: Record<string, [string, string]> = {
   attendanceReportFailed: [
     "Die Meldung konnte nicht bestätigt werden. Prüfe, ob das Zeitfenster noch offen ist.",
     "Your report could not be confirmed. Check whether the session window is still open.",
-  ],
-  attendanceHistory: [
-    "Prüf- und Korrekturverlauf",
-    "Verification and correction history",
   ],
   revocationReason: ["Begründung des Widerrufs", "Reason for revocation"],
   revokeCompletion: [

@@ -7,6 +7,7 @@ import unittest
 from pathlib import Path
 
 import pg_preflight as pg
+from test_atomic_recovery import fixture_disk_headroom
 
 PIN = "supabase/postgres:17.12.0.000@sha256:" + "a" * 64
 SNAPSHOT = {"tables": [{"name": "public.fixture", "rows": 1, "hash": "original"}], "roles": "protected", "memberships": "same", "policies": "same", "functions": "same"}
@@ -84,6 +85,11 @@ class Fixture:
 
 # Exercise prerequisites and failure paths of the private same-major preflight.
 class PreflightTests(unittest.TestCase):
+    def setUp(self):
+        disk = fixture_disk_headroom(tempfile.gettempdir())
+        self.addCleanup(disk.stop)
+        disk.start()
+
     def test_major_and_mutable_images_refused(self):
         for image in ["supabase/postgres:latest", PIN.replace(":17.", ":18.")]:
             with self.assertRaises(pg.PreflightError):

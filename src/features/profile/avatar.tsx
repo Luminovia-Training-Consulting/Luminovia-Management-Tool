@@ -8,6 +8,7 @@ import { useTranslation } from "react-i18next";
 import { useAuth } from "../auth/auth-context";
 import { uploadDocument } from "../files/api";
 import { useOnline } from "../../lib/online";
+import { useLoadOnIntersection } from "../../lib/use-load-on-intersection";
 import { Button } from "../../components/ui/button";
 import { Notice } from "../../components/common";
 import {
@@ -25,21 +26,33 @@ export function Avatar({
   name,
   size = "small",
   decorative = false,
+  loadOnIntersection = false,
 }: {
   userId: string;
   name: string;
   size?: "small" | "large";
   decorative?: boolean;
+  loadOnIntersection?: boolean;
 }) {
   const { session } = useAuth();
   const { t } = useTranslation("avatar");
   const online = useOnline();
   const actor = session?.user.id ?? "";
+  const [reached, setReached] = useState(false);
+  const ready =
+    !loadOnIntersection ||
+    reached ||
+    typeof IntersectionObserver === "undefined";
+  const target = useLoadOnIntersection<HTMLSpanElement>({
+    enabled: !ready,
+    onIntersect: () => setReached(true),
+  });
   const selection = useQuery({
     ...avatarQuery(actor, userId),
-    enabled: Boolean(actor && userId) && online,
+    enabled: ready && Boolean(actor && userId) && online,
   });
-  const version = !selection.isError ? selection.data?.version_id : undefined;
+  const version =
+    ready && !selection.isError ? selection.data?.version_id : undefined;
   const image = useQuery({
     queryKey: ["avatar-image", actor, userId, version],
     queryFn: ({ signal }) => readAvatar(userId, version!, signal),
@@ -67,6 +80,7 @@ export function Avatar({
   }, [blob]);
   return (
     <span
+      ref={target}
       className={`profile-avatar profile-avatar-${size}`}
       aria-hidden={decorative || undefined}
     >

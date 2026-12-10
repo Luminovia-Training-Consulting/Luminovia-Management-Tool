@@ -1,5 +1,5 @@
 /**
- * Wiki/forum category management. Local validation supports the editor; the corresponding RPCs
+ * Forum category management. Local validation supports the editor; the corresponding RPCs
  * decide persistence and moderation authority.
  */
 import { useState } from "react";
@@ -13,7 +13,7 @@ import { requireOnline, useOnline } from "../../lib/online";
 import { ErrorState, Field, Loading, Notice } from "../../components/common";
 import { Button } from "../../components/ui/button";
 import { Dialog } from "../../components/ui/dialog";
-import { categoriesQuery, knowledgeKeys } from "./api";
+import { categoriesQuery, knowledgeKeys, refreshForumMetadata } from "./api";
 import type { KnowledgeCategory } from "./types";
 import "./i18n";
 
@@ -29,14 +29,12 @@ const schema = z.object({
   archived: z.boolean(),
 });
 
-/** Validate category drafts and submit the corresponding wiki/forum management action. */
+/** Validate category drafts and submit the forum category management action. */
 function CategoryForm({
   actor,
-  kind,
   category,
 }: {
   actor: string;
-  kind: "wiki" | "forum";
   category?: KnowledgeCategory;
 }) {
   const { t } = useTranslation("knowledge");
@@ -56,7 +54,7 @@ function CategoryForm({
       requireOnline();
       const { error } = await db().rpc("save_knowledge_category", {
         p_id: category?.id ?? null,
-        p_kind: kind,
+        p_kind: "forum",
         p_slug: values.slug,
         p_label_de: values.label_de,
         p_label_en: values.label_en,
@@ -65,9 +63,12 @@ function CategoryForm({
       if (error) throw error;
     },
     onSuccess: async () => {
-      await client.invalidateQueries({
-        queryKey: knowledgeKeys.categories(actor, kind),
-      });
+      await Promise.all([
+        client.invalidateQueries({
+          queryKey: knowledgeKeys.categories(actor, "forum"),
+        }),
+        category && refreshForumMetadata(client, actor),
+      ]);
     },
   });
   return (
@@ -119,21 +120,19 @@ function CategoryForm({
   );
 }
 
-/** Display permitted categories and scope their editor to the selected knowledge area. */
+/** Display permitted categories and scope their editor to forum discussions. */
 export function CategoryManager({
   actor,
-  kind,
   open,
   onOpenChange,
 }: {
   actor: string;
-  kind: "wiki" | "forum";
   open: boolean;
   onOpenChange: (value: boolean) => void;
 }) {
   const { t, i18n } = useTranslation("knowledge");
   const categories = useQuery({
-    ...categoriesQuery(actor, kind),
+    ...categoriesQuery(actor, "forum"),
     enabled: open,
   });
   const [selected, setSelected] = useState("");
@@ -168,7 +167,6 @@ export function CategoryManager({
         <CategoryForm
           key={selected || "new"}
           actor={actor}
-          kind={kind}
           category={category}
         />
       )}

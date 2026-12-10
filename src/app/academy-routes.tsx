@@ -36,7 +36,6 @@ import { LearningHubPage } from "../features/learning/course-hub";
 import { ClearCourseDraftContext } from "../features/learning/course-draft-context";
 import { CourseDraftSession } from "../features/learning/course-draft-session";
 import { NotificationsMenu } from "../features/notifications/notifications-menu";
-import { NotificationsPage } from "../features/notifications/notifications";
 import { AcademyBrandLinksFooter } from "../features/branding/academy-brand-links-panel";
 import { AcademyBrandImage } from "../features/branding/academy-logo-image";
 import { AcademyBrandProvider } from "../features/branding/academy-brand-provider";
@@ -101,6 +100,11 @@ const courseId =
 const AcademyAuditPage = lazy(() =>
   import("../features/audit/audit").then((module) => ({
     default: module.AcademyAuditPage,
+  })),
+);
+const NotificationsPage = lazy(() =>
+  import("../features/notifications/notifications").then((module) => ({
+    default: module.NotificationsPage,
   })),
 );
 const AcademyApiExplorer = lazy(() =>

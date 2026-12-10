@@ -1,11 +1,12 @@
 import { userRolesQuery } from "../../lib/queries";
 import { DateTime } from "luxon";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { Button } from "../../components/ui/button";
 import { ErrorState, Field, Loading, Notice } from "../../components/common";
 import { useOnline } from "../../lib/online";
+import { useRequestKey } from "../../lib/request-key";
 import { dateTime, zonedInstant } from "../../lib/dates";
 import { useAuth } from "../auth/auth-context";
 import { saveQualificationEvidence } from "../files/api";
@@ -22,18 +23,6 @@ import {
 } from "./api";
 import "./i18n";
 import "./qualifications.css";
-
-/** Retain the same idempotency key for a lost-response retry of an unchanged
- * command. Changing its payload creates a new command rather than reusing it. */
-function useRequest() {
-  const saved = useRef({ body: "", id: "" });
-  return (body: unknown) => {
-    const serialized = JSON.stringify(body);
-    if (saved.current.body !== serialized)
-      saved.current = { body: serialized, id: crypto.randomUUID() };
-    return saved.current.id;
-  };
-}
 
 function Pager({
   back,
@@ -229,7 +218,7 @@ function EvidenceTopic({
   const { t, i18n } = useTranslation("qualifications");
   const online = useOnline();
   const client = useQueryClient();
-  const request = useRequest();
+  const request = useRequestKey();
   const record = useQuery({
     ...qualificationReviewQuery(actor, user, topic),
     enabled: online,
@@ -286,14 +275,9 @@ function EvidenceTopic({
       const version = action === "bind" ? (selected?.version_id ?? null) : null;
       if (action === "bind" && (!version || !consent))
         throw new Error("consent_required");
-      const key = request([
-        action,
-        topic,
-        version,
-        expected,
-        expiry,
-        evidenceId,
-      ]);
+      const key = request.forInput(
+        JSON.stringify([action, topic, version, expected, expiry, evidenceId]),
+      );
       if (action === "attest") {
         if (!evidenceId) throw new Error("access_denied");
         return attestEvidence(user, topic, evidenceId, expiry, expected, key);
@@ -372,7 +356,6 @@ function EvidenceTopic({
       )}
       {!manage && (
         <>
-          <p>{t("intro")}</p>
           <Button
             type="button"
             variant="secondary"

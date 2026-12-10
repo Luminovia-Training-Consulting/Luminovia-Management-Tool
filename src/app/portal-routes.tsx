@@ -2,7 +2,7 @@
  * Routes for the internal operations portal. Public Auth and help routes
  * stay outside the protected user-keyed subtree.
  */
-import { lazy } from "react";
+import { lazy, type ReactElement } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { FinanceWorkspace, LegacyFinanceRoute } from "./finance-workspace";
 import {
@@ -41,6 +41,7 @@ import { PageNotFound } from "../components/page-not-found";
 import { isConfigured } from "../lib/supabase";
 import { permissionsQuery, userRolesQuery } from "../lib/queries";
 import { hasTeachingRole } from "../features/auth/internal-capabilities";
+import { InternalLmsRoute } from "../features/learning/internal-lms-route";
 import { canOpenPortalMaterials } from "../features/learning/portal-audience";
 import { isDatabasePermissionDenied } from "../lib/database-errors";
 import { portalSignInDestination } from "./sign-in-destination";
@@ -429,6 +430,14 @@ function PortalAudience({
   );
 }
 
+function LmsOnly() {
+  return (
+    <InternalLmsRoute>
+      <Outlet />
+    </InternalLmsRoute>
+  );
+}
+
 export default function PortalRoutes() {
   return (
     <Routes>
@@ -461,8 +470,15 @@ export default function PortalRoutes() {
           <Route element={<PortalAudience area="company" />}>
             <Route path="client" element={<ClientPortalPage />} />
           </Route>
-          <Route path="lms" element={<PortalLms />} />
-          <Route path="my-reviews" element={<PortalLms legacy="reviews" />} />
+          <Route element={<LmsOnly />}>
+            <Route path="lms" element={<PortalLms />} />
+            <Route path="my-reviews" element={<PortalLms legacy="reviews" />} />
+            <Route path="delivery" element={<PortalLms legacy="classLog" />} />
+            <Route
+              path="courses/:id/workspace"
+              element={<CourseWorkspacePage />}
+            />
+          </Route>
           <Route path="courses" element={<SectionHub kind="courses" />} />
           <Route
             path="readiness"
@@ -480,7 +496,6 @@ export default function PortalRoutes() {
               </SectionHub>
             }
           />
-          <Route path="delivery" element={<PortalLms legacy="classLog" />} />
           <Route
             path="support"
             element={
@@ -502,15 +517,13 @@ export default function PortalRoutes() {
             element={<Navigate to="/jobs" replace />}
           />
           <Route element={<PortalAudience area="learning" />}>
-            <Route path="learning" element={<LearningHubPage />} />
+            <Route element={<LmsOnly />}>
+              <Route path="learning" element={<LearningHubPage />} />
+            </Route>
           </Route>
           <Route
             path="timesheets"
             element={<Navigate to="/finance" replace />}
-          />
-          <Route
-            path="courses/:id/workspace"
-            element={<CourseWorkspacePage />}
           />
           <Route path="finance" element={<FinanceWorkspace scope="personal" />}>
             <Route index element={<FinancePage />} />
@@ -532,12 +545,14 @@ export default function PortalRoutes() {
               path="analytics"
               element={<AnalyticsPage key="personal" scope="personal" />}
             />
-            <Route
-              path="analytics/learning"
-              element={
-                <LearningAnalyticsPage key="personal" scope="personal" />
-              }
-            />
+            <Route element={<LmsOnly />}>
+              <Route
+                path="analytics/learning"
+                element={
+                  <LearningAnalyticsPage key="personal" scope="personal" />
+                }
+              />
+            </Route>
           </Route>
           <Route
             path="client/finance"
@@ -561,10 +576,14 @@ export default function PortalRoutes() {
               path="analytics"
               element={<AnalyticsPage key="company" scope="company" />}
             />
-            <Route
-              path="analytics/learning"
-              element={<LearningAnalyticsPage key="company" scope="company" />}
-            />
+            <Route element={<LmsOnly />}>
+              <Route
+                path="analytics/learning"
+                element={
+                  <LearningAnalyticsPage key="company" scope="company" />
+                }
+              />
+            </Route>
           </Route>
           <Route
             path="analytics"
@@ -619,14 +638,28 @@ export default function PortalRoutes() {
             />
             <Route path="people" element={<PeopleDirectory />} />
             <Route path="people/:id" element={<PersonProfile />} />
-            <Route path="control-center" element={<ControlCenterRoute />} />
+            <Route
+              path="control-center"
+              element={
+                <OnlineOnly>
+                  <ControlCenterPage />
+                </OnlineOnly>
+              }
+            />
             <Route path="topics" element={<TaxonomyPage />} />
             <Route path="contracts" element={<LegacyContractsRoute />} />
             <Route element={<PortalAudience area="enquiries" />}>
               <Route path="enquiries" element={<EnquiriesPage />} />
               <Route path="enquiries/:id" element={<EnquiriesPage />} />
             </Route>
-            <Route path="workbench" element={<CourseCloseoutFollowupRoute />} />
+            <Route
+              path="workbench"
+              element={
+                <OnlineOnly>
+                  <CourseCloseoutFollowupPage />
+                </OnlineOnly>
+              }
+            />
             <Route path="changes" element={<ChangeRequestsPage />} />
             <Route path="changes/:id" element={<ChangeRequestsPage />} />
             <Route path="admin">
@@ -643,10 +676,21 @@ export default function PortalRoutes() {
                 path="platform"
                 element={<AdministrationSection area="platform" />}
               />
-              <Route path="platform/json" element={<PlatformJsonRoute />} />
+              <Route
+                path="platform/json"
+                element={
+                  <OnlineOnly>
+                    <PlatformJsonPage />
+                  </OnlineOnly>
+                }
+              />
               <Route
                 path="platform/lms"
-                element={<PlatformLmsSettingsRoute />}
+                element={
+                  <OnlineOnly>
+                    <PlatformLmsSettingsPage />
+                  </OnlineOnly>
+                }
               />
               <Route
                 path="platform/support"
@@ -675,7 +719,11 @@ export default function PortalRoutes() {
                 />
                 <Route
                   path="incoming"
-                  element={<CompanyInvoiceReviewRoute />}
+                  element={
+                    <OnlineOnly>
+                      <CompanyInvoiceReviewPage />
+                    </OnlineOnly>
+                  }
                 />
                 <Route
                   path="exports"
@@ -691,10 +739,14 @@ export default function PortalRoutes() {
                   path="analytics"
                   element={<AnalyticsPage key="staff" scope="staff" />}
                 />
-                <Route
-                  path="analytics/learning"
-                  element={<LearningAnalyticsPage key="staff" scope="staff" />}
-                />
+                <Route element={<LmsOnly />}>
+                  <Route
+                    path="analytics/learning"
+                    element={
+                      <LearningAnalyticsPage key="staff" scope="staff" />
+                    }
+                  />
+                </Route>
               </Route>
               <Route path="assignments" element={<AdminPage />} />
               <Route path="people" element={<LegacyLecturersRoute />} />
@@ -704,7 +756,14 @@ export default function PortalRoutes() {
                 path="contracts"
                 element={<ContractsPage key="staff" scope="staff" />}
               />
-              <Route path="mail" element={<AdminMailRoute />} />
+              <Route
+                path="mail"
+                element={
+                  <OnlineOnly>
+                    <AdminMailPage />
+                  </OnlineOnly>
+                }
+              />
               <Route
                 path="assignment-customer"
                 element={<AssignmentCustomerSettingsPage />}
@@ -712,7 +771,14 @@ export default function PortalRoutes() {
               <Route path="white-label" element={<WhiteLabelSetupPage />} />
               <Route path="reset" element={<PlatformResetPage />} />
               <Route path="deletions" element={<DeletionsPage />} />
-              <Route path="audit" element={<AdminAuditRoute />} />
+              <Route
+                path="audit"
+                element={
+                  <OnlineOnly>
+                    <AdminAuditPage />
+                  </OnlineOnly>
+                }
+              />
               <Route
                 path="announcements"
                 element={<AdminAnnouncementsPage />}
@@ -727,7 +793,7 @@ export default function PortalRoutes() {
 }
 
 /** Preserve saved links and notifications from before the contracts split. */
-export function LegacyContractsRoute() {
+function LegacyContractsRoute() {
   const { session } = useAuth();
   const permissions = useQuery(permissionsQuery(session!.user.id));
   const { search, hash } = useLocation();
@@ -749,61 +815,10 @@ export function LegacyContractsRoute() {
   );
 }
 
-/** Keep the offline shell available without loading live follow-up tasks. */
-function CourseCloseoutFollowupRoute() {
+function OnlineOnly({ children }: { children: ReactElement }) {
   const online = useOnline();
   const { t } = useTranslation();
-  return online ? (
-    <CourseCloseoutFollowupPage />
-  ) : (
-    <Notice>{t("offline")}</Notice>
-  );
-}
-
-/** Use the current private permission scope before loading invoice review. */
-function CompanyInvoiceReviewRoute() {
-  const online = useOnline();
-  const { t } = useTranslation();
-  return online ? (
-    <CompanyInvoiceReviewPage />
-  ) : (
-    <Notice>{t("offline")}</Notice>
-  );
-}
-
-/** Platform LMS settings must always reflect the live installation. */
-function PlatformLmsSettingsRoute() {
-  const online = useOnline();
-  const { t } = useTranslation();
-  return online ? <PlatformLmsSettingsPage /> : <Notice>{t("offline")}</Notice>;
-}
-
-/** Mail administration requires a live connection for configuration and diagnostics. */
-function AdminMailRoute() {
-  const online = useOnline();
-  const { t } = useTranslation();
-  return online ? <AdminMailPage /> : <Notice>{t("offline")}</Notice>;
-}
-
-/** Keep the offline shell available without loading online-only management code. */
-function ControlCenterRoute() {
-  const online = useOnline();
-  const { t } = useTranslation();
-  return online ? <ControlCenterPage /> : <Notice>{t("offline")}</Notice>;
-}
-
-/** Audit reads and exports use current server-side authority. */
-function AdminAuditRoute() {
-  const online = useOnline();
-  const { t } = useTranslation();
-  return online ? <AdminAuditPage /> : <Notice>{t("offline")}</Notice>;
-}
-
-/** Use the existing offline shell for the live database rehearsal workspace. */
-function PlatformJsonRoute() {
-  const online = useOnline();
-  const { t } = useTranslation();
-  return online ? <PlatformJsonPage /> : <Notice>{t("offline")}</Notice>;
+  return online ? children : <Notice>{t("offline")}</Notice>;
 }
 
 /** Keep bookmarks for the former separate expertise directory working. */

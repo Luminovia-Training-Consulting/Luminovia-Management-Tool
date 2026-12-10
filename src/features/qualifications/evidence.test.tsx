@@ -14,7 +14,11 @@ import {
   OwnQualificationEvidence,
   QualificationEvidenceReview,
 } from "./evidence";
-import { qualificationReviewQuery } from "./api";
+import {
+  certificatesQuery,
+  qualificationHistoryQuery,
+  qualificationReviewQuery,
+} from "./api";
 
 const ids = {
   teacher: "11111111-1111-4111-8111-111111111111",
@@ -27,6 +31,7 @@ const ids = {
 const state = vi.hoisted(() => ({
   actor: "11111111-1111-4111-8111-111111111111",
   rpc: vi.fn(),
+  signals: new Map<string, AbortSignal>(),
   download: vi.fn(),
   roleReads: vi.fn(),
   roles: ["lecturer"] as string[],
@@ -37,7 +42,15 @@ vi.mock("../auth/auth-context", () => ({
 }));
 vi.mock("../../lib/supabase", () => ({
   db: () => ({
-    rpc: state.rpc,
+    rpc: (name: string, args: unknown) => {
+      const request = state.rpc(name, args);
+      return Object.assign(request, {
+        abortSignal(signal: AbortSignal) {
+          state.signals.set(name, signal);
+          return request;
+        },
+      });
+    },
     from: (table: string) => {
       if (table !== "user_roles") throw new Error("Unexpected table " + table);
       return {
@@ -95,6 +108,7 @@ beforeEach(async () => {
     evidence: null,
   };
   state.rpc.mockReset();
+  state.signals.clear();
   state.download.mockReset();
   state.download.mockResolvedValue(undefined);
   state.rpc.mockImplementation(async (name, args) => {
@@ -138,6 +152,26 @@ beforeEach(async () => {
 afterEach(() => {
   cleanup();
   client.clear();
+});
+
+it("aborts discarded qualification reads on cancellation", async () => {
+  state.rpc.mockImplementation(() => new Promise(() => {}));
+  const reads = [
+    client.fetchQuery(
+      qualificationReviewQuery(ids.teacher, ids.teacher, ids.topic),
+    ),
+    client.fetchQuery(certificatesQuery(ids.teacher, "", null)),
+    client.fetchQuery(
+      qualificationHistoryQuery(ids.teacher, ids.teacher, ids.topic, null),
+    ),
+  ];
+  const settled = Promise.allSettled(reads);
+  await waitFor(() => expect(state.signals.size).toBe(3));
+  await client.cancelQueries();
+  await settled;
+  expect([...state.signals.values()].every((signal) => signal.aborted)).toBe(
+    true,
+  );
 });
 
 function own() {

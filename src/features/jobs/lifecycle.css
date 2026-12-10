@@ -425,12 +425,6 @@
   border-block-end: 1px solid var(--line);
 }
 
-.job-edit-schedule {
-  margin-top: 24px;
-  border-top: 1px solid var(--line);
-  padding-top: 16px;
-}
-
 .job-detail-sections
   > :is(
     .job-lifecycle,

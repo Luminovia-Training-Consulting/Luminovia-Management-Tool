@@ -1,5 +1,5 @@
 /** Browser downloads for portable course packages, examples and the exchange schema. */
-import { saveBlob } from "../../lib/blob-download";
+import { downloadCourseJson } from "./course-json-save";
 import {
   courseJsonExample,
   courseJsonExampleFilenames,
@@ -7,15 +7,7 @@ import {
   type CourseJsonExampleKind,
 } from "./course-json-package";
 
-/** Save the reviewed JSON with the caller's portable filename. */
-export function downloadCourseJson(value: unknown, filename: string) {
-  saveBlob(
-    new Blob([JSON.stringify(value, null, 2) + "\n"], {
-      type: "application/json",
-    }),
-    filename,
-  );
-}
+export { downloadCourseJson };
 
 /** Generate the file schema from the same shapes used by the import reader. */
 export function downloadCourseJsonSchema() {

@@ -4,7 +4,7 @@
  */
 import { isDatabasePermissionDenied } from "../../lib/database-errors";
 import { canRetryNextPage } from "../../lib/paged-read";
-import { orderedCursorRows } from "../../lib/cursor-rows";
+import { mergeCursorItems } from "../../lib/cursor-rows";
 import {
   Fragment,
   lazy,
@@ -55,7 +55,7 @@ import { MembersPanel, RoomIcon } from "./manage";
 import { MessageBubble } from "./message";
 import { TopicMessagePins } from "./topic-message-pins";
 import { useTopicMessagePins } from "./topic-message-pins-api";
-import { messageDay, messageDayLabel } from "./message-days";
+import { messageDay, messageDayLabelFormatter } from "./message-days";
 import "./message-days.css";
 import { useChatRealtime } from "./realtime";
 import { LinkedMessageDialog } from "./linked-message-dialog";
@@ -104,7 +104,8 @@ export function ChatThread({
   const [replyId, setReplyId] = useState<string | null>(null);
   const [membersOpen, setMembersOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
-  const { status, revoked } = useChatRealtime(actor, room.id);
+  const [retentionOpened, setRetentionOpened] = useState(false);
+  const { status, revoked, refreshAfterSend } = useChatRealtime(actor, room.id);
   const pinText = useTranslation("topicMessagePins").t;
   const topicPins = useTopicMessagePins(
     actor,
@@ -201,7 +202,12 @@ export function ChatThread({
     }
   }, [pageCount, search]);
   const ordered = useMemo(
-    () => orderedCursorRows(messages.data?.pages, "ascending"),
+    // The cursor and Realtime head merge both preserve descending server order.
+    // Keep the newest version of overlaps before reversing for display.
+    () =>
+      mergeCursorItems(
+        messages.data?.pages.map((items) => ({ items })),
+      ).reverse(),
     [messages.data?.pages],
   );
   const visibleReply =
@@ -261,12 +267,12 @@ export function ChatThread({
       day: string;
       dayLabel?: string;
     }[] = [];
+    if (!ordered.length) return rows;
+    const formatDay = messageDayLabelFormatter(zone, language);
     for (const message of ordered) {
       const day = messageDay(message.created_at, zone);
       const dayLabel =
-        day !== rows.at(-1)?.day
-          ? messageDayLabel(message.created_at, zone, language)
-          : undefined;
+        day !== rows.at(-1)?.day ? formatDay(message.created_at) : undefined;
       rows.push({ message, day, dayLabel });
     }
     return rows;
@@ -520,7 +526,13 @@ export function ChatThread({
           </Button>
         </div>
       </header>
-      <details className="chat-thread-tools">
+      <details
+        className="chat-thread-tools"
+        onToggle={(event) => {
+          if (event.target === event.currentTarget && event.currentTarget.open)
+            setRetentionOpened(true);
+        }}
+      >
         <summary>
           {t("conversationTools")}
           {search && <span className="badge">{t("searchActive")}</span>}
@@ -595,11 +607,13 @@ export function ChatThread({
               </Button>
             )}
           </form>
-          <div className="chat-room-retention">
-            <Suspense fallback={null}>
-              <ChatRetention actor={actor} roomId={room.id} />
-            </Suspense>
-          </div>
+          {retentionOpened && (
+            <div className="chat-room-retention">
+              <Suspense fallback={null}>
+                <ChatRetention actor={actor} roomId={room.id} />
+              </Suspense>
+            </div>
+          )}
         </div>
       </details>
       {topicPins.toggle.isError && (
@@ -736,7 +750,6 @@ export function ChatThread({
             online && !historyUnavailable
               ? () => {
                   const failed = read.variables;
-                  if (failed === undefined) return;
                   marked.current = failed ?? "empty";
                   mark(failed);
                 }
@@ -755,6 +768,7 @@ export function ChatThread({
         room={room.id}
         draft={draft}
         onDraftChange={onDraftChange}
+        onSent={refreshAfterSend}
         replyId={replyId}
         replyTarget={replyTarget}
         replyTargetPending={checkReply && exactReply.isFetching && !replyTarget}

@@ -80,7 +80,12 @@ const PeopleDirectoryResults = memo(function PeopleDirectoryResults({
       <div className="people-grid">
         {rows.slice(0, shown).map((person) => (
           <article key={person.id} className="panel person-card">
-            <Avatar userId={person.id} name={person.display_name} decorative />
+            <Avatar
+              userId={person.id}
+              name={person.display_name}
+              decorative
+              loadOnIntersection
+            />
             <h2>
               <Link to={`/people/${person.id}`}>{person.display_name}</Link>
             </h2>
@@ -181,9 +186,7 @@ function BookedPeopleDirectory({
     const timer = setTimeout(() => setAppliedSearch(searchTerm), 250);
     return () => clearTimeout(timer);
   }, [searchTerm, appliedSearch]);
-  const people = useQuery(
-    peopleDirectoryQuery(actor, appliedSearch, "", topic),
-  );
+  const people = useQuery(peopleDirectoryQuery(actor, appliedSearch, topic));
   const topics = useQuery(topicsQuery);
   return (
     <>
@@ -233,7 +236,7 @@ function BookedPeopleDirectory({
         <PeopleDirectoryResults
           key={JSON.stringify([actor, appliedSearch, topic])}
           rows={people.data}
-          searchPending={search !== appliedSearch}
+          searchPending={searchTerm !== appliedSearch}
         />
       )}
     </>
@@ -257,8 +260,10 @@ function ModerateReview({ review }: { review: CourseReview }) {
       });
     },
     onSuccess: async () => {
-      await client.invalidateQueries({ queryKey: ["lecturer-reviews"] });
-      await client.invalidateQueries({ queryKey: ["people-directory"] });
+      await Promise.all([
+        client.invalidateQueries({ queryKey: ["lecturer-reviews"] }),
+        client.invalidateQueries({ queryKey: ["people-directory"] }),
+      ]);
       setOpen(false);
       setReason("");
     },

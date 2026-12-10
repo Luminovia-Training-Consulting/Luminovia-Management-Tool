@@ -25,6 +25,13 @@ PIN = "example/service:1.2.3@sha256:" + "c" * 64
 KEY = "sb_publishable_" + "d" * 32
 
 
+def fixture_disk_headroom(directory):
+    """Keep simulated release admission independent of the test host's disk size."""
+    gib = 1024**3
+    usage = shutil.disk_usage(directory)._replace(total=128 * gib, used=64 * gib, free=64 * gib)
+    return patch.object(u.shutil, "disk_usage", return_value=usage)
+
+
 def sha(data):
     return hashlib.sha256(data).hexdigest()
 
@@ -626,6 +633,11 @@ class InstalledReleaseTests(unittest.TestCase):
 
 # Exercise ordering, rollback and mutation fences of the real updater state machine in owned local file trees.
 class InstallationTests(unittest.TestCase):
+    def setUp(self):
+        disk = fixture_disk_headroom(tempfile.gettempdir())
+        self.addCleanup(disk.stop)
+        disk.start()
+
     def test_registry_pull_outage_backs_off_before_mutation_then_installs_after_deadline(self):
         for failed_kind in ("backend", "web"):
             with self.subTest(failed_kind=failed_kind), tempfile.TemporaryDirectory() as directory:

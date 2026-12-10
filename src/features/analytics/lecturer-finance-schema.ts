@@ -86,7 +86,6 @@ export type StaffLecturerFinanceAccount = z.infer<typeof account>;
 export type StaffLecturerFinanceReport = z.infer<
   typeof staffLecturerFinanceReportSchema
 >;
-export type StaffLecturerFinanceAssignment = z.infer<typeof assignment>;
 export type StaffLecturerFinanceAssignmentCursor = z.infer<
   typeof assignmentCursor
 >;

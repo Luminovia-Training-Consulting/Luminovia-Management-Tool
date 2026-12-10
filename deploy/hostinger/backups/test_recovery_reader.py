@@ -13,7 +13,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from test_complete_backup import synthetic_set
+from test_complete_backup import fixture_disk_headroom, synthetic_set
 
 import recovery_reader as reader
 from complete_backup import BackupError, private_dir, write_json
@@ -24,6 +24,9 @@ class RecoveryReaderTests(unittest.TestCase):
         temporary = tempfile.TemporaryDirectory(prefix="luminovia-reader-test-")
         self.addCleanup(temporary.cleanup)
         self.root = Path(temporary.name)
+        disk = fixture_disk_headroom(self.root)
+        self.addCleanup(disk.stop)
+        disk.start()
         self.source = self.root / "source"
         self.replicas = self.root / "replicas"
         self.pin = self.root / "authorised-pin.json"

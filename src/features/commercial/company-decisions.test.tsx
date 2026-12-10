@@ -13,7 +13,7 @@ import i18n from "../../lib/i18n";
 import "./platform-i18n";
 import {
   AdditionalCompanyDecisions,
-  CompanyDecisions,
+  CompanyDecisionDisclosure,
 } from "./company-decisions";
 
 const fake = vi.hoisted(() => ({ rpc: vi.fn() }));
@@ -72,9 +72,14 @@ it("updates the exact rejection list after confirmation and makes a rejected lec
   const user = userEvent.setup();
   render(
     <QueryClientProvider client={client}>
-      <CompanyDecisions actor="company" job="job" zone="Europe/Berlin" />
+      <CompanyDecisionDisclosure
+        actor="company"
+        job="job"
+        zone="Europe/Berlin"
+      />
     </QueryClientProvider>,
   );
+  await user.click(screen.getByText("Besetzung prüfen"));
   expect(await screen.findByText("Alex Example")).toBeInTheDocument();
   expect(
     screen.getByText(/Ohne Entscheidung automatisch bestätigt/),
@@ -144,9 +149,14 @@ it("shows invoiced rejection as pending finance review without promising a relea
   });
   render(
     <QueryClientProvider client={client}>
-      <CompanyDecisions actor="company" job="job" zone="Europe/Berlin" />
+      <CompanyDecisionDisclosure
+        actor="company"
+        job="job"
+        zone="Europe/Berlin"
+      />
     </QueryClientProvider>,
   );
+  await userEvent.click(screen.getByText("Besetzung prüfen"));
   expect(await screen.findByText(/Ablehnung vorgemerkt/)).toHaveTextContent(
     "der Einsatz bleibt bestehen",
   );

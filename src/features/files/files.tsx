@@ -689,10 +689,14 @@ const DocumentList = memo(function DocumentList({
       // Invalidation alone reuses an initial fetch that has no cached data.
       // Cancel pre-commit reads explicitly so their older snapshot cannot
       // restore an archived row or an earlier filename after this write.
-      await client.cancelQueries({ queryKey: ["documents"] });
-      await client.cancelQueries({ queryKey: ["document"] });
-      await client.invalidateQueries({ queryKey: ["documents"] });
-      await client.invalidateQueries({ queryKey: ["document"] });
+      await Promise.all([
+        client.cancelQueries({ queryKey: ["documents"] }),
+        client.cancelQueries({ queryKey: ["document"] }),
+      ]);
+      await Promise.all([
+        client.invalidateQueries({ queryKey: ["documents"] }),
+        client.invalidateQueries({ queryKey: ["document"] }),
+      ]);
       setSelected((previous) => (previous?.id === input.id ? null : previous));
     },
     onError: (error, input) => {
@@ -941,7 +945,7 @@ const DocumentList = memo(function DocumentList({
         >
           {(authorised, accessStatus, exact) => (
             <Dialog
-              open={selected !== null}
+              open
               onOpenChange={(open) => {
                 if (!open)
                   setSelected((current) =>
@@ -973,104 +977,100 @@ const DocumentList = memo(function DocumentList({
                     )
                   : mode === "details"
                     ? ""
-                    : (selected?.original_name ?? "")
+                    : selected.original_name
               }
             >
               {accessStatus}
-              {selected && (
-                <fieldset
-                  disabled={
-                    !authorised ||
-                    (removingJobFile && !(exact && canRemoveJobFile(exact)))
-                  }
-                  style={{ border: 0, padding: 0, margin: 0 }}
-                >
-                  {mode === "details" ? (
-                    exact && (
-                      <DocumentDetails file={exact} actor={session!.user.id} />
-                    )
-                  ) : mode === "preview" ? (
-                    authorised && (
-                      <Preview
-                        key={`${selected.id}:${selected.current_version_id}`}
-                        file={selected}
-                      />
-                    )
-                  ) : mode === "versions" ? (
-                    authorised && (
-                      <Versions file={selected} actor={session!.user.id} />
-                    )
-                  ) : mode === "replace" ? (
-                    <FileUpload
-                      context={{
-                        scope: selected.scope,
-                        roomId: selected.room_id ?? undefined,
-                        jobId: selected.job_id ?? undefined,
-                        kind: selected.kind,
-                        replaceId: selected.id,
-                        ownerId: selected.owner_id,
-                      }}
-                      onDone={() =>
-                        setSelected((current) =>
-                          current?.id === selected.id ? null : current,
-                        )
-                      }
+              <fieldset
+                disabled={
+                  !authorised ||
+                  (removingJobFile && !(exact && canRemoveJobFile(exact)))
+                }
+                style={{ border: 0, padding: 0, margin: 0 }}
+              >
+                {mode === "details" ? (
+                  exact && (
+                    <DocumentDetails file={exact} actor={session!.user.id} />
+                  )
+                ) : mode === "preview" ? (
+                  authorised && (
+                    <Preview
+                      key={`${selected.id}:${selected.current_version_id}`}
+                      file={selected}
                     />
-                  ) : (
-                    <form
-                      onSubmit={(e) => {
-                        e.preventDefault();
-                        if (
-                          authorised &&
-                          !change.isPending &&
-                          (!removingJobFile ||
-                            (exact && canRemoveJobFile(exact)))
-                        )
-                          change.mutate({
-                            id: selected.id,
-                            name: removingJobFile
-                              ? exact!.original_name
-                              : name.value,
-                            archive: archiving,
-                          });
-                      }}
+                  )
+                ) : mode === "versions" ? (
+                  authorised && (
+                    <Versions file={selected} actor={session!.user.id} />
+                  )
+                ) : mode === "replace" ? (
+                  <FileUpload
+                    context={{
+                      scope: selected.scope,
+                      roomId: selected.room_id ?? undefined,
+                      jobId: selected.job_id ?? undefined,
+                      kind: selected.kind,
+                      replaceId: selected.id,
+                      ownerId: selected.owner_id,
+                    }}
+                    onDone={() =>
+                      setSelected((current) =>
+                        current?.id === selected.id ? null : current,
+                      )
+                    }
+                  />
+                ) : (
+                  <form
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      if (
+                        authorised &&
+                        !change.isPending &&
+                        (!removingJobFile || (exact && canRemoveJobFile(exact)))
+                      )
+                        change.mutate({
+                          id: selected.id,
+                          name: removingJobFile
+                            ? exact!.original_name
+                            : name.value,
+                          archive: archiving,
+                        });
+                    }}
+                  >
+                    {mode === "rename" && (
+                      <Field id="document-name" label={t("name")}>
+                        <input
+                          id="document-name"
+                          value={name.value}
+                          maxLength={200}
+                          onChange={(e) =>
+                            setName({
+                              id: selected.id,
+                              value: e.target.value,
+                            })
+                          }
+                          required
+                        />
+                      </Field>
+                    )}
+                    <Button
+                      disabled={!online || change.isPending}
+                      variant={archiving ? "danger" : "default"}
                     >
-                      {mode === "rename" && (
-                        <Field id="document-name" label={t("name")}>
-                          <input
-                            id="document-name"
-                            value={name.value}
-                            maxLength={200}
-                            onChange={(e) =>
-                              setName({
-                                id: selected.id,
-                                value: e.target.value,
-                              })
-                            }
-                            required
-                          />
-                        </Field>
+                      {t(
+                        removingJobFile
+                          ? "jobRemove"
+                          : archiving
+                            ? "archive"
+                            : "rename",
                       )}
-                      <Button
-                        disabled={!online || change.isPending}
-                        variant={archiving ? "danger" : "default"}
-                      >
-                        {t(
-                          removingJobFile
-                            ? "jobRemove"
-                            : archiving
-                              ? "archive"
-                              : "rename",
-                        )}
-                      </Button>
-                      {change.isError &&
-                        change.variables?.id === selected.id && (
-                          <Notice kind="error">{t("error")}</Notice>
-                        )}
-                    </form>
-                  )}
-                </fieldset>
-              )}
+                    </Button>
+                    {change.isError && change.variables?.id === selected.id && (
+                      <Notice kind="error">{t("error")}</Notice>
+                    )}
+                  </form>
+                )}
+              </fieldset>
             </Dialog>
           )}
         </CapturedDocumentGuard>

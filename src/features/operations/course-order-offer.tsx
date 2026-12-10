@@ -123,11 +123,7 @@ export function CourseOrderOffer({
           job &&
           canAssign &&
           !hasConfirmedLecturer && (
-            <ManualAssignment
-              jobId={job.id}
-              version={assignment.version}
-              published
-            />
+            <ManualAssignment jobId={job.id} version={assignment.version} />
           )}
         {manageOffer && ordinaryOffer && offer.status === "draft" && (
           <PublishOfferDraft

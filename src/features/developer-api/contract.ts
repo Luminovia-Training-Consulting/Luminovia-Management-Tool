@@ -1267,8 +1267,21 @@ const courseJsonExportOptions = {
       "For a job export, include the exact display name of a single active lecturer confirmed for the whole assignment.",
   },
 };
+const companyMonthlySpendingResponse = {
+  type: "array",
+  items: object({
+    organisation_id: uuid,
+    organisation_name: text,
+    time_zone: text,
+    currency: { enum: [...currencyCodes] },
+    month_start: { type: "string", format: "date" },
+    gross_amount: { type: "number" },
+    claim_count: { type: "integer", minimum: 0 },
+  }),
+};
+
 const courseJsonAccountSelection =
-  "To assign a reviewed marketplace offer, use the account ID and current display name from course_json_marketplace_lecturer_candidates. For a company-audience or recorded offer, use a current member of the destination company's lecturer roster. Send the ID as offer.assignee.account_id and the name as offer.assignee.display_name. A name without an ID must match exactly one active lecturer. The import checks the current agreement, schedule and applicable company restrictions.";
+  "Use course_json_lecturer_candidates to find the account ID and current display name for the reviewed destinations. Marketplace-only clients can continue using course_json_marketplace_lecturer_candidates. Company-audience and recorded offers require membership in the destination company's lecturer roster. Send the ID as offer.assignee.account_id and the name as offer.assignee.display_name. A name without an ID must match exactly one active lecturer. The import checks the current agreement, schedule and applicable company restrictions.";
 const courseJsonExport = rpc(
   "native_course_json_export",
   "Courses",
@@ -2454,13 +2467,15 @@ const nativePaths = {
             items: uuid,
             maxItems: 120,
             default: [],
-            description: "Current destination companies for the selected marketplace records.",
+            description:
+              "Current destination companies for the selected marketplace records.",
           },
           p_search: {
             ...text,
             maxLength: 120,
             default: "",
-            description: "Literal case-insensitive search within the current display name.",
+            description:
+              "Literal case-insensitive search within the current display name.",
           },
           p_limit: { type: "integer", minimum: 1, maximum: 50, default: 30 },
         },
@@ -2476,6 +2491,38 @@ const nativePaths = {
       ).post,
       "x-portal-request-body-only":
         "Keep names and selected company IDs out of URLs and access logs.",
+    },
+  },
+  "/rest/v1/rpc/course_json_lecturer_candidates": {
+    post: {
+      ...rpc(
+        "native_course_json_lecturer_candidates",
+        "Courses",
+        "Find lecturer accounts for reviewed course JSON destinations",
+        "Requires an active Internal administrator or manager with courses.manage and jobs.manage. Specify up to 120 distinct active companies across the roster and marketplace arrays. Use an empty array for an unused audience and include at least one company in total. A candidate must belong to every selected roster. A marketplace shortlist excludes lecturers blocked by any marketplace company before the roster intersection. Search names with literal case-insensitive text. Results contain only current display names and account IDs. The import separately checks agreements, dates, terms and current company eligibility.",
+        {
+          p_roster_organisation_ids: {
+            type: "array",
+            maxItems: 120,
+            items: uuid,
+          },
+          p_marketplace_organisation_ids: {
+            type: "array",
+            maxItems: 120,
+            items: uuid,
+          },
+          p_search: { ...text, maxLength: 120, default: "" },
+          p_limit: { type: "integer", minimum: 1, maximum: 50, default: 30 },
+        },
+        {
+          type: "array",
+          maxItems: 50,
+          items: object({ id: uuid, display_name: text }),
+        },
+        ["p_search", "p_limit"],
+      ).post,
+      "x-portal-request-body-only":
+        "Keep account names and destination companies out of URLs and access logs.",
     },
   },
   "/rest/v1/rpc/import_course_json": rpc(
@@ -4024,7 +4071,7 @@ const nativePaths = {
     "saveCourseRun",
     "Courses",
     "Create or update a scheduled course",
-    "Use a null ID for a new run. In the internal edition, active company members can create unpublished drafts using an active template owned by their organisation. To edit an eligible unassigned company draft, read company_course_draft_snapshot and submit its current revision as expected_revision. Company edits retain the existing company and template. An outdated company draft returns HTTP 409. Sessions use explicit offsets and must not overlap. Select de or en to require that teaching language in the lecturer profile, or use an empty string for no language requirement. The course language is fixed once an offer is linked. Course managers can edit venues on linked runs. An unused standalone draft can change company. Company-linked teaching, enrolment or authored course records keep their original company. A refused company change returns HTTP 409. Prospective lecturers discover live offers through the marketplace. Course access follows assignment. Direct changes to shared planning require the current job_lifecycle version, an idempotency key and the applicable permission on the sole linked offer. Accepted work uses the assignment amendment workflow.",
+    "Use a null ID for a new run. In the internal edition, active company members can create unpublished drafts using an active template owned by their organisation. To edit an eligible unassigned company draft, read company_course_draft_snapshot and submit its current revision as expected_revision. Company edits retain the existing company and template. An outdated company draft returns HTTP 409. Sessions use explicit offsets and must not overlap. Select de or en to record the teaching language for lecturer matching, or use an empty string if no language is specified. The profile language is advisory for assignment acceptance. The course language is fixed once an offer is linked. Course managers can edit venues on linked runs. An unused standalone draft can change company. Company-linked teaching, enrolment or authored course records keep their original company. A refused company change returns HTTP 409. Prospective lecturers discover live offers through the marketplace. Course access follows assignment. Direct changes to shared planning require the current job_lifecycle version, an idempotency key and the applicable permission on the sole linked offer. Accepted work uses the assignment amendment workflow.",
     {
       p_id: nullableUuid,
       p_payload: {
@@ -5053,6 +5100,56 @@ const nativePaths = {
     }),
     ["p_job_id"],
   ),
+  "/rest/v1/rpc/assignment_withdrawal_cases": {
+    post: {
+      ...rpc(
+        "native_assignment_withdrawal_cases",
+        "Jobs",
+        "Page open or resolved assignment withdrawals",
+        "Requires an active account. Lecturers receive their own withdrawal requests. Current job managers receive the authorised review queue. Set p_history to false for open cases or true for resolved cases. The first page uses no cursor. Continue with both values from next_cursor and the same p_history. Up to 200 cases are returned in stable order by the decision or creation time and request ID. Review eligibility is evaluated separately for every case.",
+        {
+          p_history: boolean,
+          p_after_at: { ...nullableDateTime, default: null },
+          p_after_id: { ...nullableUuid, default: null },
+        },
+        object({
+          items: {
+            type: "array",
+            maxItems: 200,
+            items: object({
+              id: uuid,
+              claim_id: uuid,
+              job_id: uuid,
+              job_title: text,
+              lecturer_name: text,
+              status: {
+                type: "string",
+                enum: [
+                  "pending",
+                  "approved",
+                  "rejected",
+                  "withdrawn",
+                  "superseded",
+                ],
+              },
+              created_at: { type: "string", format: "date-time" },
+              resolved_at: nullableDateTime,
+              can_review: boolean,
+            }),
+          },
+          next_cursor: {
+            anyOf: [
+              object({ at: { type: "string", format: "date-time" }, id: uuid }),
+              { type: "null" },
+            ],
+          },
+        }),
+        ["p_after_at", "p_after_id"],
+      ).post,
+      "x-portal-request-body-only":
+        "Keep the private withdrawal cursor in the request body.",
+    },
+  },
   "/rest/v1/rpc/request_assignment_withdrawal": rpc(
     "native_request_assignment_withdrawal",
     "Jobs",
@@ -7174,22 +7271,28 @@ const nativePaths = {
   "/rest/v1/rpc/company_monthly_accepted_spending": rpc(
     "companyMonthlyAcceptedSpending",
     "Company spending",
-    "Read accepted gross course spending by local month",
-    "Only current company memberships are returned. Pass null for all accessible organisations; a UUID selects one accessible organisation. The chart groups the returned rows by organisation and currency.",
+    "Read historical accepted gross course spending by local month",
+    "Only current company memberships are returned. Pass null for all accessible organisations or a UUID to select one. The full history remains available for existing integrations. Use company_monthly_spending_window for a bounded report.",
     { p_organisation_id: nullableUuid },
-    {
-      type: "array",
-      items: object({
-        organisation_id: uuid,
-        organisation_name: text,
-        time_zone: text,
-        currency: { enum: [...currencyCodes] },
-        month_start: { type: "string", format: "date" },
-        gross_amount: { type: "number" },
-        claim_count: { type: "integer", minimum: 0 },
-      }),
-    },
+    companyMonthlySpendingResponse,
   ),
+  "/rest/v1/rpc/company_monthly_spending_window": {
+    post: {
+      ...rpc(
+        "companyMonthlySpendingWindow",
+        "Company spending",
+        "Read twelve months of accepted gross company spending",
+        "Requires current company membership. Pass null for all accessible organisations or a UUID to select one. Supply one finite UTC reporting instant from 1900 up to 2200, excluding 2200. Use the same instant and organisation across pages. Months are evaluated in each company's time zone. Results include only accepted gross amounts in their original currencies.",
+        {
+          p_organisation_id: nullableUuid,
+          p_as_of: { type: "string", format: "date-time" },
+        },
+        companyMonthlySpendingResponse,
+      ).post,
+      "x-portal-request-body-only":
+        "Keep the company and report scope in the request body.",
+    },
+  },
   "/rest/v1/rpc/company_employee_accounts": rpc(
     "companyEmployeeAccounts",
     "Accounts",

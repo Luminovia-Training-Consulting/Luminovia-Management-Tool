@@ -45,7 +45,9 @@ function view(element: React.ReactNode) {
 }
 
 function composer() {
-  return view(<MessageComposer actor="author" room="room" />);
+  return view(
+    <MessageComposer actor="author" room="room" onSent={() => undefined} />,
+  );
 }
 
 const message: ChatMessage = {

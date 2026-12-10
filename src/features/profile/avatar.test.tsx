@@ -86,6 +86,54 @@ function setup() {
 }
 
 describe("private avatar Blob lifecycle", () => {
+  it("only starts opt-in card requests near the viewport", async () => {
+    const callbacks: IntersectionObserverCallback[] = [];
+    class VisibilityObserver {
+      constructor(callback: IntersectionObserverCallback) {
+        callbacks.push(callback);
+      }
+      observe() {}
+      disconnect() {}
+    }
+    vi.stubGlobal("IntersectionObserver", VisibilityObserver);
+    state.canView = false;
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    render(
+      <QueryClientProvider client={client}>
+        <Avatar userId="normal" name="Fictional Teacher" />
+        <Avatar
+          userId="first"
+          name="First Teacher"
+          decorative
+          loadOnIntersection
+        />
+        <Avatar
+          userId="second"
+          name="Second Teacher"
+          decorative
+          loadOnIntersection
+        />
+      </QueryClientProvider>,
+    );
+    await waitFor(() => expect(state.selection).toHaveBeenCalledTimes(1));
+    expect(callbacks).toHaveLength(2);
+    await act(() => {
+      callbacks[0](
+        [{ isIntersecting: true } as IntersectionObserverEntry],
+        {} as IntersectionObserver,
+      );
+    });
+    await waitFor(() => expect(state.selection).toHaveBeenCalledTimes(2));
+    expect(
+      client.getQueryState(["avatar", "actor-a", "second"])?.fetchStatus,
+    ).toBe("idle");
+    expect(
+      client.getQueryData(["avatar", "actor-a", "second"]),
+    ).toBeUndefined();
+  });
+
   it("revokes object URLs when the actor changes, goes offline or unmounts", async () => {
     const a = new Blob(["first"]),
       b = new Blob(["second"]);

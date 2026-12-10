@@ -19,7 +19,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 import updater as u
-from test_updater import COMMIT, OLD, FakeUpdater, fixture, instance
+from test_updater import COMMIT, OLD, FakeUpdater, fixture, fixture_disk_headroom, instance
 
 OLD_VERSION = "20261115100000"
 OLD_SOURCE = "BEGIN;\nCREATE TABLE public.example(id integer);\nCOMMIT;\n"
@@ -90,7 +90,7 @@ def reviewed_fixture(extra=None):
         path = updater.control / "reviewed-migrations/approval.json"
         manifest_path = Path(directory) / "manifest.json"
         manifest_path.write_text(json.dumps(manifest), encoding="utf8")
-        with patch.object(u, "REVIEWED_ROOT_UID", os.geteuid()), patch.object(u, "MAINTENANCE_LOCK", Path(directory) / "global.lock"), patch.object(u, "REBOOT_PENDING", Path(directory) / "no-reboot-marker"):
+        with fixture_disk_headroom(directory), patch.object(u, "REVIEWED_ROOT_UID", os.geteuid()), patch.object(u, "MAINTENANCE_LOCK", Path(directory) / "global.lock"), patch.object(u, "REBOOT_PENDING", Path(directory) / "no-reboot-marker"):
             plan = updater.make_reviewed_migration_plan(archive, manifest)
             updater.write_reviewed_migration_plan(path, plan)
             yield updater, archive, manifest, path, plan, manifest_path

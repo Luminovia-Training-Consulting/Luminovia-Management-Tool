@@ -56,7 +56,7 @@ export function RemovalAppealNotification({
   );
 }
 
-export function SubmitRemovalAppeal({
+function SubmitRemovalAppeal({
   actor,
   claim,
 }: {

@@ -405,6 +405,7 @@ try {
                         "-p",
                         "test_*.py",
                     ]);
+            const coursePdfTest = "course-documents.test.mjs";
             const releaseTests = [
                 ...readdirSync(hosting)
                     .filter((name) => /^reviewed-.*\.test\.mjs$/.test(name))
@@ -413,7 +414,7 @@ try {
                     .filter((name) => name.endsWith(".test.mjs"))
                     .map((name) => `deploy/hostinger/updates/${name}`),
                 ...readdirSync(join(hosting, "selfhost"))
-                    .filter((name) => name.endsWith(".test.mjs"))
+                    .filter((name) => name.endsWith(".test.mjs") && name !== coursePdfTest)
                     .map((name) => `deploy/hostinger/selfhost/${name}`),
                 ...(existsSync(join(hosting, "backups"))
                     ? readdirSync(join(hosting, "backups"))
@@ -437,7 +438,7 @@ try {
             ]);
             // Exercise the shipped font in the pinned, read-only Edge Runtime.
             await step("Self-hosted Edge Runtime course PDF", process.execPath, [
-                "--test", "deploy/hostinger/selfhost/course-documents.test.mjs",
+                "--test", `deploy/hostinger/selfhost/${coursePdfTest}`,
             ]);
             await step("Caddy access and private boundaries", process.execPath, [
                 "scripts/hostinger-caddy-check.mjs",
@@ -492,9 +493,8 @@ try {
         },
     );
     if (phase.system) {
-        // Snapshot migrations once before the serial SQL suites. Without the
-        // template, each full-schema fixture replays every migration and the
-        // complete acceptance stage exceeds its 40-minute CI deadline.
+        // Snapshot migrations once so current-schema fixtures can clone the owned
+        // template and historical fixtures can keep their explicit replays.
         env.PORTAL_TEST_DB_TEMPLATE = `portal_test_template_${run}`;
         await step(
             "Create one isolated migration snapshot for PostgreSQL fixtures",
@@ -504,7 +504,7 @@ try {
         await step(
             "PostgreSQL, RLS and 50 concurrent claims",
             "npm",
-            ["run", "test:db"],
+            ["run", "test:db", "--", "--core"],
             {PORTAL_TEST_DB_TEMPLATE: env.PORTAL_TEST_DB_TEMPLATE},
             40 * 60 * 1000,
         );

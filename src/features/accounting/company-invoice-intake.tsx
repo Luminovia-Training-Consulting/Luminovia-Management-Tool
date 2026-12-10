@@ -46,6 +46,8 @@ import {
 } from "./company-invoice-intake-api";
 import {
   intakeStatuses,
+  type IntakeAgreement,
+  type IntakeAgreementCursor,
   type IntakeCursor,
   type IntakeDecision,
   type IntakePayload,
@@ -358,21 +360,48 @@ function SubmissionDialog({
   const client = useQueryClient();
   const key = useRequestKey();
   const [form, setForm] = useState(formDefaults);
-  const [chosenIds, setChosen] = useState<string[]>([]);
+  const [selection, setSelection] = useState<IntakeAgreement[]>([]);
+  const [unavailable, setUnavailable] = useState<string[]>([]);
   const [agreementSearch, setAgreementSearch] = useState("");
+  const [settledSearch, setSettledSearch] = useState("");
+  const search = agreementSearch.trim();
+  const typing = search !== settledSearch;
+  useEffect(() => {
+    if (!typing) return;
+    const timeout = window.setTimeout(() => setSettledSearch(search), 250);
+    return () => window.clearTimeout(timeout);
+  }, [search, typing]);
   const [reviewed, setReviewed] = useState<string | null>(null);
   const [loadingMetadata, setLoadingMetadata] = useState(false);
   const [verifiedPdf, setVerifiedPdf] = useState<PortalDocument>();
-  const agreements = useQuery({
+  const agreements = useInfiniteQuery({
     queryKey: [
       ...intakeKeys(session.user.id),
       sessionKey,
       "agreements",
       company.id,
+      search,
     ],
-    queryFn: ({ signal }) => intakeAgreements(session, company.id, signal),
-    enabled: online,
+    initialPageParam: null as IntakeAgreementCursor | null,
+    queryFn: ({ pageParam, signal }) =>
+      intakeAgreements(session, company.id, search, pageParam, [], signal),
+    getNextPageParam: (page) => page.next_cursor ?? undefined,
+    enabled: online && !typing,
     retry: false,
+  });
+  const recheck = useMutation({
+    retry: false,
+    networkMode: "always",
+    mutationFn: (ids: string[]) =>
+      intakeAgreements(session, company.id, "", null, ids),
+    onSuccess({ selected }, requestedIds) {
+      const current = new Map(selected.map((item) => [item.claim_id, item]));
+      setSelection((items) =>
+        items.map((item) => current.get(item.claim_id) ?? item),
+      );
+      setUnavailable(requestedIds.filter((claim) => !current.has(claim)));
+      setReviewed(null);
+    },
   });
   const upload = useMutation({
     gcTime: 0,
@@ -403,16 +432,27 @@ function SubmissionDialog({
   });
   // A new upload must finish or be abandoned explicitly before any prior PDF is usable.
   const document = upload.isPending || upload.isError ? undefined : verifiedPdf;
-  const available = agreements.isSuccess ? agreements.data : [];
+  const retryNext = canRetryNextPage(agreements);
+  const agreementFailure = agreements.isError && !retryNext;
+  const available = new Map<string, IntakeAgreement>();
+  if (!typing && !agreementFailure)
+    for (const page of agreements.data?.pages ?? [])
+      for (const item of page.items) available.set(item.claim_id, item);
+  const chosenIds = selection.map(({ claim_id }) => claim_id);
   const chosenKeys = new Set(chosenIds);
-  const chosen = available.filter(({ claim_id }) => chosenKeys.has(claim_id));
-  const staleSelection =
-    agreements.isSuccess && chosen.length !== chosenIds.length;
-  const search = agreementSearch.trim().toLocaleLowerCase();
-  const visibleAgreements = available.filter(
-    ({ claim_id, title }) =>
-      chosenKeys.has(claim_id) || title.toLocaleLowerCase().includes(search),
-  );
+  const staleSelection = unavailable.length > 0;
+  const chosen = selection
+    .filter(({ claim_id }) => !unavailable.includes(claim_id))
+    .map((item) => available.get(item.claim_id) ?? item);
+  const visibleAgreements =
+    agreementFailure || recheck.isError
+      ? []
+      : [
+          ...chosen,
+          ...[...available.values()].filter(
+            ({ claim_id }) => !chosenKeys.has(claim_id),
+          ),
+        ];
   const first = chosen[0];
   const accepted = chosen.reduce(
     (sum, item) => sum + accountingCents(item.accepted_charge),
@@ -483,14 +523,25 @@ function SubmissionDialog({
       onSubmitted();
     },
   });
-  const saving = submission.isPending || upload.isPending || loadingMetadata;
+  const saving =
+    submission.isPending ||
+    upload.isPending ||
+    loadingMetadata ||
+    recheck.isPending;
   const failedCurrentAttempt =
     submission.isError &&
     signature !== null &&
     submission.variables?.signature === signature;
   const conflict = failedCurrentAttempt && isIntakeConflict(submission.error);
   const canConfirm = Boolean(
-    online && !saving && !agreements.isFetching && !conflict && signature,
+    online &&
+    !saving &&
+    !typing &&
+    !agreementFailure &&
+    !recheck.isError &&
+    !agreements.isFetching &&
+    !conflict &&
+    signature,
   );
   const canSubmit = canConfirm && reviewed === signature;
   const set = (name: keyof typeof formDefaults, value: string) => {
@@ -580,66 +631,69 @@ function SubmissionDialog({
             disabled={saving}
           />
         </Field>
-        {available.length > 1 && (
-          <Field id={`${id}-agreement-search`} label={t("findAgreement")}>
-            <input
-              type="search"
-              value={agreementSearch}
-              onChange={(event) => setAgreementSearch(event.target.value)}
-              disabled={saving}
-            />
-          </Field>
-        )}
+        <Field id={`${id}-agreement-search`} label={t("findAgreement")}>
+          <input
+            type="search"
+            maxLength={100}
+            value={agreementSearch}
+            onChange={(event) => setAgreementSearch(event.target.value)}
+            disabled={saving}
+          />
+        </Field>
         <fieldset className="accounting-claims" disabled={saving}>
           <legend>{t("agreements")}</legend>
-          {agreements.isPending && online && <Loading />}
-          {agreements.isError && (
+          {(typing || agreements.isPending) && online && <Loading />}
+          {agreementFailure && (
             <ErrorState retry={() => void agreements.refetch()} />
           )}
-          {agreements.isSuccess &&
-            (!available.length ? (
-              <p>{t("noCandidates")}</p>
-            ) : !visibleAgreements.length ? (
-              <p>{t("noMatchingAgreements")}</p>
-            ) : (
-              visibleAgreements.map((item) => {
-                const selected = chosenKeys.has(item.claim_id);
-                return (
-                  <label className="accounting-pick" key={item.claim_id}>
-                    <input
-                      type="checkbox"
-                      checked={selected}
-                      disabled={
-                        !selected &&
-                        (chosenIds.length >= 50 ||
-                          Boolean(first && first.currency !== item.currency))
-                      }
-                      onChange={(event) => {
-                        setReviewed(null);
-                        setChosen((previous) =>
-                          event.target.checked
-                            ? [...previous, item.claim_id]
-                            : previous.filter(
-                                (claim) => claim !== item.claim_id,
-                              ),
-                        );
-                      }}
+          {!typing && agreements.isSuccess && !available.size && (
+            <p>{t(search ? "noMatchingAgreements" : "noCandidates")}</p>
+          )}
+          {visibleAgreements.map((item) => {
+            const selected = chosenKeys.has(item.claim_id);
+            return (
+              <label className="accounting-pick" key={item.claim_id}>
+                <input
+                  type="checkbox"
+                  checked={selected}
+                  disabled={
+                    !selected &&
+                    (chosenIds.length >= 50 ||
+                      Boolean(first && first.currency !== item.currency))
+                  }
+                  onChange={(event) => {
+                    const checked = event.currentTarget.checked;
+                    setReviewed(null);
+                    setSelection((previous) =>
+                      checked
+                        ? [...previous, item]
+                        : previous.filter(
+                            ({ claim_id }) => claim_id !== item.claim_id,
+                          ),
+                    );
+                  }}
+                />
+                <span>
+                  {item.title}
+                  <small>
+                    <Amount
+                      value={item.accepted_charge}
+                      currency={item.currency}
                     />
-                    <span>
-                      {item.title}
-                      <small>
-                        <Amount
-                          value={item.accepted_charge}
-                          currency={item.currency}
-                        />
-                      </small>
-                    </span>
-                  </label>
-                );
-              })
-            ))}
-          {available.length === 200 && (
-            <p className="accounting-hint">{t("candidateLimit")}</p>
+                  </small>
+                </span>
+              </label>
+            );
+          })}
+          {!typing && !agreementFailure && agreements.hasNextPage && (
+            <Button
+              type="button"
+              variant="secondary"
+              disabled={!online || agreements.isFetching}
+              onClick={() => void agreements.fetchNextPage()}
+            >
+              {t(retryNext ? "retryMoreAgreements" : "moreAgreements")}
+            </Button>
           )}
         </fieldset>
         {staleSelection && (
@@ -652,7 +706,8 @@ function SubmissionDialog({
                 disabled={saving}
                 onClick={() => {
                   setReviewed(null);
-                  setChosen(chosen.map(({ claim_id }) => claim_id));
+                  setSelection(chosen);
+                  setUnavailable([]);
                 }}
               >
                 {t("removeStaleAgreements")}
@@ -747,18 +802,23 @@ function SubmissionDialog({
             {t(conflict ? "submissionConflict" : "submissionError")}
           </Notice>
         )}
+        {recheck.isError && (
+          <Notice kind="error">{t("agreementRefreshFailed")}</Notice>
+        )}
         <div className="page-actions">
           {conflict && (
             <Button
               type="button"
               variant="secondary"
               disabled={!online || saving || agreements.isFetching}
-              onClick={async () => {
-                const refreshed = await agreements.refetch({
-                  cancelRefetch: false,
-                });
-                if (refreshed.isSuccess) submission.reset();
-              }}
+              onClick={() =>
+                recheck.mutate(chosenIds, {
+                  onSuccess() {
+                    submission.reset();
+                    void agreements.refetch();
+                  },
+                })
+              }
             >
               {t("refreshAgreements")}
             </Button>

@@ -12,6 +12,7 @@ import {
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { extractGitArchive } from "./extract-git-archive.mjs";
 
 const sha = /^[a-f0-9]{40}$/;
 const root = fileURLToPath(new URL("../", import.meta.url));
@@ -140,7 +141,7 @@ function verifySnapshot(target, source) {
   }
 }
 
-function main() {
+async function main() {
   const [scannerPath, localBase, ...extra] = process.argv.slice(2);
   assert(
     scannerPath && !extra.length,
@@ -201,13 +202,8 @@ function main() {
       git(["show", `${target}:.github/security/gitleaks.toml`]),
       { mode: 0o600 },
     );
-    const archive = join(directory, "source.tar");
-    execFileSync("git", ["archive", "--format=tar", "-o", archive, target], {
-      cwd: root,
-      stdio: "ignore",
-    });
     const source = mkdtempSync(join(directory, "source-"));
-    execFileSync("tar", ["-xf", archive, "-C", source], { stdio: "ignore" });
+    await extractGitArchive(root, target, source);
     verifySnapshot(target, source);
     const suspect = findings(
       scanner,
@@ -250,7 +246,7 @@ if (
   resolve(process.argv[1]) === fileURLToPath(import.meta.url)
 ) {
   try {
-    main();
+    await main();
   } catch (error) {
     console.error(
       error instanceof assert.AssertionError

@@ -4,10 +4,11 @@ import { z } from "zod";
 import { checkedMutationSession } from "../auth/mutation-session";
 import { throwPagedReadError } from "../../lib/paged-read";
 import {
-  intakeCandidatesSchema,
+  intakeAgreementPageSchema,
   intakePageSchema,
   intakePayloadSchema,
   intakeRowSchema,
+  type IntakeAgreementCursor,
   type IntakeDecision,
   type IntakeCursor,
   type IntakePayload,
@@ -18,7 +19,7 @@ import {
 type IntakeRpc =
   | "client_organisations"
   | "accounting_access"
-  | "company_invoice_intake_candidates"
+  | "company_invoice_intake_candidates_page"
   | "company_invoice_intakes"
   | "submit_company_invoice_intake"
   | "review_company_invoice_intake";
@@ -39,7 +40,10 @@ async function intakeRequest<T>(
     ? request.abortSignal(signal)
     : request);
   if (error) {
-    if (operation === "company_invoice_intakes")
+    if (
+      operation === "company_invoice_intakes" ||
+      operation === "company_invoice_intake_candidates_page"
+    )
       throwPagedReadError(error, status);
     throw error;
   }
@@ -94,13 +98,22 @@ export const intakeReviewAccess = (session: Session, signal: AbortSignal) =>
 export const intakeAgreements = (
   session: Session,
   company: string,
-  signal: AbortSignal,
+  search: string,
+  before: IntakeAgreementCursor | null,
+  selected: string[],
+  signal?: AbortSignal,
 ) =>
   intakeRequest(
     session,
-    "company_invoice_intake_candidates",
-    { p_organisation_id: company },
-    intakeCandidatesSchema,
+    "company_invoice_intake_candidates_page",
+    {
+      p_organisation_id: company,
+      p_search: search,
+      p_before_at: before?.accepted_at ?? null,
+      p_before_id: before?.claim_id ?? null,
+      p_selected_ids: selected,
+    },
+    intakeAgreementPageSchema,
     signal,
   );
 

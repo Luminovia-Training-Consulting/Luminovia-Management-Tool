@@ -344,6 +344,7 @@ jobs:
           echo "commit=$baseline" >> "$GITHUB_OUTPUT"
       - name: Restore a fictional complete encrypted backup in isolation
         if: needs.scope.outputs.profile == 'full'
+        shell: bash
         run: node deploy/hostinger/backups/test_complete_restore.mjs | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Complete isolated native selfhost verification
         if: needs.scope.outputs.profile == 'full'

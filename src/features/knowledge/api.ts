@@ -1,8 +1,8 @@
 /**
- * Actor-scoped categories/wiki/forum queries. Published content, own drafts, revisions and
- * moderation reports retain separate server projections.
+ * Actor-scoped forum and category queries. Thread metadata, posts and moderation reports
+ * keep separate server projections and explicit refresh scopes.
  */
-import { queryOptions } from "@tanstack/react-query";
+import { queryOptions, type QueryClient } from "@tanstack/react-query";
 import { db } from "../../lib/supabase";
 import type {
   ForumPost,
@@ -10,16 +10,16 @@ import type {
   ForumThread,
   KnowledgeAccess,
   KnowledgeCategory,
-  WikiPageRecord,
 } from "./types";
 
-/** Shared actor-scoped knowledge, revision and forum cache prefixes for targeted revalidation. */
+/** Shared actor-scoped knowledge and forum cache prefixes for targeted revalidation. */
 export const knowledgeKeys = {
   access: (actor: string) => ["knowledge-access", actor] as const,
   categories: (actor: string, kind: string) =>
     ["knowledge-categories", actor, kind] as const,
-  wiki: (actor: string) => ["wiki", actor] as const,
   forum: (actor: string) => ["forum", actor] as const,
+  forumList: (actor: string) => ["forum", actor, "list"] as const,
+  forumThread: (actor: string) => ["forum", actor, "thread"] as const,
 };
 /** Read the knowledge_access server projection, propagate RPC errors and scope cached data to the actor and requested resource. */
 export const knowledgeAccessQuery = (actor: string) =>
@@ -44,34 +44,6 @@ export const categoriesQuery = (actor: string, kind: "wiki" | "forum") =>
       return (data ?? []) as KnowledgeCategory[];
     },
   });
-/** Read the wiki_pages_list server projection, propagate RPC errors and scope cached data to the actor and requested resource. */
-export const wikiListQuery = (
-  actor: string,
-  search: string,
-  locale: string,
-  category: string,
-  archived: boolean,
-) =>
-  queryOptions({
-    queryKey: [
-      ...knowledgeKeys.wiki(actor),
-      "list",
-      search,
-      locale,
-      category,
-      archived,
-    ],
-    queryFn: async () => {
-      const { data, error } = await db().rpc("wiki_pages_list", {
-        p_search: search,
-        p_locale: locale,
-        p_category_id: category || null,
-        p_include_archived: archived,
-      });
-      if (error) throw error;
-      return (data ?? []) as WikiPageRecord[];
-    },
-  });
 /** Read the forum_threads_list server projection, propagate RPC errors and scope cached data to the actor and requested resource. */
 export const forumListQuery = (
   actor: string,
@@ -80,13 +52,7 @@ export const forumListQuery = (
   archived: boolean,
 ) =>
   queryOptions({
-    queryKey: [
-      ...knowledgeKeys.forum(actor),
-      "list",
-      search,
-      category,
-      archived,
-    ],
+    queryKey: [...knowledgeKeys.forumList(actor), search, category, archived],
     queryFn: async () => {
       const { data, error } = await db().rpc("forum_threads_list", {
         p_search: search,
@@ -100,9 +66,11 @@ export const forumListQuery = (
 /** Read the forum_thread server projection, propagate RPC errors and scope cached data to the actor and requested resource. */
 export const forumThreadQuery = (actor: string, id: string) =>
   queryOptions({
-    queryKey: [...knowledgeKeys.forum(actor), "thread", id],
-    queryFn: async () => {
-      const { data, error } = await db().rpc("forum_thread", { p_id: id });
+    queryKey: [...knowledgeKeys.forumThread(actor), id],
+    queryFn: async ({ signal }) => {
+      const { data, error } = await db()
+        .rpc("forum_thread", { p_id: id })
+        .abortSignal(signal);
       if (error) throw error;
       return data as ForumThread | null;
     },
@@ -111,10 +79,10 @@ export const forumThreadQuery = (actor: string, id: string) =>
 export const forumPostsQuery = (actor: string, id: string) =>
   queryOptions({
     queryKey: [...knowledgeKeys.forum(actor), "posts", id],
-    queryFn: async () => {
-      const { data, error } = await db().rpc("forum_posts", {
-        p_thread_id: id,
-      });
+    queryFn: async ({ signal }) => {
+      const { data, error } = await db()
+        .rpc("forum_posts", { p_thread_id: id })
+        .abortSignal(signal);
       if (error) throw error;
       return (data ?? []) as ForumPost[];
     },
@@ -129,3 +97,36 @@ export const forumReportsQuery = (actor: string) =>
       return (data ?? []) as ForumReport[];
     },
   });
+
+/** Refresh list cards and thread headers without reloading post bodies or reports. */
+export function refreshForumMetadata(
+  client: QueryClient,
+  actor: string,
+  id?: string,
+) {
+  const threads = knowledgeKeys.forumThread(actor);
+  return Promise.all([
+    client.invalidateQueries({ queryKey: knowledgeKeys.forumList(actor) }),
+    client.invalidateQueries({
+      queryKey: id === undefined ? threads : [...threads, id],
+    }),
+  ]);
+}
+
+/** A changed revision refreshes bodies through the thread observer. Replayed writes can retain the same revision. */
+export async function refreshForumPostWrite(
+  client: QueryClient,
+  actor: string,
+  id: string,
+) {
+  const thread = forumThreadQuery(actor, id).queryKey;
+  const before = client.getQueryData(thread)?.updated_at;
+  await refreshForumMetadata(client, actor, id);
+  const after = client.getQueryData(thread)?.updated_at;
+  if (before === after) {
+    await client.invalidateQueries({
+      queryKey: forumPostsQuery(actor, id).queryKey,
+      exact: true,
+    });
+  }
+}

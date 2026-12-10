@@ -75,7 +75,7 @@ it("submits the exact lecturer and reviewed version; keeps dialog pending until 
   render(
     <QueryClientProvider client={client}>
       <MemoryRouter>
-        <ManualAssignment jobId="job-a" version={7} published />
+        <ManualAssignment jobId="job-a" version={7} />
       </MemoryRouter>
     </QueryClientProvider>,
   );
@@ -176,7 +176,6 @@ it("shows the replacement refusal immediately while availability is rechecked", 
         <ManualAssignment
           jobId="job-a"
           version={7}
-          published={false}
           replacement={{
             claimId: "previous-claim",
             lecturer: "Previous teacher",
@@ -263,7 +262,7 @@ it("requires review of a revised fee after the server rejects an outdated quote"
   render(
     <QueryClientProvider client={client}>
       <MemoryRouter>
-        <ManualAssignment jobId="job-a" version={7} published />
+        <ManualAssignment jobId="job-a" version={7} />
       </MemoryRouter>
     </QueryClientProvider>,
   );
@@ -321,7 +320,7 @@ function renderAssignment() {
   render(
     <QueryClientProvider client={client}>
       <MemoryRouter>
-        <ManualAssignment jobId="job-a" version={7} published />
+        <ManualAssignment jobId="job-a" version={7} />
       </MemoryRouter>
     </QueryClientProvider>,
   );

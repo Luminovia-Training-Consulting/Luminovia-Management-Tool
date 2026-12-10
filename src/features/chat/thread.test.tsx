@@ -31,7 +31,11 @@ vi.mock("../../lib/supabase", () => ({
   }),
 }));
 vi.mock("./realtime", () => ({
-  useChatRealtime: () => ({ status: "connected", revoked: false }),
+  useChatRealtime: () => ({
+    status: "connected",
+    revoked: false,
+    refreshAfterSend: () => undefined,
+  }),
 }));
 afterEach(() => {
   cleanup();
@@ -85,11 +89,7 @@ it("retains exactly one composer and its unsent draft across room-list refreshes
   // Optional tools must not consume the initial transcript or remount an unsent draft.
   const tools = document.querySelector<HTMLElement>(".chat-thread-tools")!;
   expect(tools).not.toHaveAttribute("open");
-  expect(
-    within(view.container.querySelector("header")!).queryByRole("button", {
-      name: "Löschfrist für diesen Chat",
-    }),
-  ).not.toBeInTheDocument();
+  expect(tools.querySelector(".chat-room-retention")).toBeNull();
   await user.click(
     screen.getByText("Suche, angeheftete Nachrichten & Hinweise"),
   );

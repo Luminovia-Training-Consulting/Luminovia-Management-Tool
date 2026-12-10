@@ -150,4 +150,20 @@ await withTestDatabase("fixed_daily_platform", async ({ sql, actor }) => {
   const noMargin = await standalone(admin, { ...base, platform_share_per_teaching_day: 0 });
   assert.deepEqual(await split(noMargin), [1234.56, 1234.56, 0, 0]);
   console.log("PASS Owned drafts persist the selected exact rule, support zero, retain it on gross repricing and permit an explicit percent change");
+
+  // The dashboard reuses confirmed ledger amounts and retains currencies with
+  // only an open offer, without granting direct access to the finance view.
+  await standalone(admin, { ...base, currency: "CHF" });
+  const dashboard = await rpc(admin, `coalesce(jsonb_agg(row order by currency), '[]')
+    from public.dashboard_financial_summary() row`).then(JSON.parse);
+  assert.deepEqual(dashboard.map(({ kind, currency, amount, accepted_gross }) =>
+    [kind,currency,amount,accepted_gross]), [["platform","CHF",0,0],["platform","EUR",274.26,1234.56]]);
+  for (const who of [manager, teacher, company]) {
+    await assert.rejects(() => rpc(who, "* from private.dashboard_platform_financial_summary()"), /42501/);
+  }
+  for (const role of ["anon", "service_role"]) {
+    assert.equal(await sql(`select has_function_privilege(${q(role)},
+      'private.dashboard_platform_financial_summary()','EXECUTE')`), "f");
+  }
+  console.log("PASS Dashboard keeps fixed daily, empty currency and private gross boundaries");
 });

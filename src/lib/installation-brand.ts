@@ -1,7 +1,7 @@
 /** Public, build-bound visual choices. Only the database authorises private operations. */
-export type InstallationEdition =
+type InstallationEdition =
   "internal" | "customer-self-hosted" | "customer-managed";
-export type InstallationTheme = "light" | "dark" | "system";
+type InstallationTheme = "light" | "dark" | "system";
 
 export type InstallationBrand = {
   edition: InstallationEdition;

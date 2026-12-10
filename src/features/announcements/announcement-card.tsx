@@ -80,13 +80,13 @@ export function AnnouncementCard({
         </small>
         <Button
           variant="secondary"
-          disabled={!online || ack.isPending || Boolean(item.acknowledged_at)}
+          disabled={ack.isPending || Boolean(item.acknowledged_at)}
           onClick={() => ack.mutate()}
         >
           {t(item.acknowledged_at ? "acknowledged" : "acknowledge")}
         </Button>
       </footer>
-      {ack.isError && !revoked && <Notice kind="error">{t("ackError")}</Notice>}
+      {ack.isError && <Notice kind="error">{t("ackError")}</Notice>}
     </article>
   );
 }

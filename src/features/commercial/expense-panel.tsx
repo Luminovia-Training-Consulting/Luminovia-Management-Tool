@@ -97,11 +97,11 @@ function ExpenseWorkspace({ actor, zone, manager }: Props) {
     useState<Omit<ExpenseReportFilters, keyof Period>>(noFilters);
   const [editor, setEditor] = useState<Expense | "new" | null>(null);
   const [saved, setSaved] = useState(false);
+  const isFiltered = Object.values(filters).some(Boolean);
   const base = useQuery({
     ...expenseReportQuery(actor, manager, { ...period, ...noFilters }),
-    enabled: online,
+    enabled: online && (manager || !isFiltered),
   });
-  const isFiltered = Object.values(filters).some(Boolean);
   const filtered = useQuery({
     ...expenseReportQuery(actor, manager, { ...period, ...filters }),
     enabled: online && isFiltered,

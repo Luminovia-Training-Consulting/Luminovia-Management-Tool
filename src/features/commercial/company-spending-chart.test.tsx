@@ -93,7 +93,14 @@ it("renders twelve company-local months and separate original currencies", () =>
       claim_count: 1,
     },
   ];
-  render(<CompanySpendingChart rows={rows} />);
+  render(
+    <MemoryRouter>
+      <CompanySpendingChart
+        rows={rows}
+        exportLink="/client/finance/exports#company-spending"
+      />
+    </MemoryRouter>,
+  );
   expect(
     screen.getByRole("heading", { name: "Accepted assignment fees by month" }),
   ).toBeInTheDocument();
@@ -105,7 +112,14 @@ it("renders twelve company-local months and separate original currencies", () =>
 });
 
 it("shows a truthful empty state without inventing a zero-cost assignment", () => {
-  render(<CompanySpendingChart rows={[]} />);
+  render(
+    <MemoryRouter>
+      <CompanySpendingChart
+        rows={[]}
+        exportLink="/client/finance/exports#company-spending"
+      />
+    </MemoryRouter>,
+  );
   expect(
     screen.getByText("No accepted assignments with a known gross fee yet."),
   ).toBeInTheDocument();
@@ -205,10 +219,7 @@ it("exports fresh accepted fees with only scoped period and currency fields", as
     gross_amount: 125.25,
     claim_count: 2,
   };
-  exportFixture.read.mockResolvedValue([
-    event,
-    { ...event, month_start: current.minus({ months: 12 }).toISODate()! },
-  ]);
+  exportFixture.read.mockResolvedValue([event]);
   render(
     <CompanySpendingDownload
       key="own"

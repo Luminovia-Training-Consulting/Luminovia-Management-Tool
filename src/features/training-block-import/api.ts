@@ -73,7 +73,6 @@ const previewSchema = z.object({
   ),
   internal_rows: z.number().int(),
 });
-export type TrainingBlockPreview = z.infer<typeof previewSchema>;
 const importsSchema = z.array(
   z.object({
     job_id: z.string(),

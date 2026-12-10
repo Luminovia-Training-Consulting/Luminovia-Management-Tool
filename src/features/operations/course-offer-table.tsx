@@ -39,19 +39,15 @@ type CourseOfferRow = {
 /** Keep the actual course start and assignment state readable across layouts. */
 export function CourseOfferTable({
   heading,
-  showHeading,
   rows,
 }: {
   heading: string;
-  showHeading: boolean;
   rows: CourseOfferRow[];
 }) {
   const { t, i18n } = useTranslation("operations");
   const id = useId();
-  const CourseHeading = showHeading ? "h4" : "h3";
   return (
     <div className="course-offer-group">
-      {showHeading && <h3>{heading}</h3>}
       <ul className="management-course-grid" aria-label={heading} role="list">
         {rows.map(
           ({
@@ -85,7 +81,7 @@ export function CourseOfferTable({
                   <div className="management-course-identity">
                     {selection}
                     <div>
-                      <CourseHeading id={titleId}>{name}</CourseHeading>
+                      <h3 id={titleId}>{name}</h3>
                       <p>{company}</p>
                       {run.creation_origin && (
                         <small>

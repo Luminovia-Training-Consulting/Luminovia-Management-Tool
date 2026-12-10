@@ -193,6 +193,7 @@ type LauncherProps = {
   candidates: readonly ChangeCandidate[];
   initialClaim?: string;
   routeOpen?: boolean;
+  hideTrigger?: boolean;
   onRouteClose?: () => void;
 };
 
@@ -218,6 +219,7 @@ function CompanyAssignmentChangeDialog({
   session,
   initialClaim,
   routeOpen,
+  hideTrigger,
   onRouteClose,
 }: LauncherProps & { session: Session }) {
   const { t } = useTranslation("companyAssignmentChanges");
@@ -231,15 +233,17 @@ function CompanyAssignmentChangeDialog({
     (!selection ? candidates[0] : undefined);
   return (
     <>
-      <Button
-        type="button"
-        variant="secondary"
-        disabled={!online}
-        onClick={() => setOpen(true)}
-      >
-        <GitCompareArrows size={17} aria-hidden="true" />
-        {t("title")}
-      </Button>
+      {!hideTrigger && (
+        <Button
+          type="button"
+          variant="secondary"
+          disabled={!online}
+          onClick={() => setOpen(true)}
+        >
+          <GitCompareArrows size={17} aria-hidden="true" />
+          {t("title")}
+        </Button>
+      )}
       <Dialog
         open={open || Boolean(routeOpen)}
         title={t("title")}

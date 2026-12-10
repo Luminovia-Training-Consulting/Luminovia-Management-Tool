@@ -27,24 +27,35 @@ const downloadExample = vi.hoisted(() => vi.fn());
 const matching = vi.hoisted(() => vi.fn());
 const roster = vi.hoisted(() => vi.fn());
 const marketplaceLecturers = vi.hoisted(() => vi.fn());
-vi.mock("./data", async (original) => ({
-  ...(await original<typeof import("./data")>()),
-  companyLecturersQuery: (actor: string, organisation: string) => ({
-    queryKey: ["company-lecturers", actor, organisation],
-    queryFn: () => roster(organisation),
-  }),
-  courseJsonMarketplaceLecturersQuery: (
+vi.mock("./course-json-lecturer-candidates", () => ({
+  courseJsonLecturerCandidateLimit: 30,
+  courseJsonLecturerCandidatesQuery: (
     actor: string,
-    organisations: string[],
+    internal: string[],
+    marketplace: string[],
     search: string,
   ) => ({
-    queryKey: [
-      "course-json-marketplace-lecturers",
-      actor,
-      organisations,
-      search,
-    ],
-    queryFn: () => marketplaceLecturers(organisations, search),
+    queryKey: ["course-json-roster", actor, internal, marketplace, search],
+    queryFn: async () => {
+      type Account = { id: string; display_name: string };
+      const rosters = await Promise.all(
+        internal.map(
+          async (organisation) =>
+            (await roster(organisation)).members as Account[],
+        ),
+      );
+      const shortlist: Account[] = marketplace.length
+        ? await marketplaceLecturers(marketplace, search)
+        : (rosters[0] ?? []);
+      return shortlist.filter(
+        ({ id, display_name }) =>
+          rosters.every((members) =>
+            members.some((member) => member.id === id),
+          ) &&
+          (marketplace.length > 0 ||
+            display_name.toLowerCase().includes(search.toLowerCase())),
+      );
+    },
   }),
 }));
 vi.mock("./course-json-batch-existing", () => ({
@@ -601,6 +612,8 @@ it("keeps pricing on a single marketplace file when staff explicitly assign an i
   fireEvent.change(screen.getByLabelText("Search lecturers"), {
     target: { value: "Detail" },
   });
+  expect(account).toBeDisabled();
+  expect(marketplaceLecturers).toHaveBeenLastCalledWith([batchCompany.id], "");
   await within(account).findByRole("option", {
     name: detailLecturer.display_name,
   });

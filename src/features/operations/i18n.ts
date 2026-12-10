@@ -404,21 +404,11 @@ const pairs: Record<string, [string, string]> = {
   "webhookState.failed": ["Fehlgeschlagen", "Failed"],
   "webhookState.cancelled": ["Abgebrochen", "Cancelled"],
   webhookAttempts: ["Versuche: {{count}}", "Attempts: {{count}}"],
-  buildingBlocks: ["Kursbausteine", "Course building blocks"],
-  blockDetails: ["Bausteindetails", "Building-block details"],
   openTemplateLibrary: ["Kursvorlagen öffnen", "Open course templates"],
   createRunFromTemplate: ["Aus Vorlage erstellen", "Create from template"],
-  prepareRunAndOfferFromTemplate: [
-    "Durchführung und Auftrag vorbereiten",
-    "Prepare course run and offer",
-  ],
   chooseOrganisationForOffer: [
     "Organisation für den Auftrag auswählen",
     "Choose company for the offer",
-  ],
-  courseDraftFromTemplateHint: [
-    "Lege die Termine für diese Durchführung fest und speichere sie als Entwurf. Sie erscheint in der Übersicht „Durchführungen“.",
-    "Set dates for this course run and save it as a draft. Find it under “Course runs”.",
   ],
   courseDraftCreated: [
     "Durchführung als Entwurf gespeichert.",
@@ -486,10 +476,6 @@ const pairs: Record<string, [string, string]> = {
   courseTimelineCreated: ["Kurs angelegt", "Course created"],
   courseTimelineArchived: ["Kurs archiviert", "Course archived"],
   createRunOffer: ["Auftrag erstellen", "Create assignment"],
-  reusableBlock: [
-    "Inhalte und Quellenbezug wiederverwenden; Unternehmenszuordnung, Termine und Honorar für jede Durchführung festlegen.",
-    "Reuse content and source references; set the company, sessions and fee for each run.",
-  ],
   sourceReference: ["Quellenreferenz", "Source reference"],
   sourceDuration: [
     "{{days}} Tage · {{hours}} Std. laut Quelle",
@@ -779,10 +765,6 @@ const pairs: Record<string, [string, string]> = {
     "Durchführung ohne Termine",
     "Course run without sessions",
   ],
-  workspaceUnavailable: [
-    "Dieser Kursarbeitsraum ist für dein Konto nicht verfügbar.",
-    "This course workspace is unavailable to your account.",
-  ],
   search: ["Suchen", "Search"],
   newClient: ["Organisation anlegen", "Add organisation"],
   editClient: ["Organisation bearbeiten", "Edit organisation"],
@@ -897,7 +879,6 @@ const pairs: Record<string, [string, string]> = {
     "Die unveröffentlichte Kopie wurde erstellt.",
     "The unpublished copy was created.",
   ],
-  activeRunOrder: ["Aktiver Auftrag", "Active assignment"],
   courseCompanyLocked: [
     "Dieser Kurs gehört bereits zu einem Unternehmen. Sobald Kursdaten vorliegen, lässt sich die Zuordnung nicht mehr ändern.",
     "This course already has records for its company. Its company assignment can no longer change.",
@@ -933,7 +914,6 @@ const pairs: Record<string, [string, string]> = {
     "Beim Wechsel der Zeitzone werden die vorhandenen Termine umgerechnet. Der Zeitpunkt bleibt gleich.",
     "Changing the time zone updates how existing sessions are shown. The scheduled instants stay the same.",
   ],
-  courseArchive: ["Kursarchiv", "Course archive"],
   locked: [
     "Diese Inhalte sind mit bestehenden Aufträgen verbunden und geschützt. Erstelle eine Kopie, um neue Termine oder Inhalte zu planen.",
     "This content is linked to existing assignments and protected. Create a copy to plan new dates or content.",
@@ -961,10 +941,6 @@ const pairs: Record<string, [string, string]> = {
   marketplaceStatus: ["Ausschreibungsstatus", "Teaching offer status"],
   listedCompany: ["Intern ausgeschrieben", "Listed for company lecturers"],
   listedMarketplace: ["In der Stellenbörse", "Listed in the marketplace"],
-  openCompanyOffer: [
-    "Interne Ausschreibung öffnen: {{title}}",
-    "Open internal offer: {{title}}",
-  ],
   offerEditorDescription: [
     "Lege Zielgruppe und Vergütung fest. Der Entwurf bleibt intern, bis du die Veröffentlichung bestätigst.",
     "Set the audience and compensation. The draft stays internal until you confirm publication.",
@@ -1000,8 +976,6 @@ const pairs: Record<string, [string, string]> = {
   ],
   marketplaceClosed: ["Keine offene Ausschreibung", "No open offer"],
   viewCourseRun: ["Kurs ansehen", "View course"],
-  viewCourseAssignment: ["Auftrag ansehen", "View assignment"],
-  viewCourseJob: ["Auftrag ansehen: {{title}}", "View assignment: {{title}}"],
   courseLecturerFilter: ["Dozent:in", "Lecturer"],
   allCourseLecturers: ["Alle Dozent:innen", "All lecturers"],
   marketplaceAssignedWithLecturers: [
@@ -1021,7 +995,6 @@ const pairs: Record<string, [string, string]> = {
   courseOfferStatusFilter: ["Auftragsstatus", "Assignment status"],
   courseOffersUnpublished: ["Entwürfe und Planungen", "Drafts and plans"],
   courseOffersPublished: ["Veröffentlicht", "Published"],
-  courseNeedsAssignment: ["Auftrag fehlt", "Needs an assignment"],
   courseOfferDrafts: ["Entwürfe", "Draft offers"],
   courseOfferPublishedNotice: [
     "Auftrag veröffentlicht · {{title}}",
@@ -1104,16 +1077,12 @@ const pairs: Record<string, [string, string]> = {
     "Manage assignment staffing",
   ],
   courseArchivedRuns: ["Archivierte Durchführungen", "Archived runs"],
-  courseWithoutOffer: ["Kein Auftrag", "No assignment"],
   courseOpenOffer: ["Offen", "Open"],
   courseClosedOffer: ["Geschlossen", "Closed"],
   courseReviewPublication: ["Veröffentlichung prüfen", "Review publication"],
-  courseViewDraft: ["Entwurf ansehen", "View draft"],
   courseDatesMissing: ["Keine Termine geplant", "No dates scheduled"],
   coursePlanDates: ["Unterrichtstermine eintragen", "Enter teaching dates"],
-  courseTableCourse: ["Kurs", "Course"],
   courseTableSchedule: ["Termine", "Schedule"],
-  courseTableActions: ["Aktionen", "Actions"],
   courseRunStatusFilter: ["Planungsstatus", "Planning status"],
   allCourseRunStatuses: ["Alle Status", "All statuses"],
   noCoursesWithStatus: [
@@ -1141,8 +1110,6 @@ const pairs: Record<string, [string, string]> = {
     "Keine Kurse mit bestätigter Zuweisung gefunden.",
     "No courses with a confirmed assignment found.",
   ],
-  openMarketplaceDraft: ["Entwurf öffnen: {{title}}", "Open draft: {{title}}"],
-  openListedOffer: ["Ausschreibung öffnen: {{title}}", "Open offer: {{title}}"],
   createRunDraftDescription: [
     "Speichere Zeiten und Kursdaten als Entwurf. Am Auftrag ergänzt du die Konditionen und entscheidest über die Veröffentlichung.",
     "Save the schedule and course details as a draft. Set the commercial terms and decide whether to publish from the assignment.",
@@ -1169,10 +1136,6 @@ const pairs: Record<string, [string, string]> = {
   cancel: ["Abbrechen", "Cancel"],
   restore: ["Wieder anzeigen", "Restore visibility"],
   readOnly: ["Kursinformationen", "Course information"],
-  archivedTemplates: [
-    "Archivierte Vorlagen bleiben in der Historie erhalten.",
-    "Archived templates remain in history.",
-  ],
   archiveSaved: ["Archivstatus gespeichert.", "Archive status saved."],
   noCustomer: ["Ohne Organisation", "Without organisation"],
   courseOrganisationLoading: [

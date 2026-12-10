@@ -31,7 +31,16 @@ test("PR plans include every SQL/runtime suite and Edge entry without repeating 
   const args = plan.guards.flatMap(([, args]) => args);
   assert(args.includes("test"));
   assert(args.includes("--allow-env"));
-  assert(args.includes("check"));
+  const checks = plan.guards.filter(([, args]) => args[1] === "check");
+  assert.equal(checks.length, 1);
+  const functions = join(root, "supabase/functions");
+  assert.deepEqual(
+    checks[0][1].slice(2),
+    readdirSync(functions, { recursive: true, withFileTypes: true })
+      .filter((entry) => entry.isFile() && entry.name === "index.ts")
+      .map((entry) => join(entry.parentPath, entry.name))
+      .sort(),
+  );
   assert(args.includes("--audit-level=low"));
   for (const duplicate of [
     "typecheck",

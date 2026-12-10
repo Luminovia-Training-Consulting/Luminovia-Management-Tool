@@ -1,4 +1,4 @@
-/** Browse discussions and show article results in the explicit article workspace. */
+/** Browse authorized forum discussions, preserve URL filters and recover unavailable categories. */
 import { Fragment, useId, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useLocation, useNavigate, useSearchParams } from "react-router-dom";
@@ -10,16 +10,11 @@ import {
   LockKeyhole,
   MessageCircle,
   Pin,
+  Search,
 } from "lucide-react";
 import { ErrorState, Field, Loading } from "../../components/common";
 import { Button } from "../../components/ui/button";
-import {
-  categoriesQuery,
-  forumListQuery,
-  knowledgeAccessQuery,
-  wikiListQuery,
-} from "./api";
-import { KnowledgeListSearch } from "./list-filters";
+import { categoriesQuery, forumListQuery, knowledgeAccessQuery } from "./api";
 import type { ForumThread } from "./types";
 import "./i18n";
 import "./knowledge.css";
@@ -59,16 +54,11 @@ function DiscussionCardNotes({ thread }: { thread: ForumThread }) {
   );
 }
 
-/** Keep server search and filter selection in the URL while displaying the permitted result list. */
-export function ForumDirectory({
-  actor,
-  discussionsOnly = false,
-}: {
-  actor: string;
-  discussionsOnly?: boolean;
-}) {
+/** Keep server searches in browser history and display the authorized result order. */
+export function ForumDirectory({ actor }: { actor: string }) {
   const { t, i18n } = useTranslation("knowledge");
   const headingId = useId();
+  const searchId = useId();
   const [params, setParams] = useSearchParams();
   const { hash } = useLocation();
   const navigate = useNavigate();
@@ -76,94 +66,39 @@ export function ForumDirectory({
   const [draft, setDraft] = useState({ search, input: search });
   // An unsubmitted draft belongs to the URL it was entered on.
   if (draft.search !== search) setDraft({ search, input: search });
-  const kind = discussionsOnly ? null : params.get("type");
-  const locale = params.get("language");
   const category = params.get("category") ?? "";
   const archived = params.get("archived") === "1";
-  const allowDiscussions = kind !== "article";
-  const allowArticles = !discussionsOnly && kind !== "discussion";
   const access = useQuery(knowledgeAccessQuery(actor));
   const enabled = access.isSuccess && access.data.can_author;
   const forumCategories = useQuery({
     ...categoriesQuery(actor, "forum"),
-    enabled: enabled && allowDiscussions,
+    enabled,
   });
-  const wikiCategories = useQuery({
-    ...categoriesQuery(actor, "wiki"),
-    enabled: enabled && allowArticles,
-  });
-  const categoryQueries = [
-    ...(allowDiscussions ? [forumCategories] : []),
-    ...(allowArticles ? [wikiCategories] : []),
-  ];
-  const categories = categoryQueries
-    .flatMap((query) => (query.isSuccess ? query.data : []))
-    .filter((item) => !item.archived);
+  const categories = forumCategories.isSuccess
+    ? forumCategories.data.filter((item) => !item.archived)
+    : [];
   const chosenCategory = categories.find(({ id }) => id === category);
   // A category bookmark must never fall through to an unfiltered list.
   const unresolvedCategory = Boolean(category && !chosenCategory);
-  const categoryPending =
-    unresolvedCategory && categoryQueries.some((query) => query.isPending);
-  const categoryFailed =
-    unresolvedCategory &&
-    !categoryPending &&
-    categoryQueries.some((query) => query.isError);
-  const categoryUnavailable =
-    unresolvedCategory && !categoryPending && !categoryFailed;
-  const showDiscussions =
-    enabled &&
-    !unresolvedCategory &&
-    allowDiscussions &&
-    chosenCategory?.kind !== "wiki";
-  const showArticles =
-    enabled &&
-    !unresolvedCategory &&
-    allowArticles &&
-    chosenCategory?.kind !== "forum";
+  const categoryPending = unresolvedCategory && forumCategories.isPending;
+  const categoryFailed = unresolvedCategory && forumCategories.isError;
+  const categoryUnavailable = unresolvedCategory && forumCategories.isSuccess;
+  const showDiscussions = enabled && !unresolvedCategory;
+  const canViewArchived = access.data?.can_moderate_forum === true;
   const discussions = useQuery({
     ...forumListQuery(
       actor,
       search,
-      chosenCategory?.kind === "forum" ? category : "",
-      archived && access.data?.can_moderate_forum === true,
+      chosenCategory?.id ?? "",
+      archived && canViewArchived,
     ),
     enabled: showDiscussions,
   });
-  const articles = useQuery({
-    ...wikiListQuery(
-      actor,
-      search,
-      locale === "de" || locale === "en" ? locale : "",
-      chosenCategory?.kind === "wiki" ? category : "",
-      archived && access.data?.can_publish_wiki === true,
-    ),
-    enabled: showArticles,
-  });
-  const entries = [
-    ...(showDiscussions && discussions.isSuccess
-      ? discussions.data.map((record) => ({
-          kind: "discussion" as const,
-          record,
-        }))
-      : []),
-    ...(showArticles && articles.isSuccess
-      ? articles.data.map((record) => ({ kind: "article" as const, record }))
-      : []),
-  ].sort((a, b) => {
-    const pinnedA = a.kind === "discussion" && a.record.pinned;
-    const pinnedB = b.kind === "discussion" && b.record.pinned;
-    return (
-      Number(pinnedB) - Number(pinnedA) ||
-      b.record.updated_at.localeCompare(a.record.updated_at)
-    );
-  });
-  const pending =
-    categoryPending ||
-    (showDiscussions && discussions.isPending) ||
-    (showArticles && articles.isPending);
-  const failed =
-    (showDiscussions && discussions.isError) ||
-    (showArticles && articles.isError);
+  // The SQL projection already orders by pinned state, timestamp and thread ID.
+  const entries =
+    showDiscussions && discussions.isSuccess ? discussions.data : [];
+  const pending = categoryPending || (showDiscussions && discussions.isPending);
+  const failed = showDiscussions && discussions.isError;
   const navigateFilters = (next: URLSearchParams) => {
     if (next.toString() !== params.toString())
       void navigate(
@@ -175,7 +110,6 @@ export function ForumDirectory({
     const next = new URLSearchParams(params);
     if (value) next.set(key, value);
     else next.delete(key);
-    if (key === "type") next.delete("category");
     navigateFilters(next);
   };
   const clearDiscussionFilters = () => {
@@ -184,33 +118,16 @@ export function ForumDirectory({
     setDraft({ search, input: "" });
     navigateFilters(next);
   };
-  const openEntry = (isArticle: boolean, id: string) => {
+  const openThread = (id: string) => {
     const next = new URLSearchParams(params);
     next.delete("compose");
-    if (isArticle) {
-      next.set("view", "articles");
-      next.set("page", id);
-      next.delete("thread");
-    } else {
-      next.delete("view");
-      next.delete("page");
-      next.set("thread", id);
-    }
+    next.delete("view");
+    next.delete("page");
+    next.set("thread", id);
     if (next.toString() !== params.toString()) setParams(next);
   };
   const german = i18n.language.startsWith("de");
-  const canViewArchived =
-    access.data?.can_moderate_forum ||
-    (!discussionsOnly && access.data?.can_publish_wiki);
   const activeFilters = [
-    ...(kind === "discussion" || kind === "article"
-      ? [
-          {
-            key: "type",
-            label: t(kind === "article" ? "articleType" : "threadType"),
-          },
-        ]
-      : []),
     ...(chosenCategory
       ? [
           {
@@ -219,48 +136,51 @@ export function ForumDirectory({
           },
         ]
       : []),
-    ...(showArticles && (locale === "de" || locale === "en")
-      ? [{ key: "language", label: locale === "de" ? "Deutsch" : "English" }]
-      : []),
     ...(archived && canViewArchived
       ? [{ key: "archived", label: t("archived") }]
       : []),
   ];
-  const activeSearch = discussionsOnly && search;
   return (
     <aside
-      className={`knowledge-directory panel${discussionsOnly ? " discussion-directory" : ""}`}
-      aria-labelledby={discussionsOnly ? headingId : undefined}
+      className="knowledge-directory panel discussion-directory"
+      aria-labelledby={headingId}
     >
-      {discussionsOnly && (
-        <h2 className="discussion-directory-title" id={headingId}>
-          <MessageCircle size={19} aria-hidden="true" />
-          {t("forumDiscussions")}
-        </h2>
-      )}
-      <KnowledgeListSearch
-        kind={discussionsOnly ? "forum" : "combined"}
-        draft={draft.input}
-        onDraftChange={(input) => setDraft({ search, input })}
-        onSearch={(value) => updateFilter("q", value)}
-      />
+      <h2 className="discussion-directory-title" id={headingId}>
+        <MessageCircle size={19} aria-hidden="true" />
+        {t("forumDiscussions")}
+      </h2>
+      <form
+        className="knowledge-search"
+        onSubmit={(event) => {
+          event.preventDefault();
+          updateFilter("q", draft.input.trim());
+        }}
+      >
+        <Field id={searchId} label={t("searchForum")}>
+          <input
+            id={searchId}
+            type="search"
+            value={draft.input}
+            onChange={(event) =>
+              setDraft({ search, input: event.target.value })
+            }
+            maxLength={200}
+          />
+        </Field>
+        <Button
+          type="submit"
+          variant="ghost"
+          size="icon"
+          aria-label={t("search")}
+        >
+          <Search size={18} aria-hidden="true" />
+        </Button>
+      </form>
       <details className="knowledge-directory-filters">
         <summary>
           {t("knowledgeFilters")}
           {activeFilters.length > 0 && ` (${activeFilters.length})`}
         </summary>
-        {!discussionsOnly && (
-          <Field id="knowledge-entry-type" label={t("entryType")}>
-            <select
-              value={kind === "article" || kind === "discussion" ? kind : ""}
-              onChange={(event) => updateFilter("type", event.target.value)}
-            >
-              <option value="">{t("all")}</option>
-              <option value="discussion">{t("threadType")}</option>
-              <option value="article">{t("articleType")}</option>
-            </select>
-          </Field>
-        )}
         <Field id="knowledge-category" label={t("category")}>
           <select
             value={category}
@@ -277,24 +197,10 @@ export function ForumDirectory({
             {categories.map((item) => (
               <option key={item.id} value={item.id}>
                 {german ? item.label_de : item.label_en}
-                {!discussionsOnly &&
-                  ` · ${t(item.kind === "wiki" ? "articleType" : "threadType")}`}
               </option>
             ))}
           </select>
         </Field>
-        {showArticles && (
-          <Field id="knowledge-language" label={t("language")}>
-            <select
-              value={locale === "de" || locale === "en" ? locale : ""}
-              onChange={(event) => updateFilter("language", event.target.value)}
-            >
-              <option value="">{t("all")}</option>
-              <option value="de">Deutsch</option>
-              <option value="en">English</option>
-            </select>
-          </Field>
-        )}
         {canViewArchived && (
           <label className="checkbox-label">
             <input
@@ -308,12 +214,12 @@ export function ForumDirectory({
           </label>
         )}
       </details>
-      {(activeSearch || activeFilters.length > 0) && (
+      {(search || activeFilters.length > 0) && (
         <ul
           className="knowledge-active-filters"
           aria-label={t("knowledgeFilters")}
         >
-          {activeSearch && (
+          {search && (
             <li>
               <Button
                 type="button"
@@ -343,12 +249,7 @@ export function ForumDirectory({
       )}
       {pending && <Loading />}
       {categoryFailed && (
-        <ErrorState
-          retry={() => {
-            for (const query of categoryQueries)
-              if (query.isError) void query.refetch();
-          }}
-        />
+        <ErrorState retry={() => void forumCategories.refetch()} />
       )}
       {categoryUnavailable && (
         <p role="status" className="muted">
@@ -364,96 +265,53 @@ export function ForumDirectory({
           {t("clearCategoryFilter")}
         </Button>
       )}
-      {failed && (
-        <ErrorState
-          retry={() => {
-            if (showDiscussions && discussions.isError)
-              void discussions.refetch();
-            if (showArticles && articles.isError) void articles.refetch();
-          }}
-        />
-      )}
+      {failed && <ErrorState retry={() => void discussions.refetch()} />}
       {entries.length ? (
         <ul className="knowledge-item-list">
-          {entries.map((entry) => {
-            const isArticle = entry.kind === "article";
-            const { id, title, category_label_de, category_label_en } =
-              entry.record;
-            const selected = params.get(isArticle ? "page" : "thread") === id;
+          {entries.map((thread) => {
+            const { id, title, category_label_de, category_label_en } = thread;
+            const selected = params.get("thread") === id;
             return (
-              <li key={`${entry.kind}:${id}`}>
+              <li key={id}>
                 <button
                   type="button"
                   className={selected ? "is-selected" : ""}
                   aria-pressed={selected}
-                  onClick={() => openEntry(isArticle, id)}
+                  onClick={() => openThread(id)}
                 >
                   <span className="discussion-card-copy">
                     <strong>{title}</strong>{" "}
                     <span>
                       <small>
-                        {!discussionsOnly &&
-                          `${t(isArticle ? "articleType" : "threadType")} · `}
-                        {german ? category_label_de : category_label_en}
-                        {entry.kind === "discussion" && (
-                          <>
-                            {" "}
-                            ·{" "}
-                            {t("replies", {
-                              count: Number(entry.record.post_count),
-                            })}
-                          </>
-                        )}
-                      </small>
-                      {discussionsOnly && entry.kind === "discussion" && (
-                        <>
-                          {" "}
-                          <DiscussionCardNotes thread={entry.record} />
-                        </>
-                      )}
+                        {german ? category_label_de : category_label_en} ·{" "}
+                        {t("replies", { count: Number(thread.post_count) })}
+                      </small>{" "}
+                      <DiscussionCardNotes thread={thread} />
                     </span>
                   </span>
-                  {entry.kind === "article" ? (
-                    <span className="badge">{t(entry.record.status)}</span>
-                  ) : !discussionsOnly ? (
-                    <span className="forum-list-icons">
-                      {entry.record.pinned && (
-                        <Pin size={14} aria-label={t("pinned")} />
-                      )}
-                      {entry.record.locked && (
-                        <LockKeyhole size={14} aria-label={t("locked")} />
-                      )}
-                    </span>
-                  ) : null}
                 </button>
               </li>
             );
           })}
         </ul>
       ) : !pending && !failed && !unresolvedCategory ? (
-        discussionsOnly ? (
-          <div className="discussion-directory-empty">
-            <MessageCircle size={24} aria-hidden="true" />
-            <p role="status">
-              {t(
-                activeSearch || activeFilters.length
-                  ? "noForumMatches"
-                  : "forumEmpty",
-              )}
-            </p>
-            {(activeSearch || activeFilters.length > 0) && (
-              <Button
-                type="button"
-                variant="secondary"
-                onClick={clearDiscussionFilters}
-              >
-                {t("resetFilters", { ns: "translation" })}
-              </Button>
+        <div className="discussion-directory-empty">
+          <MessageCircle size={24} aria-hidden="true" />
+          <p role="status">
+            {t(
+              search || activeFilters.length ? "noForumMatches" : "forumEmpty",
             )}
-          </div>
-        ) : (
-          <p className="muted">{t("noKnowledgeResults")}</p>
-        )
+          </p>
+          {(search || activeFilters.length > 0) && (
+            <Button
+              type="button"
+              variant="secondary"
+              onClick={clearDiscussionFilters}
+            >
+              {t("resetFilters", { ns: "translation" })}
+            </Button>
+          )}
+        </div>
       ) : null}
     </aside>
   );

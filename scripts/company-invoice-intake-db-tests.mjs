@@ -102,6 +102,12 @@ await withTestDatabase("company_invoice_intake", async ({ sql, actor }) => {
     ]);
   const candidates = (who, org = organisation) =>
     rpc(who, "company_invoice_intake_candidates", [q(org)]);
+  const agreementPage = (who, { org = organisation, search = "", cursor = null, selected = [] } = {}) =>
+    rpc(who, "company_invoice_intake_candidates_page", [
+      org ? q(org) : "null", search === null ? "null" : q(search),
+      cursor?.accepted_at ? q(cursor.accepted_at) : "null", cursor?.claim_id ? q(cursor.claim_id) : "null",
+      `array[${selected.map((id) => id === null ? "null" : q(id)).join(",")}]::uuid[]`,
+    ]);
 
   assert.deepEqual(
     new Set((await candidates(company)).map((row) => row.claim_id)),
@@ -114,6 +120,13 @@ await withTestDatabase("company_invoice_intake", async ({ sql, actor }) => {
   );
   await assert.rejects(candidates(foreign), /42501/);
   await assert.rejects(candidates(manager), /42501/);
+  const firstAgreementPage = await agreementPage(company, { selected: [agreementId, foreignAgreement] });
+  assert.deepEqual(firstAgreementPage.items, await candidates(company));
+  assert.deepEqual(firstAgreementPage.selected, firstAgreementPage.items.filter(({ claim_id }) => claim_id === agreementId));
+  assert.equal(firstAgreementPage.next_cursor, null);
+  for (const who of [foreign, manager, admin, unrelated]) {
+    await assert.rejects(agreementPage(who), /42501/);
+  }
   await assert.rejects(list(company), /42501/);
   await assert.rejects(
     submit({ ...candidate, claim_ids: [foreignAgreement] }),
@@ -140,6 +153,9 @@ await withTestDatabase("company_invoice_intake", async ({ sql, actor }) => {
   const submissionKey = randomUUID();
   const submitted = await submit(candidate, submissionKey);
   assert.equal(submitted.status, "pending");
+  const reserved = await agreementPage(company, { selected: [agreementId] });
+  assert.deepEqual(reserved.items.map(({ claim_id }) => claim_id), [secondAgreement]);
+  assert.deepEqual(reserved.selected, []);
   assert.equal(submitted.accepted_amount, "200.03");
   assert.equal(submitted.agreements[0].claim_id, agreementId);
   assert.equal(submitted.agreements[0].accepted_charge, "200.03");
@@ -366,4 +382,61 @@ await withTestDatabase("company_invoice_intake", async ({ sql, actor }) => {
   await assert.rejects(page(colleague, null, "rejected"), /42501/);
   await assert.rejects(rpc(manager, "company_invoice_intakes", ["null", "null", "null", q(randomUUID())]), /22023/);
   console.log("PASS Cursor pages retain legacy order and current company and review scope beyond 100 tied rows");
+
+  // These historical agreements deliberately exceed the old picker ceiling.
+  // Most share one accepted timestamp and the literal title belongs to the last row.
+  await sql(`with fixture as materialized (
+      select entry,gen_random_uuid() job_id,gen_random_uuid() claim_id from generate_series(1,212) entry
+    ), jobs as (
+      insert into public.jobs(id,title,customer_name,delivery_type,status,amount,total_amount,currency,rate_unit,terms)
+      select f.job_id,case when f.entry=1 then 'Fictional 100%_Special agreement' else 'Fictional 100XXSpecial agreement '||f.entry end,
+        'Fictional company','online','filled',100.01,100.01,'EUR','fixed_total','Accepted terms'
+      from fixture f returning id
+    ), claims as (
+      insert into public.job_claims(id,job_id,lecturer_id,idempotency_key,amount,total_amount,currency,rate_unit,terms,terms_version)
+      select f.claim_id,f.job_id,${q(teacher)},gen_random_uuid(),100.01,100.01,'EUR','fixed_total','Accepted terms',1
+      from fixture f join jobs j on j.id=f.job_id returning id,job_id
+    )
+    insert into private.claim_revenue_ledger(claim_id,job_id,organisation_id,lecturer_id,gross_amount,gross_total_amount,
+      platform_percent,platform_total_amount,lecturer_net_amount,lecturer_net_total_amount,currency,accepted_at)
+    select c.id,c.job_id,${q(organisation)},${q(teacher)},200.03,200.03,50,100.02,100.01,100.01,'EUR',
+      case when f.entry=1 then '2000-01-01T00:00:00Z'::timestamptz else '2000-01-02T00:00:00Z'::timestamptz end
+    from claims c join fixture f on f.claim_id=c.id;`);
+  const legacyAgreements = await candidates(colleague);
+  assert.equal(legacyAgreements.length, 200);
+  const allAgreements = [];
+  let before = null;
+  for (let index = 0; index < 10; index++) {
+    const current = await agreementPage(colleague, { cursor: before });
+    assert.ok(current.items.length <= 25);
+    allAgreements.push(...current.items);
+    before = current.next_cursor;
+    if (!before) break;
+    assert.equal(before.claim_id, current.items.at(-1).claim_id);
+  }
+  assert.equal(before, null);
+  assert.equal(allAgreements.length, 212);
+  assert.equal(new Set(allAgreements.map(({ claim_id }) => claim_id)).size, 212);
+  assert.deepEqual(allAgreements.slice(0, 200), legacyAgreements);
+  const older = allAgreements.at(-1);
+  assert.equal(older.title, "Fictional 100%_Special agreement");
+  const literal = await agreementPage(colleague, { search: "  100%_sPeCiAl  " });
+  assert.deepEqual(literal, {items: [older], next_cursor: null, selected: []});
+  const selected = await agreementPage(colleague, {
+    search: "Nothing matches this filter", selected: [older.claim_id, foreignAgreement, agreementId],
+  });
+  assert.deepEqual(selected, {items: [], next_cursor: null, selected: [older]});
+  await assert.rejects(agreementPage(company, { selected: [older.claim_id] }), /42501/);
+  await assert.rejects(agreementPage(colleague, { cursor: { claim_id: older.claim_id } }), /22023/);
+  await assert.rejects(agreementPage(colleague, { cursor: { accepted_at: "infinity", claim_id: older.claim_id } }), /22023/);
+  await assert.rejects(agreementPage(colleague, { search: "x".repeat(101) }), /22023/);
+  await assert.rejects(agreementPage(colleague, { selected: [null] }), /22023/);
+  await assert.rejects(agreementPage(colleague, { selected: Array.from({ length: 51 }, randomUUID) }), /22023/);
+  assert.equal(await sql(`select has_function_privilege('authenticated',
+    'private.company_invoice_intake_candidate_rows(uuid,text,timestamptz,uuid,uuid[],integer)','execute')`), "f");
+  for (const role of ["anon", "service_role"]) {
+    assert.equal(await sql(`select has_function_privilege(${q(role)},
+      'public.company_invoice_intake_candidates_page(uuid,text,timestamptz,uuid,uuid[])','execute')`), "f");
+  }
+  console.log("PASS Agreement pages search beyond 200, preserve tied order and recheck selected financial records");
 });

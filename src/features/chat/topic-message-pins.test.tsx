@@ -29,7 +29,11 @@ vi.mock("../../lib/supabase", () => ({
   }),
 }));
 vi.mock("./realtime", () => ({
-  useChatRealtime: () => ({ status: "connected", revoked: false }),
+  useChatRealtime: () => ({
+    status: "connected",
+    revoked: false,
+    refreshAfterSend: () => undefined,
+  }),
 }));
 const message = {
   id: "msg",
@@ -126,6 +130,10 @@ it("awaits pin confirmation, shows current context, navigates and unpins", async
   const pin = await screen.findByRole("button", {
     name: "Nachricht in Gruppe anheften",
   });
+  const historyCalls = () =>
+    state.rpc.mock.calls.filter(([name]) => name === "chat_history_page")
+      .length;
+  const loadedHistoryCalls = historyCalls();
   await user.click(pin);
   expect(state.rpc).toHaveBeenCalledWith("set_chat_topic_message_pin", {
     p_message_id: "msg",
@@ -145,6 +153,7 @@ it("awaits pin confirmation, shows current context, navigates and unpins", async
     name: "Angeheftete Nachrichten",
   });
   expect(await within(list).findByText("Fictional body")).toBeVisible();
+  expect(historyCalls()).toBe(loadedHistoryCalls);
   await user.click(
     within(list).getByRole("button", {
       name: "Zur ursprünglichen Nachricht von Fictional sender",

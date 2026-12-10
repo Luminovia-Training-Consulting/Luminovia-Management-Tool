@@ -63,9 +63,14 @@ const copy = {
     "Für dieses Unternehmen gibt es derzeit keine freien abrechenbaren Vereinbarungen.",
     "There are no available billable agreements for this company.",
   ],
-  candidateLimit: [
-    "Die 200 neuesten verfügbaren Vereinbarungen werden angezeigt.",
-    "The 200 most recent available agreements are shown.",
+  moreAgreements: ["Weitere Vereinbarungen laden", "Load more agreements"],
+  retryMoreAgreements: [
+    "Weitere Vereinbarungen erneut laden",
+    "Retry loading more agreements",
+  ],
+  agreementRefreshFailed: [
+    "Die aktuellen Vereinbarungen konnten nicht geprüft werden.",
+    "The current agreements could not be verified.",
   ],
   pdf: ["Rechnungs-PDF", "Invoice PDF"],
   invalidPdf: [

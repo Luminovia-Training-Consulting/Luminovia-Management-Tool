@@ -86,7 +86,7 @@ function openAnalytics(
   access: AnalyticsAccess,
   canModel = false,
   path = "/analytics",
-  scope?: "personal" | "staff",
+  scope: "personal" | "company" | "staff" = access.staff ? "staff" : "personal",
   grossForecast = false,
   personalScenario = false,
 ) {
@@ -625,7 +625,7 @@ it("requests only the actor's next 90 days for the private profile outlook", asy
 
 it("keeps company finance separate from teaching income and uses original currency", async () => {
   const user = userEvent.setup();
-  openAnalytics({
+  const access: AnalyticsAccess = {
     time_zone: "Europe/Berlin",
     staff: false,
     personal: true,
@@ -637,12 +637,13 @@ it("keeps company finance separate from teaching income and uses original curren
         company: true,
       },
     ],
-  });
+  };
+  openAnalytics(access, false, "/finance/analytics", "personal");
 
   await screen.findByRole("heading", { name: "Financial trend" });
-  const context = screen.getByText("My assignments", {
-    selector: "strong",
-  }).parentElement;
+  expect(
+    screen.getByText("My assignments", { selector: "strong" }),
+  ).toBeVisible();
   expect(
     screen.getByRole("option", { name: "Lecturer compensation" }),
   ).toBeInTheDocument();
@@ -650,10 +651,13 @@ it("keeps company finance separate from teaching income and uses original curren
     screen.queryByRole("option", { name: "Contract fees" }),
   ).not.toBeInTheDocument();
   expect(screen.queryByLabelText("Show in the assignment chart")).toBeNull();
-  await user.click(screen.getByText("Filter report", { selector: "summary" }));
-  await user.selectOptions(screen.getByLabelText("View"), "company");
+  cleanup();
+  openAnalytics(access, false, "/client/finance/analytics", "company");
   await screen.findByRole("option", { name: "Contract fees" });
-  expect(context).toHaveTextContent("Fictional Academy");
+  expect(
+    screen.getByText("Fictional Academy", { selector: "strong" }),
+  ).toBeVisible();
+  await user.click(screen.getByText("Filter report", { selector: "summary" }));
   expect(
     screen.getByText("Reporting time zone: Australia/Brisbane"),
   ).toBeInTheDocument();
@@ -1032,7 +1036,7 @@ it("validates dates and uses a 90-day outlook in the selected reporting zone", (
   });
 });
 
-it("opens the company report from a deep link for an administrator who belongs to a company", async () => {
+it("uses the current membership when opening the company report as staff", async () => {
   openAnalytics(
     {
       staff: true,
@@ -1048,10 +1052,10 @@ it("opens the company report from a deep link for an administrator who belongs t
       ],
     },
     false,
-    "/analytics?scope=company",
+    "/client/finance/analytics",
+    "company",
   );
   await screen.findByRole("option", { name: "Contract fees" });
-  expect(screen.getByLabelText("View")).toHaveValue("company");
   expect(
     rpc.mock.calls.filter(([name]) => name === "analytics_report"),
   ).toEqual([
@@ -1065,7 +1069,7 @@ it("opens the company report from a deep link for an administrator who belongs t
   ]);
 });
 
-it("disregards a company deep link when the caller has no company membership", async () => {
+it("does not request a company report without current membership", async () => {
   openAnalytics(
     {
       staff: false,
@@ -1074,17 +1078,13 @@ it("disregards a company deep link when the caller has no company membership", a
       organisations: [],
     },
     false,
-    "/analytics?scope=company",
+    "/client/finance/analytics",
+    "company",
   );
-  await screen.findByRole("option", { name: "Lecturer compensation" });
+  await screen.findByText("Analytics are unavailable for this account.");
   expect(
     rpc.mock.calls.filter(([name]) => name === "analytics_report"),
-  ).toEqual([
-    [
-      "analytics_report",
-      expect.objectContaining({ p_scope: "personal", p_organisation_id: null }),
-    ],
-  ]);
+  ).toEqual([]);
 });
 
 it("ignores a platform query parameter in a fixed personal analytics view", async () => {

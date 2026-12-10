@@ -38,80 +38,51 @@ function scormTotalTime(centiseconds: number) {
 
 type Props = { actor: string; course: string; summary: CourseScormPackage };
 
-export function ActiveScormPlayer({ actor, course, summary }: Props) {
-  const { t } = useTranslation("learning");
-  const id = useId();
-  const [lesson, setLesson] = useState(
-    () =>
-      summary.lessons.find((item) => !summary.completed.includes(item.id)) ??
-      summary.lessons[0],
-  );
-  return (
-    <div className="space-y-3">
-      <Field id={id} label={t("scormChooseLesson")}>
-        <select
-          value={lesson.id}
-          onChange={(event) => {
-            const next = summary.lessons.find(
-              ({ id }) => id === event.currentTarget.value,
-            );
-            if (next) setLesson(next);
-          }}
-        >
-          {summary.lessons.map(({ id, title }) => (
-            <option key={id} value={id}>
-              {title}
-            </option>
-          ))}
-        </select>
-      </Field>
-      <ScormLaunch
-        key={lesson.id}
-        actor={actor}
-        course={course}
-        summary={summary}
-        lesson={lesson}
-      />
-    </div>
-  );
+type ReviewedPackage = {
+  files: Map<string, Uint8Array<ArrayBuffer>>;
+  launches: { id: string; path: string }[];
+};
+
+function selectLaunch(lesson: CourseScormPackage["lessons"][number]) {
+  const launchId = crypto.randomUUID();
+  return {
+    lesson,
+    launchId,
+    runtime: scormRuntimeAddress(launchId, new URL(location.href)),
+  };
 }
 
-function ScormLaunch({
-  actor,
-  course,
-  summary,
-  lesson,
-}: Props & { lesson: { id: string; title: string } }) {
+export function ActiveScormPlayer({ actor, course, summary }: Props) {
   const { t } = useTranslation("learning");
-  const { session } = useAuth();
-  const [launchSession] = useState(() => session);
-  const [launchId] = useState(() => crypto.randomUUID());
-  const [runtime] = useState(() =>
-    scormRuntimeAddress(launchId, new URL(location.href)),
+  const activeActor = useAuth().session?.user.id;
+  const id = useId();
+  const [selection, setSelection] = useState(() =>
+    selectLaunch(
+      summary.lessons.find((item) => !summary.completed.includes(item.id)) ??
+        summary.lessons[0],
+    ),
   );
-  const [status, setStatus] = useState<
-    "loading" | "playing" | "saving" | "saved" | "error"
-  >("loading");
-  const frame = useRef<HTMLIFrameElement>(null);
-  const [ready, setReady] = useState(false);
-  const version = summary.id;
-  const item = lesson.id;
-  const context = { p_run_id: course, p_version_id: version, p_item_id: item };
-  const launch = useQuery({
-    queryKey: ["active-scorm", actor, course, version, summary.sha256, item],
+  const { lesson, launchId, runtime } = selection;
+  // Only this open player retains the reviewed immutable bytes. Each lesson still
+  // performs a fresh server authorization before exposing any content to its frame.
+  const archive = useQuery({
+    queryKey: [
+      "active-scorm-package",
+      id,
+      activeActor,
+      course,
+      summary.id,
+      summary.sha256,
+    ],
     gcTime: 0,
     retry: false,
     staleTime: Infinity,
-    enabled: Boolean(runtime),
-    queryFn: async ({ signal }) => {
-      const [file, state, parser] = await Promise.all([
-        downloadCourseScormPackage(course, version, signal),
-        db()
-          .rpc("read_course_scorm_runtime", context, { get: true })
-          .abortSignal(signal),
+    enabled: Boolean(runtime && activeActor === actor),
+    queryFn: async ({ signal }): Promise<ReviewedPackage> => {
+      const [file, parser] = await Promise.all([
+        downloadCourseScormPackage(course, summary.id, signal),
         import("./scorm-package"),
       ]);
-      if (state.error) throw state.error;
       const files = new Map<string, Uint8Array<ArrayBuffer>>();
       const report = await parser.reviewScormPackage(
         await file.arrayBuffer(),
@@ -130,15 +101,83 @@ function ScormLaunch({
         )
       )
         throw new Error("SCORM publication changed");
-      const launchItem = report.launches.find(({ id }) => id === item);
-      if (!launchItem) throw new Error("SCORM lesson missing");
-      return {
-        files,
-        path: launchItem.path,
-        state: lessonRuntimeState.parse(state.data),
-      };
+      return { files, launches: report.launches };
     },
   });
+  if (activeActor !== actor) return null;
+
+  return (
+    <div className="space-y-3">
+      <Field id={id} label={t("scormChooseLesson")}>
+        <select
+          value={lesson.id}
+          onChange={(event) => {
+            const next = summary.lessons.find(
+              ({ id }) => id === event.currentTarget.value,
+            );
+            if (!next || next.id === lesson.id) return;
+            if (archive.isError) void archive.refetch();
+            setSelection(selectLaunch(next));
+          }}
+        >
+          {summary.lessons.map(({ id, title }) => (
+            <option key={id} value={id}>
+              {title}
+            </option>
+          ))}
+        </select>
+      </Field>
+      <ScormLaunch
+        key={launchId}
+        actor={actor}
+        course={course}
+        version={summary.id}
+        selection={selection}
+        archive={archive.data}
+        archiveError={archive.isError}
+      />
+    </div>
+  );
+}
+
+function ScormLaunch({
+  actor,
+  course,
+  version,
+  selection: { lesson, launchId, runtime },
+  archive,
+  archiveError,
+}: Omit<Props, "summary"> & {
+  version: string;
+  selection: ReturnType<typeof selectLaunch>;
+  archive: ReviewedPackage | undefined;
+  archiveError: boolean;
+}) {
+  const { t } = useTranslation("learning");
+  const { session } = useAuth();
+  const [launchSession] = useState(() => session);
+  const [status, setStatus] = useState<
+    "loading" | "playing" | "saving" | "saved" | "error"
+  >("loading");
+  const frame = useRef<HTMLIFrameElement>(null);
+  const [ready, setReady] = useState(false);
+  const item = lesson.id;
+  const context = { p_run_id: course, p_version_id: version, p_item_id: item };
+  const launch = useQuery({
+    queryKey: ["active-scorm-lesson", actor, course, version, item, launchId],
+    gcTime: 0,
+    retry: false,
+    staleTime: Infinity,
+    enabled: Boolean(runtime),
+    queryFn: async ({ signal }) => {
+      const state = await db()
+        .rpc("read_course_scorm_runtime", context, { get: true })
+        .abortSignal(signal);
+      if (state.error) throw state.error;
+      return lessonRuntimeState.parse(state.data);
+    },
+  });
+  const path = archive?.launches.find(({ id }) => id === item)?.path;
 
   useEffect(() => {
     if (!runtime) return;
@@ -163,10 +202,11 @@ function ScormLaunch({
   }, [launchId, runtime]);
 
   useEffect(() => {
-    if (!runtime || !launch.data || !ready) return;
+    if (!runtime || !launch.data || !ready || !archive || !path) return;
     const receiver = frame.current?.contentWindow;
     if (!receiver) return;
-    const { state, path, files } = launch.data;
+    const state = launch.data;
+    const { files } = archive;
     const origin = runtime.origin;
     const abort = new AbortController();
     let revision = state.revision;
@@ -246,12 +286,14 @@ function ScormLaunch({
     };
   }, [
     actor,
+    archive,
     course,
     item,
     launch.data,
     launchId,
     launchSession,
     lesson.title,
+    path,
     ready,
     runtime,
     version,
@@ -259,12 +301,12 @@ function ScormLaunch({
 
   if (!runtime)
     return <Notice kind="error">{t("scormRuntimeUnavailable")}</Notice>;
+  const hasError =
+    archiveError || launch.isError || (archive && !path) || status === "error";
   return (
     <>
-      {launch.isError || status === "error" ? (
-        <Notice kind="error">{t("scormRuntimeError")}</Notice>
-      ) : null}
-      {!launch.isError && status === "loading" && <Loading />}
+      {hasError ? <Notice kind="error">{t("scormRuntimeError")}</Notice> : null}
+      {!hasError && status === "loading" && <Loading />}
       {status === "saving" && <p role="status">{t("scormRuntimeSaving")}</p>}
       {status === "saved" && <p role="status">{t("scormRuntimeSaved")}</p>}
       <iframe

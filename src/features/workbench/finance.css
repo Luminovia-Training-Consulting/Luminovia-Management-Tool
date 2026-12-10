@@ -24,21 +24,6 @@
   flex: 1 1 14rem;
 }
 
-.finance-actions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.65rem;
-  margin: 1rem 0;
-}
-
-.finance-actions .button {
-  height: auto;
-  white-space: normal;
-  max-width: 100%;
-  text-align: start;
-}
-
 .control-request-scroll {
   max-block-size: 21rem;
   overflow: auto;

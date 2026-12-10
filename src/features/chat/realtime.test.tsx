@@ -3,7 +3,13 @@
  * fixtures test the hook; real WebSocket/RLS acceptance remains separate.
  */
 import { afterEach, expect, it, vi } from "vitest";
-import { act, cleanup, render, screen } from "@testing-library/react";
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+} from "@testing-library/react";
 import {
   QueryClient,
   QueryClientProvider,
@@ -67,9 +73,14 @@ afterEach(() => {
 function Status({ actor, room }: { actor: string; room: string }) {
   const value = useChatRealtime(actor, room);
   return (
-    <p>
-      {value.status}:{String(value.revoked)}
-    </p>
+    <>
+      <p>
+        {value.status}:{String(value.revoked)}
+      </p>
+      <button onClick={() => value.refreshAfterSend("confirmed-id")}>
+        Confirm send
+      </button>
+    </>
   );
 }
 
@@ -107,6 +118,22 @@ async function advance(ms = 200) {
     await vi.advanceTimersByTimeAsync(ms);
   });
 }
+
+it("refreshes a local send without Realtime and coalesces its matching event", async () => {
+  const { invalidate } = setup();
+  const button = screen.getByRole("button", { name: "Confirm send" });
+  fireEvent.click(button);
+  await advance();
+  expect(invalidate.mock.calls).toEqual([
+    [{ queryKey: chatKeys.messages("actor-a", "room-a") }, keepInFlight],
+    [{ queryKey: chatKeys.rooms("actor-a") }, keepInFlight],
+  ]);
+  invalidate.mockClear();
+  fireEvent.click(button);
+  emit(state.channels[0], "messages:INSERT", { new: { id: "confirmed-id" } });
+  await advance();
+  expect(invalidate).toHaveBeenCalledTimes(2);
+});
 
 it("coalesces twenty committed message notifications into one authorised message/room refresh", async () => {
   const { client, invalidate } = setup();

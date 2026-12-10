@@ -84,6 +84,7 @@ it("binds the target to stable failed retries and blocks sending when the origin
   fake.rpc.mockResolvedValue({ data: null, error: { code: "network" } });
   const composer = (target?: ChatMessage) => (
     <MessageComposer
+      onSent={() => undefined}
       actor="viewer"
       room="room"
       replyId="parent"

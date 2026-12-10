@@ -359,8 +359,8 @@ Deno.serve({onError}, async (req: Request) => {
     const {pathname} = url;
     const path_parts = pathname.split("/");
     const service_name = path_parts[1];
-    // Browser credential and recovery endpoints enforce their own online rate
-    // checks. The calendar GET uses an owner-issued revocable capability.
+    // The login handler enforces online rate checks. The former recovery route
+    // returns 410. The calendar GET uses an owner-issued revocable capability.
     // Other methods and suffixes retain the normal JWT boundary.
     const credentialExchange =
         (service_name === "human-login" || service_name === "human-recovery") &&

@@ -9,7 +9,6 @@ const ManualAssignmentDialog = lazy(() => import("./manual-assignment-dialog"));
 export type ManualAssignmentProps = {
   jobId: string;
   version: number;
-  published: boolean;
   replacement?: { claimId: string; lecturer: string };
 };
 
@@ -28,7 +27,7 @@ export function ManualAssignment(props: ManualAssignmentProps) {
   const trigger = (
     <Button
       variant="secondary"
-      disabled={started || !online || (!props.replacement && !props.published)}
+      disabled={started || !online}
       onClick={() => setStarted(true)}
     >
       {label}

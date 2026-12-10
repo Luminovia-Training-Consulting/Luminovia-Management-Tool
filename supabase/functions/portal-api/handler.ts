@@ -230,7 +230,15 @@ export function createPortalHttpHandler(deps: PortalHttpDependencies) {
       }
     }
 
+    // Scoped tokens commit their own metering. Mutations keep their receipt
+    // semantics when a caller disconnects.
+    const cancelRead = method === "GET" && !accountToken;
+    const deadline = (ms: number) => {
+      const timeout = AbortSignal.timeout(ms);
+      return cancelRead ? AbortSignal.any([request.signal, timeout]) : timeout;
+    };
     try {
+      if (cancelRead) request.signal.throwIfAborted();
       const key = accountToken ? deps.serviceKey : deps.publicKey;
       if (!backend || !key) return error(503, "service_unavailable");
       const upstreamHeaders = {
@@ -256,7 +264,7 @@ export function createPortalHttpHandler(deps: PortalHttpDependencies) {
         const identity = await transport(`${backend}/auth/v1/user`, {
           headers: upstreamHeaders,
           redirect: "error",
-          signal: AbortSignal.timeout(8_000),
+          signal: deadline(8_000),
         });
         if ([400, 401, 403].includes(identity.status)) {
           await identity.body?.cancel();
@@ -275,6 +283,7 @@ export function createPortalHttpHandler(deps: PortalHttpDependencies) {
         }
       }
 
+      if (cancelRead) request.signal.throwIfAborted();
       const result = await transport(`${backend}/rest/v1/rpc/${rpc}`, {
         method: "POST",
         headers: {
@@ -283,7 +292,7 @@ export function createPortalHttpHandler(deps: PortalHttpDependencies) {
         },
         body,
         redirect: "error",
-        signal: AbortSignal.timeout(45_000),
+        signal: deadline(45_000),
       });
       if (result.status === 204) {
         diagnostic?.("info", "rpc_completed", { operation, status: 204 });

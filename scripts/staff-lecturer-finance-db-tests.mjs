@@ -164,6 +164,18 @@ await withTestDatabase("staff_lecturer_finance", async ({ sql, actor }) => {
   assert.deepEqual(amounts(singleDay.totals,"EUR"),[0,0,0,-3]);
   assert.deepEqual(amounts(singleDay.totals,"CHF"),[0,80,80,0]);
 
+  // At both boundaries of a Berlin fallback day, adjacent allocations do not
+  // count. The range-indexed read keeps the two actual clock hours inside it.
+  for (const [from, until] of [
+    ["2030-10-26T21:59:00Z","2030-10-26T22:00:00Z"],
+    ["2030-10-27T00:30:00Z","2030-10-27T02:30:00Z"],
+    ["2030-10-27T23:00:00Z","2030-10-27T23:01:00Z"],
+  ]) {
+    await assignment({ owner: other, from, until });
+  }
+  const fallbackDay = (await report(admin,"2030-10-27","2030-10-27",other)).totals;
+  assert.deepEqual([fallbackDay.assignments, fallbackDay.sessions, fallbackDay.teaching_minutes],[1,1,120]);
+
   // The overlap view lists named courses that began before the filter.
   // Its agreement sum is independent of the legacy monthly fee attribution.
   const range = await courses(admin);
@@ -256,6 +268,10 @@ await withTestDatabase("staff_lecturer_finance", async ({ sql, actor }) => {
     gross_total_amount::text,platform_total_amount::text) from public.commission_report(null) where claim_id=${q(claim)};`).then(JSON.parse);
   assert.deepEqual(amendedDetails,["124.50","170.25","45.75"]);
   assert.deepEqual(amendedDetails,commissionAmounts);
+  const dashboardRows = await actor(admin, `select coalesce(jsonb_agg(row order by currency),'[]')
+    from public.dashboard_financial_summary() row`).then(JSON.parse);
+  assert.deepEqual(dashboardRows.map(({ currency, amount, accepted_gross }) =>
+    [currency, amount, accepted_gross]), [["CHF",0,0],["EUR",944.50,1169.25]]);
   const commissionByJob = (job) => actor(admin, `select coalesce(jsonb_agg(row order by claim_id),'[]') from public.job_commission_report(${q(job)}) row`).then(JSON.parse);
   const [amendedPrice] = await commissionByJob(amended.job_id);
   assert.deepEqual([amendedPrice.lecturer_net_total_amount, amendedPrice.gross_total_amount, amendedPrice.platform_total_amount], amendedDetails.map(Number));

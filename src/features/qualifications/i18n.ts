@@ -6,7 +6,7 @@ i18n.addResourceBundle(
   {
     title: "Qualifikationsbelege",
     intro:
-      "Zertifikatsbelege sind optional; für die Auftragsübernahme genügt deine angegebene Expertise. Gib bei Bedarf eine konkrete Zertifikatsversion ausdrücklich für die Prüfung eines ausgewählten Themas frei. Andere Dateien und spätere Versionen werden nicht freigegeben.",
+      "Qualifikationen und Unterrichtssprachen helfen bei der Besetzung. Zertifikatsbelege sind freiwillig. Für die Prüfung eines Themas kannst du eine einzelne Zertifikatsversion freigeben.",
     topic: "Ausgewähltes Thema",
     chooseTopic: "Thema wählen",
     noTopics: "Wähle zuerst im Profil ein Expertise-Thema aus.",
@@ -54,8 +54,6 @@ i18n.addResourceBundle(
     attested: "Die beleggebundene Verifikation wurde bestätigt.",
     verified: "Verifiziert",
     revoked: "Verifikation aufgehoben",
-    readOnly:
-      "Prüfverlauf und Beleg sind privat; allgemeine Profile erhalten keinen Belegzugriff.",
   },
   true,
   true,
@@ -66,7 +64,7 @@ i18n.addResourceBundle(
   {
     title: "Qualification evidence",
     intro:
-      "Certificate evidence is optional; your declared expertise is sufficient to claim jobs. If needed, explicitly share one certificate version for review of a selected topic. Other files and later versions are not shared.",
+      "Qualifications and teaching languages help with staffing. Certificate evidence is optional. You can share one specific certificate version for review of a selected topic.",
     topic: "Selected topic",
     chooseTopic: "Choose topic",
     noTopics: "First select an expertise topic on your profile.",
@@ -113,8 +111,6 @@ i18n.addResourceBundle(
     attested: "Evidence-based verification was confirmed.",
     verified: "Verified",
     revoked: "Verification revoked",
-    readOnly:
-      "Evidence and history are private; general profiles cannot access evidence.",
   },
   true,
   true,

@@ -6,6 +6,7 @@ import {
   render,
   screen,
   within,
+  waitFor,
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -28,7 +29,13 @@ const fake = vi.hoisted(() => ({
   canModerate: false,
 }));
 vi.mock("../../lib/supabase", () => ({
-  db: () => ({ rpc: fake.rpc, from: fake.from }),
+  db: () => ({
+    rpc: (...args: unknown[]) => {
+      const request = Promise.resolve(fake.rpc(...args));
+      return Object.assign(request, { abortSignal: () => request });
+    },
+    from: fake.from,
+  }),
 }));
 vi.mock("../auth/auth-context", () => ({
   useAuth: () => ({ session: { user: { id: "actor" } } }),
@@ -44,13 +51,16 @@ vi.mock("./editor-loader", () => ({
     value,
     onChange,
     label,
+    disabled,
   }: {
     value: JSONContent;
     onChange?: (value: JSONContent) => void;
     label: string;
+    disabled?: boolean;
   }) => (
     <textarea
       aria-label={label}
+      disabled={disabled}
       value={documentText(value).trim()}
       onChange={(e) =>
         onChange?.({
@@ -386,3 +396,150 @@ it.each([
     }
   },
 );
+
+it("reads the posts once after a confirmed reply changes the thread revision", async () => {
+  const defaults = fake.rpc.getMockImplementation()!;
+  const answer = {
+    ...post,
+    id: "confirmed",
+    content: textDoc("Confirmed reply"),
+  };
+  let confirmed = false;
+  let completePosts!: () => void;
+  const posts = new Promise((resolve) => {
+    completePosts = () => resolve({ data: [post, answer], error: null });
+  });
+  fake.rpc.mockImplementation(async (name, args) => {
+    if (name === "add_forum_post") {
+      confirmed = true;
+      return { data: answer.id, error: null };
+    }
+    if (confirmed && name === "forum_thread") {
+      return {
+        data: { ...thread, updated_at: "2035-01-02T00:00:00Z" },
+        error: null,
+      };
+    }
+    if (confirmed && name === "forum_posts") return posts;
+    return defaults(name, args);
+  });
+  const client = view();
+  expect(await screen.findByText("Visible original")).toBeVisible();
+  const editor = screen.getByRole("textbox", { name: "Antwort schreiben" });
+  fireEvent.change(editor, { target: { value: "Confirmed reply" } });
+  await userEvent.click(
+    screen.getByRole("button", { name: "Antwort veröffentlichen" }),
+  );
+  await waitFor(() =>
+    expect(
+      fake.rpc.mock.calls.filter(([name]) => name === "forum_posts"),
+    ).toHaveLength(2),
+  );
+  await act(async () => completePosts());
+  expect(await screen.findByText("Confirmed reply")).toBeVisible();
+  expect(
+    fake.rpc.mock.calls.filter(([name]) => name === "forum_posts"),
+  ).toHaveLength(2);
+  client.clear();
+});
+
+it("counts deleted rows toward the server reply cap and directs writers to a new thread", async () => {
+  const defaults = fake.rpc.getMockImplementation()!;
+  fake.rpc.mockImplementation(async (name, args) => {
+    if (name === "forum_posts") {
+      return {
+        data: Array.from({ length: 500 }, (_, index) => ({
+          ...post,
+          id: `tombstone-${index}`,
+          deleted_at: "2035-01-02T00:00:00Z",
+        })),
+        error: null,
+      };
+    }
+    return defaults(name, args);
+  });
+  const client = view();
+  const limit = await screen.findByText(
+    /Diese Diskussion hat ihr Limit erreicht/,
+  );
+  const editor = within(limit.closest("form")!);
+  expect(
+    editor.getByRole("textbox", { name: "Antwort schreiben" }),
+  ).toBeDisabled();
+  expect(
+    editor.queryByRole("button", { name: "Antwort veröffentlichen" }),
+  ).toBeNull();
+  expect(
+    editor.getByRole("button", { name: "Diskussion starten" }),
+  ).toBeEnabled();
+  expect(fake.rpc).not.toHaveBeenCalledWith(
+    "add_forum_post",
+    expect.anything(),
+  );
+  client.clear();
+});
+
+it("refreshes the renamed category label in thread and list without reloading bodies", async () => {
+  fake.canModerate = true;
+  const defaults = fake.rpc.getMockImplementation()!;
+  let name = "Kursideen";
+  fake.rpc.mockImplementation(async (rpc, args) => {
+    const labels = {
+      category_label_de: name,
+      category_label_en: "Course ideas",
+    };
+    if (rpc === "knowledge_categories") {
+      return {
+        data: [
+          {
+            id: thread.category_id,
+            kind: "forum",
+            slug: "course-ideas",
+            label_de: name,
+            label_en: "Course ideas",
+            archived: false,
+          },
+        ],
+        error: null,
+      };
+    }
+    if (rpc === "forum_thread")
+      return { data: { ...thread, ...labels }, error: null };
+    if (rpc === "forum_threads_list")
+      return { data: [{ ...thread, ...labels }], error: null };
+    if (rpc === "save_knowledge_category") {
+      name = args.p_label_de;
+      return { data: thread.category_id, error: null };
+    }
+    return defaults(rpc, args);
+  });
+  const client = view();
+  const user = userEvent.setup();
+  await screen.findByText("Visible original");
+  await user.click(
+    screen.getByRole("button", { name: "Kategorien verwalten" }),
+  );
+  const dialog = within(screen.getByRole("dialog"));
+  await user.selectOptions(
+    await dialog.findByRole("combobox", { name: "Kategorie" }),
+    thread.category_id,
+  );
+  const field = dialog.getByRole("textbox", { name: "Name (Deutsch)" });
+  await user.clear(field);
+  await user.type(field, "Neue Kursideen");
+  await user.click(dialog.getByRole("button", { name: "Kategorie speichern" }));
+  expect(await dialog.findByText("Gespeichert.")).toBeVisible();
+  expect(
+    fake.rpc.mock.calls.filter(([rpc]) => rpc === "forum_posts"),
+  ).toHaveLength(1);
+  await user.click(dialog.getByRole("button", { name: "Schließen" }));
+  expect(
+    screen.getByText("Neue Kursideen", { selector: ".forum-thread-header *" }),
+  ).toBeVisible();
+  expect(
+    within(
+      screen.getByRole("complementary", { name: "Diskussionen" }),
+    ).getByRole("button", { name: /Fictional discussion Neue Kursideen/ }),
+  ).toBeVisible();
+  client.clear();
+});

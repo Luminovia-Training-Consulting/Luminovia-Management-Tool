@@ -102,7 +102,6 @@ const release = z.strictObject({
   result: calculated,
   reason: z.string().nullable(),
 });
-export type WeightedRelease = z.infer<typeof release>;
 const source = z.strictObject({ key: itemKey, label: z.string().nullable() });
 export type WeightedSource = z.infer<typeof source>;
 export const weightedGradebookResult = z.strictObject({

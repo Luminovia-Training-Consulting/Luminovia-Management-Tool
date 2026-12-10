@@ -1297,7 +1297,7 @@ export function AccountingPage({
               )}
               <small>{i.assignments.map((a) => a.title).join(" · ")}</small>
               {i.kind === "customer_invoice" &&
-                (!canManageCustomer || exportsOnly) &&
+                !canManageCustomer &&
                 i.payments.length > 0 && (
                   <p className="accounting-hint">
                     {i.payments

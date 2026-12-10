@@ -6,6 +6,7 @@ import { requireOnline, useOnline } from "../../lib/online";
 import { Button } from "../../components/ui/button";
 import { ErrorState, Field, Loading, Notice } from "../../components/common";
 import { companyLecturersQuery } from "./data";
+import { courseJsonLecturerCandidateScope } from "./course-json-lecturer-candidates";
 import "./i18n";
 
 function RosterPanel({
@@ -38,9 +39,12 @@ function RosterPanel({
     },
     onSuccess: async () => {
       setCandidate("");
-      await client.invalidateQueries({
-        queryKey: ["company-lecturers", actor],
-      });
+      await Promise.all([
+        client.invalidateQueries({ queryKey: ["company-lecturers", actor] }),
+        client.invalidateQueries(
+          courseJsonLecturerCandidateScope(actor, organisation, "roster"),
+        ),
+      ]);
     },
   });
   if (roster.isPending) return <Loading />;

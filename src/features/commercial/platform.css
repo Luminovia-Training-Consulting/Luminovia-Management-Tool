@@ -82,14 +82,6 @@
   margin-block-start: 0.125rem;
 }
 
-.platform-pricing {
-  margin-top: 1.2rem;
-}
-
-.platform-pricing h2 {
-  font-size: 1.2rem;
-}
-
 /* Show organization/currency groups in separate cards. */
 .platform-spend-grid {
   display: grid;

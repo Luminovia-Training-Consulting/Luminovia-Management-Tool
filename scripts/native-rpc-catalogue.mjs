@@ -141,8 +141,12 @@ export async function buildNativeRpcCatalogue(sql, references = scanFrontendRpcR
     // Preserve published integration contracts after the portal removes its
     // direct call sites. The migrated grants still determine availability.
     for (const [feature, names] of [
+        ["admin", ["create_capacity_job", "create_course_run_job", "create_training_offer_from_preset"]],
         ["jobs", legacyHandoverOperations],
         ["accounts", ["set_account_roles", "set_account_roles_with_organisation"]],
+        ["accounting", ["company_invoice_intake_candidates"]],
+        ["commercial", ["company_monthly_accepted_spending"]],
+        ["operations", ["course_json_marketplace_lecturer_candidates"]],
         ["knowledge", [
             "manage_wiki_attachment",
             "manage_wiki_course_template",
@@ -152,6 +156,7 @@ export async function buildNativeRpcCatalogue(sql, references = scanFrontendRpcR
             "wiki_course_templates",
             "wiki_page",
             "wiki_page_history",
+            "wiki_pages_list",
         ]],
         ["onboarding", ["get_welcome_progress", "save_welcome_progress"]],
         ["readiness", ["confirm_course_sessions"]],

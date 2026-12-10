@@ -1,5 +1,5 @@
 /**
- * DTOs for knowledge capabilities, categories, wiki/revisions and forum objects.
+ * DTOs for knowledge capabilities, categories and forum objects.
  * Draft/publication and moderation state stay explicit rather than being inferred from a route.
  */
 import type { JSONContent } from "@tiptap/react";
@@ -21,25 +21,6 @@ export interface KnowledgeCategory {
   archived: boolean;
 }
 
-/** Wiki metadata and the currently permitted content/publication state. */
-export interface WikiPageRecord {
-  id: string;
-  title: string;
-  locale: string;
-  category_id: string;
-  category_label_de: string;
-  category_label_en: string;
-  owner_id: string;
-  owner_name: string;
-  status: "draft" | "published" | "archived";
-  version: number;
-  published_version: number | null;
-  has_draft: boolean;
-  updated_at: string;
-  content: JSONContent;
-}
-
-/** Immutable saved wiki revision for the authorized history view. */
 /** Thread projection with visible moderation/subscription state. */
 export interface ForumThread {
   id: string;

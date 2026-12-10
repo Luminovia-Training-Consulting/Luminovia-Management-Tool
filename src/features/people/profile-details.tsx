@@ -30,20 +30,24 @@ function DetailsForm({ details }: { details: ProfileDetails }) {
   );
   const [invalid, setInvalid] = useState(false);
   const mutation = useMutation({
-    mutationFn: async () => {
+    mutationFn: async (validatedLanguages: string[]) => {
       requireOnline();
       const payload = {
         country,
-        languages: labelText(languages, 15, 50),
+        languages: validatedLanguages,
         labels: details.labels,
-        teaching_experience: experience || details.teaching_experience,
+        teaching_experience: numericExperience
+          ? experience
+          : experience || details.teaching_experience,
       };
       await callRpc("save_profile_details", { p_payload: payload });
     },
     onSuccess: async () => {
-      await client.invalidateQueries({ queryKey: ["own-profile-details"] });
-      await client.invalidateQueries({ queryKey: ["people-directory"] });
-      await client.invalidateQueries({ queryKey: ["person"] });
+      await Promise.all([
+        client.invalidateQueries({ queryKey: ["own-profile-details"] }),
+        client.invalidateQueries({ queryKey: ["people-directory"] }),
+        client.invalidateQueries({ queryKey: ["person"] }),
+      ]);
     },
   });
   return (
@@ -53,8 +57,7 @@ function DetailsForm({ details }: { details: ProfileDetails }) {
         e.preventDefault();
         setInvalid(false);
         try {
-          labelText(languages, 15, 50);
-          mutation.mutate();
+          mutation.mutate(labelText(languages, 15, 50));
         } catch {
           setInvalid(true);
         }

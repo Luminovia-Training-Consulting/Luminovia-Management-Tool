@@ -39,7 +39,7 @@ export interface Expertise {
 }
 
 /** A concrete offer session represented by start/end instants. */
-export interface JobSession {
+interface JobSession {
   id: string;
   job_id: string;
   starts_at: string;

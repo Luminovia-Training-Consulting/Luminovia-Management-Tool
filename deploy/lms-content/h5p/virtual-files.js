@@ -25,6 +25,7 @@ self.addEventListener("fetch", (event) => {
       });
       if (!source) return new Response(null, { status: 404 });
 
+      const range = event.request.headers.get("Range");
       const transfer = new MessageChannel();
       const asset = await new Promise((resolve) => {
         const timer = setTimeout(() => resolve(null), 2000);
@@ -32,11 +33,14 @@ self.addEventListener("fetch", (event) => {
           clearTimeout(timer);
           resolve(data);
         };
-        source.postMessage({ path: url.pathname }, [transfer.port2]);
+        source.postMessage(
+          { path: url.pathname, acceptsBlob: range !== null },
+          [transfer.port2],
+        );
       });
       transfer.port1.close();
       if (!asset) return new Response(null, { status: 404 });
-      const size = asset.bytes.byteLength;
+      const size = asset.bytes.byteLength ?? asset.bytes.size;
       const headers = {
         "Content-Type": asset.type,
         "Cache-Control": "no-store",
@@ -44,11 +48,16 @@ self.addEventListener("fetch", (event) => {
         "Accept-Ranges": "bytes",
         "Content-Length": String(size),
       };
-      const range = event.request.headers.get("Range");
       if (range === null) return new Response(asset.bytes, { headers });
-      const match = /^bytes=(\d{1,12})-(\d{0,12})$/.exec(range);
-      const first = match ? Number(match[1]) : size;
-      const last = match?.[2] ? Math.min(Number(match[2]), size - 1) : size - 1;
+      const bounds = /^bytes=(\d{0,12})-(\d{0,12})$/i.exec(range);
+      let first = size;
+      let last = size - 1;
+      if (bounds?.[1]) {
+        first = Number(bounds[1]);
+        if (bounds[2]) last = Math.min(Number(bounds[2]), last);
+      } else if (Number(bounds?.[2]) > 0) {
+        first = Math.max(0, size - Number(bounds[2]));
+      }
       if (first > last)
         return new Response(null, {
           status: 416,

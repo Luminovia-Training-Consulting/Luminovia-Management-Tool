@@ -19,19 +19,6 @@ const pairs: Record<string, [string, string]> = {
   ],
   clearForumSearch: ["Suche „{{search}}“ löschen", "Clear search “{{search}}”"],
   forumBack: ["Zurück zu den Diskussionen", "Back to discussions"],
-  wikiIntro: [
-    "Wissen festhalten, Erfahrungen teilen und gemeinsam besser lehren.",
-    "Capture knowledge, share experience and teach better together.",
-  ],
-  unifiedForumIntro: [
-    "Finde Antworten, lies Artikel oder stelle deine Frage im Forum.",
-    "Find answers, read articles or ask a question in the forum.",
-  ],
-  chooseKnowledgeEntry: ["Beitrag auswählen", "Select a post"],
-  searchKnowledge: ["Beiträge durchsuchen", "Search posts"],
-  entryType: ["Beitragstyp", "Post type"],
-  threadType: ["Diskussion", "Discussion"],
-  articleType: ["Fachartikel", "Article"],
   selectedCategoryUnavailable: [
     "Die ausgewählte Kategorie ist nicht verfügbar.",
     "The selected category is unavailable.",
@@ -42,15 +29,10 @@ const pairs: Record<string, [string, string]> = {
     "Filter „{{label}}“ entfernen",
     "Remove “{{label}}” filter",
   ],
-  noKnowledgeResults: [
-    "Keine passenden Beiträge gefunden.",
-    "No matching posts found.",
-  ],
   forumIntro: [
     "Fragen, Ideen und hilfreiche Antworten aus dem Team.",
     "Questions, ideas and helpful answers from the team.",
   ],
-  searchWiki: ["Fachartikel durchsuchen", "Search articles"],
   searchForum: ["Forum durchsuchen", "Search the forum"],
   search: ["Suchen", "Search"],
   categories: ["Kategorien", "Categories"],
@@ -61,24 +43,12 @@ const pairs: Record<string, [string, string]> = {
   includeArchived: ["Archivierte Inhalte anzeigen", "Include archived content"],
   draft: ["Entwurf", "Draft"],
   published: ["Veröffentlicht", "Published"],
-  newArticle: ["Artikel schreiben", "Write an article"],
   newThread: ["Diskussion starten", "Start a discussion"],
-  noPages: ["Wissen wächst mit dir.", "Knowledge grows with you."],
-  noPagesHint: [
-    "Noch kein passender Artikel. Erstelle den ersten Beitrag oder passe deine Suche an.",
-    "No matching article yet. Write the first contribution or adjust your search.",
-  ],
-  noThreads: ["Welche Frage beschäftigt dich?", "What is on your mind?"],
-  noThreadsHint: [
-    "Starte ein neues Thema und tausche dich mit anderen aus.",
-    "Start a new thread and share ideas with others.",
-  ],
-  chooseArticle: ["Einen Artikel auswählen", "Choose an article"],
-  chooseArticleHint: [
-    "Hier findest du das gemeinsame Wissen eures Teams.",
-    "Find your team’s shared knowledge here.",
-  ],
   chooseThread: ["Ein Thema auswählen", "Choose a thread"],
+  threadFull: [
+    "Diese Diskussion hat ihr Limit erreicht. Starte für weitere Beiträge eine neue Diskussion.",
+    "This discussion has reached its limit. Start a new discussion to continue.",
+  ],
   title: ["Titel", "Title"],
   content: ["Inhalt", "Content"],
   saveDraft: ["Entwurf speichern", "Save draft"],
@@ -91,10 +61,6 @@ const pairs: Record<string, [string, string]> = {
     "Die Änderung konnte nicht gespeichert werden. Dein Entwurf bleibt erhalten. Wenn jemand den Beitrag inzwischen bearbeitet hat, lade die aktuelle Version und übertrage deine Änderungen.",
     "The change could not be saved. Your draft is preserved. If someone else has edited this contribution, load the latest version and reapply your changes.",
   ],
-  draftNotice: [
-    "Du siehst den neuesten Entwurf. Andere Personen sehen weiterhin die zuletzt veröffentlichte Version.",
-    "You are viewing the latest draft. Other people still see the last published version.",
-  ],
   version: ["Version {{version}}", "Version {{version}}"],
   publishedVersion: [
     "Veröffentlicht: Version {{version}}",
@@ -106,7 +72,6 @@ const pairs: Record<string, [string, string]> = {
     "Vergleiche frühere Fassungen. Sichtbar sind nur die Versionen, für die du berechtigt bist.",
     "Compare earlier revisions. Only versions you are authorised to see are shown.",
   ],
-  revisionBy: ["{{name}} · {{date}}", "{{name}} · {{date}}"],
   latest: ["Aktuelle Fassung", "Latest version"],
   noAccess: [
     "Für diesen Wissensbereich fehlt dir die Berechtigung.",
@@ -115,10 +80,6 @@ const pairs: Record<string, [string, string]> = {
   unavailable: [
     "Dieser Inhalt ist nicht verfügbar oder nicht für dich freigegeben.",
     "This content is unavailable or has not been shared with you.",
-  ],
-  articleHint: [
-    "Verfasse einen hilfreichen Artikel. Entwürfe sind nur für dich und berechtigte Redakteur:innen sichtbar.",
-    "Write a helpful article. Drafts are visible only to you and authorised editors.",
   ],
   threadHint: [
     "Beschreibe deine Frage oder Idee. Formatierungen und Codeblöcke helfen beim Verständnis.",

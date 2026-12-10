@@ -340,6 +340,11 @@ const pairs: Record<string, [string, string]> = {
     "No assignments with a recorded fee split yet.",
   ],
   exportRevenue: ["Aufteilung als CSV", "Export fee split CSV"],
+  exportRevenuePending: ["CSV wird vorbereitet …", "Preparing CSV…"],
+  exportRevenueFailed: [
+    "Die aktuelle Preisaufteilung konnte nicht exportiert werden.",
+    "Could not export the current fee split.",
+  ],
   configurePrice: ["Preisaufteilung bearbeiten", "Edit fee split"],
   pricingTitle: ["Auftragspreis & Aufteilung", "Assignment price & split"],
   confirmedGrossTotal: [
@@ -366,6 +371,11 @@ const pairs: Record<string, [string, string]> = {
   ownCompensation: ["Dein vereinbartes Honorar", "Your accepted compensation"],
   searchRequests: ["Anfragen suchen", "Search requests"],
   companyRequestsHeading: ["Kursanfragen", "Course requests"],
+  moreCompanyRequests: ["Weitere Anfragen anzeigen", "Show more requests"],
+  visibleCompanyRequests: [
+    "{{shown}} von {{total}} Anfragen angezeigt",
+    "{{shown}} of {{total}} requests shown",
+  ],
   companyRequestFilters: ["Filter", "Filters"],
   pricePreview: ["Vorschau der Vergütung", "Compensation preview"],
   courseCommission: [

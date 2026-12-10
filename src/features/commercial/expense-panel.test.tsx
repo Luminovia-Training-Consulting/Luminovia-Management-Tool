@@ -64,3 +64,57 @@ it("keeps the current report when the entered range exceeds the server limit", a
     { get: true },
   );
 });
+
+it("queries only the applied personal expense filter after changing the period", async () => {
+  await i18n.changeLanguage("de");
+  rpc.mockReturnValue({
+    abortSignal: async () => ({ data: { items: [], totals: [] }, error: null }),
+  });
+  client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  render(
+    <QueryClientProvider client={client}>
+      <ExpensesPanel
+        actor="fictional-lecturer"
+        zone="Australia/Brisbane"
+        manager={false}
+      />
+    </QueryClientProvider>,
+  );
+  const user = userEvent.setup();
+  await user.click(
+    screen.getByText("Auslagen und Erstattungen", { selector: "summary" }),
+  );
+  const status = await screen.findByRole("combobox", { name: "Status" });
+  await user.selectOptions(status, "submitted");
+  await waitFor(() => expect(rpc).toHaveBeenCalledTimes(2));
+  fireEvent.change(screen.getByLabelText("Von"), {
+    target: { value: "2024-01-01" },
+  });
+  fireEvent.change(screen.getByLabelText("Bis einschließlich"), {
+    target: { value: "2024-12-31" },
+  });
+  await user.click(screen.getByRole("button", { name: "Zeitraum anwenden" }));
+  await waitFor(() => expect(rpc).toHaveBeenCalledTimes(3));
+  expect(rpc).toHaveBeenLastCalledWith(
+    "lecturer_expense_report",
+    expect.objectContaining({
+      p_from: "2024-01-01",
+      p_through: "2024-12-31",
+      p_state: "submitted",
+      p_staff: false,
+    }),
+    { get: true },
+  );
+  await user.selectOptions(status, "");
+  await waitFor(() => expect(rpc).toHaveBeenCalledTimes(4));
+  expect(rpc).toHaveBeenLastCalledWith(
+    "lecturer_expense_report",
+    expect.objectContaining({
+      p_from: "2024-01-01",
+      p_through: "2024-12-31",
+      p_state: undefined,
+      p_staff: false,
+    }),
+    { get: true },
+  );
+});

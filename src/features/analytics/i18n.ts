@@ -5,22 +5,9 @@ const labels = {
     "Aufträge, Unterrichtszeiten und Finanzen im ausgewählten Zeitraum.",
     "Assignments, teaching time and finances for the selected period.",
   ],
-  sampleNotice: [
-    "Fiktive Beispieldaten. Für die Auswertung gilt der {{date}} als heutiges Datum.",
-    "Fictional sample data. The report uses {{date}} as today.",
-  ],
-  sampleEmpty: [
-    "Für diesen Zeitraum gibt es keine Beispieldaten.",
-    "There is no sample data for this period.",
-  ],
-  sampleScenarioBasis: [
-    "Beispiel für die nächsten 90 Tage. Die Annahmewahrscheinlichkeit gewichtet die Einnahmen und Kosten der offenen Aufträge.",
-    "Example for the next 90 days. The acceptance probability weights revenue and costs for open work.",
-  ],
   personal: ["Meine Aufträge", "My assignments"],
   company: ["Unternehmensansicht", "Company view"],
   staff: ["Management und Administration", "Management and administration"],
-  scope: ["Ansicht", "View"],
   organisation: ["Unternehmen", "Company"],
   allOrganisations: [
     "Alle Unternehmen und Aufträge ohne Zuordnung",
@@ -69,18 +56,6 @@ const labels = {
   confirmedPlatformMargin: [
     "Bestätigte bekannte Marge",
     "Confirmed known margin",
-  ],
-  scenarioPlatformMargin: [
-    "Gewichtete Marge bepreister Angebote",
-    "Weighted margin on priced offers",
-  ],
-  platformMarginBasis: [
-    "Auftragshonorar abzüglich Dozentenvergütung, vor weiteren Kosten und Steuern. Bei offenen Angeboten zählt nur der bepreiste Teil; unveröffentlichte Anfragen sind hier nicht enthalten. Keine Zahlungseingänge.",
-    "Contract fees less lecturer compensation, before overhead and taxes. Only priced open positions are included; unpublished requests are excluded. These are not receipts.",
-  ],
-  unknownPipelineMargin: [
-    "Offene Plätze ohne berechenbare Marge, nicht enthalten: {{count}}.",
-    "Open positions with no calculable margin, excluded: {{count}}.",
   ],
   personalScenario: [
     "Persönliches Honorarszenario",

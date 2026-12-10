@@ -476,9 +476,7 @@ function Administration({ actor }: { actor: string }) {
                 <div className="announcement-actions">
                   <Button
                     variant="secondary"
-                    disabled={
-                      !online || operation.isPending || row.state === "archived"
-                    }
+                    disabled={operation.isPending || row.state === "archived"}
                     onClick={() => {
                       setSaved(false);
                       setEditing(row.id);
@@ -488,9 +486,7 @@ function Administration({ actor }: { actor: string }) {
                   </Button>
                   {row.state !== "archived" && (
                     <Button
-                      disabled={
-                        !online || operation.isPending || !row.has_draft
-                      }
+                      disabled={operation.isPending || !row.has_draft}
                       onClick={() => {
                         setSaved(false);
                         operation.reset();
@@ -502,7 +498,7 @@ function Administration({ actor }: { actor: string }) {
                   )}
                   <Button
                     variant="ghost"
-                    disabled={!online || operation.isPending}
+                    disabled={operation.isPending}
                     onClick={() => {
                       setSaved(false);
                       operation.reset();

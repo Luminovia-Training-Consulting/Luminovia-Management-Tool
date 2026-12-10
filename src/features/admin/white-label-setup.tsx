@@ -653,14 +653,12 @@ function DraftField({
   label,
   errors,
   type = "text",
-  required = true,
   defaultValue,
   maxLength,
   placeholder,
   hint,
 }: DraftFieldProps & {
   type?: "text" | "email" | "url" | "color" | "number";
-  required?: boolean;
   defaultValue?: string;
   maxLength?: number;
   placeholder?: string;
@@ -676,7 +674,7 @@ function DraftField({
       <input
         name={name}
         type={type}
-        required={required}
+        required
         defaultValue={defaultValue}
         maxLength={maxLength}
         placeholder={placeholder}

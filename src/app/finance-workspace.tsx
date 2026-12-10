@@ -168,13 +168,7 @@ export function FinanceWorkspace({ scope }: { scope: FinanceScope }) {
       (current.learning && !isLearning ? "/analytics/learning" : null);
     return (
       <Navigate
-        to={
-          next === null
-            ? scope === "company"
-              ? "/client"
-              : "/"
-            : { pathname: base + next, search, hash }
-        }
+        to={next === null ? "/" : { pathname: base + next, search, hash }}
         replace
       />
     );

@@ -189,24 +189,37 @@ export const clientRequestsQuery = (
       if (error) throw error;
       return (data ?? []) as ClientRequest[];
     },
-    refetchInterval: 10000,
+    refetchInterval: 30_000,
   });
 /** Read every authorized report row in a stable order for totals, search and export. */
+export function readCommissionReport(
+  organisation: string | null,
+  { signal, accessToken }: { signal: AbortSignal; accessToken?: string },
+) {
+  return readDirectoryPages<CommissionRecord>((from, to) => {
+    signal.throwIfAborted();
+    const request = db().rpc("commission_report", {
+      p_organisation_id: organisation,
+    });
+    return (
+      accessToken === undefined
+        ? request
+        : request.setHeader("Authorization", `Bearer ${accessToken}`)
+    )
+      .order("job_id")
+      .order("claim_id")
+      .range(from, to)
+      .abortSignal(signal);
+  });
+}
+
 export const commissionReportQuery = (
   actor: string,
   organisation: string | null = null,
 ) =>
   queryOptions({
     queryKey: [...commissionKeys.report(actor), organisation],
-    queryFn: ({ signal }) =>
-      readDirectoryPages<CommissionRecord>((from, to) =>
-        db()
-          .rpc("commission_report", { p_organisation_id: organisation })
-          .order("job_id")
-          .order("claim_id")
-          .range(from, to)
-          .abortSignal(signal),
-      ),
+    queryFn: ({ signal }) => readCommissionReport(organisation, { signal }),
   });
 
 /** Price only this job in PostgreSQL before calculating any amendments. */
@@ -238,13 +251,27 @@ export async function readCompanyMonthlySpending(
   organisation: string | null,
   signal: AbortSignal,
 ) {
-  const { data, error } = await db()
-    .rpc("company_monthly_accepted_spending", {
-      p_organisation_id: organisation,
-    })
-    .abortSignal(signal);
-  if (error) throw error;
-  return (data ?? []) as CompanyMonthlySpending[];
+  // Pin all pages to one instant so a company-local month change cannot move
+  // result rows between pages of the same read.
+  const asOf = new Date().toISOString();
+  const rows = await readDirectoryPages<CompanyMonthlySpending>(
+    (start, end) => {
+      signal.throwIfAborted();
+      return db()
+        .rpc("company_monthly_spending_window", {
+          p_organisation_id: organisation,
+          p_as_of: asOf,
+        })
+        .order("organisation_name")
+        .order("organisation_id")
+        .order("currency")
+        .order("month_start")
+        .range(start, end)
+        .abortSignal(signal);
+    },
+  );
+  signal.throwIfAborted();
+  return rows;
 }
 
 /** Cache the existing spending projection separately for each actor and company filter. */

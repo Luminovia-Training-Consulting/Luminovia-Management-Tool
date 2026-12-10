@@ -1,6 +1,7 @@
 /** Internal native invoice intake does not grant access to the finance register. */
 import { z } from "zod";
 import {
+  intakeAgreementPageSchema,
   intakeCandidatesSchema,
   intakeListSchema,
   intakePageSchema,
@@ -24,6 +25,30 @@ export const companyInvoiceIntakeOperationDocumentation = {
     parameters: { p_organisation_id: uuid },
     result: z.toJSONSchema(intakeCandidatesSchema),
     errors: {
+      "403": "Current active membership in this company is required (42501).",
+    },
+  },
+  company_invoice_intake_candidates_page: {
+    summary: "Find and page eligible company invoice agreements",
+    requestBodyOnly:
+      "Keep company agreement searches and selected claims in the request body.",
+    description:
+      "Requires current active membership in the named company. Searches eligible agreement titles for literal text and returns at most 25 matches in newest-first cursor order. Use an empty search and null cursor values for the first unfiltered page. Continue with the same company, search and cursor returned by the prior result. Up to 50 selected claim IDs are rechecked independently of the search and returned only when still eligible for this company. Charges use their original currencies and exact decimal strings.",
+    parameters: {
+      p_organisation_id: uuid,
+      p_search: { type: "string", maxLength: 100 },
+      p_before_at: { type: ["string", "null"], format: "date-time" },
+      p_before_id: { type: ["string", "null"], format: "uuid" },
+      p_selected_ids: {
+        type: "array",
+        maxItems: 50,
+        uniqueItems: true,
+        items: uuid,
+      },
+    },
+    result: z.toJSONSchema(intakeAgreementPageSchema),
+    errors: {
+      "400": "Invalid search, cursor or selection (22023).",
       "403": "Current active membership in this company is required (42501).",
     },
   },

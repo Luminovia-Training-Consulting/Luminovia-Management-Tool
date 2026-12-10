@@ -39,15 +39,15 @@ function labels(language: string) {
     allowZone: de
       ? "Bereits bearbeitete Zeitzone ersetzen"
       : "Replace the edited time zone",
-    name: de ? "Name" : "Name",
+    name: "Name",
     zone: de ? "Zeitzone" : "Time zone",
     starts: de ? "Standardbeginn" : "Standard start",
     ends: de ? "Standardende" : "Standard end",
     contact: de ? "Ansprechperson" : "Contact",
     mode: de ? "Durchführungsart" : "Delivery mode",
-    online: de ? "Online" : "Online",
+    online: "Online",
     onsite: de ? "Präsenz" : "In person",
-    hybrid: de ? "Hybrid" : "Hybrid",
+    hybrid: "Hybrid",
     venue: de ? "Lernort" : "Venue",
     platform: de ? "Meeting-Plattform" : "Meeting platform",
     instructions: de ? "Durchführungshinweise" : "Delivery instructions",

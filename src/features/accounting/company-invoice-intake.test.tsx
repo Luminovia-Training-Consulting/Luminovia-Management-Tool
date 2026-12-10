@@ -149,16 +149,20 @@ it("uses only current company membership and stages a JSON invoice before submit
         { id: company, name: "Fictional employer" },
         { id: unrelatedCompany, name: "An unrelated employer" },
       ]);
-    if (name === "company_invoice_intake_candidates")
-      return binding([
-        {
-          claim_id: claim,
-          job_id: job,
-          currency: "EUR",
-          title: "Confirmed course",
-          accepted_charge: "100.00",
-        },
-      ]);
+    if (name === "company_invoice_intake_candidates_page")
+      return binding({
+        items: [
+          {
+            claim_id: claim,
+            job_id: job,
+            currency: "EUR",
+            title: "Confirmed course",
+            accepted_charge: "100.00",
+          },
+        ],
+        next_cursor: null,
+        selected: [],
+      });
     if (name === "submit_company_invoice_intake") {
       if (++submissions === 1)
         return binding(null, { message: "Response unavailable" }, 503);
@@ -304,24 +308,34 @@ it("recovers from a submission conflict by refreshing agreements in place", asyn
   const second = { ...first, claim_id: request, title: "Second course" };
   let candidates = [first, second];
   let submissions = 0;
-  fake.rpc.mockImplementation((name: string) => {
-    if (name === "client_organisations")
-      return binding([{ id: company, name: row.organisation_name }]);
-    if (name === "company_invoice_intake_candidates")
-      return binding(candidates);
-    if (name === "submit_company_invoice_intake") {
-      if (++submissions === 1) {
-        candidates = [first];
-        return binding(
-          null,
-          { code: "PT409", message: "Fictional unavailable agreement" },
-          409,
-        );
+  fake.rpc.mockImplementation(
+    (name: string, args?: { p_search: string; p_selected_ids: string[] }) => {
+      if (name === "client_organisations")
+        return binding([{ id: company, name: row.organisation_name }]);
+      if (name === "company_invoice_intake_candidates_page")
+        return binding({
+          items: candidates.filter(({ title }) =>
+            title.toLowerCase().includes(args!.p_search),
+          ),
+          next_cursor: null,
+          selected: candidates.filter(({ claim_id }) =>
+            args!.p_selected_ids.includes(claim_id),
+          ),
+        });
+      if (name === "submit_company_invoice_intake") {
+        if (++submissions === 1) {
+          candidates = [first];
+          return binding(
+            null,
+            { code: "PT409", message: "Fictional unavailable agreement" },
+            409,
+          );
+        }
+        return binding(row);
       }
-      return binding(row);
-    }
-    return intakePage([]);
-  });
+      return intakePage([]);
+    },
+  );
   renderWorkflow("company");
   const user = userEvent.setup();
   await user.click(
@@ -339,14 +353,20 @@ it("recovers from a submission conflict by refreshing agreements in place", asyn
 
   const search = dialog.getByRole("searchbox", { name: "Find agreements" });
   await user.type(search, "non-existent course");
-  expect(dialog.getByText("No agreements match the search.")).toBeVisible();
+  expect(
+    await dialog.findByText("No agreements match the search."),
+  ).toBeVisible();
   await user.clear(search);
-  await user.click(dialog.getByRole("checkbox", { name: /Confirmed course/ }));
+  await user.click(
+    await dialog.findByRole("checkbox", { name: /Confirmed course/ }),
+  );
   await user.type(search, "second");
   expect(
     dialog.getByRole("checkbox", { name: /Confirmed course/ }),
   ).toBeChecked();
-  await user.click(dialog.getByRole("checkbox", { name: /Second course/ }));
+  await user.click(
+    await dialog.findByRole("checkbox", { name: /Second course/ }),
+  );
   expect(
     dialog.getByText(/Explain the difference from the agreed amount/),
   ).toBeVisible();
@@ -400,6 +420,69 @@ it("recovers from a submission conflict by refreshing agreements in place", asyn
   );
   expect(fake.uploadDocument).toHaveBeenCalledTimes(1);
   expect(submissions).toBe(2);
+});
+
+it("pages company agreements with the exact cursor and retains a selection while searching", async () => {
+  const recent = { ...row.agreements[0], currency: "EUR" };
+  const older = { ...recent, claim_id: request, title: "An older course" };
+  const cursor = { accepted_at: row.submitted_at, claim_id: recent.claim_id };
+  fake.rpc.mockImplementation(
+    (name: string, args?: { p_search: string; p_before_id: string | null }) => {
+      if (name === "client_organisations")
+        return binding([{ id: company, name: row.organisation_name }]);
+      if (name === "company_invoice_intake_candidates_page")
+        return binding({
+          items: [args!.p_before_id || args!.p_search ? older : recent],
+          next_cursor: args!.p_before_id || args!.p_search ? null : cursor,
+          selected: [],
+        });
+      return intakePage([]);
+    },
+  );
+
+  renderWorkflow("company");
+  const user = userEvent.setup();
+  await user.click(
+    await screen.findByRole("button", { name: "Submit an invoice for review" }),
+  );
+  const dialog = within(screen.getByRole("dialog"));
+  await user.click(
+    await dialog.findByRole("checkbox", { name: /Confirmed course/ }),
+  );
+  await user.click(
+    dialog.getByRole("button", { name: "Load more agreements" }),
+  );
+  expect(await dialog.findByText(older.title)).toBeVisible();
+  expect(fake.rpc).toHaveBeenCalledWith(
+    "company_invoice_intake_candidates_page",
+    {
+      p_organisation_id: company,
+      p_search: "",
+      p_before_at: cursor.accepted_at,
+      p_before_id: cursor.claim_id,
+      p_selected_ids: [],
+    },
+  );
+  await user.type(
+    dialog.getByRole("searchbox", { name: "Find agreements" }),
+    "older",
+  );
+  await waitFor(() =>
+    expect(fake.rpc).toHaveBeenCalledWith(
+      "company_invoice_intake_candidates_page",
+      {
+        p_organisation_id: company,
+        p_search: "older",
+        p_before_at: null,
+        p_before_id: null,
+        p_selected_ids: [],
+      },
+    ),
+  );
+  expect(
+    dialog.getByRole("checkbox", { name: /Confirmed course/ }),
+  ).toBeChecked();
+  expect(await dialog.findByText(older.title)).toBeVisible();
 });
 
 it("hides prior company names and rows when a membership refresh is denied", async () => {

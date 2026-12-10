@@ -1275,7 +1275,7 @@ const StructuredDelivery = lazy(
 );
 
 const AuthorizedTrainingBlockCourseDetails = lazy(() =>
-  import("../training-block-import/course").then((module) => ({
+  import("@edition-training-block-course").then((module) => ({
     default: module.AuthorizedTrainingBlockCourseDetails,
   })),
 );

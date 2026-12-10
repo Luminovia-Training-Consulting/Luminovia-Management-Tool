@@ -32,11 +32,6 @@ const Readiness = lazy(() =>
     default: m.CourseReadinessPage,
   })),
 );
-const ForumDirectory = lazy(() =>
-  import("../features/knowledge/forum-directory").then((m) => ({
-    default: m.ForumDirectory,
-  })),
-);
 const Help = lazy(() =>
   import("../features/help/help").then((m) => ({ default: m.HelpCenter })),
 );
@@ -298,7 +293,6 @@ export function CommunicationWorkspace() {
 }
 
 export function CommunicationForum() {
-  const actor = useAuth().session!.user.id;
   const [params] = useSearchParams();
   if (
     params.get("view") === "articles" ||
@@ -309,7 +303,7 @@ export function CommunicationForum() {
 
   return (
     <Suspense fallback={<Loading />}>
-      <Forum directory={<ForumDirectory actor={actor} discussionsOnly />} />
+      <Forum />
     </Suspense>
   );
 }

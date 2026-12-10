@@ -32,18 +32,13 @@ export function CompanyDecisionDisclosure(props: CompanyDecisionScope) {
   return (
     <details onToggle={(event) => setOpen(event.currentTarget.open)}>
       <summary>{t("companyReviewStaffing")}</summary>
-      {open && <CompanyDecisions {...props} showEmpty />}
+      {open && <CompanyDecisions {...props} />}
     </details>
   );
 }
 
 /** Company decisions are separate from the lecturer's committed claim. */
-export function CompanyDecisions({
-  actor,
-  job,
-  zone,
-  showEmpty = false,
-}: CompanyDecisionScope & { showEmpty?: boolean }) {
+function CompanyDecisions({ actor, job, zone }: CompanyDecisionScope) {
   const { t, i18n } = useTranslation("platform");
   const common = useTranslation().t;
   const online = useOnline();
@@ -101,7 +96,7 @@ export function CompanyDecisions({
   if (!decisions.data.length)
     return (
       <>
-        {showEmpty && <p className="muted">{t("companyDecisionEmpty")}</p>}
+        <p className="muted">{t("companyDecisionEmpty")}</p>
         <CompanyRejectedLecturers actor={actor} job={job} />
       </>
     );

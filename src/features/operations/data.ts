@@ -66,48 +66,17 @@ export const companyLecturersQuery = (actor: string, organisation: string) =>
   queryOptions({
     queryKey: ["company-lecturers", actor, organisation],
     enabled: Boolean(organisation),
-    queryFn: async () => {
-      const { data, error } = await db().rpc(
-        "company_lecturer_roster",
-        {
-          p_organisation_id: organisation,
-        },
-        { get: true },
-      );
+    queryFn: async ({ signal }) => {
+      const { data, error } = await db()
+        .rpc(
+          "company_lecturer_roster",
+          { p_organisation_id: organisation },
+          { get: true },
+        )
+        .abortSignal(signal);
       if (error) throw error;
       return data as Roster;
     },
-  });
-
-const marketplaceLecturerCandidates = z
-  .array(z.object({ id: z.uuid(), display_name: z.string() }))
-  .max(30);
-
-/** Load a bounded name-and-ID projection for the current staff sign-in and destination set. */
-export const courseJsonMarketplaceLecturersQuery = (
-  actor: string,
-  organisations: readonly string[],
-  search: string,
-) =>
-  queryOptions({
-    queryKey: [
-      "course-json-marketplace-lecturers",
-      actor,
-      organisations,
-      search,
-    ],
-    queryFn: async ({ signal }) => {
-      const { data, error } = await db()
-        .rpc("course_json_marketplace_lecturer_candidates", {
-          p_organisation_ids: organisations,
-          p_search: search,
-          p_limit: 30,
-        })
-        .abortSignal(signal);
-      if (error) throw error;
-      return marketplaceLecturerCandidates.parse(data);
-    },
-    retry: false,
   });
 
 /** Business contact in its separately authorized organization context. */
@@ -212,6 +181,7 @@ export interface CourseRun {
   created_at?: string;
   course_sessions: { id: string; starts_at: string; ends_at: string }[];
   course_templates?: Template | null;
+  course_template_summary?: Omit<Template, "syllabus" | "prerequisites"> | null;
   organisations?: { name: string; archived_at?: string | null } | null;
   jobs?: {
     id: string;
@@ -374,7 +344,7 @@ export const runsQuery = (
                   : ""
             })${
               withCatalogueMetadata
-                ? ",course_templates(id,owner_organisation_id,title,description,syllabus,prerequisites,exam_required,archived_at,building_block_id,building_block_source_id,course_template_topics(topic_id)),organisations(name,archived_at)"
+                ? `,${runId ? "course_templates" : "course_template_summary:course_templates"}(id,owner_organisation_id,title,description${runId ? ",syllabus,prerequisites" : ""},exam_required,archived_at,building_block_id,building_block_source_id,course_template_topics(topic_id)),organisations(name,archived_at)`
                 : ""
             }`,
           )
@@ -410,6 +380,22 @@ export const runsQuery = (
       }
     },
   });
+
+/** Keep authorised company course details separate from a wider role's previous read. */
+export const companyCourseDetailQuery = (
+  actor: string,
+  runId: string | null,
+) => {
+  const read = runsQuery(actor, false, true, false, runId);
+  return queryOptions({
+    ...read,
+    queryKey: [...read.queryKey, "company-detail"],
+    gcTime: 0,
+    retry: false,
+    staleTime: 0,
+    refetchOnMount: "always",
+  });
+};
 
 /** Load the published schedule for the current actor's visible calendar window. */
 export const calendarCourseRunsQuery = (

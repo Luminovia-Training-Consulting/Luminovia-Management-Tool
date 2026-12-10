@@ -64,25 +64,33 @@ function report(statement, post, singleQuestion) {
 }
 
 async function activeWorker() {
-  await navigator.serviceWorker.register("virtual-files.js", {
-    scope: "/h5p/",
+  const service = navigator.serviceWorker;
+  let onControl;
+  const controller = new Promise((resolve) => {
+    onControl = () => {
+      if (service.controller) resolve();
+    };
   });
-  await navigator.serviceWorker.ready;
-  if (navigator.serviceWorker.controller) return;
-  await new Promise((resolve, reject) => {
-    const timer = setTimeout(
+  service.addEventListener("controllerchange", onControl);
+  let timer;
+  const deadline = new Promise((_, reject) => {
+    timer = setTimeout(
       () => reject(new Error("Virtual content files are unavailable")),
       10_000,
     );
-    navigator.serviceWorker.addEventListener(
-      "controllerchange",
-      () => {
-        clearTimeout(timer);
-        resolve();
-      },
-      { once: true },
-    );
   });
+  try {
+    await Promise.race([
+      service.register("virtual-files.js", { scope: "/h5p/" }).then(() => {
+        onControl();
+        return controller;
+      }),
+      deadline,
+    ]);
+  } finally {
+    clearTimeout(timer);
+    service.removeEventListener("controllerchange", onControl);
+  }
 }
 
 async function construct(input, { catalogue, playable }, post) {
@@ -175,6 +183,13 @@ async function launch() {
   const { portalOrigin } = configuration;
   const post = (payload) =>
     parent.postMessage({ ...payload, session }, portalOrigin);
+  try {
+    await activeWorker();
+  } catch {
+    status("H5P player unavailable");
+    post({ type: "h5p-error" });
+    return;
+  }
   navigator.serviceWorker.addEventListener(
     "message",
     ({ source, data, ports }) => {
@@ -191,10 +206,18 @@ async function launch() {
         ports[0].postMessage(null);
         return;
       }
-      ports[0].postMessage(virtual.get(key) ?? null);
+      const asset = virtual.get(key);
+      if (asset && data.acceptsBlob === true) {
+        // Reuse one immutable copy for repeated media requests.
+        asset.blob ??= new Blob([asset.bytes]);
+        ports[0].postMessage({ bytes: asset.blob, type: asset.type });
+      } else {
+        ports[0].postMessage(
+          asset ? { bytes: asset.bytes, type: asset.type } : null,
+        );
+      }
     },
   );
-  await activeWorker();
   let used = false;
   addEventListener("message", async ({ origin, source, data }) => {
     if (

@@ -28,6 +28,13 @@ AGE = os.environ.get("AGE_TEST_BINARY") or shutil.which("age")
 KEYGEN = os.environ.get("AGE_KEYGEN_TEST_BINARY") or shutil.which("age-keygen")
 
 
+def fixture_disk_headroom(directory):
+    """Use a fixed capacity for small recovery fixtures on any test host."""
+    gib = 1024**3
+    usage = shutil.disk_usage(directory)._replace(total=128 * gib, used=64 * gib, free=64 * gib)
+    return patch.object(shutil, "disk_usage", return_value=usage)
+
+
 # Build a minimal owned encrypted-set inventory for freshness/retention cases.
 def synthetic_set(root, ordinal, *, hours=0):
     directory = root / ("20260101T0000" + str(ordinal).zfill(2) + "Z-" + str(ordinal).zfill(12))
@@ -496,6 +503,9 @@ class NativeEncryptionTests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory(prefix="luminovia-age-test-")
         self.root = Path(self.temp.name)
+        disk = fixture_disk_headroom(self.root)
+        self.addCleanup(disk.stop)
+        disk.start()
         self.identity = self.root / "test.agekey"
         subprocess.run([KEYGEN, *classic_keygen_options(KEYGEN), "-o", str(self.identity)], check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         self.recipient = subprocess.check_output([KEYGEN, "-y", str(self.identity)], stderr=subprocess.DEVNULL).decode().strip()

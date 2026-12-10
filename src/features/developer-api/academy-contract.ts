@@ -2333,9 +2333,16 @@ export function academyExplorerOpenApi(
   backend: string,
   brand: AcademyIdentity,
 ) {
+  return projectAcademyExplorer(academyOpenApi(backend, brand));
+}
+
+/** Project the separately reviewed, callable operations from a full Academy contract. */
+export function projectAcademyExplorer(
+  fullDocument: ReturnType<typeof academyOpenApi>,
+) {
   // The receiver contract is downloadable documentation, not a callable Swagger operation.
   // eslint-disable-next-line @typescript-eslint/no-unused-vars
-  const { webhooks, ...document } = academyOpenApi(backend, brand);
+  const { webhooks, ...document } = fullDocument;
   return {
     ...document,
     components: {

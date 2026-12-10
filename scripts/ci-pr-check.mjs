@@ -71,9 +71,9 @@ export function prCheckPlan(cwd = root) {
           ...handlers,
         ],
       ],
-      ...entries
-        .sort()
-        .map((entry) => [process.execPath, [deno, "check", entry]]),
+      ...(entries.length
+        ? [[process.execPath, [deno, "check", ...entries.sort()]]]
+        : []),
       ["npm", ["audit", "--omit=dev", "--audit-level=low"]],
     ],
     sql: [

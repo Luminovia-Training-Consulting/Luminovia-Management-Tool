@@ -551,11 +551,19 @@ test("system PR phase delegates only independently required quality and coverage
     assert(!npmCommands.includes("run test:coverage"));
     assert(!contains(result, ".github"));
     assert(!contains(result, "scripts/code-integrity.mjs"));
-    assert(contains(result, "deploy/hostinger/selfhost/course-documents.test.mjs"));
+    const pdf = "deploy/hostinger/selfhost/course-documents.test.mjs";
+    assert.equal(
+        result.calls.filter(({args}) => args.includes(pdf)).length,
+        1,
+    );
     assert(contains(result, "deploy/hostinger/backups/test_complete_restore.mjs"));
     assert(contains(result, "scripts/runtime-safety.test.mjs"));
     assert(contains(result, "--audit-level=low"));
-    assert(contains(result, "test:db"));
+    assert.deepEqual(npmCommands.filter((args) => args.includes("test:db")), [
+        "run test:db -- --core",
+    ]);
+    for (const path of ["scripts/alpha-db-tests.mjs", "scripts/beta-db-tests.mjs"])
+        assert.equal(result.calls.filter(({args}) => args.includes(path)).length, 1);
     assert(contains(result, "scripts/alpha-api-check.mjs"));
     assert.match(
         result.reports.at(-1).value,
@@ -1046,6 +1054,7 @@ test("failed startup, retention or policy prevents all browser acceptance while 
 test("system SQL/API failure and browser/PWA failure remain phase failures with checked cleanup", async () => {
     for (const [phase, stage] of [
         ["system", "test:db"],
+        ["system", "scripts/alpha-db-tests.mjs"],
         ["system", "scripts/alpha-api-check.mjs"],
         ["browser", "application-execution"],
         ["browser", "tests/e2e/pwa.spec.ts"],

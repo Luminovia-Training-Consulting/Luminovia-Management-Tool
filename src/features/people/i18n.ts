@@ -22,10 +22,8 @@ const de = {
   directoryHelp:
     "Themen, Erfahrungen und Bewertungen kennenlernen. Private Kontaktdaten und Honorare bleiben geschützt.",
   search: "Person suchen",
-  labelFilter: "Label filtern",
   topicFilter: "Thema filtern",
   allTopics: "Alle Themen",
-  allLabels: "Alle Labels",
   empty: "Keine passenden Profile gefunden.",
   open: "Profil öffnen",
   moreProfiles: "Weitere Profile anzeigen",
@@ -36,7 +34,6 @@ const de = {
     "Diese Angaben sind für berechtigte Mitglieder sichtbar. Gib deine Lehrerfahrung in Jahren an.",
   country: "Land",
   languages: "Sprachen (mit Komma trennen)",
-  labels: "Eigene Labels (mit Komma trennen)",
   experience: "Lehrerfahrung (Jahre)",
   luminoviaTeachingHours: "Bestätigte Unterrichtszeit bei Luminovia",
   hoursValue: "{{value}} Std.",
@@ -85,27 +82,12 @@ const de = {
   deleteReview: "Eigene Bewertung zurückziehen",
   deleteHelp:
     "Die Rückmeldung wird aus dem Profil entfernt. Diese Änderung kann über eine neue Bewertung rückgängig gemacht werden.",
-  enrolments: "Kursteilnehmende verwalten",
-  enrolmentHelp:
-    "Nur Management und Administration können Personen zuordnen und eine tatsächliche abgeschlossene Teilnahme bestätigen.",
-  chatOriginBlocked:
-    "Die Zuordnung bleibt bestehen. Eine für den Kurs-Chat verantwortliche Person muss unter „Zugangsgrund klären“ zuerst den Grund der bestehenden Chat-Mitgliedschaft bestätigen.",
-  participantSelect: "Person auswählen",
   choose: "Bitte auswählen",
-  enrolled: "Zugeordnet",
-  completed: "Teilnahme abgeschlossen",
-  removed: "Zugang entzogen",
-  status: "Teilnahmestatus",
-  update: "Zuordnung speichern",
-  noEnrolments: "Noch keine Personen zugeordnet.",
-  permission:
-    "Für die Teilnehmendenverwaltung ist eine aktuelle Verwaltungsberechtigung erforderlich.",
   message: "Nachricht schreiben",
   back: "Zur Übersicht",
   noBio: "Noch keine Beschreibung hinterlegt.",
   conflict:
     "Die Bewertung wurde zwischenzeitlich geändert. Bitte neu laden und deine Angaben erneut prüfen.",
-  loading: "Wird geladen …",
 };
 const en: typeof de = {
   companyFeedbackDirectory: "Lecturers and reviews",
@@ -123,10 +105,8 @@ const en: typeof de = {
   directoryHelp:
     "Discover topics, experience and reviews. Private contact details and fees stay protected.",
   search: "Search people",
-  labelFilter: "Filter label",
   topicFilter: "Filter topic",
   allTopics: "All topics",
-  allLabels: "All labels",
   empty: "No matching profiles.",
   open: "Open profile",
   moreProfiles: "Show more profiles",
@@ -137,7 +117,6 @@ const en: typeof de = {
     "These details are visible to authorised members. Enter your teaching experience in years.",
   country: "Country",
   languages: "Languages (comma separated)",
-  labels: "Your labels (comma separated)",
   experience: "Teaching experience (years)",
   luminoviaTeachingHours: "Approved teaching time at Luminovia",
   hoursValue: "{{value}} h",
@@ -183,27 +162,12 @@ const en: typeof de = {
   deleteReview: "Withdraw your review",
   deleteHelp:
     "The feedback is removed from the profile. You can restore it by submitting a new review.",
-  enrolments: "Manage course participants",
-  enrolmentHelp:
-    "Only management and administrators can enrol people and confirm actual completed attendance.",
-  chatOriginBlocked:
-    "The enrolment remains unchanged. A course chat manager must first use ‘Resolve access basis’ to confirm why the existing chat membership was granted.",
-  participantSelect: "Select person",
   choose: "Please select",
-  enrolled: "Enrolled",
-  completed: "Attendance completed",
-  removed: "Access revoked",
-  status: "Attendance status",
-  update: "Save enrolment",
-  noEnrolments: "No participants enrolled yet.",
-  permission:
-    "Participant management requires a current management permission.",
   message: "Send message",
   back: "Back to directory",
   noBio: "No biography yet.",
   conflict:
     "This review changed while you were editing. Reload and check your changes.",
-  loading: "Loading …",
 };
 i18n.addResourceBundle("de", "people", de);
 i18n.addResourceBundle("en", "people", en);

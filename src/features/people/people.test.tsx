@@ -167,6 +167,39 @@ it("debounces the directory request and aborts a superseded server read", async 
   expect(fixture.rpc.mock.calls).toHaveLength(3);
 });
 
+it("keeps paging available after searching with surrounding spaces", async () => {
+  const rows = Array.from({ length: 25 }, (_, index) => ({
+    ...person,
+    id: `instructor-${index}`,
+    display_name: `Fictional instructor ${index}`,
+    rating_average: 0,
+    review_count: 0,
+  }));
+  fixture.rpc.mockImplementation(() => {
+    const response = Promise.resolve({ data: rows, error: null });
+    return Object.assign(response, { abortSignal: () => response });
+  });
+  setup().show();
+  await screen.findByRole("heading", { name: "Fictional instructor 0" });
+  fireEvent.change(screen.getByRole("searchbox", { name: "Search people" }), {
+    target: { value: "  instructor  " },
+  });
+  await waitFor(() =>
+    expect(fixture.rpc).toHaveBeenLastCalledWith(
+      "people_directory",
+      expect.objectContaining({ p_search: "instructor" }),
+    ),
+  );
+  const more = await screen.findByRole("button", {
+    name: "Show more profiles",
+  });
+  expect(more).toBeEnabled();
+  fireEvent.click(more);
+  expect(
+    screen.getByRole("heading", { name: "Fictional instructor 24" }),
+  ).toBeVisible();
+});
+
 it("mounts avatars for 24 results at a time without refetching the directory", async () => {
   const rows = Array.from({ length: 50 }, (_, i) => ({
     ...person,

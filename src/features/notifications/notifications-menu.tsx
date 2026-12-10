@@ -124,9 +124,7 @@ export function NotificationsMenu({
               disabled={
                 !online ||
                 mark.isPending ||
-                (category === "all"
-                  ? !page.unread_count
-                  : !filteredUnread.length)
+                (category !== "all" && !filteredUnread.length)
               }
               onClick={() =>
                 mark.mutate(

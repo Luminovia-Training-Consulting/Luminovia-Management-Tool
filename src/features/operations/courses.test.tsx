@@ -161,18 +161,29 @@ function embeddedRuns(
   runs: CourseRun[],
   templates: Template[],
   organisations: Organisation[],
+  fullTemplate: boolean,
 ) {
-  return runs.map((entry) => ({
-    ...entry,
-    course_templates:
+  return runs.map((entry) => {
+    const template =
       entry.course_templates === undefined
         ? (templates.find(({ id }) => id === entry.template_id) ?? null)
-        : entry.course_templates,
-    organisations:
-      entry.organisations === undefined
-        ? (organisations.find(({ id }) => id === entry.organisation_id) ?? null)
-        : entry.organisations,
-  }));
+        : entry.course_templates;
+    const summary = template && { ...template };
+    if (summary && !fullTemplate) {
+      Reflect.deleteProperty(summary, "syllabus");
+      Reflect.deleteProperty(summary, "prerequisites");
+    }
+    return {
+      ...entry,
+      course_templates: fullTemplate ? template : undefined,
+      course_template_summary: fullTemplate ? undefined : summary,
+      organisations:
+        entry.organisations === undefined
+          ? (organisations.find(({ id }) => id === entry.organisation_id) ??
+            null)
+          : entry.organisations,
+    };
+  });
 }
 
 /** Mount the production page with actor-scoped query data and real form/dialog state. */
@@ -235,7 +246,7 @@ function renderCourses({
     if (roles.includes("client"))
       client.setQueryData(
         runsQuery(actor, false, true).queryKey,
-        embeddedRuns(runs, templates, organisations),
+        embeddedRuns(runs, templates, organisations, false),
       );
   }
   if (!coldStart) {
@@ -377,6 +388,7 @@ beforeEach(async () => {
             rows as CourseRun[],
             (state.tables.course_templates ?? []) as Template[],
             (state.tables.organisations ?? []) as Organisation[],
+            !projection.includes("course_template_summary:"),
           );
         return query;
       },
@@ -661,30 +673,74 @@ it("hides course tools when the account has no available actions", async () => {
   expect(screen.queryByRole("link", { name: "Meine Kurse" })).toBeNull();
 });
 
-it("keeps the import bookmark and returns to the collapsed planning section when closed", async () => {
-  renderCourses({
-    roles: ["management"],
-    path: "/courses?tab=templates&courseJson=import",
-  });
-  const dialog = await screen.findByRole("dialog", {
-    name: "JSON importieren",
-  });
-  await userEvent.click(
-    within(dialog).getByRole("button", { name: "Schließen" }),
-  );
-  expect(screen.getByTestId("course-route")).toHaveTextContent(
-    "/courses?tab=templates",
-  );
-  expect(
-    screen.getByRole("button", { name: "Planung und Import" }),
-  ).toHaveAttribute("aria-expanded", "false");
-  expect(
-    screen.queryByRole("button", { name: "JSON importieren" }),
-  ).not.toBeInTheDocument();
-});
+it.each([
+  { role: "management", permissions: ["courses.manage"] },
+  { role: "client", permissions: [] },
+])(
+  "opens a $role import bookmark before the course directories and restores planning on close",
+  async ({ role, permissions }) => {
+    let finishTemplates!: (result: { data: Template[]; error: null }) => void;
+    const templateDirectory = new Promise<{ data: Template[]; error: null }>(
+      (resolve) => {
+        finishTemplates = resolve;
+      },
+    );
+    state.metadata.course_templates = () => templateDirectory;
+    renderCourses({
+      roles: [role],
+      permissions,
+      organisations: [organisation],
+      coldDirectories: true,
+      path: "/courses?tab=templates&courseJson=import",
+    });
+    const dialog = await screen.findByRole("dialog", {
+      name: "JSON importieren",
+    });
+    expect(state.from).not.toHaveBeenCalledWith("course_templates");
+    expect(state.from).not.toHaveBeenCalledWith("course_runs");
+    await userEvent.click(
+      within(dialog).getByRole("button", { name: "Schließen" }),
+    );
+    expect(screen.getByTestId("course-route")).toHaveTextContent(
+      "/courses?tab=templates",
+    );
+    await act(async () => {
+      finishTemplates({ data: [template], error: null });
+    });
+    const planning = await screen.findByRole("button", {
+      name: "Planung und Import",
+    });
+    expect(planning).toHaveAttribute("aria-expanded", "false");
+    await waitFor(() => expect(planning).toHaveFocus());
+    expect(
+      screen.queryByRole("button", { name: "JSON importieren" }),
+    ).not.toBeInTheDocument();
+    expect(state.from).toHaveBeenCalledWith("course_templates");
+  },
+);
 
 it("keeps the reviewed company draft revision until the editor is closed and opened again", async () => {
   const original = state.rpc.getMockImplementation()!;
+  const source = { ...template, owner_organisation_id: companyId };
+  let allowExactRead!: () => void;
+  const heldRead = new Promise<void>((resolve) => {
+    allowExactRead = resolve;
+  });
+  const exactRun = vi.fn(async () => {
+    await heldRead;
+    return {
+      data: [
+        {
+          ...run,
+          organisation_id: companyId,
+          course_templates: source,
+          organisations: organisation,
+        },
+      ],
+      error: null,
+    };
+  });
+  state.metadata.course_run_exact = exactRun;
   const firstVersion = "a".repeat(64);
   const secondVersion = "b".repeat(64);
   let version = firstVersion;
@@ -730,13 +786,26 @@ it("keeps the reviewed company draft revision until the editor is closed and ope
     permissions: [],
     roles: ["client"],
     organisations: [organisation],
-    templates: [{ ...template, owner_organisation_id: companyId }],
+    templates: [source],
     runs: [{ ...run, organisation_id: companyId }],
-    path: `/courses?run=${runId}`,
   });
+  const card = within(
+    (await screen.findByRole("heading", { name: source.title })).closest(
+      "article",
+    )!,
+  );
+  expect(exactRun).not.toHaveBeenCalled();
+  await userEvent.click(card.getByRole("button", { name: "Kurs ansehen" }));
+  await waitFor(() => expect(exactRun).toHaveBeenCalledTimes(1));
+  expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  await act(async () => allowExactRead());
   const course = within(
     await screen.findByRole("dialog", { name: template.title }),
   );
+  await userEvent.click(course.getByText("Lehrplan", { exact: true }));
+  expect(course.getByText(source.syllabus)).toBeVisible();
+  await userEvent.click(course.getByText("Voraussetzungen", { exact: true }));
+  expect(course.getByText(source.prerequisites)).toBeVisible();
   await userEvent.click(
     await course.findByRole("button", { name: "Bearbeiten" }),
   );
@@ -787,6 +856,37 @@ it("keeps the reviewed company draft revision until the editor is closed and ope
   await userEvent.click(reopened.getByRole("button", { name: "Speichern" }));
   await waitFor(() =>
     expect(savedRevisions).toEqual([firstVersion, secondVersion]),
+  );
+});
+
+it("does not use a warm company catalogue card when exact access has been revoked", async () => {
+  const deniedRun = vi.fn(async () => ({
+    data: null,
+    error: Object.assign(new Error("Permission denied"), { code: "42501" }),
+  }));
+  state.metadata.course_run_exact = deniedRun;
+  renderCourses({
+    permissions: [],
+    roles: ["client"],
+    organisations: [organisation],
+    templates: [{ ...template, owner_organisation_id: companyId }],
+    runs: [{ ...run, organisation_id: companyId }],
+  });
+  const card = within(
+    (await screen.findByRole("heading", { name: template.title })).closest(
+      "article",
+    )!,
+  );
+  await userEvent.click(card.getByRole("button", { name: "Kurs ansehen" }));
+  expect(
+    await screen.findByText("Dieser Kurslink ist nicht verfügbar."),
+  ).toBeVisible();
+  expect(deniedRun).toHaveBeenCalledTimes(1);
+  expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  expect(screen.queryByText(template.syllabus)).not.toBeInTheDocument();
+  expect(state.rpc).not.toHaveBeenCalledWith(
+    "company_course_draft_access",
+    expect.anything(),
   );
 });
 
@@ -1892,6 +1992,7 @@ it("keeps the course offer dialog and entered fee visible until the server confi
     permissions: ["courses.manage", "jobs.manage"],
     organisations: [organisation],
     runs: [{ ...run, organisation_id: companyId }],
+    coldDirectories: true,
     path: `/courses?offer=${runId}`,
   });
   const dialog = within(
@@ -1907,6 +2008,12 @@ it("keeps the course offer dialog and entered fee visible until the server confi
     { name: "Gesamtvergütung" },
     { timeout: 5000 },
   );
+  expect(state.from).not.toHaveBeenCalledWith("course_runs");
+  expect(state.select).not.toHaveBeenCalledWith(
+    "course_templates",
+    "*,course_template_topics(topic_id)",
+  );
+  expect(state.select).not.toHaveBeenCalledWith("organisations", "*");
   const close = dialog.getByRole("button", { name: "Schließen" });
   expect(close).toBeEnabled();
   await userEvent.clear(amount);
@@ -1950,7 +2057,9 @@ it("keeps the course offer dialog and entered fee visible until the server confi
   await waitFor(() => expect(close).toBeEnabled(), { timeout: 5000 });
   await userEvent.click(close);
   await waitFor(() =>
-    expect(dialog.queryByText(/Dozierendenhonorar/)).toBeNull(),
+    expect(
+      screen.queryByRole("dialog", { name: "Auftrag erstellen" }),
+    ).not.toBeInTheDocument(),
   );
   expect(screen.getByTestId("course-route")).toHaveTextContent(/^\/courses$/);
   expect(screen.queryByRole("dialog", { name: template.title })).toBeNull();
@@ -4370,6 +4479,34 @@ it("opens a company template without fetching course pages, taxonomy or the orga
   expect(state.from).toHaveBeenCalledWith("course_runs");
 });
 
+it("hydrates a platform template bookmark through an authorised course", async () => {
+  const exactRun = vi.fn(async () => ({
+    data: [
+      {
+        ...run,
+        organisation_id: companyId,
+        course_templates: template,
+        organisations: organisation,
+      },
+    ],
+    error: null,
+  }));
+  state.metadata.course_run_exact = exactRun;
+  renderCourses({
+    path: `/courses?template=${templateId}`,
+    roles: ["client"],
+    permissions: [],
+    organisations: [organisation],
+    runs: [{ ...run, organisation_id: companyId }],
+  });
+  const dialog = within(
+    await screen.findByRole("dialog", { name: template.title }),
+  );
+  await userEvent.click(dialog.getByText("Lehrplan", { exact: true }));
+  expect(dialog.getByText(template.syllabus)).toBeVisible();
+  expect(exactRun).toHaveBeenCalledTimes(1);
+});
+
 it("keeps visible runs across company memberships without scanning unrelated metadata", async () => {
   const secondCompany = {
     ...organisation,
@@ -4437,6 +4574,14 @@ it("keeps visible runs across company memberships without scanning unrelated met
     .closest("article")!;
   expect(within(hidden).getByText(/Fictional second company/)).toBeVisible();
   expect(screen.queryByText(hiddenTemplate.title)).toBeNull();
+  const compactProjection = state.select.mock.calls.find(
+    ([table, projection]) =>
+      table === "course_runs" &&
+      projection.includes("course_template_summary:course_templates"),
+  )?.[1];
+  expect(compactProjection).toContain("title,description");
+  expect(compactProjection).not.toContain("syllabus");
+  expect(compactProjection).not.toContain("prerequisites");
   await user.click(
     within(hidden).getByRole("button", { name: "Kurs ansehen" }),
   );

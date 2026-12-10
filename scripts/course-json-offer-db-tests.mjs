@@ -450,8 +450,64 @@ await withTestDatabase("course_json_offers", async ({ sql, actor }) => {
   assert.deepEqual(await picker(manager), bothAccounts);
   await assert.rejects(() => rpc(manager, `set_company_lecturer(${q(company)},${q(duplicate)},false)`), /42501/);
   await assert.rejects(() => rpc(lecturer, `company_lecturer_roster(${q(company)})`), /42501/);
+
+  // Import review uses one name-and-ID projection for all destinations. Verify
+  // it against the two existing selectors using fictional reviewed accounts.
+  const uuidArray = (ids) => `array[${ids.map(q).join(",")}]::uuid[]`;
+  const rosterPicker = (who, rosterIds, marketIds, search = "", limit = 30) =>
+    rpc(who, `course_json_lecturer_candidates(${uuidArray(rosterIds)},${uuidArray(marketIds)},${q(search)},${limit})`);
+  const [former, firstMarket, literal] = Array.from({length: 3}, randomUUID);
+  await sql(`
+    insert into auth.users(id,email,email_confirmed_at) values
+      ${[former, firstMarket, literal].map(id => `(${q(id)},${q(id + "@example.invalid")},now())`).join(",")};
+    update public.profiles set display_name = case id
+      when ${q(former)} then 'Former fictional lecturer'
+      when ${q(firstMarket)} then 'An independent synthetic lecturer'
+      else '  Élias %_ Übung  ' end
+      where id in (${[former, firstMarket, literal].map(q).join(",")});
+    insert into public.user_roles(user_id,role) values
+      (${q(firstMarket)},'lecturer'),(${q(literal)},'senior_lecturer');
+    insert into private.company_lecturers(organisation_id,lecturer_id) values
+      (${q(otherCompany)},${q(lecturer)}),(${q(otherCompany)},${q(duplicate)}),
+      (${q(otherCompany)},${q(former)}),(${q(company)},${q(former)}),
+      (${q(otherCompany)},${q(literal)}),(${q(company)},${q(literal)});
+  `);
+  const otherRoster = await rpc(manager, `company_lecturer_roster(${q(otherCompany)})`);
+  assert.equal(otherRoster.members.some(({id}) => id === former), false);
+  const currentRoster = await rpc(manager, `company_lecturer_roster(${q(company)})`);
+  const sharedRows = currentRoster.members.filter(({id}) =>
+    otherRoster.members.some((member) => member.id === id));
+  assert.deepEqual(await rosterPicker(manager, [company, otherCompany], []), sharedRows);
+  assert.deepEqual(await rosterPicker(manager, [otherCompany, company, company], []), sharedRows);
+  assert.deepEqual(await rosterPicker(manager, [company, otherCompany], [], "", 1), sharedRows.slice(0, 1));
+  assert.deepEqual(await rosterPicker(manager, [company, otherCompany], [], "  %_ ÜBung  "),
+    [{ id: literal, display_name: "  Élias %_ Übung  " }]);
+  assert.deepEqual(await rosterPicker(manager, [company], [otherCompany], "ÉLIAS %_"),
+    [{ id: literal, display_name: "Élias %_ Übung" }]);
+  for (const limit of [1, 30, 50]) {
+    const oldMarket = await picker(manager, [otherCompany], "", limit);
+    assert.deepEqual(await rosterPicker(manager, [], [otherCompany], "", limit), oldMarket);
+    assert.deepEqual(await rosterPicker(manager, [company, otherCompany], [otherCompany], "", limit),
+      oldMarket.filter(({id}) => sharedRows.some((member) => member.id === id)));
+  }
+  const emptyCompany = randomUUID();
+  await sql(`insert into public.organisations(id,name) values (${q(emptyCompany)},'Fictional empty roster')`);
+  assert.deepEqual(await rosterPicker(manager, [emptyCompany, company], [otherCompany]), []);
+  await assert.rejects(() => rosterPicker(contact, [company], []), /42501/);
+  await assert.rejects(() => rosterPicker(lecturer, [company], []), /42501/);
+  await assert.rejects(() => rosterPicker(admin, [], []), /22023/);
+  await assert.rejects(() => rosterPicker(admin, [archivedCompany], [otherCompany]), /22023/);
+  await assert.rejects(() => rosterPicker(admin, [company], [randomUUID()]), /22023/);
+  await assert.rejects(() => rosterPicker(admin, Array(121).fill(company), []), /22023/);
+  await assert.rejects(() => rosterPicker(admin, [company], [], "x".repeat(121)), /22023/);
+  await assert.rejects(() => rosterPicker(admin, [company], [], "", 51), /22023/);
+  await assert.rejects(() => actor(admin, `set local request.method='GET';
+    select public.course_json_lecturer_candidates(${uuidArray([company])},${uuidArray([])})`), /PT405/);
+  assert.equal(await sql("select has_function_privilege('anon','public.course_json_lecturer_candidates(uuid[],uuid[],text,integer)','EXECUTE')"), "f");
+  assert.equal(await sql("select has_function_privilege('service_role','public.course_json_lecturer_candidates(uuid[],uuid[],text,integer)','EXECUTE')"), "f");
   await sql("delete from public.role_permissions where role='management' and permission='jobs.manage'");
   await assert.rejects(() => picker(manager), /42501/);
+  await assert.rejects(() => rosterPicker(manager, [company], []), /42501/);
   assert.equal(await sql("select has_function_privilege('anon','public.course_json_marketplace_lecturer_candidates(uuid[],text,integer)','EXECUTE')"), "f");
   assert.equal(await sql("select has_function_privilege('service_role','public.course_json_marketplace_lecturer_candidates(uuid[],text,integer)','EXECUTE')"), "f");
   assert.equal(await sql("select has_function_privilege('authenticated','private.course_json_assignee_id(jsonb,boolean)','EXECUTE')"), "f");

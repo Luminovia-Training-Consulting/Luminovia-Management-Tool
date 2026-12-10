@@ -42,9 +42,11 @@ function ReviewForm({
   const [comment, setComment] = useState(previous?.comment ?? "");
   const [deleting, setDeleting] = useState(false);
   const invalidate = async () => {
-    await client.invalidateQueries({ queryKey: ["reviewable-courses"] });
-    await client.invalidateQueries({ queryKey: ["lecturer-reviews"] });
-    await client.invalidateQueries({ queryKey: ["people-directory"] });
+    await Promise.all([
+      client.invalidateQueries({ queryKey: ["reviewable-courses"] }),
+      client.invalidateQueries({ queryKey: ["lecturer-reviews"] }),
+      client.invalidateQueries({ queryKey: ["people-directory"] }),
+    ]);
     setDeleting(false);
   };
   const save = useMutation({

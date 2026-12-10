@@ -360,26 +360,12 @@ Deno.serve(withRequestLogging("files", async (request, diagnostic) => {
       if (
         file.size > (scopedIntake ? academyMaterialMaxBytes : MAX_FILE_SIZE)
       ) return json(413, { error: "file_size" });
-      const declaredMime = file.type;
-      let bytes = new Uint8Array(await file.arrayBuffer());
-      form.delete("file");
-      file = null;
-      const size = bytes.byteLength;
-      const mime = await validateFile(bytes, name, declaredMime, archiveFormat);
-      if (
-        (examReservation || attendanceSession) && mime !== "application/pdf"
-      ) return json(415, { error: "unsupported_type" });
-      const incomingDigest = await sha256FileHex(bytes);
       const clientId = form.get("client_id");
       if (!uuid(clientId)) return json(400, { error: "invalid_request" });
       const scope = String(form.get("scope") ?? "personal");
       const kind = String(
         form.get("kind") ?? (scope === "room" ? "chat" : "material"),
       );
-      if ((kind === "invoice" || companyUpload) && mime !== "application/pdf") {
-        return json(415, { error: "unsupported_type" });
-      }
-      if (kind === "avatar") await validateAvatar(bytes);
       const roomId = chatRoom ?? (form.get("room_id") || null);
       const jobId = form.get("job_id") || null;
       const replaceId = form.get("replace_id") || null;
@@ -399,6 +385,20 @@ Deno.serve(withRequestLogging("files", async (request, diagnostic) => {
       if (
         courseChat !== null && (courseChat !== "true" || messageOnly !== "true")
       ) return json(400, { error: "invalid_request" });
+      const declaredMime = file.type;
+      let bytes = new Uint8Array(await file.arrayBuffer());
+      form.delete("file");
+      file = null;
+      const size = bytes.byteLength;
+      const mime = await validateFile(bytes, name, declaredMime, archiveFormat);
+      if (
+        (examReservation || attendanceSession) && mime !== "application/pdf"
+      ) return json(415, { error: "unsupported_type" });
+      if ((kind === "invoice" || companyUpload) && mime !== "application/pdf") {
+        return json(415, { error: "unsupported_type" });
+      }
+      if (kind === "avatar") await validateAvatar(bytes);
+      const incomingDigest = await sha256FileHex(bytes);
       const reserved = archiveRun
         ? await user.rpc(
           archiveFormat === "h5p"

@@ -46,8 +46,7 @@ export function useTopicMessagePins(
       });
       if (error) throw error;
     },
-    onSuccess: () =>
-      client.invalidateQueries({ queryKey: chatKeys.messages(actor, room) }),
+    onSuccess: () => client.invalidateQueries({ queryKey: key, exact: true }),
   });
   return { query, toggle };
 }

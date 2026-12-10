@@ -164,11 +164,7 @@ function RetentionDialog({
           <form
             onSubmit={(event) => {
               event.preventDefault();
-              if (
-                canSave &&
-                choice !== undefined &&
-                expectedVersion !== undefined
-              )
+              if (canSave)
                 save.mutate({ hours: choice, version: expectedVersion });
             }}
           >

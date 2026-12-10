@@ -39,10 +39,11 @@ import {
 } from "@zip.js/zip.js";
 import { z } from "zod";
 import {
-  academyExplorerOpenApi,
   academyOpenApi,
+  projectAcademyExplorer,
 } from "../src/features/developer-api/academy-contract.ts";
 import { academyWorkflowIndex } from "./academy-workflows.ts";
+import { extractGitArchive } from "./extract-git-archive.mjs";
 import {
   academySbomPath,
   academyNoticesPath,
@@ -503,7 +504,7 @@ function validateBrowserOutput(
           workflows,
           academyWorkflowIndex(
             expectedApi,
-            academyExplorerOpenApi(apiBackend, brand),
+            projectAcademyExplorer(expectedApi),
           ),
         );
     if (!matches) {
@@ -822,12 +823,10 @@ async function buildAcademyBrowserPackage(output) {
   const stage = mkdtempSync(join(tmpdir(), "academy-browser-build-"));
   try {
     const source = join(stage, "source");
-    const tar = join(stage, "source.tar");
     const dist = join(stage, "browser");
     const tracePath = join(stage, "browser-module-trace.json");
     mkdirSync(source);
-    git("archive", "--format=tar", `--output=${tar}`, sourceRevision);
-    execFileSync("tar", ["-xf", tar, "-C", source], { timeout: 30_000 });
+    await extractGitArchive(releaseRoot, sourceRevision, source);
     const { brand, assets } = loadAcademyBrand(
       brandFile,
       join(source, "public"),

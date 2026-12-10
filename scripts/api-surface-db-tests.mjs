@@ -71,7 +71,11 @@ await withTestDatabase("api_surface", async ({sql}) => {
         const bodyOnly = stable.filter((name) =>
             Boolean(paths[rpcPrefix + name]?.post?.["x-portal-request-body-only"]));
         assert.deepEqual(bodyOnly.sort(), edition === "internal" ? [
+            "assignment_withdrawal_cases",
+            "company_invoice_intake_candidates_page",
+            "company_monthly_spending_window",
             "course_json_batch_existing",
+            "course_json_lecturer_candidates",
             "course_json_marketplace_lecturer_candidates",
             "staff_lecturer_finance_accounts",
             "staff_lecturer_finance_assignments",
@@ -193,7 +197,11 @@ await withTestDatabase("api_surface", async ({sql}) => {
                 'private.notification_target_before_extensions(text,uuid)',
                 'private.course_document_access_obsolete(text,uuid)',
                 'private.manage_course_enrolment_before_origins(uuid,uuid,text)',
-                'private.job_lifecycle_before_withdrawals(uuid)'
+                'private.job_lifecycle_before_withdrawals(uuid)',
+                'private.lock_verified_job_topics(uuid,uuid)',
+                'private.commission_report_before_financial_amendments(uuid)',
+                'private.customer_order_receipt_title(uuid,text,uuid)',
+                'private.academy_save_username(text,integer)'
               ]) routine(signature) where to_regprocedure(signature) is not null
             ),
             'missing_active', array(
@@ -207,7 +215,11 @@ await withTestDatabase("api_surface", async ({sql}) => {
                 'public.manage_course_enrolment(uuid,uuid,text)',
                 'private.manage_course_enrolment(uuid,uuid,text)',
                 'public.job_lifecycle(uuid)',
-                'private.job_lifecycle(uuid)'
+                'private.job_lifecycle(uuid)',
+                'private.job_subject_matches(uuid,uuid)',
+                'private.commission_report(uuid)',
+                'private.customer_order_receipt_target(uuid,text,uuid)',
+                'public.academy_save_display_name(text)'
               ]) routine(signature) where to_regprocedure(signature) is null
             )
           )`)),
@@ -216,7 +228,7 @@ await withTestDatabase("api_surface", async ({sql}) => {
             missing_active: [],
         },
     );
-    console.log("PASS Five obsolete private routines are absent and their active entry points remain registered");
+    console.log("PASS Obsolete private routines are absent and their active entry points remain registered");
     console.log(
         "\n11 API-surface PostgreSQL checks passed (source binding, OpenAPI catalogue, payload keys, invoker boundaries, public/private RLS, anonymous grants, definer search paths and routine cleanup).",
     );

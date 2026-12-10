@@ -25,6 +25,12 @@ await withTestDatabase("chat_room_preview", async ({sql, actor}) => {
         peer,
         `select public.send_message(${q(room)},'Newest visible message',${q(randomUUID())},null)`,
     );
+    // A room with no messages sorts using its creation time, while the message
+    // room keeps its base timestamp through personal hiding and soft deletion.
+    const emptyRoom = await actor(
+        owner,
+        "select public.create_chat_group('Fictional empty room',array[]::uuid[],'topic',null)",
+    );
     const previews = async (who) =>
         JSON.parse(
             await actor(
@@ -34,6 +40,11 @@ await withTestDatabase("chat_room_preview", async ({sql, actor}) => {
         );
     const read = async (who) =>
         (await previews(who)).find((entry) => entry.id === room);
+    const listedRooms = await previews(owner);
+    assert.deepEqual(listedRooms.map(({id}) => id), [emptyRoom, room]);
+    assert.equal(listedRooms[0].last_message_at, null);
+    const newestAt = listedRooms[1].last_message_at;
+    assert.ok(newestAt);
     assert.equal(
         (await read(owner)).last_message_preview,
         "Newest visible message",
@@ -57,6 +68,8 @@ await withTestDatabase("chat_room_preview", async ({sql, actor}) => {
         `update public.messages set body='',deleted_at=clock_timestamp() where id=${q(newest)}`,
     );
     assert.equal((await read(peer)).last_message_preview, null);
+    assert.equal((await read(peer)).last_message_at, newestAt);
+    assert.equal((await read(owner)).last_message_at, newestAt);
     assert.equal(
         (await read(owner)).last_message_preview,
         "Older visible message",

@@ -14,6 +14,8 @@ import { checkedMutationSession } from "../auth/mutation-session";
 import { sessionCacheBoundary } from "../auth/session-cache-boundary";
 import "./course-json-transfer-i18n";
 
+declare const __PORTAL_INTERNAL_EDITION__: boolean;
+
 // Select only the shared course overview. The fresh workspace response can
 // contain meeting links, other people, private files and learners' records.
 const courseView = z.object({
@@ -89,7 +91,9 @@ function CourseJsonViewDownload({
   const { t } = useTranslation("courseJsonTransfer");
   const online = useOnline();
   const id = "run" in target ? target.run : target.templateId;
-  const companyId = target.organisationId;
+  const companyId = __PORTAL_INTERNAL_EDITION__
+    ? target.organisationId
+    : undefined;
   const exportLabel =
     "templateId" in target
       ? "exportTemplateView"
@@ -109,7 +113,7 @@ function CourseJsonViewDownload({
       const authorization = `Bearer ${session.access_token}`;
       signal.throwIfAborted();
       let company;
-      if (companyId) {
+      if (__PORTAL_INTERNAL_EDITION__ && companyId) {
         const directory = await client
           .rpc("client_organisations")
           .setHeader("Authorization", authorization)
@@ -122,7 +126,7 @@ function CourseJsonViewDownload({
         if (!company) throw new Error("course_json_export_source");
       }
       let document;
-      if ("run" in target && company) {
+      if (__PORTAL_INTERNAL_EDITION__ && "run" in target && company) {
         // Read only the company-bound planning fields under the existing RLS
         // contract. Membership alone does not authorise unrelated course IDs.
         const { data, error } = await client
@@ -178,7 +182,7 @@ function CourseJsonViewDownload({
           version: 1,
           course: view,
         };
-      } else {
+      } else if (__PORTAL_INTERNAL_EDITION__) {
         if (!company) throw new Error("course_json_export_source");
         const { data, error } = await client
           .from("course_templates")
@@ -198,8 +202,11 @@ function CourseJsonViewDownload({
           organisation_name: company.name,
           course: templateFields.parse(data),
         });
+      } else {
+        throw new Error("course_json_export_source");
       }
-      const { downloadCourseJson } = await import("./course-json-download");
+      // The shared overview never needs the commercial portable-package schema.
+      const { downloadCourseJson } = await import("./course-json-save");
       signal.throwIfAborted();
       await checkedMutationSession(actor, initial);
       signal.throwIfAborted();

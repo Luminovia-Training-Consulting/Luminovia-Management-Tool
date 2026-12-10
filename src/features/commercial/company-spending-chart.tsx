@@ -57,7 +57,7 @@ export function CompanySpendingDownload({
     setResult(null);
     try {
       requireOnline();
-      const fresh = await readCompanyMonthlySpending(
+      const rows = await readCompanyMonthlySpending(
         organisation,
         controller.signal,
       );
@@ -72,15 +72,6 @@ export function CompanySpendingDownload({
       )
         return;
 
-      const now = DateTime.now();
-      const rows = fresh.filter((row) => {
-        const current = now.setZone(row.time_zone).startOf("month");
-        return (
-          row.month_start >=
-            current.minus({ months: 11 }).toFormat("yyyy-MM-dd") &&
-          row.month_start <= current.toFormat("yyyy-MM-dd")
-        );
-      });
       if (!rows.length) {
         setResult("empty");
         return;
@@ -131,7 +122,7 @@ export function CompanySpendingChart({
   exportLink,
 }: {
   rows: CompanyMonthlySpending[];
-  exportLink?: To;
+  exportLink: To;
 }) {
   const { t, i18n } = useTranslation("platform");
   const groups = useMemo(() => {
@@ -163,13 +154,11 @@ export function CompanySpendingChart({
             {t("monthlyAcceptedSpendingHint")}
           </p>
         </div>
-        {exportLink && (
-          <Button asChild variant="secondary">
-            <Link to={exportLink}>
-              {t("financeExports", { ns: "translation" })}
-            </Link>
-          </Button>
-        )}
+        <Button asChild variant="secondary">
+          <Link to={exportLink}>
+            {t("financeExports", { ns: "translation" })}
+          </Link>
+        </Button>
       </div>
       {!groups.size && <p>{t("noAcceptedSpending")}</p>}
       <div className="finance-trend-currencies">

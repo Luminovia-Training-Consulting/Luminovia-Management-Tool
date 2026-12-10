@@ -1,59 +1,16 @@
 /** Chat permission and transaction tests on actual PostgreSQL, in a disposable DB.
  * Auth helpers are compatible stubs here; the separate chat-api-check uses real JWTs/realtime.
  */
-import {spawn} from "node:child_process";
 import {readdir, readFile} from "node:fs/promises";
 import {randomUUID} from "node:crypto";
 import assert from "node:assert/strict";
-import {withMigrationReplayLock} from "./testing/database.mjs";
+import {containerSql, withMigrationReplayLock} from "./testing/database.mjs";
 
 const container =
     process.env.PORTAL_DB_CONTAINER ?? "supabase_db_luminovia-portal";
-if (
-    !/^supabase_db_luminovia-portal(?:-test(?:-[a-zA-Z0-9_-]+)?)?$/.test(
-        container,
-    )
-)
-    throw new Error(
-        "Only the named local portal database container is permitted.",
-    );
 const database = `chat_test_${randomUUID().replaceAll("-", "")}`;
 
-/** Starts the test program with explicit arguments and preserves its failure status. */
-function command(args, input = "") {
-    return new Promise((resolve, reject) => {
-        const child = spawn("docker", args, {stdio: ["pipe", "pipe", "pipe"]});
-        let out = "",
-            err = "";
-        child.stdout.on("data", (d) => (out += d));
-        child.stderr.on("data", (d) => (err += d));
-        child.on("error", reject);
-        child.on("exit", (code) =>
-            code === 0 ? resolve(out.trim()) : reject(new Error(err || out)),
-        );
-        child.stdin.end(input);
-    });
-}
-
-/** Sends SQL to the owned test database and makes every psql error fail the run. */
-const sql = (text, name = database) =>
-    command(
-        [
-            "exec",
-            "-i",
-            container,
-            "psql",
-            "-U",
-            "postgres",
-            "-d",
-            name,
-            "-X",
-            "-qAt",
-            "-v",
-            "ON_ERROR_STOP=1",
-        ],
-        text,
-    );
+const sql = containerSql(container, database);
 /** Quotes controlled fixture SQL literals; identifiers have separate validation. */
 const quote = (value) => `'${String(value).replaceAll("'", "''")}'`;
 /** Executes the check as a specific identity so administrative fixture privileges cannot mask the tested access. */

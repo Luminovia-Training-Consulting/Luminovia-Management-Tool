@@ -14,6 +14,7 @@ import {
   type CompanyLecturerBlock,
   type LecturerBlockOrganisation,
 } from "./company-lecturer-block-schema";
+import { courseJsonLecturerCandidateScope } from "./course-json-lecturer-candidates";
 
 const messages = {
   heading: ["Dozentensperren", "Lecturer restrictions"],
@@ -176,7 +177,12 @@ function CompanyLecturerBlockList({
       return result;
     },
     onSettled: async () => {
-      await cache.invalidateQueries({ queryKey: prefix });
+      await Promise.all([
+        cache.invalidateQueries({ queryKey: prefix }),
+        cache.invalidateQueries(
+          courseJsonLecturerCandidateScope(actor, organisation, "marketplace"),
+        ),
+      ]);
       choose(undefined);
     },
   });

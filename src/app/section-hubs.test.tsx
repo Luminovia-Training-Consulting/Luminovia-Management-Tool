@@ -29,17 +29,7 @@ vi.mock("../features/operations/courses", () => ({
   CoursesPage: () => <p>Course catalogue</p>,
 }));
 vi.mock("../features/knowledge/forum", () => ({
-  ForumPage: ({ directory }: { directory?: React.ReactNode }) => (
-    <>
-      {directory}
-      <p>Discussion content</p>
-    </>
-  ),
-}));
-vi.mock("../features/knowledge/forum-directory", () => ({
-  ForumDirectory: ({ discussionsOnly }: { discussionsOnly?: boolean }) => (
-    <p>{discussionsOnly ? "Discussion directory" : "Shared directory"}</p>
-  ),
+  ForumPage: () => <p>Discussion content</p>,
 }));
 vi.mock("../features/help/help", () => ({
   HelpCenter: ({ embedded }: { embedded?: boolean }) => {
@@ -133,8 +123,6 @@ it.each([
     renderForum(url);
     expect(await screen.findByText("/chats/forum")).toBeVisible();
     expect(await screen.findByText("Discussion content")).toBeVisible();
-    expect(screen.getByText("Discussion directory")).toBeVisible();
-    expect(screen.queryByText("Shared directory")).not.toBeInTheDocument();
   },
 );
 
@@ -143,8 +131,6 @@ it("keeps discussion bookmarks in the discussion-only workspace", async () => {
   renderForum(url);
   expect(await screen.findByText("Discussion content")).toBeVisible();
   expect(screen.getByText(url)).toBeVisible();
-  expect(screen.getByText("Discussion directory")).toBeVisible();
-  expect(screen.queryByText("Shared directory")).not.toBeInTheDocument();
 });
 
 it("keeps old discussion bookmarks entered through Wiki", async () => {

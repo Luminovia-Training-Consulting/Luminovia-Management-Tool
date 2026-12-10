@@ -69,7 +69,7 @@ afterEach(() => {
 function mount() {
   render(
     <QueryClientProvider client={client}>
-      <InviteForm allRoles canAssignRoles canCreateOrganisations />
+      <InviteForm canAssignRoles canCreateOrganisations />
     </QueryClientProvider>,
   );
 }

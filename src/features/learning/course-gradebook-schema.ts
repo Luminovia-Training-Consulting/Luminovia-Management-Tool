@@ -46,8 +46,6 @@ export const courseGradePolicySchema = z.discriminatedUnion("scheme", [
   bandPolicySchema,
 ]);
 
-export type CourseGradePolicy = z.infer<typeof courseGradePolicySchema>;
-
 export interface CourseGradebookMark {
   revision: number;
   attempt_id: string;

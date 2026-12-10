@@ -20,13 +20,13 @@ afterEach(() => {
 });
 
 /** Render the subject with local provider/router fixtures and an isolated QueryClient. */
-function setup() {
+function setup(onSent: (id: string) => void = () => undefined) {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
   });
   render(
     <QueryClientProvider client={client}>
-      <MessageComposer actor="lecturer-a" room="room-a" />
+      <MessageComposer actor="lecturer-a" room="room-a" onSent={onSent} />
     </QueryClientProvider>,
   );
 }
@@ -40,18 +40,21 @@ describe("confirmed chat composer", () => {
         error: { message: "Network result uncertain" },
       })
       .mockResolvedValueOnce({ data: "confirmed-message", error: null });
-    setup();
+    const onSent = vi.fn();
+    setup(onSent);
     await user.type(
       screen.getByLabelText("Deine Nachricht"),
       "Entwurf bleibt erhalten",
     );
     await user.click(screen.getByRole("button", { name: "Nachricht senden" }));
     await screen.findByRole("alert");
+    expect(onSent).not.toHaveBeenCalled();
     expect(screen.getByLabelText("Deine Nachricht")).toHaveValue(
       "Entwurf bleibt erhalten",
     );
     await user.click(screen.getByRole("button", { name: "Nachricht senden" }));
     await screen.findByText("Nachricht gesendet.");
+    expect(onSent).toHaveBeenCalledExactlyOnceWith("confirmed-message");
     expect(rpc.mock.calls[0][1].p_client_id).toBe(
       rpc.mock.calls[1][1].p_client_id,
     );

@@ -252,28 +252,6 @@
   overflow-wrap: anywhere;
 }
 
-.readiness-people {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.7rem;
-  list-style: none;
-  padding: 0;
-}
-
-.readiness-people li {
-  display: flex;
-  flex-direction: column;
-  gap: 0.2rem;
-  border: 1px solid var(--line);
-  border-radius: 0.7rem;
-  padding: 0.7rem 1rem;
-}
-
-.readiness-people li span + span {
-  font-size: 0.8rem;
-  color: var(--muted);
-}
-
 .readiness-tasks li {
   padding: 1rem 0;
   border-top: 1px solid var(--line);
@@ -341,11 +319,6 @@
 
 .readiness-documents li + li {
   margin-top: 0.6rem;
-}
-
-.readiness-widget-count {
-  font-size: 1.3rem;
-  font-weight: 600;
 }
 
 .readiness-completion-hint {

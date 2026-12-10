@@ -29,9 +29,7 @@ export const bankQuestionContentSchema = z.strictObject({
   content: objectiveQuestionInput,
 });
 
-export type BankReference = z.infer<typeof bankReferenceSchema>;
 export type BankQuestionContent = z.infer<typeof bankQuestionContentSchema>;
-export type ObjectiveQuestion = z.infer<typeof objectiveQuestionInput>;
 
 export interface BankQuestion extends BankQuestionContent {
   id: string;

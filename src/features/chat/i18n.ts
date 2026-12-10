@@ -277,8 +277,6 @@ const pairs: Record<string, [string, string]> = {
     "Mitglieder erhalten Zugriff auf den bisherigen Verlauf und die freigegebenen Anhänge.",
     "Members gain access to conversation history and shared attachments.",
   ],
-  memberCount_one: ["{{count}} Mitglied", "{{count}} member"],
-  memberCount_other: ["{{count}} Mitglieder", "{{count}} members"],
   owner: ["Gruppenverantwortung", "Group owner"],
   addMember: ["Mitglied hinzufügen", "Add member"],
   memberToAdd: ["Person hinzufügen", "Add a person"],
@@ -317,8 +315,6 @@ const pairs: Record<string, [string, string]> = {
   ],
   groupName: ["Gruppenname", "Group name"],
   groupKind: ["Art der Gruppe", "Group type"],
-  groupJob: ["Kursauftrag", "Course assignment"],
-  selectJob: ["Kursauftrag auswählen", "Choose a course assignment"],
   selectMembers: ["Personen auswählen", "Select people"],
   groupError: [
     "Die Gruppe konnte nicht erstellt werden. Prüfe deine Auswahl und Berechtigungen.",
@@ -378,7 +374,6 @@ const pairs: Record<string, [string, string]> = {
     "You need a connection to send messages and upload files.",
   ],
   reconnecting: ["Verbindung wird wiederhergestellt …", "Reconnecting …"],
-  staffOnly: ["Nur Mitarbeitende und Dozierende", "Staff and lecturers only"],
 };
 for (const [language, index] of [
   ["de", 0],

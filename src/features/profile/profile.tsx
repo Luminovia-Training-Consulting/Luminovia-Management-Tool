@@ -129,10 +129,12 @@ function ProfileForm({
         profileQuery(profile.id).queryKey,
         (current) => (current ? { ...current, ...saved } : current),
       );
-      await client.invalidateQueries({ queryKey: ["profile", profile.id] });
-      await client.invalidateQueries({
-        queryKey: ["contact-visibility", profile.id],
-      });
+      await Promise.all([
+        client.invalidateQueries({ queryKey: ["profile", profile.id] }),
+        client.invalidateQueries({
+          queryKey: ["contact-visibility", profile.id],
+        }),
+      ]);
       setDone(true);
     },
   });

@@ -163,13 +163,15 @@ describe("commission report request scope", () => {
           );
         }),
     );
-    rpc.mockReset().mockReturnValue({ abortSignal });
+    const request = { order: () => request, range: () => request, abortSignal };
+    rpc.mockReset().mockReturnValue(request);
     const client = new QueryClient();
     const query = companyMonthlySpendingQuery("client", "fictional-company");
     const cancelled = expect(client.fetchQuery(query)).rejects.toBeDefined();
 
-    expect(rpc).toHaveBeenCalledWith("company_monthly_accepted_spending", {
+    expect(rpc).toHaveBeenCalledWith("company_monthly_spending_window", {
       p_organisation_id: "fictional-company",
+      p_as_of: expect.stringMatching(/^\d{4}-\d{2}-\d{2}T/),
     });
     expect(abortSignal).toHaveBeenCalledTimes(1);
     const [[signal]] = abortSignal.mock.calls;

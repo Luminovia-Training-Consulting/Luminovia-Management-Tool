@@ -49,7 +49,6 @@ type AssignmentAttempt = {
 export default function ManualAssignmentDialog({
   jobId,
   version,
-  published,
   replacement,
   triggerLabel,
 }: ManualAssignmentProps & { triggerLabel: string }) {
@@ -60,7 +59,7 @@ export default function ManualAssignmentDialog({
     online = useOnline();
   const matchingText = useTranslation("teachingMatching").t;
   const [trigger, setTrigger] = useState<HTMLButtonElement | null>(null);
-  const [open, setOpen] = useState(published || Boolean(replacement)),
+  const [open, setOpen] = useState(true),
     [search, setSearch] = useState(""),
     [settledSearch, setSettledSearch] = useState(""),
     [selected, setSelected] = useState<Pick<
@@ -252,11 +251,7 @@ export default function ManualAssignmentDialog({
           }
           setOpen(true);
         }}
-        disabled={
-          !online ||
-          save.isPending ||
-          (!uncertain && !replacement && !published)
-        }
+        disabled={!online || save.isPending}
       >
         {triggerLabel}
       </Button>

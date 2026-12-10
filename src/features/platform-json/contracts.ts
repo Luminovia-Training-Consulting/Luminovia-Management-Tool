@@ -88,7 +88,6 @@ export const platformPlanResultSchema = z.strictObject({
   results: z.array(platformResultEntrySchema).max(25),
 });
 export type PlatformPlanResult = z.infer<typeof platformPlanResultSchema>;
-export type PlatformPlanResultEntry = z.infer<typeof platformResultEntrySchema>;
 
 /** A bounded title projection for selecting already authorised records. */
 export const platformTargetsSchema = z.strictObject({

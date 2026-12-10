@@ -1,13 +1,13 @@
 /** Review an active instructor against every destination before building a direct import request. */
 import { useEffect, useState } from "react";
-import { useQueries, useQuery } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { Field, Notice } from "../../components/common";
 import { Button } from "../../components/ui/button";
 import {
-  companyLecturersQuery,
-  courseJsonMarketplaceLecturersQuery,
-} from "./data";
+  courseJsonLecturerCandidateLimit,
+  courseJsonLecturerCandidatesQuery,
+} from "./course-json-lecturer-candidates";
 
 export type CourseJsonLecturerAccount = {
   account_id: string;
@@ -41,50 +41,48 @@ export function CourseJsonLecturerPicker({
   const { t } = useTranslation("courseJsonTransfer");
   const [picked, setPicked] = useState("");
   const [searchText, setSearchText] = useState("");
-  const [search, setSearch] = useState("");
+  const [settledSearch, setSettledSearch] = useState("");
+  const search = searchText.trim();
+  const typing = search !== settledSearch;
   const hasMarketplace = marketplaceOrganisationIds.length > 0;
-  // Keep the search responsive without dispatching a request for every keystroke.
+  const hasRoster = organisationIds.length > 0;
+  const hasDestinations = hasMarketplace || hasRoster;
+  // Change the observed key immediately, but wait before starting the new read.
   useEffect(() => {
-    const timer = setTimeout(() => setSearch(searchText.trim()), 250);
+    if (!typing) return;
+    const timer = setTimeout(() => setSettledSearch(search), 250);
     return () => clearTimeout(timer);
-  }, [searchText]);
-  const rosters = useQueries({
-    queries: organisationIds.map((organisation) => ({
-      ...companyLecturersQuery(actor, organisation),
-      enabled: !blocked && !disabled,
-    })),
-  });
-  const marketplace = useQuery({
-    ...courseJsonMarketplaceLecturersQuery(
+  }, [search, typing]);
+  const candidates = useQuery({
+    ...courseJsonLecturerCandidatesQuery(
       actor,
+      organisationIds,
       marketplaceOrganisationIds,
       search,
     ),
-    enabled: hasMarketplace && !blocked && !disabled,
+    enabled: hasDestinations && !blocked && !disabled && !typing,
   });
-  const sources = hasMarketplace ? [...rosters, marketplace] : rosters;
-  const pending = !blocked && sources.some((source) => source.isPending);
-  const failed = !blocked && sources.some((source) => source.isError);
-  const candidates = hasMarketplace
-    ? marketplace.data
-    : rosters[0]?.data?.members;
-  const accounts =
-    blocked || failed || pending
-      ? []
-      : (candidates ?? [])
-          .filter((account) =>
-            rosters.every(({ data }) =>
-              data?.members.some(({ id }) => id === account.id),
-            ),
-          )
-          .map(({ id, display_name }) => ({ account_id: id, display_name }));
+  const pending =
+    hasDestinations && !blocked && (typing || candidates.isPending);
+  const failed = !blocked && !typing && candidates.isError;
+  const unavailableSources = Boolean(blocked) || failed || pending;
+  const accounts = unavailableSources
+    ? []
+    : (candidates.data ?? []).map(({ id, display_name }) => ({
+        account_id: id,
+        display_name,
+      }));
   const nameCounts = new Map<string, number>();
   for (const { display_name } of accounts)
     nameCounts.set(display_name, (nameCounts.get(display_name) ?? 0) + 1);
   const value = applyLabel ? picked : (selected?.account_id ?? "");
   const current = accounts.find(({ account_id }) => account_id === value);
-  const locked = disabled || Boolean(blocked) || pending || failed;
+  const locked = disabled || unavailableSources;
   const unavailable = !applyLabel && selected && !current;
+  const resultsMayBePartial =
+    Boolean(search) ||
+    accounts.length === courseJsonLecturerCandidateLimit ||
+    (hasMarketplace && hasRoster);
 
   function choose(accountId: string) {
     if (applyLabel) {
@@ -98,7 +96,7 @@ export function CourseJsonLecturerPicker({
   return (
     <div className="section-stack">
       <div className="page-actions">
-        {hasMarketplace && (
+        {hasDestinations && (
           <Field id={`${id}-search`} label={t("batchLecturerSearch")}>
             <input
               type="search"
@@ -138,7 +136,7 @@ export function CourseJsonLecturerPicker({
             </option>
             {unavailable && (
               <option value={selected.account_id} disabled>
-                {hasMarketplace && search
+                {pending || failed || resultsMayBePartial
                   ? selected.display_name
                   : t("batchLecturerUnavailable", {
                       name: selected.display_name,
@@ -176,10 +174,7 @@ export function CourseJsonLecturerPicker({
             type="button"
             variant="secondary"
             disabled={disabled}
-            onClick={() => {
-              for (const source of sources.filter(({ isError }) => isError))
-                void source.refetch();
-            }}
+            onClick={() => void candidates.refetch()}
           >
             {t("batchRetryLecturerRoster")}
           </Button>
@@ -188,7 +183,7 @@ export function CourseJsonLecturerPicker({
       {!locked && !accounts.length && (
         <p>
           {t(
-            hasMarketplace
+            hasMarketplace || search
               ? "batchMarketplaceLecturerEmpty"
               : "batchLecturerEmpty",
           )}

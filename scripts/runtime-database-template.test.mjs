@@ -1,10 +1,15 @@
 import assert from "node:assert/strict";
 import {readdirSync, readFileSync} from "node:fs";
 import test from "node:test";
-import {dropTestDatabaseTemplate, prepareTestDatabaseTemplate,} from "./testing/database.mjs";
+import {containerSql, dropTestDatabaseTemplate, prepareTestDatabaseTemplate,} from "./testing/database.mjs";
 
 const container = "supabase_db_luminovia-portal-test-12345678";
 const template = "portal_test_template_12345678";
+
+test("the SQL transport rejects containers outside the local test installation", () => {
+    for (const name of ["foreign-container", "supabase_db_luminovia-portal-hosted"])
+        assert.throws(() => containerSql(name, "postgres"), /named local portal database/);
+});
 
 test("prepares one isolated template from every exact migration in version order", async () => {
     const commands = [];

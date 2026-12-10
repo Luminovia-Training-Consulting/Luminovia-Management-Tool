@@ -7,12 +7,10 @@ import { useForm, useWatch } from "react-hook-form";
 import { z } from "zod";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { FunctionsHttpError } from "@supabase/supabase-js";
 import { useTranslation } from "react-i18next";
 import { ErrorState, Field, Loading, Notice } from "../../components/common";
 import { Button } from "../../components/ui/button";
 import { requireOnline, useOnline } from "../../lib/online";
-import { db } from "../../lib/supabase";
 import {
   accountRequest,
   accountRoleCatalogQuery,
@@ -92,13 +90,9 @@ function resultFrom(value: unknown): Result {
  * The parent requires users.manage/users.invite; Edge and PostgreSQL repeat permission checks.
  */
 export function InviteForm({
-  allRoles = false,
-  embedded = false,
   canAssignRoles = false,
   canCreateOrganisations = false,
 }: {
-  allRoles?: boolean;
-  embedded?: boolean;
   canAssignRoles?: boolean;
   canCreateOrganisations?: boolean;
 }) {
@@ -107,7 +101,7 @@ export function InviteForm({
   const actor = session?.user.id ?? "";
   const catalog = useQuery({
     ...accountRoleCatalogQuery(actor),
-    enabled: allRoles && Boolean(actor),
+    enabled: Boolean(actor),
   });
   const availableRoles =
     catalog.data?.filter((entry) => entry.assignable) ?? [];
@@ -125,13 +119,13 @@ export function InviteForm({
     defaultValues: {
       email: "",
       display_name: "",
-      role: allRoles ? "" : "lecturer",
+      role: "",
       organisation_id: "",
       organisation_name: "",
     },
   });
   const watched = useWatch({ control });
-  const canCheckCompanyAccess = allRoles && canAssignRoles && Boolean(actor);
+  const canCheckCompanyAccess = canAssignRoles && Boolean(actor);
   const clientAccess = useQuery({
     ...commissionAccessQuery(actor),
     enabled: canCheckCompanyAccess && watched.role === "client",
@@ -157,9 +151,8 @@ export function InviteForm({
   const current = signature(watched);
   function canInvite(values: Partial<FormValues>) {
     if (
-      allRoles &&
-      (!catalog.isSuccess ||
-        !availableRoles.some(({ role }) => role === values.role))
+      !catalog.isSuccess ||
+      !availableRoles.some(({ role }) => role === values.role)
     )
       return false;
     return (
@@ -192,33 +185,13 @@ export function InviteForm({
       // Preserve the same key after network/HTTP failures. Only editing the intended
       // recipient or display name starts another request; the DB also deduplicates email.
       const requestId = retry.forInput(next);
-      if (allRoles) {
-        return resultFrom(
-          await accountRequest("invitations", "POST", {
-            ...normalized,
-            organisation_id: normalized.organisation_id || null,
-            idempotency_key: requestId,
-          }),
-        );
-      }
-      const { data, error } = await db().functions.invoke("invite-lecturer", {
-        body: {
-          email: normalized.email,
-          display_name: normalized.display_name,
+      return resultFrom(
+        await accountRequest("invitations", "POST", {
+          ...normalized,
+          organisation_id: normalized.organisation_id || null,
           idempotency_key: requestId,
-        },
-      });
-      if (error) {
-        if (error instanceof FunctionsHttpError) {
-          try {
-            return resultFrom(await error.context.clone().json());
-          } catch {
-            return { status: "unavailable" };
-          }
-        }
-        return { status: "unavailable" };
-      }
-      return resultFrom(data);
+        }),
+      );
     },
   });
   const sameRequest =
@@ -226,11 +199,10 @@ export function InviteForm({
     signature(invitation.variables) === current;
   const result = sameRequest ? invitation.data : undefined;
   const sent = result?.status === "sent" || result?.status === "already_sent";
-  const title = allRoles ? accountText("invite") : t("inviteTitle");
   return (
     <form
-      className={embedded ? "admin-form" : "panel admin-form"}
-      aria-label={embedded ? title : undefined}
+      className="admin-form"
+      aria-label={accountText("invite")}
       noValidate
       onSubmit={handleSubmit((values) => {
         if (!online || invitation.isPending || !canInvite(values) || sent)
@@ -238,8 +210,7 @@ export function InviteForm({
         invitation.mutate(values);
       })}
     >
-      {!embedded && <h2>{title}</h2>}
-      <p>{allRoles ? accountText("inviteHint") : t("inviteHint")}</p>
+      <p>{accountText("inviteHint")}</p>
       <div className="form-row">
         <Field
           id="invite-email"
@@ -271,61 +242,49 @@ export function InviteForm({
           />
         </Field>
       </div>
-      {allRoles && (
-        <>
-          <Field id="invite-role" label={accountText("role")}>
-            <select
-              id="invite-role"
-              required
-              {...register("role")}
-              disabled={
-                invitation.isPending || catalog.isPending || catalog.isError
-              }
-            >
-              <option value="" disabled>
-                {accountText("chooseRole")}
-              </option>
-              {availableRoles.map(({ role }) => (
-                <option value={role} key={role}>
-                  {accountText(role)}
-                </option>
-              ))}
-            </select>
-          </Field>
-          {catalog.isError && (
-            <ErrorState retry={() => void catalog.refetch()} />
-          )}
-          {watched.role === "client" &&
-            !canLinkOrganisations &&
-            (checkingCompanyAccess ? (
-              <Loading />
-            ) : canCheckCompanyAccess && clientAccess.isError ? (
-              <ErrorState retry={() => void clientAccess.refetch()} />
-            ) : (
-              <Notice>{accountText("organisationAdmin")}</Notice>
-            ))}
-          {watched.role === "client" && canLinkOrganisations && (
-            <AccountOrganisationField
-              organisations={organisations}
-              selection={watched.organisation_id ?? ""}
-              name={watched.organisation_name ?? ""}
-              canCreate={canCreateOrganisations}
-              disabled={!online || invitation.isPending}
-              change={(value) => {
-                setValue("organisation_id", value);
-                if (
-                  value === newAccountOrganisation &&
-                  !watched.organisation_name
-                )
-                  setValue(
-                    "organisation_name",
-                    watched.display_name?.trim() ?? "",
-                  );
-              }}
-              changeName={(value) => setValue("organisation_name", value)}
-            />
-          )}
-        </>
+      <Field id="invite-role" label={accountText("role")}>
+        <select
+          id="invite-role"
+          required
+          {...register("role")}
+          disabled={
+            invitation.isPending || catalog.isPending || catalog.isError
+          }
+        >
+          <option value="" disabled>
+            {accountText("chooseRole")}
+          </option>
+          {availableRoles.map(({ role }) => (
+            <option value={role} key={role}>
+              {accountText(role)}
+            </option>
+          ))}
+        </select>
+      </Field>
+      {catalog.isError && <ErrorState retry={() => void catalog.refetch()} />}
+      {watched.role === "client" &&
+        !canLinkOrganisations &&
+        (checkingCompanyAccess ? (
+          <Loading />
+        ) : canCheckCompanyAccess && clientAccess.isError ? (
+          <ErrorState retry={() => void clientAccess.refetch()} />
+        ) : (
+          <Notice>{accountText("organisationAdmin")}</Notice>
+        ))}
+      {watched.role === "client" && canLinkOrganisations && (
+        <AccountOrganisationField
+          organisations={organisations}
+          selection={watched.organisation_id ?? ""}
+          name={watched.organisation_name ?? ""}
+          canCreate={canCreateOrganisations}
+          disabled={!online || invitation.isPending}
+          change={(value) => {
+            setValue("organisation_id", value);
+            if (value === newAccountOrganisation && !watched.organisation_name)
+              setValue("organisation_name", watched.display_name?.trim() ?? "");
+          }}
+          changeName={(value) => setValue("organisation_name", value)}
+        />
       )}
       <Button
         disabled={
@@ -350,7 +309,7 @@ export function InviteForm({
         )}
       {result && (
         <Notice kind={sent ? "success" : "error"}>
-          {allRoles && sent
+          {sent
             ? accountText(
                 result.status === "sent" ? "invited" : "alreadyInvited",
               )

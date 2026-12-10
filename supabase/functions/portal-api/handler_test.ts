@@ -16,7 +16,8 @@ const bearer = "Bearer caller-token";
 
 function fixture(
   response?: () => Response,
-  authenticate = () => Response.json({ id: actor }),
+  authenticate: () => Response | Promise<Response> = () =>
+    Response.json({ id: actor }),
 ) {
   const calls: Request[] = [];
   const handle = createPortalHttpHandler({
@@ -43,6 +44,55 @@ function fixture(
   });
   return { handle, calls };
 }
+
+Deno.test("abandoned GET cancels Auth and skips native dispatch", async () => {
+  const cancelled = new AbortController();
+  const auth = Promise.withResolvers<Response>();
+  const authStarted = Promise.withResolvers<void>();
+  const { handle, calls } = fixture(undefined, () => {
+    authStarted.resolve();
+    return auth.promise;
+  });
+  const result = handle(
+    new Request(example + "/example_read", {
+      headers: { authorization: bearer },
+      signal: cancelled.signal,
+    }),
+  );
+
+  await authStarted.promise;
+  assertEquals(calls.length, 1);
+  cancelled.abort();
+  assertEquals(calls[0].signal.aborted, true);
+  auth.resolve(Response.json({ id: actor }));
+  assertEquals((await result).status, 503);
+  assertEquals(calls.length, 1);
+});
+
+Deno.test("disconnect does not cancel a mutation that already reached Auth", async () => {
+  const cancelled = new AbortController();
+  const auth = Promise.withResolvers<Response>();
+  const authStarted = Promise.withResolvers<void>();
+  const { handle, calls } = fixture(undefined, () => {
+    authStarted.resolve();
+    return auth.promise;
+  });
+  const result = handle(
+    new Request(example + "/example_patch", {
+      method: "PATCH",
+      headers: { authorization: bearer, "content-type": "application/json" },
+      body: "{}",
+      signal: cancelled.signal,
+    }),
+  );
+  await authStarted.promise;
+  cancelled.abort();
+  assertEquals(calls[0].signal.aborted, false);
+  auth.resolve(Response.json({ id: actor }));
+  assertEquals((await result).status, 200);
+  assertEquals(calls.length, 2);
+  assertEquals(calls[1].signal.aborted, false);
+});
 
 Deno.test("opaque planning bearer reaches only the service dispatcher as a digest", async () => {
   const { handle, calls } = fixture(() =>

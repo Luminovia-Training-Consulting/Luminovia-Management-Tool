@@ -103,13 +103,10 @@ const en = {
   reviewPublication: "Review publication",
   reviewPublicationHint:
     "Publishing makes the saved teaching offer visible to its eligible audience. Confirm when the offer is ready.",
-  publishMarketplace: "Publish in the marketplace",
   archived: "Archive",
   save: "Save offer",
   frozen:
     "Accepted history is preserved. Create a new course plan to change dates or accepted terms.",
-  restricted:
-    "A cancelled assignment can only be reopened explicitly with a reason in its detail view.",
 };
 const de: typeof en = {
   deliveryPeriod: "Durchführungszeitraum",
@@ -214,13 +211,10 @@ const de: typeof en = {
   reviewPublication: "Veröffentlichung prüfen",
   reviewPublicationHint:
     "Mit der Veröffentlichung wird das gespeicherte Angebot für die berechtigte Zielgruppe sichtbar. Bestätige, wenn das Angebot bereit ist.",
-  publishMarketplace: "In der Stellenbörse veröffentlichen",
   archived: "Archivieren",
   save: "Auftrag speichern",
   frozen:
     "Angenommene Historie bleibt erhalten. Lege für andere Termine oder angenommene Bedingungen eine neue Kursplanung an.",
-  restricted:
-    "Eine stornierte Zuweisung lässt sich nur mit Begründung in der Detailansicht wieder öffnen.",
 };
 i18n.addResourceBundle("de", "jobLifecycle", de, true, true);
 i18n.addResourceBundle("en", "jobLifecycle", en, true, true);

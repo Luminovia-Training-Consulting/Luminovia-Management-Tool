@@ -1,5 +1,5 @@
 /**
- * Visibility-filtered people, course, review and enrollment projections. Own details and shared
+ * Visibility-filtered people, course and review projections. Own details and shared
  * profiles remain separate; target person IDs are not proof of permission.
  */
 import { queryOptions } from "@tanstack/react-query";
@@ -7,7 +7,7 @@ import { callRpc } from "../../lib/rpc";
 import { db } from "../../lib/supabase";
 
 /** Intentionally shared expertise projection with verification status. */
-export interface PublicTopic {
+interface PublicTopic {
   id: string;
   label_de: string;
   label_en: string;
@@ -97,28 +97,19 @@ export interface ReviewableCourse {
   } | null;
 }
 
-/** Administrative projection of an explicit course enrollment. */
-export interface Enrolment {
-  user_id: string;
-  display_name: string;
-  status: "enrolled" | "completed" | "removed";
-  updated_at: string;
-}
-
-/** Read the permitted directory by search, label and topic with actor-scoped caching. */
+/** Read the permitted directory by search and topic with actor-scoped caching. */
 export const peopleDirectoryQuery = (
   actor: string,
   search: string,
-  label: string,
   topic: string,
 ) =>
   queryOptions({
-    queryKey: ["people-directory", actor, search, label, topic],
+    queryKey: ["people-directory", actor, search, topic],
     queryFn: async ({ signal }) => {
       const { data, error } = await db()
         .rpc("people_directory", {
           p_search: search,
-          p_label: label,
+          p_label: "",
           p_topic_id: topic || null,
         })
         .abortSignal(signal);

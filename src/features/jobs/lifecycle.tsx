@@ -55,11 +55,9 @@ import { briefingWebUrl } from "./briefing-api";
 /** Derive the shared lifecycle action's exact input contract instead of maintaining a second parameter definition. */
 type OfferInput = Parameters<typeof manageOffer>[0];
 /** Frozen action/version for deliberate cancellation, reopening or copy confirmation. */
-type Confirmation = {
-  kind: "cancel" | "reopen" | "duplicate";
-  version: number;
-  claim?: string;
-};
+type ConfirmationAction =
+  { kind: "cancel"; claim: string } | { kind: "reopen" | "duplicate" };
+type Confirmation = ConfirmationAction & { version: number };
 
 /** Load capabilities/lifecycle, retain confirmation input and execute explicit management actions. */
 const JobPublicationWindow = lazy(() =>
@@ -201,7 +199,7 @@ export function JobLifecyclePanel({
       <JobPublicationWindow actor={session!.user.id} job={job.id} />
     </Suspense>
   );
-  const openConfirmation = (kind: Confirmation["kind"], claim?: string) => {
+  const openConfirmation = (action: ConfirmationAction) => {
     setReason("");
     // Retain the exact instant behind an ambiguous fall-back wall time until the user edits it.
     const deadline = job.claim_deadline
@@ -213,12 +211,12 @@ export function JobLifecyclePanel({
     setReopenDeadlineOriginal({ value: deadline, instant: job.claim_deadline });
     setCopyTitle(job.title);
     change.reset();
-    setConfirmation({ kind, claim, version: info.version });
+    setConfirmation({ ...action, version: info.version });
   };
   const confirm = (event: FormEvent) => {
     event.preventDefault();
     if (!confirmation) return;
-    if (confirmation.kind === "cancel" && confirmation.claim)
+    if (confirmation.kind === "cancel")
       change.mutate({ claim: confirmation.claim, reason: reason.trim() });
     else
       change.mutate({
@@ -421,7 +419,6 @@ export function JobLifecyclePanel({
                         <ManualAssignment
                           jobId={job.id}
                           version={info.version}
-                          published={job.status === "published"}
                           replacement={{
                             claimId: claim.id,
                             lecturer: claim.lecturer_name,
@@ -432,7 +429,12 @@ export function JobLifecyclePanel({
                         <Button
                           variant="secondary"
                           disabled={!online || change.isPending}
-                          onClick={() => openConfirmation("cancel", claim.id)}
+                          onClick={() =>
+                            openConfirmation({
+                              kind: "cancel",
+                              claim: claim.id,
+                            })
+                          }
                         >
                           {t("cancel")}
                         </Button>
@@ -451,11 +453,7 @@ export function JobLifecyclePanel({
           <h3>{t("staffingHeading")}</h3>
           {canAssign && (
             <div className="job-life-actions">
-              <ManualAssignment
-                jobId={job.id}
-                version={info.version}
-                published
-              />
+              <ManualAssignment jobId={job.id} version={info.version} />
             </div>
           )}
           {needsPublication && (
@@ -485,7 +483,7 @@ export function JobLifecyclePanel({
                 {cancelled
                   ? canReopen && (
                       <Button
-                        onClick={() => openConfirmation("reopen")}
+                        onClick={() => openConfirmation({ kind: "reopen" })}
                         disabled={!online || change.isPending}
                       >
                         {t("reopen")}
@@ -543,7 +541,7 @@ export function JobLifecyclePanel({
                 {info.can_duplicate && (
                   <Button
                     variant="secondary"
-                    onClick={() => openConfirmation("duplicate")}
+                    onClick={() => openConfirmation({ kind: "duplicate" })}
                     disabled={!online || change.isPending}
                   >
                     {t("duplicate")}

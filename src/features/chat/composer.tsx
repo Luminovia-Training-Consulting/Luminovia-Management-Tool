@@ -7,7 +7,7 @@ import { useRef, useState } from "react";
 import { useForm } from "react-hook-form";
 import { z } from "zod";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useMutation } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { LoaderCircle, Paperclip, Send, X } from "lucide-react";
 import { db } from "../../lib/supabase";
@@ -15,7 +15,6 @@ import { requireOnline, useOnline } from "../../lib/online";
 import { Field, Notice } from "../../components/common";
 import { Button } from "../../components/ui/button";
 import { uploadDocument } from "../files/api";
-import { chatKeys } from "./api";
 import { MentionPicker } from "./mentions";
 import type { ChatMention } from "./types";
 import "./i18n";
@@ -32,6 +31,7 @@ export function MessageComposer({
   replyId,
   draft = "",
   onDraftChange,
+  onSent,
   replyTarget,
   replyTargetPending,
   onCancelReply,
@@ -41,13 +41,13 @@ export function MessageComposer({
   replyId?: string | null;
   draft?: string;
   onDraftChange?: (text: string, sentText?: string) => void;
+  onSent: (id: string) => void;
   replyTarget?: import("./types").ChatMessage;
   replyTargetPending?: boolean;
   onCancelReply?: () => void;
 }) {
   const { t } = useTranslation("chat");
   const online = useOnline();
-  const client = useQueryClient();
   const input = useRef<HTMLInputElement>(null);
   // Sending and uploading are separate operations with separate retry identities.
   // An uncertain outcome keeps the same identity for unchanged content; changed input starts a new operation.
@@ -123,10 +123,11 @@ export function MessageComposer({
       const { data, error } = replyId
         ? await db().rpc("send_chat_reply", { ...args, p_reply_to_id: replyId })
         : await db().rpc("send_message_with_mentions", args);
-      if (error || !data) throw error ?? new Error("unconfirmed");
+      if (error || typeof data !== "string" || !data)
+        throw error ?? new Error("unconfirmed");
       return data;
     },
-    onSuccess: async (_, values) => {
+    onSuccess: (id, values) => {
       retry.clear();
       form.reset({ body: "" });
       onDraftChange?.("", values.body);
@@ -134,10 +135,8 @@ export function MessageComposer({
       setMentions([]);
       onCancelReply?.();
       upload.reset();
-      await Promise.all([
-        client.invalidateQueries({ queryKey: chatKeys.messages(actor, room) }),
-        client.invalidateQueries({ queryKey: chatKeys.rooms(actor) }),
-      ]);
+      // A receipt confirms the write. Keep transcript refresh off the send path.
+      onSent(id);
     },
   });
   const busy = send.isPending || upload.isPending;

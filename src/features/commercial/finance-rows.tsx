@@ -12,22 +12,17 @@ export function FinanceRows({
   children,
   panel = false,
   scroll = true,
-  filterKey = "",
 }: {
   label: string;
   total: number;
   children: (count: number) => ReactNode;
   panel?: boolean;
   scroll?: boolean;
-  filterKey?: string;
 }) {
   const { t } = useTranslation("commercial");
-  const [page, setPage] = useState({ filterKey, limit: batchSize });
+  const [limit, setLimit] = useState(batchSize);
   const [scrollRoot, setScrollRoot] = useState<HTMLDivElement | null>(null);
-  const filterChanged = page.filterKey !== filterKey;
-  // Reset the row budget without discarding state in cards that still match.
-  if (filterChanged) setPage({ filterKey, limit: batchSize });
-  const shown = Math.min(total, filterChanged ? batchSize : page.limit);
+  const shown = Math.min(total, limit);
 
   return (
     <div className={panel ? "panel finance-rows" : "finance-rows"}>
@@ -46,7 +41,7 @@ export function FinanceRows({
             <LoadMore
               pageKey={shown}
               root={scroll ? scrollRoot : null}
-              onLoad={() => setPage({ filterKey, limit: shown + batchSize })}
+              onLoad={() => setLimit(shown + batchSize)}
             >
               {t("moreFinanceRows")}
             </LoadMore>

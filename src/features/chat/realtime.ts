@@ -2,7 +2,7 @@
  * Lifetime-scoped subscription for one actor and room. Events batch authorized refetches;
  * observed membership revocation immediately discards room data and stops pending refreshes.
  */
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useQueryClient, type QueryKey } from "@tanstack/react-query";
 import { db } from "../../lib/supabase";
 import { chatHistoryPageSize, chatKeys, refreshChatHistoryHead } from "./api";
@@ -18,6 +18,18 @@ export function useChatRealtime(actor: string, room: string | undefined) {
   );
   const statusRef = useRef(status);
   const [revoked, setRevoked] = useState(false);
+  const insertQueue = useRef<{
+    actor: string;
+    room: string;
+    request: (id?: string) => void;
+  }>(null);
+  const refreshAfterSend = useCallback(
+    (id: string) => {
+      const queue = insertQueue.current;
+      if (queue?.actor === actor && queue.room === room) queue.request(id);
+    },
+    [actor, room],
+  );
   useEffect(() => {
     if (!room) return;
     const roomId = room;
@@ -110,6 +122,12 @@ export function useChatRealtime(actor: string, room: string | undefined) {
     }
     const history = refreshQueue(chatKeys.messages(actor, room), true);
     const directory = refreshQueue(chatKeys.rooms(actor));
+    const inserted = (id?: string) => {
+      history.request(id);
+      directory.request();
+    };
+    // Locally confirmed IDs and Realtime inserts share the same bounded queue.
+    insertQueue.current = { actor, room, request: inserted };
     const cancelRefresh = () => {
       history.cancel();
       directory.cancel();
@@ -133,10 +151,8 @@ export function useChatRealtime(actor: string, room: string | undefined) {
           table: "messages",
           filter: `room_id=eq.${room}`,
         },
-        ({ new: row }) => {
-          history.request(typeof row.id === "string" ? row.id : undefined);
-          directory.request();
-        },
+        ({ new: row }) =>
+          inserted(typeof row.id === "string" ? row.id : undefined),
       )
       .on(
         "postgres_changes",
@@ -209,9 +225,10 @@ export function useChatRealtime(actor: string, room: string | undefined) {
       });
     return () => {
       active = false;
+      insertQueue.current = null;
       cancelRefresh();
       void db().removeChannel(channel);
     };
   }, [actor, room, client]);
-  return { status, revoked };
+  return { status, revoked, refreshAfterSend };
 }

@@ -50,9 +50,6 @@ export async function executeDeletion(
     id: work.id,
   };
   if (work.status === "completed") return result;
-  if (!Number.isInteger(work.pending_uploads) || work.pending_uploads < 0) {
-    throw new Error("deletion_unavailable");
-  }
   if (work.pending_uploads > 0) return { ...result, status: "pending" };
   for (const object of work.objects) {
     permit = await deps.authorize(token, operationId);
@@ -69,9 +66,9 @@ export async function executeDeletion(
     // A retry may encounter an already removed identity; it must verify absence.
     if (!(await deps.authUserAbsent(work.auth_user_id))) {
       await deps.deleteAuthUser(work.auth_user_id);
-    }
-    if (!(await deps.authUserAbsent(work.auth_user_id))) {
-      throw new Error("deletion_unavailable");
+      if (!(await deps.authUserAbsent(work.auth_user_id))) {
+        throw new Error("deletion_unavailable");
+      }
     }
   }
   permit = await deps.authorize(token, operationId);

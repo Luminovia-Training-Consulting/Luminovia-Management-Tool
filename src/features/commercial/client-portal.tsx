@@ -55,6 +55,7 @@ import { dateTime, money, validZone } from "../../lib/dates";
 import { requireOnline, useOnline } from "../../lib/online";
 import { isDatabasePermissionDenied } from "../../lib/database-errors";
 import { PageNotFound } from "../../components/page-not-found";
+import { LoadMore } from "../../components/load-more";
 import { Button } from "../../components/ui/button";
 import { Dialog } from "../../components/ui/dialog";
 import {
@@ -93,6 +94,7 @@ import "./platform.css";
 
 /** Validate form input locally; the server independently enforces permissions, references and business-state constraints. */
 const priceAmount = z.number().min(0.01).max(1_000_000).multipleOf(0.01);
+const requestBatchSize = 12;
 const requestBudgetCopy = {
   fixed_total: {
     amount: "requestBudgetFixedAmount",
@@ -680,11 +682,11 @@ function RequestCard({
       if (error) throw error;
     },
     onSuccess: async () => {
+      setCancelling(false);
       await Promise.all([
         client.invalidateQueries({ queryKey: commissionKeys.requests(actor) }),
         client.invalidateQueries({ queryKey: commissionKeys.spend(actor) }),
       ]);
-      setCancelling(false);
     },
   });
   const submitted = request.status === "submitted" && !request.job_id;
@@ -782,7 +784,7 @@ function RequestCard({
           )}
           <Button
             variant="ghost"
-            disabled={!online}
+            disabled={!online || cancel.isPending}
             onClick={() => setCancelling(true)}
           >
             {t("cancelRequest")}
@@ -792,6 +794,7 @@ function RequestCard({
       <Dialog
         open={cancelling}
         onOpenChange={setCancelling}
+        closeDisabled={cancel.isPending}
         title={t("cancelTitle")}
         description={t("cancelHint")}
       >
@@ -816,6 +819,7 @@ function RequestCard({
       <Dialog
         open={publishing}
         onOpenChange={setPublishing}
+        wide
         title={t("publishRequest")}
         description={t(
           request.gross_total_amount === null
@@ -946,7 +950,6 @@ export function ClientPortalPage() {
       eligible &&
       !linkedCompanyContact &&
       (!hasRequestLink || validRequestLink),
-    refetchInterval: 30000,
   });
   const spend = useQuery({
     ...clientSpendQuery(actor),
@@ -972,6 +975,7 @@ export function ClientPortalPage() {
   const [search, setSearch] = useState("");
   const [status, setStatus] = useState("");
   const [phase, setPhase] = useState<CoursePhaseSelection>("all");
+  const [requestLimit, setRequestLimit] = useState(requestBatchSize);
   const [phaseClock, setPhaseClock] = useState(Date.now);
   const now = Math.max(phaseClock, requests.dataUpdatedAt);
   const { matchingPhase, nextBoundary } = useMemo(() => {
@@ -1058,6 +1062,7 @@ export function ClientPortalPage() {
       </>
     );
   }
+  const needle = search.toLocaleLowerCase(i18n.language);
   const filtered =
     requests.data?.filter(
       (row) =>
@@ -1065,8 +1070,9 @@ export function ClientPortalPage() {
         (!matchingPhase || matchingPhase.has(row.id)) &&
         `${row.title} ${row.organisation_name} ${row.assigned_lecturer_name ?? ""} ${row.assigned_lecturers?.map((person) => person.display_name).join(" ") ?? ""}`
           .toLocaleLowerCase(i18n.language)
-          .includes(search.toLocaleLowerCase(i18n.language)),
+          .includes(needle),
     ) ?? [];
+  const shown = Math.min(requestLimit, filtered.length);
   const statusOptions = [
     ["submitted", "requestSubmitted"],
     ["published", "requestPublished"],
@@ -1152,7 +1158,10 @@ export function ClientPortalPage() {
                   id="client-search"
                   type="search"
                   value={search}
-                  onChange={(event) => setSearch(event.target.value)}
+                  onChange={(event) => {
+                    setSearch(event.target.value);
+                    setRequestLimit(requestBatchSize);
+                  }}
                 />
               </Field>
               <ResultFilter
@@ -1171,6 +1180,7 @@ export function ClientPortalPage() {
                       onChange={(event) => {
                         setOrganisation(event.target.value);
                         clearRequestLink();
+                        setRequestLimit(requestBatchSize);
                       }}
                     >
                       <option value="">{t("allOrganisations")}</option>
@@ -1184,14 +1194,20 @@ export function ClientPortalPage() {
                   <CoursePhaseFilter
                     id="client-request-phase"
                     value={phase}
-                    onChange={setPhase}
+                    onChange={(value) => {
+                      setPhase(value);
+                      setRequestLimit(requestBatchSize);
+                    }}
                     requested
                   />
                   <Field id="client-status" label={t("requestStatus")}>
                     <select
                       id="client-status"
                       value={status}
-                      onChange={(event) => setStatus(event.target.value)}
+                      onChange={(event) => {
+                        setStatus(event.target.value);
+                        setRequestLimit(requestBatchSize);
+                      }}
                     >
                       <option value="">{t("allStatuses")}</option>
                       {statusOptions.map(([value, label]) => (
@@ -1209,15 +1225,33 @@ export function ClientPortalPage() {
             ) : requests.isPending ? (
               <Loading />
             ) : filtered.length ? (
-              <div className="commercial-contract-grid">
-                {filtered.map((request) => (
-                  <RequestCard
-                    key={request.id}
-                    actor={actor}
-                    request={request}
-                    manager={access.data.can_manage_gross}
-                  />
-                ))}
+              <div className="stack">
+                <div className="commercial-contract-grid">
+                  {filtered.slice(0, shown).map((request) => (
+                    <RequestCard
+                      key={request.id}
+                      actor={actor}
+                      request={request}
+                      manager={access.data.can_manage_gross}
+                    />
+                  ))}
+                </div>
+                {shown < filtered.length && (
+                  <LoadMore
+                    pageKey={shown}
+                    onLoad={() => setRequestLimit(shown + requestBatchSize)}
+                  >
+                    {t("moreCompanyRequests")}
+                  </LoadMore>
+                )}
+                {filtered.length > requestBatchSize && (
+                  <p className="muted" role="status">
+                    {t("visibleCompanyRequests", {
+                      shown,
+                      total: filtered.length,
+                    })}
+                  </p>
+                )}
               </div>
             ) : (
               <div className="panel commercial-empty">
@@ -1229,49 +1263,51 @@ export function ClientPortalPage() {
           {spend.isError && <ErrorState retry={() => void spend.refetch()} />}
           {spend.isPending && <Loading />}
           <div className="platform-spend-grid">
-            {spend.data
-              ?.filter(
-                (row) => !organisation || row.organisation_id === organisation,
-              )
-              .map((row) => (
-                <section
-                  className="panel platform-spend-card"
-                  key={`${row.organisation_id}-${row.currency}`}
-                >
-                  <span className="eyebrow">
-                    {row.organisation_name} · {row.currency}
-                  </span>
-                  <dl>
-                    <dt>{t("requestVolume")}</dt>
-                    <dd>
-                      {money(
-                        Number(row.gross_total_amount),
-                        row.currency,
-                        i18n.language,
-                      )}
-                    </dd>
-                    <dt>{t("confirmedSpend")}</dt>
-                    <dd>
-                      {money(
-                        Number(row.gross_assigned_amount),
-                        row.currency,
-                        i18n.language,
-                      )}
-                    </dd>
-                  </dl>
-                  <p className="muted commercial-small">
-                    {t("teachers")}:{" "}
-                    {row.teachers
-                      .map((person) => person.display_name)
-                      .join(", ") || "—"}
-                  </p>
-                </section>
-              ))}
+            {spend.isSuccess &&
+              spend.data
+                .filter(
+                  (row) =>
+                    !organisation || row.organisation_id === organisation,
+                )
+                .map((row) => (
+                  <section
+                    className="panel platform-spend-card"
+                    key={`${row.organisation_id}-${row.currency}`}
+                  >
+                    <span className="eyebrow">
+                      {row.organisation_name} · {row.currency}
+                    </span>
+                    <dl>
+                      <dt>{t("requestVolume")}</dt>
+                      <dd>
+                        {money(
+                          Number(row.gross_total_amount),
+                          row.currency,
+                          i18n.language,
+                        )}
+                      </dd>
+                      <dt>{t("confirmedSpend")}</dt>
+                      <dd>
+                        {money(
+                          Number(row.gross_assigned_amount),
+                          row.currency,
+                          i18n.language,
+                        )}
+                      </dd>
+                    </dl>
+                    <p className="muted commercial-small">
+                      {t("teachers")}:{" "}
+                      {row.teachers
+                        .map((person) => person.display_name)
+                        .join(", ") || "—"}
+                    </p>
+                  </section>
+                ))}
           </div>
           {monthly.isEnabled && monthly.isError && (
             <ErrorState retry={() => void monthly.refetch()} />
           )}
-          {!access.data.can_manage_gross && monthly.data && (
+          {monthly.isEnabled && monthly.isSuccess && (
             <CompanySpendingChart
               rows={monthly.data}
               exportLink={{
@@ -1340,6 +1376,7 @@ export function ClientPortalPage() {
         open={writing}
         onOpenChange={setWriting}
         closeDisabled={savingRequest}
+        wide
         title={t("newRequest")}
         description={t("requestHint")}
       >

@@ -65,13 +65,6 @@
   font-size: 13px;
 }
 
-.curriculum-syllabus {
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-  line-height: 1.75;
-  font-size: 14px;
-}
-
 @media (max-width: 650px) {
   .building-block-reference {
     padding: 15px;

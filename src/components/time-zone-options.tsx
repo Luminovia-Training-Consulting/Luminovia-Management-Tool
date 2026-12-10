@@ -1,3 +1,4 @@
+import { memo } from "react";
 import { useTranslation } from "react-i18next";
 import { validZone } from "../lib/dates";
 
@@ -39,23 +40,30 @@ const commonZones = [
   "Pacific/Auckland",
   "UTC",
 ].filter(validZone);
+const commonZoneSet = new Set(commonZones);
 
+// The browser already validates its own catalogue and resolved default zone.
 const otherZones = [
   ...new Set([
     new Intl.DateTimeFormat().resolvedOptions().timeZone,
     ...(Intl.supportedValuesOf?.("timeZone") ?? []),
   ]),
 ]
-  .filter((zone) => !commonZones.includes(zone) && validZone(zone))
+  .filter((zone) => !commonZoneSet.has(zone))
   .sort();
+const otherZoneSet = new Set(otherZones);
 
 /** Offer common choices first and retain valid stored aliases missing from the browser catalogue. */
-export function TimeZoneOptions({ current }: { current: string }) {
+export const TimeZoneOptions = memo(function TimeZoneOptions({
+  current,
+}: {
+  current: string;
+}) {
   const { t } = useTranslation();
   const other =
-    validZone(current) &&
-    !commonZones.includes(current) &&
-    !otherZones.includes(current)
+    !commonZoneSet.has(current) &&
+    !otherZoneSet.has(current) &&
+    validZone(current)
       ? [...otherZones, current].sort()
       : otherZones;
 
@@ -79,4 +87,4 @@ export function TimeZoneOptions({ current }: { current: string }) {
       )}
     </>
   );
-}
+});
