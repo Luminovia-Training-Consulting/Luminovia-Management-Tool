@@ -207,9 +207,11 @@ test("Course source template plans ten real sessions and one linked net-only tea
     await page
         .getByLabel("Voller Auftragspreis je Einheit", {exact: true})
         .fill("100");
-    await page
-        .getByLabel("Voller Auftragspreis gesamt", {exact: true})
-        .fill("1000");
+    await expect(page.getByLabel("Voller Auftragspreis gesamt", {exact: true})).toHaveCount(0);
+    await expect(page.getByText(
+        "Berechneter Gesamtbetrag 1.000,00 € · 10 Unterrichtstage × 100,00 €",
+        {exact: true},
+    )).toBeVisible();
     await page.getByRole("button", {name: "Weiter", exact: true}).click();
     await page.getByRole("button", {name: "Veröffentlichung prüfen", exact: true}).click();
     const offerReview = page.getByRole("dialog", {name: "Ausschreibung prüfen"});
@@ -382,7 +384,7 @@ test("Company portal authors a template and saves an unpublished run", async ({p
         await run.getByRole("button", {name: "Entwurf speichern", exact: true}).click();
         const query = new URL((await catalogueRequest).url()).searchParams.get("select");
         expect(query).toContain("course_templates(");
-        expect(query).toContain("organisations(name)");
+        expect(query).toContain("organisations(name,archived_at)");
         await expect(run).toBeHidden({timeout: 20000});
         await expect(
             page.getByRole("status").filter({hasText: "Durchführung als Entwurf gespeichert."}),

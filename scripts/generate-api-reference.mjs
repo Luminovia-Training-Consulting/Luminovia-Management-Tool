@@ -332,6 +332,8 @@ Enrolment and reports require Premium LMS enabled for the internal company or an
 
 The [worker and receiver contract](scripts/examples/README.md) describes scoped subscriptions, exact signed JSON, timestamp validation, delivery attempts and deduplication. The downloadable OpenAPI document includes the webhook receiver contract. Subscription creation returns a signing key once and is excluded from interactive Swagger requests. Publishing a text-exam revision and changing a published course title enqueue the existing exam and course events. Retries serialize timestamps consistently in UTC. Scheduled maintenance and the delivery worker remove expired course webhook history. After an Academy downgrade, pending Premium exam and formal-completion events no longer deliver.
 
+In the internal installation, queued Premium LMS events require both the platform LMS and the company's active Premium entitlement at delivery. Updating only who can manage the company's LMS settings keeps existing deliveries eligible.
+
 The internal download also includes the customer accounting receiver contract and the explicitly authorised \`company_accounting_webhook_subscribe\` operation. Each accounting event carries its customer invoice ID, occurrence time, version and event ID. Amounts and documents remain available through authorised portal accounting views.
 
 ## Customer visibility for teaching assignments

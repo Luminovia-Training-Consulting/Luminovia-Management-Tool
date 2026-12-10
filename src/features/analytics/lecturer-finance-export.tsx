@@ -1,6 +1,5 @@
 /** Release only a fresh authorised report for the current lecturer, period and session. */
 import { useState } from "react";
-import { useMutation } from "@tanstack/react-query";
 import { Download } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { Notice } from "../../components/common";
@@ -8,13 +7,13 @@ import { Button } from "../../components/ui/button";
 import { saveBlob } from "../../lib/blob-download";
 import { csvCell } from "../../lib/csv";
 import { useOnline } from "../../lib/online";
-import { requireExportSession } from "../auth/export-session";
 import { readStaffLecturerFinanceReport } from "./lecturer-finance-api";
 import {
   visibleLecturerFinance,
   type StaffLecturerFinanceReport,
 } from "./lecturer-finance-schema";
 import type { AnalyticsPeriod } from "./period";
+import { useFinanceReportExport } from "./use-finance-report-export";
 import "./lecturer-finance-i18n";
 
 const schemaVersion = "luminovia.lecturer-finance/1";
@@ -123,47 +122,34 @@ export function LecturerFinanceExport({
   const { t } = useTranslation("lecturerFinance");
   const online = useOnline();
   const [deliveryFailed, setDeliveryFailed] = useState(false);
-  const download = useMutation({
-    gcTime: 0,
-    networkMode: "always",
-    mutationFn: async () => {
-      const { access_token: accessToken } = await requireExportSession(
-        actor,
-        boundary,
-      );
-      const report = await readStaffLecturerFinanceReport(lecturer, period, {
-        accessToken,
-      });
-      await requireExportSession(actor, boundary);
-      return visibleLecturerFinance(report, allowGross);
-    },
-  });
+  const download = useFinanceReportExport(actor, boundary, async (access) =>
+    visibleLecturerFinance(
+      await readStaffLecturerFinanceReport(lecturer, period, access),
+      allowGross,
+    ),
+  );
 
   function startExport(format: Format) {
     setDeliveryFailed(false);
-    // Per-call handlers are discarded by TanStack when the selection-keyed controls unmount.
-    download.mutate(undefined, {
-      onSuccess(report) {
-        if (!navigator.onLine) return;
-        try {
-          const json = format === "json";
-          const content = json
-            ? JSON.stringify(
-                { schema_version: schemaVersion, period, report },
-                null,
-                2,
-              ) + "\n"
-            : financeCsv(report, period);
-          saveBlob(
-            new Blob([content], {
-              type: json ? "application/json" : "text/csv;charset=utf-8",
-            }),
-            `luminovia-lecturer-finance-${period.from}-${period.through}.${format}`,
-          );
-        } catch {
-          setDeliveryFailed(true);
-        }
-      },
+    download.start(format, (report) => {
+      try {
+        const json = format === "json";
+        const content = json
+          ? JSON.stringify(
+              { schema_version: schemaVersion, period, report },
+              null,
+              2,
+            ) + "\n"
+          : financeCsv(report, period);
+        saveBlob(
+          new Blob([content], {
+            type: json ? "application/json" : "text/csv;charset=utf-8",
+          }),
+          `luminovia-lecturer-finance-${period.from}-${period.through}.${format}`,
+        );
+      } catch {
+        setDeliveryFailed(true);
+      }
     });
   }
 

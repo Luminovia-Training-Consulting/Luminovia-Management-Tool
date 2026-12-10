@@ -39,7 +39,7 @@ test("calendar jumps to a civil date, keeps the view and restores keyboard focus
     expect(requestedWindows.assignment_sessions).toHaveLength(1);
 
     const tools = page.locator(".calendar-tools");
-    const toolsToggle = tools.locator("summary").first();
+    const toolsToggle = tools.locator(":scope > summary");
     const displayZone = page.getByRole("combobox", {
       name: "Kalenderanzeige in",
     });
@@ -56,7 +56,12 @@ test("calendar jumps to a civil date, keeps the view and restores keyboard focus
     await expect(
       tools.locator(".calendar-tool-switcher").getByRole("button"),
     ).toHaveCount(5);
-    await expect(tools.locator("details")).toHaveCount(0);
+    const moreActions = tools.locator(".calendar-tool-switcher + .more-actions");
+    await expect(moreActions.locator(":scope > summary")).toHaveAccessibleName(
+      "Weitere Aktionen",
+    );
+    await expect(moreActions).not.toHaveAttribute("open");
+    await expect(tools.locator("details")).toHaveCount(1);
     await expect(
       tools.getByRole("heading", { name: "Kalenderfarben", exact: true }),
     ).toBeVisible();

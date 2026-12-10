@@ -1,6 +1,7 @@
 /** The course overview download always uses the current actor and a redacted projection. */
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
+  act,
   cleanup,
   fireEvent,
   render,
@@ -34,6 +35,7 @@ vi.mock("../../lib/online", () => ({ useOnline: () => true }));
 
 const run = "a0000000-0000-4000-8000-000000000001";
 const companyId = "a0000000-0000-4000-8000-000000000002";
+const nextRun = "a0000000-0000-4000-8000-000000000003";
 const session = {
   starts_at: "2042-04-04T08:30:00Z",
   ends_at: "2042-04-04T11:00:00Z",
@@ -51,13 +53,16 @@ const view = {
 
 /** Use the same routing context as the support recovery link in the portal. */
 function renderExport(target: Parameters<typeof CourseJsonViewButton>[0]) {
-  render(
-    <QueryClientProvider client={new QueryClient()}>
+  const client = new QueryClient();
+  const inPortal = (selected: typeof target) => (
+    <QueryClientProvider client={client}>
       <MemoryRouter>
-        <CourseJsonViewButton {...target} />
+        <CourseJsonViewButton {...selected} />
       </MemoryRouter>
-    </QueryClientProvider>,
+    </QueryClientProvider>
   );
+  const { rerender } = render(inPortal(target));
+  return (selected: typeof target) => rerender(inPortal(selected));
 }
 
 /** Start a shared view export without selecting the owned company projection. */
@@ -285,7 +290,7 @@ it("refuses a company package before reading the course when current membership 
     session: { access_token: "fictional-current-token" },
   });
   app.abortSignal.mockResolvedValue({ data: [], error: null });
-  renderExport({ run, organisationId: companyId });
+  const select = renderExport({ run, organisationId: companyId });
   fireEvent.click(
     screen.getByRole("button", { name: "Export course for import" }),
   );
@@ -295,4 +300,44 @@ it("refuses a company package before reading the course when current membership 
   expect(
     screen.getByRole("link", { name: "Report an export issue" }),
   ).toHaveAttribute("href", "/support?new=1");
+
+  select({ run: nextRun, organisationId: companyId });
+  expect(screen.queryByRole("alert")).toBeNull();
+});
+
+it("keeps the next company course export available while an abandoned export finishes", async () => {
+  const directory = {
+    data: [{ id: companyId, name: "Fictional company" }],
+    error: null,
+  };
+  const from = vi.fn();
+  app.checked.mockResolvedValue({
+    client: { rpc: app.rpc, from },
+    session: { access_token: "fictional-current-token" },
+  });
+  let finish!: (result: typeof directory) => void;
+  app.abortSignal.mockReturnValueOnce(
+    new Promise((resolve) => {
+      finish = resolve;
+    }),
+  );
+  const select = renderExport({ run, organisationId: companyId });
+  fireEvent.click(
+    screen.getByRole("button", { name: "Export course for import" }),
+  );
+  await waitFor(() => expect(app.abortSignal).toHaveBeenCalledOnce());
+
+  select({ run: nextRun, organisationId: companyId });
+  const [[signal]] = app.abortSignal.mock.calls;
+  expect(signal.aborted).toBe(true);
+  expect(
+    screen.getByRole("button", { name: "Export course for import" }),
+  ).toBeEnabled();
+
+  await act(async () => {
+    finish(directory);
+  });
+  expect(screen.queryByRole("alert")).toBeNull();
+  expect(from).not.toHaveBeenCalled();
+  expect(app.download).not.toHaveBeenCalled();
 });

@@ -26,7 +26,11 @@ test("management prices its own offer and edits it before acceptance", async ({p
     await page.getByLabel(percentage, {exact: true}).fill("25");
     await page.getByLabel("Einheit", {exact: true}).selectOption("per_day");
     await page.getByLabel("Voller Auftragspreis je Einheit", {exact: true}).fill("400");
-    await page.getByLabel("Voller Auftragspreis gesamt", {exact: true}).fill("2000");
+    await expect(page.getByLabel("Voller Auftragspreis gesamt", {exact: true})).toHaveCount(0);
+    await expect(page.getByText(
+        "Berechneter Gesamtbetrag 2.000,00 € · 5 Unterrichtstage × 400,00 €",
+        {exact: true},
+    )).toBeVisible();
     const totalPreview = page.getByRole("group", {name: "Vorschau der Vergütung", exact: true}).last();
     await expect(totalPreview).toContainText("1.500,00");
     await expect(totalPreview).toContainText("500,00");

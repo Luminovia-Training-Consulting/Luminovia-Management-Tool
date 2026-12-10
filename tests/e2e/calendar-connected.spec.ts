@@ -168,9 +168,16 @@ test("calendar secret links and explicit minimal offline schedule survive reload
             ),
         ).toBe(true);
         const switcher = tools.locator(".calendar-tool-switcher");
-        // The five pane selectors and the JSON dialog share one row, but they are different controls.
         await expect(switcher.locator("button[aria-pressed][aria-controls]")).toHaveCount(5);
-        const jsonCalendar = switcher.getByRole("button", {name: "Kalender per JSON bearbeiten", exact: true});
+        const moreActions = tools.locator(".calendar-tool-switcher + .more-actions");
+        const moreActionsSummary = moreActions.locator(":scope > summary");
+        await expect(moreActionsSummary).toHaveAccessibleName("Weitere Aktionen");
+        await expect(moreActions).not.toHaveAttribute("open");
+        await moreActionsSummary.focus();
+        await page.keyboard.press("Enter");
+        await expect(moreActions).toHaveAttribute("open", "");
+        await expect(moreActionsSummary).toBeFocused();
+        const jsonCalendar = moreActions.getByRole("button", {name: "Kalender per JSON bearbeiten", exact: true});
         await expect(jsonCalendar).toHaveAttribute("aria-haspopup", "dialog");
         await jsonCalendar.click();
         const jsonDialog = page.getByRole("dialog", {name: "Kalender per JSON bearbeiten", exact: true});
@@ -179,7 +186,11 @@ test("calendar secret links and explicit minimal offline schedule survive reload
         await expect(jsonScope.getByRole("option", {name: "Plattformtermine", exact: true})).toHaveCount(0);
         await page.keyboard.press("Escape");
         await expect(jsonDialog).toHaveCount(0);
-        await expect(tools.locator("details")).toHaveCount(0);
+        await expect(jsonCalendar).toBeFocused();
+        await page.keyboard.press("Escape");
+        await expect(moreActions).not.toHaveAttribute("open");
+        await expect(moreActionsSummary).toBeFocused();
+        await expect(tools).toHaveAttribute("open", "");
         const subscribe = switcher.getByRole("button", {name: "Kalender abonnieren", exact: true});
         await subscribe.focus();
         await page.keyboard.press("Space");

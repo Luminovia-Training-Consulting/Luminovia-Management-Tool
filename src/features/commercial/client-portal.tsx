@@ -32,6 +32,7 @@ import {
   scheduledCourseSummary,
   type CoursePhaseSelection,
 } from "../learning/course-phase";
+import { useInternalLmsAvailabilityQuery } from "../learning/platform-lms-access";
 import { useFieldArray, useForm, useWatch } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
@@ -47,6 +48,7 @@ import { Building2, CalendarDays, Plus, Trash2, UserRound } from "lucide-react";
 import { useAuth } from "../auth/auth-context";
 import { checkedMutationSession } from "../auth/mutation-session";
 import { profileQuery, topicsQuery } from "../../lib/queries";
+import { portalInternalEdition } from "../../lib/installation-brand";
 import { db } from "../../lib/supabase";
 import { resolveJobSessions } from "../jobs/session-schedule";
 import { dateTime, money, validZone } from "../../lib/dates";
@@ -833,6 +835,61 @@ function RequestCard({
   );
 }
 
+/** Load one company's roster only when participant management is in use. */
+function CompanyParticipantDisclosure({
+  actor,
+  organisations,
+  online,
+}: {
+  actor: string;
+  organisations: ClientOrganisation[];
+  online: boolean;
+}) {
+  const { t } = useTranslation("platform");
+  const [open, setOpen] = useState(false);
+  const [selected, setSelected] = useState("");
+  const company =
+    organisations.find(({ id }) => id === selected) ??
+    (organisations.length === 1 ? organisations[0] : undefined);
+
+  return (
+    <details
+      className="panel"
+      onToggle={(event) => setOpen(event.currentTarget.open)}
+    >
+      <summary>{t("operations:lmsParticipantsLink")}</summary>
+      {open && (
+        <div className="section-stack">
+          {!online && <Notice>{t("translation:offline")}</Notice>}
+          {organisations.length > 1 && (
+            <Field id="portal-participant-company" label={t("organisations")}>
+              <select
+                id="portal-participant-company"
+                value={company?.id ?? ""}
+                onChange={(event) => setSelected(event.target.value)}
+              >
+                <option value="">{t("chooseOrganisation")}</option>
+                {organisations.map(({ id, name }) => (
+                  <option key={id} value={id}>
+                    {name}
+                  </option>
+                ))}
+              </select>
+            </Field>
+          )}
+          {company && (
+            <CompanyParticipantsPanel
+              key={company.id}
+              actor={actor}
+              organisationId={company.id}
+            />
+          )}
+        </div>
+      )}
+    </details>
+  );
+}
+
 /** Combine permitted client organizations, requests and the actor's spending projection. */
 export function ClientPortalPage() {
   const { t, i18n } = useTranslation("platform");
@@ -871,6 +928,14 @@ export function ClientPortalPage() {
     ...clientOrganisationsQuery(actor),
     enabled: eligible && (linkedCompanyContact || !hasRequestLink),
   });
+  const companyMember =
+    access.data?.can_request === true && !access.data.can_manage_gross;
+  const lmsAvailability = useInternalLmsAvailabilityQuery(
+    companyMember &&
+      !hasRequestLink &&
+      !linkedCompanyContact &&
+      Boolean(orgs.data?.length),
+  );
   const [selectedOrganisation, setOrganisation] = useState("");
   // Exact links without a company use the actor's whole permitted scope.
   const organisation =
@@ -1016,6 +1081,8 @@ export function ClientPortalPage() {
     : requests.isPending
       ? null
       : [];
+  const visibleCompanies =
+    orgs.data?.filter((org) => !organisation || org.id === organisation) ?? [];
   return (
     <>
       <PageHeading
@@ -1217,52 +1284,46 @@ export function ClientPortalPage() {
             />
           )}
           <div className="section-stack company-operation-sections">
-            {orgs.data
-              .filter((org) => !organisation || organisation === org.id)
-              .map((org) => (
-                <CompanyContracts
-                  key={`${actor}:${org.id}`}
+            {visibleCompanies.map((org) => (
+              <CompanyContracts
+                key={`${actor}:${org.id}`}
+                actor={actor}
+                organisationId={org.id}
+                organisationName={org.name}
+                archived={false}
+                showOrganisationName={orgs.data.length > 1}
+              />
+            ))}
+            {companyMember &&
+              visibleCompanies.map((org) => (
+                <CompanyLmsActivation
+                  key={org.id}
                   actor={actor}
                   organisationId={org.id}
-                  organisationName={org.name}
-                  archived={false}
-                  showOrganisationName={orgs.data.length > 1}
+                  name={org.name}
+                  tools={{ participants: true }}
                 />
               ))}
-            {access.data.can_request &&
-              !access.data.can_manage_gross &&
-              orgs.data
-                .filter((org) => !organisation || org.id === organisation)
-                .map((org) => (
-                  <CompanyLmsActivation
-                    key={org.id}
-                    actor={actor}
-                    organisationId={org.id}
-                    name={org.name}
-                    tools={{ participants: true }}
-                  />
-                ))}
             <CompanyDispatchSettings actor={actor} organisations={orgs.data} />
             <CompanyLecturerBlocks actor={actor} organisations={orgs.data} />
             <CompanyLecturers actor={actor} organisations={orgs.data} />
-            {access.data.can_request && !access.data.can_manage_gross && (
+            {companyMember && (
               <CompanyIntegrationPicker
                 actor={actor}
                 organisations={orgs.data}
                 zone={profile.data?.time_zone ?? "Europe/Berlin"}
               />
             )}
-            {access.data.can_request &&
-              !access.data.can_manage_gross &&
-              orgs.data
-                .filter((org) => !organisation || org.id === organisation)
-                .map((org) => (
-                  <CompanyParticipantsPanel
-                    key={org.id}
-                    actor={actor}
-                    organisationId={org.id}
-                  />
-                ))}
+            {companyMember &&
+              (!portalInternalEdition || lmsAvailability.data === true) &&
+              visibleCompanies.length > 0 && (
+                <CompanyParticipantDisclosure
+                  key={actor}
+                  actor={actor}
+                  organisations={visibleCompanies}
+                  online={online}
+                />
+              )}
           </div>
         </>
       )}

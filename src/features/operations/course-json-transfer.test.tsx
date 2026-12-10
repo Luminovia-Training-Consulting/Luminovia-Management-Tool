@@ -677,6 +677,88 @@ it("keeps independent lecturer groups and applies a different account in one fil
   ]);
 });
 
+/** Use fictional explicit accounts to cover shared names and package-local UUID spelling. */
+it("keeps original account groups distinct when lecturers share a display name", async () => {
+  const firstAccount = "00000000-0000-4000-8000-0000000000aa";
+  const secondAccount = "00000000-0000-4000-8000-0000000000bb";
+  const sharedName = "Example Lecturer";
+  const sourceAccounts = new Map([
+    ["first-account.json", firstAccount],
+    ["first-account-uppercase.json", firstAccount.toUpperCase()],
+    ["second-account.json", secondAccount],
+  ]);
+  roster.mockResolvedValue({ members: [selectedLecturer] });
+  read.mockImplementation(async (file: File) => ({
+    ...packageData,
+    course: { title: file.name },
+    offer: {
+      ...packageData.offer,
+      assignee: {
+        display_name: sharedName,
+        account_id: sourceAccounts.get(file.name),
+      },
+    },
+  }));
+  api.importCourseJsonPackage.mockResolvedValue(batchSuccess);
+  mount(
+    <CourseJsonImportTool
+      session={session}
+      organisations={[batchCompany]}
+      canManageOffers
+    />,
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Import JSON" }));
+  selectBatch(
+    "first-account.json",
+    "first-account-uppercase.json",
+    "second-account.json",
+    "name-only.json",
+  );
+  const groups = await screen.findByLabelText("Files for lecturer assignment");
+  const firstGroup = within(groups).getByRole<HTMLOptionElement>("option", {
+    name: `${sharedName} · Account ${firstAccount} (2)`,
+  });
+  expect(
+    within(groups).getByRole("option", {
+      name: `${sharedName} · Account ${secondAccount} (1)`,
+    }),
+  ).toBeVisible();
+  expect(
+    within(groups).getByRole("option", { name: `${sharedName} (1)` }),
+  ).toBeVisible();
+  fireEvent.change(groups, { target: { value: firstGroup.value } });
+  const picker = screen.getByLabelText(
+    "Destination lecturer account for multiple files",
+  );
+  await within(picker).findByRole("option", {
+    name: selectedLecturer.display_name,
+  });
+  fireEvent.change(picker, { target: { value: selectedLecturer.id } });
+  fireEvent.click(
+    screen.getByRole("button", { name: "Apply account to selected files (2)" }),
+  );
+  fireEvent.click(
+    screen.getByRole("button", { name: "Import and assign lecturers" }),
+  );
+
+  await waitFor(() =>
+    expect(api.importCourseJsonPackage).toHaveBeenCalledTimes(4),
+  );
+  expect(
+    Object.fromEntries(
+      api.importCourseJsonPackage.mock.calls.map(([input]) => [
+        input.packageData.course.title,
+        input.packageData.offer.assignee.account_id,
+      ]),
+    ),
+  ).toEqual({
+    "first-account.json": selectedLecturer.id,
+    "first-account-uppercase.json": selectedLecturer.id,
+    "second-account.json": secondAccount,
+    "name-only.json": undefined,
+  });
+});
+
 it("reopens a rolled-back assignment for an explicit account without replaying successful rows", async () => {
   roster.mockResolvedValue({ members: [selectedLecturer] });
   read.mockImplementation(async (file: File) => ({

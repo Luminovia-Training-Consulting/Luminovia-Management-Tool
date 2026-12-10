@@ -1,5 +1,6 @@
 /** Download an authorized course view or a portable copy of owned company planning data. */
-import { useEffect, useRef } from "react";
+import { useLayoutEffect, useRef } from "react";
+import type { Session } from "@supabase/supabase-js";
 import { useMutation } from "@tanstack/react-query";
 import { Download } from "lucide-react";
 import { useTranslation } from "react-i18next";
@@ -10,6 +11,7 @@ import { Button } from "../../components/ui/button";
 import { useOnline } from "../../lib/online";
 import { useAuth } from "../auth/auth-context";
 import { checkedMutationSession } from "../auth/mutation-session";
+import { sessionCacheBoundary } from "../auth/session-cache-boundary";
 import "./course-json-transfer-i18n";
 
 // Select only the shared course overview. The fresh workspace response can
@@ -64,8 +66,27 @@ type Target =
 
 /** Use a new scoped read at click time and check the same authenticated session before saving bytes. */
 export function CourseJsonViewButton(target: Target) {
-  const { t } = useTranslation("courseJsonTransfer");
   const { session: initial } = useAuth();
+  const id = "run" in target ? target.run : target.templateId;
+  const key = JSON.stringify([
+    initial?.user.id,
+    sessionCacheBoundary(initial?.access_token),
+    target.organisationId,
+    "run" in target ? "run" : "template",
+    id,
+  ]);
+  return <CourseJsonViewDownload key={key} target={target} initial={initial} />;
+}
+
+/** Limit busy and error feedback to the course and session that initiated the download. */
+function CourseJsonViewDownload({
+  target,
+  initial,
+}: {
+  target: Target;
+  initial: Session | null;
+}) {
+  const { t } = useTranslation("courseJsonTransfer");
   const online = useOnline();
   const id = "run" in target ? target.run : target.templateId;
   const companyId = target.organisationId;
@@ -76,10 +97,7 @@ export function CourseJsonViewButton(target: Target) {
         ? "exportCompanyCoursePackage"
         : "exportView";
   const pending = useRef<AbortController | null>(null);
-  useEffect(
-    () => () => pending.current?.abort(),
-    [id, companyId, initial?.user.id],
-  );
+  useLayoutEffect(() => () => pending.current?.abort(), []);
   const download = useMutation({
     gcTime: 0,
     retry: false,
@@ -96,6 +114,7 @@ export function CourseJsonViewButton(target: Target) {
           .rpc("client_organisations")
           .setHeader("Authorization", authorization)
           .abortSignal(signal);
+        signal.throwIfAborted();
         if (directory.error) throw directory.error;
         company = companyDirectory
           .parse(directory.data)
@@ -181,6 +200,7 @@ export function CourseJsonViewButton(target: Target) {
         });
       }
       const { downloadCourseJson } = await import("./course-json-download");
+      signal.throwIfAborted();
       await checkedMutationSession(actor, initial);
       signal.throwIfAborted();
       const filename =

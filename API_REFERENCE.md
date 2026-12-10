@@ -1,6 +1,6 @@
 # Platform API reference
 
-This reference describes the current repository API. It is generated from a disposable replay of **746 migration files** through version **20261210180185**, containing **840 application public functions** and **51 authenticated REST relations**. It excludes extension-owned functions and relations. Source fingerprint (SHA-256 of the ordered JSON version/source-hash list): `fe5b65ca9bb9f29af0d149c0e91af96662ed69d27ebe5b14db0d19f06c8fc29b`.
+This reference describes the current repository API. It is generated from a disposable replay of **747 migration files** through version **20261210180186**, containing **840 application public functions** and **51 authenticated REST relations**. It excludes extension-owned functions and relations. Source fingerprint (SHA-256 of the ordered JSON version/source-hash list): `7c88dfadb543589e877c2670cc17a345779e402ec2d9ad0db433549542dbb840`.
 
 Regenerate with `PORTAL_DB_CONTAINER=<owned-test-container> node scripts/generate-api-reference.mjs`. The generator creates and drops a random database; it never inspects user records. Use an owned isolated test container, following [local setup](README.md#run-locally). Replay uses SQL Auth helpers, so this inventory alone does not verify native Auth, HTTP gateway availability, business eligibility or deployment. [Validation workflow](CONTRIBUTING.md#set-up-and-check) and current QA results define that evidence.
 
@@ -1139,6 +1139,8 @@ Enrolment and reports require Premium LMS enabled for the internal company or an
 ## Company course webhooks
 
 The [worker and receiver contract](scripts/examples/README.md) describes scoped subscriptions, exact signed JSON, timestamp validation, delivery attempts and deduplication. The downloadable OpenAPI document includes the webhook receiver contract. Subscription creation returns a signing key once and is excluded from interactive Swagger requests. Publishing a text-exam revision and changing a published course title enqueue the existing exam and course events. Retries serialize timestamps consistently in UTC. Scheduled maintenance and the delivery worker remove expired course webhook history. After an Academy downgrade, pending Premium exam and formal-completion events no longer deliver.
+
+In the internal installation, queued Premium LMS events require both the platform LMS and the company's active Premium entitlement at delivery. Updating only who can manage the company's LMS settings keeps existing deliveries eligible.
 
 The internal download also includes the customer accounting receiver contract and the explicitly authorised `company_accounting_webhook_subscribe` operation. Each accounting event carries its customer invoice ID, occurrence time, version and event ID. Amounts and documents remain available through authorised portal accounting views.
 

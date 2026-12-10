@@ -2,6 +2,7 @@
 import {
   act,
   cleanup,
+  fireEvent,
   render,
   screen,
   waitFor,
@@ -12,6 +13,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import i18n from "../../lib/i18n";
+import { internalLmsAvailabilityKey } from "../learning/platform-lms-access";
 import { ClientPortalPage } from "./client-portal";
 import type { ClientRequest } from "./commission-api";
 
@@ -48,9 +50,6 @@ vi.mock("../operations/company-lecturers", () => ({
 }));
 vi.mock("../operations/company-integrations", () => ({
   CompanyIntegrationPicker: () => null,
-}));
-vi.mock("../operations/company-participants", () => ({
-  CompanyParticipantsPanel: () => null,
 }));
 vi.mock("../deletions/deletions", () => ({
   CompanyJobDeletions: () => null,
@@ -91,12 +90,27 @@ beforeEach(async () => {
       order: () => response(relation === "topics" ? [] : null),
     }),
   }));
-  mock.rpc.mockReset().mockImplementation((name: string) => {
+  mock.rpc.mockReset().mockImplementation((name: string, args) => {
     switch (name) {
       case "commission_access":
         return response({ can_request: true, can_manage_gross: false });
       case "client_organisations":
         return response(companies);
+      case "installation_capabilities":
+        return response({ edition: "internal", lms_available: true });
+      case "company_lms_activation":
+        return response({
+          entitled: false,
+          active: false,
+          delegated: false,
+          can_delegate: false,
+          version: 0,
+        });
+      case "company_participant_access":
+        return response({
+          organisation_id: args.p_organisation_id,
+          standard_enabled: true,
+        });
       case "company_lecturer_roster":
         return response({
           members: [{ id: "lecturer", display_name: "Testperson" }],
@@ -126,6 +140,77 @@ function openPortal(path = "/client") {
     </QueryClientProvider>,
   );
 }
+
+const participantReads = () =>
+  mock.rpc.mock.calls.filter(([name]) =>
+    ["company_participant_access", "company_participants"].includes(name),
+  );
+
+it("loads the roster only after opening participant tools and choosing a company", async () => {
+  const user = userEvent.setup();
+  openPortal();
+  await screen.findByRole("heading", { name: `LMS für ${companies[0].name}` });
+  expect(participantReads()).toEqual([]);
+
+  const trigger = await screen.findByText("Teilnehmende verwalten", {
+    selector: "summary",
+  });
+  const tools = within(trigger.closest("details")!);
+  await user.click(trigger);
+  const company = await tools.findByRole("combobox", { name: "Organisation" });
+  expect(participantReads()).toEqual([]);
+
+  await user.selectOptions(company, companies[1].id);
+  expect(
+    await tools.findByRole("heading", { name: "Teilnehmende" }),
+  ).toBeVisible();
+  expect(participantReads()).toEqual([
+    ["company_participant_access", { p_organisation_id: companies[1].id }],
+    ["company_participants", { p_organisation_id: companies[1].id }],
+  ]);
+
+  const connection = vi.spyOn(navigator, "onLine", "get");
+  try {
+    connection.mockReturnValue(false);
+    fireEvent(window, new Event("offline"));
+    expect(company).toHaveValue(companies[1].id);
+    expect(tools.queryByRole("heading", { name: "Teilnehmende" })).toBeNull();
+
+    connection.mockReturnValue(true);
+    fireEvent(window, new Event("online"));
+    expect(company).toHaveValue(companies[1].id);
+    expect(
+      await tools.findByRole("heading", { name: "Teilnehmende" }),
+    ).toBeVisible();
+  } finally {
+    connection.mockRestore();
+  }
+});
+
+it("does not offer or load participant tools with platform LMS disabled", async () => {
+  const defaults = mock.rpc.getMockImplementation()!;
+  mock.rpc.mockImplementation((name, args) => {
+    if (name === "installation_capabilities")
+      return response({ edition: "internal", lms_available: false });
+    if (name === "company_participant_access")
+      return response({
+        organisation_id: args.p_organisation_id,
+        standard_enabled: false,
+      });
+    return defaults(name, args);
+  });
+  openPortal();
+  await screen.findByRole("region", { name: "Kursanfragen" });
+  await waitFor(() =>
+    expect(queryClient.getQueryData(internalLmsAvailabilityKey)).toBe(false),
+  );
+  expect(participantReads()).toEqual([]);
+  await waitFor(() =>
+    expect(
+      screen.queryByText("Teilnehmende verwalten"),
+    ).not.toBeInTheDocument(),
+  );
+});
 
 const linkedEnquiry: ClientRequest = {
   id: "f6164ed8-b3c1-4092-8d15-fdfa5408a6de",

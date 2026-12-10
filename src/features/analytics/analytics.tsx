@@ -3,7 +3,14 @@ import {
   type FinanceScope,
   type FinanceWorkspaceOutlet,
 } from "../../app/finance-access";
-import { lazy, Suspense, useEffect, useRef, useState } from "react";
+import {
+  lazy,
+  Suspense,
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
 import {
   Link,
   useLocation,
@@ -428,6 +435,34 @@ export function FinanceAnalyticsExports({ scope }: { scope: FinanceScope }) {
   );
 }
 
+function LecturerFinanceView({
+  actor,
+  boundary,
+  allowGross,
+}: {
+  actor: string;
+  boundary: string | null;
+  allowGross: boolean;
+}) {
+  const { t } = useTranslation();
+  const online = useOnline();
+  const [loaded, setLoaded] = useState(false);
+  const onReady = useCallback(() => setLoaded(true), []);
+
+  // Avoid fetching the lazy module offline while preserving filters in a loaded view.
+  if (!online && !loaded) return <Notice>{t("offline")}</Notice>;
+  return (
+    <Suspense fallback={<Loading />}>
+      <LecturerFinance
+        actor={actor}
+        boundary={boundary}
+        allowGross={allowGross}
+        onReady={onReady}
+      />
+    </Suspense>
+  );
+}
+
 export function AnalyticsPage({ scope }: { scope?: FinanceScope } = {}) {
   const { t } = useTranslation();
   const { t: lecturerText } = useTranslation("lecturerFinance");
@@ -436,7 +471,6 @@ export function AnalyticsPage({ scope }: { scope?: FinanceScope } = {}) {
   const { session } = useAuth();
   const actor = session?.user.id ?? "";
   const boundary = sessionCacheBoundary(session?.access_token);
-  const online = useOnline();
   const lecturerRequested =
     scope === "staff" && params.get("view") === "lecturer";
   const lecturerAccess =
@@ -476,18 +510,12 @@ export function AnalyticsPage({ scope }: { scope?: FinanceScope } = {}) {
       )}
       {lecturerRequested ? (
         lecturerAccess ? (
-          online ? (
-            <Suspense fallback={<Loading />}>
-              <LecturerFinance
-                key={`${actor}:${boundary}`}
-                actor={actor}
-                boundary={boundary}
-                allowGross={lecturerAccess.gross}
-              />
-            </Suspense>
-          ) : (
-            <Notice>{t("offline")}</Notice>
-          )
+          <LecturerFinanceView
+            key={`${actor}:${boundary}`}
+            actor={actor}
+            boundary={boundary}
+            allowGross={lecturerAccess.gross}
+          />
         ) : (
           <p className="panel">{t("analytics:unavailable")}</p>
         )

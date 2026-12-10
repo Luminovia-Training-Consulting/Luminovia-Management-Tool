@@ -208,6 +208,23 @@ await withTestDatabase("company_course_webhooks", async ({ actor, sql }) => {
     "course.enrolment_changed",
   );
 
+  // The global switch gates live delivery even when the company entitlement
+  // and its queued delivery's access epoch are both still current.
+  const setPlatformLms = (enabled, version) =>
+    actor(
+      admin,
+      `select public.set_platform_lms_enabled(${enabled},${version})`,
+    ).then(JSON.parse);
+  const platformOff = await setPlatformLms(false, 0);
+  assert.equal(platformOff.enabled, false);
+  assert.equal(await prepare(enrolment), null);
+  const platformOn = await setPlatformLms(true, platformOff.version);
+  assert.equal(platformOn.enabled, true);
+  assert.equal(
+    (await prepare(enrolment)).event.type,
+    "course.enrolment_changed",
+  );
+
   const paused = await configurePremium("activation", false, delegated.version);
   assert.equal(paused.active, false);
   assert.equal(await prepare(enrolment), null);

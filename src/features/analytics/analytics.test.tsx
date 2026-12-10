@@ -14,6 +14,7 @@ import { DateTime } from "luxon";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { AnalyticsPage, FinanceAnalyticsExports } from "./analytics";
 import { analyticsReportQuery } from "./api";
+import { FinanceReportExport } from "./finance-report-export";
 import { ProfileOutlook } from "./profile-outlook";
 import RevenueForecast from "./revenue-forecast";
 import { analyticsPreset, analyticsUntil } from "./period";
@@ -243,7 +244,7 @@ function openFinanceExport(
       abortSignal: async () => response,
       setHeader: (header: string, value: string) => {
         setHeader(header, value);
-        return Promise.resolve(response);
+        return { abortSignal: () => Promise.resolve(response) };
       },
     };
   });
@@ -455,6 +456,44 @@ it("uses the checked bearer for a separate file read even when the matching repo
       await inFlight;
     });
   }
+});
+
+it("aborts an abandoned finance export before reading the session again or saving it", async () => {
+  const result = { data: fakeReport("company"), error: null };
+  let finish!: (value: typeof result) => void;
+  const pending = new Promise<typeof result>((resolve) => {
+    finish = resolve;
+  });
+  const abortSignal = vi.fn<(signal: AbortSignal) => typeof pending>(
+    () => pending,
+  );
+  rpc.mockReturnValue({
+    setHeader: setHeader.mockReturnValue(
+      Object.assign(pending, { abortSignal }),
+    ),
+  });
+  const { unmount } = render(
+    <QueryClientProvider client={new QueryClient()}>
+      <FinanceReportExport
+        selection={{
+          actor: session.user.id,
+          scope: "company",
+          organisation: company,
+          period: exportPeriod,
+        }}
+        boundary="0269277e-2278-4734-aa99-c74166f6f0ae:aal1"
+      />
+    </QueryClientProvider>,
+  );
+  await userEvent.click(
+    screen.getByRole("button", { name: "Finance analytics CSV" }),
+  );
+  await waitFor(() => expect(abortSignal).toHaveBeenCalledOnce());
+  unmount();
+  expect(abortSignal.mock.calls[0][0].aborted).toBe(true);
+  await act(async () => finish(result));
+  expect(getSession).toHaveBeenCalledTimes(1);
+  expect(saveBlob).not.toHaveBeenCalled();
 });
 
 it("blocks a stale exact company selection without falling back to an account-wide export", async () => {

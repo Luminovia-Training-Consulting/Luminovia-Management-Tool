@@ -1,7 +1,9 @@
 /** Regression fixtures for access, on-demand reads and the current authenticated export. */
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
+  act,
   cleanup,
+  fireEvent,
   render,
   screen,
   waitFor,
@@ -16,6 +18,7 @@ import {
 } from "../../app/finance-access";
 import i18n from "../../lib/i18n";
 import { AnalyticsPage } from "./analytics";
+import { LecturerFinanceExport } from "./lecturer-finance-export";
 import type { StaffLecturerFinanceReport } from "./lecturer-finance-schema";
 
 const { rpc, getSession, saveBlob, setHeader } = vi.hoisted(() => ({
@@ -125,7 +128,7 @@ beforeEach(async () => {
     const data =
       name === "staff_lecturer_finance_accounts" ? [lecturer] : report;
     const result = { data, error: null };
-    setHeader.mockResolvedValue(result);
+    setHeader.mockReturnValue({ abortSignal: () => Promise.resolve(result) });
     return { abortSignal: () => Promise.resolve(result), setHeader };
   });
   // Canvas drawing is covered by the browser run. Keep the report data and its accessible tables in this fixture.
@@ -166,6 +169,52 @@ it("keeps the lecturer deep link behind the staff finance capability", () => {
     screen.queryByRole("heading", { name: "Lecturer finances" }),
   ).toBeNull();
   expect(rpc).not.toHaveBeenCalled();
+});
+
+it("preserves the applied lecturer, search and dates after reconnecting", async () => {
+  const online = vi.spyOn(navigator, "onLine", "get").mockReturnValue(true);
+  const user = userEvent.setup();
+  open({ gross: false });
+  const search = await screen.findByRole("searchbox", {
+    name: "Search lecturers",
+  });
+  await user.type(search, "Example");
+  await user.click(screen.getByRole("button", { name: "Search" }));
+  const picker = screen.getByRole("combobox", { name: "Lecturer account" });
+  await within(picker).findByRole("option", { name: lecturer.display_name });
+
+  await user.selectOptions(
+    screen.getByRole("combobox", { name: "Reporting period" }),
+    "custom",
+  );
+  await user.clear(screen.getByLabelText("From"));
+  await user.type(screen.getByLabelText("From"), "2026-01-01");
+  await user.clear(screen.getByLabelText("Through"));
+  await user.type(screen.getByLabelText("Through"), "2026-01-31");
+  await user.click(screen.getByRole("button", { name: "Apply dates" }));
+  await user.selectOptions(picker, lecturer.id);
+  await screen.findByRole("heading", { name: lecturer.display_name });
+
+  online.mockReturnValue(false);
+  fireEvent(window, new Event("offline"));
+  expect(
+    screen.queryByRole("heading", { name: lecturer.display_name }),
+  ).toBeNull();
+  expect(screen.queryByRole("button", { name: "Download CSV" })).toBeNull();
+
+  online.mockReturnValue(true);
+  fireEvent(window, new Event("online"));
+  expect(
+    await screen.findByRole("combobox", { name: "Lecturer account" }),
+  ).toHaveValue(lecturer.id);
+  expect(
+    screen.getByRole("searchbox", { name: "Search lecturers" }),
+  ).toHaveValue("Example");
+  expect(screen.getByLabelText("From")).toHaveValue("2026-01-01");
+  expect(screen.getByLabelText("Through")).toHaveValue("2026-01-31");
+  expect(
+    await screen.findByRole("heading", { name: lecturer.display_name }),
+  ).toBeVisible();
 });
 
 it("loads the chosen lecturer and inclusive date range, and exports only fresh authorised figures", async () => {
@@ -227,4 +276,42 @@ it("loads the chosen lecturer and inclusive date range, and exports only fresh a
     platform: null,
   });
   expect(rpc).toHaveBeenCalledTimes(4);
+});
+
+it("aborts the old lecturer export when changing the report selection", async () => {
+  const result = { data: report, error: null };
+  let finish!: (value: typeof result) => void;
+  const pending = new Promise<typeof result>((resolve) => {
+    finish = resolve;
+  });
+  const abortSignal = vi.fn<(signal: AbortSignal) => typeof pending>(
+    () => pending,
+  );
+  rpc.mockReturnValue({
+    setHeader: setHeader.mockReturnValue(
+      Object.assign(pending, { abortSignal }),
+    ),
+  });
+  const query = new QueryClient();
+  const selection = (from: string) => (
+    <QueryClientProvider client={query}>
+      <LecturerFinanceExport
+        key={from}
+        actor={session.user.id}
+        boundary="8cfbe4b9-770f-41ed-b339-86bfb558451e:aal1"
+        lecturer={lecturer.id}
+        period={{ from, through: "2026-03-31" }}
+        allowGross={false}
+      />
+    </QueryClientProvider>
+  );
+  const { rerender } = render(selection("2026-01-01"));
+  await userEvent.click(screen.getByRole("button", { name: "Download JSON" }));
+  await waitFor(() => expect(abortSignal).toHaveBeenCalledOnce());
+  rerender(selection("2026-02-01"));
+  expect(abortSignal.mock.calls[0][0].aborted).toBe(true);
+  await act(async () => finish(result));
+  expect(getSession).toHaveBeenCalledTimes(1);
+  expect(saveBlob).not.toHaveBeenCalled();
+  expect(screen.getByRole("button", { name: "Download JSON" })).toBeEnabled();
 });

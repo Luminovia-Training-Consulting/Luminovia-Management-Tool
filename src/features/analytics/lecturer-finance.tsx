@@ -1,5 +1,5 @@
 /** Department-level access is checked by FinanceWorkspace. Native reads authorise each report. */
-import { useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { DateTime } from "luxon";
 import { Link } from "react-router-dom";
@@ -247,10 +247,12 @@ export default function LecturerFinance({
   actor,
   boundary,
   allowGross,
+  onReady,
 }: {
   actor: string;
   boundary: string | null;
   allowGross: boolean;
+  onReady: () => void;
 }) {
   const { t, i18n } = useTranslation("lecturerFinance");
   const { t: analytics } = useTranslation("analytics");
@@ -264,6 +266,7 @@ export default function LecturerFinance({
     null,
   );
   const [choosingCustomDates, setChoosingCustomDates] = useState(false);
+  useEffect(onReady, [onReady]);
   const profileZone = profile.data?.time_zone ?? "UTC";
   const period =
     customPeriod ??
@@ -330,7 +333,12 @@ export default function LecturerFinance({
         </div>
         <form className="lecturer-finance-search" onSubmit={applySearch}>
           <Field id="lecturer-finance-search" label={t("search")}>
-            <input type="search" name="search" maxLength={100} />
+            <input
+              type="search"
+              name="search"
+              maxLength={100}
+              defaultValue={search}
+            />
           </Field>
           <Button
             type="submit"

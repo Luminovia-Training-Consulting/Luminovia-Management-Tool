@@ -249,17 +249,17 @@ test("admin persists private customer/contact, course template/run and safe unpu
     await dialog.getByRole("button", {name: "Entwurf speichern", exact: true}).click();
     await expect(dialog).toBeHidden();
     dialog = page.getByRole("dialog", {name: title, exact: true});
-    await expect(
-        dialog.getByRole("region", {name: "Kursbeschreibung", exact: true}),
-    ).toBeVisible();
+    const courseDescription = dialog.getByRole("region", {name: "Kursbeschreibung", exact: true});
+    await expect(courseDescription).toBeVisible();
     let card = page
         .locator("article[data-course-run]")
         .filter({has: page.getByRole("heading", {name: title, exact: true})});
-    await expect(
-        dialog.getByText("Shell, Rechte und Prozesse. <script>alert(1)</script>", {
-            exact: true,
-        }),
-    ).toBeVisible();
+    const syllabus = courseDescription.getByText("Shell, Rechte und Prozesse. <script>alert(1)</script>", {
+        exact: true,
+    });
+    await expect(syllabus).toBeHidden();
+    await courseDescription.locator("summary").filter({hasText: /^Lehrplan$/}).click();
+    await expect(syllabus).toBeVisible();
     expect(await dialog.locator("script").count()).toBe(0);
     const timeline = dialog.getByRole("region", {name: "Kurszeitleiste"});
     await expect(timeline.getByText("Kurs angelegt", {exact: true})).toBeVisible();

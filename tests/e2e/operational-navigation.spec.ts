@@ -12,14 +12,27 @@ test("legacy links redirect, the class log opens directly, and collapsed header 
         for (const [retired, destination] of [
             ["/availability", "/calendar"],
             ["/timesheets", "/finance"],
-            ["/workbench", "/"],
         ]) {
             await page.goto(retired);
-            await expect(page).toHaveURL(
-                new RegExp(`${destination === "/" ? "/" : destination}$`),
-            );
+            await expect(page).toHaveURL(new RegExp(`${destination}$`));
             await expect(page.locator("main h1").first()).toBeVisible();
         }
+        const closeouts = page.waitForResponse((response) =>
+            response.request().method() === "GET" &&
+            new URL(response.url()).pathname === "/rest/v1/rpc/course_closeout_followups",
+        );
+        await page.goto("/workbench");
+        await expect(page).toHaveURL(/\/workbench$/);
+        await expect(page.getByRole("heading", {
+            name: /^(Kursabschluss-Nachbereitung|Course closeout follow-up)$/,
+            level: 1,
+        })).toBeVisible();
+        const denied = await closeouts;
+        expect(denied.status()).toBe(403);
+        expect(await denied.json()).toMatchObject({code: "42501"});
+        await expect(page.getByRole("alert").filter({
+            hasText: /^(Für diesen Bereich fehlt dir die Berechtigung\.|You do not have permission to access this area\.)$/,
+        })).toBeVisible();
         await page.goto("/delivery");
         await expect(page).toHaveURL(/\/delivery$/);
         await expect(page.getByRole("heading", {

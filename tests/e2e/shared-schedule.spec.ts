@@ -404,6 +404,12 @@ async function sharedSchedule(
     });
     await page.goto("/admin/finance");
     const revenue = page.locator(".platform-revenue");
+    const revenueDisclosure = page.locator("summary").filter({
+      hasText: /^(Auftragsvolumen & Plattformerlöse|Assignment volume & platform revenue)$/,
+    });
+    await expect(revenueDisclosure).toBeVisible();
+    await expect(revenue).toHaveCount(0);
+    await revenueDisclosure.click();
     const revenueFilters = revenue.locator(".result-filter > summary");
     await revenueFilters.click();
     await revenue

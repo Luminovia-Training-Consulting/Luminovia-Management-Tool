@@ -165,7 +165,7 @@ test("administration navigation keeps shared workflows together on desktop and m
     await expect(page.getByRole("link", {name: /^Leitstand(?: |$)/})).toHaveAttribute("href", "/control-center");
     await expect(page.getByRole("link", {name: /^Unternehmenssichtbarkeit/})).toHaveAttribute("href", "/admin/assignment-customer");
     const danger = page.getByRole("region", {name: "Danger Zone"});
-    await expect(danger).toHaveClass("admin-danger-zone");
+    await expect(danger).toContainClass("admin-danger-zone");
     await expect(danger.getByRole("link", {name: /^Löschverwaltung/})).toHaveAttribute("href", "/admin/deletions");
     await page.getByRole("link", {name: /^Leitstand(?: |$)/}).click();
     const confirmedFinances = page.getByRole("region", {name: "Finanzen bestätigter Aufträge", exact: true});
@@ -795,10 +795,12 @@ test("admin uses password-only access and publishes a five-session job through t
     await page
         .getByLabel("Voller Auftragspreis je Einheit", {exact: true})
         .fill("450");
-    await page
-        .getByLabel("Voller Auftragspreis gesamt", {exact: true})
-        .fill("2250");
     await page.getByLabel("Währung", {exact: true}).selectOption("EUR");
+    await expect(page.getByLabel("Voller Auftragspreis gesamt", {exact: true})).toHaveCount(0);
+    await expect(page.getByText(
+        "Berechneter Gesamtbetrag 2.250,00 € · 5 Unterrichtstage × 450,00 €",
+        {exact: true},
+    )).toBeVisible();
     await page.getByRole("button", {name: "Weiter", exact: true}).click();
     await expect(page.getByRole("heading", {name: "Prüfen und speichern"})).toBeVisible();
     const [savedDraft] = await Promise.all([

@@ -56,9 +56,16 @@ import {
 const withoutCompany = "none";
 const allInternalRows = "all";
 
-/** Group by the original file assignment so a scoped override cannot move other rows. */
-function lecturerGroupKey(name: string | null) {
-  return name === null ? "unassigned" : `file:${name}`;
+type SourceAssignee = NonNullable<
+  NonNullable<CourseJsonPackage["offer"]>["assignee"]
+>;
+
+/** Use the original account when supplied. A portable name may represent a different lecturer. */
+function lecturerGroupKey(assignee: SourceAssignee | null) {
+  if (!assignee) return "unassigned";
+  return assignee.account_id
+    ? `account:${assignee.account_id.toLowerCase()}`
+    : `file:${assignee.display_name}`;
 }
 
 type Company = { id: string; name: string; archived_at?: string | null };
@@ -274,7 +281,7 @@ export function CourseJsonBatchReview({
     () =>
       (entries ?? []).map((original) => {
         if (original.status !== "ready")
-          return { entry: original, review: undefined, sourceLecturer: null };
+          return { entry: original, review: undefined, sourceAssignee: null };
         const originalOffer = original.packageData.offer;
         const lecturer = lecturerOverrides[original.key];
         const entry =
@@ -308,7 +315,7 @@ export function CourseJsonBatchReview({
           (!offer.pricing || !offer.terms?.trim());
         return {
           entry,
-          sourceLecturer: originalOffer?.assignee?.display_name ?? null,
+          sourceAssignee: originalOffer?.assignee ?? null,
           review: {
             ...reviewDestination(
               entry,
@@ -454,12 +461,12 @@ export function CourseJsonBatchReview({
   );
   const lecturerGroups = new Map<
     string,
-    { name: string | null; count: number }
+    { sourceAssignee: SourceAssignee | null; count: number }
   >();
-  for (const { sourceLecturer } of internalRows) {
-    const group = lecturerGroupKey(sourceLecturer);
+  for (const { sourceAssignee } of internalRows) {
+    const group = lecturerGroupKey(sourceAssignee);
     lecturerGroups.set(group, {
-      name: sourceLecturer,
+      sourceAssignee,
       count: (lecturerGroups.get(group)?.count ?? 0) + 1,
     });
   }
@@ -473,8 +480,8 @@ export function CourseJsonBatchReview({
     activeLecturerGroup === allInternalRows
       ? internalRows
       : internalRows.filter(
-          ({ sourceLecturer }) =>
-            lecturerGroupKey(sourceLecturer) === activeLecturerGroup,
+          ({ sourceAssignee }) =>
+            lecturerGroupKey(sourceAssignee) === activeLecturerGroup,
         );
   const lecturerCompanies = [
     ...new Set(
@@ -841,11 +848,21 @@ export function CourseJsonBatchReview({
                   {t("batchLecturerGroupAll", { count: internalRows.length })}
                 </option>
                 {lecturerGroups.size > 1 &&
-                  Array.from(lecturerGroups, ([key, { name, count }]) => (
-                    <option key={key} value={key}>
-                      {name ?? t("batchLecturerGroupUnassigned")} ({count})
-                    </option>
-                  ))}
+                  Array.from(
+                    lecturerGroups,
+                    ([key, { sourceAssignee, count }]) => (
+                      <option key={key} value={key}>
+                        {sourceAssignee?.account_id
+                          ? t("batchLecturerDuplicateName", {
+                              name: sourceAssignee.display_name,
+                              id: sourceAssignee.account_id.toLowerCase(),
+                            })
+                          : (sourceAssignee?.display_name ??
+                            t("batchLecturerGroupUnassigned"))}{" "}
+                        ({count})
+                      </option>
+                    ),
+                  )}
               </select>
             </Field>
             {lecturerRows.length > 0 && (

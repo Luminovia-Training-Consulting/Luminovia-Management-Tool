@@ -1,6 +1,5 @@
 /** Export the signed-in finance report in a portable JSON or spreadsheet-safe CSV form. */
 import { useState } from "react";
-import { useMutation } from "@tanstack/react-query";
 import { Download } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { Notice } from "../../components/common";
@@ -8,10 +7,10 @@ import { Button } from "../../components/ui/button";
 import { saveBlob } from "../../lib/blob-download";
 import { downloadCsv } from "../../lib/csv";
 import { useOnline } from "../../lib/online";
-import { requireExportSession } from "../auth/export-session";
 import { readAnalyticsReport } from "./api";
 import type { FinanceReportSelection } from "./finance-report-selection";
 import type { AnalyticsReport } from "./schema";
+import { useFinanceReportExport } from "./use-finance-report-export";
 
 type ReportFormat = "csv" | "json";
 
@@ -98,51 +97,35 @@ export function FinanceReportExport({
   const online = useOnline();
   const [deliveryFailed, setDeliveryFailed] = useState(false);
   const { actor, scope, organisation, period } = selection;
-  const download = useMutation({
-    gcTime: 0,
-    networkMode: "always",
-    mutationFn: async (format: ReportFormat) => {
-      const { access_token: accessToken } = await requireExportSession(
-        actor,
-        boundary,
-      );
-      const report = await readAnalyticsReport(scope, organisation, period, {
-        accessToken,
-      });
-      await requireExportSession(actor, boundary);
-      return { report, format };
-    },
-  });
+  const download = useFinanceReportExport(actor, boundary, (access) =>
+    readAnalyticsReport(scope, organisation, period, access),
+  );
 
   function exportReport(format: ReportFormat) {
     setDeliveryFailed(false);
-    // Per-call handlers are discarded when changing the report selection or leaving the page.
-    download.mutate(format, {
-      onSuccess({ report, format: exportedFormat }) {
-        if (!navigator.onLine) return;
-        try {
-          const filename = `luminovia-finance-analytics-${scope}-${period.from}-${period.through}.${exportedFormat}`;
-          if (exportedFormat === "csv") {
-            downloadCsv(filename, financeCsvRows(report, selection));
-            return;
-          }
-          const payload = {
-            schema_version: "luminovia.finance-analytics/1",
-            scope,
-            organisation_id: organisation,
-            period,
-            report,
-          };
-          saveBlob(
-            new Blob([JSON.stringify(payload, null, 2) + "\n"], {
-              type: "application/json",
-            }),
-            filename,
-          );
-        } catch {
-          setDeliveryFailed(true);
+    download.start(format, (report) => {
+      try {
+        const filename = `luminovia-finance-analytics-${scope}-${period.from}-${period.through}.${format}`;
+        if (format === "csv") {
+          downloadCsv(filename, financeCsvRows(report, selection));
+          return;
         }
-      },
+        const payload = {
+          schema_version: "luminovia.finance-analytics/1",
+          scope,
+          organisation_id: organisation,
+          period,
+          report,
+        };
+        saveBlob(
+          new Blob([JSON.stringify(payload, null, 2) + "\n"], {
+            type: "application/json",
+          }),
+          filename,
+        );
+      } catch {
+        setDeliveryFailed(true);
+      }
     });
   }
 
@@ -159,7 +142,7 @@ export function FinanceReportExport({
           >
             <Download size={16} aria-hidden="true" />
             {t(
-              download.isPending && download.variables === format
+              download.isPending && download.format === format
                 ? "financeJsonPreparing"
                 : format === "csv"
                   ? "financeCsvDownload"
