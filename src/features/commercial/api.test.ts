@@ -10,8 +10,8 @@ import {
   invoiceDueState,
   invoicesDueFirst,
   monthlyEarningsTrend,
-  monthlyInvoiceTrend,
 } from "./api";
+import { monthlyInvoiceTrend } from "../../test/monthly-invoice-trend";
 import type { EarningRecord, InvoiceRecord } from "./types";
 
 /** Create a small fictional fee row for currency/status aggregation cases. */

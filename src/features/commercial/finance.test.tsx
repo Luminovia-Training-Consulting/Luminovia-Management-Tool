@@ -22,6 +22,7 @@ import {
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import i18n from "../../lib/i18n";
+import { monthlyInvoiceTrend } from "../../test/monthly-invoice-trend";
 import { FinancePage } from "./finance";
 import { FinanceTrendChart } from "./finance-trend";
 import * as commercialApi from "./api";
@@ -253,7 +254,7 @@ beforeEach(async () => {
       };
     }
     if (name === "invoice_history_overview") {
-      const original = commercialApi.monthlyInvoiceTrend(invoices);
+      const original = monthlyInvoiceTrend(invoices);
       const months = original.map((row) => ({
         ...row,
         invoiced: row.invoiced.toFixed(2),
@@ -656,7 +657,7 @@ it("formats only the latest twelve months per currency and reuses the history ca
   rerender(
     <FinanceTrendChart
       earnings={history}
-      invoiceMonths={commercialApi.monthlyInvoiceTrend([invoice()])}
+      invoiceMonths={monthlyInvoiceTrend([invoice()])}
       source="earnings"
       zone="Europe/Berlin"
     />,
