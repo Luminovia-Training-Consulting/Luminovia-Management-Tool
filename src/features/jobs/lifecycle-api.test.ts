@@ -5,8 +5,15 @@
  */
 import { QueryClient, type QueryKey } from "@tanstack/react-query";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { analyticsAccessQuery, analyticsReportQuery } from "../analytics/api";
+import {
+  staffLecturerFinanceAccountsQuery,
+  staffLecturerFinanceAssignmentsQuery,
+  staffLecturerFinanceReportQuery,
+} from "../analytics/lecturer-finance-api";
 import { readinessQuery } from "../readiness/api";
 import { supportContextQuery, supportTicketQuery } from "../support/api";
+import { forecastQuery } from "../workbench/finance-api";
 import {
   cancelAssignment,
   jobDispatchOptionsQuery,
@@ -269,6 +276,8 @@ describe("lifecycle reads and connected cache refresh", () => {
 
   it("invalidates connected allocation state without refetching unrelated private modules", async () => {
     const cache = client();
+    const actor = "actor-a";
+    const period = { from: "2040-01-01", through: "2040-12-31" };
     const affected = [
       ["jobs", "actor-a"],
       ["job-board", "actor-a", "published"],
@@ -280,6 +289,18 @@ describe("lifecycle reads and connected cache refresh", () => {
       ["client-requests", "actor-a"],
       ["client-spend", "actor-a"],
       ["company-monthly-spending", "actor-a", null],
+      analyticsReportQuery(actor, "personal", null, period).queryKey,
+      analyticsReportQuery(actor, "staff", null, period).queryKey,
+      analyticsReportQuery(actor, "company", "company-a", period).queryKey,
+      staffLecturerFinanceReportQuery(actor, "teacher-a", period).queryKey,
+      staffLecturerFinanceAssignmentsQuery(actor, "teacher-a", period).queryKey,
+      forecastQuery(
+        actor,
+        { from: period.from, until: "2041-01-01" },
+        0,
+        true,
+        "confirmed",
+      ).queryKey,
       ["notifications", "actor-a", "preview"],
       ["chat-rooms", "actor-a"],
       ["chat-members", "actor-a", "room-a"],
@@ -292,6 +313,8 @@ describe("lifecycle reads and connected cache refresh", () => {
       ["documents", "actor-a"],
       ["knowledge", "actor-a"],
       ["personal-events", "actor-a"],
+      analyticsAccessQuery(actor).queryKey,
+      staffLecturerFinanceAccountsQuery(actor, "").queryKey,
     ];
     for (const key of [...affected, ...unrelated])
       cache.setQueryData(key, { retained: true });

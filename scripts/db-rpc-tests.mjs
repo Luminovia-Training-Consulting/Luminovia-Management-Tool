@@ -210,12 +210,20 @@ try {
         const r = await Promise.all([rpc(users[50], a), rpc(users[50], b)]);
         assert.deepEqual(r.map((x) => x.status).sort(), ["confirmed", "conflict"]);
     });
-    await test("An undeclared required topic makes the lecturer ineligible", async () =>
+    await test("A covering agreement permits the whole block without a declared topic", async () => {
+        const unmatched = await rpc(
+            users[51],
+            await job({topic_ids: [topic], sessions: laterSessions(5)}),
+        );
+        assert.equal(unmatched.status, "confirmed");
         assert.equal(
-            (await rpc(users[51], await job({topic_ids: [topic]}))).status,
-            "not_eligible",
-        ));
-    await test("A subject area controls visibility while all detailed topics are required to claim", async () => {
+            await sql(
+                `select count(*) from public.assignment_sessions session join public.job_claims claim on claim.id=session.claim_id where claim.id='${unmatched.claim_id}' and claim.contract_id is not null and session.released_at is null`,
+            ),
+            "5",
+        );
+    });
+    await test("Both subject areas see a redacted offer and only a covering agreement permits allocation", async () => {
         const business = "fbb0c720-bcdf-4c96-aac4-16931325ba02";
         const it = "fbb0c720-bcdf-4c96-aac4-16931325ba01";
         const [payroll, reporting] = [randomUUID(), randomUUID()];
@@ -252,11 +260,12 @@ try {
         );
         const visibleOffer = async (user) =>
             (await discovery(user)).find((item) => item?.id === offer);
-        const areaMatch = areaItems.find((item) => item.id === offer);
-        assert.ok(areaMatch);
-        assert.equal(areaMatch.customer_hidden, true);
-        assert.equal(areaMatch.customer_name, "");
-        assert.equal(await visibleOffer(users[52]), undefined);
+        for (const visible of [areaItems.find((item) => item.id === offer), await visibleOffer(users[52])]) {
+            assert.ok(visible);
+            assert.equal(visible.customer_hidden, true);
+            assert.equal(visible.customer_name, "");
+            assert.equal("course_run_id" in visible, false);
+        }
         const rawVisibility = (user) => as(user, `select count(*) from public.jobs where id='${offer}'`);
         assert.equal(await rawVisibility(users[51]), "0");
         assert.equal(await rawVisibility(users[52]), "0");
@@ -266,9 +275,7 @@ try {
             as(user, `select count(*) from public.course_runs where id='${run}'`);
         assert.equal(await courseVisibility(users[51]), "0");
         assert.equal(await courseVisibility(users[52]), "0");
-        assert.equal((await rpc(users[52], offer)).status, "not_eligible");
-        assert.equal((await rpc(users[51], offer)).status, "not_eligible");
-        await sql(`insert into public.lecturer_topics(user_id,topic_id) values ('${users[51]}','${payroll}'),('${users[51]}','${reporting}')`);
+        assert.equal((await rpc(users[52], offer)).status, "prerequisite_missing");
         assert.equal((await rpc(users[51], offer)).status, "confirmed");
         assert.equal(await courseVisibility(users[51]), "0");
         const acceptedOffer = JSON.parse(await as(users[51], "select public.job_offers()"))

@@ -3,6 +3,7 @@ import { currencyCodes } from "../../lib/currencies.ts";
 import { z } from "zod";
 import {
   staffLecturerFinanceAccountsSchema,
+  staffLecturerFinanceAssignmentPageSchema,
   staffLecturerFinanceReportSchema,
 } from "../analytics/lecturer-finance-schema.ts";
 import nativeRpc from "../../../data/native-rpc.generated.json" with { type: "json" };
@@ -185,6 +186,43 @@ export const commercialOperationDocumentation = {
     errors: {
       "400":
         "The lecturer or requested reporting dates are invalid (SQLSTATE 22023).",
+      "403": lecturerFinanceForbidden,
+    },
+  },
+  staff_lecturer_finance_assignments: {
+    summary: "List confirmed courses in one lecturer's finance period",
+    description:
+      lecturerFinanceAccess +
+      " Returns up to 60 named assignments with active sessions overlapping the inclusive range of up to 731 days in the viewer’s profile time zone. States reflect the assignment's active schedule at request time. Sessions count every active interval that overlaps the requested dates and teaching minutes are clipped to that range. The full confirmed fee is shown in its original currency for every listed assignment. fee_in_period identifies fees included in the monthly financial totals under the first active session rule. The first page carries complete counts and scheduled fees by currency for all matching assignments. Send the next cursor's timestamp and claim ID together to continue; the summary is null on later pages. Gross and platform amounts require finance.gross.read. The job ID is null when the viewer cannot read the linked order.",
+    requestBodyOnly:
+      "Lecturer IDs, report filters and assignment cursors belong in the request body to keep them out of URLs and access logs.",
+    parameters: {
+      p_lecturer_id: {
+        ...uuid,
+        description:
+          "Lecturer account ID from the financial analytics account picker. Retained eligible records can be reported after deactivation.",
+      },
+      p_from: { ...reportDate, description: "Inclusive report start date." },
+      p_until: { ...reportDate, description: "Inclusive report end date." },
+      p_after_at: {
+        type: ["string", "null"],
+        format: "date-time",
+        default: null,
+        description:
+          "Timestamp from next_cursor.at. Send it together with p_after_claim_id.",
+      },
+      p_after_claim_id: {
+        type: ["string", "null"],
+        format: "uuid",
+        default: null,
+        description:
+          "Claim ID from next_cursor.claim_id. Send it together with p_after_at.",
+      },
+    },
+    result: z.toJSONSchema(staffLecturerFinanceAssignmentPageSchema),
+    errors: {
+      "400":
+        "The lecturer, reporting dates or paired cursor are invalid (SQLSTATE 22023).",
       "403": lecturerFinanceForbidden,
     },
   },

@@ -5,6 +5,7 @@ import type {
 } from "./course-json-batch-existing";
 import type { QueryClient } from "@tanstack/react-query";
 import { commissionKeys } from "../commercial/commission-api";
+import { refreshJobState } from "../jobs/lifecycle-api";
 import type {
   CourseJsonImportReceipt,
   CourseJsonPackage,
@@ -77,11 +78,13 @@ export function invalidateCourseJsonImports(
   receipts: readonly CourseJsonImportResult[],
 ) {
   if (!receipts.length) return;
+  if (receipts.some((receipt) => receipt.job_id)) {
+    void refreshJobState(client);
+    return;
+  }
   void client.invalidateQueries({ queryKey: ["operations"] });
   if (receipts.some((receipt) => receipt.course_run_id))
     void client.invalidateQueries({ queryKey: ["course-workspaces"] });
-  if (receipts.some((receipt) => receipt.job_id))
-    void client.invalidateQueries({ queryKey: ["jobs"] });
   if (receipts.some((receipt) => receipt.client_request_id))
     void client.invalidateQueries({ queryKey: commissionKeys.requests(actor) });
 }

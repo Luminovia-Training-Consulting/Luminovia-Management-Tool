@@ -120,13 +120,13 @@ for (const edition of [
     const setBlock = (who, wanted, version, company = org, target = teacher) =>
       call(who, write, `${q(company)},${q(target)},${wanted},${version}`);
     const discoverJobs = (filters) =>
-      call(teacher, "job_discovery", q(JSON.stringify({
+      call(teacher, "job_discovery", `p_filters => ${q(JSON.stringify({
         q: "Fixture offer",
         currency: "EUR",
         unit: "per_day",
         include_history: true,
         ...filters,
-      })));
+      }))}::jsonb`);
     const assertSchema = (name, method, data) =>
       z
         .fromJSONSchema(
@@ -214,11 +214,9 @@ for (const edition of [
       assert.deepEqual(await materialVisibility(learner), [0, 0]);
       const topic = "fbb0c720-bcdf-4c96-aac4-16931325ba01";
       await sql(`insert into public.job_requirements(job_id,topic_id) values(${q(nextJob)},${q(topic)});`);
-      assert.deepEqual(await materialVisibility(teacher), [2, 2]);
-      await sql(`insert into public.lecturer_topics(user_id,topic_id) values(${q(teacher)},${q(topic)});`);
+      // The advertised topic guides lecturers within the offer's existing audience.
       assert.deepEqual(await materialVisibility(teacher), [3, 3]);
-      await sql(`delete from public.job_requirements where job_id=${q(nextJob)};
-        delete from public.lecturer_topics where user_id=${q(teacher)} and topic_id=${q(topic)};`);
+      await sql(`delete from public.job_requirements where job_id=${q(nextJob)};`);
       assert.equal(
         (
           await call(
@@ -595,7 +593,7 @@ for (const edition of [
       assert.equal(requestRow.gross_total_amount, null);
       assert.deepEqual(await exactRequest(), [requestRow]);
       assert.equal(await sql(`select count(*) from private.job_commission_offers where job_id=${q(restrictedJob)}`), "0");
-      const priceFiltered = await call(otherTeacher, "job_discovery", `'{"currency":"EUR","min_total":1}',null,50`);
+      const priceFiltered = await call(otherTeacher, "job_discovery", `p_filters => '{"currency":"EUR","min_total":1}'::jsonb`);
       assert.ok(!priceFiltered.items.some(({id}) => id === restrictedJob));
       assert.equal(await call(admin, "publish_client_request", `${q(request)},50,'Reviewed terms',true,null`), restrictedJob);
       await assert.rejects(call(admin, "set_job_commission", `${q(restrictedJob)},100,100,50`), /22023|23514/);

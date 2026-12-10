@@ -174,6 +174,14 @@ const labels = {
     "Wähle zuerst das Zielunternehmen für die ausgewählten Dateien.",
     "Choose the destination company for the selected files first.",
   ],
+  batchLecturerCompanyChanged: [
+    "Das Zielunternehmen wurde geändert. Prüfe das Dozentenkonto dieser Datei vor der Veröffentlichung erneut.",
+    "The destination company changed. Review the lecturer account for this file before publishing.",
+  ],
+  batchResetTargetLecturer: [
+    "Kontenauswahl zurücksetzen",
+    "Reset lecturer selection",
+  ],
   batchLecturerLoading: [
     "Dozentenkonten werden geladen.",
     "Loading lecturer accounts.",

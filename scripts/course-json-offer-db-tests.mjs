@@ -78,6 +78,8 @@ await withTestDatabase("course_json_offers", async ({ sql, actor }) => {
     rpc(who, `course_json_export(null,null,${q(job)},false,false,${assignee})`);
   const state = (job) =>
     sql(`select status from public.jobs where id=${q(job)}`);
+  const financeCourses = (from, until) =>
+    rpc(admin, `staff_lecturer_finance_assignments(${q(lecturer)},${q(from)},${q(until)})`);
 
   const draft = await load(coursePackage("01", { publication: "published" }));
   assert.equal(await state(draft.job_id), "draft");
@@ -205,6 +207,13 @@ await withTestDatabase("course_json_offers", async ({ sql, actor }) => {
     await sql(`select count(*) from public.job_claims where job_id=${q(assignment.job_id)} and lecturer_id=${q(lecturer)} and status='confirmed'`),
     "1",
   );
+  // Publication with a named lecturer commits a real manual claim, which
+  // appears with its agreed original-currency compensation in staff finance.
+  const [futureFinanceCourse] = (await financeCourses("2064-03-01", "2064-03-01")).items;
+  assert.equal(futureFinanceCourse.job_id,assignment.job_id);
+  assert.equal(futureFinanceCourse.title,staffed.course.title);
+  assert.deepEqual([futureFinanceCourse.state,futureFinanceCourse.currency,futureFinanceCourse.confirmed_fee],
+    ["upcoming","CHF","250.00"]);
   const verifiedJobCount = await sql("select count(*) from public.jobs");
   await assert.rejects(load(staffed, { publish: true }), /course_json_assignee_ineligible/);
   assert.equal(await sql("select count(*) from public.jobs"), verifiedJobCount);
@@ -289,6 +298,13 @@ await withTestDatabase("course_json_offers", async ({ sql, actor }) => {
     and claim.total_amount=0 and slot.starts_at='2020-09-11T08:00:00Z'`), "1");
   assert.equal(await sql(`select count(*) from private.job_commission_offers where job_id=${q(historical.job_id)}`), "0");
   assert.equal(await sql(`select count(*) from public.notifications where resource_id=${q(historical.job_id)}`), "0");
+  const historicalFinance = await financeCourses("2020-09-11", "2020-09-11");
+  const [historicalFinanceCourse] = historicalFinance.items;
+  assert.equal(historicalFinanceCourse.job_id,historical.job_id);
+  assert.equal(historicalFinanceCourse.title,recorded.course.title);
+  assert.deepEqual([historicalFinanceCourse.state,historicalFinanceCourse.company_internal,historicalFinanceCourse.confirmed_fee],
+    ["completed",true,"0.00"]);
+  assert.equal(historicalFinance.summary.currencies[0].missing_gross,0);
   const historicalExport = (await dump(historical.job_id, { assignee: true })).offer;
   assert.equal(historicalExport.publication, "recorded");
   assert.equal(historicalExport.assignee.display_name, instructor);
@@ -300,6 +316,9 @@ await withTestDatabase("course_json_offers", async ({ sql, actor }) => {
   ongoing.run.sessions = [{ starts_at: "2020-09-12T08:00:00Z", ends_at: "2020-09-12T10:00:00Z" }, ...futureOnly.run.sessions];
   const inProgress = await load(ongoing, { publish: true });
   assert.equal(await state(inProgress.job_id), "filled");
+  const [ongoingFinanceCourse] = (await financeCourses("2064-09-01", "2064-09-01")).items;
+  assert.equal(ongoingFinanceCourse.job_id,inProgress.job_id);
+  assert.deepEqual([ongoingFinanceCourse.state,ongoingFinanceCourse.fee_in_period],["in_progress",false]);
   assert.equal(await sql(`select private.job_subject_matches(${q(inProgress.job_id)},${q(lecturer)})`), "f");
   assert.equal(await sql(`select count(*) from public.job_sessions where job_id=${q(inProgress.job_id)}`), "2");
 

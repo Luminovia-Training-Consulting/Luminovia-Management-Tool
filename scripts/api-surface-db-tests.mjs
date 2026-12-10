@@ -73,6 +73,7 @@ await withTestDatabase("api_surface", async ({sql}) => {
         assert.deepEqual(bodyOnly.sort(), edition === "internal" ? [
             "course_json_batch_existing",
             "staff_lecturer_finance_accounts",
+            "staff_lecturer_finance_assignments",
             "staff_lecturer_finance_report",
         ] : []);
         for (const name of bodyOnly) {

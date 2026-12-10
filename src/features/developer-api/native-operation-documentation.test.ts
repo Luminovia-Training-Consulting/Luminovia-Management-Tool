@@ -69,7 +69,7 @@ describe("internal operation documentation", () => {
     expect(new Set(definitions.map(([name]) => name)).size).toBe(
       definitions.length,
     );
-    expect(definitions).toHaveLength(86);
+    expect(definitions).toHaveLength(87);
     for (const includeNonInteractive of [true, false]) {
       const document = portalOpenApi(backend, includeNonInteractive);
       const generic = Object.entries(document.paths).filter(([, methods]) =>
@@ -182,6 +182,7 @@ describe("internal operation documentation", () => {
       for (const name of [
         "staff_lecturer_finance_accounts",
         "staff_lecturer_finance_report",
+        "staff_lecturer_finance_assignments",
       ]) {
         expect(paths[path(name)]).toMatchObject({
           post: {
@@ -194,6 +195,55 @@ describe("internal operation documentation", () => {
         expect(paths[`/functions/v1/portal-api/v1/${name}`]).toBeUndefined();
       }
     }
+  });
+
+  it("documents the named lecturer assignments, exact amounts, and paired page cursor", () => {
+    const name = "staff_lecturer_finance_assignments";
+    const first = {
+      p_lecturer_id: id,
+      p_from: "2027-01-01",
+      p_until: "2027-12-31",
+    };
+    const cursor = {
+      p_after_at: "2027-01-03T08:00:00+00:00",
+      p_after_claim_id: id,
+    };
+    const assignments = operation(name);
+    expect(input(name).safeParse(first).success).toBe(true);
+    expect(input(name).safeParse({ ...first, ...cursor }).success).toBe(true);
+    expect(
+      input(name).safeParse({ ...first, p_after_at: "not a timestamp" })
+        .success,
+    ).toBe(false);
+    expect(assignments.description).toMatch(
+      /finance.gross.read.*job ID is null/,
+    );
+    expect(assignments.responses["403"].description).toContain(
+      "SQLSTATE 42501",
+    );
+    expect(assignments.responses["200"].content).toMatchObject({
+      "application/json": {
+        schema: {
+          properties: {
+            items: {
+              maxItems: 60,
+              items: {
+                properties: {
+                  title: { type: "string" },
+                  job_id: { anyOf: expect.arrayContaining([{ type: "null" }]) },
+                  state: { enum: ["upcoming", "in_progress", "completed"] },
+                  confirmed_fee: { type: "string" },
+                  fee_in_period: { type: "boolean" },
+                  gross: { anyOf: expect.arrayContaining([{ type: "null" }]) },
+                },
+              },
+            },
+            summary: { anyOf: expect.arrayContaining([{ type: "null" }]) },
+            next_cursor: { anyOf: expect.arrayContaining([{ type: "null" }]) },
+          },
+        },
+      },
+    });
   });
 
   it("documents an actor-scoped block review and keeps the full package out of GET", () => {

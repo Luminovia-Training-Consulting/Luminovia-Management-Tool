@@ -30,10 +30,10 @@ await withTestDatabase("staff_lecturer_finance", async ({ sql, actor }) => {
 
   /** Accepted position and its owned teaching session, independent of financial settlement. */
   async function assignment({ owner = lecturer, currency = "EUR", amount = 100.25,
-    from, until, status = "confirmed", gross }) {
+    from, until, status = "confirmed", gross, title = "Fictional assignment" }) {
     const [job, claim] = [randomUUID(),randomUUID()];
     await sql(`insert into public.jobs(id,title,customer_name,delivery_type,status,amount,total_amount,currency,rate_unit,terms)
-      values (${q(job)},'Fictional assignment','Fictional customer','online','filled',${amount},${amount},${q(currency)},'fixed_total','Fictional accepted terms');
+      values (${q(job)},${q(title)},'Fictional customer','online','filled',${amount},${amount},${q(currency)},'fixed_total','Fictional accepted terms');
       insert into public.job_claims(id,job_id,lecturer_id,idempotency_key,status,amount,total_amount,currency,rate_unit,terms,terms_version)
       values (${q(claim)},${q(job)},${q(owner)},${q(randomUUID())},${q(status)},${amount},${amount},${q(currency)},'fixed_total','Fictional accepted terms',1);
       insert into public.assignment_sessions(claim_id,lecturer_id,starts_at,ends_at)
@@ -47,8 +47,8 @@ await withTestDatabase("staff_lecturer_finance", async ({ sql, actor }) => {
 
   // Berlin jumps from UTC+1 to UTC+2 during the first block; March and April
   // split the next session at midnight without counting its fee twice.
-  await assignment({ from: "2026-03-28T22:30:00Z", until: "2026-03-29T01:30:00Z", amount: 75 });
-  const claim = await assignment({ from: "2026-03-31T21:30:00Z", until: "2026-03-31T22:30:00Z", gross: 170.25 });
+  const dst = await assignment({ from: "2026-03-28T22:30:00Z", until: "2026-03-29T01:30:00Z", amount: 75, title: "Overnight course" });
+  const claim = await assignment({ from: "2026-03-31T21:30:00Z", until: "2026-03-31T22:30:00Z", gross: 170.25, title: "Cross-month course" });
   await sql(`insert into public.assignment_sessions(claim_id,lecturer_id,starts_at,ends_at,released_at)
     values (${q(claim)},${q(lecturer)},'2026-04-02T21:00:00Z','2026-04-02T21:45:00Z',null),
       (${q(claim)},${q(lecturer)},'2026-03-29T10:00:00Z','2026-03-29T18:00:00Z',now());`);
@@ -104,9 +104,14 @@ await withTestDatabase("staff_lecturer_finance", async ({ sql, actor }) => {
   const accounts = (who, search = "") => read(who, `staff_lecturer_finance_accounts(${q(search)})`);
   const report = (who, from = "2026-03-29", until = "2026-04-02", id = lecturer) =>
     read(who, `staff_lecturer_finance_report(${q(id)},${q(from)},${q(until)})`);
+  const courses = (who, from = "2026-03-29", until = "2026-04-02", id = lecturer, cursor) => {
+    const after = cursor ? `,${q(cursor.at)},${q(cursor.claim_id)}` : "";
+    return read(who, `staff_lecturer_finance_assignments(${q(id)},${q(from)},${q(until)}${after})`);
+  };
   for (const who of [lecturer,other,customer]) {
     await assert.rejects(() => accounts(who), /42501/);
     await assert.rejects(() => report(who), /42501/);
+    await assert.rejects(() => courses(who), /42501/);
   }
   await assert.rejects(() => accounts(admin,"x".repeat(101)), /22023/);
   await assert.rejects(() => report(admin,"2026-04-02","2026-04-01"), /22023/);
@@ -146,6 +151,59 @@ await withTestDatabase("staff_lecturer_finance", async ({ sql, actor }) => {
   assert.deepEqual(amounts(singleDay.totals,"EUR"),[0,0,0,-3]);
   assert.deepEqual(amounts(singleDay.totals,"CHF"),[0,80,80,0]);
 
+  // The overlap view lists named courses that began before the filter.
+  // Its agreement sum is independent of the legacy monthly fee attribution.
+  const range = await courses(admin);
+  assert.equal(range.summary.assignments,3);
+  assert.equal(range.summary.completed,3);
+  assert.equal(range.next_cursor,null);
+  assert.deepEqual(range.items.map(({ title,currency,sessions }) => [title,currency,sessions]),[
+    ["Overnight course","EUR",1], ["Cross-month course","EUR",2], ["Fictional assignment","CHF",1],
+  ]);
+  assert.equal(range.items[0].claim_id,dst);
+  assert.equal(range.items[0].teaching_minutes,150);
+  assert.equal(range.items[0].fee_in_period,false);
+  assert.deepEqual(range.summary.currencies.map(({ currency,confirmed_fee,missing_gross }) =>
+    [currency,confirmed_fee,missing_gross]),[["CHF","80.90",1],["EUR","175.25",1]]);
+  const detail = (await courses(admin,"2026-04-02","2026-04-02")).items.find(({ claim_id }) => claim_id === claim);
+  assert.equal(detail.title,"Cross-month course");
+  assert.equal(detail.starts_at,"2026-03-31T21:30:00+00:00");
+  assert.equal(detail.ends_at,"2026-04-02T21:45:00+00:00");
+  assert.deepEqual([detail.sessions,detail.teaching_minutes,detail.fee_in_period],[1,45,false]);
+  assert.deepEqual([detail.confirmed_fee,detail.gross,detail.platform],["100.25","170.25","70.00"]);
+  const noCourses = await courses(admin,"2026-05-01","2026-05-01");
+  assert.deepEqual(noCourses.items,[]);
+  assert.deepEqual(noCourses.summary,{ assignments: 0, upcoming: 0, in_progress: 0, completed: 0, currencies: [] });
+  await assert.rejects(() => read(admin,`staff_lecturer_finance_assignments(${q(lecturer)},'2026-04-02','2026-04-02',now(),null)`),/22023/);
+  await assert.rejects(() => actor(admin,`set local request.method='GET';
+    select public.staff_lecturer_finance_assignments(${q(lecturer)},'2026-04-02','2026-04-02')`),/PT405/);
+
+  // A bounded first page carries the full summary; a second page only carries
+  // its remaining items. Each claim contributes its agreement exactly once.
+  await sql(`with fixtures as materialized (
+      select gen_random_uuid() job_id,number from generate_series(1,62) number
+    ), jobs as (
+      insert into public.jobs(id,title,customer_name,delivery_type,status,amount,total_amount,currency,rate_unit,terms)
+      select job_id,'Course '||number,'Fictional customer','online','filled',1,1,'EUR','fixed_total','Fictional accepted terms' from fixtures
+      returning id
+    ), claims as (
+      insert into public.job_claims(job_id,lecturer_id,idempotency_key,amount,total_amount,currency,rate_unit,terms,terms_version)
+      select id,${q(other)},gen_random_uuid(),1,1,'EUR','fixed_total','Fictional accepted terms',1 from jobs returning id,job_id
+    )
+    insert into public.assignment_sessions(claim_id,lecturer_id,starts_at,ends_at)
+    select c.id,${q(other)},'2026-04-04T08:00:00Z'::timestamptz + make_interval(mins => f.number*5),
+      '2026-04-04T08:00:00Z'::timestamptz + make_interval(mins => f.number*5+5)
+    from claims c join fixtures f on f.job_id = c.job_id;`);
+  const first = await courses(admin,"2026-04-04","2026-04-04",other);
+  assert.equal(first.items.length,60);
+  assert.equal(first.summary.assignments,62);
+  assert.equal(first.summary.currencies[0].confirmed_fee,"62.00");
+  assert.deepEqual(first.next_cursor,{ at: first.items.at(-1).starts_at, claim_id: first.items.at(-1).claim_id });
+  const last = await courses(admin,"2026-04-04","2026-04-04",other,first.next_cursor);
+  assert.deepEqual(last.items.map(({ title }) => title),["Course 61","Course 62"]);
+  assert.deepEqual([last.next_cursor,last.summary],[null,null]);
+  assert.equal(new Set([...first.items,...last.items].map(({ claim_id }) => claim_id)).size,62);
+
   // Deactivation or removal from the lecturer role cannot hide retained
   // invoice balances and confirmed staffing from authorised finance staff.
   const retained = await invoice({ issued: "2026-04-01", amount: 31.50, status: "approved", owner: inactive });
@@ -165,14 +223,39 @@ await withTestDatabase("staff_lecturer_finance", async ({ sql, actor }) => {
     }
   }
   assert.deepEqual(amounts(managerSummary.totals,"EUR"),[100.25,118,50,67]);
+
+  // An accepted amendment governs the current fee. The original amount and
+  // platform share still come from the separate immutable revenue snapshot.
+  const amendment = randomUUID();
+  await sql(`insert into private.assignment_change_requests(id,claim_id,requester_id,lecturer_id,reason,status,original,proposed,source_hash)
+    values (${q(amendment)},${q(claim)},${q(admin)},${q(lecturer)},'Fictional consented amendment','applied',
+      '{"total_amount":100.25}','{"total_amount":124.50}','fixture');
+    insert into private.assignment_amendments(claim_id,change_id,version,original,accepted,manager_id,lecturer_id)
+    values (${q(claim)},${q(amendment)},1,'{"total_amount":100.25}','{"total_amount":124.50}',${q(admin)},${q(lecturer)});`);
+  const amended = (await courses(admin,"2026-04-02","2026-04-02")).items.find(({ claim_id }) => claim_id === claim);
+  assert.deepEqual([amended.confirmed_fee,amended.gross,amended.platform],["124.50","170.25","70.00"]);
+  assert.equal(await sql(`select total_amount from public.job_claims where id=${q(claim)}`),"100.25");
+
+  await sql("delete from public.role_permissions where role='management' and permission='jobs.manage'");
+  const managerCourses = await courses(manager);
+  for (const item of managerCourses.items) {
+    assert.deepEqual([item.job_id,item.gross,item.platform],[null,null,null]);
+    assert.ok(item.title);
+  }
+  for (const row of managerCourses.summary.currencies) {
+    assert.deepEqual([row.gross,row.platform,row.missing_gross],[null,null,null]);
+  }
   await sql("delete from public.role_permissions where role='management' and permission='finance.manage'");
   await assert.rejects(() => accounts(manager), /42501/);
   await assert.rejects(() => report(manager), /42501/);
+  await assert.rejects(() => courses(manager), /42501/);
   await sql(`update public.profiles set active=false where id=${q(admin)}`);
   await assert.rejects(() => accounts(admin), /42501/);
   await assert.rejects(() => report(admin), /42501/);
   assert.equal(await sql(`select has_function_privilege('anon','public.staff_lecturer_finance_report(uuid,date,date)','EXECUTE')
-    or has_function_privilege('service_role','public.staff_lecturer_finance_accounts(text)','EXECUTE')`),"f");
+    or has_function_privilege('service_role','public.staff_lecturer_finance_accounts(text)','EXECUTE')
+    or has_function_privilege('anon','public.staff_lecturer_finance_assignments(uuid,date,date,timestamptz,uuid)','EXECUTE')
+    or has_function_privilege('service_role','public.staff_lecturer_finance_assignments(uuid,date,date,timestamptz,uuid)','EXECUTE')`),"f");
 
   console.log("PASS Individual lecturer finance authority, original currency, effective dates, exact fees, invoices and net cash.");
 });

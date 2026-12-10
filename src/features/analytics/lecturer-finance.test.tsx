@@ -19,7 +19,10 @@ import {
 import i18n from "../../lib/i18n";
 import { AnalyticsPage } from "./analytics";
 import { LecturerFinanceExport } from "./lecturer-finance-export";
-import type { StaffLecturerFinanceReport } from "./lecturer-finance-schema";
+import type {
+  StaffLecturerFinanceAssignmentPage,
+  StaffLecturerFinanceReport,
+} from "./lecturer-finance-schema";
 
 const { rpc, getSession, saveBlob, setHeader } = vi.hoisted(() => ({
   rpc: vi.fn(),
@@ -72,6 +75,51 @@ const report: StaffLecturerFinanceReport = {
     },
   ],
 };
+const assignment = {
+  claim_id: "8f6dd0bd-a652-4b79-9d6d-c11f7f1a2e47",
+  job_id: "44fe7e33-4782-4c43-babf-60b86866d71e",
+  title: "Fictional cloud course",
+  starts_at: "2026-01-03T08:00:00Z",
+  ends_at: "2026-02-20T13:00:00Z",
+  sessions: 2,
+  teaching_minutes: 150,
+  state: "in_progress",
+  currency: "EUR",
+  confirmed_fee: "300.00",
+  gross: "750.00",
+  platform: "450.00",
+  company_internal: false,
+  fee_in_period: false,
+} as const;
+const internalAssignment = {
+  ...assignment,
+  claim_id: "4c9f408b-27a7-45ee-a006-d855bcef4a7c",
+  job_id: null,
+  title: "Fictional internal course",
+  state: "upcoming",
+  confirmed_fee: "0",
+  gross: null,
+  platform: null,
+  company_internal: true,
+} as const;
+const assignmentPage: StaffLecturerFinanceAssignmentPage = {
+  items: [assignment, internalAssignment],
+  next_cursor: null,
+  summary: {
+    assignments: 2,
+    upcoming: 1,
+    in_progress: 1,
+    completed: 0,
+    currencies: [euro],
+  },
+};
+
+/** Use the same abortable builder as the native client, for normal reads and session-pinned exports. */
+function respond(data: unknown, error: unknown = null, status = 200) {
+  const abortSignal = () => Promise.resolve({ data, error, status });
+  setHeader.mockReturnValue({ abortSignal });
+  return { abortSignal, setHeader };
+}
 
 function open(
   lecturerFinance: FinanceWorkspaceOutlet["lecturerFinance"],
@@ -125,11 +173,10 @@ beforeEach(async () => {
   await i18n.changeLanguage("en");
   getSession.mockResolvedValue({ data: { session }, error: null });
   rpc.mockImplementation((name: string) => {
-    const data =
-      name === "staff_lecturer_finance_accounts" ? [lecturer] : report;
-    const result = { data, error: null };
-    setHeader.mockReturnValue({ abortSignal: () => Promise.resolve(result) });
-    return { abortSignal: () => Promise.resolve(result), setHeader };
+    if (name === "staff_lecturer_finance_accounts") return respond([lecturer]);
+    if (name === "staff_lecturer_finance_assignments")
+      return respond(assignmentPage);
+    return respond(report);
   });
   // Canvas drawing is covered by the browser run. Keep the report data and its accessible tables in this fixture.
   vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(null);
@@ -217,6 +264,83 @@ it("preserves the applied lecturer, search and dates after reconnecting", async 
   ).toBeVisible();
 });
 
+it("keeps paged assignments named and linked only where authorized, and hides retained rows on loss of access", async () => {
+  const cursor = { at: assignment.starts_at, claim_id: assignment.claim_id };
+  let nextAttempts = 0;
+  rpc.mockImplementation(
+    (name: string, input: { p_after_claim_id?: string }) => {
+      if (name === "staff_lecturer_finance_accounts")
+        return respond([lecturer]);
+      if (name !== "staff_lecturer_finance_assignments") return respond(report);
+      if (!input.p_after_claim_id)
+        return respond({
+          ...assignmentPage,
+          items: [assignment],
+          next_cursor: cursor,
+        });
+      nextAttempts++;
+      return nextAttempts === 1
+        ? respond({
+            items: [internalAssignment],
+            summary: null,
+            next_cursor: {
+              at: internalAssignment.starts_at,
+              claim_id: internalAssignment.claim_id,
+            },
+          })
+        : respond(null, { code: "42501" }, 403);
+    },
+  );
+  const user = userEvent.setup();
+  open({ gross: false });
+  const picker = await screen.findByRole("combobox", {
+    name: "Lecturer account",
+  });
+  await within(picker).findByRole("option", { name: lecturer.display_name });
+  expect(
+    screen.getByRole("combobox", { name: "Reporting period" }),
+  ).toHaveValue("around");
+  await user.selectOptions(picker, lecturer.id);
+  const section = within(
+    await screen.findByRole("region", { name: "Assignments in this period" }),
+  );
+  expect(
+    await section.findByRole("link", { name: assignment.title }),
+  ).toHaveAttribute("href", `/jobs/${assignment.job_id}`);
+  expect(
+    section.getByText(
+      "This fee is attributed to the first session, outside these dates.",
+    ),
+  ).toBeVisible();
+  expect(section.queryByText("Recorded customer prices")).toBeNull();
+
+  await user.click(
+    section.getByRole("button", { name: "Load more assignments" }),
+  );
+  expect(await section.findByText(internalAssignment.title)).toBeVisible();
+  expect(
+    section.queryByRole("link", { name: internalAssignment.title }),
+  ).toBeNull();
+  expect(section.getByText("No billing in the portal")).toBeVisible();
+  expect(rpc).toHaveBeenCalledWith(
+    "staff_lecturer_finance_assignments",
+    expect.objectContaining({
+      p_lecturer_id: lecturer.id,
+      p_after_at: cursor.at,
+      p_after_claim_id: cursor.claim_id,
+    }),
+  );
+
+  await user.click(
+    section.getByRole("button", { name: "Load more assignments" }),
+  );
+  await waitFor(() => expect(section.queryByText(assignment.title)).toBeNull());
+  expect(section.queryByText(internalAssignment.title)).toBeNull();
+  expect(
+    screen.getByRole("heading", { name: lecturer.display_name }),
+  ).toBeVisible();
+});
+
 it("loads the chosen lecturer and inclusive date range, and exports only fresh authorised figures", async () => {
   const user = userEvent.setup();
   open({ gross: false });
@@ -241,11 +365,19 @@ it("loads the chosen lecturer and inclusive date range, and exports only fresh a
 
   await user.selectOptions(picker, lecturer.id);
   await screen.findByRole("heading", { name: lecturer.display_name });
-  expect(rpc).toHaveBeenLastCalledWith("staff_lecturer_finance_report", {
+  const selectedDates = {
     p_lecturer_id: lecturer.id,
     p_from: "2026-01-01",
     p_until: "2026-01-31",
-  });
+  };
+  expect(rpc).toHaveBeenCalledWith(
+    "staff_lecturer_finance_report",
+    selectedDates,
+  );
+  expect(rpc).toHaveBeenCalledWith(
+    "staff_lecturer_finance_assignments",
+    selectedDates,
+  );
   expect(
     screen.getByRole("region", { name: "Amounts in EUR" }),
   ).toHaveTextContent("300.00");
@@ -254,7 +386,7 @@ it("loads the chosen lecturer and inclusive date range, and exports only fresh a
   await user.click(screen.getByRole("button", { name: "Download CSV" }));
   await waitFor(() => expect(saveBlob).toHaveBeenCalledTimes(1));
   expect(getSession).toHaveBeenCalledTimes(2);
-  expect(rpc).toHaveBeenCalledTimes(3);
+  expect(rpc).toHaveBeenCalledTimes(5);
   expect(setHeader).toHaveBeenCalledWith(
     "Authorization",
     `Bearer ${session.access_token}`,
@@ -263,6 +395,7 @@ it("loads the chosen lecturer and inclusive date range, and exports only fresh a
   expect(csv).toContain('"monthly_currency"');
   expect(csv).toContain('"-45.50"');
   expect(csv).toContain(`"'${lecturer.display_name}"`);
+  expect(csv).toContain(assignment.title);
   expect(csv).not.toContain('"gross"');
 
   await user.click(screen.getByRole("button", { name: "Download JSON" }));
@@ -275,7 +408,7 @@ it("loads the chosen lecturer and inclusive date range, and exports only fresh a
     gross: null,
     platform: null,
   });
-  expect(rpc).toHaveBeenCalledTimes(4);
+  expect(rpc).toHaveBeenCalledTimes(7);
 });
 
 it("aborts the old lecturer export when changing the report selection", async () => {
@@ -307,9 +440,9 @@ it("aborts the old lecturer export when changing the report selection", async ()
   );
   const { rerender } = render(selection("2026-01-01"));
   await userEvent.click(screen.getByRole("button", { name: "Download JSON" }));
-  await waitFor(() => expect(abortSignal).toHaveBeenCalledOnce());
+  await waitFor(() => expect(abortSignal).toHaveBeenCalledTimes(2));
   rerender(selection("2026-02-01"));
-  expect(abortSignal.mock.calls[0][0].aborted).toBe(true);
+  expect(abortSignal.mock.calls.every(([signal]) => signal.aborted)).toBe(true);
   await act(async () => finish(result));
   expect(getSession).toHaveBeenCalledTimes(1);
   expect(saveBlob).not.toHaveBeenCalled();

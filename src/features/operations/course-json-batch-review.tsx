@@ -228,7 +228,7 @@ export function CourseJsonBatchReview({
   );
   const [lecturerGroup, setLecturerGroup] = useState("");
   const [lecturerOverrides, setLecturerOverrides] = useState<
-    Record<string, CourseJsonLecturerAccount>
+    Record<string, { account: CourseJsonLecturerAccount; company: string }>
   >({});
   const [expandedKey, setExpandedKey] = useState<string>();
   const [plan, setPlan] = useState<Record<string, CourseJsonBatchAttempt>>({});
@@ -283,16 +283,28 @@ export function CourseJsonBatchReview({
         if (original.status !== "ready")
           return { entry: original, review: undefined, sourceAssignee: null };
         const originalOffer = original.packageData.offer;
-        const lecturer = lecturerOverrides[original.key];
+        const destination = reviewDestination(
+          original,
+          activeCompanies,
+          companyOnly,
+          preferredOrganisationId,
+          destinations[original.key],
+        );
+        const override = lecturerOverrides[original.key];
+        const lecturerNeedsReview = Boolean(
+          override && override.company !== destination.destination,
+        );
         const entry =
-          lecturer && originalOffer?.audience === "company"
+          override &&
+          !lecturerNeedsReview &&
+          originalOffer?.audience === "company"
             ? {
                 ...original,
                 packageData: {
                   ...original.packageData,
                   offer: {
                     ...originalOffer,
-                    assignee: lecturer,
+                    assignee: override.account,
                   },
                 },
               }
@@ -317,15 +329,10 @@ export function CourseJsonBatchReview({
           entry,
           sourceAssignee: originalOffer?.assignee ?? null,
           review: {
-            ...reviewDestination(
-              entry,
-              activeCompanies,
-              companyOnly,
-              preferredOrganisationId,
-              destinations[entry.key],
-            ),
+            ...destination,
             rejection,
             publishIssue,
+            lecturerNeedsReview,
             total,
           },
         };
@@ -495,7 +502,9 @@ export function CourseJsonBatchReview({
   );
 
   const withPublish = available.filter(
-    ({ entry, review }) => !entry.packageData.offer || !review.publishIssue,
+    ({ entry, review }) =>
+      !entry.packageData.offer ||
+      (!review.publishIssue && !review.lecturerNeedsReview),
   );
   const publishCount = withPublish.filter(
     ({ entry }) => entry.packageData.offer,
@@ -652,23 +661,23 @@ export function CourseJsonBatchReview({
     }));
   }
 
-  /** Apply only the reviewed account and group, retaining each row's original source assignment. */
+  /** Scope the selection to each reviewed company and retain the original file fallback. */
   function setInternalLecturer(
-    keys: readonly string[],
+    targets: readonly { key: string; company: string }[],
     account: CourseJsonLecturerAccount | undefined,
   ) {
     if (!mayPublish || running) return;
     setLecturerOverrides((previous) => {
       const next = { ...previous };
-      for (const key of keys) {
-        if (account) next[key] = account;
+      for (const { key, company } of targets) {
+        if (account) next[key] = { account, company };
         else delete next[key];
       }
       return next;
     });
-    const failedKeys = keys.filter(
-      (key) => plan[key] && isAssignmentRejection(outcomes[key]),
-    );
+    const failedKeys = targets
+      .map(({ key }) => key)
+      .filter((key) => plan[key] && isAssignmentRejection(outcomes[key]));
     if (failedKeys.length) reviewCurrentMatch(failedKeys);
   }
 
@@ -878,7 +887,11 @@ export function CourseJsonBatchReview({
                 })}
                 onSelect={(account) =>
                   setInternalLecturer(
-                    lecturerRows.map(({ entry }) => entry.key),
+                    lecturerRows.flatMap(({ entry, review }) =>
+                      review?.valid
+                        ? [{ key: entry.key, company: review.destination }]
+                        : [],
+                    ),
                     account,
                   )
                 }
@@ -970,7 +983,7 @@ export function CourseJsonBatchReview({
         {running && <p role="status">{t("importing")}</p>}
       </header>
       <ol className="course-json-batch-list" aria-label={t("batchFiles")}>
-        {reviewed.map(({ entry, review }) => {
+        {reviewed.map(({ entry, review, sourceAssignee }) => {
           const { key, name } = entry;
           const attempt = plan[key];
           const outcome = outcomes[key];
@@ -1031,18 +1044,25 @@ export function CourseJsonBatchReview({
                       {money(review.total.total, review.total.currency, locale)}
                     </p>
                   )}
-                  {entry.packageData.offer?.assignee && mayPublish && (
-                    <p>
-                      {t(
-                        lecturerOverrides[key]
-                          ? "batchSelectedAssignee"
-                          : "batchFileAssignee",
-                        {
-                          name: entry.packageData.offer.assignee.display_name,
-                        },
-                      )}
+                  {review.lecturerNeedsReview && (
+                    <p className="course-json-batch-error">
+                      {t("batchLecturerCompanyChanged")}
                     </p>
                   )}
+                  {entry.packageData.offer?.assignee &&
+                    mayPublish &&
+                    !review.lecturerNeedsReview && (
+                      <p>
+                        {t(
+                          lecturerOverrides[key]
+                            ? "batchSelectedAssignee"
+                            : "batchFileAssignee",
+                          {
+                            name: entry.packageData.offer.assignee.display_name,
+                          },
+                        )}
+                      </p>
+                    )}
                   {!attempt && (
                     <>
                       <Field
@@ -1221,13 +1241,36 @@ export function CourseJsonBatchReview({
                               review.valid ? [review.destination] : []
                             }
                             blocked={!review.valid}
-                            selected={lecturerOverrides[key]}
+                            selected={
+                              review.lecturerNeedsReview
+                                ? undefined
+                                : lecturerOverrides[key]?.account
+                            }
+                            hasSourceLecturer={Boolean(sourceAssignee)}
                             disabled={!online || running}
                             onSelect={(account) =>
-                              setInternalLecturer([key], account)
+                              setInternalLecturer(
+                                [{ key, company: review.destination }],
+                                account,
+                              )
                             }
                           />
                         )}
+                      {review.lecturerNeedsReview && (
+                        <Button
+                          type="button"
+                          variant="secondary"
+                          disabled={running}
+                          onClick={() =>
+                            setInternalLecturer(
+                              [{ key, company: review.destination }],
+                              undefined,
+                            )
+                          }
+                        >
+                          {t("batchResetTargetLecturer")}
+                        </Button>
+                      )}
                       <Preview name={name} packageData={entry.packageData} />
                     </div>
                   )}

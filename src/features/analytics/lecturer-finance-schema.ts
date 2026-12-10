@@ -25,6 +25,50 @@ const bucket = z.object({
   currencies: z.array(currency).max(currencyCodes.length),
 });
 
+const instant = z.iso.datetime({ offset: true });
+const assignmentCursor = z.object({ at: instant, claim_id: z.uuid() });
+const assignment = z.object({
+  claim_id: z.uuid(),
+  job_id: z.uuid().nullable(),
+  title: z.string(),
+  starts_at: instant,
+  ends_at: instant,
+  sessions: count,
+  teaching_minutes: z.number().nonnegative(),
+  state: z.enum(["upcoming", "in_progress", "completed"]),
+  currency: z.enum(currencyCodes),
+  confirmed_fee: amount,
+  gross: amount.nullable(),
+  platform: amount.nullable(),
+  company_internal: z.boolean(),
+  fee_in_period: z.boolean(),
+});
+
+/** A bounded page carries the complete selection summary on its first request only. */
+export const staffLecturerFinanceAssignmentPageSchema = z.object({
+  items: z.array(assignment).max(60),
+  next_cursor: assignmentCursor.nullable(),
+  summary: z
+    .object({
+      assignments: count,
+      upcoming: count,
+      in_progress: count,
+      completed: count,
+      currencies: z
+        .array(
+          currency.pick({
+            currency: true,
+            confirmed_fee: true,
+            gross: true,
+            platform: true,
+            missing_gross: true,
+          }),
+        )
+        .max(currencyCodes.length),
+    })
+    .nullable(),
+});
+
 export const staffLecturerFinanceAccountsSchema = z.array(account).max(50);
 export const staffLecturerFinanceReportSchema = z.object({
   lecturer: account,
@@ -40,6 +84,13 @@ export const staffLecturerFinanceReportSchema = z.object({
 export type StaffLecturerFinanceAccount = z.infer<typeof account>;
 export type StaffLecturerFinanceReport = z.infer<
   typeof staffLecturerFinanceReportSchema
+>;
+export type StaffLecturerFinanceAssignment = z.infer<typeof assignment>;
+export type StaffLecturerFinanceAssignmentCursor = z.infer<
+  typeof assignmentCursor
+>;
+export type StaffLecturerFinanceAssignmentPage = z.infer<
+  typeof staffLecturerFinanceAssignmentPageSchema
 >;
 
 /** Apply current client capabilities to the admitted report before displaying or releasing it. */
@@ -65,5 +116,26 @@ export function visibleLecturerFinance(
       ...redact(month),
       month: month.month,
     })),
+  };
+}
+
+/** Apply current client capabilities to both named assignments and their per-currency summary. */
+export function visibleLecturerFinanceAssignments(
+  page: StaffLecturerFinanceAssignmentPage,
+  allowGross: boolean,
+): StaffLecturerFinanceAssignmentPage {
+  if (allowGross) return page;
+  return {
+    ...page,
+    items: page.items.map((item) => ({ ...item, gross: null, platform: null })),
+    summary: page.summary && {
+      ...page.summary,
+      currencies: page.summary.currencies.map((entry) => ({
+        ...entry,
+        gross: null,
+        platform: null,
+        missing_gross: null,
+      })),
+    },
   };
 }

@@ -19,6 +19,7 @@ export function CourseJsonLecturerPicker({
   selected,
   blocked,
   disabled,
+  hasSourceLecturer = true,
   applyLabel,
   onSelect,
 }: {
@@ -28,6 +29,7 @@ export function CourseJsonLecturerPicker({
   selected?: CourseJsonLecturerAccount;
   blocked?: boolean;
   disabled: boolean;
+  hasSourceLecturer?: boolean;
   applyLabel?: string;
   onSelect: (account: CourseJsonLecturerAccount | undefined) => void;
 }) {
@@ -84,7 +86,11 @@ export function CourseJsonLecturerPicker({
             onChange={(event) => choose(event.target.value)}
           >
             <option value="">
-              {t(applyLabel ? "batchChooseLecturer" : "batchLecturerFromFile")}
+              {t(
+                !applyLabel && hasSourceLecturer
+                  ? "batchLecturerFromFile"
+                  : "batchChooseLecturer",
+              )}
             </option>
             {unavailable && (
               <option value={selected.account_id} disabled>

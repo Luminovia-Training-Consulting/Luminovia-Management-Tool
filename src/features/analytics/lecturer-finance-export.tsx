@@ -7,16 +7,21 @@ import { Button } from "../../components/ui/button";
 import { saveBlob } from "../../lib/blob-download";
 import { csvCell } from "../../lib/csv";
 import { useOnline } from "../../lib/online";
-import { readStaffLecturerFinanceReport } from "./lecturer-finance-api";
+import {
+  readAllStaffLecturerFinanceAssignments,
+  readStaffLecturerFinanceReport,
+} from "./lecturer-finance-api";
 import {
   visibleLecturerFinance,
+  visibleLecturerFinanceAssignments,
+  type StaffLecturerFinanceAssignmentPage,
   type StaffLecturerFinanceReport,
 } from "./lecturer-finance-schema";
 import type { AnalyticsPeriod } from "./period";
 import { useFinanceReportExport } from "./use-finance-report-export";
 import "./lecturer-finance-i18n";
 
-const schemaVersion = "luminovia.lecturer-finance/1";
+const schemaVersion = "luminovia.lecturer-finance/2";
 const financialColumns = [
   "confirmed_fee",
   "invoiced",
@@ -25,6 +30,16 @@ const financialColumns = [
   "invoice_count",
 ] as const;
 const grossColumns = ["gross", "platform", "missing_gross"] as const;
+const assignmentColumns = [
+  "claim_id",
+  "job_id",
+  "title",
+  "starts_at",
+  "ends_at",
+  "state",
+  "company_internal",
+  "fee_in_period",
+] as const;
 type Format = "csv" | "json";
 
 /** Preserve verified decimal values as numbers in spreadsheets, even for negative cash flows. */
@@ -33,10 +48,11 @@ function exactQuantity(value: string | number | null) {
   return /^-?\d+(?:\.\d+)?$/.test(text) ? `"${text}"` : '""';
 }
 
-/** Distinct row types keep activity totals out of repeated per-currency rows. */
+/** Use distinct row types for report totals, periodic currencies and named assignments. */
 function financeCsv(
   report: StaffLecturerFinanceReport,
   period: AnalyticsPeriod,
+  assignments: StaffLecturerFinanceAssignmentPage["items"],
 ) {
   const columns = report.can_gross
     ? [...financialColumns, ...grossColumns]
@@ -55,6 +71,7 @@ function financeCsv(
     "sessions",
     "teaching_minutes",
     ...columns,
+    ...assignmentColumns,
   ]
     .map(csvCell)
     .join(",");
@@ -67,6 +84,7 @@ function financeCsv(
     report.time_zone,
   ].map(csvCell);
   const rows = [header];
+  const noAssignment = assignmentColumns.map(() => '""');
   const append = (
     bucket: StaffLecturerFinanceReport["totals"],
     month?: string,
@@ -81,6 +99,7 @@ function financeCsv(
           exactQuantity,
         ),
         ...columns.map(() => '""'),
+        ...noAssignment,
       ].join(","),
     );
     for (const entry of bucket.currencies) {
@@ -96,12 +115,34 @@ function financeCsv(
           '""',
           '""',
           ...columns.map((column) => exactQuantity(entry[column])),
+          ...noAssignment,
         ].join(","),
       );
     }
   };
   append(report.totals);
   for (const month of report.months) append(month, month.month);
+  for (const item of assignments) {
+    rows.push(
+      [
+        ...identity,
+        ...["assignment", "", item.currency].map(csvCell),
+        '""',
+        exactQuantity(item.sessions),
+        exactQuantity(item.teaching_minutes),
+        ...columns.map((column) =>
+          exactQuantity(
+            column === "confirmed_fee" ||
+              column === "gross" ||
+              column === "platform"
+              ? item[column]
+              : null,
+          ),
+        ),
+        ...assignmentColumns.map((column) => csvCell(item[column])),
+      ].join(","),
+    );
+  }
   return "\uFEFF" + rows.join("\r\n");
 }
 
@@ -122,25 +163,38 @@ export function LecturerFinanceExport({
   const { t } = useTranslation("lecturerFinance");
   const online = useOnline();
   const [deliveryFailed, setDeliveryFailed] = useState(false);
-  const download = useFinanceReportExport(actor, boundary, async (access) =>
-    visibleLecturerFinance(
-      await readStaffLecturerFinanceReport(lecturer, period, access),
-      allowGross,
-    ),
-  );
+  const download = useFinanceReportExport(actor, boundary, async (access) => {
+    const [freshReport, assignments] = await Promise.all([
+      readStaffLecturerFinanceReport(lecturer, period, access),
+      readAllStaffLecturerFinanceAssignments(lecturer, period, access),
+    ]);
+    const report = visibleLecturerFinance(freshReport, allowGross);
+    return {
+      report,
+      assignments: visibleLecturerFinanceAssignments(
+        assignments,
+        report.can_gross,
+      ),
+    };
+  });
 
   function startExport(format: Format) {
     setDeliveryFailed(false);
-    download.start(format, (report) => {
+    download.start(format, ({ report, assignments: { items, summary } }) => {
       try {
         const json = format === "json";
         const content = json
           ? JSON.stringify(
-              { schema_version: schemaVersion, period, report },
+              {
+                schema_version: schemaVersion,
+                period,
+                report,
+                assignments: { items, summary },
+              },
               null,
               2,
             ) + "\n"
-          : financeCsv(report, period);
+          : financeCsv(report, period, items);
         saveBlob(
           new Blob([content], {
             type: json ? "application/json" : "text/csv;charset=utf-8",

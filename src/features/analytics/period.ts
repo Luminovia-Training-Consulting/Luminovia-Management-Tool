@@ -45,6 +45,7 @@ export const analyticsPresets = [
   "around",
   "historyYear",
   "nextQuarter",
+  "nextCalendarYear",
 ] as const;
 export const staffAnalyticsPresets = ["yearToDate", "previousQuarter"] as const;
 export type AnalyticsPreset =
@@ -56,6 +57,7 @@ export function analyticsPreset(
 ): AnalyticsPeriod {
   const month = now.startOf("month");
   const quarter = now.startOf("quarter");
+  const nextYear = now.startOf("year").plus({ years: 1 });
   const ranges = {
     around: [
       month.minus({ months: 5 }),
@@ -63,6 +65,7 @@ export function analyticsPreset(
     ],
     historyYear: [month.minus({ months: 11 }), now],
     nextQuarter: [now, now.plus({ days: 89 })],
+    nextCalendarYear: [nextYear, nextYear.endOf("year")],
     yearToDate: [now.startOf("year"), now],
     previousQuarter: [
       quarter.minus({ quarters: 1 }),

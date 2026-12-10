@@ -630,6 +630,7 @@ test("combined filters find a real job, claim confirms all five sessions and imm
     expect((storedJob as {status?: string} | null)?.status).toBe("filled");
 
     // From the confirmed job the action opens this exact assignment's draft.
+    await page.locator("summary").filter({hasText: /^Auftragsänderungen$/}).click();
     await page.locator(".changes-linked").getByRole("link", {
         name: "Änderungsantrag erstellen", exact: true,
     }).click();

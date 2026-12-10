@@ -1,7 +1,7 @@
 /** Protect forecast calendar boundaries while keeping ordinary finance periods bounded. */
 import { DateTime } from "luxon";
 import { expect, it } from "vitest";
-import { forecastPeriod } from "./period";
+import { analyticsPreset, analyticsUntil, forecastPeriod } from "./period";
 import {
   financePeriodSchema,
   forecastPeriodSchema,
@@ -31,3 +31,15 @@ it("allows a leap-year forecast without widening the ordinary finance period", (
       .success,
   ).toBe(true);
 });
+
+it.each([2027, 2028])(
+  "selects every calendar day of %i for analytics",
+  (year) => {
+    const period = analyticsPreset(
+      "nextCalendarYear",
+      DateTime.fromISO(`${year - 1}-12-10T14:02:00`, { zone: "Europe/Berlin" }),
+    );
+    expect(period).toEqual({ from: `${year}-01-01`, through: `${year}-12-31` });
+    expect(analyticsUntil(period)).toBe(`${year + 1}-01-01`);
+  },
+);

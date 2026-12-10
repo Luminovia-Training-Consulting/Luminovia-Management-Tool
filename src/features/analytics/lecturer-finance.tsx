@@ -1,22 +1,31 @@
 /** Department-level access is checked by FinanceWorkspace. Native reads authorise each report. */
-import { useEffect, useState, type FormEvent, type ReactNode } from "react";
-import { useQuery } from "@tanstack/react-query";
+import {
+  useEffect,
+  useMemo,
+  useState,
+  type FormEvent,
+  type ReactNode,
+} from "react";
+import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { DateTime } from "luxon";
 import { Link } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import { ErrorState, Field, Loading, Notice } from "../../components/common";
 import { Button } from "../../components/ui/button";
-import { money, validZone } from "../../lib/dates";
+import { dateTimeRange, money, validZone } from "../../lib/dates";
 import { useOnline } from "../../lib/online";
 import { profileQuery } from "../../lib/queries";
+import { canRetryNextPage } from "../../lib/paged-read";
 import { ChartKey, LineChart, type ChartSeries } from "./charts";
 import {
   staffLecturerFinanceAccountsQuery,
+  staffLecturerFinanceAssignmentsQuery,
   staffLecturerFinanceReportQuery,
 } from "./lecturer-finance-api";
 import { LecturerFinanceExport } from "./lecturer-finance-export";
 import {
   visibleLecturerFinance,
+  visibleLecturerFinanceAssignments,
   type StaffLecturerFinanceAccount,
   type StaffLecturerFinanceReport,
 } from "./lecturer-finance-schema";
@@ -242,6 +251,192 @@ function LecturerFinanceData({
   );
 }
 
+/** Load named assignment pages independently of monthly reporting and keep their money basis explicit. */
+function LecturerFinanceAssignments({
+  actor,
+  lecturer,
+  period,
+  zone,
+  allowGross,
+}: {
+  actor: string;
+  lecturer: string;
+  period: AnalyticsPeriod;
+  zone: string;
+  allowGross: boolean;
+}) {
+  const { t, i18n } = useTranslation("lecturerFinance");
+  const assignments = useInfiniteQuery(
+    staffLecturerFinanceAssignmentsQuery(actor, lecturer, period),
+  );
+  // A denied refresh supersedes retained pages. A transient next-page error
+  // leaves prior records available while the viewer retries that page.
+  const retryNext = canRetryNextPage(assignments);
+  const unavailable = assignments.isError && !retryNext;
+  const pages = useMemo(
+    () =>
+      unavailable
+        ? []
+        : (assignments.data?.pages.map((page) =>
+            visibleLecturerFinanceAssignments(page, allowGross),
+          ) ?? []),
+    [assignments.data, allowGross, unavailable],
+  );
+  const summary = pages[0]?.summary;
+  const items = pages.flatMap((page) => page.items);
+  const locale = i18n.resolvedLanguage ?? i18n.language;
+  const number = new Intl.NumberFormat(locale);
+  const hours = new Intl.NumberFormat(locale, {
+    style: "unit",
+    unit: "hour",
+    maximumFractionDigits: 2,
+  });
+  const moneyText = (value: string, currency: string) =>
+    money(Number(value), currency, locale);
+
+  return (
+    <section className="panel" aria-labelledby="lecturer-assignment-title">
+      <h3 id="lecturer-assignment-title">{t("assignmentDetails")}</h3>
+      {assignments.isPending && <Loading />}
+      {unavailable && <ErrorState retry={() => void assignments.refetch()} />}
+      {summary && (
+        <>
+          <p className="analytics-muted">{t("assignmentBasis")}</p>
+          <div className="lecturer-finance-assignment-counts">
+            <Totals
+              items={[
+                {
+                  label: t("assignmentCount"),
+                  value: number.format(summary.assignments),
+                },
+                {
+                  label: t("upcoming"),
+                  value: number.format(summary.upcoming),
+                },
+                {
+                  label: t("in_progress"),
+                  value: number.format(summary.in_progress),
+                },
+                {
+                  label: t("completed"),
+                  value: number.format(summary.completed),
+                },
+              ]}
+            />
+          </div>
+          {summary.currencies.map((entry) => (
+            <Totals
+              key={entry.currency}
+              items={[
+                {
+                  label: t("assignmentFeeTotal", { currency: entry.currency }),
+                  value: moneyText(entry.confirmed_fee, entry.currency),
+                },
+                ...(entry.gross === null
+                  ? []
+                  : [
+                      {
+                        label: t("gross"),
+                        value: moneyText(entry.gross, entry.currency),
+                      },
+                    ]),
+                ...(entry.platform === null
+                  ? []
+                  : [
+                      {
+                        label: t("platform"),
+                        value: moneyText(entry.platform, entry.currency),
+                      },
+                    ]),
+                ...(entry.missing_gross
+                  ? [
+                      {
+                        label: t("missingGross"),
+                        value: number.format(entry.missing_gross),
+                      },
+                    ]
+                  : []),
+              ]}
+            />
+          ))}
+        </>
+      )}
+      {assignments.isSuccess && !items.length && (
+        <Notice>{t("emptyAssignments")}</Notice>
+      )}
+      {items.length > 0 && (
+        <ul className="lecturer-finance-assignment-list">
+          {items.map((item) => (
+            <li key={item.claim_id}>
+              <div className="analytics-section-heading">
+                <h4>
+                  {item.job_id ? (
+                    <Link className="text-link" to={`/jobs/${item.job_id}`}>
+                      {item.title}
+                    </Link>
+                  ) : (
+                    item.title
+                  )}
+                </h4>
+                <span className="badge">{t(item.state)}</span>
+              </div>
+              <p>{dateTimeRange(item.starts_at, item.ends_at, locale, zone)}</p>
+              <p className="analytics-muted">
+                {t("translation:sessionCount", { count: item.sessions })} ·{" "}
+                {hours.format(item.teaching_minutes / 60)}
+              </p>
+              {item.company_internal ? (
+                <p>{t("internalBilling")}</p>
+              ) : (
+                <>
+                  <dl className="lecturer-finance-assignment-amounts">
+                    <div>
+                      <dt>{t("assignmentFee")}</dt>
+                      <dd>{moneyText(item.confirmed_fee, item.currency)}</dd>
+                    </div>
+                    {item.gross !== null && (
+                      <div>
+                        <dt>{t("gross")}</dt>
+                        <dd>{moneyText(item.gross, item.currency)}</dd>
+                      </div>
+                    )}
+                    {item.platform !== null && (
+                      <div>
+                        <dt>{t("platform")}</dt>
+                        <dd>{moneyText(item.platform, item.currency)}</dd>
+                      </div>
+                    )}
+                  </dl>
+                  {!item.fee_in_period && (
+                    <p className="analytics-muted">{t("outsidePeriodFee")}</p>
+                  )}
+                </>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+      {retryNext && (
+        <ErrorState retry={() => void assignments.fetchNextPage()} />
+      )}
+      {!unavailable && !retryNext && assignments.hasNextPage && (
+        <Button
+          type="button"
+          variant="secondary"
+          disabled={assignments.isFetching}
+          onClick={() => void assignments.fetchNextPage()}
+        >
+          {t(
+            assignments.isFetchingNextPage
+              ? "loadingAssignments"
+              : "moreAssignments",
+          )}
+        </Button>
+      )}
+    </section>
+  );
+}
+
 /** Load the account picker on entry and request financial data only for an explicitly selected account. */
 export default function LecturerFinance({
   actor,
@@ -261,7 +456,7 @@ export default function LecturerFinance({
   const profile = useQuery({ ...profileQuery(actor), enabled: false });
   const [search, setSearch] = useState("");
   const [account, setAccount] = useState<StaffLecturerFinanceAccount>();
-  const [preset, setPreset] = useState<AnalyticsPreset>("yearToDate");
+  const [preset, setPreset] = useState<AnalyticsPreset>("around");
   const [customPeriod, setCustomPeriod] = useState<AnalyticsPeriod | null>(
     null,
   );
@@ -433,16 +628,28 @@ export default function LecturerFinance({
             )}
           </div>
           {hasData ? (
-            <div className="lecturer-finance-basis analytics-muted">
-              <p>{t("basisTeaching")}</p>
-              <p>{t("basisInvoices")}</p>
-              <p>{t("basisCash")}</p>
-              {report.data.can_gross && <p>{t("basisGross")}</p>}
-            </div>
+            <details className="analytics-data">
+              <summary>{t("reportBasis")}</summary>
+              <div className="lecturer-finance-basis analytics-muted">
+                <p>{t("basisTeaching")}</p>
+                <p>{t("basisInvoices")}</p>
+                <p>{t("basisCash")}</p>
+                {report.data.can_gross && <p>{t("basisGross")}</p>}
+              </div>
+            </details>
           ) : (
             <Notice>{t("emptyReport")}</Notice>
           )}
         </section>
+      )}
+      {account && (
+        <LecturerFinanceAssignments
+          actor={actor}
+          lecturer={account.id}
+          period={period}
+          zone={report.data?.time_zone ?? profileZone}
+          allowGross={allowGross}
+        />
       )}
       {report.isSuccess && hasData && (
         <LecturerFinanceData

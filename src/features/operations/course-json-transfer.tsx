@@ -24,6 +24,10 @@ import {
   downloadCourseJsonSchema,
 } from "./course-json-download";
 import {
+  CourseJsonLecturerPicker,
+  type CourseJsonLecturerAccount,
+} from "./course-json-lecturer-picker";
+import {
   CourseJsonValidationError,
   companyCourseJsonRejection,
   courseJsonExampleKinds,
@@ -125,6 +129,10 @@ function CourseJsonImportDialog({
   const [confirmedCompany, setConfirmedCompany] = useState<string>();
   const [publish, setPublish] = useState(false);
   const [assign, setAssign] = useState(false);
+  const [lecturerOverride, setLecturerOverride] = useState<{
+    company: string;
+    account: CourseJsonLecturerAccount;
+  }>();
   const [attempt, setAttempt] = useState<ImportAttempt>();
   const [existing, setExisting] = useState<{
     fingerprint: string;
@@ -183,8 +191,8 @@ function CourseJsonImportDialog({
     ? exampleKind
     : "course";
   const source = readFile.data;
-  const offer = source?.packageData.offer;
-  const recorded = offer?.publication === "recorded";
+  const sourceOffer = source?.packageData.offer;
+  const recorded = sourceOffer?.publication === "recorded";
   const companyRejection =
     companyOnly && source
       ? companyCourseJsonRejection(source.packageData)
@@ -207,6 +215,17 @@ function CourseJsonImportDialog({
   const selectedCompany = attempt
     ? (attempt.organisationId ?? withoutCompany)
     : destination || companyDestination?.id || suggestedCompany?.id || "";
+  const canChooseLecturer =
+    !companyOnly && canManageOffers && sourceOffer?.audience === "company";
+  const selectedLecturer =
+    canChooseLecturer && lecturerOverride?.company === selectedCompany
+      ? lecturerOverride.account
+      : undefined;
+  const offer =
+    attempt?.packageData.offer ??
+    (selectedLecturer && sourceOffer
+      ? { ...sourceOffer, assignee: selectedLecturer }
+      : sourceOffer);
   const courseFile = files.some(
     ({ audience }) => !["job_before", "job_after"].includes(audience),
   );
@@ -334,6 +353,7 @@ function CourseJsonImportDialog({
     setConfirmedCompany(undefined);
     setPublish(false);
     setAssign(false);
+    setLecturerOverride(undefined);
     setAttempt(undefined);
     setExisting(undefined);
     setCopyChoice(undefined);
@@ -379,7 +399,9 @@ function CourseJsonImportDialog({
   function startImport() {
     if (!source || !canApply || busy) return;
     const input = attempt ?? {
-      packageData: source.packageData,
+      packageData: selectedLecturer
+        ? { ...source.packageData, offer }
+        : source.packageData,
       organisationId:
         selectedCompany === withoutCompany ? null : selectedCompany,
       publish: recorded || publish,
@@ -636,6 +658,8 @@ function CourseJsonImportDialog({
                       setDestination(event.target.value);
                       setConfirmedCompany(undefined);
                       setCopyChoice(undefined);
+                      setLecturerOverride(undefined);
+                      setAssign(false);
                     }}
                     disabled={busy || Boolean(attempt)}
                   >
@@ -709,6 +733,27 @@ function CourseJsonImportDialog({
                       <span>{t("batchCreateCopy")}</span>
                     </label>
                   </div>
+                )}
+                {canChooseLecturer && (
+                  <CourseJsonLecturerPicker
+                    key={selectedCompany}
+                    id={`${prefix}-lecturer`}
+                    actor={session.user.id}
+                    organisationIds={destinationValid ? [selectedCompany] : []}
+                    selected={selectedLecturer}
+                    hasSourceLecturer={Boolean(sourceOffer?.assignee)}
+                    blocked={!destinationValid}
+                    disabled={!online || busy || Boolean(attempt)}
+                    onSelect={(account) => {
+                      setLecturerOverride(
+                        account
+                          ? { company: selectedCompany, account }
+                          : undefined,
+                      );
+                      setConfirmedCompany(undefined);
+                      setAssign(false);
+                    }}
+                  />
                 )}
                 {recorded && <p>{t("recordedHelp")}</p>}
                 {offer && canManageOffers && !recorded && (

@@ -30,6 +30,7 @@ const labels = {
   around: ["Vergangenheit und Vorschau", "History and outlook"],
   historyYear: ["Letzte 12 Monate bis heute", "Last 12 months to date"],
   nextQuarter: ["Nächste 90 Tage", "Next 90 days"],
+  nextCalendarYear: ["Nächstes Kalenderjahr", "Next calendar year"],
   yearToDate: ["Dieses Jahr bis heute", "Year to date"],
   previousQuarter: [
     "Letztes abgeschlossenes Quartal",

@@ -220,6 +220,7 @@ it("refuses a company upload that contains lecturer assignment or linked work", 
 
 it("preselects an exact company match but separately confirms publication and lecturer assignment", async () => {
   const onRouteClose = vi.fn();
+  roster.mockResolvedValue({ members: [selectedLecturer] });
   api.importCourseJsonPackage
     .mockRejectedValueOnce(new Error("response not delivered"))
     .mockResolvedValueOnce({
@@ -250,6 +251,11 @@ it("preselects an exact company match but separately confirms publication and le
   expect(
     screen.getByRole("combobox", { name: "Destination company" }),
   ).toHaveValue(company.id);
+  const account = screen.getByLabelText("Destination lecturer account");
+  await within(account).findByRole("option", {
+    name: selectedLecturer.display_name,
+  });
+  fireEvent.change(account, { target: { value: selectedLecturer.id } });
   const publish = screen.getByRole("checkbox", {
     name: /Publish assignment on import/,
   });
@@ -266,7 +272,7 @@ it("preselects an exact company match but separately confirms publication and le
   fireEvent.click(review);
   fireEvent.click(publish);
   const assign = screen.getByRole("checkbox", {
-    name: /Assign Example Lecturer directly/,
+    name: /Assign Selected Lecturer directly/,
   });
   expect(assign).not.toBeChecked();
   expect(review).not.toBeChecked();
@@ -288,8 +294,19 @@ it("preselects an exact company match but separately confirms publication and le
     publish: true,
     assign: true,
     requestId: expect.any(String),
+    packageData: {
+      offer: {
+        assignee: {
+          account_id: selectedLecturer.id,
+          display_name: selectedLecturer.display_name,
+        },
+      },
+    },
   });
-  expect(second.requestId).toBe(first.requestId);
+  expect(second).toMatchObject({
+    requestId: first.requestId,
+    packageData: first.packageData,
+  });
   expect(screen.getByRole("link", { name: "Open assignment" })).toHaveAttribute(
     "href",
     "/jobs/new-offer",
@@ -597,6 +614,82 @@ it("applies a destination to unresolved files and selects an account common to t
         input.packageData.offer.assignee.account_id === selectedLecturer.id,
     ),
   ).toBe(true);
+});
+
+/** Review the moved file independently while preserving the original company assignment. */
+it("keeps an unchanged company ready when another file needs a new lecturer selection", async () => {
+  roster.mockImplementation(async (organisation: string) => ({
+    members: [
+      organisation === batchCompany.id ? selectedLecturer : detailLecturer,
+    ],
+  }));
+  read.mockImplementation(async (file: File) => ({
+    ...packageData,
+    course: { title: file.name },
+  }));
+  api.importCourseJsonPackage.mockResolvedValue(batchSuccess);
+  mount(
+    <CourseJsonImportTool
+      session={session}
+      organisations={[batchCompany, anotherBatchCompany]}
+      canManageOffers
+    />,
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Import JSON" }));
+  selectBatch("moved.json", "unchanged.json");
+  const groupAccount = await screen.findByLabelText(
+    "Destination lecturer account for multiple files",
+  );
+  await within(groupAccount).findByRole("option", {
+    name: selectedLecturer.display_name,
+  });
+  fireEvent.change(groupAccount, { target: { value: selectedLecturer.id } });
+  fireEvent.click(
+    screen.getByRole("button", { name: "Apply account to selected files (2)" }),
+  );
+
+  const moved = within(screen.getByRole("listitem", { name: "moved.json" }));
+  fireEvent.change(moved.getByLabelText("Destination company"), {
+    target: { value: anotherBatchCompany.id },
+  });
+  expect(moved.getByText(/The destination company changed/)).toBeVisible();
+  fireEvent.click(
+    await screen.findByRole("button", { name: "Import and assign lecturers" }),
+  );
+  await waitFor(() =>
+    expect(api.importCourseJsonPackage).toHaveBeenCalledTimes(1),
+  );
+  expect(api.importCourseJsonPackage.mock.calls[0][0]).toMatchObject({
+    organisationId: batchCompany.id,
+    packageData: {
+      course: { title: "unchanged.json" },
+      offer: { assignee: { account_id: selectedLecturer.id } },
+    },
+  });
+
+  fireEvent.click(moved.getByRole("button", { name: "Review file details" }));
+  const rowAccount = moved.getByLabelText("Destination lecturer account");
+  await within(rowAccount).findByRole("option", {
+    name: detailLecturer.display_name,
+  });
+  expect(rowAccount).toHaveValue("");
+  fireEvent.change(rowAccount, { target: { value: detailLecturer.id } });
+  expect(
+    moved.queryByText(/The destination company changed/),
+  ).not.toBeInTheDocument();
+  fireEvent.click(
+    await screen.findByRole("button", { name: "Import and assign lecturers" }),
+  );
+  await waitFor(() =>
+    expect(api.importCourseJsonPackage).toHaveBeenCalledTimes(2),
+  );
+  expect(api.importCourseJsonPackage.mock.calls[1][0]).toMatchObject({
+    organisationId: anotherBatchCompany.id,
+    packageData: {
+      course: { title: "moved.json" },
+      offer: { assignee: { account_id: detailLecturer.id } },
+    },
+  });
 });
 
 it("keeps independent lecturer groups and applies a different account in one file's details", async () => {
