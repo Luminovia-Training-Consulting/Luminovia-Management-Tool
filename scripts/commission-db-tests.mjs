@@ -82,7 +82,7 @@ const rows = (id, fn, args = [], aal) =>
         aal,
     ).then(JSON.parse);
 const admin = randomUUID(),
-    owner = randomUUID(),
+    peerAdmin = randomUUID(),
     management = randomUUID(),
     client = randomUUID(),
     otherClient = randomUUID(),
@@ -194,7 +194,7 @@ try {
             );
     });
     await sql(
-        `insert into auth.users(id) values ${[admin, owner, management, client, otherClient, lecturer, customLecturer, senior, ...candidates].map((id) => `('${id}')`).join(",")};insert into public.user_roles(user_id,role) values('${admin}','admin'),('${owner}','owner'),('${management}','management'),('${client}','client'),('${otherClient}','client'),('${lecturer}','lecturer'),('${customLecturer}','lecturer'),('${senior}','senior_lecturer'),${candidates.map((id) => `('${id}','lecturer')`).join(",")};insert into public.organisations(id,name) values('${org}','Fictional customer A'),('${otherOrg}','Fictional customer B');update public.profiles set display_name='Fictional safe name';`,
+        `insert into auth.users(id) values ${[admin, peerAdmin, management, client, otherClient, lecturer, customLecturer, senior, ...candidates].map((id) => `('${id}')`).join(",")};insert into public.user_roles(user_id,role) values('${admin}','admin'),('${peerAdmin}','admin'),('${management}','management'),('${client}','client'),('${otherClient}','client'),('${lecturer}','lecturer'),('${customLecturer}','lecturer'),('${senior}','senior_lecturer'),${candidates.map((id) => `('${id}','lecturer')`).join(",")};insert into public.organisations(id,name) values('${org}','Fictional customer A'),('${otherOrg}','Fictional customer B');update public.profiles set display_name='Fictional safe name';`,
     );
     assert.deepEqual(parseCommissionAccess(await value(admin, "commission_access")), {
         can_manage_gross: true,
@@ -211,9 +211,9 @@ try {
     );
     await value(admin, "configure_compensation_policy", [31, 73, 0], "aal1");
     await check(
-        "Owner inherits administrative capabilities while management/senior never receive private gross access",
+        "Administrators retain private gross access while management and senior lecturers are denied",
         async () => {
-            for (const who of [admin, owner]) {
+            for (const who of [admin, peerAdmin]) {
                 const permissions = JSON.parse(
                     await actor(
                         who,
@@ -259,7 +259,7 @@ try {
                 "aal1",
             );
             await value(
-                owner,
+                peerAdmin,
                 "manage_client_organisation",
                 [otherClient, otherOrg, false],
                 "aal1",
@@ -419,7 +419,7 @@ try {
                     /gross|commission|platform/.test(k),
                 ),
             );
-            const report = (await rows(owner, "commission_report", [], "aal1")).find(
+            const report = (await rows(peerAdmin, "commission_report", [], "aal1")).find(
                 (x) => x.job_id === job,
             );
             assert.equal(Number(report.gross_total_amount), 100.01);
@@ -458,7 +458,7 @@ try {
     await check(
         "Commission changes before acceptance require fresh terms and clients see final own-org gross only",
         async () => {
-            await value(owner, "set_job_commission", [job, 120, 120, null], "aal1");
+            await value(peerAdmin, "set_job_commission", [job, 120, 120, null], "aal1");
             assert.equal((await claim(lecturer, job, 2)).status, "terms_changed");
             assert.equal(
                 Number((await rows(client, "client_requests"))[0].gross_total_amount),
@@ -637,8 +637,8 @@ try {
             );
             for (const who of [otherClient, management])
                 assert.deepEqual(await rows(who, "dashboard_financial_summary"), []);
-            const report = await rows(owner, "commission_report");
-            const gross = parseDashboardFinance(JSON.stringify(await rows(owner, "dashboard_financial_summary")));
+            const report = await rows(peerAdmin, "commission_report");
+            const gross = parseDashboardFinance(JSON.stringify(await rows(peerAdmin, "dashboard_financial_summary")));
             assert.deepEqual(gross.map((row) => row.currency), [...new Set(report.map((r) => r.currency))].sort());
             for (const row of gross) {
                 const known = report.filter((r) => r.currency === row.currency && r.claim_id &&
@@ -719,26 +719,21 @@ try {
         },
     );
     await check(
-        "Admin can self-claim while both admin and owner require a lecturer grant to invoice",
+        "Administrators can self-claim and require a lecturer grant to invoice",
         async () => {
-            for (const [index, who] of [admin, owner].entries()) {
+            for (const [index, who] of [admin, peerAdmin].entries()) {
                 const id = await commissionJob(4 + index, 400);
                 assert.equal(
                     parseCommercialAccess(await value(who, "commercial_access")).can_submit_invoice,
                     false,
                 );
-                let result = await claim(who, id);
-                assert.equal(result.status, who === admin ? "confirmed" : "not_eligible");
+                const result = await claim(who, id);
+                assert.equal(result.status, "confirmed");
                 await sql(`insert into public.user_roles(user_id,role) values (${quote(who)},'lecturer')`);
                 assert.equal(
                     parseCommercialAccess(await value(who, "commercial_access")).can_submit_invoice,
                     true,
                 );
-                if (who === owner) {
-                    await takeoverLecturerFixtures(sql, [who]);
-                    result = await claim(who, id);
-                    assert.equal(result.status, "confirmed");
-                }
                 assert.ok(
                     (await rows(who, "finance_earnings")).some(
                         (x) => x.job_id === id && Number(x.total_amount) === 124,
@@ -778,12 +773,12 @@ try {
     await check(
         "Invoice labels trim/deduplicate for owners and permission finance operations without changing accepted amounts",
         async () => {
-            const invoice = (await rows(owner, "invoice_records"))[0];
-            await value(owner, "set_invoice_labels", [
+            const invoice = (await rows(peerAdmin, "invoice_records"))[0];
+            await value(peerAdmin, "set_invoice_labels", [
                 invoice.id,
                 "{ Teaching ,Teaching,Reviewed}",
             ]);
-            assert.deepEqual((await rows(owner, "invoice_records"))[0].labels, [
+            assert.deepEqual((await rows(peerAdmin, "invoice_records"))[0].labels, [
                 "Reviewed",
                 "Teaching",
             ]);
@@ -798,9 +793,9 @@ try {
                 "aal1",
             );
             await assert.rejects(
-                value(owner, "set_invoice_labels", [invoice.id, "{}"], undefined).then(
+                value(peerAdmin, "set_invoice_labels", [invoice.id, "{}"], undefined).then(
                     () =>
-                        value(owner, "set_invoice_labels", [
+                        value(peerAdmin, "set_invoice_labels", [
                             invoice.id,
                             `{${Array.from({length: 11}, (_, i) => "L" + i).join(",")}}`,
                         ]),
@@ -808,16 +803,16 @@ try {
                 /ten labels/,
             );
             await assert.rejects(
-                value(owner, "set_invoice_labels", [invoice.id, '{""}']),
+                value(peerAdmin, "set_invoice_labels", [invoice.id, '{""}']),
                 /ten labels/,
             );
             assert.equal(
-                Number((await rows(owner, "invoice_records"))[0].total_amount),
+                Number((await rows(peerAdmin, "invoice_records"))[0].total_amount),
                 124,
             );
             await assert.rejects(
                 actor(
-                    owner,
+                    peerAdmin,
                     `update public.invoices set labels='{Forged}' where id='${invoice.id}'`,
                 ),
                 /permission denied/,
@@ -825,38 +820,39 @@ try {
         },
     );
     await check(
-        "Functional owner still needs declared expertise and executed contract prerequisites; private DM/calendar remain private",
+        "Lecturers need declared expertise and executed contracts, and admin access preserves private messages and calendars",
         async () => {
-            await sql(`update public.contracts set status='expired' where user_id='${owner}'`);
+            await takeoverLecturerFixtures(sql, [customLecturer]);
+            await sql(`update public.contracts set status='expired' where user_id='${customLecturer}'`);
             const topic = randomUUID();
             await sql(
-                `insert into public.topics(id,label_de,label_en,kind) values('${topic}','Fictional ownership qualification','Fictional ownership qualification','topic');insert into public.lecturer_topics(user_id,topic_id) values('${owner}','${topic}')`,
+                `insert into public.topics(id,label_de,label_en,kind) values('${topic}','Fictional lecturer qualification','Fictional lecturer qualification','topic');insert into public.lecturer_topics(user_id,topic_id) values('${customLecturer}','${topic}')`,
             );
             const job = await commissionJob(8, 400, "EUR", admin, {
                 topic_ids: [topic],
                 requires_contract: true,
             });
-            assert.equal((await claim(owner, job)).status, "prerequisite_missing");
+            assert.equal((await claim(customLecturer, job)).status, "prerequisite_missing");
             await value(
                 admin,
                 "verify_lecturer_topic",
-                [owner, topic, true, null],
+                [customLecturer, topic, true, null],
                 "aal1",
             );
-            assert.equal((await claim(owner, job)).status, "prerequisite_missing");
+            assert.equal((await claim(customLecturer, job)).status, "prerequisite_missing");
             const doc = randomUUID(),
                 version = randomUUID(),
                 key = randomUUID(),
                 hash = "2".repeat(64);
             await sql(
-                `insert into public.documents(id,owner_id,uploaded_by,scope,kind,original_name,mime_type,size_bytes,status,client_id) values('${doc}','${owner}','${admin}','personal','contract','Executed.pdf','application/pdf',100,'clean','${key}');insert into public.document_versions(id,document_id,uploaded_by,client_id,version,object_path,original_name,mime_type,size_bytes,status,sha256) values('${version}','${doc}','${admin}','${key}',1,'${owner}/${version}','Executed.pdf','application/pdf',100,'clean','${hash}');update public.documents set current_version_id='${version}' where id='${doc}'`,
+                `insert into public.documents(id,owner_id,uploaded_by,scope,kind,original_name,mime_type,size_bytes,status,client_id) values('${doc}','${customLecturer}','${admin}','personal','contract','Executed.pdf','application/pdf',100,'clean','${key}');insert into public.document_versions(id,document_id,uploaded_by,client_id,version,object_path,original_name,mime_type,size_bytes,status,sha256) values('${version}','${doc}','${admin}','${key}',1,'${customLecturer}/${version}','Executed.pdf','application/pdf',100,'clean','${hash}');update public.documents set current_version_id='${version}' where id='${doc}'`,
             );
             await value(
                 admin,
                 "register_executed_contract",
                 [
-                    owner,
-                    "Executed owner agreement",
+                    customLecturer,
+                    "Executed lecturer agreement",
                     version,
                     new Date(Date.now() - 86400000).toISOString(),
                     null,
@@ -866,7 +862,7 @@ try {
                 ],
                 "aal1",
             );
-            assert.equal((await claim(owner, job)).status, "confirmed");
+            assert.equal((await claim(customLecturer, job)).status, "confirmed");
             const dm = await value(lecturer, "create_dm", [senior]);
             await value(lecturer, "send_message", [
                 dm,
@@ -875,7 +871,7 @@ try {
                 null,
             ]);
             await assert.rejects(
-                rows(owner, "chat_messages", [dm], "aal1"),
+                rows(peerAdmin, "chat_messages", [dm], "aal1"),
                 /access denied/,
             );
             const event = await actor(
@@ -884,7 +880,7 @@ try {
             );
             assert.equal(
                 await actor(
-                    owner,
+                    peerAdmin,
                     `select count(*) from public.personal_events where id='${event}'`,
                     "aal1",
                 ),
@@ -904,14 +900,14 @@ try {
                 },
                 key = randomUUID();
             const id = await value(
-                owner,
+                peerAdmin,
                 "create_commission_job",
                 [null, JSON.stringify(body), null, key],
                 "aal1",
             );
             assert.equal(
                 await value(
-                    owner,
+                    peerAdmin,
                     "create_commission_job",
                     [null, JSON.stringify(body), null, key],
                     "aal1",
@@ -926,7 +922,7 @@ try {
                 `select organisation_id from public.course_runs where id=(select course_run_id from public.jobs where id='${id}')`,
             );
             let summary = (
-                await rows(owner, "client_spend_summary", [], "aal1")
+                await rows(peerAdmin, "client_spend_summary", [], "aal1")
             ).find((row) => row.organisation_id === draftOrg);
             assert.equal(Number(summary.request_count), 1);
             assert.equal(
@@ -944,15 +940,15 @@ try {
             );
             await assert.rejects(
                 value(
-                    owner,
+                    peerAdmin,
                     "create_commission_job",
                     [null, JSON.stringify({...body, status: "published"}), null, key],
                     "aal1",
                 ),
                 /idempotency conflict/,
             );
-            await value(owner, "set_job_status", [id, "published"], "aal1");
-            summary = (await rows(owner, "client_spend_summary", [], "aal1")).find(
+            await value(peerAdmin, "set_job_status", [id, "published"], "aal1");
+            summary = (await rows(peerAdmin, "client_spend_summary", [], "aal1")).find(
                 (row) => row.organisation_id === draftOrg,
             );
             assert.equal(
@@ -1003,15 +999,15 @@ try {
                 `delete from public.user_roles where user_id='${client}' and role='client'`,
             );
             assert.deepEqual(await rows(client, "client_requests"), []);
-            await sql(`update public.profiles set active=false where id='${owner}'`);
-            assert.deepEqual(await rows(owner, "dashboard_financial_summary"), []);
+            await sql(`update public.profiles set active=false where id='${peerAdmin}'`);
+            assert.deepEqual(await rows(peerAdmin, "dashboard_financial_summary"), []);
             for (const role of ["anon", "service_role"])
                 await assert.rejects(
                     sql(`set role ${role};select * from public.dashboard_financial_summary()`),
                     /permission denied/,
                 );
             await assert.rejects(
-                rows(owner, "commission_report", [], "aal1"),
+                rows(peerAdmin, "commission_report", [], "aal1"),
                 /Gross finance permission/,
             );
             await assert.rejects(

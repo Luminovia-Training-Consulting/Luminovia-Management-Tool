@@ -53,10 +53,13 @@ function authFixture({
   };
 }
 
-test("accepts active admins and owners only after re-entering their password", async () => {
-  for (const role of ["admin", "owner"])
-    assert.equal(await authFixture({ role }).authorize(), true);
-  for (const settings of [{ role: "management" }, { active: false }]) {
+test("accepts only active administrators after re-entering their password", async () => {
+  assert.equal(await authFixture({ role: "admin" }).authorize(), true);
+  for (const settings of [
+    { role: "management" },
+    { role: "owner" },
+    { active: false },
+  ]) {
     const fixture = authFixture(settings);
     assert.equal(await fixture.authorize(), false);
     assert.equal(

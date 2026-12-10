@@ -377,7 +377,11 @@ describe("connected course workspace", () => {
       };
       setup();
       expect(
-        await screen.findByRole("heading", { name: "Lehrblockdaten" }),
+        await screen.findByRole(
+          "heading",
+          { name: "Lehrblockdaten" },
+          { timeout: 5000 },
+        ),
       ).toBeVisible();
       expect(screen.getByText("FIC-42")).toBeVisible();
       expect(

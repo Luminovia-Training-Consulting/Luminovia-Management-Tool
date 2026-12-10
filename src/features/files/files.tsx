@@ -1272,9 +1272,7 @@ export function FilesPage({
     permissions.data?.includes("contracts.read") ||
     permissions.data?.includes("contracts.manage") ||
     roles.data?.some((role) =>
-      ["owner", "admin", "management", "lecturer", "senior_lecturer"].includes(
-        role,
-      ),
+      ["admin", "management", "lecturer", "senior_lecturer"].includes(role),
     ),
   );
   const [open, setOpen] = useState(false);

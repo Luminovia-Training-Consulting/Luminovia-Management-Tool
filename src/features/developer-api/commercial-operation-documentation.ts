@@ -71,7 +71,7 @@ export const commercialOperationDocumentation = {
   commercial_people: {
     summary: "List people available to contract and finance workflows",
     description:
-      "An active account can see its own ID and display name. Current contracts.manage, contracts.read or finance.manage grants also include active holders of the lecturer, senior lecturer, administrator or owner role. This selector returns only IDs and display names, sorted by display name and ID. The consuming contract or invoice operation independently authorizes each selected account.",
+      "An active account can see its own ID and display name. Current contracts.manage, contracts.read or finance.manage grants also include active holders of the lecturer, senior lecturer or administrator role. This selector returns only IDs and display names, sorted by display name and ID. The consuming contract or invoice operation independently authorizes each selected account.",
     result: describeRows(nativeRpc.commercial_people.overloads[0].response, {
       id: uuid,
       display_name: text,
@@ -201,7 +201,7 @@ export const commercialOperationDocumentation = {
       p_user_id: {
         ...uuid,
         description:
-          "Active lecturer, senior lecturer, administrator or owner who owns the PDF.",
+          "Active lecturer, senior lecturer or administrator who owns the PDF.",
       },
       p_title: {
         ...text,

@@ -3,7 +3,6 @@ import { validZone } from "../../lib/dates.ts";
 
 export const announcementInstant = z.string().datetime({ offset: true });
 export const audienceRoles = [
-  "owner",
   "admin",
   "management",
   "senior_lecturer",
@@ -26,7 +25,7 @@ const content = {
 };
 const revisionSchema = z.object({
   ...content,
-  audience_roles: z.array(z.enum(audienceRoles)),
+  audience_roles: z.array(z.enum(["owner", ...audienceRoles])),
   created_by: z.string().uuid(),
   created_at: announcementInstant,
 });
@@ -83,7 +82,7 @@ export const announcementFormSchema = z.object({
   body_de: z.string().trim().min(1).max(8000),
   body_en: z.string().trim().min(1).max(8000),
   important: z.boolean(),
-  audience_roles: z.array(z.enum(audienceRoles)).max(7),
+  audience_roles: z.array(z.enum(audienceRoles)).max(audienceRoles.length),
   starts_at: z.string().min(1),
   ends_at: z.string().min(1),
   time_zone: z.string().refine(validZone),

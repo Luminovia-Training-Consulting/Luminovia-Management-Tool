@@ -114,9 +114,7 @@ async function openDraft() {
 it("blocks the setup route for management before reading companies", async () => {
   fake.actorRole = "management";
   mount();
-  expect(
-    await screen.findByText(/active administrators and owners only/),
-  ).toBeVisible();
+  expect(await screen.findByText(/active administrators only/)).toBeVisible();
   expect(screen.queryByRole("switch")).toBeNull();
   expect(fake.listCompanies).not.toHaveBeenCalled();
 });

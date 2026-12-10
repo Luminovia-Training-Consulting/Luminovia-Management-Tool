@@ -11,13 +11,13 @@ const clearedActivity = rpcResponse("clear_administration_activity");
 await withApiFixture(
     async ({actor, passwordOnly, service, checked, suffix, url}) => {
         const administrator = await actor("audit-admin", "admin"),
-            owner = await actor("audit-owner", "owner"),
+            peerAdmin = await actor("audit-peer-admin", "admin"),
             manager = await actor("audit-management", "management"),
             teacher = await actor("audit-lecturer", "lecturer");
         await passwordOnly(administrator.client);
-        await passwordOnly(owner.client);
+        await passwordOnly(peerAdmin.client);
         await passwordOnly(manager.client);
-        for (const [who, mayClear] of [[administrator, true], [owner, true], [manager, false]]) {
+        for (const [who, mayClear] of [[administrator, true], [peerAdmin, true], [manager, false]]) {
             const result = await checked(who.client.rpc("admin_audit_events"), "Password-only activity access");
             assert.equal(auditPage(JSON.stringify(result)).can_clear, mayClear);
         }
@@ -100,7 +100,7 @@ await withApiFixture(
         let page = first;
         while (page.has_more) {
             page = await checked(
-                owner.client.rpc("admin_audit_events", {
+                peerAdmin.client.rpc("admin_audit_events", {
                     p_from: first.from,
                     p_to: first.to,
                     p_action: "taxonomy.created",
@@ -109,7 +109,7 @@ await withApiFixture(
                     p_before_at: page.next_cursor.at,
                     p_before_id: page.next_cursor.id,
                 }),
-                "Read actual owner next cursor",
+                "Read the second administrator’s next cursor",
             );
             all.push(...page.items);
         }
@@ -171,14 +171,14 @@ await withApiFixture(
         const retained = await checked(service.from("audit_events").select("id").eq("id", ids[0]), "Read retained business receipt");
         assert.deepEqual(retained, [{id: ids[0]}]);
         await checked(
-            service.from("user_roles").delete().eq("user_id", owner.id),
-            "Revoke only scoped owner role",
+            service.from("user_roles").delete().eq("user_id", peerAdmin.id),
+            "Revoke only scoped administrator role",
         );
         assert.equal(
-            (await owner.client.rpc("admin_audit_events")).error?.code,
+            (await peerAdmin.client.rpc("admin_audit_events")).error?.code,
             "42501",
         );
-        assert.equal((await owner.client.rpc("clear_administration_activity", {p_confirm: true})).error?.code, "42501");
+        assert.equal((await peerAdmin.client.rpc("clear_administration_activity", {p_confirm: true})).error?.code, "42501");
         await checked(
             service
                 .from("profiles")

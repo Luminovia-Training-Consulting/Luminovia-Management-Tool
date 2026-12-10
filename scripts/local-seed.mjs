@@ -122,8 +122,8 @@ if (process.env.PORTAL_TEST_MODE === "1") {
 }
 await user(
     "carina@example.invalid",
-    "Plattformleitung (lokales Demo-Konto)",
-    "owner",
+    "Administration (lokales Demo-Konto)",
+    "admin",
 );
 const demoClient = await user(
     "client@example.invalid",

@@ -162,17 +162,15 @@ function ChatDirectory({ actor }: { actor: string }) {
     permissions.data?.includes("courses.manage") ?? false;
   const canImportDrafts =
     roles.data?.some((role) =>
-      ["owner", "admin", "management", "client"].includes(role),
+      ["admin", "management", "client"].includes(role),
     ) ?? false;
   const staff =
     roles.data?.some((role) =>
-      ["owner", "admin", "management", "lecturer", "senior_lecturer"].includes(
-        role,
-      ),
+      ["admin", "management", "lecturer", "senior_lecturer"].includes(role),
     ) ?? false;
   const lecturer =
     roles.data?.some((role) =>
-      ["owner", "admin", "lecturer", "senior_lecturer"].includes(role),
+      ["admin", "lecturer", "senior_lecturer"].includes(role),
     ) ?? false;
   const selectRoom = (room: string | null, trigger?: HTMLButtonElement) => {
     contactNavigation.current = null;

@@ -21,7 +21,15 @@ import type {
   AssignmentSnapshot,
   ChangeCandidate,
 } from "./api";
-const state = vi.hoisted(() => ({ rpc: vi.fn(), from: vi.fn(), online: true }));
+const state = vi.hoisted(() => ({
+  rpc: vi.fn(),
+  from: vi.fn(),
+  online: true,
+  lmsAvailable: true,
+}));
+vi.mock("../learning/platform-lms-access", () => ({
+  useInternalLmsAvailability: () => state.lmsAvailable,
+}));
 vi.mock("../../lib/supabase", () => ({
   db: () => ({ rpc: state.rpc, from: state.from }),
 }));
@@ -141,6 +149,7 @@ beforeEach(async () => {
     },
   ];
   state.online = true;
+  state.lmsAvailable = true;
   withdrawalRows = [];
   caseEvents = [];
   state.from.mockReset().mockImplementation((table: string) => {
@@ -187,6 +196,22 @@ afterEach(() => {
   clients.length = 0;
   vi.restoreAllMocks();
 });
+it("keeps assignment changes usable while removing the paused class log entry", async () => {
+  state.lmsAvailable = false;
+  const view = mount("/changes");
+  expect(
+    await screen.findByRole("button", { name: "Offene Vorgänge" }),
+  ).toBeVisible();
+  expect(screen.queryByRole("link", { name: "Klassenbuch" })).toBeNull();
+
+  state.lmsAvailable = true;
+  view.update();
+  expect(screen.getByRole("link", { name: "Klassenbuch" })).toHaveAttribute(
+    "href",
+    "/delivery",
+  );
+});
+
 it("keeps existing cases readable when candidate discovery fails on demand", async () => {
   const normal = state.rpc.getMockImplementation()!;
   state.rpc.mockImplementation((name, args) =>

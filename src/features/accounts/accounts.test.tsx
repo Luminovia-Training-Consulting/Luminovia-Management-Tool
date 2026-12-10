@@ -390,18 +390,39 @@ describe("Account administration", () => {
       screen.queryByRole("option", { name: "Plattformmanagement" }),
     ).not.toBeInTheDocument();
   });
-  it("offers management and administrative roles when the server catalog authorizes an admin", async () => {
+  it("lets administrators edit a peer's roles while keeping the peer's account protected", async () => {
     fake.capabilities = ["users.manage", "users.roles.manage"];
     fake.adminCatalog = true;
+    client.setQueryData(["deletions", "access", "own-actor"], {
+      can_admin: true,
+      kinds: ["account"],
+    });
+    const previous = fake.invoke.getMockImplementation()!;
+    fake.invoke.mockImplementation(async (path: string) => {
+      const result = await previous(path);
+      if (path.includes("/users?"))
+        Object.assign(result.data.items[0], {
+          roles: ["admin"],
+          can_change_active: false,
+        });
+      return result;
+    });
     page();
     const edit = await screen.findByRole("button", {
       name: "Rollen bearbeiten",
     });
     await waitFor(() => expect(edit).toBeEnabled());
+    expect(
+      screen.queryByRole("button", { name: "Endgültig löschen: Anna" }),
+    ).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Anna" }));
+    const details = within(await screen.findByRole("dialog"));
+    expect(details.getByRole("link", { name: "Profil ansehen" })).toBeVisible();
+    await userEvent.keyboard("{Escape}");
     await userEvent.click(edit);
     expect(
       await screen.findByRole("checkbox", { name: "Administration" }),
-    ).toBeVisible();
+    ).toBeChecked();
     expect(
       screen.getByRole("checkbox", { name: "Plattformmanagement" }),
     ).toBeVisible();
@@ -760,16 +781,12 @@ describe("Account administration", () => {
     const confirm = within(
       await screen.findByRole("dialog", { name: "Rollen für Anna ändern?" }),
     );
-    expect(
-      confirm.getByText(
-        /Ein anderes Konto mit Administrationsrechten oder Plattformleitung/,
-      ),
-    ).toBeVisible();
+    expect(confirm.getByText(/Ein anderes Administrationskonto/)).toBeVisible();
     await userEvent.click(
       confirm.getByRole("button", { name: "Rollen speichern" }),
     );
     expect(await confirm.findByRole("alert")).toHaveTextContent(
-      "Mindestens ein anderes aktives Konto mit Administrationsrechten oder Plattformleitung",
+      "Mindestens ein anderes aktives Administrationskonto",
     );
     expect(fake.rpc).toHaveBeenCalledWith("set_account_roles_checked", {
       p_user_id: "own-actor",

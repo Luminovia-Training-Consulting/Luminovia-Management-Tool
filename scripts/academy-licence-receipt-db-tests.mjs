@@ -27,7 +27,7 @@ for (const edition of ["customer-self-hosted", "customer-managed"]) {
       guest,
       inactive,
       unconfirmed,
-      owner,
+      outsider,
     ] = Array.from({ length: 8 }, randomUUID);
     const now = Date.now();
     const date = (days) => new Date(now + days * 86_400_000).toISOString();
@@ -101,7 +101,7 @@ for (const edition of ["customer-self-hosted", "customer-managed"]) {
       [guest, "guest"],
       [inactive, "admin"],
       [unconfirmed, "admin"],
-      [owner, "owner"],
+      [outsider, "client"],
     ];
     await sql(`insert into auth.users(id,email,email_confirmed_at) values
       ${users.map(([id]) => `(${q(id)},${q(id + "@example.invalid")},${id === unconfirmed ? "null" : "now()"})`).join(",")};

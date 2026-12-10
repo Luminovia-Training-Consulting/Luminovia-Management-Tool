@@ -55,7 +55,6 @@ beforeEach(() => {
     { role: "guest", assignable: true },
     { role: "management", assignable: false },
     { role: "admin", assignable: false },
-    { role: "owner", assignable: false },
   ]);
   fake.access.mockResolvedValue({ can_manage_client_memberships: true });
   fake.request.mockResolvedValue({ status: "sent" });

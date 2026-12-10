@@ -13,9 +13,18 @@ import { afterEach, expect, it, vi } from "vitest";
 import i18n from "../../lib/i18n";
 import { CourseSeriesForm } from "./course-series";
 
-const rpc = vi.hoisted(() => vi.fn());
+const { rpc, lms } = vi.hoisted(() => ({
+  rpc: vi.fn(),
+  lms: { available: true },
+}));
+vi.mock("../learning/platform-lms-access", () => ({
+  useInternalLmsAvailability: () => lms.available,
+}));
 vi.mock("../../lib/supabase", () => ({ db: () => ({ rpc }) }));
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  lms.available = true;
+});
 
 const organisation = {
   id: "10000000-0000-4000-8000-000000000001",
@@ -36,6 +45,31 @@ const getRun = (number: number) =>
   within(screen.getByRole("group", { name: `Run ${number}` }));
 const firstDay = (number: number) =>
   getRun(number).getByLabelText("First possible teaching day");
+
+it("keeps the series planner available without a class selector or lookup while LMS is off", async () => {
+  await i18n.changeLanguage("en");
+  rpc.mockReset();
+  lms.available = false;
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+  render(
+    <QueryClientProvider client={client}>
+      <MemoryRouter>
+        <CourseSeriesForm
+          actor="fictional-scheduler"
+          organisations={[organisation]}
+          templates={[template]}
+          defaultOrganisation={organisation.id}
+          defaultTemplate={template.id}
+        />
+      </MemoryRouter>
+    </QueryClientProvider>,
+  );
+  expect(firstDay(1)).toBeVisible();
+  expect(screen.queryByLabelText("Class", { exact: true })).toBeNull();
+  expect(rpc).not.toHaveBeenCalled();
+});
 
 it.each([false, true])(
   "repeats separate run start dates and keeps the conflict review before saving (Academy: %s)",

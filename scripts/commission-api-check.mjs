@@ -203,7 +203,7 @@ async function upload(actor, bytes, kind, owner, replace, expectedStatus = 200) 
 
 try {
     const admin = await fixture("admin", "admin"),
-        owner = await fixture("owner", "owner"),
+        peerAdmin = await fixture("peer-admin", "admin"),
         management = await fixture("management", "management"),
         client = await fixture("clientA", "client"),
         other = await fixture("clientB", "client"),
@@ -216,7 +216,7 @@ try {
     );
     assert.ok(Array.isArray(administratorCommissionReport));
     await passwordOnly(admin);
-    await passwordOnly(owner);
+    await passwordOnly(peerAdmin);
     await passwordOnly(management);
     await checked(
         admin.client.rpc("save_lecturer_compensation", {
@@ -270,7 +270,7 @@ try {
     );
     orgs.push(org);
     const otherOrg = await checked(
-        owner.client.rpc("save_organisation", {
+        peerAdmin.client.rpc("save_organisation", {
             p_id: null,
             p_payload: {
                 name: `Fictional commission customer B ${suffix}`,
@@ -289,7 +289,7 @@ try {
         "Link actual client A",
     );
     await checked(
-        owner.client.rpc("manage_client_organisation", {
+        peerAdmin.client.rpc("manage_client_organisation", {
             p_user_id: other.id,
             p_organisation_id: otherOrg,
         }),
@@ -573,8 +573,8 @@ try {
     );
     const report = (
         await checked(
-            owner.client.rpc("commission_report"),
-            "Actual private owner revenue",
+            peerAdmin.client.rpc("commission_report"),
+            "Actual private administrative revenue",
         )
     ).find((row) => row.job_id === job);
     assert.equal(report.pricing_model, "commission");
@@ -610,7 +610,7 @@ try {
     assert.deepEqual(
         (
             await checked(
-                owner.client.rpc("commission_report"),
+                peerAdmin.client.rpc("commission_report"),
                 "Re-read private revenue after rejected repricing",
             )
         ).find((row) => row.job_id === job),
@@ -714,18 +714,18 @@ try {
         (await management.client.rpc("commission_report")).error,
         "Invoice operations do not grant gross",
     );
-    const ownerBody = {
+    const peerAdminBody = {
         ...payload(2, 200, "AUD"),
-        terms: "Owner own accepted net",
+        terms: "Second administrator’s accepted net",
         requires_contract: false,
     };
     const ownJob = await checked(
-        owner.client.rpc("create_commission_job", {
+        peerAdmin.client.rpc("create_commission_job", {
             p_organisation_id: org,
-            p_payload: ownerBody,
+            p_payload: peerAdminBody,
             p_client_id: randomUUID(),
         }),
-        "Owner creates actual AUD commissioned offer",
+        "Create a second administrator’s AUD commissioned offer",
     );
     jobs.push(ownJob);
     const claimOffer = (actor, jobId, termsVersion) =>
@@ -736,7 +736,6 @@ try {
         });
     const roleBoundaryPdf = accountingTestPdf("Fictional role boundary invoice");
     for (const [role, actor] of [
-        ["owner", owner],
         ["management", management],
         ["client", client],
     ]) {
@@ -797,21 +796,21 @@ try {
     );
     await upload(admin, roleBoundaryPdf, "invoice", null, null, 403);
     await checked(
-        service.from("user_roles").insert({user_id: owner.id, role: "lecturer"}),
-        "Grant the owner an explicit lecturer role",
+        service.from("user_roles").insert({user_id: peerAdmin.id, role: "lecturer"}),
+        "Grant the second administrator an explicit lecturer role",
     );
-    await seedTakeoverPrerequisites(owner);
+    await seedTakeoverPrerequisites(peerAdmin);
     const ownOffer = (
         await checked(
-            owner.client.rpc("job_offers"),
+            peerAdmin.client.rpc("job_offers"),
             "Own functional lecturer quote",
         )
     ).find((row) => row.id === ownJob);
     assert.equal(
         (
             await checked(
-                claimOffer(owner, ownJob, ownOffer.terms_version),
-                "Owner with a lecturer role claims their own offer",
+                claimOffer(peerAdmin, ownJob, ownOffer.terms_version),
+                "Administrator with a lecturer role claims their own offer",
             )
         ).status,
         "confirmed",
@@ -819,22 +818,22 @@ try {
     assert.equal(
         (
             await checked(
-                owner.client.rpc("commercial_access"),
+                peerAdmin.client.rpc("commercial_access"),
                 "Own invoice capability",
             )
         ).can_submit_invoice,
         true,
     );
-    await upload(owner, roleBoundaryPdf, "invoice");
+    await upload(peerAdmin, roleBoundaryPdf, "invoice");
     await checked(
         service
             .from("user_roles")
             .delete()
-            .eq("user_id", owner.id)
+            .eq("user_id", peerAdmin.id)
             .eq("role", "lecturer"),
-        "Revoke the active lecturer role from the owner account",
+        "Revoke the active lecturer role from the second administrator",
     );
-    await upload(owner, roleBoundaryPdf, "invoice", null, null, 403);
+    await upload(peerAdmin, roleBoundaryPdf, "invoice", null, null, 403);
     const currencies = await checked(
         client.client.rpc("client_spend_summary"),
         "Separate original-currency spend",
@@ -880,8 +879,8 @@ try {
     );
     assert.deepEqual(
         await checked(
-            owner.client.from("personal_events").select("id").eq("id", ownEvent.id),
-            "Owner functional role does not bypass private calendars",
+            peerAdmin.client.from("personal_events").select("id").eq("id", ownEvent.id),
+            "Administrator access preserves private calendars",
         ),
         [],
     );

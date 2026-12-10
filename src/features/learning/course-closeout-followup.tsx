@@ -8,6 +8,7 @@ import { useTranslation } from "react-i18next";
 import { Link, useSearchParams } from "react-router-dom";
 import { z } from "zod";
 import { Button } from "../../components/ui/button";
+import { PageNotFound } from "../../components/page-not-found";
 import {
   ErrorState,
   Loading,
@@ -20,6 +21,7 @@ import { requireOnline, useOnline } from "../../lib/online";
 import { db } from "../../lib/supabase";
 import { useAuth } from "../auth/auth-context";
 import { closeoutCopy } from "./course-closeout-i18n";
+import { useInternalLmsAvailability } from "./platform-lms-access";
 import {
   courseCloseoutFollowupSchema,
   trainingEscalationDetailSchema,
@@ -283,10 +285,13 @@ function Followup({
 
 export function CourseCloseoutFollowupRoute() {
   const [params] = useSearchParams();
+  const lmsAvailable = useInternalLmsAvailability() !== false;
   const escalation = params.has("escalation");
   const task = z
     .uuid()
     .safeParse(params.get(escalation ? "escalation" : "task"));
+  // A valid training escalation may cover operational work outside the LMS.
+  if (!lmsAvailable && !(escalation && task.success)) return <PageNotFound />;
   return task.success ? (
     <Followup
       key={`${task.data}:${escalation}`}

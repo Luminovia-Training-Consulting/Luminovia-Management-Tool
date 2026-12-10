@@ -133,7 +133,7 @@ test("client full-fee request becomes a net-only lecturer assignment with immuta
     const outsider = await account("client", "OtherCustomer");
     const lecturer = await account("lecturer", "Teacher");
     await seedLecturerBookingRequirements(lecturer.id);
-    const owner = await account("admin", "Owner");
+    const owner = await account("admin", "Administrator");
     const ownerApi = await signedIn(owner);
     expect(
         (

@@ -277,14 +277,12 @@ function AccountsDirectory({
     enabled: canAssign,
   });
   const assignableRoles =
-    catalog.data?.filter(
-      (entry) => entry.assignable && entry.role !== "owner",
-    ) ?? [];
+    catalog.data?.filter((entry) => entry.assignable) ?? [];
   function accessAction(person: AccountPerson) {
     if (
       !canAssign ||
       !(person.id === actorId
-        ? person.roles.some((role) => role === "admin" || role === "owner")
+        ? person.roles.includes("admin")
         : person.can_assign_roles)
     )
       return null;
@@ -313,10 +311,7 @@ function AccountsDirectory({
   const addingCompanyRole =
     editingCompany && !selected?.roles.includes("client");
   const relinquishingAdmin =
-    ownRoles &&
-    selected.roles.includes("admin") &&
-    !selected.roles.includes("owner") &&
-    !roles.includes("admin");
+    ownRoles && selected.roles.includes("admin") && !roles.includes("admin");
   const companyChange =
     editingCompany && organisation ? { organisation_id: organisation } : {};
   const profileCompany =
@@ -382,7 +377,7 @@ function AccountsDirectory({
       if (
         !latest ||
         !(latest.id === actorId
-          ? latest.roles.some((role) => role === "admin" || role === "owner")
+          ? latest.roles.includes("admin")
           : latest.can_assign_roles)
       )
         throw new Error("permission_required");
@@ -643,7 +638,7 @@ function AccountsDirectory({
                   </Button>
                 )}
                 {accessAction(person)}
-                {person.id !== actorId && (
+                {person.id !== actorId && person.can_change_active && (
                   <PermanentDeleteAction
                     kind="account"
                     id={person.id}
@@ -909,10 +904,7 @@ export function AccountsPage() {
           key={session!.user.id}
           actorId={session!.user.id}
           canAssign={permissions.data.includes("users.roles.manage")}
-          canManageExemptions={
-            roles.data?.some((role) => role === "admin" || role === "owner") ??
-            false
-          }
+          canManageExemptions={roles.data?.includes("admin") ?? false}
           canVerify={permissions.data.includes("qualifications.verify")}
           canManageContracts={permissions.data.includes("contracts.manage")}
           canManageCompanies={permissions.data.includes("organisations.manage")}

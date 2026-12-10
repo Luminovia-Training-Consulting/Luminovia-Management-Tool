@@ -12,7 +12,7 @@ import { academyAdministrationPaths } from "../src/features/developer-api/academ
 
 for (const edition of ["customer-self-hosted", "customer-managed"]) {
   await withTestDatabase("academy_administration", async ({ sql, actor }) => {
-    const [admin, manager, lecturer, learner, owner] = Array.from(
+    const [admin, manager, lecturer, learner, outsider] = Array.from(
       { length: 5 },
       randomUUID,
     );
@@ -44,9 +44,9 @@ for (const edition of ["customer-self-hosted", "customer-managed"]) {
     await configureAcademyCourseAccess({ ...options, enabled: true }, sql);
     await sql(`
       insert into auth.users(id,email,email_confirmed_at) values
-        ${[admin, manager, lecturer, learner, owner].map((id) => `(${q(id)},${q(id + "@example.invalid")},now())`).join(",")};
+        ${[admin, manager, lecturer, learner, outsider].map((id) => `(${q(id)},${q(id + "@example.invalid")},now())`).join(",")};
       insert into public.user_roles(user_id,role) values
-        (${q(admin)},'admin'),(${q(manager)},'management'),(${q(lecturer)},'lecturer'),(${q(learner)},'participant'),(${q(owner)},'owner');`);
+        (${q(admin)},'admin'),(${q(manager)},'management'),(${q(lecturer)},'lecturer'),(${q(learner)},'participant'),(${q(outsider)},'client');`);
     const rpc = async (who, name, argumentList = "") => {
       const data = JSON.parse(
         await actor(
@@ -75,7 +75,7 @@ for (const edition of ["customer-self-hosted", "customer-managed"]) {
     );
     assert.equal(await rpc(lecturer, "academy_administration"), null);
     assert.equal(await rpc(learner, "academy_administration"), null);
-    assert.equal(await rpc(owner, "academy_administration"), null);
+    assert.equal(await rpc(outsider, "academy_administration"), null);
     const request = randomUUID();
     const orgArgs = [
       q(request),
@@ -258,7 +258,7 @@ for (const edition of ["customer-self-hosted", "customer-managed"]) {
         [q(target), enabled, expected].join(","),
       );
     await assert.rejects(delegation(manager, lecturer, true, 0), /42501/);
-    await assert.rejects(delegation(owner, lecturer, true, 0), /42501/);
+    await assert.rejects(delegation(outsider, lecturer, true, 0), /42501/);
     await assert.rejects(delegation(admin, learner, true, 0), /42501/);
     await sql(
       `update auth.users set email_confirmed_at=null where id=${q(admin)}`,

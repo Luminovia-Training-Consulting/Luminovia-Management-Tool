@@ -168,7 +168,7 @@ async function request(
 try {
     await passwordFloor();
     const admin = await fixture("admin", "admin"),
-        owner = await fixture("owner", "owner"),
+        peerAdmin = await fixture("peer-admin", "admin"),
         teacher = await fixture("teacher", "lecturer"),
         peer = await fixture("peer", "lecturer"),
         manager = await fixture("manager", "management");
@@ -203,8 +203,11 @@ try {
     assert.equal(accounts.body.items.length, 5);
     assert.deepEqual(
         accounts.body.items.map((item) => item.id).sort(),
-        [admin, owner, teacher, peer, manager].map((item) => item.id).sort(),
+        [admin, peerAdmin, teacher, peer, manager].map((item) => item.id).sort(),
     );
+    const peerAuthority = accounts.body.items.find((item) => item.id === peerAdmin.id);
+    assert.equal(peerAuthority.can_assign_roles, true);
+    assert.equal(peerAuthority.can_change_active, false);
     const listedIds = accounts.body.items.map((item) => item.luminovia_user_id);
     assert.equal(new Set(listedIds).size, accounts.body.items.length);
     assert.ok(
@@ -254,12 +257,18 @@ try {
         ).error,
         "Native REST repeats timezone integrity",
     );
-    assert.equal(
-        (
-            await request(teacher, `users/${teacher.id}/roles`, "PUT", {
+    for (const actor of [teacher, admin]) {
+        assert.equal(
+            (await request(actor, `users/${teacher.id}/roles`, "PUT", {
                 roles: ["owner"],
-            })
-        ).status,
+            })).status,
+            400,
+        );
+    }
+    assert.equal(
+        (await request(admin, `users/${peerAdmin.id}/status`, "PATCH", {
+            active: false,
+        })).status,
         403,
     );
     assert.equal(
@@ -322,7 +331,7 @@ try {
     assert.deepEqual((await request(peer, "me")).body.roles, ["admin"]);
     assert.equal(
         (
-            await request(owner, `users/${peer.id}/roles`, "PUT", {
+            await request(peerAdmin, `users/${peer.id}/roles`, "PUT", {
                 roles: ["lecturer"],
             })
         ).status,
@@ -530,7 +539,7 @@ try {
     );
     assert.ok(
         managerCatalog.body
-            .filter((row) => ["owner", "admin", "management"].includes(row.role))
+            .filter((row) => ["admin", "management"].includes(row.role))
             .every((row) => row.assignable === false),
     );
     assert.equal(

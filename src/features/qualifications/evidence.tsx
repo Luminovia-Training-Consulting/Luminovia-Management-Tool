@@ -571,7 +571,7 @@ export function OwnQualificationEvidence({
     roles.isPending ||
     roles.isError ||
     !roles.data?.some((role) =>
-      ["lecturer", "senior_lecturer", "admin", "owner"].includes(role),
+      ["lecturer", "senior_lecturer", "admin"].includes(role),
     )
   )
     return null;

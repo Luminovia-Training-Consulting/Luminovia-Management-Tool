@@ -491,6 +491,60 @@ describe("announcement management", () => {
     expect(calls("manage_announcement")).toHaveLength(0);
   });
 
+  it("requires an explicit audience before saving or publishing a draft with the retired role", async () => {
+    fake.record!.draft.audience_roles = ["owner"];
+    const user = userEvent.setup();
+    view(<AdminAnnouncementsPage />);
+
+    await user.click(
+      await screen.findByRole("button", { name: "Jetzt veröffentlichen" }),
+    );
+    const preview = within(
+      screen.getByRole("dialog", { name: "Veröffentlichung prüfen" }),
+    );
+    expect(await preview.findByText("Ehemalige Owner-Rolle")).toBeVisible();
+    expect(
+      preview.getByRole("button", { name: "Veröffentlichung bestätigen" }),
+    ).toBeDisabled();
+    expect(calls("manage_announcement")).toHaveLength(0);
+    await user.keyboard("{Escape}");
+
+    await user.click(
+      screen.getByRole("button", { name: "Entwurf bearbeiten" }),
+    );
+    const editor = within(
+      screen.getByRole("dialog", { name: "Entwurf bearbeiten" }),
+    );
+    const save = await editor.findByRole("button", {
+      name: "Entwurf speichern",
+    });
+    expect(save).toBeDisabled();
+    expect(
+      editor.queryByRole("checkbox", { name: /Owner/ }),
+    ).not.toBeInTheDocument();
+    await user.click(
+      editor.getByRole("checkbox", {
+        name: "Diese Fassung an alle aktiven Konten richten.",
+      }),
+    );
+    expect(save).toBeEnabled();
+    await user.click(editor.getByRole("checkbox", { name: "Administration" }));
+    expect(save).toBeDisabled();
+    expect(calls("manage_announcement")).toHaveLength(0);
+    await user.click(
+      editor.getByRole("checkbox", {
+        name: "Diese Fassung an die ausgewählten Rollen richten.",
+      }),
+    );
+    await user.click(save);
+    await waitFor(() =>
+      expect(calls("manage_announcement")[0]?.[1]).toMatchObject({
+        p_action: "save",
+        p_payload: { audience_roles: ["admin"] },
+      }),
+    );
+  });
+
   it("requires a new review when the draft version changes", async () => {
     const user = userEvent.setup();
     const { client } = view(<AdminAnnouncementsPage />);
@@ -570,6 +624,7 @@ it("metadata-only drafts preserve the original exact seconds instead of truncati
   const previous = fake.record!.draft;
   const values = {
     ...previous,
+    audience_roles: previous.audience_roles.filter((role) => role !== "owner"),
     starts_at: DateTime.fromISO(previous.starts_at)
       .setZone(previous.time_zone)
       .toFormat("yyyy-MM-dd'T'HH:mm"),

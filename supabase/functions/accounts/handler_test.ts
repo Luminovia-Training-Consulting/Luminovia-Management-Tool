@@ -521,7 +521,7 @@ Deno.test(
     "invalid reviewed role sets never reach the role writer",
     async () => {
         const {handler, request, calls} = fixture();
-        for (const expected_roles of [null, "lecturer", ["unavailable"], Array(9).fill("guest")]) {
+        for (const expected_roles of [null, "lecturer", ["unavailable"], ["owner"], Array(8).fill("guest")]) {
             calls.length = 0;
             const response = await handler(request(`v1/users/${id}/roles`, "PUT", {
                 roles: ["lecturer"],
@@ -532,6 +532,18 @@ Deno.test(
         }
     },
 );
+
+Deno.test("retired owner role cannot be invited or assigned through the account API", async () => {
+    const {handler, request, calls} = fixture();
+    const invitation = {email: "fictional@example.invalid", role: "owner", idempotency_key: key};
+    assert.equal((await handler(request("v1/invitations", "POST", invitation))).status, 400);
+    assert.deepEqual(calls.splice(0), ["authenticate"]);
+    assert.equal((await handler(request(`v1/users/${id}/roles`, "PUT", {roles: ["owner"]}))).status, 400);
+    assert.deepEqual(calls, ["authenticate"]);
+    const schema = JSON.stringify(accountOpenApi);
+    assert.match(schema, /"enum":\["admin","management"/);
+    assert.doesNotMatch(schema, /"owner"/);
+});
 
 Deno.test(
     "database permission rejection remains a real forbidden response",

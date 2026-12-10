@@ -68,7 +68,7 @@ export async function authorizeReset(
     ]);
     return (
       profile?.[0]?.active === true &&
-      roles?.some(({ role }) => role === "admin" || role === "owner")
+      roles?.some(({ role }) => role === "admin")
     );
   }
 

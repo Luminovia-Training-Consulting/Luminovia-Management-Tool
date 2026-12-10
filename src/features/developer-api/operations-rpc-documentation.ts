@@ -3,7 +3,6 @@ const id = { type: "string", format: "uuid" };
 const accountRole = {
   type: "string",
   enum: [
-    "owner",
     "admin",
     "management",
     "senior_lecturer",
@@ -223,7 +222,7 @@ export const operationsRpcDocumentation = {
   set_account_roles: {
     summary: "Replace a managed account's roles",
     description:
-      "Requires users.roles.manage and current authority over the target and requested roles. An internal administrator or owner can change their own administrator, management, lecturer, participant and client roles and must retain any protected roles. The last active administrative account and active teaching assignments are protected. Use the atomic organisation variant to add the client role with its company. Returns the authoritative normalized role list.",
+      "Requires users.roles.manage and current authority over the target and requested roles. An internal administrator can change their own administrator, management, lecturer, participant and client roles and must retain any protected roles. The last active administrative account and active teaching assignments are protected. Use the atomic organisation variant to add the client role with its company. Returns the authoritative normalized role list.",
     parameters: {
       p_user_id: id,
       p_roles: { type: "array", minItems: 1, maxItems: 8, items: accountRole },
@@ -261,7 +260,7 @@ export const operationsRpcDocumentation = {
   set_account_roles_with_organisation: {
     summary: "Save account roles with a company",
     description:
-      "Confirms the requested role set and company membership in one transaction. Include the client role and select an active organisation. Internal company management can link an organisation for a manageable subordinate account. Internal administrators and owners can update their own roles within the self-service boundary.",
+      "Confirms the requested role set and company membership in one transaction. Include the client role and select an active organisation. Internal company management can link an organisation for a manageable subordinate account. Internal administrators can update their own roles within the self-service boundary.",
     parameters: {
       p_user_id: id,
       p_roles: { type: "array", minItems: 1, maxItems: 8, items: accountRole },

@@ -1105,7 +1105,7 @@ const catalogueJsonApply = rpc(
   "native_course_catalogue_json_apply",
   "Courses",
   "Apply a versioned catalogue JSON patch",
-  "Requires internal owner, admin or management access and the same resource permissions as the ordinary editors. Supply the selected resource kind, its existing ID, its exact snapshot revision and a nonempty patch of currently editable fields. Fields outside the patch retain their prior values. Company LMS entitlement, delegation and activation have separate permissions. Person updates preserve verified qualifications. Course edits respect linked offers and protected schedules. Patches are limited to 192 KiB. Repeat the original request ID and identical input after an uncertain response.",
+  "Requires internal administrator or management access and the same resource permissions as the ordinary editors. Supply the selected resource kind, its existing ID, its exact snapshot revision and a nonempty patch of currently editable fields. Fields outside the patch retain their prior values. Company LMS entitlement, delegation and activation have separate permissions. Person updates preserve verified qualifications. Course edits respect linked offers and protected schedules. Patches are limited to 192 KiB. Repeat the original request ID and identical input after an uncertain response.",
   {
     p_kind: {},
     p_id: uuid,
@@ -1218,7 +1218,7 @@ const companyDecision = rpc(
   "native_decide_company_assignment_change",
   "Assignments",
   "Approve or reject a company change request",
-  "Requires current internal owner, admin or management access with jobs.manage. Use the reviewed request version. Approval applies an eligible operational amendment in the same transaction. Accepted customer gross prices remain governed by their billing agreement. If can_approve is false because the proposal changes gross, reject with a reason or use the separate financial process. Reject requires at least five characters. Reuse the same action, note, revision and request ID on a retry.",
+  "Requires current internal administrator or management access with jobs.manage. Use the reviewed request version. Approval applies an eligible operational amendment in the same transaction. Accepted customer gross prices remain governed by their billing agreement. If can_approve is false because the proposal changes gross, reject with a reason or use the separate financial process. Reject requires at least five characters. Reuse the same action, note, revision and request ID on a retry.",
   {},
   uuid,
 );
@@ -2142,7 +2142,7 @@ const nativePaths = {
     "academyCustomerSetup",
     "Organisations",
     "Read or save customer White Label settings",
-    "Internal administrators and owners only. Read by company ID. To save, send the observed revision and complete operator settings. See the platform API reference. A stale revision returns 409.",
+    "Internal administrators only. Read by company ID. To save, send the observed revision and complete operator settings. See the platform API reference. A stale revision returns 409.",
     {
       p_organisation_id: uuid,
       p_expected_revision: version,
@@ -2438,7 +2438,7 @@ const nativePaths = {
     "native_platform_json_plan",
     "Administration",
     "Preview or apply an ordered platform JSON plan",
-    "Internal owners, administrators and management only. Each operation also checks the owning feature's current permissions. A false p_apply rehearses the ordered plan and rolls back all writes. A true p_apply applies the plan atomically and confirms the same result identity on an exact retry. Each file contains up to 25 operations and 512 KiB. Existing writes use current revisions. A single permanent deletion uses the current deletion preview revision and the literal confirmation DELETE, then the native deletion worker must finish the queued operation.",
+    "Internal administrators and management only. Each operation also checks the owning feature's current permissions. A false p_apply rehearses the ordered plan and rolls back all writes. A true p_apply applies the plan atomically and confirms the same result identity on an exact retry. Each file contains up to 25 operations and 512 KiB. Existing writes use current revisions. A single permanent deletion uses the current deletion preview revision and the literal confirmation DELETE, then the native deletion worker must finish the queued operation.",
     {
       p_document: platformDocumentSchema(platformResources),
       p_request_id: uuid,
@@ -2450,7 +2450,7 @@ const nativePaths = {
     "native_platform_json_targets",
     "Administration",
     "Find records by name or ID for a platform JSON plan",
-    "Internal owners, administrators and management only. The directory returns only IDs and labels visible under the selected feature’s current permissions. Search up to 120 characters by literal substring. Send the returned next_cursor as p_after_id to continue; an omitted cursor starts the first page. The default section size is 20 and the maximum is 50. Use the record ID to start a separate versioned plan read.",
+    "Internal administrators and management only. The directory returns only IDs and labels visible under the selected feature’s current permissions. Search up to 120 characters by literal substring. Send the returned next_cursor as p_after_id to continue; an omitted cursor starts the first page. The default section size is 20 and the maximum is 50. Use the record ID to start a separate versioned plan read.",
     {
       p_kind: {
         type: "string",
@@ -2489,7 +2489,7 @@ const nativePaths = {
     "native_job_direct_edit_snapshot",
     "Jobs",
     "Read the editable assignment or offer snapshot",
-    "Requires internal owner, admin or management access with jobs.manage. The current version is required for writes. The assignment_id identifies the confirmed assignment when present. can_edit_compensation indicates whether net amounts are writable. can_edit_gross applies only to appropriately authorised pre-acceptance offers with no claim history. The server redacts monetary fields outside the current finance scope.",
+    "Requires internal administrator or management access with jobs.manage. The current version is required for writes. The assignment_id identifies the confirmed assignment when present. can_edit_compensation indicates whether net amounts are writable. can_edit_gross applies only to appropriately authorised pre-acceptance offers with no claim history. The server redacts monetary fields outside the current finance scope.",
     { p_job_id: uuid },
     jobSnapshotResult,
   ),
@@ -2497,7 +2497,7 @@ const nativePaths = {
     "native_apply_job_direct_edit",
     "Jobs",
     "Apply a reviewed staff edit to an assignment or offer",
-    "Requires internal owner, admin or management access with jobs.manage, the current job version and an audit reason. Accepted individual assignments use the existing amendment record and permit authorised lecturer net adjustments subject to agreement, billing and schedule safeguards. Accepted gross prices, currency, contract requirements and qualifications remain protected. Unaccepted commissioned offers can change gross only with current finance authority and no claim history. Editing your own booked assignment or a coordinated group uses its existing workflow. Retry with the original request ID, reason and unchanged patch.",
+    "Requires internal administrator or management access with jobs.manage, the current job version and an audit reason. Accepted individual assignments use the existing amendment record and permit authorised lecturer net adjustments subject to agreement, billing and schedule safeguards. Accepted gross prices, currency, contract requirements and qualifications remain protected. Unaccepted commissioned offers can change gross only with current finance authority and no claim history. Editing your own booked assignment or a coordinated group uses its existing workflow. Retry with the original request ID, reason and unchanged patch.",
     {
       p_job_id: uuid,
       p_expected_version: requiredRevision,
@@ -2516,7 +2516,7 @@ const nativePaths = {
     "native_course_catalogue_json_read",
     "Courses",
     "Read a staff-editable company, profile or course snapshot",
-    "Requires current internal owner, admin or management access and the normal selected resource permission. The values and editable field list are scoped to this actor and exact record. Use the returned revision when applying a patch.",
+    "Requires current internal administrator or management access and the normal selected resource permission. The values and editable field list are scoped to this actor and exact record. Use the returned revision when applying a patch.",
     { p_kind: z.toJSONSchema(catalogueKindSchema), p_id: uuid },
     catalogueSnapshotResult,
   ),
@@ -4438,7 +4438,7 @@ const nativePaths = {
     "native_takeover_exemption",
     "Jobs",
     "Read an assignment prerequisite exemption",
-    "Required role: administrator or owner. Returns the current exemption for the active lecturer account or company.",
+    "Required role: administrator. Returns the current exemption for the active lecturer account or company.",
     { p_kind: { enum: ["lecturer", "organisation"] }, p_id: uuid },
     boolean,
   ),
@@ -4446,7 +4446,7 @@ const nativePaths = {
     "native_set_takeover_exemption",
     "Jobs",
     "Set an assignment prerequisite exemption",
-    "Required role: administrator or owner. Supply the previous setting to detect concurrent changes. Repeating an already applied setting is safe.",
+    "Required role: administrator. Supply the previous setting to detect concurrent changes. Repeating an already applied setting is safe.",
     {
       p_kind: { enum: ["lecturer", "organisation"] },
       p_id: uuid,
@@ -5336,7 +5336,7 @@ const nativePaths = {
     "native_ensure_general_chat",
     "Chat",
     "Join the shared lecturer chat",
-    "Requires an active owner, administrator, lecturer or senior lecturer role. Exact and concurrent retries return the same shared room ID and keep one membership per caller.",
+    "Requires an active administrator, lecturer or senior lecturer role. Exact and concurrent retries return the same shared room ID and keep one membership per caller.",
     {},
     uuid,
   ),
@@ -7254,7 +7254,7 @@ const companyWebhookList = rpc(
   "companyCourseWebhookList",
   "Server integrations",
   "List company webhook subscriptions",
-  "Active admins and owners can inspect this company's recent deliveries. Customer accounting subscriptions additionally require gross-finance authority. Signing keys are omitted. The response includes up to 100 subscriptions with up to ten deliveries each.",
+  "Active administrators can inspect this company's recent deliveries. Customer accounting subscriptions additionally require gross-finance authority. Signing keys are omitted. The response includes up to 100 subscriptions with up to ten deliveries each.",
   { p_organisation: uuid },
   internalCompanyWebhookListSchema,
 );
@@ -7262,7 +7262,7 @@ const companyWebhookCreateBase = rpc(
   "companyCourseWebhookSubscribe",
   "Server integrations",
   "Create a course webhook subscription",
-  "Active admins and owners attach an active key from this company to an operator-configured receiver alias. Store the one-time signing key securely. The portal explicitly supplies p_premium_events. Only an active admin can choose this scope, and only for a currently enabled company. At most five active subscriptions are allowed per key.",
+  "Active administrators attach an active key from this company to an operator-configured receiver alias. Store the one-time signing key securely. The portal explicitly supplies p_premium_events. Only an active admin can choose this scope, and only for a currently enabled company. At most five active subscriptions are allowed per key.",
   {
     p_organisation: uuid,
     p_integration: uuid,
@@ -7295,7 +7295,7 @@ const companyAccountingWebhookCreate = rpc(
   "companyAccountingWebhookSubscribe",
   "Server integrations",
   "Subscribe to customer accounting events",
-  "An active internal admin or owner with gross-finance authority attaches an active course-index key from the same company to an operator-configured receiver alias. Store the one-time signing key securely. Each subscription receives only its own company's customer invoice and settlement events. A duplicate receiver alias returns 409. The key can have at most five active subscriptions, including course subscriptions. At that limit, a new subscription returns 429.",
+  "An active internal administrator with gross-finance authority attaches an active course-index key from the same company to an operator-configured receiver alias. Store the one-time signing key securely. Each subscription receives only its own company's customer invoice and settlement events. A duplicate receiver alias returns 409. The key can have at most five active subscriptions, including course subscriptions. At that limit, a new subscription returns 429.",
   {
     p_organisation: uuid,
     p_integration: uuid,
@@ -7312,7 +7312,7 @@ const companyWebhookRevoke = {
       "companyCourseWebhookRevoke",
       "Server integrations",
       "Revoke a company webhook subscription",
-      "Active admins and owners cancel this company's pending deliveries and invalidate the subscription. An already in-flight HTTP request can finish.",
+      "Active administrators cancel this company's pending deliveries and invalidate the subscription. An already in-flight HTTP request can finish.",
       { p_organisation: uuid, p_subscription: uuid },
       null,
     ).post,
@@ -7347,7 +7347,7 @@ const companyIntegrationKeys = rpc(
   "listCompanyIntegrationKeys",
   "Server integrations",
   "List a company's integration keys",
-  "An active administrator, owner or authorised manager can list keys. Company accounts can read only their own current companies. Returns at most 100 keys without key material. A null expiry denotes a permanent key.",
+  "An active administrator or authorised manager can list keys. Company accounts can read only their own current companies. Returns at most 100 keys without key material. A null expiry denotes a permanent key.",
   organisation,
   {
     type: "array",
@@ -7389,7 +7389,7 @@ const companyIntegrationKeyIssue = rpc(
   "issueCompanyIntegrationKey",
   "Server integrations",
   "Issue or rotate a company integration key",
-  "An active administrator, owner or authorised manager can issue or rotate a key. Company accounts can do so only for their own current companies. For a new key send null for the key ID and version. For rotation send the current key ID and its version. Send null for no expiry or a future timestamp within 180 days. The response contains the one-time credential for secure storage by the receiving backend.",
+  "An active administrator or authorised manager can issue or rotate a key. Company accounts can do so only for their own current companies. For a new key send null for the key ID and version. For rotation send the current key ID and its version. Send null for no expiry or a future timestamp within 180 days. The response contains the one-time credential for secure storage by the receiving backend.",
   companyIntegrationKeyParameters,
   companyIntegrationKeyReceipt,
 );
@@ -7397,7 +7397,7 @@ const scopedCompanyIntegrationKeyIssue = rpc(
   "issueScopedCompanyIntegrationKey",
   "Server integrations",
   "Issue or rotate a key with one explicit scope",
-  "Available to active administrators, owners and authorised management, and to company accounts for their own current companies. The selected scope is immutable on rotation. Send null for no expiry or a future timestamp within 180 days. The response contains the one-time credential.",
+  "Available to active administrators and authorised management, and to company accounts for their own current companies. The selected scope is immutable on rotation. Send null for no expiry or a future timestamp within 180 days. The response contains the one-time credential.",
   {
     ...companyIntegrationKeyParameters,
     p_scope: { type: "string", enum: companyIntegrationScopes },
@@ -7408,7 +7408,7 @@ const companyIntegrationKeyRevoke = voidRpc(
   "revokeCompanyIntegrationKey",
   "Server integrations",
   "Revoke a company integration key",
-  "An active administrator, owner or authorised manager can revoke a key. Company accounts can revoke only keys belonging to their own current companies. Supply the current version. Subsequent use is denied.",
+  "An active administrator or authorised manager can revoke a key. Company accounts can revoke only keys belonging to their own current companies. Supply the current version. Subsequent use is denied.",
   { p_id: uuid, p_expected_version: integrationKeyVersion },
 );
 const internalCapabilities = {

@@ -3,7 +3,6 @@ import { randomUUID } from "node:crypto";
 import { actor, api, checked, login } from "./helpers/accounts-support";
 
 const actors = [
-  { name: "owner", primary: "owner" },
   { name: "admin", primary: "admin" },
   { name: "management", primary: "management" },
   { name: "company", primary: "client", landing: "/client" },

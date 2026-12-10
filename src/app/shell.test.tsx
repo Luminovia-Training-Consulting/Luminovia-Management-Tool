@@ -612,7 +612,7 @@ it("hides the Control Center without its current management permission", () => {
 });
 
 it("links course operations and protected administration tools from their regular sections", async () => {
-  access.roles = ["owner"];
+  access.roles = ["admin"];
   access.permissions = [
     "jobs.manage",
     "courses.manage",
@@ -988,10 +988,9 @@ it("uses one finance link for company invoices and analytics", () => {
 it.each([
   { roles: ["lecturer"], personal: true, platform: false },
   { roles: ["senior_lecturer"], personal: true, platform: false },
-  { roles: ["owner"], personal: false, platform: true },
+  { roles: ["owner"], personal: false, platform: false },
   { roles: ["admin"], personal: false, platform: true },
   { roles: ["management"], personal: false, platform: true },
-  { roles: ["owner", "lecturer"], personal: true, platform: true },
   { roles: ["admin", "lecturer"], personal: true, platform: true },
   { roles: ["management", "lecturer"], personal: true, platform: true },
   { roles: ["client"], personal: false, platform: false },

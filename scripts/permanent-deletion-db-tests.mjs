@@ -1623,10 +1623,12 @@ await withTestDatabase("permanent_deletion", async ({sql, actor}) => {
                 rescuer = randomUUID(),
                 org = randomUUID();
             await sql(`insert into auth.users(id,email) values(${q(issuer)},'permanent-issuer@example.invalid'),(${q(rescuer)},'permanent-rescuer@example.invalid');
-      insert into public.user_roles(user_id,role) values(${q(issuer)},'admin'),(${q(rescuer)},'owner');
+      insert into public.user_roles(user_id,role) values(${q(issuer)},'admin'),(${q(rescuer)},'admin');
       insert into public.organisations(id,name) values(${q(org)},'Fictional recoverable business target')`);
             const op = await confirm(await plan("organisation", org, issuer), issuer),
                 oldPermit = await permit(op, issuer);
+            await expectCode(plan("account", issuer, rescuer), "42501");
+            await actor(rescuer, `select public.set_account_roles(${q(issuer)},array['management'])`);
             const accountPlan = await plan("account", issuer, rescuer);
             assert.equal(accountPlan.can_confirm, true);
             const accountOp = await confirm(accountPlan, rescuer),

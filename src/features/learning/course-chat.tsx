@@ -65,7 +65,7 @@ export function CourseChat({
   });
   const canImportDrafts =
     roles.data?.some((role) =>
-      ["owner", "admin", "management", "client"].includes(role),
+      ["admin", "management", "client"].includes(role),
     ) ?? false;
   const createRoom = useMutation({
     mutationFn: async ({ run }: { run: string; actor: string }) => {

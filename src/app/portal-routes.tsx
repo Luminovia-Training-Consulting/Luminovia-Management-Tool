@@ -372,9 +372,7 @@ function PortalAudience({
   if (roles.isError) return <ErrorState retry={() => void roles.refetch()} />;
   if (roles.isPending) return <Loading />;
 
-  const administrator = roles.data.some(
-    (role) => role === "admin" || role === "owner",
-  );
+  const administrator = roles.data.includes("admin");
   if (area === "company") {
     if (roles.data.includes("client") || administrator) return <Outlet />;
     if (!roles.data.includes("management")) return <PageNotFound />;

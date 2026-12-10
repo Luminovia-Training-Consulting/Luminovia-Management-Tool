@@ -36,9 +36,7 @@ const durationKeys = {
 export function GlobalChatRetentionSettings({ actor }: { actor: string }) {
   const { t } = useTranslation("chatRetention");
   const roles = useQuery(userRolesQuery(actor));
-  const admin =
-    roles.isSuccess &&
-    roles.data.some((role) => role === "owner" || role === "admin");
+  const admin = roles.isSuccess && roles.data.includes("admin");
   const permissions = useQuery({ ...permissionsQuery(actor), enabled: admin });
   if (
     !admin ||

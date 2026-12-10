@@ -343,6 +343,7 @@ beforeEach(async () => {
   state.from.mockImplementation((table: string) => {
     let rows = state.tables[table] ?? [];
     const metadata = state.metadata[table];
+    let exactRunId: string | undefined;
     const query = {
       select: (projection: string) => {
         state.select(table, projection);
@@ -361,6 +362,10 @@ beforeEach(async () => {
       order: () => query,
       limit: () => query,
       eq: (column: string, value: string) => {
+        if (table === "course_runs" && column === "id") {
+          exactRunId = value;
+          rows = (rows as CourseRun[]).filter(({ id }) => id === exactRunId);
+        }
         if (table === "course_templates" && column === "owner_organisation_id")
           rows = (rows as Template[]).filter(
             (row) => row.owner_organisation_id === value,
@@ -388,7 +393,7 @@ beforeEach(async () => {
       },
       range: (from: number, to: number) => ({
         abortSignal: async () =>
-          metadata?.() ?? {
+          (exactRunId ? undefined : metadata?.()) ?? {
             data: structuredClone(rows.slice(from, to + 1)),
             error: null,
           },
@@ -521,9 +526,11 @@ it("recovers a server-saved creator draft and confirms the course with its recor
     screen.getByRole("button", { name: "Planung und Import" }),
   );
   await userEvent.click(
-    await screen.findByText("Kurs- und Auftragsentwürfe", {
-      selector: "summary",
-    }),
+    await screen.findByText(
+      "Kurs- und Auftragsentwürfe",
+      { selector: "summary" },
+      { timeout: 5000 },
+    ),
   );
   await userEvent.click(
     await screen.findByRole("button", { name: "Weiterbearbeiten" }),
@@ -2062,6 +2069,11 @@ it("corrects a linked confirmed order through its direct revision form without l
     amendment_id: "c2200000-0000-4000-8000-000000000002",
   };
   state.rpc.mockImplementation((name: string) => {
+    if (name === "get_my_permissions")
+      return Promise.resolve({
+        data: ["courses.manage", "jobs.manage"],
+        error: null,
+      });
     if (name === "apply_job_direct_edit")
       return { setHeader: async () => ({ data: receipt, error: null }) };
     if (name !== "job_direct_edit_snapshot") return respond(name);
@@ -2096,6 +2108,8 @@ it("corrects a linked confirmed order through its direct revision form without l
     runs: [{ ...run, jobs: [{ ...job, status: "filled" }] }],
     path: `/courses?run=${runId}`,
   });
+  // The actual save refreshes permissions. The same fictional role must remain authorized.
+  state.tables.user_roles = [{ role: "management" }];
   const user = userEvent.setup();
   const order = within(
     await screen.findByRole("dialog", { name: template.title }),
@@ -2231,10 +2245,80 @@ it("keeps the production correction links outside the company course scope", asy
   expect(
     order.queryByRole("button", { name: "Kursvorlage bearbeiten" }),
   ).not.toBeInTheDocument();
-  expect(
-    order.getByRole("link", { name: `Änderung für ${job.title} beantragen` }),
-  ).toHaveAttribute("href", `/changes?job=${job.id}&new=1`);
+  const action = order.getByRole("link", {
+    name: `Änderung für ${job.title} beantragen`,
+  });
+  expect(action).toHaveAttribute("href", `/changes?job=${job.id}&new=1`);
+  expect(action.closest(".course-record-primary")).not.toBeNull();
 });
+
+it("keeps company amendments scoped when a company contact teaches another company's course", async () => {
+  const outsideCompany = "c2300000-0000-4000-8000-000000000002";
+  renderCourses({
+    permissions: [],
+    roles: ["client", "lecturer"],
+    organisations: [organisation],
+    runs: [
+      {
+        ...run,
+        published: true,
+        organisation_id: outsideCompany,
+        jobs: [{ ...job, status: "filled" }],
+      },
+    ],
+    path: `/courses?run=${runId}`,
+  });
+  const order = within(
+    await screen.findByRole("dialog", { name: template.title }),
+  );
+  expect(order.getByRole("region", { name: "Kursbeschreibung" })).toBeVisible();
+  expect(
+    order.queryByRole("link", { name: /Änderung.*beantragen/ }),
+  ).toBeNull();
+  expect(state.rpc).not.toHaveBeenCalledWith(
+    "company_course_draft_access",
+    expect.anything(),
+  );
+});
+
+it.each([
+  { ...job, status: "filled", capacity: 2, shouldOfferCoordination: true },
+  {
+    ...job,
+    status: "filled",
+    job_claims: [{ status: "confirmed", lecturer_id: actor, profiles: null }],
+    shouldOfferCoordination: false,
+  },
+  {
+    ...job,
+    status: "archived",
+    job_claims: [{ status: "confirmed", profiles: null }],
+    shouldOfferCoordination: false,
+  },
+])(
+  "routes only supported staff amendments: $status $capacity $shouldOfferCoordination",
+  async ({ shouldOfferCoordination, ...assignment }) => {
+    renderCourses({
+      permissions: ["courses.manage", "jobs.manage"],
+      roles: ["management"],
+      runs: [{ ...run, jobs: [assignment] }],
+      path: `/courses?run=${runId}`,
+    });
+    const order = within(
+      await screen.findByRole("dialog", { name: template.title }),
+    );
+    const label = "Termine oder Honorar korrigieren";
+    expect(order.queryByRole("button", { name: label })).toBeNull();
+    if (shouldOfferCoordination) {
+      expect(order.getByRole("link", { name: label })).toHaveAttribute(
+        "href",
+        `/changes?job=${assignment.id}&new=1`,
+      );
+    } else {
+      expect(order.queryByRole("link", { name: label })).toBeNull();
+    }
+  },
+);
 
 it("links an imported course to its source review and keeps native course dates", async () => {
   const respond = state.rpc.getMockImplementation()!;
@@ -2796,6 +2880,70 @@ it("adds editable session rows by hand and preserves the local time over DST", a
     }),
   );
 });
+
+it.each(["run", "editRun"])(
+  "opens a cold direct %s before the catalogue or template pages return",
+  async (route) => {
+    let finishCatalogue!: (result: { data: CourseRun[]; error: null }) => void;
+    const pendingCatalogue = new Promise<{ data: CourseRun[]; error: null }>(
+      (resolve) => {
+        finishCatalogue = resolve;
+      },
+    );
+    let finishTemplates!: (result: { data: Template[]; error: null }) => void;
+    const pendingTemplates = new Promise<{ data: Template[]; error: null }>(
+      (resolve) => {
+        finishTemplates = resolve;
+      },
+    );
+    const catalogue = vi.fn(() => pendingCatalogue);
+    state.metadata.course_runs = catalogue;
+    state.metadata.course_templates = () => pendingTemplates;
+    const client = renderCourses({
+      path: `/courses?${route}=${runId}`,
+      runs: [run],
+      coldDirectories: true,
+    });
+    const editor = route === "editRun";
+    try {
+      const dialog = within(
+        await screen.findByRole("dialog", {
+          name: editor ? "Bearbeiten" : template.title,
+        }),
+      );
+      expect(catalogue).toHaveBeenCalled();
+      expect(client.getQueryState(runsQuery(actor).queryKey)?.status).toBe(
+        "pending",
+      );
+      expect(
+        client.getQueryState(["operations", "templates", actor])?.status,
+      ).toBe("pending");
+      if (editor) {
+        expect(await dialog.findByLabelText("Kursvorlage")).toHaveDisplayValue(
+          template.title,
+        );
+      } else {
+        expect(
+          dialog.getByRole("region", { name: "Kursbeschreibung" }),
+        ).toBeVisible();
+        await userEvent.click(
+          dialog.getByRole("button", { name: "Bearbeiten" }),
+        );
+        const courseEditor = within(
+          await screen.findByRole("dialog", { name: "Bearbeiten" }),
+        );
+        expect(
+          await courseEditor.findByLabelText("Kursvorlage"),
+        ).toHaveDisplayValue(template.title);
+      }
+    } finally {
+      await act(async () => {
+        finishCatalogue({ data: [run], error: null });
+        finishTemplates({ data: [template], error: null });
+      });
+    }
+  },
+);
 
 it("opens a direct course edit from templates even with an empty catalogue cache", async () => {
   renderCourses({

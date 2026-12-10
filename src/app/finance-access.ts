@@ -15,9 +15,7 @@ export function financeWorkspaceAccess(
   const teaching = hasTeachingRole(roles);
   const company = roles?.includes("client") ?? false;
   const management =
-    roles?.some(
-      (role) => role === "owner" || role === "admin" || role === "management",
-    ) ?? false;
+    roles?.some((role) => role === "admin" || role === "management") ?? false;
   const can = (permission: string) =>
     permissions?.includes(permission) ?? false;
   const overview =

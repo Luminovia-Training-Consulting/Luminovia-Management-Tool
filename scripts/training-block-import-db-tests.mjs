@@ -97,7 +97,7 @@ function fictionalPackage() {
 await withTestDatabase("training_block_import", async ({ sql, actor }) => {
   const [
     admin,
-    owner,
+    peerAdmin,
     manager,
     first,
     competitor,
@@ -110,9 +110,9 @@ await withTestDatabase("training_block_import", async ({ sql, actor }) => {
   const lecturers = [first, competitor, parallel, unqualified];
   await sql(`
     insert into auth.users(id,email) values
-      ${[admin, owner, manager, ...lecturers, outsider].map((id, i) => `(${q(id)},'training-fixture-${i}@example.invalid')`).join(",")};
+      ${[admin, peerAdmin, manager, ...lecturers, outsider].map((id, i) => `(${q(id)},'training-fixture-${i}@example.invalid')`).join(",")};
     insert into public.user_roles(user_id,role) values
-      (${q(admin)},'admin'),(${q(owner)},'owner'),(${q(manager)},'management'),
+      (${q(admin)},'admin'),(${q(peerAdmin)},'admin'),(${q(manager)},'management'),
       ${lecturers.map((id) => `(${q(id)},'lecturer')`).join(",")}, (${q(outsider)},'participant');
     insert into public.organisations(id,name) values
       (${q(company)},'Fictional teaching organisation'),(${q(otherCompany)},'Unrelated fictional organisation');
@@ -205,7 +205,7 @@ await withTestDatabase("training_block_import", async ({ sql, actor }) => {
   );
   assert.equal(review.blocks.filter((block) => block.provisional).length, 3);
   assert.ok(review.blocks.every((block) => block.decision === "new"));
-  for (const reviewer of [owner, manager]) {
+  for (const reviewer of [peerAdmin, manager]) {
     const permitted = await preview(input, reviewer);
     assert.deepEqual(permitted.blocks, review.blocks);
   }

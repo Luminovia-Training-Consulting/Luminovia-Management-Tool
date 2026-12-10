@@ -9,7 +9,6 @@ import { readDirectoryPages } from "../../lib/paged-read";
 
 /** Supported business roles for validated forms; this list grants no assignment authority. */
 export const accountRoles = [
-  "owner",
   "admin",
   "management",
   "senior_lecturer",

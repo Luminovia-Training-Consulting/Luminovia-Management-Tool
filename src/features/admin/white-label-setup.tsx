@@ -83,9 +83,7 @@ export function WhiteLabelSetupPage() {
   const [preparing, setPreparing] = useState(false);
   const [companyId, setCompanyId] = useState("");
   const word: Word = (de, en) => (i18n.language.startsWith("de") ? de : en);
-  const isAdministrator =
-    profile.data?.active &&
-    roles.data?.some((role) => role === "admin" || role === "owner");
+  const isAdministrator = profile.data?.active && roles.data?.includes("admin");
   const companies = useQuery({
     ...accountOrganisationsQuery(actor),
     enabled: Boolean(isAdministrator && preparing && online),
@@ -113,8 +111,8 @@ export function WhiteLabelSetupPage() {
     return (
       <Notice kind="error">
         {word(
-          "Die White-Label-Einrichtung ist nur für aktive Administratoren und Owner verfügbar.",
-          "White Label setup is available to active administrators and owners only.",
+          "Die White-Label-Einrichtung ist nur für aktive Administrationskonten verfügbar.",
+          "White Label setup is available to active administrators only.",
         )}
       </Notice>
     );

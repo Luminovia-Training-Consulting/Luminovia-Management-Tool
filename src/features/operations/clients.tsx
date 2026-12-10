@@ -904,14 +904,10 @@ export function ClientsPage() {
         (role) => role === "admin" || role === "management",
       )}
       canManageIntegrations={roles.data.some(
-        (role) => role === "admin" || role === "owner" || role === "management",
+        (role) => role === "admin" || role === "management",
       )}
-      canManageWebhooks={
-        roles.data.includes("admin") || roles.data.includes("owner")
-      }
-      canManageExemptions={roles.data.some(
-        (role) => role === "admin" || role === "owner",
-      )}
+      canManageWebhooks={roles.data.includes("admin")}
+      canManageExemptions={roles.data.includes("admin")}
       canManageVisibility={permissions.data.includes("jobs.manage")}
       canSubscribeAccounting={permissions.data.includes("finance.gross.read")}
       canManageCourses={permissions.data.includes("courses.manage")}

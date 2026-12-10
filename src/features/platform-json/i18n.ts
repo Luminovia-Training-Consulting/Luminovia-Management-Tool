@@ -88,6 +88,10 @@ const labels = {
   export: ["Ergebnis herunterladen", "Download result"],
   editPlan: ["Bearbeitungsplan herunterladen", "Download edit plan"],
   version: ["Revision", "Revision"],
+  lmsDisabled: [
+    "Dieser Plan enthält LMS-Aktionen. Die Lernplattform ist derzeit ausgeschaltet.",
+    "This plan includes LMS actions. The learning platform is currently disabled.",
+  ],
   denial: [
     "Für diese Änderung fehlt die aktuelle Berechtigung oder der Datensatz ist nicht verfügbar.",
     "You lack the current permission for this action or the record is unavailable.",

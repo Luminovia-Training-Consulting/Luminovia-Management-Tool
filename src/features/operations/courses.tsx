@@ -27,6 +27,7 @@ import {
 } from "react";
 import { useDeadlineClock } from "../../lib/deadline-clock";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
+import { z } from "zod";
 import "../learning/i18n";
 import "./course-json-transfer-i18n";
 import { courseWorkspaceEntitlementQuery } from "../learning/api";
@@ -75,6 +76,7 @@ import {
 import { canOpenPortalMaterials } from "../learning/portal-audience";
 import { calendarCourseSchedule } from "../../lib/course-calendar-link";
 import { db } from "../../lib/supabase";
+import { isDatabasePermissionDenied } from "../../lib/database-errors";
 import { portalInternalEdition } from "../../lib/installation-brand";
 import {
   dateTime,
@@ -128,6 +130,7 @@ import { trainingBlockReviewQuery } from "../training-block-import/api";
 
 import { courseTemplateFormSchema as templateSchema } from "./course-building-block-schema";
 
+const courseRunIdSchema = z.uuid();
 const CourseJsonImportTool = lazy(() =>
   import("./course-json-transfer").then(({ CourseJsonImportTool }) => ({
     default: CourseJsonImportTool,
@@ -582,8 +585,8 @@ export function CoursesPage() {
   });
   // Pure company accounts receive RLS-filtered metadata with the visible runs.
   // Other actors retain their independent template catalogue.
-  const requestedRun = params.get("run");
-  const editId = params.get("editRun");
+  const requestedRun = params.get("run")?.toLowerCase() ?? null;
+  const editId = params.get("editRun")?.toLowerCase() ?? null;
   const requestsRunEdit = manage && editId !== null;
   const useRunMetadata =
     !companyOnlyCatalogue &&
@@ -596,11 +599,7 @@ export function CoursesPage() {
     enabled: scopeReady && useRunMetadata,
   });
   // Only the manager's template deletion preview needs linked runs.
-  const needsRuns =
-    tab === "runs" ||
-    requestedRun !== null ||
-    requestsRunEdit ||
-    (manage && params.has("template"));
+  const needsRuns = tab === "runs" || (manage && params.has("template"));
   const runs = useQuery({
     ...runsQuery(
       actor,
@@ -614,6 +613,34 @@ export function CoursesPage() {
     refetchInterval: manage ? false : 10000,
     refetchOnMount: manage ? true : "always",
   });
+  const linkedRunRoute = requestedRun ?? (requestsRunEdit ? editId : null);
+  const linkedRunId = courseRunIdSchema.safeParse(linkedRunRoute).data;
+  const listedRun =
+    runs.isSuccess && runs.data.find(({ id }) => id === linkedRunRoute);
+  const readLinkedRun =
+    scopeReady && online && Boolean(linkedRunId) && !listedRun;
+  // Calendar and edit bookmarks should open before the background catalogue has finished paging.
+  const linkedRun = useQuery({
+    ...runsQuery(
+      actor,
+      canPrepareOffer,
+      true,
+      teachingCourseList,
+      linkedRunId ?? null,
+    ),
+    enabled: readLinkedRun,
+    gcTime: 0,
+    retry: false,
+  });
+  const linkedRunData = linkedRun.isSuccess
+    ? linkedRun.data.find(({ id }) => id === linkedRunId)
+    : undefined;
+  const linkedTemplate = linkedRunData?.course_templates ?? undefined;
+  const waitingForLinkedRun = readLinkedRun && linkedRun.isPending;
+  const failedLinkedRun =
+    readLinkedRun &&
+    linkedRun.isError &&
+    !isDatabasePermissionDenied(linkedRun.error);
   const preparationList = useQuery({
     ...readinessQuery(actor),
     enabled:
@@ -687,10 +714,10 @@ export function CoursesPage() {
   );
   const findTemplate = useCallback(
     (run: CourseRun) =>
-      companyOnlyCatalogue
-        ? (run.course_templates ?? undefined)
-        : templatesById.get(run.template_id),
-    [companyOnlyCatalogue, templatesById],
+      run.course_templates ??
+      templatesById.get(run.template_id) ??
+      (linkedTemplate?.id === run.template_id ? linkedTemplate : undefined),
+    [linkedTemplate, templatesById],
   );
   const organisationsById = useMemo(
     () =>
@@ -796,8 +823,16 @@ export function CoursesPage() {
         : { run: draft.course_run_id },
     );
   };
-  const detail = runs.data?.find((run) => run.id === requestedRun);
+  const detail = requestedRun
+    ? listedRun || (readLinkedRun ? linkedRunData : undefined)
+    : undefined;
   const detailTemplate = detail ? findTemplate(detail) : undefined;
+  // A compound company/lecturer account can also open a course it only teaches.
+  const companyOwnsDetail = Boolean(
+    companyViewer &&
+    ownCompanies.isSuccess &&
+    companyOrganisations.some(({ id }) => id === detail?.organisation_id),
+  );
   const companyDraftAccess = useQuery({
     queryKey: [
       "operations",
@@ -807,11 +842,7 @@ export function CoursesPage() {
       detail?.id,
     ],
     enabled: Boolean(
-      online &&
-      companyViewer &&
-      detail &&
-      !detail.archived_at &&
-      companyOrganisations.some(({ id }) => id === detail.organisation_id),
+      online && companyOwnsDetail && detail && !detail.archived_at,
     ),
     staleTime: 0,
     refetchOnMount: "always",
@@ -871,15 +902,25 @@ export function CoursesPage() {
     canPrepareOffer &&
     roles.isSuccess &&
     hasCourseJsonTransferRole(roles.data);
-  // The direct transaction edits one confirmed assignment. Coordinated runs
-  // keep their per-assignment review in the staffing section.
+  const isOwnConfirmedAssignment = (
+    job: NonNullable<CourseRun["jobs"]>[number],
+  ) =>
+    job.job_claims?.some(
+      ({ lecturer_id, status }) =>
+        lecturer_id === actor && status === "confirmed",
+    ) === true;
+  // Direct correction is for another lecturer's single-position confirmed job.
+  // Shared course schedules continue through the coordinated staffing workflow.
   const directAssignment = (run: CourseRun | null | undefined) => {
     const job = run?.jobs?.length === 1 ? run.jobs[0] : undefined;
     return canCorrectLiveAssignment &&
       run &&
       !run.archived_at &&
       job &&
-      hasConfirmedAssignment(job)
+      job.status !== "archived" &&
+      (job.capacity ?? 1) === 1 &&
+      hasConfirmedAssignment(job) &&
+      !isOwnConfirmedAssignment(job)
       ? job
       : undefined;
   };
@@ -910,10 +951,17 @@ export function CoursesPage() {
     const frame = requestAnimationFrame(() => staffing.current?.focus());
     return () => cancelAnimationFrame(frame);
   }, [detail, staffingRequested]);
+  const linkedRunForEdit =
+    runs.data?.find((run) => run.id === editId) ??
+    (readLinkedRun && editId === linkedRunData?.id ? linkedRunData : undefined);
   const editedRun =
     runEdit !== undefined
       ? runEdit
-      : runs.data?.find((run) => run.id === editId && !run.archived_at);
+      : linkedRunForEdit?.archived_at
+        ? undefined
+        : linkedRunForEdit;
+  const editTemplate = editedRun && findTemplate(editedRun);
+  const editorTemplates = manage ? (templates.data ?? []) : [];
   const editedAssignment = directAssignment(editedRun);
   const closeRunEditor = () => {
     setConfirmRunClose(false);
@@ -932,6 +980,9 @@ export function CoursesPage() {
     leaveDraft(() => setCourseView({}, true));
   }
   const unavailableRunLink =
+    scopeReady &&
+    !waitingForLinkedRun &&
+    !failedLinkedRun &&
     !offerRunId &&
     !creatorId &&
     ((requestedRun !== null && !detail) ||
@@ -943,7 +994,10 @@ export function CoursesPage() {
     }) > 0;
   const workspaceEntitlement = useQuery({
     ...courseWorkspaceEntitlementQuery(actor, detail?.id ?? ""),
-    enabled: online && Boolean(detail && !detail.archived_at),
+    enabled:
+      online &&
+      (allowLms || !canTransferJson) &&
+      Boolean(detail && !detail.archived_at),
   });
   const showsCollaboration =
     online &&
@@ -1249,44 +1303,44 @@ export function CoursesPage() {
     scopeReady && savedRun && message === t("courseDraftCreated") ? (
       <Notice>{message}</Notice>
     ) : null;
-  if (
-    (useRunMetadata && templates.isError) ||
-    (needsCompanyLibrary && companyLibrary.isError) ||
-    (companyViewer && ownCompanies.isError) ||
-    roles.isError ||
-    (needsRuns && runs.isError) ||
-    (!optionalRunDirectories &&
-      ((needsOrganisationDirectory && orgs.isError) ||
-        (needsTopics && topics.isError))) ||
-    permissions.isError
-  )
+  const catalogueQueries = [
+    useRunMetadata && templates,
+    needsCompanyLibrary && companyLibrary,
+    companyViewer && ownCompanies,
+    needsRuns && runs,
+    !optionalRunDirectories && needsOrganisationDirectory && orgs,
+    !optionalRunDirectories && needsTopics && topics,
+  ];
+  const catalogueError = catalogueQueries.some(
+    (query) => query && query.isError,
+  );
+  const cataloguePending = catalogueQueries.some(
+    (query) => query && query.isPending,
+  );
+  const retryCatalogue = () => {
+    if (scopeReady)
+      for (const query of catalogueQueries)
+        if (query && query.isError) void query.refetch();
+  };
+  // Actor authority still gates the whole page. A valid deep link owns its own
+  // loading state so a slow directory cannot delay or dismiss the course dialog.
+  if (roles.isError || permissions.isError || (!linkedRunId && catalogueError))
     return (
       <>
         {savedDraftFeedback}
         <ErrorState
           retry={() => {
-            if (scopeReady && useRunMetadata) void templates.refetch();
-            if (needsCompanyLibrary) void companyLibrary.refetch();
-            if (companyViewer) void ownCompanies.refetch();
-            void roles.refetch();
-            if (scopeReady && needsRuns) void runs.refetch();
-            if (scopeReady && needsOrganisationDirectory) void orgs.refetch();
-            if (scopeReady && needsTopics) void topics.refetch();
-            void permissions.refetch();
+            if (roles.isError) void roles.refetch();
+            if (permissions.isError) void permissions.refetch();
+            retryCatalogue();
           }}
         />
       </>
     );
   if (
-    (useRunMetadata && templates.isPending) ||
-    (needsCompanyLibrary && companyLibrary.isPending) ||
-    (companyViewer && ownCompanies.isPending) ||
     roles.isPending ||
-    (needsRuns && runs.isPending) ||
-    (!optionalRunDirectories &&
-      ((needsOrganisationDirectory && orgs.isPending) ||
-        (needsTopics && topics.isPending))) ||
-    permissions.isPending
+    permissions.isPending ||
+    (!linkedRunId && cataloguePending)
   )
     return (
       <>
@@ -1606,6 +1660,8 @@ export function CoursesPage() {
           )
         }
       />
+      {waitingForLinkedRun && <Loading />}
+      {failedLinkedRun && <ErrorState retry={() => void linkedRun.refetch()} />}
       {unavailableRunLink && (
         <Notice kind="error">
           <span>{t("courseLinkUnavailable")}</span>
@@ -2073,7 +2129,11 @@ export function CoursesPage() {
           }
         />
       )}
-      {total === 0 ? (
+      {catalogueError ? (
+        <ErrorState retry={retryCatalogue} />
+      ) : cataloguePending ? (
+        <Loading />
+      ) : total === 0 ? (
         <div className="empty-state">
           <p role="status">
             {t(
@@ -2415,26 +2475,28 @@ export function CoursesPage() {
           ))}
         </div>
       )}
-      {(shownCount < total || total > batchSize) && (
-        <div className="page-actions course-list-footer">
-          <p role="status">
-            {t("courseListCount", { count: shownCount, total })}
-          </p>
-          {shownCount < total && (
-            <LoadMore
-              pageKey={`${listKey}:${shownCount}`}
-              onLoad={() =>
-                setVisibleList({
-                  key: listKey,
-                  count: visibleList.count + batchSize,
-                })
-              }
-            >
-              {t(tab === "runs" ? "loadMoreRuns" : "loadMoreTemplates")}
-            </LoadMore>
-          )}
-        </div>
-      )}
+      {!catalogueError &&
+        !cataloguePending &&
+        (shownCount < total || total > batchSize) && (
+          <div className="page-actions course-list-footer">
+            <p role="status">
+              {t("courseListCount", { count: shownCount, total })}
+            </p>
+            {shownCount < total && (
+              <LoadMore
+                pageKey={`${listKey}:${shownCount}`}
+                onLoad={() =>
+                  setVisibleList({
+                    key: listKey,
+                    count: visibleList.count + batchSize,
+                  })
+                }
+              >
+                {t(tab === "runs" ? "loadMoreRuns" : "loadMoreTemplates")}
+              </LoadMore>
+            )}
+          </div>
+        )}
       <Dialog
         open={mayOpenSeries && seriesTemplate !== undefined && !offerRunId}
         closeDisabled={seriesBusy}
@@ -2671,7 +2733,7 @@ export function CoursesPage() {
         title={t(editedRun ? "edit" : "newCourse")}
         description={
           editedRun
-            ? (findTemplate(editedRun)?.title ?? t("courseRecordUnavailable"))
+            ? (editTemplate?.title ?? t("courseRecordUnavailable"))
             : t("createRunDraftDescription")
         }
       >
@@ -2689,11 +2751,10 @@ export function CoursesPage() {
             original={editedRun ?? undefined}
             companyDraftRevision={companyDraftRevision}
             templates={
-              manage
-                ? (templates.data ?? [])
-                : detailTemplate
-                  ? [detailTemplate]
-                  : []
+              editTemplate &&
+              !editorTemplates.some(({ id }) => id === editTemplate.id)
+                ? [editTemplate, ...editorTemplates]
+                : editorTemplates
             }
             organisations={
               manage
@@ -2944,7 +3005,9 @@ export function CoursesPage() {
           if (!open) setCourseView({}, true);
         }}
         title={detailTemplate?.title ?? t("courses")}
-        description={t("courseOrderHeading")}
+        description={t(
+          detail?.jobs?.length ? "courseOrderHeading" : "courseOverviewHeading",
+        )}
       >
         {detail && (
           <div className="course-record-detail">
@@ -2984,10 +3047,15 @@ export function CoursesPage() {
             </div>
             <p className="course-record-context">
               <strong>
-                {organisationName(detail.organisation_id) ?? t("noCustomer")}
+                {organisationName(detail.organisation_id) ??
+                  detail.organisations?.name ??
+                  linkedRunData?.organisations?.name ??
+                  t("noCustomer")}
               </strong>
               <span>
-                {[detail.venue, detail.time_zone].filter(Boolean).join(" · ")}
+                {[t(detail.delivery_type), detail.venue, detail.time_zone]
+                  .filter(Boolean)
+                  .join(" · ")}
               </span>
             </p>
             <div className="course-record-actions">
@@ -3001,6 +3069,24 @@ export function CoursesPage() {
                   </Button>
                 )}
                 {detailAssignment && assignmentCorrection(detailAssignment.id)}
+                {companyOwnsDetail &&
+                  online &&
+                  !detail.archived_at &&
+                  detail.jobs
+                    ?.filter(
+                      (job) =>
+                        job.status !== "archived" &&
+                        hasConfirmedAssignment(job),
+                    )
+                    .map((job) => (
+                      <Button key={job.id} asChild>
+                        <Link
+                          to={`/changes?job=${encodeURIComponent(job.id)}&new=1`}
+                        >
+                          {t("courseOrderRequestChange", { title: job.title })}
+                        </Link>
+                      </Button>
+                    ))}
                 {canEditDetailSchedule && (
                   <Button
                     variant="secondary"
@@ -3029,18 +3115,15 @@ export function CoursesPage() {
                         {t("courseOrderWorkspace")}
                       </Link>
                     </Button>
-                    {companyViewer &&
-                      companyOrganisations.some(
-                        ({ id }) => id === detail.organisation_id,
-                      ) && (
-                        <Button asChild variant="secondary">
-                          <Link
-                            to={`/courses/${detail.id}/workspace#course-materials`}
-                          >
-                            {t("courseUploadMaterials")}
-                          </Link>
-                        </Button>
-                      )}
+                    {companyOwnsDetail && (
+                      <Button asChild variant="secondary">
+                        <Link
+                          to={`/courses/${detail.id}/workspace#course-materials`}
+                        >
+                          {t("courseUploadMaterials")}
+                        </Link>
+                      </Button>
+                    )}
                   </>
                 )}
               </div>
@@ -3103,6 +3186,9 @@ export function CoursesPage() {
             <div className="course-record-overview">
               <div className="course-record-schedule">
                 <h3>{t("courseTimeline")}</h3>
+                {detail.course_sessions.length === 0 && (
+                  <p className="muted">{t("courseDatesMissing")}</p>
+                )}
                 <CourseTimeline
                   sessions={detail.course_sessions}
                   history={
@@ -3140,8 +3226,13 @@ export function CoursesPage() {
                 detailTemplate?.syllabus?.trim() ||
                 detailTemplate?.prerequisites?.trim() ||
                 detail.teaching_language) && (
-                <section className="course-description-panel">
-                  <h3>{t("courseOrderCourseDetails")}</h3>
+                <section
+                  className="course-description-panel"
+                  aria-labelledby="course-description-title"
+                >
+                  <h3 id="course-description-title">
+                    {t("courseOrderCourseDetails")}
+                  </h3>
                   {detailTemplate?.description?.trim() && (
                     <p className="preserve-text">
                       {detailTemplate.description}
@@ -3194,7 +3285,10 @@ export function CoursesPage() {
                   offer={job}
                   canManage={canPrepareOffer}
                   canCorrectAssignment={
-                    canCorrectLiveAssignment && detailAssignment?.id !== job.id
+                    canCorrectLiveAssignment &&
+                    job.status !== "archived" &&
+                    !isOwnConfirmedAssignment(job) &&
+                    detailAssignment?.id !== job.id
                   }
                   teaching={hasTeachingRole(roles.data)}
                   archived={Boolean(detail.archived_at)}
@@ -3229,18 +3323,6 @@ export function CoursesPage() {
                   }
                 />
               ))}
-              {companyViewer &&
-                online &&
-                !detail.archived_at &&
-                detail.jobs?.filter(hasConfirmedAssignment).map((job) => (
-                  <Button key={job.id} asChild variant="secondary">
-                    <Link
-                      to={`/changes?job=${encodeURIComponent(job.id)}&new=1`}
-                    >
-                      {t("courseOrderRequestChange", { title: job.title })}
-                    </Link>
-                  </Button>
-                ))}
               {manage &&
                 !detail.jobs?.length &&
                 (detail.course_sessions.length > 0 ? (

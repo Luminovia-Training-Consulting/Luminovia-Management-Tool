@@ -25,7 +25,7 @@ const saveArgs = (version, imap = { enabled: false }) =>
 
 for (const edition of ["customer-self-hosted", "customer-managed"]) {
   await withTestDatabase("academy_mail", async ({ sql, actor }) => {
-    const [admin, manager, learner, owner, unconfirmed] = Array.from(
+    const [admin, manager, learner, outsider, unconfirmed] = Array.from(
       { length: 5 },
       randomUUID,
     );
@@ -59,7 +59,7 @@ for (const edition of ["customer-self-hosted", "customer-managed"]) {
       [admin, "admin"],
       [manager, "management"],
       [learner, "participant"],
-      [owner, "owner"],
+      [outsider, "client"],
       [unconfirmed, "admin"],
     ];
     await sql(`
@@ -89,7 +89,7 @@ for (const edition of ["customer-self-hosted", "customer-managed"]) {
     const claim = (id) => service("claim_mail_connection_test", q(id));
 
     assert.equal((await read()).smtp.enabled, false);
-    for (const who of [manager, learner, owner, unconfirmed]) {
+    for (const who of [manager, learner, outsider, unconfirmed]) {
       await assert.rejects(rpc(who, "get_mail_configuration"), /42501/);
       await assert.rejects(actor(who, "select public.get_mail_configuration()"), /42501/);
     }

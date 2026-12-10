@@ -39,7 +39,6 @@ const role = {
         "guest",
     ],
 };
-const storedRole = { ...role, enum: ["owner", ...role.enum] };
 const text = {type: "string"};
 const uuid = {type: "string", format: "uuid"};
 const instant = {type: "string", format: "date-time"};
@@ -125,7 +124,7 @@ const ownAccount = record({
         created_at: instant,
         email: {type: ["string", "null"], format: "email"},
     }),
-    roles: list(storedRole),
+    roles: list(role),
     permissions: list(text),
 });
 const createdAccount = record({
@@ -145,7 +144,7 @@ const roleCapability = record({
     permissions: list(text),
     assignable: boolean,
 });
-const savedRoles = record({id: uuid, roles: {...list(storedRole), minItems: 1, maxItems: 7}});
+const savedRoles = record({id: uuid, roles: {...list(role), minItems: 1, maxItems: 7}});
 const sentInvitation = record({
     status: {enum: ["sent", "already_sent", "failed"]},
     invitation_id: uuid,
@@ -357,7 +356,7 @@ export const accountOpenApi = {
             post: {
                 summary: "Create an individual account without sending email",
                 description:
-                    "Requires current account and role administration. A company contact requires an organisation. A participant can optionally receive a pending company link and a class in that company while Premium is active. The participant must accept the company link. No course enrolment is created. The operator's owner role is protected. Passwords must contain 8–128 characters, including uppercase and lowercase letters, a digit and one of the symbols configured by Supabase Auth. The password is transient and is never returned or stored in the creation request.",
+                    "Requires current account and role administration. A company contact requires an organisation. A participant can optionally receive a pending company link and a class in that company while Premium is active. The participant must accept the company link. This action does not enrol the participant in a course. Passwords must contain 8–128 characters, including uppercase and lowercase letters, a digit and one of the symbols configured by Supabase Auth. The password is transient and is never returned or stored in the creation request.",
                 requestBody: jsonBody({
                     type: "object",
                     additionalProperties: false,
@@ -465,7 +464,7 @@ export const accountOpenApi = {
                                         created_at: {type: "string", format: "date-time"},
                                         can_assign_roles: {type: "boolean"},
                                         can_change_active: {type: "boolean"},
-                                        roles: {type: "array", items: storedRole},
+                                        roles: list(role),
                                     },
                                 },
                             },
@@ -501,8 +500,8 @@ export const accountOpenApi = {
                     properties: {
                         roles: {type: "array", minItems: 1, maxItems: 7, items: role},
                         expected_roles: {
-                            ...list(storedRole),
-                            maxItems: 8,
+                            ...list(role),
+                            maxItems: 7,
                             description: "Optional current role set observed before editing. Order does not affect the comparison.",
                         },
                         organisation_id: {

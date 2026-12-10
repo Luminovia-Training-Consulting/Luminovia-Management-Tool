@@ -96,7 +96,7 @@ it("shows read-only room policies and scopes global writes explicitly", async ()
 });
 
 it.each([
-  ["owner", ["users.manage"], true],
+  ["owner", ["users.manage"], false],
   ["admin", ["users.manage"], true],
   ["admin", [], false],
   ["lecturer", ["users.manage"], false],

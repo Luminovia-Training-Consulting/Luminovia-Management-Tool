@@ -14,8 +14,8 @@ const copy = {
   title: ["Plattform zurücksetzen", "Reset platform"],
   irreversible: ["Dauerhafte Datenlöschung", "Permanent data deletion"],
   denied: [
-    "Diese Seite ist nur für aktive Administratoren und Owner.",
-    "This page is for active administrators and owners only.",
+    "Diese Seite ist nur für aktive Administrationskonten verfügbar.",
+    "This page is available to active administrators only.",
   ],
   scope: [
     "Der Reset löscht Datenbankinhalte, Konten, Sitzungen, LMS-Kurse, Nachrichten, hochgeladene Dateien und lokale E-Mails dieser Installation. Danach bleibt das lokale Portal gestoppt.",
@@ -26,8 +26,8 @@ const copy = {
     "Browser reset is currently unavailable on this installation.",
   ],
   hostedScope: [
-    "Der Reset löscht die aktiven Daten dieser CMS-Installation einschließlich Konten, Dateien, Kursen und Nachrichten. Dein Konto wird mit derselben E-Mail-Adresse als neuer Owner angelegt. Das Portal startet danach neu. Verschlüsselte Sicherungen bleiben erhalten.",
-    "Reset deletes this CMS installation’s active data, including accounts, files, courses and messages. Your email address is used to create the new owner account. The portal restarts afterwards. Encrypted backups are retained.",
+    "Der Reset löscht die aktiven Daten dieser CMS-Installation einschließlich Konten, Dateien, Kursen und Nachrichten. Das Portal legt ein neues Administrationskonto mit deiner E-Mail-Adresse an und startet neu. Verschlüsselte Sicherungen bleiben erhalten.",
+    "Reset deletes this CMS installation’s active data, including accounts, files, courses and messages. The portal creates a new administrator account with your email address and then restarts. Encrypted backups are retained.",
   ],
   localUnavailable: [
     "Der Browser-Reset ist nur im eigenen lokalen Portal verfügbar. Starte die Installation mit ./portal start.",
@@ -40,8 +40,8 @@ const copy = {
   ],
   password: ["Aktuelles Passwort", "Current password"],
   replacement: [
-    "Neues Owner-Passwort (mindestens 16 Zeichen)",
-    "New owner password (at least 16 characters)",
+    "Neues Passwort für die Administration (mindestens 16 Zeichen)",
+    "New administrator password (at least 16 characters)",
   ],
   repeat: ["Neues Passwort wiederholen", "Repeat the new password"],
   action: [
@@ -53,8 +53,8 @@ const copy = {
     "Reset requested. The local portal is shutting down. Check ./portal status in your terminal to confirm deletion.",
   ],
   complete: [
-    "Der Reset ist abgeschlossen. Melde dich mit deiner E-Mail-Adresse und dem neuen Owner-Passwort an.",
-    "Reset is complete. Sign in with your email address and the new owner password.",
+    "Der Reset ist abgeschlossen. Melde dich mit deiner E-Mail-Adresse und dem neuen Passwort an.",
+    "Reset is complete. Sign in with your email address and the new password.",
   ],
   working: [
     "Der Server prüft die Sicherung und führt den Reset aus. Lass diese Seite geöffnet.",
@@ -91,9 +91,7 @@ export function PlatformResetPage() {
   const { i18n } = useTranslation();
   const language = i18n.language.startsWith("de") ? 0 : 1;
   const t = (key: keyof typeof copy) => copy[key][language];
-  const authorized =
-    profile.data?.active &&
-    roles.data?.some((role) => role === "admin" || role === "owner");
+  const authorized = profile.data?.active && roles.data?.includes("admin");
 
   if (profile.isPending || roles.isPending)
     return <p role="status">{t("checking")}</p>;
@@ -260,11 +258,11 @@ function PlatformResetForm({
                   <>
                     <label
                       className="grid gap-1.5"
-                      htmlFor="reset-owner-password"
+                      htmlFor="reset-admin-password"
                     >
                       {t("replacement")}
                       <input
-                        id="reset-owner-password"
+                        id="reset-admin-password"
                         className="input"
                         type="password"
                         autoComplete="new-password"

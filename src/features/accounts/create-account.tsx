@@ -68,9 +68,7 @@ export function CreateAccountForm({
   const cache = useQueryClient();
   const available = roles.filter(
     (entry) =>
-      entry.assignable &&
-      entry.role !== "owner" &&
-      (entry.role !== "client" || canLinkOrganisations),
+      entry.assignable && (entry.role !== "client" || canLinkOrganisations),
   );
   const [email, setEmail] = useState("");
   const [name, setName] = useState("");

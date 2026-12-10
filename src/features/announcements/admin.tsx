@@ -2,7 +2,7 @@ import { dateTimeRange } from "../../lib/dates";
 import { isDatabasePermissionDenied } from "../../lib/database-errors";
 import { useRequestKey } from "../../lib/request-key";
 import { useEffect, useState } from "react";
-import { useForm } from "react-hook-form";
+import { useForm, useWatch } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
@@ -60,11 +60,16 @@ function Editor({
     retry = useRequestKey();
   const source = base?.draft,
     zone = source?.time_zone ?? "Europe/Berlin";
+  const legacyAudience = source?.audience_roles.includes("owner") ?? false;
+  const [audienceConfirmed, setAudienceConfirmed] = useState(false);
   const form = useForm<AnnouncementForm>({
     resolver: zodResolver(announcementFormSchema),
     defaultValues: source
       ? {
           ...source,
+          audience_roles: source.audience_roles.filter(
+            (role) => role !== "owner",
+          ),
           starts_at: DateTime.fromISO(source.starts_at)
             .setZone(zone)
             .toFormat("yyyy-MM-dd'T'HH:mm"),
@@ -90,6 +95,11 @@ function Editor({
             .toFormat("yyyy-MM-dd'T'HH:mm"),
         },
   });
+  const selectedAudience = useWatch({
+    control: form.control,
+    name: "audience_roles",
+  });
+  const audienceNeedsConfirmation = legacyAudience && !audienceConfirmed;
   const save = useMutation({
     mutationFn: async (values: AnnouncementForm) => {
       setInvalid(false);
@@ -129,7 +139,8 @@ function Editor({
     <form
       noValidate
       onSubmit={form.handleSubmit((values) => {
-        if (online && !save.isPending) save.mutate(values);
+        if (online && !save.isPending && !audienceNeedsConfirmation)
+          save.mutate(values);
       })}
     >
       <Notice>{t("draftPrivacy")}</Notice>
@@ -185,17 +196,35 @@ function Editor({
       </div>
       <fieldset className="announcement-roles" disabled={save.isPending}>
         <legend>{t("audience")}</legend>
-        <p>{t("allRoles")}</p>
+        <p>{t(legacyAudience ? "legacyAudienceReview" : "allRoles")}</p>
         {audienceRoles.map((role) => (
           <label key={role}>
             <input
               type="checkbox"
               value={role}
-              {...form.register("audience_roles")}
+              {...form.register("audience_roles", {
+                onChange: () => setAudienceConfirmed(false),
+              })}
             />
             {t(role)}
           </label>
         ))}
+        {legacyAudience && (
+          <label>
+            <input
+              type="checkbox"
+              checked={audienceConfirmed}
+              onChange={(event) =>
+                setAudienceConfirmed(event.currentTarget.checked)
+              }
+            />
+            {t(
+              selectedAudience.length
+                ? "confirmSelectedAudience"
+                : "confirmEntireAudience",
+            )}
+          </label>
+        )}
       </fieldset>
       <label className="checkbox-label">
         <input
@@ -228,7 +257,9 @@ function Editor({
           {t(isConflict(save.error) ? "conflict" : "operationError")}
         </Notice>
       )}
-      <Button disabled={!online || save.isPending}>{t("save")}</Button>
+      <Button disabled={!online || save.isPending || audienceNeedsConfirmation}>
+        {t("save")}
+      </Button>
     </form>
   );
 }
@@ -343,7 +374,11 @@ function Administration({ actor }: { actor: string }) {
     online &&
     !operation.isPending &&
     (reviewingPublication
-      ? Boolean(currentDraft && !review.isFetching)
+      ? Boolean(
+          currentDraft &&
+          !review.isFetching &&
+          !currentDraft.audience_roles.includes("owner"),
+        )
       : Boolean(confirmation));
   const actionError = operation.isError && (
     <Notice kind="error">
@@ -541,6 +576,9 @@ function Administration({ actor }: { actor: string }) {
                   </dd>
                 </div>
               </dl>
+              {currentDraft.audience_roles.includes("owner") && (
+                <Notice kind="error">{t("legacyAudiencePublication")}</Notice>
+              )}
               {currentDraft.important && <Notice>{t("importantHint")}</Notice>}
               <p className="announcement-body">
                 {i18n.language.startsWith("de")

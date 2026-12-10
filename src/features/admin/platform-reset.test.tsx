@@ -95,7 +95,7 @@ it("posts the hosted confirmation only when both passwords are ready and waits f
   );
   const password = screen.getByLabelText("Current password");
   const replacement = screen.getByLabelText(
-    "New owner password (at least 16 characters)",
+    "New administrator password (at least 16 characters)",
   );
   const repeated = screen.getByLabelText("Repeat the new password");
   const submit = screen.getByRole("button", {

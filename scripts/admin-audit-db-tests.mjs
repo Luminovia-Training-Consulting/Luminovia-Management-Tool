@@ -11,7 +11,7 @@ const clearedActivity = rpcResponse("clear_administration_activity");
 await withTestDatabase("admin_audit", async ({sql, actor}) => {
     const roles = [
             "admin",
-            "owner",
+            "peerAdmin",
             "management",
             "senior_lecturer",
             "lecturer",
@@ -23,7 +23,7 @@ await withTestDatabase("admin_audit", async ({sql, actor}) => {
         `insert into auth.users(id, email)
          values ${roles.map((role) => `(${q(users[role])},${q(`audit-${role}@example.invalid`)})`).join(",")};
         insert into public.user_roles(user_id, role)
-        values ${roles.map((role) => `(${q(users[role])},${q(role)})`).join(",")};
+        values ${roles.map((role) => `(${q(users[role])},${q(role === "peerAdmin" ? "admin" : role)})`).join(",")};
         update public.profiles
         set display_name='Fictional audit actor <script>literal</script>'
         where id = ${q(users.lecturer)}`,
@@ -39,9 +39,9 @@ await withTestDatabase("admin_audit", async ({sql, actor}) => {
     const read = async (who = users.admin, args = "", aal = "aal1") =>
         auditPage(await actor(who, `select public.admin_audit_events(${args})`, aal));
     await check(
-        "Current admin, owner and management can read in AAL1; other roles and anonymous access are denied",
+        "Current administrators and management can read in AAL1; other roles and anonymous access are denied",
         async () => {
-            for (const role of ["admin", "owner"])
+            for (const role of ["admin", "peerAdmin"])
                 assert.equal((await read(users[role])).can_clear, true);
             assert.equal((await read(users.management)).can_clear, false);
             for (const role of roles.slice(3))
@@ -166,10 +166,10 @@ await withTestDatabase("admin_audit", async ({sql, actor}) => {
                 select ${q(users.lecturer)},'taxonomy.updated',now()-interval '1 hour' from generate_series(1,1000)
                 returning id
             ) select jsonb_agg(id order by id desc) from inserted`);
-            const exact = await exportLog(users.owner, "taxonomy.updated");
+            const exact = await exportLog(users.peerAdmin, "taxonomy.updated");
             assert.deepEqual(exact.items.map(({id}) => id), JSON.parse(ids));
             await sql(`insert into public.audit_events(actor_id,action) values (${q(users.lecturer)},'taxonomy.updated')`);
-            await assert.rejects(exportLog(users.owner, "taxonomy.updated"), /54000/);
+            await assert.rejects(exportLog(users.peerAdmin, "taxonomy.updated"), /54000/);
             await sql("delete from private.administration_activity where action='taxonomy.updated'");
         },
     );
@@ -553,7 +553,7 @@ await withTestDatabase("admin_audit", async ({sql, actor}) => {
             where resource_id in (${ids.push},${ids.delivery})`), "2");
     });
     await check(
-        "Only an active administrator or owner can clear the activity journal; business receipts survive",
+        "Only an active administrator can clear the activity journal; business receipts survive",
         async () => {
             const clear = async (who) => clearedActivity(await actor(who,
                 "select public.clear_administration_activity(true)"));
@@ -563,11 +563,11 @@ await withTestDatabase("admin_audit", async ({sql, actor}) => {
             await assert.rejects(actor(users.admin,"select public.clear_administration_activity(false)"), /22023/);
             const expected = Number(await sql("select count(*) from private.administration_activity"));
             assert.ok(expected > 0);
-            const attempts = await Promise.all([clear(users.admin), clear(users.owner)]);
+            const attempts = await Promise.all([clear(users.admin), clear(users.peerAdmin)]);
             assert.deepEqual(attempts.map(({removed}) => removed).sort((a,b) => a-b), [0, expected]);
             assert.deepEqual((await read(users.management)).items, []);
             assert.equal(await sql(`select count(*) from public.audit_events where id=${q(safe)}`), "1");
-            assert.deepEqual(await clear(users.owner), {removed: 0});
+            assert.deepEqual(await clear(users.peerAdmin), {removed: 0});
             await sql(`insert into public.audit_events(actor_id, action)
                 values (${q(users.admin)}, 'taxonomy.created')`);
             assert.equal((await read(users.management)).items[0].action, "taxonomy.created");
@@ -584,10 +584,10 @@ await withTestDatabase("admin_audit", async ({sql, actor}) => {
             await sql(
                 `delete
                  from public.user_roles
-                 where user_id = ${q(users.owner)}`,
+                 where user_id = ${q(users.peerAdmin)}`,
             );
-            await assert.rejects(read(users.owner), /42501/);
-            await assert.rejects(actor(users.owner, "select public.clear_administration_activity(true)"), /42501/);
+            await assert.rejects(read(users.peerAdmin), /42501/);
+            await assert.rejects(actor(users.peerAdmin, "select public.clear_administration_activity(true)"), /42501/);
             await sql(
                 `update public.profiles
                  set active= false

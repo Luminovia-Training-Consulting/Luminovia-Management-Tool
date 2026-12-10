@@ -16,6 +16,7 @@ import { useTranslation } from "react-i18next";
 import { DateTime } from "luxon";
 import { ArrowLeft, GitCompareArrows, Plus, RefreshCw } from "lucide-react";
 import { useAuth } from "../auth/auth-context";
+import { useInternalLmsAvailability } from "../learning/platform-lms-access";
 import { hasTeachingRole } from "../auth/internal-capabilities";
 import { permissionsQuery, userRolesQuery } from "../../lib/queries";
 import { AssignmentCaseActions, AssignmentCaseLog } from "./assignment-cases";
@@ -1109,6 +1110,7 @@ export function ChangeRequestsPage() {
     [params, setParams] = useSearchParams(),
     navigate = useNavigate(),
     online = useOnline();
+  const lmsAvailable = useInternalLmsAvailability() !== false;
   const companyText = useTranslation("companyAssignmentChanges").t;
   const actor = session!.user.id;
   const history = params.get("view") === "history";
@@ -1296,9 +1298,11 @@ export function ChangeRequestsPage() {
             </Button>
           </div>
         )}
-        <Button asChild variant="secondary">
-          <Link to="/delivery">{t("classLog")}</Link>
-        </Button>
+        {lmsAvailable && (
+          <Button asChild variant="secondary">
+            <Link to="/delivery">{t("classLog")}</Link>
+          </Button>
+        )}
       </div>
       {!online && <Notice kind="error">{t("offline")}</Notice>}
       {requestedDraft &&

@@ -1,6 +1,7 @@
 import { lazy, Suspense, useId, useRef, useState, type FormEvent } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
+import { useInternalLmsAvailability } from "../learning/platform-lms-access";
 import { Link } from "react-router-dom";
 import { Field, Notice } from "../../components/common";
 import { RecurrenceFields } from "../../components/recurrence-fields";
@@ -75,6 +76,7 @@ export function CourseSeriesForm({
   const instanceId = useId();
   const client = useQueryClient();
   const online = useOnline();
+  const lmsAvailable = useInternalLmsAvailability() !== false;
   const requestKey = useRequestKey();
   const [organisation, setOrganisation] = useState(defaultOrganisation);
   const [runs, setRuns] = useState(() => [
@@ -102,11 +104,15 @@ export function CourseSeriesForm({
   const [zone, setZone] = useState(
     () => Intl.DateTimeFormat().resolvedOptions().timeZone || "Europe/Berlin",
   );
-  const [reviewed, setReviewed] = useState<ReviewedRequest>();
+  const [priorReview, setReviewed] = useState<ReviewedRequest>();
+  const reviewed =
+    !lmsAvailable && priorReview?.p_runs.some(({ class_id }) => class_id)
+      ? undefined
+      : priorReview;
   const [invalid, setInvalid] = useState(false);
   const classes = useQuery({
     queryKey: ["course-series-classes", actor, organisation],
-    enabled: Boolean(organisation) && online,
+    enabled: Boolean(organisation) && online && lmsAvailable,
     queryFn: async ({ signal }) => {
       const { data, error } = await db()
         .rpc(
@@ -225,7 +231,7 @@ export function CourseSeriesForm({
               ? deliveryDefault
               : value(`${key}-delivery`),
           venue: value(`${key}-venue`).trim(),
-          class_id: value(`${key}-class`) || null,
+          class_id: lmsAvailable ? value(`${key}-class`) || null : null,
           ...(adoption
             ? {
                 operational_preset: {
@@ -473,7 +479,9 @@ export function CourseSeriesForm({
             rows={2}
           />
         </Field>
-        {classes.isError && <Notice kind="error">{t("classError")}</Notice>}
+        {lmsAvailable && classes.isError && (
+          <Notice kind="error">{t("classError")}</Notice>
+        )}
         {runs.map(({ key, firstDay }, index) => (
           <fieldset className="panel" key={key}>
             <legend>{t("run", { number: index + 1 })}</legend>
@@ -551,20 +559,22 @@ export function CourseSeriesForm({
                   maxLength={500}
                 />
               </Field>
-              <Field id={id(`${key}-class`)} label={t("class")}>
-                <select
-                  key={organisation}
-                  id={id(`${key}-class`)}
-                  name={`${key}-class`}
-                >
-                  <option value="">{t("noClass")}</option>
-                  {classes.data?.map((item) => (
-                    <option key={item.id} value={item.id}>
-                      {item.name}
-                    </option>
-                  ))}
-                </select>
-              </Field>
+              {lmsAvailable && (
+                <Field id={id(`${key}-class`)} label={t("class")}>
+                  <select
+                    key={organisation}
+                    id={id(`${key}-class`)}
+                    name={`${key}-class`}
+                  >
+                    <option value="">{t("noClass")}</option>
+                    {classes.data?.map((item) => (
+                      <option key={item.id} value={item.id}>
+                        {item.name}
+                      </option>
+                    ))}
+                  </select>
+                </Field>
+              )}
             </div>
             <details>
               <summary>{t("runScheduleOverrides")}</summary>

@@ -16,7 +16,7 @@ const check = async (name, fn) => {
 };
 await withTestDatabase("accounts_test", async ({sql, actor}) => {
     const admin = randomUUID(),
-        owner = randomUUID(),
+        peerAdmin = randomUUID(),
         manager = randomUUID(),
         lecturer = randomUUID(),
         peer = randomUUID(),
@@ -26,10 +26,10 @@ await withTestDatabase("accounts_test", async ({sql, actor}) => {
         participant = randomUUID();
     const org = randomUUID();
     await sql(
-        `insert into auth.users(id, email) values ${[admin, owner, manager, lecturer, peer, delegated, promotable, client, participant].map((id) => `('${id}','${id}@example.invalid')`).join(",")};
+        `insert into auth.users(id, email) values ${[admin, peerAdmin, manager, lecturer, peer, delegated, promotable, client, participant].map((id) => `('${id}','${id}@example.invalid')`).join(",")};
       insert into public.user_roles(user_id, role)
       values ('${admin}', 'admin'),
-             ('${owner}', 'owner'),
+             ('${peerAdmin}', 'admin'),
              ('${manager}', 'management'),
              ('${lecturer}', 'lecturer'),
              ('${peer}', 'lecturer'),
@@ -161,7 +161,7 @@ await withTestDatabase("accounts_test", async ({sql, actor}) => {
         async () => {
             const fixtureAccounts = [
                 admin,
-                owner,
+                peerAdmin,
                 manager,
                 lecturer,
                 peer,
@@ -175,6 +175,9 @@ await withTestDatabase("accounts_test", async ({sql, actor}) => {
                 fixtureAccounts.includes(item.id),
             );
             assert.equal(rows.length, fixtureAccounts.length);
+            const peerAuthority = rows.find((row) => row.id === peerAdmin);
+            assert.equal(peerAuthority.can_assign_roles, true);
+            assert.equal(peerAuthority.can_change_active, false);
             const publicIds = rows.map((row) => row.luminovia_user_id);
             assert.equal(new Set(publicIds).size, fixtureAccounts.length);
             for (const id of publicIds)
@@ -202,7 +205,7 @@ await withTestDatabase("accounts_test", async ({sql, actor}) => {
         },
     );
     await check(
-        "Only admin/owner can grant management or admin; management can grant subordinate roles",
+        "Only administrators can grant management or admin; management can grant subordinate roles",
         async () => {
             await assert.rejects(
                 rpc(manager, "set_account_roles", [lecturer, "{admin}"], "aal1"),
@@ -241,12 +244,13 @@ await withTestDatabase("accounts_test", async ({sql, actor}) => {
             await rpc(admin, "set_account_roles", [promotable, "{admin}"], "aal1");
             assert.deepEqual((await rpc(promotable, "account_me")).roles, ["admin"]);
             await assert.rejects(
-                rpc(admin, "set_account_roles", [owner, "{management}"], "aal1"),
-                /42501/,
+                rpc(admin, "set_account_roles", [peerAdmin, "{admin,owner}"], "aal1"),
+                /22023/,
             );
-            await rpc(owner, "set_account_roles", [promotable, "{lecturer}"], "aal1");
+            await rpc(peerAdmin, "set_account_roles", [promotable, "{lecturer}"], "aal1");
+            assert.deepEqual((await rpc(promotable, "account_me")).roles, ["lecturer"]);
             await rpc(
-                owner,
+                peerAdmin,
                 "set_account_roles",
                 [peer, "{lecturer,senior_lecturer}"],
                 "aal1",
@@ -275,17 +279,17 @@ await withTestDatabase("accounts_test", async ({sql, actor}) => {
     await check(
         "The last active administrator and self-suspension are protected, and role changes are audited",
         async () => {
-            await sql(`update public.profiles set active=false where id='${owner}'`);
+            await sql(`update public.profiles set active=false where id='${peerAdmin}'`);
             try {
                 await assert.rejects(
                     rpc(admin, "set_account_roles", [admin, "{lecturer}"], "aal1"),
                     /Last active administrator protected/,
                 );
             } finally {
-                await sql(`update public.profiles set active=true where id='${owner}'`);
+                await sql(`update public.profiles set active=true where id='${peerAdmin}'`);
             }
             await assert.rejects(
-                rpc(owner, "set_user_active", [owner, false], "aal1"),
+                rpc(peerAdmin, "set_user_active", [peerAdmin, false], "aal1"),
                 /Self-deactivation/,
             );
             assert.equal(
@@ -296,7 +300,7 @@ await withTestDatabase("accounts_test", async ({sql, actor}) => {
             );
         },
     );
-    await check("An internal administrator can toggle their own lecturer role while owner protection stays in force", async () => {
+    await check("An internal administrator can toggle their own lecturer role while the retired role remains unavailable", async () => {
         const before = await sql(`select array_agg(role order by role)::text from public.user_roles where user_id='${admin}'`);
         assert.equal(before, "{admin}");
         assert.deepEqual(
@@ -305,7 +309,7 @@ await withTestDatabase("accounts_test", async ({sql, actor}) => {
         );
         await assert.rejects(
             rpc(admin, "set_account_roles", [admin, "{admin,owner,lecturer}"], "aal1"),
-            /Self administrative/,
+            /22023/,
         );
         assert.deepEqual(
             (await rpc(admin, "set_account_roles", [admin, "{admin}"], "aal1")).roles,
@@ -330,12 +334,12 @@ await withTestDatabase("accounts_test", async ({sql, actor}) => {
         assert.deepEqual((await rpc(admin, "account_me")).roles, ["client"]);
         assert.equal(await actor(admin, "select id from public.client_organisations()"), org);
         await assert.rejects(rpc(admin, "set_account_roles", [admin, "{admin,client}"]), /42501/);
-        await rpc(owner, "set_account_roles", [admin, "{admin}"]);
+        await rpc(peerAdmin, "set_account_roles", [admin, "{admin}"]);
         assert.deepEqual((await rpc(admin, "account_me")).roles, ["admin"]);
 
-        assert.deepEqual((await rpc(owner, "set_account_roles", [owner, "{admin,management,owner}"])).roles,
-            ["admin", "management", "owner"]);
-        assert.deepEqual((await rpc(owner, "set_account_roles", [owner, "{owner}"])).roles, ["owner"]);
+        assert.deepEqual((await rpc(admin, "set_account_roles", [peerAdmin, "{admin,management}"])).roles,
+            ["admin", "management"]);
+        assert.deepEqual((await rpc(admin, "set_account_roles", [peerAdmin, "{admin}"])).roles, ["admin"]);
     });
     await check("Management assigns existing company membership and learner/lecturer roles without gross finance", async () => {
         const authorised = await rpc(manager, "commission_access");
@@ -383,7 +387,7 @@ await withTestDatabase("accounts_test", async ({sql, actor}) => {
             ]), /42501/);
 
             const ownRoles = "{admin}";
-            await rpc(owner, "set_account_roles", [admin, "{admin,lecturer}"]);
+            await rpc(peerAdmin, "set_account_roles", [admin, "{admin,lecturer}"]);
             await assert.rejects(rpc(admin, "set_account_roles_checked", [
                 admin, "{admin,management}", ownRoles,
             ]), /PT409/);
@@ -395,8 +399,8 @@ await withTestDatabase("accounts_test", async ({sql, actor}) => {
         "Concurrent mutual administrator removal cannot eliminate every administrator",
         async () => {
             const results = await Promise.allSettled([
-                rpc(admin, "set_account_roles", [owner, "{lecturer}"], "aal1"),
-                rpc(owner, "set_account_roles", [admin, "{lecturer}"], "aal1"),
+                rpc(admin, "set_account_roles", [peerAdmin, "{lecturer}"], "aal1"),
+                rpc(peerAdmin, "set_account_roles", [admin, "{lecturer}"], "aal1"),
             ]);
             assert.equal(
                 results.filter((result) => result.status === "fulfilled").length,
@@ -404,12 +408,12 @@ await withTestDatabase("accounts_test", async ({sql, actor}) => {
             );
             assert.equal(
                 await sql(
-                    "select count(distinct ur.user_id) from public.user_roles ur join public.profiles p on p.id=ur.user_id where ur.role in ('admin','owner') and p.active",
+                    "select count(distinct ur.user_id) from public.user_roles ur join public.profiles p on p.id=ur.user_id where ur.role = 'admin' and p.active",
                 ),
                 "1",
             );
             await sql(
-                `insert into public.user_roles(user_id,role) values('${admin}','admin'),('${owner}','owner') on conflict do nothing;`,
+                `insert into public.user_roles(user_id,role) values('${admin}','admin'),('${peerAdmin}','admin') on conflict do nothing;`,
             );
         },
     );
@@ -417,8 +421,8 @@ await withTestDatabase("accounts_test", async ({sql, actor}) => {
         "Role removal and suspension use the same lock and cannot race into zero active administrators",
         async () => {
             const results = await Promise.allSettled([
-                rpc(admin, "set_account_roles", [owner, "{lecturer}"], "aal1"),
-                rpc(owner, "set_user_active", [admin, false], "aal1"),
+                rpc(admin, "set_account_roles", [peerAdmin, "{lecturer}"], "aal1"),
+                rpc(peerAdmin, "set_user_active", [admin, false], "aal1"),
             ]);
             assert.equal(
                 results.filter((result) => result.status === "fulfilled").length,
@@ -426,12 +430,12 @@ await withTestDatabase("accounts_test", async ({sql, actor}) => {
             );
             assert.equal(
                 await sql(
-                    "select count(distinct ur.user_id) from public.user_roles ur join public.profiles p on p.id=ur.user_id where ur.role in ('admin','owner') and p.active",
+                    "select count(distinct ur.user_id) from public.user_roles ur join public.profiles p on p.id=ur.user_id where ur.role = 'admin' and p.active",
                 ),
                 "1",
             );
             await sql(
-                `update public.profiles set active=true where id='${admin}';insert into public.user_roles(user_id,role) values('${admin}','admin'),('${owner}','owner') on conflict do nothing;`,
+                `update public.profiles set active=true where id='${admin}';insert into public.user_roles(user_id,role) values('${admin}','admin'),('${peerAdmin}','admin') on conflict do nothing;`,
             );
         },
     );

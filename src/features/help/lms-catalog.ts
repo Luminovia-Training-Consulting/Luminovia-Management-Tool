@@ -215,14 +215,14 @@ const lmsHelpGuides: GuideModule[] = [
     },
     steps: {
       de: [
-        "Öffne mit einem Admin- oder Owner-Konto das Unternehmen unter Verwaltung → Unternehmen. Erstelle unter API-Integrationen einen benannten Schlüssel mit Ablaufdatum.",
+        "Öffne mit einem Administrationskonto das Unternehmen unter Verwaltung → Unternehmen. Erstelle unter API-Integrationen einen benannten Schlüssel mit Ablaufdatum.",
         "Wähle genau eine Berechtigung für den Kurskatalog, die Einschreibung bestätigter Teilnehmender oder zusammengefasste Kurszahlen. Einschreibung und Bericht setzen aktives Premium LMS für das Unternehmen voraus.",
         "Kopiere den einmal angezeigten Schlüssel in den Geheimnisspeicher des empfangenden Servers. Entnimm dem OpenAPI-Dokument die Basis-URL und den zur Berechtigung passenden Aufruf.",
         "Richte mit dem Betreiber zuerst den HTTPS-Empfänger und seinen Alias ein. Wähle unter Unternehmens-Webhooks den aktiven Integrationsschlüssel und Kursereignisse aus, lege das Abonnement an und hinterlege den Signaturschlüssel sicher beim Empfänger.",
         "Prüfe im Zustellverlauf einen bestätigten Test. Empfänger prüfen Signatur und Zeitstempel und verarbeiten bereits bekannte Ereignis-IDs nur einmal.",
       ],
       en: [
-        "With an admin or owner account, open the company under Administration → Companies. Create a named, expiring key under API integrations.",
+        "With an administrator account, open the company under Administration → Companies. Create a named, expiring key under API integrations.",
         "Choose one permission for the course index, enrolment of confirmed participants or aggregate course counts. Enrolment and reporting require Premium LMS for the company.",
         "Copy the one-time credential into the consuming server's secret store. Use the base URL and operation from the OpenAPI document for the selected permission.",
         "Have the operator configure the HTTPS receiver and its alias first. Under Company webhooks, select the active integration key and course events, add a subscription and store its signing key securely on the receiver.",

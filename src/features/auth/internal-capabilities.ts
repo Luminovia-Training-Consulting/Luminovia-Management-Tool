@@ -9,11 +9,7 @@ export function hasTeachingRole(roles: readonly string[] | undefined) {
 export function hasJobStaffRole(roles: readonly string[] | undefined) {
   return (
     hasTeachingRole(roles) ||
-    Boolean(
-      roles?.some(
-        (role) => role === "owner" || role === "admin" || role === "management",
-      ),
-    )
+    Boolean(roles?.some((role) => role === "admin" || role === "management"))
   );
 }
 
@@ -22,8 +18,6 @@ export function hasCourseJsonTransferRole(
   roles: readonly string[] | undefined,
 ) {
   return Boolean(
-    roles?.some(
-      (role) => role === "owner" || role === "admin" || role === "management",
-    ),
+    roles?.some((role) => role === "admin" || role === "management"),
   );
 }

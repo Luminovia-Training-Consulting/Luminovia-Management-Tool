@@ -388,11 +388,19 @@ test("lecturer course navigation opens the scoped list, materials and standard c
     await expect(page).toHaveURL(/\/courses$/);
     await expect(course).toBeVisible();
 
+    const entitlementRead = page.waitForResponse("**/rpc/course_workspace_entitlement");
     await course.getByRole("button", {name: "Kurs ansehen", exact: true}).click();
-    await page.getByRole("dialog").getByRole("link", {
+    const detail = page.getByRole("dialog", {name: f.title, exact: true});
+    await expect(detail.getByRole("region", {name: "Kursbeschreibung", exact: true})).toBeVisible();
+    const entitlement = await entitlementRead;
+    expect(entitlement.ok()).toBe(true);
+    expect(await entitlement.json()).toMatchObject({lms_enabled: false});
+    await expect(detail.getByRole("link", {
         name: "Kursmaterial und Zusammenarbeit",
         exact: true,
-    }).click();
+    })).toHaveCount(0);
+    // The existing Standard workspace bookmark retains its independently authorized access.
+    await page.goto(`/courses/${f.run}/workspace`);
     await expect(page.getByRole("heading", {name: f.title, exact: true})).toBeVisible();
     await page.getByRole("link", {name: "LMS-Kurse", exact: true}).click();
     await expect(page).toHaveURL(/\/lms$/);

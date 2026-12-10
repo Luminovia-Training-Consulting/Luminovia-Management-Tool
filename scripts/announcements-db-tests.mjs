@@ -7,7 +7,7 @@ import {quoteSql as q, withTestDatabase} from "./testing/database.mjs";
 let checks = 0;
 await withTestDatabase("announcements", async ({sql, actor}) => {
     const admin = randomUUID(),
-        owner = randomUUID(),
+        peerAdmin = randomUUID(),
         manager = randomUUID(),
         teacher = randomUUID(),
         peer = randomUUID(),
@@ -15,7 +15,7 @@ await withTestDatabase("announcements", async ({sql, actor}) => {
         learner = randomUUID();
     const fixtures = [
         [admin, "admin"],
-        [owner, "owner"],
+        [peerAdmin, "admin"],
         [manager, "management"],
         [teacher, "lecturer"],
         [peer, "lecturer"],
@@ -99,9 +99,9 @@ await withTestDatabase("announcements", async ({sql, actor}) => {
     };
     let announcement, published;
     await check(
-        "Only current permission owner/admin/management may create or inspect management data",
+        "Only current permission administrator or management may create or inspect management data",
         async () => {
-            for (const who of [admin, owner, manager]) {
+            for (const who of [admin, peerAdmin, manager]) {
                 const created = await operate(
                     null,
                     "save",

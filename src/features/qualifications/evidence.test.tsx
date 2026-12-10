@@ -197,7 +197,7 @@ describe("explicit exact-version qualification evidence", () => {
       expect(state.roleReads).not.toHaveBeenCalled();
     },
   );
-  it.each([["client", "lecturer"], ["senior_lecturer"], ["admin"], ["owner"]])(
+  it.each([["client", "lecturer"], ["senior_lecturer"], ["admin"]])(
     "allows the server-defined own evidence roles %j",
     async (...roles) => {
       client.setQueryData(["user-roles", ids.teacher], roles);

@@ -261,12 +261,13 @@ export const templatePlanningBudgetQuery = (actor: string, template?: string) =>
       return courseTemplatePlanningBudgetSchema.nullable().parse(data);
     },
   });
-/** Load the permitted directory in stable creation order and keep the database's full cursor precision. */
+/** Read the catalogue in stable cursor order or one exact run through the same RLS projection. */
 export const runsQuery = (
   actor: string,
   withAssignments = false,
   withCatalogueMetadata = false,
   withOwnClaim = false,
+  runId?: string | null,
 ) =>
   queryOptions({
     queryKey: [
@@ -276,9 +277,10 @@ export const runsQuery = (
       ...(withAssignments ? ["assignments"] : []),
       ...(withCatalogueMetadata ? ["catalogue-metadata"] : []),
       ...(withOwnClaim ? ["own-claim"] : []),
+      ...(runId !== undefined ? ["exact", runId] : []),
     ],
     queryFn: async ({ signal }) => {
-      const pageSize = 250;
+      const pageSize = runId ? 1 : 250;
       const runs: CourseRun[] = [];
       for (;;) {
         signal.throwIfAborted();
@@ -303,6 +305,7 @@ export const runsQuery = (
           .order("starts_at", { referencedTable: "course_sessions" })
           .order("starts_at", { referencedTable: "jobs.first_session" })
           .limit(1, { referencedTable: "jobs.first_session" });
+        if (runId) query.eq("id", runId);
         if (withAssignments) query.eq("jobs.job_claims.status", "confirmed");
         if (withOwnClaim)
           query
@@ -325,7 +328,7 @@ export const runsQuery = (
         if (error) throw error;
         const page = (data ?? []) as CourseRun[];
         runs.push(...page);
-        if (page.length < pageSize) return runs;
+        if (runId || page.length < pageSize) return runs;
       }
     },
   });

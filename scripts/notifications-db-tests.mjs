@@ -376,7 +376,7 @@ await withTestDatabase("notification_test", async ({sql, actor}) => {
     );
     const matchingTopicA = randomUUID(),
         matchingTopicB = randomUUID(),
-        matchingOwner = randomUUID(),
+        matchingPeerAdmin = randomUUID(),
         matchingAdmin = randomUUID(),
         expiringLecturer = randomUUID();
     await check(
@@ -386,7 +386,7 @@ await withTestDatabase("notification_test", async ({sql, actor}) => {
                 `insert into public.topics(id,label_de,label_en,kind) values(${q(matchingTopicA)},'Fictional matching A','Fictional matching A','topic'),(${q(matchingTopicB)},'Fictional matching B','Fictional matching B','topic');insert into public.lecturer_topics(user_id,topic_id,verified,valid_until) values(${q(teacher)},${q(matchingTopicA)},true,null),(${q(teacher)},${q(matchingTopicB)},true,now()+interval '1 year'),(${q(peer)},${q(matchingTopicA)},true,null),(${q(peer)},${q(matchingTopicB)},false,null)`,
             );
             await sql(
-                `insert into auth.users(id,email) values(${q(matchingOwner)},'matching-owner@example.invalid'),(${q(matchingAdmin)},'matching-admin@example.invalid'),(${q(expiringLecturer)},'matching-expiring@example.invalid');insert into public.user_roles(user_id,role) values(${q(matchingOwner)},'owner'),(${q(matchingAdmin)},'admin'),(${q(expiringLecturer)},'lecturer');insert into public.lecturer_topics(user_id,topic_id,verified,valid_until) select people.id,topic.id,true,case when people.id=${q(expiringLecturer)}::uuid then now()+interval '1 day' else null end from (values(${q(matchingOwner)}::uuid),(${q(matchingAdmin)}::uuid),(${q(expiringLecturer)}::uuid))people(id) cross join (values(${q(matchingTopicA)}::uuid),(${q(matchingTopicB)}::uuid))topic(id)`,
+                `insert into auth.users(id,email) values(${q(matchingPeerAdmin)},'matching-peer-admin@example.invalid'),(${q(matchingAdmin)},'matching-admin@example.invalid'),(${q(expiringLecturer)},'matching-expiring@example.invalid');insert into public.user_roles(user_id,role) values(${q(matchingPeerAdmin)},'admin'),(${q(matchingAdmin)},'admin'),(${q(expiringLecturer)},'lecturer');insert into public.lecturer_topics(user_id,topic_id,verified,valid_until) select people.id,topic.id,true,case when people.id=${q(expiringLecturer)}::uuid then now()+interval '1 day' else null end from (values(${q(matchingPeerAdmin)}::uuid),(${q(matchingAdmin)}::uuid),(${q(expiringLecturer)}::uuid))people(id) cross join (values(${q(matchingTopicA)}::uuid),(${q(matchingTopicB)}::uuid))topic(id)`,
             );
             const job = randomUUID();
             await sql(
@@ -431,9 +431,9 @@ await withTestDatabase("notification_test", async ({sql, actor}) => {
                     "Initial deferred publication still fans out using final requirements",
                 );
                 await sql("update public.test_matching_attempts set n=0");
-                await sql(`insert into public.user_roles(user_id,role) values (${q(matchingOwner)},'lecturer')`);
-                await takeoverLecturerFixtures(sql, [matchingOwner]);
-                const confirmed = await rpc(matchingOwner, "claim_job", [
+                await sql(`insert into public.user_roles(user_id,role) values (${q(matchingPeerAdmin)},'lecturer')`);
+                await takeoverLecturerFixtures(sql, [matchingPeerAdmin]);
+                const confirmed = await rpc(matchingPeerAdmin, "claim_job", [
                     q(job),
                     q(randomUUID()),
                     "1",

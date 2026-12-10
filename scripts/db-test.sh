@@ -54,6 +54,7 @@ node scripts/company-lecturer-access-db-tests.mjs
 node scripts/company-employee-accounts-db-tests.mjs
 node scripts/company-lms-activation-db-tests.mjs
 node scripts/platform-lms-db-tests.mjs
+node scripts/retire-owner-role-db-tests.mjs
 node scripts/sales-pipeline-retirement-db-tests.mjs
 node scripts/course-authoring-db-tests.mjs
 node scripts/academy-course-authoring-db-tests.mjs

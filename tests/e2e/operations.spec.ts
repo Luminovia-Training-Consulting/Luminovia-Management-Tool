@@ -249,7 +249,9 @@ test("admin persists private customer/contact, course template/run and safe unpu
     await dialog.getByRole("button", {name: "Entwurf speichern", exact: true}).click();
     await expect(dialog).toBeHidden();
     dialog = page.getByRole("dialog", {name: title, exact: true});
-    await expect(dialog.locator(".course-description-panel")).toHaveJSProperty("open", true);
+    await expect(
+        dialog.getByRole("region", {name: "Kursbeschreibung", exact: true}),
+    ).toBeVisible();
     let card = page
         .locator("article[data-course-run]")
         .filter({has: page.getByRole("heading", {name: title, exact: true})});

@@ -124,7 +124,7 @@ export const administrationAuditPaths = {
       tags: ["Administrative audit"],
       summary: "Clear the administration activity trail",
       description:
-        "Permanently clears the 30-day operational trail after explicit confirmation by an active administrator or owner with an active licence where applicable. The call preserves underlying business receipts.",
+        "Permanently clears the 30-day operational trail after explicit confirmation by an active administrator with an active licence where applicable. The call preserves underlying business receipts.",
       requestBody: {
         required: true,
         content: {

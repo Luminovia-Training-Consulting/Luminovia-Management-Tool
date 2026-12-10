@@ -94,7 +94,6 @@ function mount(initialCompany?: string, canCreateOrganisations = false) {
           canCreateOrganisations={canCreateOrganisations}
           initialCompany={initialCompany}
           roles={[
-            { role: "owner", assignable: false, permissions: [] },
             { role: "admin", assignable: true, permissions: [] },
             { role: "lecturer", assignable: true, permissions: [] },
             { role: "client", assignable: true, permissions: [] },

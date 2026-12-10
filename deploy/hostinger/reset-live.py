@@ -96,7 +96,7 @@ def assert_current_admin(updater, user, session, *, fresh=True):
         join public.profiles p on p.id=r.user_id and p.active
         join auth.users u on u.id=r.user_id and u.email_confirmed_at is not null
         join auth.sessions s on s.user_id=u.id and s.id='{session}'::uuid
-        where u.id='{user}'::uuid and r.role in ('admin','owner')
+        where u.id='{user}'::uuid and r.role='admin'
           {age_check}
           and (s.not_after is null or s.not_after > statement_timestamp())
       );""")
@@ -191,20 +191,21 @@ def recreate(updater, env, migrations, email, password):
       NOTIFY pgrst, 'reload schema';""")
     gateway = private_gateway(updater)
     key = env["SERVICE_ROLE_KEY"]
-    owner = auth_request(gateway, key, "/admin/users", {
+    administrator = auth_request(gateway, key, "/admin/users", {
         "email": email, "password": password, "email_confirm": True,
-        "user_metadata": {"display_name": "Portal Owner"},
+        "user_metadata": {"display_name": "Portal Administrator"},
     }, key)
-    user = UUID(owner["id"])
-    updater.sql(f"""INSERT INTO public.user_roles(user_id,role) VALUES ('{user}'::uuid,'owner')
+    user = UUID(administrator["id"])
+    updater.sql(f"""INSERT INTO public.user_roles(user_id,role) VALUES ('{user}'::uuid,'admin')
       ON CONFLICT DO NOTHING;""")
-    require(updater.sql("""SELECT (SELECT count(*) FROM auth.users)=1
+    require(updater.sql(f"""SELECT (SELECT count(*) FROM auth.users)=1
       AND (SELECT count(*) FROM storage.objects)=0
       AND (SELECT count(*) FROM public.organisations)=0
-      AND (SELECT count(*) FROM public.user_roles)=1;""") == "t", "reset_database_not_clean")
+      AND (SELECT count(*) FROM public.user_roles)=1
+      AND EXISTS (SELECT 1 FROM public.user_roles WHERE user_id='{user}'::uuid AND role='admin');""") == "t", "reset_database_not_clean")
     login = auth_request(gateway, env["SUPABASE_PUBLISHABLE_KEY"], "/token?grant_type=password",
                          {"email": email, "password": password})
-    require(UUID(login["user"]["id"]) == user, "new_owner_login_failed")
+    require(UUID(login["user"]["id"]) == user, "new_administrator_login_failed")
 
 
 def reset(updater, env, data, migrations, actor, email, password):
@@ -375,13 +376,13 @@ def main():
             env, data, release, migrations = preflight(updater)
             print(f"Verified reset target: {ORIGIN}, release {release}.")
             print("Reset deletes database records, accounts, sessions, uploaded files and captured mail.")
-            print("A fresh owner is created. Deployment settings and encrypted backups are retained.")
+            print("A fresh administrator is created. Deployment settings and encrypted backups are retained.")
             if args.plan:
                 return 0
             require(sys.stdin.isatty() and sys.stderr.isatty(), "interactive_tty_required")
             email = input("Current administrator email: ").strip()
             current_password = getpass.getpass("Current administrator password: ")
-            password = getpass.getpass("New owner password: ")
+            password = getpass.getpass("New administrator password: ")
             require(len(password) >= 16 and password != current_password
                     and password == getpass.getpass("Repeat new password: "), "new_password_confirmation_failed")
             signature = "RESET " + ORIGIN + " " + secrets.token_hex(4)
@@ -389,7 +390,7 @@ def main():
                     "reset_confirmation_failed")
             actor = authenticate(updater, env, email, current_password)
             reset(updater, env, data, migrations, actor, email, password)
-            print("Verified fresh portal and new owner. Reset complete.")
+            print("Verified fresh portal and new administrator. Reset complete.")
             return 0
     except (UpdateError, OSError, ValueError, KeyError, RuntimeError) as error:
         message = str(error) if isinstance(error, UpdateError) else "reset_aborted_inspect_private_reset_state"

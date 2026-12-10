@@ -24,12 +24,12 @@ await withTestDatabase(
         "t",
         "Actual accounting/public authority prerequisite missing: " + signature,
       );
-    const [owner, admin, teacher, client, manager, org] = Array.from(
+    const [peerAdmin, admin, teacher, client, manager, org] = Array.from(
       { length: 6 },
       randomUUID,
     );
     await sql(
-      `insert into auth.users(id,email)values${[owner, admin, teacher, client, manager].map((id) => `(${q(id)},${q(id + "@example.invalid")})`).join(",")};insert into public.user_roles(user_id,role)values(${q(owner)},'owner'),(${q(admin)},'admin'),(${q(teacher)},'lecturer'),(${q(client)},'client'),(${q(manager)},'management');insert into public.organisations(id,name)values(${q(org)},'Fictional review customer');insert into public.client_organisation_memberships(user_id,organisation_id)values(${q(client)},${q(org)});`,
+      `insert into auth.users(id,email)values${[peerAdmin, admin, teacher, client, manager].map((id) => `(${q(id)},${q(id + "@example.invalid")})`).join(",")};insert into public.user_roles(user_id,role)values(${q(peerAdmin)},'admin'),(${q(admin)},'admin'),(${q(teacher)},'lecturer'),(${q(client)},'client'),(${q(manager)},'management');insert into public.organisations(id,name)values(${q(org)},'Fictional review customer');insert into public.client_organisation_memberships(user_id,organisation_id)values(${q(client)},${q(org)});`,
     );
     const [claim, job] = Array.from({ length: 2 }, randomUUID);
     await sql(
@@ -267,7 +267,7 @@ await withTestDatabase(
       "PASS Observed lecturer payment and reversal/export locks preserve both source states without mixed totals",
     );
 
-    // The privileged owner changes a subordinate's real roles while retaining
+    // The fixture changes an administrator's real roles while retaining
     // the profile lock. Fresh writes AND prior successful request keys must all
     // wait there, then evaluate the committed roles rather than cached authority.
     const freshClaim = randomUUID(),
@@ -295,7 +295,7 @@ await withTestDatabase(
     // Peer elevation/demotion is deliberately denied by the portal RPC. The
     // owned SQL fixture models a trusted role revocation under its profile lock.
     hold = await held(
-      owner,
+      peerAdmin,
       `reset role;select 1 from public.profiles where id=${q(admin)} for update;delete from public.user_roles where user_id=${q(admin)};insert into public.user_roles(user_id,role) values(${q(admin)},'guest')`,
     );
     const queued = [];

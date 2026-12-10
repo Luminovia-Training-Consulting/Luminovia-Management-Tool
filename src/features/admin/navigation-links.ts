@@ -42,8 +42,7 @@ export function administrationLinks(
   active: boolean,
   lmsAvailable = true,
 ) {
-  const administrator =
-    active && roles?.some((role) => role === "admin" || role === "owner");
+  const administrator = active && roles?.includes("admin");
   const management = administrator || (active && roles?.includes("management"));
   const has = (permission: string) =>
     active && permissions?.includes(permission);

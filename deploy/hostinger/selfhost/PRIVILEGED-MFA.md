@@ -1,6 +1,6 @@
 # Privileged authenticator rollout and recovery
 
-The native GoTrue TOTP transport and the PostgreSQL privileged-account requirement are independent. The transport is off in generated environments by default. The database policy starts `disabled`. It applies to active `owner` and `admin` accounts in internal and dedicated Academy installations. Evaluating a TOTP code requires an online native Auth session.
+The native GoTrue TOTP transport and the PostgreSQL privileged-account requirement are independent. The transport is off in generated environments by default. The database policy starts `disabled`. It applies to active `admin` accounts in internal and dedicated Academy installations. Evaluating a TOTP code requires an online native Auth session.
 
 ## Rehearse on an isolated candidate
 

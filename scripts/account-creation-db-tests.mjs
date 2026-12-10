@@ -5,14 +5,14 @@ import {quoteSql as q, withTestDatabase} from "./testing/database.mjs";
 
 await withTestDatabase("account_creation", async ({sql, actor}) => {
     const admin = randomUUID(),
-        owner = randomUUID(),
+        peerAdmin = randomUUID(),
         manager = randomUUID(),
         lecturer = randomUUID(),
         guest = randomUUID(),
         retired = randomUUID(),
         org = randomUUID();
     await sql(
-        `insert into auth.users(id,email) values${[admin, owner, manager, lecturer, guest, retired].map((id) => `('${id}','${id}@example.invalid')`).join(",")};insert into public.user_roles(user_id,role) values('${admin}','admin'),('${owner}','owner'),('${manager}','management'),('${lecturer}','lecturer'),('${guest}','guest'),('${retired}','participant');insert into public.organisations(id,name) values('${org}','Fictional account creation company')`,
+        `insert into auth.users(id,email) values${[admin, peerAdmin, manager, lecturer, guest, retired].map((id) => `('${id}','${id}@example.invalid')`).join(",")};insert into public.user_roles(user_id,role) values('${admin}','admin'),('${peerAdmin}','admin'),('${manager}','management'),('${lecturer}','lecturer'),('${guest}','guest'),('${retired}','participant');insert into public.organisations(id,name) values('${org}','Fictional account creation company')`,
     );
     const service = (text) =>
         sql(`begin;set local role service_role;${text};commit;`);
@@ -101,13 +101,14 @@ await withTestDatabase("account_creation", async ({sql, actor}) => {
         ),
         /42501/,
     );
+    await actor(admin, `select public.set_account_roles('${peerAdmin}',array['admin','lecturer'])`);
+    assert.equal(await sql(`select array_agg(role order by role)::text
+        from public.user_roles where user_id='${peerAdmin}'`), "{admin,lecturer}");
     await assert.rejects(
-        actor(
-            admin,
-            `select public.set_account_roles('${owner}',array['lecturer'])`,
-        ),
+        actor(admin, `select public.set_user_active('${peerAdmin}',false)`),
         /42501/,
     );
+    await actor(admin, `select public.set_account_roles('${peerAdmin}',array['admin'])`);
     await assert.rejects(
         actor(
             manager,
@@ -209,6 +210,6 @@ await withTestDatabase("account_creation", async ({sql, actor}) => {
         /42501/,
     );
     console.log(
-        "PASS seven explicitly assigned account roles, company binding, idempotency and current authority; admin peer role changes with protected self roles and owner identity, guest own-only profile and unconfirmed participant denial",
+        "PASS seven explicitly assigned account roles, company binding, idempotency and current authority; admin peer role changes with protected self roles and peer status, guest own-only profile and unconfirmed participant denial",
     );
 });

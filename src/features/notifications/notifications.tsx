@@ -389,7 +389,7 @@ export function SettingsPage() {
           {de ? "Profil bearbeiten" : "Edit profile"}
         </Link>
       </section>
-      {roles.data?.some((role) => role === "admin" || role === "owner") && (
+      {roles.data?.includes("admin") && (
         <>
           <AuthenticatorSettings actor={actor} />
           <Suspense fallback={null}>

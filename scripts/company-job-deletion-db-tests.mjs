@@ -559,13 +559,13 @@ await withTestDatabase("company_job_deletion", async ({sql, actor}) => {
         "Current lifecycle retains captured maximum-net budgets and exact role redaction",
         async () => {
             const admin = randomUUID(),
-                owner = randomUUID(),
+                peerAdmin = randomUUID(),
                 manager = randomUUID(),
                 senior = randomUUID();
             await sql(`insert into auth.users(id,email) values
-      (${q(admin)},'company-budget-admin@example.invalid'),(${q(owner)},'company-budget-owner@example.invalid'),
+      (${q(admin)},'company-budget-admin@example.invalid'),(${q(peerAdmin)},'company-budget-peer-admin@example.invalid'),
       (${q(manager)},'company-budget-management@example.invalid'),(${q(senior)},'company-budget-senior@example.invalid');
-      insert into public.user_roles(user_id,role) values(${q(admin)},'admin'),(${q(owner)},'owner'),(${q(manager)},'management'),(${q(senior)},'senior_lecturer');`);
+      insert into public.user_roles(user_id,role) values(${q(admin)},'admin'),(${q(peerAdmin)},'admin'),(${q(manager)},'management'),(${q(senior)},'senior_lecturer');`);
             const rolePriced = await job({runOrg: org, commissionOrg: org}),
                 legacy = await job();
             // These deliberately fictional captured tiers differ from every global or
@@ -607,7 +607,7 @@ await withTestDatabase("company_job_deletion", async ({sql, actor}) => {
             ].sort();
             for (const [who, aal, privileged] of [
                 [admin, "aal1", true],
-                [owner, "aal1", true],
+                [peerAdmin, "aal1", true],
                 [manager, "aal1", false],
                 [teacher, "aal1", false],
                 [senior, "aal1", false],
@@ -619,7 +619,7 @@ await withTestDatabase("company_job_deletion", async ({sql, actor}) => {
                 assert.equal(current.gross_budget, privileged ? 100.01 : null);
                 assert.equal(current.max_net_budget, privileged ? 100.01 : null);
                 assert.deepEqual(current.claims, []);
-                assert.equal(current.organisation_id, [admin, owner, manager].includes(who) ? org : null);
+                assert.equal(current.organisation_id, [admin, peerAdmin, manager].includes(who) ? org : null);
                 for (const field of ["class_id", "class_name", "dispatch_contact", "meeting_url"])
                     assert.equal(current[field], null, field);
                 // Exact legacy net totals already belong to this authorized offer's

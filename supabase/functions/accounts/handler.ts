@@ -8,7 +8,6 @@ import type {RequestDiagnostic} from "../_shared/request-logging.ts";
 import type {DeletionResult} from "./deletion-worker.ts";
 
 export const roles = [
-    "owner",
     "admin",
     "management",
     "senior_lecturer",
@@ -695,7 +694,6 @@ export function createAccountHandler(deps: AccountDependencies) {
                 if (
                     !creation ||
                     !creation.display_name ||
-                    creation.role === "owner" ||
                     (creation.role === "client" && !creation.organisation_id)
                 )
                     return response(400, {error: "invalid_request"});
@@ -831,7 +829,7 @@ export function createAccountHandler(deps: AccountDependencies) {
                     const expectedRoles = payload.expected_roles;
                     if (expectedRoles !== undefined) {
                         if (!Array.isArray(expectedRoles) ||
-                            expectedRoles.length > 8 ||
+                            expectedRoles.length > 7 ||
                             expectedRoles.some((role) => !roles.includes(role as AccountRole))
                         ) return response(400, {error: "invalid_request"});
                         return await call("set_account_roles_checked", {

@@ -145,9 +145,7 @@ export function PeopleDirectory() {
     return <ErrorState retry={() => void roles.refetch()} />;
   const company = roles.data?.includes("client");
   const staff = roles.data?.some((role) =>
-    ["management", "owner", "admin", "lecturer", "senior_lecturer"].includes(
-      role,
-    ),
+    ["management", "admin", "lecturer", "senior_lecturer"].includes(role),
   );
   const view = params.get("lecturers");
   if (

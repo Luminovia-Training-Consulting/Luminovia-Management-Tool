@@ -7,7 +7,6 @@ import { quoteSql as q, withTestDatabase } from "./testing/database.mjs";
 await withTestDatabase("lecturer_role_boundary", async ({ sql, actor }) => {
     const accounts = Object.fromEntries(
         [
-            "owner",
             "admin",
             "management",
             "client",
@@ -19,7 +18,6 @@ await withTestDatabase("lecturer_role_boundary", async ({ sql, actor }) => {
         ].map((role) => [role, randomUUID()]),
     );
     const grants = {
-        owner: ["owner"],
         admin: ["admin"],
         management: ["management"],
         client: ["client"],
@@ -81,7 +79,6 @@ await withTestDatabase("lecturer_role_boundary", async ({ sql, actor }) => {
         sql(`begin;set local role service_role;${body};commit;`);
 
     for (const role of [
-        "owner",
         "admin",
         "management",
         "client",
@@ -119,7 +116,7 @@ await withTestDatabase("lecturer_role_boundary", async ({ sql, actor }) => {
         ),
         "0",
     );
-    for (const role of ["owner", "admin", "management"]) {
+    for (const role of ["admin", "management"]) {
         assert.equal(
             (await eligibility(accounts[role])).can_manage_finance,
             true,

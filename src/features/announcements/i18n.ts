@@ -67,6 +67,22 @@ const pairs: Record<string, [string, string]> = {
     "Keine Auswahl bedeutet alle aktiven Konten.",
     "No selection means all active accounts.",
   ],
+  legacyAudienceReview: [
+    "Dieser Entwurf enthielt die ehemalige Owner-Rolle. Wähle die Zielgruppe für die neue Fassung und bestätige sie.",
+    "This draft included the former Owner role. Choose the audience for the new version and confirm it.",
+  ],
+  legacyAudiencePublication: [
+    "Bearbeite den Entwurf und bestätige die neue Zielgruppe vor der Veröffentlichung.",
+    "Edit the draft and confirm the new audience before publishing.",
+  ],
+  confirmSelectedAudience: [
+    "Diese Fassung an die ausgewählten Rollen richten.",
+    "Use the selected roles for this version.",
+  ],
+  confirmEntireAudience: [
+    "Diese Fassung an alle aktiven Konten richten.",
+    "Use all active accounts for this version.",
+  ],
   importantHint: [
     "Wichtige Veröffentlichungen erzeugen zusätzlich einen einmaligen Inboxhinweis. Informationen erscheinen als Banner und auf dieser Seite.",
     "Important publications also create one inbox notice. Information appears in banners and on this page.",
@@ -107,7 +123,7 @@ const pairs: Record<string, [string, string]> = {
     "Diese Revision ist nicht mehr für dich freigegeben.",
     "This revision is no longer available to you.",
   ],
-  owner: ["Inhaberschaft", "Owner"],
+  owner: ["Ehemalige Owner-Rolle", "Former Owner role"],
   admin: ["Administration", "Administrator"],
   management: ["Management", "Management"],
   senior_lecturer: ["Senior-Dozierende", "Senior lecturer"],

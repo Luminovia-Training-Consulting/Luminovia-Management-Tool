@@ -21,7 +21,8 @@ await withTestDatabase("platform_lms", async ({ sql, actor }) => {
     session,
     filledJob,
     openJob,
-  ] = Array.from({ length: 16 }, randomUUID);
+    contact,
+  ] = Array.from({ length: 17 }, randomUUID);
   await sql(`
     insert into auth.users(id,email) values
       (${q(admin)},'lms-admin@example.invalid'),
@@ -37,7 +38,9 @@ await withTestDatabase("platform_lms", async ({ sql, actor }) => {
       (${q(company)},'Fictional Premium company'),(${q(standard)},'Fictional Standard company');
     insert into public.client_organisation_memberships(user_id,organisation_id) values (${q(client)},${q(company)});
     insert into private.company_premium_settings(organisation_id,enabled) values (${q(company)},true);
-    insert into public.course_templates(id,title) values (${q(template)},'Fictional course');
+    insert into public.organisation_contacts(id,organisation_id,name) values(${q(contact)},${q(company)},'Fictional dispatch contact');
+    insert into public.course_templates(id,title,owner_organisation_id)
+      values (${q(template)},'Fictional course',${q(company)});
     insert into public.course_runs(id,template_id,organisation_id,published)
       values (${q(run)},${q(template)},${q(company)},true);
     insert into private.company_participant_link_requests(id,organisation_id,requested_by,request_id,luminovia_user_id,target_user_id,status,expires_at)
@@ -74,6 +77,60 @@ await withTestDatabase("platform_lms", async ({ sql, actor }) => {
         "begin; set local role anon; select public.installation_capabilities(); commit;",
       ),
     );
+  const plan = (operations, request = randomUUID(), apply = false) =>
+    read(
+      admin,
+      `platform_json_plan(${q(
+        JSON.stringify({
+          format: "luminovia.platform.plan",
+          version: 1,
+          operations,
+        }),
+      )}::jsonb,${q(request)},${apply})`,
+    );
+  const targets = (kind) =>
+    read(admin, `platform_json_targets(${q(kind)},null,null,20)`);
+  const classRequest = randomUUID();
+  const classCreate = [
+    {
+      key: "newClass",
+      kind: "company_class",
+      action: "create",
+      values: { organisation_id: company, name: "Fictional learner class" },
+    },
+  ];
+  const classReceipt = await plan(classCreate, classRequest, true);
+  const classId = classReceipt.results[0].id;
+  const classRead = [
+    { key: "classRead", kind: "company_class", action: "read", id: classId },
+  ];
+  const seriesClasses = (who = admin) =>
+    read(who, `course_series_classes(${q(company)})`);
+  const planSeries = (class_id, who = admin) => {
+    const runs = ["04", "05"].map((day) => ({
+      delivery_type: "online",
+      venue: "",
+      class_id,
+      sessions: [
+        {
+          starts_at: `2070-05-${day}T08:00:00Z`,
+          ends_at: `2070-05-${day}T10:00:00Z`,
+        },
+      ],
+    }));
+    return read(
+      who,
+      `plan_course_series(${q(company)},${q(template)},'Europe/Berlin',${q(JSON.stringify(runs))}::jsonb,null)`,
+    );
+  };
+  const contactRead = [
+    {
+      key: "contactRead",
+      kind: "company_contact",
+      action: "read",
+      id: contact,
+    },
+  ];
   const change = (enabled, version, id = admin) =>
     read(id, `set_platform_lms_enabled(${enabled},${version})`);
   const workspace = (who = admin) =>
@@ -82,6 +139,22 @@ await withTestDatabase("platform_lms", async ({ sql, actor }) => {
     read(admin, `course_document_access('resource',${q(resource)})`);
 
   assert.equal((await capability()).lms_available, true);
+  assert.equal(
+    (await plan(classRead)).results[0].values.name,
+    "Fictional learner class",
+  );
+  assert.deepEqual((await targets("company_class")).items, [
+    { id: classId, label: "Fictional learner class" },
+  ]);
+  assert.ok(
+    (await targets("company_lms")).items.some(({ id }) => id === company),
+  );
+  assert.deepEqual(await seriesClasses(), [
+    { id: classId, name: "Fictional learner class" },
+  ]);
+  assert.deepEqual((await planSeries(classId)).conflicts, []);
+  assert.deepEqual(await seriesClasses(client), await seriesClasses(admin));
+  assert.deepEqual((await planSeries(classId, client)).conflicts, []);
   assert.deepEqual(await read(admin, "platform_lms_settings()"), {
     enabled: true,
     version: 0,
@@ -107,6 +180,40 @@ await withTestDatabase("platform_lms", async ({ sql, actor }) => {
   assert.equal(off.lms_available, false);
   assert.equal(off.company_premium_switch_available, false);
   assert.equal(off.marketplace_available, true);
+  // Shared JSON endpoints must check the actual resource type, also on a saved receipt.
+  await assert.rejects(
+    () => targets("company_class"),
+    /42501.*platform_lms_off/s,
+  );
+  await assert.rejects(
+    () => targets("company_lms"),
+    /42501.*platform_lms_off/s,
+  );
+  await assert.rejects(() => plan(classRead), /42501.*platform_lms_off/s);
+  await assert.rejects(
+    () => plan(classCreate, classRequest, true),
+    /42501.*platform_lms_off/s,
+  );
+  for (const kind of [
+    "course_exam_configuration",
+    "course_quiz_draft",
+    "course_curriculum_draft",
+  ]) {
+    await assert.rejects(
+      () => plan([{ key: "courseRead", kind, action: "read", id: run }]),
+      /42501.*platform_lms_off/s,
+    );
+  }
+  assert.equal(
+    (await plan(contactRead)).results[0].values.name,
+    "Fictional dispatch contact",
+  );
+  assert.deepEqual((await targets("company_contact")).items, [
+    { id: contact, label: "Fictional dispatch contact" },
+  ]);
+  assert.deepEqual(await seriesClasses(), []);
+  await assert.rejects(() => planSeries(classId), /42501.*platform_lms_off/s);
+  assert.deepEqual((await planSeries(null)).conflicts, []);
   assert.equal(await webhook(0), "f");
   assert.equal(await webhook("null"), "t");
   assert.equal(
@@ -177,7 +284,10 @@ await withTestDatabase("platform_lms", async ({ sql, actor }) => {
   );
   const directory = await read(admin, `company_class_directory(${q(company)})`);
   assert.deepEqual(directory.classes, []);
-  assert.deepEqual(directory.contacts, []);
+  assert.deepEqual(
+    directory.contacts.map(({ id }) => id),
+    [contact],
+  );
   const analytics = await read(manager, "learning_analytics_access()");
   assert.equal(analytics.staff, false);
   assert.deepEqual(analytics.organisations, []);
@@ -223,6 +333,13 @@ await withTestDatabase("platform_lms", async ({ sql, actor }) => {
     "1",
   );
   assert.deepEqual(await change(true, 1), { enabled: true, version: 2 });
+  assert.deepEqual(await plan(classCreate, classRequest, true), classReceipt);
+  assert.equal((await plan(classRead)).results[0].id, classId);
+  await sql(`insert into public.client_organisation_memberships(user_id, organisation_id)
+    values (${q(client)}, ${q(standard)})`);
+  assert.deepEqual(await seriesClasses(client), []);
+  await assert.rejects(() => planSeries(classId, client), /42501/);
+  assert.deepEqual((await planSeries(null, client)).conflicts, []);
   assert.equal((await workspace(learner)).title, "Fictional course");
   assert.equal((await material()).id, version);
   assert.equal((await capability()).lms_available, true);

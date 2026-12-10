@@ -17,7 +17,7 @@ async function check(name, run) {
 await withTestDatabase("company_premium_test", async ({sql, actor}) => {
     const admin = randomUUID(), secondAdmin = randomUUID(), manager = randomUUID(),
         lecturer = randomUUID(), participant = randomUUID(), client = randomUUID(),
-        owner = randomUUID();
+        outsider = randomUUID();
     const companyA = randomUUID(), companyB = randomUUID(),
         template = randomUUID(), runA = randomUUID(), runB = randomUUID(),
         sessionA = randomUUID(), sessionB = randomUUID(),
@@ -33,7 +33,7 @@ await withTestDatabase("company_premium_test", async ({sql, actor}) => {
     let courseChatMessageId, courseChatMessageB, attachedChatMessage, attachedVersion;
     await sql(
         `insert into auth.users(id, email)
-         values ${[admin, secondAdmin, manager, lecturer, participant, client, owner].map((id) => `(${q(id)},${q(`${id}@example.invalid`)})`).join(",")};
+         values ${[admin, secondAdmin, manager, lecturer, participant, client, outsider].map((id) => `(${q(id)},${q(`${id}@example.invalid`)})`).join(",")};
         update auth.users
         set email_confirmed_at=now()
         where id = ${q(participant)};
@@ -44,7 +44,7 @@ await withTestDatabase("company_premium_test", async ({sql, actor}) => {
                (${q(lecturer)}, 'lecturer'),
                (${q(participant)}, 'participant'),
                (${q(client)}, 'client'),
-               (${q(owner)}, 'owner');
+               (${q(outsider)}, 'guest');
         insert into public.organisations(id, name)
         values (${q(companyA)}, 'Fictional Premium Academy A'),
                (${q(companyB)}, 'Fictional Premium Academy B');
@@ -116,7 +116,7 @@ await withTestDatabase("company_premium_test", async ({sql, actor}) => {
             await assert.rejects(toggle(lecturer, companyA, true, 0), /42501/);
             await assert.rejects(toggle(participant, companyA, true, 0), /42501/);
             await assert.rejects(toggle(client, companyA, true, 0), /42501/);
-            await assert.rejects(toggle(owner, companyA, true, 0), /42501/);
+            await assert.rejects(toggle(outsider, companyA, true, 0), /42501/);
         },
     );
 
@@ -709,7 +709,7 @@ await withTestDatabase("company_premium_test", async ({sql, actor}) => {
           insert into private.course_attendance(session_id,user_id,state,staff_note)
           values (${q(sessionB)},${q(participant)},'attended','Other company note');`);
 
-        for (const who of [owner, manager, lecturer, client, participant])
+        for (const who of [outsider, manager, lecturer, client, participant])
             await assert.rejects(rpc(who, "inspect_retained_course_attendance", inspection), /42501/);
         await assert.rejects(rpc(admin, "inspect_retained_course_attendance", [companyA, runB, reason]), /42501/);
         await assert.rejects(rpc(admin, "inspect_retained_course_attendance", [companyA, runA, "short"]), /22023/);
@@ -746,7 +746,7 @@ await withTestDatabase("company_premium_test", async ({sql, actor}) => {
         const exactMaterial = [companyA, runA, "material", learnerResource, learnerResourceVersion, reason];
         const access = (who, args, audit = false) => rpc(who, "retained_course_file_access", [...args, audit]);
 
-        for (const who of [owner, manager, lecturer, client, participant]) {
+        for (const who of [outsider, manager, lecturer, client, participant]) {
             await assert.rejects(rpc(who, "inspect_retained_course_files", inspection), /42501/);
             await assert.rejects(access(who, exactExam), /42501/);
         }

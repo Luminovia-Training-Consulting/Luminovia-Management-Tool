@@ -16,9 +16,9 @@ await withTestDatabase("managed_profile", async ({sql, actor}) => {
     const admin = randomUUID(),
         manager = randomUUID(),
         lecturer = randomUUID(),
-        owner = randomUUID();
+        peerAdmin = randomUUID();
     await sql(
-        `insert into auth.users(id,email) values${[admin, manager, lecturer, owner].map((id) => `('${id}','${id}@example.invalid')`).join(",")};insert into public.user_roles(user_id,role) values('${admin}','admin'),('${manager}','management'),('${lecturer}','lecturer'),('${owner}','owner');update public.profiles set display_name='Fictional person',phone='private'`,
+        `insert into auth.users(id,email) values${[admin, manager, lecturer, peerAdmin].map((id) => `('${id}','${id}@example.invalid')`).join(",")};insert into public.user_roles(user_id,role) values('${admin}','admin'),('${manager}','management'),('${lecturer}','lecturer'),('${peerAdmin}','admin');update public.profiles set display_name='Fictional person',phone='private'`,
     );
     const read = (who, id) =>
         actor(who, `select public.managed_profile('${id}')`)
@@ -53,7 +53,7 @@ await withTestDatabase("managed_profile", async ({sql, actor}) => {
     for (const [who, id] of [
         [lecturer, manager],
         [manager, admin],
-        [admin, owner],
+        [admin, peerAdmin],
         [manager, manager],
     ])
         await assert.rejects(read(who, id), /42501|subordinate/);

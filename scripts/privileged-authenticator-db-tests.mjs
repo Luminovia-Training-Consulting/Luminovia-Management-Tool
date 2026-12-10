@@ -15,18 +15,18 @@ for (const edition of [
     const [
       installation,
       admin,
-      owner,
+      peerAdmin,
       lecturer,
       client,
       participant,
       guest,
       futureAdmin,
       adminFactor,
-      ownerFactor,
+      peerAdminFactor,
       foreignFactor,
       adminSession,
       secondAdminSession,
-      ownerSession,
+      peerAdminSession,
       wrongFactorSession,
       phoneSession,
       pendingSession,
@@ -70,7 +70,7 @@ for (const edition of [
 
     const actors = [
       admin,
-      owner,
+      peerAdmin,
       lecturer,
       client,
       participant,
@@ -80,7 +80,7 @@ for (const edition of [
     await sql(`
       insert into auth.users(id, email, email_confirmed_at) values
         ${actors.map((user) => `(${q(user)},${q(user + "@example.invalid")},now())`).join(",")};
-      insert into public.user_roles(user_id, role) values (${q(admin)}, 'admin'), (${q(owner)}, 'owner'),
+      insert into public.user_roles(user_id, role) values (${q(admin)}, 'admin'), (${q(peerAdmin)}, 'admin'),
         (${q(lecturer)}, 'lecturer'), (${q(client)}, 'client'), (${q(participant)}, 'participant'),
         (${q(guest)}, 'guest'), (${q(futureAdmin)}, 'lecturer');
       insert into public.organisations(id, name) values (${q(company)}, 'Campus One'), (${q(otherCompany)}, 'Campus Two');
@@ -128,7 +128,7 @@ for (const edition of [
       sql(`select private.set_authenticator_policy(${q(mode)})`);
 
     await gate(admin);
-    await gate(owner);
+    await gate(peerAdmin);
     assert.equal(await settingsAvailable(admin), "f");
     assert.equal(await settingsAvailable(client), "f");
     await assert.rejects(
@@ -145,7 +145,7 @@ for (const edition of [
     await assert.rejects(setPolicy("required"), /55000/);
     assert.equal(await setPolicy("enrolment"), "enrolment");
     assert.equal(await settingsAvailable(admin), "t");
-    assert.equal(await settingsAvailable(owner), "t");
+    assert.equal(await settingsAvailable(peerAdmin), "t");
     assert.equal(await settingsAvailable(lecturer), "f");
 
     // The generic database harness emulates Auth. Match just the provider
@@ -156,13 +156,13 @@ for (const edition of [
       create table auth.sessions (id uuid primary key, user_id uuid not null references auth.users(id),
         aal text, factor_id uuid, not_after timestamptz);
       insert into auth.mfa_factors values
-        (${q(adminFactor)}, ${q(admin)}, 'totp', 'verified'), (${q(ownerFactor)}, ${q(owner)}, 'totp', 'unverified'),
+        (${q(adminFactor)}, ${q(admin)}, 'totp', 'verified'), (${q(peerAdminFactor)}, ${q(peerAdmin)}, 'totp', 'unverified'),
         (${q(foreignFactor)}, ${q(lecturer)}, 'totp', 'verified'),
         (${q(adminPendingFactor)}, ${q(admin)}, 'totp', 'unverified');
       insert into auth.sessions values
         (${q(adminSession)}, ${q(admin)}, 'aal2', ${q(adminFactor)}, null),
         (${q(secondAdminSession)}, ${q(admin)}, 'aal1', null, null),
-        (${q(ownerSession)}, ${q(owner)}, 'aal2', ${q(ownerFactor)}, null),
+        (${q(peerAdminSession)}, ${q(peerAdmin)}, 'aal2', ${q(peerAdminFactor)}, null),
         (${q(wrongFactorSession)}, ${q(admin)}, 'aal2', ${q(foreignFactor)}, null),
         (${q(phoneSession)}, ${q(admin)}, 'aal2', null, null),
         (${q(pendingSession)}, ${q(admin)}, 'aal2', ${q(adminPendingFactor)}, null);
@@ -171,20 +171,20 @@ for (const edition of [
     `);
 
     const adminProof = { aal: "aal2", sessionId: adminSession };
-    const ownerProof = { aal: "aal2", sessionId: ownerSession };
+    const peerAdminProof = { aal: "aal2", sessionId: peerAdminSession };
     await assert.rejects(
       gate(admin, { sessionId: adminSession }),
       /PT412: Authenticator verification required/,
     );
     await gate(admin, adminProof);
-    await gate(owner);
+    await gate(peerAdmin);
     await assert.rejects(setPolicy("required"), /55000/);
     await sql(
-      `update auth.mfa_factors set status = 'verified' where id = ${q(ownerFactor)}`,
+      `update auth.mfa_factors set status = 'verified' where id = ${q(peerAdminFactor)}`,
     );
     assert.equal(await setPolicy("required"), "required");
-    await assert.rejects(gate(owner, { sessionId: ownerSession }), /PT412/);
-    await gate(owner, ownerProof);
+    await assert.rejects(gate(peerAdmin, { sessionId: peerAdminSession }), /PT412/);
+    await gate(peerAdmin, peerAdminProof);
     assert.equal(await settingsAvailable(admin, adminProof), "t");
 
     for (const claims of [
@@ -195,7 +195,7 @@ for (const edition of [
         sessionId: secondAdminSession,
         metadata: { user_metadata: { mfa_verified: true } },
       },
-      { aal: "aal2", sessionId: ownerSession },
+      { aal: "aal2", sessionId: peerAdminSession },
       { aal: "aal2", sessionId: wrongFactorSession },
       { aal: "aal2", sessionId: phoneSession },
       { aal: "aal2", sessionId: pendingSession },
@@ -278,7 +278,7 @@ for (const edition of [
     await sql(`delete from auth.mfa_factors where id = ${q(adminFactor)}`);
     await assert.rejects(gate(admin, adminProof), /PT412/);
     await assert.rejects(gate(admin), /PT412/);
-    await gate(owner, ownerProof);
+    await gate(peerAdmin, peerAdminProof);
     const replacementFactor = randomUUID();
     const replacementSession = randomUUID();
     await sql(`
@@ -287,19 +287,19 @@ for (const edition of [
     `);
     await gate(admin, { aal: "aal2", sessionId: replacementSession });
     await assert.rejects(gate(admin, adminProof), /PT412/);
-    await gate(owner, ownerProof);
+    await gate(peerAdmin, peerAdminProof);
     assert.equal(
       await sql("select mode from private.privileged_authenticator_policy where singleton"),
       "required",
     );
-    await sql(`delete from auth.sessions where id = ${q(ownerSession)}`);
-    await assert.rejects(gate(owner, ownerProof), /PT412/);
+    await sql(`delete from auth.sessions where id = ${q(peerAdminSession)}`);
+    await assert.rejects(gate(peerAdmin, peerAdminProof), /PT412/);
     assert.equal(await setPolicy("disabled"), "disabled");
     await gate(admin);
-    assert.equal(await settingsAvailable(owner), "f");
+    assert.equal(await settingsAvailable(peerAdmin), "f");
 
     console.log(
-      `PASS ${edition}: staged authenticator activation, current native assurance, owner/admin controls, password priority, actor and organisation boundaries`,
+      `PASS ${edition}: staged authenticator activation, current native assurance, administrator controls, password priority, actor and organisation boundaries`,
     );
   });
 }

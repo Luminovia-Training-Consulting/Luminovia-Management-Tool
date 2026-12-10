@@ -21,6 +21,7 @@ import { useAuth } from "../auth/auth-context";
 import { hasCourseJsonTransferRole } from "../auth/internal-capabilities";
 import { checkedMutationSession } from "../auth/mutation-session";
 import { refreshAfterDeletion, resumeDeletion } from "../deletions/api";
+import { useInternalLmsAvailability } from "../learning/platform-lms-access";
 import { executePlatformPlan } from "./api";
 import {
   platformDocumentSchema,
@@ -61,6 +62,18 @@ function operationLabel(kind: string, language: string) {
   );
 }
 
+/** These resource types need current LMS access in the native plan dispatcher. */
+function isLmsResource(kind: string) {
+  return [
+    "company_lms",
+    "company_class",
+    "learning_program",
+    "course_exam_configuration",
+    "course_quiz_draft",
+    "course_curriculum_draft",
+  ].includes(kind);
+}
+
 /** Do not echo native exception messages or authored/private input in the editor. */
 function PlanError({ error }: { error: unknown }) {
   const { t } = useTranslation("platformJson");
@@ -72,7 +85,11 @@ function PlanError({ error }: { error: unknown }) {
   else if (error instanceof Error && error.message === "size")
     label = "fileSize";
   else if (typeof error === "object" && "code" in error) {
-    if (error.code === "42501") label = "denial";
+    if (error.code === "42501")
+      label =
+        "message" in error && error.message === "platform_lms_off"
+          ? "lmsDisabled"
+          : "denial";
     if (error.code === "40001" || error.code === "PT409") label = "conflict";
     if (error.code === "22023") label = "invalid";
     if ("details" in error && typeof error.details === "string")
@@ -252,43 +269,55 @@ function PlanWorkspace({
   const { t, i18n } = useTranslation("platformJson");
   const prefix = useId();
   const online = useOnline();
+  const lmsAvailable = useInternalLmsAvailability() !== false;
+  const resources = lmsAvailable
+    ? platformResources
+    : platformResources.filter(({ kind }) => !isLmsResource(kind));
   const client = useQueryClient();
   const [params] = useSearchParams();
-  const [kind, setKind] = useState(
-    () =>
-      platformResources.find((resource) => resource.kind === params.get("kind"))
-        ?.kind ?? "company",
+  const initialResource = resources.find(
+    (resource) => resource.kind === params.get("kind"),
   );
-  const [action, setAction] = useState<PlatformAction>("read");
-  const [target, setTarget] = useState(
+  const [kind, setKind] = useState(initialResource?.kind ?? "company");
+  const [chosenAction, setAction] = useState<PlatformAction>("read");
+  const [chosenTarget, setTarget] = useState(
     () => z.uuid().safeParse(params.get("id")).data ?? "",
   );
-  const [source, setSource] = useState(() => {
-    const selection = platformResources.find(
-      (resource) => resource.kind === params.get("kind"),
-    );
-    const id = z.uuid().safeParse(params.get("id")).data;
-    return formatJson(
-      selection ? resourcePlan(selection, "read", id) : linkedPlanExample,
-    );
-  });
+  const [source, setSource] = useState(() =>
+    formatJson(
+      initialResource
+        ? resourcePlan(initialResource, "read", chosenTarget || undefined)
+        : linkedPlanExample,
+    ),
+  );
   const [error, setError] = useState<unknown>();
   const [confirmation, setConfirmation] = useState("");
-  const [preview, setPreview] = useState<{
+  const [reviewedPlan, setPreview] = useState<{
     document: PlatformPlan;
     result: PlatformPlanResult;
     requestId: string;
   }>();
-  const [receipt, setReceipt] = useState<PlatformPlanResult>();
+  const [planReceipt, setReceipt] = useState<PlatformPlanResult>();
   const [operation, setOperation] =
     useState<z.infer<typeof deletionOperation>>();
   const request = useRef<{ document: string; id: string } | undefined>(
     undefined,
   );
   const selected =
-    platformResources.find((resource) => resource.kind === kind) ??
-    platformResources[0];
+    resources.find((resource) => resource.kind === kind) ?? resources[0];
+  const action = selected.actions.includes(chosenAction)
+    ? chosenAction
+    : selected.actions[0];
+  const target = kind === selected.kind ? chosenTarget : "";
   const selectedId = target.trim() || undefined;
+  const planAvailable = (operations: readonly { kind: string }[]) =>
+    lmsAvailable || operations.every(({ kind }) => !isLmsResource(kind));
+  const preview =
+    reviewedPlan && planAvailable(reviewedPlan.document.operations)
+      ? reviewedPlan
+      : undefined;
+  const receipt =
+    planReceipt && planAvailable(planReceipt.results) ? planReceipt : undefined;
   const selectedRevision = preview?.result.results.find(
     (entry) =>
       entry.action === "read" &&
@@ -374,6 +403,10 @@ function PlanWorkspace({
       if (new TextEncoder().encode(source).length > maximumPlanBytes)
         throw new Error("size");
       const document = platformPlanSchema.parse(JSON.parse(source));
+      if (!planAvailable(document.operations)) {
+        setError({ code: "42501", message: "platform_lms_off" });
+        return;
+      }
       const first = document.operations[0];
       if (
         first.action === "delete" &&
@@ -451,10 +484,10 @@ function PlanWorkspace({
           <h2 id="platform-json-templates">{t("templates")}</h2>
           <Field id={`${prefix}-resource`} label={t("resource")}>
             <select
-              value={kind}
+              value={selected.kind}
               disabled={busy}
               onChange={(event) => {
-                const resource = platformResources.find(
+                const resource = resources.find(
                   (choice) => choice.kind === event.target.value,
                 );
                 if (resource) {
@@ -467,7 +500,7 @@ function PlanWorkspace({
               {(["courses", "directory", "calendar", "platform"] as const).map(
                 (section) => (
                   <optgroup key={section} label={t(section)}>
-                    {platformResources
+                    {resources
                       .filter((resource) => resource.section === section)
                       .map((resource) => (
                         <option value={resource.kind} key={resource.kind}>
@@ -610,7 +643,7 @@ function PlanWorkspace({
               variant="ghost"
               onClick={() =>
                 download(
-                  platformResources.map((resource) => ({
+                  resources.map((resource) => ({
                     kind: resource.kind,
                     label: operationLabel(resource.kind, i18n.language),
                     section: resource.section,

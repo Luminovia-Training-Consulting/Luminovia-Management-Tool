@@ -79,9 +79,9 @@ const de = {
   ownRoleHint:
     "Du kannst mehrere Rollen für dein Konto kombinieren. Wähle für die Unternehmensrolle ein Unternehmen aus.",
   relinquishAdmin:
-    "Wenn du deine Administrationsrolle entfernst, enden ihre Berechtigungen sofort. Ein anderes Konto mit Administrationsrechten oder Plattformleitung kann sie dir wieder zuweisen.",
+    "Wenn du deine Administrationsrolle entfernst, enden ihre Berechtigungen sofort. Ein anderes Administrationskonto kann dir die Rolle wieder zuweisen.",
   lastAdminProtected:
-    "Mindestens ein anderes aktives Konto mit Administrationsrechten oder Plattformleitung muss bestehen, bevor du deine Administrationsrolle entfernen kannst.",
+    "Mindestens ein anderes aktives Administrationskonto muss bestehen, bevor du deine Administrationsrolle entfernen kannst.",
   activeTeachingProtected:
     "Schließe deine aktiven Lehraufträge ab oder übergib sie, bevor du deine letzte Dozierendenrolle entfernst.",
   ownProfileExpertise: "Mein Profil und meine Expertise",
@@ -96,7 +96,6 @@ const de = {
   error:
     "Die Änderung konnte nicht bestätigt werden. Bitte Berechtigungen und Verbindung prüfen.",
   self: "Eigener Zugang",
-  owner: "Plattformleitung",
   admin: "Administration",
   management: "Plattformmanagement",
   senior_lecturer: "Senior-Dozent:in",
@@ -107,7 +106,6 @@ const de = {
   role: "Kontorolle",
   chooseRole: "Rolle auswählen",
   roleScope: {
-    owner: "Plattform verwalten und berechtigte Konten administrieren.",
     admin: "Konten und Portal verwalten und freigegebene Vorgänge prüfen.",
     management:
       "Kurse und Aufträge organisieren und berechtigte Vorgänge bearbeiten.",
@@ -234,9 +232,9 @@ const en: typeof de = {
   ownRoleHint:
     "You can combine multiple roles on your account. Choose a company when adding the company role.",
   relinquishAdmin:
-    "Removing your administrator role ends its permissions immediately. Another administrator or owner can assign it to you again.",
+    "Removing your administrator role ends its permissions immediately. Another administrator can assign it to you again.",
   lastAdminProtected:
-    "At least one other active administrator or owner must remain before you can remove your administrator role.",
+    "At least one other active administrator must remain before you can remove your administrator role.",
   activeTeachingProtected:
     "Complete or transfer active teaching assignments before removing your last teaching role.",
   ownProfileExpertise: "My profile and expertise",
@@ -250,7 +248,6 @@ const en: typeof de = {
   error:
     "The change could not be confirmed. Check your permissions and connection.",
   self: "Your account",
-  owner: "Platform leadership",
   admin: "Administration",
   management: "Platform management",
   senior_lecturer: "Senior lecturer",
@@ -261,7 +258,6 @@ const en: typeof de = {
   role: "Account role",
   chooseRole: "Select a role",
   roleScope: {
-    owner: "Manage the platform and administer eligible accounts.",
     admin: "Manage accounts and the portal, and review authorized work.",
     management: "Organize courses and assignments, and handle authorized work.",
     lecturer:

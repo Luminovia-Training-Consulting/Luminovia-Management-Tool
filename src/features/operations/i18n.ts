@@ -1011,6 +1011,7 @@ const pairs: Record<string, [string, string]> = {
     "Gib einen positiven Betrag mit höchstens zwei Nachkommastellen ein.",
     "Enter a positive amount with up to two decimal places.",
   ],
+  courseOverviewHeading: ["Kurs im Überblick", "Course overview"],
   courseOrderHeading: ["Auftrag im Überblick", "Assignment overview"],
   courseOrderStatus: ["Status und Sichtbarkeit", "Status and visibility"],
   courseOrderOpen: ["Offen", "Open"],

@@ -749,7 +749,7 @@ try {
         );
         assert.equal(
             await sql(
-                "select count(distinct r.user_id) from public.user_roles r join public.profiles p on p.id=r.user_id where r.role in ('admin','owner') and p.active",
+                "select count(distinct r.user_id) from public.user_roles r join public.profiles p on p.id=r.user_id where r.role='admin' and p.active",
             ),
             "1",
         );

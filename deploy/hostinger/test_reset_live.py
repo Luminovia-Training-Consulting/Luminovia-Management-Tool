@@ -9,7 +9,7 @@ import socket
 import tempfile
 import unittest
 from threading import Thread
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 from uuid import uuid4
 
 spec = importlib.util.spec_from_file_location("reset_live", Path(__file__).with_name("reset-live.py"))
@@ -24,9 +24,11 @@ class RecordedUpdater:
         self.maintenance = root / "maintenance.enabled"
         self.state = {"currentCommit": "1" * 40}
         self.commands = []
+        self.statements = []
         self.authorized = True
 
     def sql(self, statement):
+        self.statements.append(statement)
         self.commands.append("authorize" if "auth.sessions" in statement else "reload")
         return "t" if self.authorized else "f"
 
@@ -55,7 +57,7 @@ class ResetTest(unittest.TestCase):
 
     def perform(self, recreate):
         with patch.object(module, "recreate", side_effect=recreate):
-            module.reset(self.updater, {}, self.data, [], self.actor, "owner@example.invalid", "synthetic")
+            module.reset(self.updater, {}, self.data, [], self.actor, "admin@example.invalid", "synthetic")
 
     def state(self):
         return json.loads((self.updater.private / "reset-state.json").read_text())["status"]
@@ -100,12 +102,37 @@ class ResetTest(unittest.TestCase):
                 ]) as request:
             self.assertEqual(
                 module.authenticate(self.updater, {"SUPABASE_PUBLISHABLE_KEY": "fictional"},
-                                    "owner@example.invalid", "synthetic"),
+                                    "admin@example.invalid", "synthetic"),
                 self.actor,
             )
         self.assertEqual([call.args[2] for call in request.call_args_list],
                          ["/token?grant_type=password", "/user"])
         self.assertEqual(self.updater.commands, ["authorize"])
+        self.assertIn("r.role='admin'", self.updater.statements[0])
+        self.assertNotIn("'owner'", self.updater.statements[0])
+
+    def test_recreate_assigns_and_verifies_only_the_new_admin_role(self):
+        user = self.actor[0]
+        updater = Mock()
+        updater.sql.return_value = "t"
+        env = {"SERVICE_ROLE_KEY": "fictional-service", "SUPABASE_PUBLISHABLE_KEY": "fictional"}
+        email = "admin@example.invalid"
+        with patch.object(module, "start_backend"), \
+                patch.object(module, "private_gateway", return_value="http://fictional"), \
+                patch.object(module, "auth_request", side_effect=[
+                    {"id": str(user)}, {"user": {"id": str(user)}},
+                ]) as auth:
+            module.recreate(updater, env, [], email, "synthetic")
+        assignment, verification = [
+            call.args[0] for call in updater.sql.call_args_list
+            if "public.user_roles" in call.args[0]
+        ]
+        self.assertIn(f"VALUES ('{user}'::uuid,'admin')", assignment)
+        self.assertIn(f"user_id='{user}'::uuid AND role='admin'", verification)
+        self.assertNotIn("'owner'", assignment + verification)
+        self.assertEqual(auth.call_args_list[0].args[3]["user_metadata"],
+                         {"display_name": "Portal Administrator"})
+        self.assertEqual(auth.call_args_list[1].args[2], "/token?grant_type=password")
 
     def test_rechecks_live_admin_before_removing_data(self):
         self.updater.authorized = False
@@ -190,7 +217,7 @@ class WebResetTest(unittest.TestCase):
     def test_different_password_identity_cannot_reset_the_browser_account(self):
         user, browser_session, password_session = uuid4(), uuid4(), uuid4()
         env = {"SUPABASE_PUBLISHABLE_KEY": "fictional"}
-        email = "owner@example.invalid"
+        email = "admin@example.invalid"
         with patch.object(module, "Updater") as updater, \
                 patch.object(module, "instance_environment", return_value=env), \
                 patch.object(module, "private_gateway", return_value="http://fictional"), \

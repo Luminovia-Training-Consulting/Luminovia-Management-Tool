@@ -10,7 +10,7 @@ import { MemoryRouter } from "react-router-dom";
 import { ChatPage } from "./chat";
 
 const { state, rpc } = vi.hoisted(() => ({
-  state: { role: "owner" },
+  state: { role: "admin" },
   rpc: vi.fn(),
 }));
 vi.mock("../auth/auth-context", () => ({
@@ -51,32 +51,32 @@ function setup(role: string) {
 }
 
 describe("chat functional role controls", () => {
-  it.each(["owner", "admin"])(
-    "%s can access lecturer lounge and group creation without a separate lecturer role",
+  it("an administrator can access lecturer lounge and group creation without a separate lecturer role", async () => {
+    setup("admin");
+    const user = userEvent.setup();
+    expect(
+      await screen.findByRole("button", {
+        name: "Gruppe erstellen",
+      }),
+    ).toBeEnabled();
+    await user.click(
+      await screen.findByRole("button", {
+        name: /Dozierenden-Lounge öffnen/,
+      }),
+    );
+    expect(rpc).toHaveBeenCalledWith("ensure_general_chat");
+  });
+  it.each(["participant", "owner"])(
+    "%s does not receive staff-only chat controls",
     async (role) => {
       setup(role);
-      const user = userEvent.setup();
+      await screen.findByText("Hier beginnt der Austausch.", { exact: false });
       expect(
-        await screen.findByRole("button", {
-          name: "Gruppe erstellen",
-        }),
-      ).toBeEnabled();
-      await user.click(
-        await screen.findByRole("button", {
-          name: /Dozierenden-Lounge öffnen/,
-        }),
-      );
-      expect(rpc).toHaveBeenCalledWith("ensure_general_chat");
+        screen.queryByRole("button", { name: "Gruppe erstellen" }),
+      ).toBeNull();
+      expect(
+        screen.queryByRole("button", { name: /Dozierenden-Lounge öffnen/ }),
+      ).toBeNull();
     },
   );
-  it("participants do not receive staff-only chat controls", async () => {
-    setup("participant");
-    await screen.findByText("Hier beginnt der Austausch.", { exact: false });
-    expect(
-      screen.queryByRole("button", { name: "Gruppe erstellen" }),
-    ).toBeNull();
-    expect(
-      screen.queryByRole("button", { name: /Dozierenden-Lounge öffnen/ }),
-    ).toBeNull();
-  });
 });

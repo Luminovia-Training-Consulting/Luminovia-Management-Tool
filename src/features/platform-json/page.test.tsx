@@ -22,6 +22,7 @@ import {
 const services = vi.hoisted(() => ({
   roles: ["management"],
   permissions: ["courses.manage"],
+  lmsAvailable: true,
   execute: vi.fn(),
   targets: vi.fn(),
   resume: vi.fn(),
@@ -45,6 +46,9 @@ vi.mock("../../lib/queries", () => ({
   }),
 }));
 vi.mock("../../lib/online", () => ({ useOnline: () => true }));
+vi.mock("../learning/platform-lms-access", () => ({
+  useInternalLmsAvailability: () => services.lmsAvailable,
+}));
 vi.mock("./api", () => ({
   executePlatformPlan: services.execute,
   platformTargets: services.targets,
@@ -72,9 +76,49 @@ beforeEach(async () => {
   vi.clearAllMocks();
   services.roles = ["management"];
   services.permissions = ["courses.manage"];
+  services.lmsAvailable = true;
   await i18n.changeLanguage("de");
 });
 afterEach(cleanup);
+
+it("keeps shared plans available while hiding and locally rejecting disabled LMS resource types", async () => {
+  services.lmsAvailable = false;
+  open();
+  const resource = await screen.findByRole("combobox", { name: "Bereich" });
+  const kinds = [...resource.querySelectorAll("option")].map(
+    (option) => option.value,
+  );
+  expect(kinds).toContain("company_contact");
+  expect(kinds).toContain("course_readiness");
+  for (const kind of [
+    "company_lms",
+    "company_class",
+    "learning_program",
+    "course_exam_configuration",
+    "course_quiz_draft",
+    "course_curriculum_draft",
+  ]) {
+    expect(kinds).not.toContain(kind);
+  }
+
+  const preview = screen.getByRole("button", { name: "Plan prüfen" });
+  fireEvent.change(screen.getByRole("textbox", { name: "Plan" }), {
+    target: {
+      value: JSON.stringify({
+        format: "luminovia.platform.plan",
+        version: 1,
+        operations: [
+          { key: "class", kind: "company_class", action: "read", id },
+        ],
+      }),
+    },
+  });
+  fireEvent.click(preview);
+  expect(
+    await screen.findByText(/Die Lernplattform ist derzeit ausgeschaltet/),
+  ).toBeVisible();
+  expect(services.execute).not.toHaveBeenCalled();
+});
 
 it("uses the same request ID to apply the verified ordered plan", async () => {
   const result = {

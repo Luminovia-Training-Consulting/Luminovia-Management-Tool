@@ -54,7 +54,7 @@ export function sessionPaths(dedicated: boolean) {
           : "native_authenticator_settings_available",
         tags: ["Authentication"],
         summary: "Check whether this session can manage its authenticator",
-        description: `${scope} Returns true for an eligible owner or administrator while authenticator enrollment or enforcement is enabled. In the academy edition this also requires an active licence.`,
+        description: `${scope} Returns true for an eligible administrator while authenticator enrollment or enforcement is enabled. In the academy edition this also requires an active licence.`,
         security,
         ...licence,
         responses,

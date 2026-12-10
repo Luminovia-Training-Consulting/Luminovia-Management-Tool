@@ -25,9 +25,7 @@ export function portalLmsAccess(
   const manageOrganisations =
     permissions?.includes("organisations.manage") === true;
   const review = Boolean(
-    roles?.some((role) =>
-      ["client", "owner", "admin", "participant"].includes(role),
-    ),
+    roles?.some((role) => ["client", "admin", "participant"].includes(role)),
   );
   return {
     available:

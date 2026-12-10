@@ -110,9 +110,7 @@ export function InviteForm({
     enabled: allRoles && Boolean(actor),
   });
   const availableRoles =
-    catalog.data?.filter(
-      (entry) => entry.assignable && entry.role !== "owner",
-    ) ?? [];
+    catalog.data?.filter((entry) => entry.assignable) ?? [];
   const accountText = useTranslation("accounts").t;
   const online = useOnline();
   const retry = useRequestKey();

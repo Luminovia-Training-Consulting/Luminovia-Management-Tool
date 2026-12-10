@@ -9,7 +9,7 @@ await withTestDatabase("company_acct_webhooks", async ({ actor, sql }) => {
     Array.from({ length: 8 }, randomUUID);
   const accounts = [
     [admin, "admin"],
-    [author, "owner"],
+    [author, "admin"],
     [staff, "management"],
     [lecturer, "lecturer"],
     [customer, "client"],
