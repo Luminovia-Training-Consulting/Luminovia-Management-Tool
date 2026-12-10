@@ -331,4 +331,39 @@ await withTestDatabase("company_invoice_intake", async ({ sql, actor }) => {
   console.log(
     "PASS Concurrent independent reviewers cannot record the same intake twice",
   );
+
+  // Use tied timestamps across the page boundary and a large older history
+  // to verify that the cursor never skips or repeats an invoice.
+  await sql(`insert into private.company_invoice_intakes (
+      organisation_id,submitted_by,submission_key,submission_fingerprint,number,issued_on,due_on,
+      currency,total_amount,accepted_amount,difference_reason,status,submitted_at,reviewed_at)
+    select organisation,${q(company)},gen_random_uuid(),'fixture','Fictional history '||entry,
+        '2000-01-01','2000-01-31','EUR',200.03,200.03,'','rejected','2000-01-02T00:00:00Z','2000-01-03T00:00:00Z'
+    from (values (${q(organisation)}::uuid),(${q(other)}::uuid)) tenant(organisation)
+    cross join generate_series(1,121) entry;`);
+  const page = (who, scope, status, cursor = null) => rpc(who, "company_invoice_intakes", [
+    scope ? q(scope) : "null", status ? q(status) : "null",
+    cursor ? q(cursor.submitted_at) : "null", cursor ? q(cursor.id) : "null",
+  ]);
+  const legacy = await rpc(colleague, "company_invoice_intakes", [q(organisation), q("rejected")]);
+  assert.equal(legacy.length, 100);
+  const fetched = [];
+  let cursor = null;
+  do {
+    const batch = await page(colleague, organisation, "rejected", cursor);
+    assert.ok(batch.items.length <= 25);
+    assert.ok(batch.items.every((item) => item.organisation_id === organisation && item.status === "rejected"));
+    fetched.push(...batch.items);
+    cursor = batch.next_cursor;
+  } while (cursor);
+  assert.equal(fetched.filter((item) => item.number.startsWith("Fictional history ")).length, 121);
+  assert.equal(new Set(fetched.map(({ id }) => id)).size, fetched.length);
+  assert.deepEqual(fetched.slice(0, 100), legacy);
+  const reviewerPage = await page(manager, null, "rejected");
+  assert.equal(reviewerPage.items.length, 25);
+  await assert.rejects(page(foreign, organisation, "rejected", reviewerPage.next_cursor), /42501/);
+  await assert.rejects(page(company, organisation, "rejected", reviewerPage.next_cursor), /42501/);
+  await assert.rejects(page(colleague, null, "rejected"), /42501/);
+  await assert.rejects(rpc(manager, "company_invoice_intakes", ["null", "null", "null", q(randomUUID())]), /22023/);
+  console.log("PASS Cursor pages retain legacy order and current company and review scope beyond 100 tied rows");
 });

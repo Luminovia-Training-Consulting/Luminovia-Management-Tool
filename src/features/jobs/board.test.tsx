@@ -64,8 +64,9 @@ function setup(
     data: "offer",
     error: null,
   }),
+  seed = initial,
 ) {
-  let offers = structuredClone(initial);
+  let offers = structuredClone(seed);
   state.rpc.mockImplementation(
     (name: string, args: Record<string, unknown>) => {
       const response =
@@ -103,6 +104,61 @@ function setup(
   );
   return client;
 }
+
+it("renders one batch per column and finds offers across the loaded board", async () => {
+  const seed = Array.from({ length: 60 }, (_, index) => ({
+    ...initial[0],
+    id: `draft-${index}`,
+    title:
+      index === 55
+        ? "Fictional later search result"
+        : `Fictional draft ${index}`,
+  }));
+  setup(undefined, seed);
+  const user = userEvent.setup();
+  const column = within(await screen.findByRole("region", { name: "Entwurf" }));
+  const search = screen.getByRole("searchbox", {
+    name: "Aufträge im Board suchen",
+  });
+  expect(column.getAllByRole("link")).toHaveLength(24);
+  state.online = false;
+  await user.type(search, "draft");
+  await user.click(column.getByRole("button", { name: "Weitere 24 anzeigen" }));
+  expect(column.getAllByRole("link")).toHaveLength(48);
+  expect(
+    column.getByRole("link", { name: "Fictional draft 24" }),
+  ).toHaveFocus();
+  await user.clear(search);
+  await user.type(search, "later search");
+  expect(column.getAllByRole("link")).toHaveLength(1);
+  expect(column.getByRole("link", { name: seed[55].title })).toBeVisible();
+  expect(
+    state.rpc.mock.calls.filter(([name]) => name === "job_board"),
+  ).toHaveLength(1);
+});
+
+it("keeps a moved offer visible in a destination with more than one batch", async () => {
+  const seed = Array.from({ length: 40 }, (_, index) => ({
+    ...initial[0],
+    id: `archived-${index}`,
+    title: `Fictional archived offer ${index}`,
+    status: "archived",
+  }));
+  setup(undefined, [...seed, initial[0]]);
+  const select = await screen.findByRole("combobox", {
+    name: "Status: Fictional open course",
+  });
+  await userEvent.selectOptions(select, "archived");
+  const destination = within(
+    screen.getByRole("region", { name: "Archiviert" }),
+  );
+  const moved = await destination.findByRole("combobox", {
+    name: "Status: Fictional open course",
+  });
+  expect(moved).toHaveValue("archived");
+  expect(destination.getAllByRole("link")).toHaveLength(25);
+  await waitFor(() => expect(moved).toHaveFocus());
+});
 
 it("uses a single batch and provides a server-confirmed status fallback without exposing acceptance transitions", async () => {
   let resolve!: (r: { data: unknown; error: unknown }) => void;

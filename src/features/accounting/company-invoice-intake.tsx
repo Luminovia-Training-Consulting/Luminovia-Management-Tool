@@ -1,7 +1,12 @@
 /** Company evidence is submitted separately from the authorized accounting decision. */
 import type { Session } from "@supabase/supabase-js";
-import { useId, useState } from "react";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
+import {
+  useInfiniteQuery,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { Download, Plus } from "lucide-react";
 import { z } from "zod";
@@ -15,8 +20,10 @@ import {
 import { Button } from "../../components/ui/button";
 import { Dialog } from "../../components/ui/dialog";
 import { saveBlob } from "../../lib/blob-download";
+import { mergeCursorItems } from "../../lib/cursor-rows";
 import { dateTime, money } from "../../lib/dates";
 import { useOnline } from "../../lib/online";
+import { canRetryNextPage } from "../../lib/paged-read";
 import { useRequestKey } from "../../lib/request-key";
 import { useAuth } from "../auth/auth-context";
 import { checkedMutationSession } from "../auth/mutation-session";
@@ -35,6 +42,7 @@ import {
 } from "./company-invoice-intake-api";
 import {
   intakeStatuses,
+  type IntakeCursor,
   type IntakeDecision,
   type IntakeRow,
   type IntakeStatus,
@@ -58,6 +66,39 @@ function useIntakeSession() {
 
 const intakeKeys = (actor: string) =>
   ["company-invoice-intake", actor] as const;
+
+/** Use the current session, selected company and status for every cursor read. */
+function useIntakePages(
+  session: Session,
+  sessionKey: string,
+  company: string | null | undefined,
+  status: IntakeStatus | null,
+  enabled: boolean,
+) {
+  const query = useInfiniteQuery({
+    queryKey: [
+      ...intakeKeys(session.user.id),
+      sessionKey,
+      "history",
+      company === null ? "review" : "company",
+      company,
+      status,
+    ],
+    initialPageParam: null as IntakeCursor | null,
+    queryFn: ({ pageParam, signal }) => {
+      if (company === undefined) throw new Error("intake_company_required");
+      return invoiceIntakes(session, company, status, pageParam, signal);
+    },
+    getNextPageParam: (last) => last.next_cursor ?? undefined,
+    enabled: enabled && company !== undefined,
+    retry: false,
+  });
+  const retryNext = canRetryNextPage(query);
+  const failed = query.isError && !retryNext;
+  const pages = failed ? undefined : query.data?.pages;
+  const items = useMemo(() => mergeCursorItems(pages), [pages]);
+  return { query, retryNext, failed, items };
+}
 
 function Amount({ value, currency }: { value: string; currency: string }) {
   const { i18n } = useTranslation();
@@ -160,26 +201,48 @@ function InvoiceDetails({ row }: { row: IntakeRow }) {
 }
 
 function InvoiceIntakeList({
-  items,
+  history,
   session,
   onReview,
 }: {
-  items: IntakeRow[];
+  history: ReturnType<typeof useIntakePages>;
   session: Session;
   onReview?: (row: IntakeRow) => void;
 }) {
   const { t, i18n } = useTranslation("companyInvoiceIntake");
   const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  const { query, retryNext, failed, items } = history;
+  const list = useRef<HTMLDivElement>(null);
+  const paging = useRef<{
+    previous: Set<string>;
+    opener: HTMLButtonElement;
+  } | null>(null);
+  useEffect(() => {
+    const request = paging.current;
+    if (!request || query.isFetching) return;
+    paging.current = null;
+    const active = document.activeElement;
+    if (
+      !query.isSuccess ||
+      (active !== request.opener && active !== document.body)
+    )
+      return;
+    const next = Array.from(
+      list.current?.querySelectorAll<HTMLElement>("[data-intake-id]") ?? [],
+    ).find((heading) => !request.previous.has(heading.dataset.intakeId ?? ""));
+    next?.focus();
+  }, [items, query.isFetching, query.isSuccess]);
+  if (query.isPending) return <Loading />;
+  if (failed) return <ErrorState retry={() => void query.refetch()} />;
   if (!items.length) return <p className="accounting-hint">{t("empty")}</p>;
   return (
     <>
-      {items.length === 100 && (
-        <p className="accounting-hint">{t("shownLimit")}</p>
-      )}
-      <div className="accounting-grid">
+      <div className="accounting-grid" ref={list}>
         {items.map((row) => (
           <article className="accounting-card" key={row.id}>
-            <h3>{row.number}</h3>
+            <h3 data-intake-id={row.id} tabIndex={-1}>
+              {row.number}
+            </h3>
             <p>
               {row.organisation_name} · <strong>{t(row.status)}</strong>
             </p>
@@ -212,6 +275,30 @@ function InvoiceIntakeList({
           </article>
         ))}
       </div>
+      {(query.hasNextPage || retryNext) && (
+        <div className="page-actions">
+          <Button
+            type="button"
+            variant="secondary"
+            disabled={query.isFetching}
+            onClick={(event) => {
+              paging.current = {
+                previous: new Set(items.map(({ id }) => id)),
+                opener: event.currentTarget,
+              };
+              void query.fetchNextPage({ cancelRefetch: false });
+            }}
+          >
+            {t(
+              retryNext
+                ? "retryMore"
+                : query.isFetchingNextPage
+                  ? "loadingMore"
+                  : "loadMore",
+            )}
+          </Button>
+        </div>
+      )}
     </>
   );
 }
@@ -576,20 +663,13 @@ function CompanyIntakeWorkspace({
     ? (companies.data.find(({ id }) => id === selected) ??
       (companies.data.length === 1 ? companies.data[0] : undefined))
     : undefined;
-  const rows = useQuery({
-    queryKey: [
-      ...intakeKeys(session.user.id),
-      sessionKey,
-      "company",
-      company?.id,
-    ],
-    queryFn: ({ signal }) => {
-      if (!company) throw new Error("intake_company_required");
-      return invoiceIntakes(session, company.id, null, signal);
-    },
-    enabled: online && Boolean(company),
-    retry: false,
-  });
+  const history = useIntakePages(
+    session,
+    sessionKey,
+    company?.id,
+    null,
+    online,
+  );
   if (!online) return null;
   return (
     <section
@@ -640,11 +720,11 @@ function CompanyIntakeWorkspace({
             </Button>
           </div>
           {savedCompany === company.id && <Notice>{t("submitted")}</Notice>}
-          {rows.isPending && <Loading />}
-          {rows.isError && <ErrorState retry={() => void rows.refetch()} />}
-          {rows.isSuccess && (
-            <InvoiceIntakeList items={rows.data} session={session} />
-          )}
+          <InvoiceIntakeList
+            key={company.id}
+            history={history}
+            session={session}
+          />
           {formOpen && (
             <SubmissionDialog
               key={company.id}
@@ -822,16 +902,17 @@ function InvoiceReviewWorkspace({
   });
   const allowed =
     access.isSuccess && access.data.can_review_company_invoice_intakes;
-  const rows = useQuery({
-    queryKey: [...intakeKeys(session.user.id), sessionKey, "review", status],
-    queryFn: ({ signal }) => invoiceIntakes(session, null, status, signal),
-    enabled: online && allowed,
-    retry: false,
-  });
+  const history = useIntakePages(
+    session,
+    sessionKey,
+    null,
+    status,
+    online && allowed,
+  );
   const selectionCurrent =
     selected &&
-    rows.isSuccess &&
-    rows.data.some(
+    !history.failed &&
+    history.items.some(
       (row) =>
         row.id === selected.id &&
         row.version === selected.version &&
@@ -875,16 +956,13 @@ function InvoiceReviewWorkspace({
               {t(decision === "approved" ? "approvedNotice" : "rejectedNotice")}
             </Notice>
           )}
-          {rows.isPending && <Loading />}
-          {rows.isError && <ErrorState retry={() => void rows.refetch()} />}
-          {rows.isSuccess && (
-            <InvoiceIntakeList
-              items={rows.data}
-              session={session}
-              onReview={setSelected}
-            />
-          )}
-          {selected && rows.isSuccess && !selectionCurrent && (
+          <InvoiceIntakeList
+            key={status ?? "all"}
+            history={history}
+            session={session}
+            onReview={setSelected}
+          />
+          {selected && history.query.isSuccess && !selectionCurrent && (
             <Notice kind="error">{t("changed")}</Notice>
           )}
           {selected && selectionCurrent && (
@@ -894,7 +972,7 @@ function InvoiceReviewWorkspace({
               row={selected}
               onClose={() => {
                 setSelected(null);
-                void rows.refetch();
+                void history.query.refetch();
               }}
               onDecision={(value) => {
                 setDecision(value);

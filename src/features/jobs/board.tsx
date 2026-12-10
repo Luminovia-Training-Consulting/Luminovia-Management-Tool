@@ -2,7 +2,7 @@
  * Management Kanban for versioned offer state. Drag and keyboard changes share the server
  * contract; actual claims determine filled state, which is never a manual drop target.
  */
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router-dom";
@@ -19,7 +19,7 @@ import { db } from "../../lib/supabase";
 import { useOnline } from "../../lib/online";
 import { useAuth } from "../auth/auth-context";
 import { Button } from "../../components/ui/button";
-import { ErrorState, Loading, Notice } from "../../components/common";
+import { ErrorState, Field, Loading, Notice } from "../../components/common";
 import { manageOffer } from "./lifecycle-api";
 import { PublicationReviewDialog } from "./publication-review-dialog";
 import "./lifecycle-i18n";
@@ -27,6 +27,7 @@ import "./board.css";
 
 /** Fixed offer-state presentation; the filled column remains server-derived. */
 const statuses = ["draft", "published", "filled", "archived"] as const;
+const boardColumnPageSize = 24;
 /** Four visible board columns; only the permitted subset is manually mutable. */
 type Status = (typeof statuses)[number];
 type Control = "select" | "button";
@@ -174,10 +175,14 @@ type Change = {
   control: Control;
 };
 
-function findBoardControl(board: HTMLElement | null, input: Change) {
-  const card = Array.from(
+function findBoardCard(board: HTMLElement | null, id: string) {
+  return Array.from(
     board?.querySelectorAll<HTMLElement>("[data-offer-id]:not([inert])") ?? [],
-  ).find((item) => item.dataset.offerId === input.offer.id);
+  ).find((item) => item.dataset.offerId === id);
+}
+
+function findBoardControl(board: HTMLElement | null, input: Change) {
+  const card = findBoardCard(board, input.offer.id);
   return (
     card?.querySelector<HTMLElement>(input.control) ??
     card?.querySelector("a") ??
@@ -191,11 +196,18 @@ function findBoardControl(board: HTMLElement | null, input: Change) {
  */
 export function OfferBoard() {
   const { session } = useAuth();
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const lifecycle = useTranslation("jobLifecycle").t;
   const online = useOnline();
   const client = useQueryClient();
   const board = useRef<HTMLElement>(null);
+  const searchId = useId();
+  const [search, setSearch] = useState("");
+  const [visibleCounts, setVisibleCounts] = useState<
+    Partial<Record<Status, number>>
+  >({});
+  const revealAfterPaging = useRef<string | null>(null);
+  const [lastMoved, setLastMoved] = useState<string>();
   const [failed, setFailed] = useState<Change | null>(null);
   const [review, setReview] = useState<{
     input: Change;
@@ -226,6 +238,7 @@ export function OfferBoard() {
         client.invalidateQueries({ queryKey: ["job-lifecycle"] }),
       ]);
       setReview(null);
+      setLastMoved(input.offer.id);
       setFocusAfterChange(input);
     },
     onError: (_error, input) => setFailed(input),
@@ -242,6 +255,23 @@ export function OfferBoard() {
     });
     return () => cancelAnimationFrame(frame);
   }, [focusAfterChange, mutation.isPending, offers.isFetching]);
+  useEffect(() => {
+    const id = revealAfterPaging.current;
+    if (!id) return;
+    revealAfterPaging.current = null;
+    findBoardCard(board.current, id)?.querySelector("a")?.focus();
+  }, [visibleCounts]);
+  const needle = search.trim().toLocaleLowerCase(i18n.language);
+  const records = offers.data;
+  const matches = useMemo(
+    () =>
+      (records ?? []).filter(
+        ({ status, title }) =>
+          statuses.includes(status) &&
+          title.toLocaleLowerCase(i18n.language).includes(needle),
+      ),
+    [i18n.language, needle, records],
+  );
   const change = (
     offer: BoardOffer,
     status: Exclude<Status, "filled">,
@@ -301,6 +331,23 @@ export function OfferBoard() {
         <ErrorState retry={() => void offers.refetch()} />
       ) : (
         <>
+          <div className="offer-board-search">
+            <Field label={lifecycle("boardSearch")} id={searchId}>
+              <input
+                id={searchId}
+                type="search"
+                value={search}
+                disabled={review !== null || mutation.isPending}
+                onChange={(event) => {
+                  setSearch(event.currentTarget.value);
+                  setVisibleCounts({});
+                }}
+              />
+            </Field>
+            <p className="muted" role="status">
+              {lifecycle("boardMatches", { count: matches.length })}
+            </p>
+          </div>
           {offers.data.length >= 500 && (
             <Notice>{lifecycle("boardLimit")}</Notice>
           )}
@@ -364,9 +411,19 @@ export function OfferBoard() {
           >
             <div className="offer-board-grid">
               {statuses.map((status) => {
-                const cards = offers.data.filter(
+                const cards = matches.filter(
                   (offer) => offer.status === status,
                 );
+                const limit = visibleCounts[status] ?? boardColumnPageSize;
+                const shown = cards.slice(0, limit);
+                // Keep the just-moved card addressable even when its destination
+                // sorts it beyond the current batch.
+                const moved =
+                  lastMoved &&
+                  cards.find(
+                    ({ id }, index) => index >= limit && id === lastMoved,
+                  );
+                const firstMore = cards[limit];
                 return (
                   <Column
                     key={status}
@@ -374,7 +431,7 @@ export function OfferBoard() {
                     disabled={disabled || review !== null}
                     empty={!cards.length}
                   >
-                    {cards.map((offer) => (
+                    {(moved ? [...shown, moved] : shown).map((offer) => (
                       <Card
                         key={offer.id}
                         offer={offer}
@@ -384,6 +441,27 @@ export function OfferBoard() {
                     ))}
                     {!cards.length && (
                       <p className="muted">{lifecycle("boardEmpty")}</p>
+                    )}
+                    {firstMore && (
+                      <Button
+                        type="button"
+                        variant="secondary"
+                        disabled={review !== null || mutation.isPending}
+                        onClick={() => {
+                          revealAfterPaging.current = firstMore.id;
+                          setVisibleCounts((previous) => ({
+                            ...previous,
+                            [status]: limit + boardColumnPageSize,
+                          }));
+                        }}
+                      >
+                        {lifecycle("boardMore", {
+                          count: Math.min(
+                            cards.length - limit,
+                            boardColumnPageSize,
+                          ),
+                        })}
+                      </Button>
                     )}
                   </Column>
                 );

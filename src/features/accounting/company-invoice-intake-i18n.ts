@@ -61,9 +61,14 @@ const copy = {
     "Für diese Auswahl gibt es keine Einreichungen.",
     "No submissions match this selection.",
   ],
-  shownLimit: [
-    "Die 100 neuesten Einreichungen dieser Auswahl werden angezeigt.",
-    "The 100 most recent submissions for this selection are shown.",
+  loadMore: ["Weitere Einreichungen laden", "Load more submissions"],
+  loadingMore: [
+    "Weitere Einreichungen werden geladen",
+    "Loading more submissions",
+  ],
+  retryMore: [
+    "Weitere Einreichungen erneut laden",
+    "Retry loading more submissions",
   ],
   submittedOn: ["Eingereicht am {{date}}", "Submitted {{date}}"],
   reviewedOn: ["Entschieden am {{date}}", "Decided {{date}}"],

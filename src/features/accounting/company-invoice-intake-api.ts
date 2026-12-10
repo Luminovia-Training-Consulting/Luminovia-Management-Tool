@@ -2,12 +2,14 @@
 import type { Session } from "@supabase/supabase-js";
 import { z } from "zod";
 import { checkedMutationSession } from "../auth/mutation-session";
+import { throwPagedReadError } from "../../lib/paged-read";
 import {
   intakeCandidatesSchema,
-  intakeListSchema,
+  intakePageSchema,
   intakePayloadSchema,
   intakeRowSchema,
   type IntakeDecision,
+  type IntakeCursor,
   type IntakePayload,
   type IntakeRow,
   type IntakeStatus,
@@ -33,10 +35,14 @@ async function intakeRequest<T>(
   const request = checked.client
     .rpc(operation, args)
     .setHeader("Authorization", `Bearer ${checked.session.access_token}`);
-  const { data, error } = await (signal
+  const { data, error, status } = await (signal
     ? request.abortSignal(signal)
     : request);
-  if (error) throw error;
+  if (error) {
+    if (operation === "company_invoice_intakes")
+      throwPagedReadError(error, status);
+    throw error;
+  }
   await checkedMutationSession(session.user.id, session);
   signal?.throwIfAborted();
   return schema.parse(data);
@@ -102,24 +108,30 @@ export async function invoiceIntakes(
   session: Session,
   company: string | null,
   status: IntakeStatus | null,
+  before: IntakeCursor | null,
   signal: AbortSignal,
 ) {
-  const items = await intakeRequest(
+  const page = await intakeRequest(
     session,
     "company_invoice_intakes",
-    { p_organisation_id: company, p_status: status },
-    intakeListSchema,
+    {
+      p_organisation_id: company,
+      p_status: status,
+      p_before_submitted_at: before?.submitted_at ?? null,
+      p_before_id: before?.id ?? null,
+    },
+    intakePageSchema,
     signal,
   );
   if (
-    items.some(
+    page.items.some(
       (item) =>
         (company && item.organisation_id !== company) ||
         (status && item.status !== status),
     )
   )
     throw new Error("intake_scope_mismatch");
-  return items;
+  return page;
 }
 
 export const submitInvoiceIntake = (

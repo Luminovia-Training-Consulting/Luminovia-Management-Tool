@@ -370,7 +370,7 @@ beforeEach(async () => {
         if (
           table === "course_runs" &&
           projection.includes("course_templates(") &&
-          projection.includes("organisations(name)")
+          projection.includes("organisations(name,archived_at)")
         )
           rows = embeddedRuns(
             rows as CourseRun[],
@@ -3030,7 +3030,9 @@ it.each(["run", "editRun"])(
       expect(state.from).not.toHaveBeenCalledWith("organisations");
       await act(async () =>
         finishExact({
-          data: [{ ...run, course_templates: template }],
+          data: [
+            { ...run, course_templates: template, organisations: organisation },
+          ],
           error: null,
         }),
       );
@@ -3039,7 +3041,6 @@ it.each(["run", "editRun"])(
           name: editor ? "Bearbeiten" : template.title,
         }),
       );
-      expect(catalogue).toHaveBeenCalled();
       expect(client.getQueryState(runsQuery(actor).queryKey)?.status).toBe(
         "pending",
       );
@@ -3047,10 +3048,14 @@ it.each(["run", "editRun"])(
         client.getQueryState(["operations", "templates", actor])?.status,
       ).toBe("pending");
       if (editor) {
+        expect(catalogue).toHaveBeenCalled();
         expect(await dialog.findByLabelText("Kursvorlage")).toHaveDisplayValue(
           template.title,
         );
       } else {
+        expect(catalogue).not.toHaveBeenCalled();
+        expect(templateDirectory).not.toHaveBeenCalled();
+        expect(state.from).not.toHaveBeenCalledWith("organisations");
         expect(
           dialog.getByRole("region", { name: "Kursbeschreibung" }),
         ).toBeVisible();
@@ -3063,6 +3068,7 @@ it.each(["run", "editRun"])(
         expect(
           await courseEditor.findByLabelText("Kursvorlage"),
         ).toHaveDisplayValue(template.title);
+        expect(catalogue).toHaveBeenCalled();
       }
     } finally {
       await act(async () => {
@@ -4252,7 +4258,7 @@ it("keeps visible runs across company memberships without scanning unrelated met
   expect(state.select).toHaveBeenCalledWith(
     "course_runs",
     expect.stringContaining(
-      "course_template_topics(topic_id)),organisations(name)",
+      "course_template_topics(topic_id)),organisations(name,archived_at)",
     ),
   );
   await user.keyboard("{Escape}");

@@ -568,10 +568,30 @@ export function CoursesPage() {
     retry: false,
   });
   const waitingForLinkedRun = readLinkedRun && linkedRun.isPending;
-  // Fetch the bookmarked row before starting full catalogue reads on a cold link.
+  const linkedRunData = linkedRun.isSuccess
+    ? linkedRun.data.find(({ id }) => id === linkedRunId)
+    : undefined;
+  // A read-only bookmark owns its exact projection. Start the larger
+  // directories when the reader returns to the list or opens a planning form.
+  const viewingLinkedRun = Boolean(
+    tab === "runs" &&
+    requestedRun &&
+    readLinkedRun &&
+    linkedRunData &&
+    !requestsRunEdit &&
+    runEdit === undefined &&
+    templateEdit === undefined &&
+    !planningOpen &&
+    !creatorId &&
+    !calendarPlan &&
+    !params.has("offer") &&
+    !params.has("template") &&
+    !courseJsonImportRoute,
+  );
+  const catalogueReadyToLoad = !waitingForLinkedRun && !viewingLinkedRun;
   const runs = useQuery({
     ...catalogue,
-    enabled: scopeReady && needsRuns && !waitingForLinkedRun,
+    enabled: scopeReady && needsRuns && catalogueReadyToLoad,
   });
   // A company library already has its owner names. Taxonomy is needed by run
   // cards and is loaded separately by editors when their fields are opened.
@@ -580,11 +600,18 @@ export function CoursesPage() {
   const needsTopics = tab === "runs" && !canPrepareOffer;
   const orgs = useQuery({
     ...orgQuery(actor),
-    enabled: scopeReady && needsOrganisationDirectory && !waitingForLinkedRun,
+    enabled:
+      scopeReady &&
+      needsOrganisationDirectory &&
+      (catalogueReadyToLoad ||
+        (viewingLinkedRun &&
+          canPrepareOffer &&
+          (!linkedRunData?.organisations ||
+            Boolean(linkedRunData.organisations.archived_at)))),
   });
   const topics = useQuery({
     ...topicsQuery,
-    enabled: scopeReady && needsTopics && !waitingForLinkedRun,
+    enabled: scopeReady && needsTopics && catalogueReadyToLoad,
   });
   const recoveredCompany = companyViewer
     ? companyOrganisations.find(
@@ -612,7 +639,7 @@ export function CoursesPage() {
   const companyLibrary = useQuery({
     ...templatesQuery(actor, templateCompanyId),
     enabled:
-      (needsCompanyLibrary || companyLibraryForTools) && !waitingForLinkedRun,
+      (needsCompanyLibrary || companyLibraryForTools) && catalogueReadyToLoad,
   });
   // Pure company accounts receive RLS-filtered metadata with the visible runs.
   // Other actors retain their independent template catalogue.
@@ -624,11 +651,8 @@ export function CoursesPage() {
       requestsRunEdit);
   const templates = useQuery({
     ...templatesQuery(actor),
-    enabled: scopeReady && useRunMetadata && !waitingForLinkedRun,
+    enabled: scopeReady && useRunMetadata && catalogueReadyToLoad,
   });
-  const linkedRunData = linkedRun.isSuccess
-    ? linkedRun.data.find(({ id }) => id === linkedRunId)
-    : undefined;
   const linkedTemplate = linkedRunData?.course_templates ?? undefined;
   const failedLinkedRun =
     readLinkedRun &&
@@ -1502,7 +1526,8 @@ export function CoursesPage() {
       return compact ? null : (
         <p className="muted">{t("offerPermissionRequired")}</p>
       );
-    const company = organisationsById.get(run.organisation_id ?? "");
+    const company =
+      organisationsById.get(run.organisation_id ?? "") ?? run.organisations;
     if (company && !company.archived_at)
       return (
         <CourseRunOfferLink

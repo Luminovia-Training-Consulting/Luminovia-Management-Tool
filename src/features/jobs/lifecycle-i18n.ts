@@ -15,10 +15,13 @@ const en = {
   board: "Offer board",
   boardRefresh: "Refresh board",
   boardHelp:
-    "Move unaccepted offers between draft, published and archived. Use the status control or drag handle with pointer or keyboard. Accepted assignments are changed in their detail view.",
+    "Use the status control or drag handle to move unaccepted offers. Manage accepted assignments in their detail view.",
   boardLimit:
     "The board shows the latest 500 offers. Open older offers through the offer list.",
   boardEmpty: "No offers in this column.",
+  boardSearch: "Find an offer on the board",
+  boardMatches: "Matching offers · {{count}}",
+  boardMore: "Show {{count}} more",
   drag: "Move {{title}}",
   dragStart:
     "Moving {{title}}. Use the arrow keys to choose a column. Press Space to drop or Escape to cancel.",
@@ -114,10 +117,13 @@ const de: typeof en = {
   board: "Auftragsboard",
   boardRefresh: "Board aktualisieren",
   boardHelp:
-    "Verschiebe unangenommene Aufträge zwischen Entwurf, veröffentlicht und archiviert. Nutze Statusauswahl oder Ziehgriff mit Maus oder Tastatur. Angenommene Zuweisungen verwaltest du in der Detailansicht.",
+    "Ändere den Status unangenommener Aufträge per Statusauswahl oder Ziehgriff. Angenommene Aufträge verwaltest du in der Detailansicht.",
   boardLimit:
     "Das Board zeigt die neuesten 500 Aufträge. Ältere Aufträge erreichst du über die Auftragsliste.",
   boardEmpty: "Keine Aufträge in dieser Spalte.",
+  boardSearch: "Aufträge im Board suchen",
+  boardMatches: "Passende Aufträge · {{count}}",
+  boardMore: "Weitere {{count}} anzeigen",
   drag: "{{title}} verschieben",
   dragStart:
     "{{title}} wird verschoben. Wähle mit den Pfeiltasten eine Spalte. Leertaste legt ab, Escape bricht ab.",

@@ -84,8 +84,8 @@ const row = {
   ],
 };
 
-function binding(data: unknown, error: unknown = null) {
-  const query = Object.assign(Promise.resolve({ data, error }), {
+function binding(data: unknown, error: unknown = null, status = 200) {
+  const query = Object.assign(Promise.resolve({ data, error, status }), {
     select: () => query,
     eq: () => query,
     is: () => query,
@@ -98,6 +98,8 @@ function binding(data: unknown, error: unknown = null) {
   });
   return query;
 }
+
+const intakePage = (items: unknown[]) => binding({ items, next_cursor: null });
 
 beforeEach(async () => {
   vi.clearAllMocks();
@@ -158,7 +160,7 @@ it("uses only current company membership and stages a JSON invoice before submit
       ]);
     if (name === "submit_company_invoice_intake")
       return binding({ ...row, total_amount: "100.00", difference_reason: "" });
-    return binding([]);
+    return intakePage([]);
   });
   renderWorkflow("company");
   await user.click(
@@ -249,7 +251,7 @@ it("hides prior company names and rows when a membership refresh is denied", asy
           { id: company, name: "Fictional employer" },
           { id: unrelatedCompany, name: "Another fictional employer" },
         ])
-      : binding([row]),
+      : intakePage([row]),
   );
   const client = renderWorkflow("company");
   const user = userEvent.setup();
@@ -300,7 +302,7 @@ it("lets narrow management download the pinned PDF and approve the reviewed amou
         version: 4,
       });
     }
-    return binding(pending ? [row] : []);
+    return intakePage(pending ? [row] : []);
   });
   renderWorkflow("review");
   await user.click(
@@ -348,6 +350,8 @@ it("lets narrow management download the pinned PDF and approve the reviewed amou
   expect(fake.rpc).toHaveBeenCalledWith("company_invoice_intakes", {
     p_organisation_id: null,
     p_status: "pending",
+    p_before_submitted_at: null,
+    p_before_id: null,
   });
   expect(
     fake.rpc.mock.calls.some(([name]) => name === "accounting_invoices"),
@@ -366,6 +370,76 @@ it("does not fetch the queue when the server denies the narrower review capabili
   expect(fake.rpc).toHaveBeenCalledWith("accounting_access", undefined);
 });
 
+it.each(["company", "review"] as const)(
+  "keeps paged invoice history scoped in the %s view",
+  async (view) => {
+    let failures = 0;
+    const older = { ...row, id: invoice, number: "INV-OLDER" };
+    fake.rpc.mockImplementation(
+      (name: string, args?: { p_before_id?: string | null }) => {
+        if (name === "client_organisations")
+          return binding([{ id: company, name: row.organisation_name }]);
+        if (name === "accounting_access")
+          return binding({ can_review_company_invoice_intakes: true });
+        if (!args?.p_before_id)
+          return binding({
+            items: [row],
+            next_cursor: { submitted_at: row.submitted_at, id: row.id },
+          });
+        if (++failures === 1)
+          return binding(null, { message: "Gateway unavailable" }, 503);
+        return intakePage([older]);
+      },
+    );
+    const user = userEvent.setup();
+    renderWorkflow(view);
+    await user.click(
+      await screen.findByRole("button", { name: "Load more submissions" }),
+    );
+    expect(screen.getByRole("heading", { name: row.number })).toBeVisible();
+    await user.click(
+      await screen.findByRole("button", {
+        name: "Retry loading more submissions",
+      }),
+    );
+    const added = await screen.findByRole("heading", { name: older.number });
+    expect(added).toBeVisible();
+    await waitFor(() => expect(added).toHaveFocus());
+    expect(screen.getByRole("heading", { name: row.number })).toBeVisible();
+    expect(fake.rpc).toHaveBeenLastCalledWith("company_invoice_intakes", {
+      p_organisation_id: view === "company" ? company : null,
+      p_status: view === "review" ? "pending" : null,
+      p_before_submitted_at: row.submitted_at,
+      p_before_id: row.id,
+    });
+  },
+);
+
+it("hides prior invoice rows when reading a further page loses current authority", async () => {
+  fake.rpc.mockImplementation(
+    (name: string, args?: { p_before_id?: string | null }) => {
+      if (name === "accounting_access")
+        return binding({ can_review_company_invoice_intakes: true });
+      return args?.p_before_id
+        ? binding(null, { code: "42501" }, 403)
+        : binding({
+            items: [row],
+            next_cursor: { submitted_at: row.submitted_at, id: row.id },
+          });
+    },
+  );
+  renderWorkflow("review");
+  await userEvent.click(
+    await screen.findByRole("button", { name: "Load more submissions" }),
+  );
+  await waitFor(() =>
+    expect(screen.queryByRole("heading", { name: row.number })).toBeNull(),
+  );
+  expect(
+    screen.queryByRole("button", { name: "Retry loading more submissions" }),
+  ).toBeNull();
+});
+
 it.each([
   { update: "advances the revision", rows: [{ ...row, version: 4 }] },
   { update: "removes the pending invoice", rows: [] },
@@ -374,7 +448,7 @@ it.each([
   fake.rpc.mockImplementation((name: string) =>
     name === "accounting_access"
       ? binding({ can_review_company_invoice_intakes: true })
-      : binding(queue),
+      : intakePage(queue),
   );
   const client = renderWorkflow("review");
   const user = userEvent.setup();
@@ -430,7 +504,7 @@ it("keeps native account switches from authorizing a decision from the still-mou
   fake.rpc.mockImplementation((name: string) =>
     name === "accounting_access"
       ? binding({ can_review_company_invoice_intakes: true })
-      : binding([row]),
+      : intakePage([row]),
   );
   renderWorkflow("review");
   await user.click(

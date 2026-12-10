@@ -181,7 +181,7 @@ export interface CourseRun {
   created_at?: string;
   course_sessions: { id: string; starts_at: string; ends_at: string }[];
   course_templates?: Template | null;
-  organisations?: { name: string } | null;
+  organisations?: { name: string; archived_at?: string | null } | null;
   jobs?: {
     id: string;
     title: string;
@@ -343,7 +343,7 @@ export const runsQuery = (
                   : ""
             })${
               withCatalogueMetadata
-                ? ",course_templates(id,owner_organisation_id,title,description,syllabus,prerequisites,exam_required,archived_at,building_block_id,building_block_source_id,course_template_topics(topic_id)),organisations(name)"
+                ? ",course_templates(id,owner_organisation_id,title,description,syllabus,prerequisites,exam_required,archived_at,building_block_id,building_block_source_id,course_template_topics(topic_id)),organisations(name,archived_at)"
                 : ""
             }`,
           )

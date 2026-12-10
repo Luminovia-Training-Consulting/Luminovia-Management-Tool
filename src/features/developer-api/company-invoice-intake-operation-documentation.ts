@@ -3,6 +3,7 @@ import { z } from "zod";
 import {
   intakeCandidatesSchema,
   intakeListSchema,
+  intakePageSchema,
   intakePayloadSchema,
   intakeRowSchema,
   intakeStatuses,
@@ -28,7 +29,7 @@ export const companyInvoiceIntakeOperationDocumentation = {
   },
   company_invoice_intakes: {
     summary: "List company invoice submissions and review decisions",
-    description: `A current company member supplies its own organisation ID. A reviewer can omit that filter for the whole queue. ${reviewer} Returns up to 100 newest matching submissions, including status, version, original currency and accepted charges. Evidence references authorize no download on their own. Rejection releases the reserved agreements and PDF reference from the shared review projection. Review explanations are visible to the company.`,
+    description: `A current company member supplies its own organisation ID. A reviewer can omit that filter for the whole queue. ${reviewer} The original call returns up to 100 newest matching submissions. For a page of at most 25, send all four parameters. Use null for both cursor parameters on the first page. Use the returned next_cursor values with the same company and status for later pages. Evidence references authorize no download on their own. Rejection releases reserved agreements and the PDF reference from the shared review projection. Review explanations are visible to the company.`,
     parameters: {
       p_organisation_id: {
         type: ["string", "null"],
@@ -43,10 +44,17 @@ export const companyInvoiceIntakeOperationDocumentation = {
         default: null,
         description: "Use null or omit for all visible review statuses.",
       },
+      p_before_submitted_at: { type: ["string", "null"], format: "date-time" },
+      p_before_id: { type: ["string", "null"], format: "uuid" },
     },
-    result: z.toJSONSchema(intakeListSchema),
+    result: {
+      anyOf: [
+        z.toJSONSchema(intakeListSchema),
+        z.toJSONSchema(intakePageSchema),
+      ],
+    },
     errors: {
-      "400": "Unknown review status (22023).",
+      "400": "Unknown review status or invalid page cursor (22023).",
       "403":
         "The requested queue is outside the current company or reviewer authority (42501).",
     },

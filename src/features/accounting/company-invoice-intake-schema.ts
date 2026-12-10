@@ -63,4 +63,14 @@ export type IntakePayload = z.infer<typeof intakePayloadSchema>;
 export const intakeCandidatesSchema = z.array(intakeAgreementSchema).max(200);
 export const intakeListSchema = z.array(intakeRowSchema).max(100);
 
+const intakeCursorSchema = z.strictObject({
+  submitted_at: z.iso.datetime({ offset: true }),
+  id: z.uuid(),
+});
+export type IntakeCursor = z.infer<typeof intakeCursorSchema>;
+export const intakePageSchema = z.strictObject({
+  items: z.array(intakeRowSchema).max(25),
+  next_cursor: intakeCursorSchema.nullable(),
+});
+
 export type IntakeDecision = "approve" | "reject";
