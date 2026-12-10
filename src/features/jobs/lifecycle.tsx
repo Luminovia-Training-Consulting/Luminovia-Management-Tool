@@ -353,7 +353,7 @@ export function JobLifecyclePanel({
           )}
         </Dialog>
       )}
-      <h2 className="job-life-title">{t("heading")}</h2>
+      <h2>{t("heading")}</h2>
       {dispatch}
       {!editButtonTarget &&
         info.can_manage &&
@@ -387,62 +387,65 @@ export function JobLifecyclePanel({
       {(!editing || !editButtonTarget) && changeError}
       {change.isSuccess && <Notice>{t("saved")}</Notice>}
       {cancelled && <p className="muted">{t("frozen")}</p>}
-      {info.claims.length ? (
-        <ol className="job-life-history">
-          {info.claims.map((claim) => {
-            const canReplace =
-              info.can_manage && info.replaceable_claim_ids?.includes(claim.id);
-            const canCancel =
-              claim.can_cancel &&
-              info.can_manage &&
-              claim.lecturer_id !== session!.user.id;
-            return (
-              <li key={claim.id}>
-                <div className="job-life-history-head">
-                  <strong>{claim.lecturer_name}</strong>
-                  <span className="badge">{t(claim.status)}</span>
-                  <small>
-                    {dateTime(claim.created_at, i18n.language, job.time_zone)}
-                  </small>
-                </div>
-                {claim.events
-                  .filter((event) => event.type === "cancelled")
-                  .map((event) => (
-                    <p className="preserve-text" key={event.created_at}>
-                      {event.reason}
-                    </p>
-                  ))}
-                {(canReplace || canCancel) && (
-                  <div className="job-life-actions job-life-claim-actions">
-                    {canReplace && (
-                      <ManualAssignment
-                        jobId={job.id}
-                        version={info.version}
-                        published={job.status === "published"}
-                        replacement={{
-                          claimId: claim.id,
-                          lecturer: claim.lecturer_name,
-                        }}
-                      />
-                    )}
-                    {canCancel && (
-                      <Button
-                        variant="secondary"
-                        disabled={!online || change.isPending}
-                        onClick={() => openConfirmation("cancel", claim.id)}
-                      >
-                        {t("cancel")}
-                      </Button>
-                    )}
+      {info.claims.length > 0 && (
+        <section className="job-life-group">
+          <h3>{t("assignmentHistory")}</h3>
+          <ol className="job-life-history">
+            {info.claims.map((claim) => {
+              const canReplace =
+                info.can_manage &&
+                info.replaceable_claim_ids?.includes(claim.id);
+              const canCancel =
+                claim.can_cancel &&
+                info.can_manage &&
+                claim.lecturer_id !== session!.user.id;
+              return (
+                <li key={claim.id}>
+                  <div className="job-life-history-head">
+                    <strong>{claim.lecturer_name}</strong>
+                    <span className="badge">{t(claim.status)}</span>
+                    <small>
+                      {dateTime(claim.created_at, i18n.language, job.time_zone)}
+                    </small>
                   </div>
-                )}
-              </li>
-            );
-          })}
-        </ol>
-      ) : info.can_manage ? (
-        <p>{t("empty")}</p>
-      ) : null}
+                  {claim.events
+                    .filter((event) => event.type === "cancelled")
+                    .map((event) => (
+                      <p className="preserve-text" key={event.created_at}>
+                        {event.reason}
+                      </p>
+                    ))}
+                  {(canReplace || canCancel) && (
+                    <div className="job-life-actions job-life-claim-actions">
+                      {canReplace && (
+                        <ManualAssignment
+                          jobId={job.id}
+                          version={info.version}
+                          published={job.status === "published"}
+                          replacement={{
+                            claimId: claim.id,
+                            lecturer: claim.lecturer_name,
+                          }}
+                        />
+                      )}
+                      {canCancel && (
+                        <Button
+                          variant="secondary"
+                          disabled={!online || change.isPending}
+                          onClick={() => openConfirmation("cancel", claim.id)}
+                        >
+                          {t("cancel")}
+                        </Button>
+                      )}
+                    </div>
+                  )}
+                </li>
+              );
+            })}
+          </ol>
+        </section>
+      )}
+      {!info.claims.length && info.can_manage && <p>{t("empty")}</p>}
       {((info.can_manage && online) || canAssign || needsPublication) && (
         <section className="job-life-group">
           <h3>{t("staffingHeading")}</h3>
@@ -549,7 +552,13 @@ export function JobLifecyclePanel({
               </>
             )}
             {canDelete && (
-              <PermanentDeleteAction kind="job" id={job.id} label={job.title} />
+              <div className="job-life-danger-actions">
+                <PermanentDeleteAction
+                  kind="job"
+                  id={job.id}
+                  label={job.title}
+                />
+              </div>
             )}
           </div>
           {publicationOptions}
@@ -734,6 +743,7 @@ function ClassField({
   );
 }
 
+/** Present the permitted class and dispatch facts separately from their editing controls. */
 function JobDispatchSummary({
   job,
   organisationId,
@@ -758,42 +768,21 @@ function JobDispatchSummary({
   const [editing, setEditing] = useState(false);
   const company = organisationId ?? "";
   const meeting = briefingWebUrl(meetingUrl ?? "");
-  if (!className && !meeting && !contact && !(company && editable)) return null;
+  const contactValues = [
+    { field: "name", value: contact?.name },
+    { field: "email", value: contact?.email },
+    { field: "phone", value: contact?.phone },
+  ].filter(({ value }) => value?.trim());
+  if (!className && !meeting && !contactValues.length && !(company && editable))
+    return null;
   return (
-    <div className="job-life-dispatch">
-      <h3>{t("dispatch")}</h3>
-      {company && <p>{job.customer_name}</p>}
-      {className && (
-        <p>
-          {t("class")}: {className}
-        </p>
-      )}
-      {meeting && (
-        <p>
-          <a href={meeting} target="_blank" rel="noopener noreferrer">
-            {t("meetingRoom")}
-          </a>
-        </p>
-      )}
-      {contact && (
-        <p>
-          {t("companyContact")}:{" "}
-          {[contact.name, contact.email, contact.phone]
-            .filter(Boolean)
-            .join(" · ")}
-        </p>
-      )}
-      {company &&
-        editable &&
-        (editing ? (
-          <JobDispatchForm
-            jobId={job.id}
-            company={company}
-            classId={classId}
-            version={version}
-            close={() => setEditing(false)}
-          />
-        ) : (
+    <section
+      className="job-life-dispatch"
+      aria-labelledby="job-dispatch-heading"
+    >
+      <div className="job-life-dispatch-heading">
+        <h3 id="job-dispatch-heading">{t("dispatch")}</h3>
+        {company && editable && !editing && (
           <Button
             variant="secondary"
             size="sm"
@@ -802,8 +791,52 @@ function JobDispatchSummary({
           >
             {t("editDispatch")}
           </Button>
-        ))}
-    </div>
+        )}
+      </div>
+      <dl className="job-life-dispatch-facts">
+        {company && job.customer_name.trim() && (
+          <div>
+            <dt>{t("dispatchCompany")}</dt>
+            <dd>{job.customer_name}</dd>
+          </div>
+        )}
+        {className && (
+          <div>
+            <dt>{t("dispatchClass")}</dt>
+            <dd>{className}</dd>
+          </div>
+        )}
+        {contactValues.length > 0 && (
+          <div>
+            <dt>{t("companyContact")}</dt>
+            <dd>
+              {contactValues.map(({ field, value }) => (
+                <span key={field}>{value}</span>
+              ))}
+            </dd>
+          </div>
+        )}
+        {meeting && (
+          <div>
+            <dt>{t("dispatchMeeting")}</dt>
+            <dd>
+              <a href={meeting} target="_blank" rel="noopener noreferrer">
+                {t("meetingRoom")}
+              </a>
+            </dd>
+          </div>
+        )}
+      </dl>
+      {company && editable && editing && (
+        <JobDispatchForm
+          jobId={job.id}
+          company={company}
+          classId={classId}
+          version={version}
+          close={() => setEditing(false)}
+        />
+      )}
+    </section>
   );
 }
 

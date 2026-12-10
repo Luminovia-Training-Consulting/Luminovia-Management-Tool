@@ -1,14 +1,13 @@
-/** Native REST self-declaration is sufficient for an atomic complete-block claim. */
+/** Native REST honours declared evidence separately from atomic complete-block eligibility. */
 import assert from "node:assert/strict";
 import {randomUUID} from "node:crypto";
 import {withApiFixture} from "./testing/api.mjs";
 
-await withApiFixture(async ({actor, service, checked, sql, defer, seedActiveContract, seedCleanCv}) => {
+await withApiFixture(async ({actor, service, checked, sql, defer, seedActiveContract}) => {
     const teacher = await actor("declared-expertise-teacher", "lecturer"),
         peer = await actor("declared-expertise-peer", "lecturer"),
         topic = randomUUID(),
         job = randomUUID();
-    await seedCleanCv(teacher.id);
     await seedActiveContract(teacher.id);
     defer(() =>
         sql(
@@ -24,9 +23,9 @@ await withApiFixture(async ({actor, service, checked, sql, defer, seedActiveCont
             p_idempotency_key: randomUUID(),
             p_terms_version: 1,
         }),
-        "Missing declared expertise denial",
+        "Missing covering agreement denial",
     );
-    assert.equal(missing.status, "not_eligible");
+    assert.equal(missing.status, "prerequisite_missing");
     await checked(
         teacher.client
             .from("lecturer_topics")
@@ -44,13 +43,21 @@ await withApiFixture(async ({actor, service, checked, sql, defer, seedActiveCont
     );
     assert.equal(own.verified, false);
     assert.equal(own.valid_until, null);
+    await checked(
+        teacher.client
+            .from("lecturer_topics")
+            .delete()
+            .eq("user_id", teacher.id)
+            .eq("topic_id", topic),
+        "Remove optional declaration",
+    );
     const accepted = await checked(
         teacher.client.rpc("claim_job", {
             p_job_id: job,
             p_idempotency_key: randomUUID(),
             p_terms_version: 1,
         }),
-        "Atomic complete-block self-declared claim",
+        "Atomic complete-block claim with an agreement and no matching profile",
     );
     assert.equal(accepted.status, "confirmed");
     const rows = await checked(
@@ -63,6 +70,6 @@ await withApiFixture(async ({actor, service, checked, sql, defer, seedActiveCont
     );
     assert.equal(rows.length, 2);
     console.log(
-        "PASS native Auth/REST self-declared unverified expertise accepts the whole block; missing topic remains denied",
+        "PASS native Auth/REST preserves self-declared expertise and confirms the entire block without a matching topic or CV when an agreement covers it",
     );
 });

@@ -203,6 +203,9 @@ it("keeps legacy assignments readable without advertising slots, duplicate price
     name: "Zuweisung und Auftragsverlauf",
   });
   const view = within(panel);
+  expect(
+    view.getByRole("heading", { name: "Besetzungsverlauf" }),
+  ).toBeVisible();
   expect(view.getByText("Bestätigt")).toBeVisible();
   expect(
     view.queryByText(/Maximal|zur Übernahme offen|Termin anzeigen/),
@@ -232,7 +235,7 @@ it("keeps assignment actions visible and removes unused publication options from
     expect(action.closest("details")).toBeNull();
   }
 
-  const summary = await view.findByText("Teaching requirements", {
+  const summary = await view.findByText("Teaching guidance", {
     selector: "summary",
   });
   const disclosure = summary.closest("details");
@@ -709,9 +712,9 @@ it("submits exact per-day times and the edited required labels through the versi
   });
   const topic = screen.getByLabelText("Networking");
   expect(topic.closest("details")).not.toHaveAttribute("open");
-  await user.click(screen.getByText("Required topics (0)"));
+  await user.click(screen.getByText("Assignment topics (0)"));
   await user.click(topic);
-  await user.click(screen.getByText("Required topics (1)"));
+  await user.click(screen.getByText("Assignment topics (1)"));
   expect(topic.closest("details")).not.toHaveAttribute("open");
   await user.click(screen.getByRole("button", { name: "Save offer" }));
   await waitFor(() =>
@@ -972,11 +975,14 @@ it("shows the saved company contact and reapplies class defaults to an awarded j
         : { data: "job" },
   );
   const user = userEvent.setup();
+  const dispatch = within(
+    await screen.findByRole("region", { name: "Unternehmen und Klasse" }),
+  );
   expect(
-    await screen.findByText(
-      /Unternehmenskontakt für diesen Auftrag: Fictional saved contact/,
-    ),
+    dispatch.getByText("Unternehmenskontakt für diesen Auftrag"),
   ).toBeVisible();
+  expect(dispatch.getByText("Fictional saved contact")).toBeVisible();
+  expect(dispatch.getByText("contact@example.invalid")).toBeVisible();
   await user.click(screen.getByRole("button", { name: "Klasse bearbeiten" }));
   expect(await screen.findByLabelText("Klasse für diesen Auftrag")).toHaveValue(
     classId,

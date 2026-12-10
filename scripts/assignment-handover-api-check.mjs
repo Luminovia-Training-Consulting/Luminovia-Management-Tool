@@ -14,7 +14,7 @@ await withApiFixture(async ({actor, service, checked, sql, defer, seedActiveCont
     await seedCleanCv(original.id);
     await seedCleanCv(replacement.id);
     await seedActiveContract(original.id);
-    await seedActiveContract(replacement.id);
+    const replacementContract = await seedActiveContract(replacement.id);
     const users = [
             original.id,
             replacement.id,
@@ -288,20 +288,17 @@ await withApiFixture(async ({actor, service, checked, sql, defer, seedActiveCont
             .eq("user_id", replacement.id)
             .eq("topic_id", topic),
     );
+    await sql(`update public.contracts set status='expired' where id=${q(replacementContract)}`);
     const ineligible = await checked(replacement.client.rpc("respond_job_substitution", response));
     assertRpcResponse("respond_job_substitution", ineligible);
-    assert.deepEqual(ineligible, {status: "not_eligible"});
+    assert.deepEqual(ineligible, {status: "prerequisite_missing"});
     assert.equal(
         await sql(
             `select count(*) from public.assignment_sessions where claim_id=${q(source.claim_id)} and released_at is null`,
         ),
         "5",
     );
-    await checked(
-        service
-            .from("lecturer_topics")
-            .insert({user_id: replacement.id, topic_id: topic}),
-    );
+    await sql(`update public.contracts set status='active' where id=${q(replacementContract)}`);
     const replies = await Promise.all(
         Array.from({length: 10}, () =>
             checked(replacement.client.rpc("respond_job_substitution", response)),
@@ -373,6 +370,6 @@ await withApiFixture(async ({actor, service, checked, sql, defer, seedActiveCont
         "42501",
     );
     console.log(
-        "PASS actual Auth/REST waitlist private/unknown minimal receipts, retired joins and retained own entries, current candidate/password-only authentication/privacy scope, immutable concrete proposal, exact recipient consent, revalidated qualifications, concurrent whole-block transfer, retained net deal, old chat revocation and inactive-token denial.",
+        "PASS actual Auth/REST waitlist private/unknown minimal receipts, retired joins and retained own entries, current candidate/password-only authentication/privacy scope, immutable concrete proposal, exact recipient consent, agreement revalidation, concurrent whole-block transfer without a matching topic, retained net deal, old chat revocation and inactive-token denial.",
     );
 });

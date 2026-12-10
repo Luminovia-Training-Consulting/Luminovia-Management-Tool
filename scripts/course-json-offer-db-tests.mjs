@@ -295,9 +295,12 @@ await withTestDatabase("course_json_offers", async ({ sql, actor }) => {
   assert.equal(historicalExport.pricing, undefined);
   assert.equal((await dump(historical.job_id)).offer.assignee, undefined);
   const ongoing = structuredClone(recorded);
+  // The lecturer has a valid agreement for this company but has not selected the offer topic.
+  ongoing.offer.topics = [requiredTopic];
   ongoing.run.sessions = [{ starts_at: "2020-09-12T08:00:00Z", ends_at: "2020-09-12T10:00:00Z" }, ...futureOnly.run.sessions];
   const inProgress = await load(ongoing, { publish: true });
   assert.equal(await state(inProgress.job_id), "filled");
+  assert.equal(await sql(`select private.job_subject_matches(${q(inProgress.job_id)},${q(lecturer)})`), "f");
   assert.equal(await sql(`select count(*) from public.job_sessions where job_id=${q(inProgress.job_id)}`), "2");
 
   // An explicit account distinguishes two active lecturers with the same name.

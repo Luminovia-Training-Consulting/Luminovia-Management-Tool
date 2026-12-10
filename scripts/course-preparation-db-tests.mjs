@@ -50,7 +50,7 @@ await withTestDatabase("course_preparation", async ({ sql, actor }) => {
   const check = (course, code) =>
     course.checks.find((item) => item.code === code);
   const claim = (who) => call(who, `claim_job(${q(job)},${q(randomUUID())},1)`);
-  assert.equal((await claim(teacher)).status, "not_eligible");
+  assert.equal((await claim(teacher)).status, "prerequisite_missing");
   assert.equal((await claim(admin)).status, "confirmed");
 
   const state = await readiness(staff);

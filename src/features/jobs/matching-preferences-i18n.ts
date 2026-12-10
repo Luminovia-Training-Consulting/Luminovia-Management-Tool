@@ -23,28 +23,24 @@ const labels = {
     "Unterrichtszeiten beziehen sich auf deine Profilzeitzone.",
     "Teaching hours use the time zone in your profile.",
   ],
-  requirements: ["Fachliche Anforderungen", "Teaching requirements"],
+  requirements: ["Fachliche Hinweise", "Teaching guidance"],
   requirementsHint: [
-    "Hier legst du fest, welche Qualifikationen und Unterrichtssprachen für diesen Auftrag erforderlich sind.",
-    "Set the qualifications and teaching languages required for this assignment.",
+    "Hinterlege passende Qualifikationen und Unterrichtssprachen als Hinweise für die Auswahl.",
+    "Record relevant qualifications and teaching languages to help choose a lecturer.",
   ],
   noRequirements: [
-    "Für diesen Auftrag sind keine zusätzlichen Qualifikationen oder Unterrichtssprachen festgelegt.",
-    "This assignment has no additional qualification or teaching language requirements.",
+    "Für diesen Auftrag sind keine fachlichen Hinweise hinterlegt.",
+    "No teaching guidance has been recorded for this assignment.",
   ],
   requireEvidence: [
-    "Geprüften Zertifikatsnachweis verlangen",
-    "Require reviewed certificate evidence",
+    "Geprüfter Zertifikatsnachweis erwünscht",
+    "Reviewed certificate evidence preferred",
   ],
-  qualifications: ["Verifizierte Qualifikationen", "Verified qualifications"],
-  qualificationHint: [
-    "Alle gewählten Qualifikationen müssen bis zum Ende des letzten Termins gültig sein.",
-    "Every selected qualification must remain valid through the end of the final session.",
-  ],
+  qualifications: ["Qualifikationen", "Qualifications"],
   filter: ["Qualifikationen suchen", "Find a qualification"],
   protected: [
-    "Voraussetzungen lassen sich im Auftragsentwurf bearbeiten.",
-    "Requirements are editable while the assignment is a draft.",
+    "Fachliche Hinweise lassen sich im Auftragsentwurf bearbeiten.",
+    "Teaching guidance is editable while the assignment is a draft.",
   ],
   invalid: [
     "Prüfe Sprachcodes, Auswahl und Zeitangaben.",

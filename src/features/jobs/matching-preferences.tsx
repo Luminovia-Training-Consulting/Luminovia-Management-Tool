@@ -327,7 +327,6 @@ function RequirementsForm({
       {initial.can_edit && <p className="muted">{t("requirementsHint")}</p>}
       <fieldset disabled={disabled}>
         <legend>{t("qualifications")}</legend>
-        <p className="muted">{t("qualificationHint")}</p>
         {initial.can_edit && (
           <Field id={`${id}-filter`} label={t("filter")}>
             <input

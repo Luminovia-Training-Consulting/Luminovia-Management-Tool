@@ -601,12 +601,16 @@ const pairs: Record<string, [string, string]> = {
     "Check availability again",
   ],
   claim_not_eligible: [
-    "Prüfe deine Expertisen im Profil. Für die Übernahme müssen alle geforderten Kursthemen hinterlegt sein und die weiteren fachlichen Anforderungen erfüllt sein.",
-    "Check your expertise in your profile. To accept the assignment, add every required course topic and meet any additional qualification requirements.",
+    "Dieser Auftrag steht deinem Konto nicht zur Übernahme zur Verfügung.",
+    "This offer is not available for your account to claim.",
   ],
   claim_prerequisite_missing: [
-    "Für die Übernahme fehlen ein freigegebener Lebenslauf oder ein passender Vertrag. Bei einem Einsatz über das Unternehmen muss dessen Vertrag hinterlegt sein.",
-    "A cleared CV or an applicable agreement is missing. For a company assignment, the company must have an agreement on file.",
+    "Ein passender Vertrag fehlt. Für Lehrkräfte im Firmenteam gilt der Firmenvertrag.",
+    "An applicable agreement is missing. Company lecturers use their company's agreement.",
+  ],
+  claim_quote_unavailable: [
+    "Für dein Konto konnte kein Honorar ermittelt werden.",
+    "Compensation could not be calculated for your account.",
   ],
   claim_terms_changed: [
     "Die Konditionen wurden geändert. Lade die Stelle neu und prüfe sie erneut.",
@@ -619,8 +623,8 @@ const pairs: Record<string, [string, string]> = {
   terms: ["Konditionen", "Terms"],
   acceptTerms: ["Konditionen akzeptieren", "Accept the terms"],
   claimHelp: [
-    "Die erfolgreiche Übernahme bestätigt den gesamten Block sofort verbindlich. Alle Zeiten werden auf Überschneidungen geprüft.",
-    "A successful claim immediately confirms the entire block. All sessions are checked for conflicts.",
+    "Der Server prüft Vertrag und Termine. Die Bestätigung reserviert den gesamten Block.",
+    "The server checks the agreement and dates. Confirmation reserves the entire block.",
   ],
   sessions: ["Termine", "Sessions"],
   assignedSessions: ["Meine zugewiesenen Termine", "My assigned sessions"],
@@ -641,10 +645,10 @@ const pairs: Record<string, [string, string]> = {
   ],
   delivery: ["Durchführung", "Delivery"],
   expertise: ["Expertise", "Expertise"],
-  requirements: ["Benötigte Themen", "Required topics"],
+  requirements: ["Themen des Auftrags", "Assignment topics"],
   noRequirements: [
-    "Keine besonderen Qualifikationsvorgaben.",
-    "No specific qualification requirements.",
+    "Für diesen Auftrag sind keine Themen hinterlegt.",
+    "No topics have been recorded for this assignment.",
   ],
   myAssignments: ["Meine Aufträge", "My assignments"],
   openJobs: ["Offene Stellen", "Open jobs"],
@@ -823,8 +827,8 @@ const pairs: Record<string, [string, string]> = {
     "Valid master contract required",
   ],
   courseTakeoverRequirements: [
-    "Für die Übernahme sind alle geforderten Expertisen, ein freigegebener Lebenslauf und ein passender Vertrag erforderlich. Bei einem Einsatz über das Unternehmen zählt dessen hinterlegter Vertrag.",
-    "To accept, lecturers need all required topics in their expertise, a cleared CV and an applicable agreement. For a company assignment, the company agreement applies.",
+    "Für die Übernahme braucht es einen passenden Vertrag und freie Kurstermine.",
+    "To claim, you need an applicable agreement and no schedule conflicts.",
   ],
   safeLogin: ["Ein Konto. Dein Lehralltag.", "One account. Your teaching day."],
   loginStory: [

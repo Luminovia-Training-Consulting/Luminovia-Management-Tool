@@ -1,4 +1,4 @@
-/** Real atomic allocations and replacement handovers accept self-declared expertise. */
+/** Real atomic allocations and handovers keep profile evidence advisory and agreements mandatory. */
 import { takeoverLecturerFixtures } from "./testing/takeover-fixtures.mjs";
 import assert from "node:assert/strict";
 import {randomUUID} from "node:crypto";
@@ -7,11 +7,11 @@ import {withTestDatabase} from "./testing/database.mjs";
 await withTestDatabase("declared_expertise", async ({sql, actor}) => {
     const teacher = randomUUID(),
         candidate = randomUUID(),
-        missing = randomUUID(),
+        unmatched = randomUUID(),
         expired = randomUUID(),
         topic = randomUUID();
     await sql(
-        `insert into auth.users(id) values('${teacher}'),('${candidate}'),('${missing}'),('${expired}');insert into public.user_roles(user_id,role) values('${teacher}','lecturer'),('${candidate}','lecturer'),('${missing}','lecturer'),('${expired}','lecturer');insert into public.topics(id,label_de,label_en,kind) values('${topic}','Fiktive Expertise','Fictional expertise','topic');`,
+        `insert into auth.users(id) values('${teacher}'),('${candidate}'),('${unmatched}'),('${expired}');insert into public.user_roles(user_id,role) values('${teacher}','lecturer'),('${candidate}','lecturer'),('${unmatched}','lecturer'),('${expired}','lecturer');insert into public.topics(id,label_de,label_en,kind) values('${topic}','Fiktive Expertise','Fictional expertise','topic');`,
     );
     await takeoverLecturerFixtures(sql, [teacher, expired]);
     await takeoverLecturerFixtures(sql, [candidate], {contract: false});
@@ -41,7 +41,7 @@ await withTestDatabase("declared_expertise", async ({sql, actor}) => {
             ),
         );
     const job = await create();
-    assert.equal((await claim(missing, job)).status, "not_eligible");
+    assert.equal((await claim(unmatched, job)).status, "prerequisite_missing");
     const accepted = await claim(teacher, job);
     assert.equal(accepted.status, "confirmed");
     assert.equal(
@@ -57,6 +57,13 @@ await withTestDatabase("declared_expertise", async ({sql, actor}) => {
         "f",
     );
     assert.equal((await claim(candidate, job)).status, "filled");
+    await sql(`insert into public.contracts(user_id,status,effective_from,version) values('${unmatched}','active','2000-01-01Z',1)`);
+    const unmatchedClaim = await claim(unmatched, await create());
+    assert.equal(unmatchedClaim.status, "confirmed");
+    assert.equal(
+        await sql(`select count(*) from public.assignment_sessions where claim_id='${unmatchedClaim.claim_id}' and released_at is null`),
+        "2",
+    );
     const contract = await create({contract: true});
     assert.equal(
         (await claim(candidate, contract)).status,
@@ -91,9 +98,10 @@ await withTestDatabase("declared_expertise", async ({sql, actor}) => {
     const transferJob = await create();
     const transferSource = await claim(teacher, transferJob);
     assert.equal(transferSource.status, "confirmed");
+    await sql(`delete from public.lecturer_topics where user_id='${candidate}' and topic_id='${topic}'`);
     const proposal = await actor(
         teacher,
-        `select public.propose_job_substitution('${transferSource.claim_id}','${candidate}','Fictional declared-expertise substitution','${randomUUID()}')`,
+        `select public.propose_job_substitution('${transferSource.claim_id}','${candidate}','Fictional substitution','${randomUUID()}')`,
     );
     const proposals = JSON.parse(
         await actor(candidate, `select public.job_substitutions()`),
@@ -117,13 +125,13 @@ await withTestDatabase("declared_expertise", async ({sql, actor}) => {
         "2",
     );
     console.log(
-        "PASS direct substitution proposal and atomic full-block acceptance use declared expertise",
+        "PASS direct substitution proposal and atomic full-block acceptance work without a matching topic",
     );
     await sql(`delete
                from public.user_roles
-               where user_id = '${missing}'`);
+               where user_id = '${unmatched}'`);
     await assert.rejects(
-        claim(missing, await create()),
+        claim(unmatched, await create()),
         /Active lecturer|required|inactive/i,
     );
     assert.equal(
@@ -135,6 +143,6 @@ await withTestDatabase("declared_expertise", async ({sql, actor}) => {
         "Original accepted terms",
     );
     console.log(
-        "PASS missing expertise, contracts, capacity, overlap, active role and immutable snapshots remain enforced; old attestation expiry is optional metadata",
+        "PASS agreements, capacity, overlap, active role and immutable snapshots are enforced; topic, CV and attestation remain advisory",
     );
 });

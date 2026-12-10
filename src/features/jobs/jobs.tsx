@@ -407,6 +407,7 @@ export function JobDetail() {
       "prerequisite_missing",
       "terms_changed",
       "unavailable",
+      "quote_unavailable",
     ].includes(result)
       ? `claim_${result}`
       : "error";
@@ -459,8 +460,8 @@ export function JobDetail() {
   return (
     <>
       <BackLink companyDispatchOnly={companyDispatchOnly} />
-      <div className="section-stack job-detail-sections job-detail-overview">
-        <header className="job-detail-toolbar">
+      <div className="section-stack job-detail-sections">
+        <header className="panel job-detail-toolbar">
           <div className="page-heading job-detail-heading">
             <div>
               <h1>{job.title}</h1>
@@ -551,15 +552,16 @@ export function JobDetail() {
           />
         )}
       </div>
-      <div
-        className={
-          showTermsPanel
-            ? "job-detail-content detail-layout"
-            : "job-detail-content"
-        }
-      >
-        <div className="section-stack job-detail-sections">
-          <section className="panel">
+      <div className="section-stack job-detail-content">
+        <div
+          className={
+            showTermsPanel
+              ? "job-detail-summary job-detail-summary-with-terms"
+              : "job-detail-summary"
+          }
+        >
+          <section className="panel job-detail-schedule">
+            <h2 id="job-schedule-heading">{sessionLabel}</h2>
             <div className="inline-meta">
               {online && !companyDispatchOnly && !job.delivery_summary ? (
                 <Suspense fallback={deliveryFallback}>
@@ -572,33 +574,18 @@ export function JobDetail() {
               ) : (
                 deliveryFallback
               )}
+              {sessions.length > 0 && (
+                <span>{t("sessionCount", { count: sessions.length })}</span>
+              )}
             </div>
-            {description.trim() && (
-              <>
-                <h2>{t("description")}</h2>
-                <DescriptionText key={job.id} text={description} />
-              </>
-            )}
-            {trainingBlock && (
-              <Suspense fallback={<Loading />}>
-                <ImportedBlockSummary detail={trainingBlock} />
-              </Suspense>
-            )}
-            {ordinaryJob && !companyDispatchOnly && (
-              <JobBuildingBlockReference
-                jobId={job.id}
-                canManage={permissions.data?.includes("jobs.manage") ?? false}
-              />
-            )}
             {period && (
-              <>
-                <h2>{lifeText("deliveryPeriod")}</h2>
+              <div className="job-delivery-period">
+                <h3>{lifeText("deliveryPeriod")}</h3>
                 <p>
                   {period} · {job.time_zone}
                 </p>
-              </>
+              </div>
             )}
-            <h2 id="job-schedule-heading">{sessionLabel}</h2>
             {verifyingAllocation ? (
               <div role="group" aria-labelledby="job-schedule-heading">
                 {!online ? (
@@ -647,30 +634,213 @@ export function JobDetail() {
                 </ol>
               </SessionScroll>
             )}
-            {!companyDispatchOnly && (
-              <>
-                <h2>{t("requirements")}</h2>
-                {job.job_requirements.length ? (
-                  <div className="tags">
-                    {job.job_requirements.map((r) => (
-                      <span key={r.topic_id} className="badge">
-                        {topics.data?.find((t) => t.id === r.topic_id)?.[
-                          i18n.language.startsWith("de")
-                            ? "label_de"
-                            : "label_en"
-                        ] ?? t("expertise")}
-                      </span>
-                    ))}
-                  </div>
-                ) : (
-                  <p>{t("noRequirements")}</p>
-                )}
-                {teaching && !administrator && (
-                  <p>{t("courseTakeoverRequirements")}</p>
-                )}
-              </>
-            )}
           </section>
+          {/* Both terms and dates use the same verified allocation before either is shown. */}
+          {showTermsPanel && (
+            <aside
+              className="panel job-terms-panel"
+              aria-labelledby="job-terms-heading"
+            >
+              <h2 id="job-terms-heading">
+                {t(ownClaim ? "termsSnapshot" : "terms")}
+              </h2>
+              {job.company_internal ? (
+                <p>
+                  {i18n.getFixedT(
+                    i18n.language,
+                    "platform",
+                  )("internalStaffing")}
+                </p>
+              ) : (
+                <div className="job-terms-fee">
+                  <p className="eyebrow">
+                    {i18n.getFixedT(i18n.language, "platform")("lecturerShare")}
+                  </p>
+                  <div className="amount">
+                    {terms.total_amount === null
+                      ? i18n.getFixedT(
+                          i18n.language,
+                          "platform",
+                        )("privateCompensation")
+                      : money(
+                          terms.total_amount,
+                          terms.currency,
+                          i18n.language,
+                        )}
+                  </div>
+                  {terms.amount !== null &&
+                    terms.rate_unit !== "fixed_total" && (
+                      <p>
+                        {money(terms.amount, terms.currency, i18n.language)}{" "}
+                        {t(terms.rate_unit)}
+                      </p>
+                    )}
+                  {personalAssignment && (
+                    <Suspense fallback={null}>
+                      <TrainingAssignmentCompensation
+                        actor={session!.user.id}
+                        claimId={personalAssignment.id}
+                      />
+                    </Suspense>
+                  )}
+                </div>
+              )}
+              <div className="job-terms-agreement">
+                <p className="preserve-text">{terms.terms}</p>
+                <small className="muted">
+                  {t("termsVersion")} {terms.terms_version}
+                </small>
+              </div>
+              {job.claim_deadline && (
+                <p>
+                  {t("claimDeadline")}:{" "}
+                  {dateTime(job.claim_deadline, i18n.language, zone)}
+                </p>
+              )}
+              {ownClaim ? (
+                <Notice>
+                  <CheckCircle2 size={20} />
+                  {t("confirmed")}
+                </Notice>
+              ) : allowsClaim && job.status === "published" ? (
+                <>
+                  <p>{t("claimHelp")}</p>
+                  {assignmentConflict && (
+                    <Notice kind="error">{t("claim_conflict")}</Notice>
+                  )}
+                  {online &&
+                    !availabilityCheckFailed &&
+                    (claimDetail.isPending ||
+                      (assignments.isPending && assignments.isFetching)) && (
+                      <p className="muted" role="status">
+                        {t("jobRelated:checkingAvailability")}
+                      </p>
+                    )}
+                  {availabilityCheckFailed && (
+                    <Notice kind="error">
+                      <p>{t("claimAvailabilityUnavailable")}</p>
+                      <Button
+                        variant="secondary"
+                        disabled={
+                          !online ||
+                          jobs.isFetching ||
+                          claimDetail.isFetching ||
+                          assignments.isFetching
+                        }
+                        onClick={() => {
+                          if (invalidSchedule) void jobs.refetch();
+                          if (claimDetail.isError) void claimDetail.refetch();
+                          if (assignments.isError) void assignments.refetch();
+                        }}
+                      >
+                        {t("retryClaimAvailability")}
+                      </Button>
+                    </Notice>
+                  )}
+                  <label className="checkbox-label">
+                    <input
+                      type="checkbox"
+                      checked={accepted === consent}
+                      onChange={(e) =>
+                        setAccepted(e.target.checked ? consent : null)
+                      }
+                    />
+                    <span>{t("acceptTerms")}</span>
+                  </label>
+                  <Button
+                    className="full-width"
+                    onClick={() => claim.mutate()}
+                    disabled={
+                      accepted !== consent ||
+                      assignmentConflict ||
+                      !claimDetail.isSuccess ||
+                      !canCheckOverlap ||
+                      !online ||
+                      claim.isPending ||
+                      (!job.company_internal &&
+                        (job.amount === null || job.total_amount === null))
+                    }
+                  >
+                    {t(claim.isPending ? "claiming" : "claim")}
+                  </Button>
+                </>
+              ) : trainingBlock ? (
+                <Suspense fallback={<Loading />}>
+                  <ImportedBlockResponse
+                    actor={session!.user.id}
+                    detail={trainingBlock}
+                  />
+                </Suspense>
+              ) : checkImportedBlock && online && importedBlock.isError ? (
+                <ErrorState retry={() => void importedBlock.refetch()} />
+              ) : checkImportedBlock && online && importedBlock.isPending ? (
+                <Loading />
+              ) : null}
+              {claim.isError && <Notice kind="error">{t("error")}</Notice>}
+              {result && result !== "confirmed" && (
+                <Notice kind="error">
+                  {result === "already_assigned"
+                    ? lifeText("alreadyAssigned")
+                    : t(resultKey)}
+                </Notice>
+              )}
+              {ownClaim && !personalAssignment && (
+                <Button variant="secondary" asChild>
+                  <Link
+                    to={`/calendar?assignment=${encodeURIComponent(job.id)}`}
+                  >
+                    {t("viewCalendar")}
+                  </Link>
+                </Button>
+              )}
+            </aside>
+          )}
+        </div>
+        <div className="section-stack job-detail-sections">
+          {(description.trim() || trainingBlock || !companyDispatchOnly) && (
+            <section className="panel job-detail-description">
+              {description.trim() && (
+                <div>
+                  <h2>{t("description")}</h2>
+                  <DescriptionText key={job.id} text={description} />
+                </div>
+              )}
+              {trainingBlock && (
+                <Suspense fallback={<Loading />}>
+                  <ImportedBlockSummary detail={trainingBlock} />
+                </Suspense>
+              )}
+              {ordinaryJob && !companyDispatchOnly && (
+                <JobBuildingBlockReference
+                  jobId={job.id}
+                  canManage={permissions.data?.includes("jobs.manage") ?? false}
+                />
+              )}
+              {!companyDispatchOnly && (
+                <>
+                  <h2>{t("requirements")}</h2>
+                  {job.job_requirements.length ? (
+                    <div className="tags">
+                      {job.job_requirements.map((r) => (
+                        <span key={r.topic_id} className="badge">
+                          {topics.data?.find((t) => t.id === r.topic_id)?.[
+                            i18n.language.startsWith("de")
+                              ? "label_de"
+                              : "label_en"
+                          ] ?? t("expertise")}
+                        </span>
+                      ))}
+                    </div>
+                  ) : (
+                    <p>{t("noRequirements")}</p>
+                  )}
+                  {teaching && !administrator && (
+                    <p>{t("courseTakeoverRequirements")}</p>
+                  )}
+                </>
+              )}
+            </section>
+          )}
           <details
             className="panel job-detail-disclosure job-data-tools"
             id="assignment-data"
@@ -791,149 +961,6 @@ export function JobDetail() {
               </Suspense>
             )}
         </div>
-        {showTermsPanel && (
-          <aside className="claim-panel panel">
-            {job.company_internal ? (
-              <p>
-                {i18n.getFixedT(i18n.language, "platform")("internalStaffing")}
-              </p>
-            ) : (
-              <>
-                <p className="eyebrow">
-                  {i18n.getFixedT(i18n.language, "platform")("lecturerShare")}
-                </p>
-                <div className="amount">
-                  {terms.total_amount === null
-                    ? i18n.getFixedT(
-                        i18n.language,
-                        "platform",
-                      )("privateCompensation")
-                    : money(terms.total_amount, terms.currency, i18n.language)}
-                </div>
-                {terms.amount !== null && terms.rate_unit !== "fixed_total" && (
-                  <p>
-                    {money(terms.amount, terms.currency, i18n.language)}{" "}
-                    {t(terms.rate_unit)}
-                  </p>
-                )}
-                {personalAssignment && (
-                  <Suspense fallback={null}>
-                    <TrainingAssignmentCompensation
-                      actor={session!.user.id}
-                      claimId={personalAssignment.id}
-                    />
-                  </Suspense>
-                )}
-              </>
-            )}
-            <hr />
-            <h2>{t(ownClaim ? "termsSnapshot" : "terms")}</h2>
-            <p className="preserve-text">{terms.terms}</p>
-            <small>
-              {t("termsVersion")} {terms.terms_version}
-            </small>
-            {job.claim_deadline && (
-              <p>
-                {t("claimDeadline")}:{" "}
-                {dateTime(job.claim_deadline, i18n.language, zone)}
-              </p>
-            )}
-            {ownClaim ? (
-              <Notice>
-                <CheckCircle2 size={20} />
-                {t("confirmed")}
-              </Notice>
-            ) : allowsClaim && job.status === "published" ? (
-              <>
-                <p>{t("claimHelp")}</p>
-                {assignmentConflict && (
-                  <Notice kind="error">{t("claim_conflict")}</Notice>
-                )}
-                {online &&
-                  !availabilityCheckFailed &&
-                  (claimDetail.isPending ||
-                    (assignments.isPending && assignments.isFetching)) && (
-                    <p className="muted" role="status">
-                      {t("jobRelated:checkingAvailability")}
-                    </p>
-                  )}
-                {availabilityCheckFailed && (
-                  <Notice kind="error">
-                    <p>{t("claimAvailabilityUnavailable")}</p>
-                    <Button
-                      variant="secondary"
-                      disabled={
-                        !online ||
-                        jobs.isFetching ||
-                        claimDetail.isFetching ||
-                        assignments.isFetching
-                      }
-                      onClick={() => {
-                        if (invalidSchedule) void jobs.refetch();
-                        if (claimDetail.isError) void claimDetail.refetch();
-                        if (assignments.isError) void assignments.refetch();
-                      }}
-                    >
-                      {t("retryClaimAvailability")}
-                    </Button>
-                  </Notice>
-                )}
-                <label className="checkbox-label">
-                  <input
-                    type="checkbox"
-                    checked={accepted === consent}
-                    onChange={(e) =>
-                      setAccepted(e.target.checked ? consent : null)
-                    }
-                  />
-                  <span>{t("acceptTerms")}</span>
-                </label>
-                <Button
-                  className="full-width"
-                  onClick={() => claim.mutate()}
-                  disabled={
-                    accepted !== consent ||
-                    assignmentConflict ||
-                    !claimDetail.isSuccess ||
-                    !canCheckOverlap ||
-                    !online ||
-                    claim.isPending ||
-                    (!job.company_internal &&
-                      (job.amount === null || job.total_amount === null))
-                  }
-                >
-                  {t(claim.isPending ? "claiming" : "claim")}
-                </Button>
-              </>
-            ) : trainingBlock ? (
-              <Suspense fallback={<Loading />}>
-                <ImportedBlockResponse
-                  actor={session!.user.id}
-                  detail={trainingBlock}
-                />
-              </Suspense>
-            ) : checkImportedBlock && online && importedBlock.isError ? (
-              <ErrorState retry={() => void importedBlock.refetch()} />
-            ) : checkImportedBlock && online && importedBlock.isPending ? (
-              <Loading />
-            ) : null}
-            {claim.isError && <Notice kind="error">{t("error")}</Notice>}
-            {result && result !== "confirmed" && (
-              <Notice kind="error">
-                {result === "already_assigned"
-                  ? lifeText("alreadyAssigned")
-                  : t(resultKey)}
-              </Notice>
-            )}
-            {ownClaim && !personalAssignment && (
-              <Button variant="secondary" asChild>
-                <Link to={`/calendar?assignment=${encodeURIComponent(job.id)}`}>
-                  {t("viewCalendar")}
-                </Link>
-              </Button>
-            )}
-          </aside>
-        )}
       </div>
     </>
   );

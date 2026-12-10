@@ -34,6 +34,7 @@ const en = {
 
   alreadyAssigned: "You have already accepted this job.",
   heading: "Assignment and offer history",
+  assignmentHistory: "Staffing history",
   staffingHeading: "Staffing",
   offerActionsHeading: "Offer actions",
   publishBeforeAssigning: "Publish the offer to assign a lecturer.",
@@ -66,6 +67,9 @@ const en = {
   customerHidden: "Company details are currently hidden",
   customerRevealAt: "Company details available from {{date}}",
   dispatch: "Company and class",
+  dispatchCompany: "Company",
+  dispatchClass: "Class",
+  dispatchMeeting: "Meeting room",
   editDispatch: "Edit class",
   class: "Class assigned to this job",
   noClass: "No class",
@@ -137,6 +141,7 @@ const de: typeof en = {
 
   alreadyAssigned: "Du hast diesen Auftrag bereits übernommen.",
   heading: "Zuweisung und Auftragsverlauf",
+  assignmentHistory: "Besetzungsverlauf",
   staffingHeading: "Besetzung",
   offerActionsHeading: "Auftragsaktionen",
   publishBeforeAssigning:
@@ -171,6 +176,9 @@ const de: typeof en = {
   customerHidden: "Unternehmensangaben sind derzeit ausgeblendet",
   customerRevealAt: "Unternehmensangaben ab {{date}} verfügbar",
   dispatch: "Unternehmen und Klasse",
+  dispatchCompany: "Unternehmen",
+  dispatchClass: "Klasse",
+  dispatchMeeting: "Besprechungsraum",
   editDispatch: "Klasse bearbeiten",
   class: "Klasse für diesen Auftrag",
   noClass: "Keine Klasse",

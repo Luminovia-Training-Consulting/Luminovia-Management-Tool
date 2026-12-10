@@ -928,6 +928,44 @@ describe("safe marketplace interactions", () => {
     expect(screen.queryByText(/0,00/)).not.toBeInTheDocument();
     expect(rpc.mock.calls.some(([name]) => name === "claim_job")).toBe(false);
   });
+  it("explains when the server cannot determine a fee at the time of claiming", async () => {
+    rpc.mockImplementation((name) =>
+      name === "claim_job"
+        ? Promise.resolve({
+            data: { status: "quote_unavailable" },
+            error: null,
+          })
+        : {
+            abortSignal: async () => ({
+              data: name === "job_detail" ? job : [],
+              error: null,
+            }),
+          },
+    );
+    const user = userEvent.setup();
+    const client = setup();
+    vi.spyOn(client, "invalidateQueries").mockResolvedValue();
+    const terms = within(
+      screen.getByRole("complementary", { name: "Konditionen" }),
+    );
+    await user.click(
+      terms.getByRole("checkbox", { name: "Konditionen akzeptieren" }),
+    );
+    const accept = terms.getByRole("button", { name: "Auftrag übernehmen" });
+    await waitFor(() => expect(accept).toBeEnabled());
+    await user.click(accept);
+    expect(rpc).toHaveBeenCalledWith(
+      "claim_job",
+      expect.objectContaining({
+        p_job_id: job.id,
+        p_terms_version: job.terms_version,
+      }),
+    );
+    expect(await terms.findByRole("alert")).toHaveTextContent(
+      i18n.t("claim_quote_unavailable"),
+    );
+    client.clear();
+  });
   it("requires new consent when an offer version changes during a refetch", async () => {
     const user = userEvent.setup();
     const client = setup();

@@ -228,7 +228,7 @@ await withTestDatabase("replacement_test", async ({sql, actor}) => {
         },
     );
     await check(
-        "Current schedule conflicts, declared topic membership and contract prerequisites are rechecked",
+        "Handover rechecks schedule conflicts and active agreements while topic evidence stays advisory",
         async () => {
             const c = await create(),
                 offer = await request(c.claim);
@@ -264,15 +264,23 @@ await withTestDatabase("replacement_test", async ({sql, actor}) => {
             await sql(
                 `delete from public.lecturer_topics where user_id='${first}' and topic_id='${topic}'`,
             );
-            assert.equal((await take(offer, c.terms)).status, "not_eligible");
-            await sql(
-                `insert into public.lecturer_topics(user_id,topic_id) values('${first}','${topic}');update public.jobs set requires_contract=true where id='${c.job}'`,
+            assert.equal(
+                (await list(first)).find((row) => row.id === offer)?.can_claim,
+                true,
             );
+            await sql(
+                `update public.contracts set status='expired' where user_id='${first}'`,
+            );
+            assert.ok(!(await list(first)).some((row) => row.id === offer));
             assert.equal((await take(offer, c.terms)).status, "not_eligible");
             assert.equal(
                 await sql(`select status from public.job_claims where id='${c.claim}'`),
                 "confirmed",
             );
+            await sql(
+                `update public.contracts set status='active' where user_id='${first}'`,
+            );
+            assert.equal((await take(offer, c.terms)).status, "confirmed");
         },
     );
     await check(

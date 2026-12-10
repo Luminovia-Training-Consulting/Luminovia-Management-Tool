@@ -1,4 +1,4 @@
-/** Verify teaching preferences, deterministic matching and the actual two allocation guards. */
+/** Verify advisory teaching preferences, discovery scope and live allocation. */
 import { takeoverLecturerFixtures } from "./testing/takeover-fixtures.mjs";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
@@ -76,15 +76,21 @@ await withTestDatabase("lecturer_matching", async ({ sql, actor }) => {
     /42501/,
   );
 
-  // A course language applies to offers even without independent job requirements.
-  const [template, languageJob] = Array.from({ length: 2 }, randomUUID);
+  // The course language informs matching. The company audience still controls access.
+  const [template, languageJob, company] = Array.from(
+    { length: 3 },
+    randomUUID,
+  );
   await sql(`insert into public.course_templates(id,title)
-    values (${q(template)},'Fictional English course')`);
+    values (${q(template)},'Fictional English course');
+    insert into public.organisations(id,name) values (${q(company)},'Fictional language company')`);
   const coursePayload = {
     template_id: template,
+    organisation_id: company,
     teaching_language: "en",
     sessions: [
       { starts_at: "2040-01-02T23:00:00Z", ends_at: "2040-01-03T01:00:00Z" },
+      { starts_at: "2040-01-03T23:00:00Z", ends_at: "2040-01-04T01:00:00Z" },
     ],
   };
   const course = await actor(
@@ -100,6 +106,9 @@ await withTestDatabase("lecturer_matching", async ({ sql, actor }) => {
   await sql(`
     insert into public.jobs(id,course_run_id,title,customer_name,delivery_type,status,amount,total_amount,currency,rate_unit,terms)
     values (${q(languageJob)},${q(course)},'Fictional English offer','Fictional customer','online','published',100,100,'EUR','fixed_total','Fictional terms');
+    insert into public.job_sessions(job_id,course_session_id,starts_at,ends_at)
+      select ${q(languageJob)},id,starts_at,ends_at from public.course_sessions where course_run_id=${q(course)};
+    insert into public.job_requirements(job_id,topic_id) values (${q(languageJob)},${q(topic)});
   `);
   const matchesCourseLanguage = (lecturer) =>
     sql(
@@ -114,10 +123,28 @@ await withTestDatabase("lecturer_matching", async ({ sql, actor }) => {
     ),
     "0",
   );
-  await sql(
-    `update public.jobs set urgent_reopened_at=now() where id=${q(languageJob)}`,
+  const discoverEnglishOffer = (who) =>
+    rpc(who, "job_discovery", { q: "Fictional English offer" }, null, 5);
+  assert.deepEqual(
+    (await discoverEnglishOffer(wrongLanguage)).items.map(({ id }) => id),
+    [languageJob],
   );
-  assert.equal(await matchesCourseLanguage(wrongLanguage), "f");
+  assert.equal(
+    (await rpc(wrongLanguage, "job_detail", languageJob)).id,
+    languageJob,
+  );
+
+  await sql(
+    `update public.course_runs set own_lecturers_only=true where id=${q(course)}`,
+  );
+  assert.deepEqual((await discoverEnglishOffer(wrongLanguage)).items, []);
+  await assert.rejects(
+    () => rpc(wrongLanguage, "job_detail", languageJob),
+    /42501/,
+  );
+  await sql(
+    `update public.course_runs set own_lecturers_only=false where id=${q(course)}`,
+  );
 
   await rpc(unattested, "save_lecturer_matching_preferences", 0, prefs);
   for (const [user, expiry] of [
@@ -206,7 +233,7 @@ await withTestDatabase("lecturer_matching", async ({ sql, actor }) => {
   assert.equal(
     rows[0].id,
     suitable,
-    "eligible candidates rank ahead of alphabetically earlier blocked people",
+    "configured guidance ranks a better fit ahead of alphabetically earlier profiles",
   );
   assert.deepEqual(rows[0].match_reasons, [
     "subject",
@@ -215,22 +242,21 @@ await withTestDatabase("lecturer_matching", async ({ sql, actor }) => {
     "hours",
     "urgent",
   ]);
-  assert.equal(
-    rows.find((candidate) => candidate.id === expired).eligibility,
-    "exception_available",
-  );
+  for (const lecturer of [expired, wrongLanguage, unattested]) {
+    assert.equal(
+      rows.find(({ id }) => id === lecturer).eligibility,
+      "eligible",
+    );
+    assert.equal(
+      await sql(
+        `select private.job_required_profile_matches(${q(job)},${q(lecturer)})`,
+      ),
+      "f",
+    );
+  }
   assert.deepEqual(
-    rows.find((candidate) => candidate.id === expired).match_reasons,
-    [],
-  );
-  assert.equal(
-    rows.find((candidate) => candidate.id === wrongLanguage).eligibility,
-    "exception_available",
-  );
-  assert.equal(
-    rows.find((candidate) => candidate.id === unattested).eligibility,
-    "exception_available",
-    "an unattested document needs an explicit staff exception for this assignment",
+    rows.find(({ id }) => id === expired).match_reasons,
+    rows[0].match_reasons,
   );
   await assert.rejects(
     () => rpc(suitable, "manual_assignment_candidates", job),
@@ -239,31 +265,18 @@ await withTestDatabase("lecturer_matching", async ({ sql, actor }) => {
 
   assert.equal(
     (await rpc(expired, "claim_job", job, randomUUID(), 1)).status,
-    "not_eligible",
-    "urgent reopen does not bypass a qualification which expires before the last session ends",
+    "confirmed",
+    "an expired qualification does not prevent an otherwise eligible urgent claim",
   );
-  assert.equal(
-    (
-      await rpc(
-        admin,
-        "manual_assign_job",
-        job,
-        wrongLanguage,
-        1,
-        version,
-        randomUUID(),
-      )
-    ).status,
-    "not_eligible",
-  );
+  const manualVersion = (await rpc(admin, "job_lifecycle", languageJob)).version;
   const request = randomUUID();
   const accepted = await rpc(
     admin,
     "manual_assign_job",
-    job,
-    suitable,
+    languageJob,
+    wrongLanguage,
     1,
-    version,
+    manualVersion,
     request,
   );
   assert.equal(accepted.status, "confirmed");
@@ -275,11 +288,18 @@ await withTestDatabase("lecturer_matching", async ({ sql, actor }) => {
   );
   // Later qualification expiry never rewrites or removes the committed claim.
   await sql(
-    `update public.lecturer_topics set verified = false where user_id = ${q(suitable)} and topic_id = ${q(topic)}`,
+    `update public.lecturer_topics set verified = false where user_id = ${q(wrongLanguage)} and topic_id = ${q(topic)}`,
   );
   assert.equal(
-    (await rpc(admin, "manual_assign_job", job, suitable, 1, version, request))
-      .claim_id,
+    (await rpc(
+      admin,
+      "manual_assign_job",
+      languageJob,
+      wrongLanguage,
+      1,
+      manualVersion,
+      request,
+    )).claim_id,
     accepted.claim_id,
   );
   console.log("Lecturer matching SQL checks passed.");

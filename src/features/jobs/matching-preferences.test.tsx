@@ -74,7 +74,7 @@ it("saves local teaching hours and languages until the server returns the next v
   client.clear();
 });
 
-it("configures a verified qualification on the reviewed assignment revision", async () => {
+it("saves advisory qualifications and evidence on the reviewed assignment revision", async () => {
   const initial = {
     version: 7,
     can_edit: true,
@@ -99,17 +99,15 @@ it("configures a verified qualification on the reviewed assignment revision", as
       <AssignmentMatchingRequirements actor="manager" job="job" />
     </QueryClientProvider>,
   );
-  await user.click(screen.getByText("Fachliche Anforderungen"));
+  await user.click(screen.getByText("Fachliche Hinweise"));
   await user.type(
     await screen.findByLabelText("Qualifikationen suchen"),
     "didak",
   );
-  const req = within(
-    screen.getByRole("group", { name: "Verifizierte Qualifikationen" }),
-  );
+  const req = within(screen.getByRole("group", { name: "Qualifikationen" }));
   await user.click(await req.findByLabelText("Didaktik"));
   await user.click(
-    screen.getByLabelText("Geprüften Zertifikatsnachweis verlangen"),
+    screen.getByLabelText("Geprüfter Zertifikatsnachweis erwünscht"),
   );
   await user.click(screen.getByRole("button", { name: "Speichern" }));
   await waitFor(() =>

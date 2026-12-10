@@ -1331,18 +1331,6 @@ legend {
   max-width: 450px;
 }
 
-/* Job details and claim side panel; CSS cannot establish confirmed allocation. */
-.detail-layout {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) 330px;
-  gap: 25px;
-}
-
-.detail-layout h2 {
-  margin-top: 30px;
-  font-size: 20px;
-}
-
 .inline-meta {
   display: flex;
   align-items: center;
@@ -1417,33 +1405,6 @@ legend {
 
 .session-scroll .session-list > li > svg {
   flex-shrink: 0;
-}
-
-.claim-panel {
-  align-self: start;
-  position: sticky;
-  top: 24px;
-}
-
-.claim-panel .amount {
-  font-family: "Space Grotesk";
-  font-size: 38px;
-  font-weight: 600;
-  letter-spacing: -0.05em;
-}
-
-.claim-panel p {
-  font-size: 13px;
-}
-
-.claim-panel small {
-  color: var(--muted);
-  font-size: 11px;
-  display: block;
-}
-
-.claim-panel h2 {
-  margin-top: 0;
 }
 
 /* Own profile and expertise selection accommodate long labels and form content. */
@@ -1898,11 +1859,6 @@ legend {
   .hero h2 {
     font-size: 34px;
   }
-
-  .detail-layout {
-    grid-template-columns: minmax(0, 1fr) 290px;
-    gap: 18px;
-  }
 }
 
 @media (max-width: 960px) {
@@ -1930,14 +1886,6 @@ legend {
 
   .kpi-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-
-  .detail-layout {
-    grid-template-columns: 1fr;
-  }
-
-  .claim-panel {
-    position: static;
   }
 
   .profile-layout {
@@ -2507,14 +2455,6 @@ legend {
   .form-row {
     grid-template-columns: 1fr;
     gap: 0;
-  }
-
-  .detail-layout {
-    gap: 20px;
-  }
-
-  .claim-panel .amount {
-    font-size: 36px;
   }
 
   .session-list strong {

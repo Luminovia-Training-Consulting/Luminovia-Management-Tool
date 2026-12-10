@@ -223,7 +223,7 @@ try {
     );
     await upload(
         a,
-        accountingTestPdf("Fictional lecturer CV for claim eligibility - QA only."),
+        accountingTestPdf("Fictional lecturer CV for profile evidence - QA only."),
         "cv",
         a.id,
     );
@@ -328,9 +328,8 @@ try {
         [],
     );
     assert.equal((await download(b, contractDoc.id, version.id)).status, 403);
-    // Missing self-declared topics and contract expiry still prevent new claims.
-    // Optional attestation/expiry remains historical evidence, not an allocation gate.
-    // Accepted history must retain its exact contract and fee while later eligibility changes.
+    // Contract expiry prevents new claims, and topic declarations and attestations remain advisory.
+    // Accepted history retains its exact contract and fee after the agreement expires.
     const claims = [];
     for (const [day, fee] of [
         [1, 100],
@@ -343,25 +342,6 @@ try {
                 p_idempotency_key: randomUUID(),
                 p_terms_version: 1,
             });
-        await checked(
-            a.client
-                .from("lecturer_topics")
-                .delete()
-                .eq("user_id", a.id)
-                .eq("topic_id", topic),
-            "Remove own declaration for negative eligibility case",
-        );
-        assert.equal(
-            (await checked(attempt(), "Missing declared expertise cannot claim"))
-                .status,
-            "not_eligible",
-        );
-        await checked(
-            a.client
-                .from("lecturer_topics")
-                .insert({user_id: a.id, topic_id: topic}),
-            "Restore own declared expertise without verification",
-        );
         if (day === 1) {
             await checked(
                 admin.client.rpc("verify_lecturer_topic", {
@@ -434,10 +414,18 @@ try {
                 }),
                 "password-only authentication manager reactivates still-date-valid executed agreement",
             );
+            await checked(
+                a.client
+                    .from("lecturer_topics")
+                    .delete()
+                    .eq("user_id", a.id)
+                    .eq("topic_id", topic),
+                "Remove declared expertise before claiming with the covering contract",
+            );
         }
         const result = await checked(
             attempt(),
-            "Actual qualification and contract-required claim",
+            "Confirm claim with the current covering contract",
         );
         assert.equal(result.status, "confirmed");
         claims.push(result.claim_id);
@@ -712,7 +700,7 @@ try {
         "Linked executed evidence cannot be hidden by ordinary file deletion",
     );
     console.log(
-        "PASS: actual Auth, real password-only authentication, Storage/file format-validated PDF versions: externally executed contract registration, exact-hash receipt-not-signature, names-only commercial directory/password-only authentication isolation, optional qualification provenance, self-declared topic and contract status-gated claims, original-fee invoice derivation/idempotency/privacy, password-only authentication partial/full payment+audited correction and immutable old-version download after replacement.",
+        "PASS: actual Auth, real password-only authentication, Storage/file format-validated PDF versions: externally executed contract registration, exact-hash receipt-not-signature, names-only commercial directory/password-only authentication isolation, optional qualification provenance, covering-agreement claims with advisory profile evidence, original-fee invoice derivation/idempotency/privacy, password-only authentication partial/full payment+audited correction and immutable old-version download after replacement.",
     );
 } finally {
     for (const client of clients) await client.removeAllChannels();

@@ -215,6 +215,20 @@ function BriefingContent({
   const hasReference = Boolean(
     href || current.reference_label || current.reference_description,
   );
+  // An authored contact takes precedence even while its fields are withheld.
+  const contact = current.has_contact
+    ? current.contact_visible
+      ? {
+          name: current.contact_name,
+          email: current.contact_email,
+          phone: current.contact_phone,
+          description: current.contact_description,
+        }
+      : null
+    : current.fallback_contact && {
+        ...current.fallback_contact,
+        description: "",
+      };
   if (
     !hasReference &&
     !current.has_contact &&
@@ -291,18 +305,20 @@ function BriefingContent({
     save.error.code === "40001";
   return (
     <section {...sectionProps}>
-      <div className="job-briefing-heading">
-        {!embedded && <h2>{t("title")}</h2>}
-        {current.can_edit && (
-          <Button
-            type="button"
-            variant="secondary"
-            onClick={() => beginEdit(current)}
-          >
-            {t("edit")}
-          </Button>
-        )}
-      </div>
+      {(!embedded || current.can_edit) && (
+        <header className="job-briefing-heading">
+          {!embedded && <h2>{t("title")}</h2>}
+          {current.can_edit && (
+            <Button
+              type="button"
+              variant="secondary"
+              onClick={() => beginEdit(current)}
+            >
+              {t("edit")}
+            </Button>
+          )}
+        </header>
+      )}
       {(current.can_manage || managementHint) &&
         !hasReference &&
         !current.has_contact && <p>{t("introduction")}</p>}
@@ -310,71 +326,49 @@ function BriefingContent({
         !current.can_edit &&
         (archived ? <p>{t("readOnly")}</p> : deniedNotice)}
       {saved && <Notice>{t("saved")}</Notice>}
-      {hasReference && (
-        <div className="job-briefing-block">
-          <h3>{t("reference")}</h3>
-          {href ? (
-            <p>
-              <a href={href} target="_blank" rel="noopener noreferrer">
-                {current.reference_label || current.reference_url}
-              </a>
-            </p>
-          ) : (
-            current.reference_label && <p>{current.reference_label}</p>
-          )}
-          {current.reference_description && (
-            <p className="preserve-text">{current.reference_description}</p>
-          )}
-        </div>
-      )}
-      {current.fallback_contact && (
-        <div className="job-briefing-block">
-          <h3>{t("contact")}</h3>
-          <div className="job-briefing-contact">
-            <strong>{current.fallback_contact.name}</strong>
-            {current.fallback_contact.email && (
-              <a
-                href={`mailto:${encodeURIComponent(current.fallback_contact.email)}`}
-              >
-                {current.fallback_contact.email}
-              </a>
-            )}
-            {current.fallback_contact.phone && (
-              <a href={phoneHref(current.fallback_contact.phone)}>
-                {current.fallback_contact.phone}
-              </a>
-            )}
-          </div>
-        </div>
-      )}
-      {current.has_contact && (
-        <div className="job-briefing-block">
-          <h3>{t("contact")}</h3>
-          {current.contact_visible ? (
-            <>
-              <div className="job-briefing-contact">
-                {current.contact_name && (
-                  <strong>{current.contact_name}</strong>
-                )}
-                {current.contact_email && (
-                  <a
-                    href={`mailto:${encodeURIComponent(current.contact_email)}`}
-                  >
-                    {current.contact_email}
+      {(hasReference || current.has_contact || contact) && (
+        <div className="job-briefing-facts">
+          {hasReference && (
+            <div className="job-briefing-block">
+              <h3>{t("reference")}</h3>
+              {href ? (
+                <p>
+                  <a href={href} target="_blank" rel="noopener noreferrer">
+                    {current.reference_label || current.reference_url}
                   </a>
-                )}
-                {current.contact_phone && (
-                  <a href={phoneHref(current.contact_phone)}>
-                    {current.contact_phone}
-                  </a>
-                )}
-              </div>
-              {current.contact_description && (
-                <p className="preserve-text">{current.contact_description}</p>
+                </p>
+              ) : (
+                current.reference_label && <p>{current.reference_label}</p>
               )}
-            </>
-          ) : (
-            <p className="muted">{t("hidden")}</p>
+              {current.reference_description && (
+                <p className="preserve-text">{current.reference_description}</p>
+              )}
+            </div>
+          )}
+          {(current.has_contact || contact) && (
+            <div className="job-briefing-block">
+              <h3>{t("contact")}</h3>
+              {contact ? (
+                <>
+                  <div className="job-briefing-contact">
+                    {contact.name && <strong>{contact.name}</strong>}
+                    {contact.email && (
+                      <a href={`mailto:${encodeURIComponent(contact.email)}`}>
+                        {contact.email}
+                      </a>
+                    )}
+                    {contact.phone && (
+                      <a href={phoneHref(contact.phone)}>{contact.phone}</a>
+                    )}
+                  </div>
+                  {contact.description && (
+                    <p className="preserve-text">{contact.description}</p>
+                  )}
+                </>
+              ) : (
+                <p className="muted">{t("hidden")}</p>
+              )}
+            </div>
           )}
         </div>
       )}

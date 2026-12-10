@@ -321,7 +321,7 @@ it("denies teaching block import without course management", async () => {
 it("keeps standalone offer entry available before the optional topic catalogue responds", async () => {
   mock.readTopics.mockResolvedValueOnce({ data: null, error: new Error() });
   setup("/admin/assignments?create=job");
-  const topicPicker = await screen.findByText("Benötigte Themen (0)");
+  const topicPicker = await screen.findByText("Themen des Auftrags (0)");
   expect(mock.readTopics).not.toHaveBeenCalled();
   await userEvent.click(topicPicker);
   await userEvent.click(
@@ -332,7 +332,7 @@ it("keeps standalone offer entry available before the optional topic catalogue r
   });
   await userEvent.click(checkbox);
   expect(checkbox).toBeChecked();
-  expect(screen.getByText("Benötigte Themen (1)")).toBeVisible();
+  expect(screen.getByText("Themen des Auftrags (1)")).toBeVisible();
   expect(mock.readTopics).toHaveBeenCalledTimes(2);
 });
 

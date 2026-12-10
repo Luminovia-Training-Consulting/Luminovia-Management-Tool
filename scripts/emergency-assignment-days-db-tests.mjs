@@ -113,11 +113,15 @@ await withTestDatabase("emergency_assignment_days", async ({ actor, sql }) => {
   await assert.rejects(detail(owner, urgent), /42501/);
   assert.equal((await claim(blocked, urgent)).status, "not_eligible");
   assert.equal((await claim(owner, urgent)).status, "not_eligible");
-  assert.equal((await claim(first, normalJob)).status, "not_eligible");
+  assert.equal((await claim(first, normalJob)).status, "prerequisite_missing");
+  assert.equal((await claim(first, urgent)).status, "prerequisite_missing");
 
-  const unmatched = await discover(first, "title");
-  assert.deepEqual(unmatched.items.map(({ id }) => id), [urgent]);
-  assert.equal(unmatched.next_cursor, null);
+  const firstUnmatchedPage = await discover(first, "title");
+  assert.deepEqual(firstUnmatchedPage.items.map(({ id }) => id), [urgent]);
+  assert.ok(firstUnmatchedPage.next_cursor);
+  const nextUnmatchedPage = await discover(first, "title", firstUnmatchedPage.next_cursor);
+  assert.deepEqual(nextUnmatchedPage.items.map(({ id }) => id), [normalJob]);
+  assert.equal(nextUnmatchedPage.next_cursor, null);
 
   for (const sort of ["title", "soonest", "newest"]) {
     const firstPage = await discover(second, sort);
@@ -162,8 +166,7 @@ await withTestDatabase("emergency_assignment_days", async ({ actor, sql }) => {
   assert.equal(state.course, course);
 
   await takeoverLecturerFixtures(sql, [first, second]);
-  assert.equal((await claim(first, urgent)).status, "not_eligible");
-  await sql(`insert into public.lecturer_topics(user_id,topic_id) values(${q(first)},${q(topic)})`);
+  assert.equal((await claim(first, normalJob)).status, "confirmed");
   const competing = await Promise.all([
     claim(first, urgent),
     claim(second, urgent),

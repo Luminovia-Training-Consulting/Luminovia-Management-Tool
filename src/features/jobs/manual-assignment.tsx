@@ -155,22 +155,23 @@ export function ManualAssignment({
       eligible: de ? "Verfügbar" : "Available",
       conflict: de ? "Terminüberschneidung" : "Schedule overlap",
       not_eligible: de
-        ? "Voraussetzungen nicht erfüllt"
-        : "Requirements not met",
+        ? "Für diesen Auftrag nicht zuweisbar"
+        : "Cannot be assigned to this job",
       prerequisite_missing: de
-        ? "Lebenslauf oder passender Vertrag fehlt"
-        : "CV or applicable agreement missing",
+        ? "Passender Vertrag fehlt"
+        : "Applicable agreement missing",
       exception_available: de
-        ? "Voraussetzungen fehlen · Ausnahme möglich"
-        : "Prerequisites missing · exception available",
+        ? "Vertragsausnahme möglich"
+        : "Agreement exception available",
+      filled: de ? "Auftrag bereits besetzt" : "Assignment already filled",
       unavailable: de ? "Nicht verfügbar" : "Unavailable",
       terms_changed: de
         ? "Der Auftrag wurde geändert. Öffne die Zuweisung erneut."
         : "The assignment changed. Reopen the form.",
       already_assigned: de ? "Bereits zugewiesen" : "Already assigned",
       quote_unavailable: de
-        ? "Honorar passt nicht zu Budget oder Währung"
-        : "Compensation does not match budget or currency",
+        ? "Honorar konnte nicht ermittelt werden"
+        : "Compensation could not be determined",
     })[value] ?? (de ? "Nicht zuweisbar" : "Cannot be assigned");
   return (
     <>
@@ -211,8 +212,8 @@ export function ManualAssignment({
               ? "Der Wechsel umfasst alle Termine. Nach erfolgreicher Prüfung werden beide Dozent:innen im Portal benachrichtigt."
               : "The replacement covers every session. Both lecturers receive a portal notification after the change succeeds."
             : de
-              ? "Die Zuweisung umfasst alle Termine des Auftrags. Verfügbarkeit, Voraussetzungen und Honorar werden vor der Bestätigung online geprüft."
-              : "The assignment includes every session. Availability, requirements and compensation are checked online before confirmation."
+              ? "Die Zuweisung umfasst alle Termine. Verfügbarkeit, Vertrag und Honorar werden vor der Bestätigung online geprüft."
+              : "The assignment includes every session. Availability, agreement and compensation are checked online before confirmation."
         }
       >
         <Field
@@ -312,8 +313,8 @@ export function ManualAssignment({
               }
             />
             {de
-              ? "Für diesen Auftrag von fehlenden Übernahmevoraussetzungen befreien"
-              : "Waive missing prerequisites for this assignment"}
+              ? "Für diesen Auftrag eine Vertragsausnahme bestätigen"
+              : "Confirm an agreement exception for this assignment"}
           </label>
         )}
         {replacement && (

@@ -386,7 +386,7 @@ await withTestDatabase("qualification", async ({sql, actor}) => {
     await takeoverLecturerFixtures(sql, [teacher]);
     let accepted;
     await check(
-        "Evidence-reviewed eligibility confirms a real whole-block claim with immutable accepted snapshot",
+        "A lecturer with evidence and a valid agreement receives an immutable whole-block allocation",
         async () => {
             await sql(
                 `insert into public.jobs(id, title, customer_name, delivery_type, time_zone, status, amount, currency, rate_unit, total_amount, terms, created_by)
