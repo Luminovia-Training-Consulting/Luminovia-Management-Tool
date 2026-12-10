@@ -19,6 +19,7 @@ import type { CourseReadiness } from "./api";
 const state = vi.hoisted(() => ({
   rpc: vi.fn(),
   online: true,
+  internalLms: true,
   roles: [] as string[],
 }));
 vi.mock("../../lib/supabase", () => ({
@@ -38,6 +39,9 @@ vi.mock("../auth/auth-context", () => ({
   useAuth: () => ({
     session: { user: { id: "e8000000-0000-4000-8000-000000000002" } },
   }),
+}));
+vi.mock("../learning/platform-lms-access", () => ({
+  useInternalLmsAvailability: () => state.internalLms,
 }));
 vi.mock("../../lib/online", () => ({
   useOnline: () => state.online,
@@ -192,10 +196,13 @@ it.each([
 beforeEach(async () => {
   data = [course()];
   state.online = true;
+  state.internalLms = true;
   state.roles = [];
   state.rpc.mockReset();
   state.rpc.mockImplementation((name) => {
     if (name === "course_workspace_navigation") return examNavigation(true);
+    if (name === "course_workspace_entitlement")
+      return response({ lms_enabled: true });
     return response(name === "course_readiness" ? structuredClone(data) : run);
   });
   await i18n.changeLanguage("de");
@@ -353,7 +360,9 @@ it("opens the readiness ring and switches between open and completed checks by k
   expect(
     state.rpc.mock.calls.every(
       ([name]) =>
-        name === "course_readiness" || name === "course_start_planning",
+        name === "course_readiness" ||
+        name === "course_start_planning" ||
+        name === "course_workspace_entitlement",
     ),
   ).toBe(true);
 });
@@ -457,18 +466,58 @@ it("confirms only the displayed teaching date and renders the saved result", asy
       data[0].prepared_days![0].prepared = true;
       return response("2039-01-01");
     }
+    if (name === "course_workspace_entitlement")
+      return response({ lms_enabled: true });
     return response(structuredClone(data));
   });
   await user.click(action);
   await waitFor(() => expect(action).toBeChecked());
   expect(
-    screen.getByRole("link", { name: "Materialien öffnen" }),
+    await screen.findByRole("link", { name: "Materialien öffnen" }),
   ).toHaveAttribute("href", `/courses/${run}/workspace#course-materials`);
   expect(state.rpc).toHaveBeenCalledWith("mark_course_day_prepared", {
     p_run_id: run,
     p_day: "2039-01-01",
     p_schedule_key: "a".repeat(32),
   });
+});
+it("keeps the teaching checklist while LMS links and empty versioned notes are hidden", async () => {
+  state.internalLms = false;
+  data[0].settings.instructions = " ";
+  data[0].exam_decision = {
+    state: "undecided",
+    version: 1,
+    can_confirm_none: true,
+  };
+  data[0].checks.push({
+    code: "exam",
+    applicable: true,
+    complete: false,
+    blocking: false,
+    responsible: "lecturer",
+    href: null,
+  });
+  mount();
+  expect(
+    await screen.findByRole("checkbox", { name: /Material ist bereit/ }),
+  ).toBeVisible();
+  expect(
+    screen.getByRole("button", { name: "Ohne Klausur bestätigen" }),
+  ).toBeVisible();
+  expect(screen.queryByRole("link", { name: "Materialien öffnen" })).toBeNull();
+  expect(
+    screen.queryByRole("heading", { name: /Hinweise, Version/ }),
+  ).toBeNull();
+  expect(
+    state.rpc.mock.calls.some(
+      ([name]) => name === "course_workspace_entitlement",
+    ),
+  ).toBe(false);
+  expect(
+    state.rpc.mock.calls.some(
+      ([name]) => name === "course_workspace_navigation",
+    ),
+  ).toBe(false);
 });
 it.each([true, false])(
   "keeps no-exam confirmation available with Premium set to %s",

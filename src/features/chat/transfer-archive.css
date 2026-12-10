@@ -1,0 +1,70 @@
+/* Keep private archives readable in the room transfer dialog at narrow widths. */
+.chat-archive,
+.chat-archive-view {
+  display: grid;
+  justify-items: start;
+  gap: 12px;
+  min-width: 0;
+}
+
+.chat-archive p,
+.chat-archive h3 {
+  margin: 0;
+}
+
+.chat-archive input[type="file"] {
+  max-width: 100%;
+}
+
+.chat-archive-actions,
+.chat-archive-message-header {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  min-width: 0;
+}
+
+.chat-archive-preview,
+.chat-archive-list li,
+.chat-archive-messages > li {
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  overflow-wrap: anywhere;
+}
+
+.chat-archive-preview {
+  display: grid;
+  justify-items: start;
+  gap: 8px;
+}
+
+.chat-archive-view,
+.chat-archive-list,
+.chat-archive-messages {
+  width: 100%;
+}
+
+.chat-archive-list,
+.chat-archive-messages {
+  display: grid;
+  gap: 8px;
+  padding: 0;
+  margin: 0;
+  list-style: none;
+}
+
+.chat-archive-message-text {
+  white-space: pre-wrap;
+}
+
+.chat-archive-message-metadata {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+  padding: 0;
+  margin: 0;
+  color: var(--muted);
+  list-style: none;
+}

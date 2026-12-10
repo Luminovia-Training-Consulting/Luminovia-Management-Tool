@@ -328,17 +328,94 @@ await withTestDatabase(
       (await snapshot(manager, commission)).fields.gross_total_amount,
       null,
     );
+    assert.equal((await snapshot(manager, commission)).compensation_cap, null);
     assert.equal(published.assignment_id, null);
     const commissionedClaim = await accept(commission);
     commercial = await snapshot(admin, commission);
     assert.equal(commercial.fields.gross_amount, 320);
+    const scoped = await snapshot(manager, commission);
+    assert.equal(scoped.can_edit_compensation, true);
+    assert.equal(scoped.can_edit_gross, false);
+    assert.equal(scoped.fields.gross_amount, null);
+    assert.equal(scoped.fields.gross_total_amount, null);
+    assert.equal(scoped.fields.amount, commercial.fields.amount);
+    assert.deepEqual(scoped.compensation_cap, {
+      amount: 320,
+      total_amount: 320,
+      currency: "AUD",
+    });
     await assert.rejects(
-      apply(manager, commission, commercial.version, {
-        amount: 171,
-        total_amount: 171,
-      }),
+      rpc(manager, "save_assignment_change", [
+        "null",
+        q(commissionedClaim),
+        json({
+          reason: "Fictional request with a net fee",
+          changes: { amount: 171, total_amount: 171 },
+        }),
+        0,
+        q(randomUUID()),
+      ]),
+      /22023.*Individual agreements are fixed/,
+    );
+    await assert.rejects(
+      apply(manager, commission, scoped.version, { amount: 321 }),
+      /22023/,
+    );
+    const companyPrice = await sql(
+      `select to_jsonb(ledger) from private.claim_revenue_ledger ledger where claim_id=${q(commissionedClaim)}`,
+    );
+    const managementKey = randomUUID();
+    const managementChange = {
+      amount: 171,
+      sessions: [interval(26), interval(27)],
+    };
+    const adjusted = await apply(
+      manager,
+      commission,
+      scoped.version,
+      managementChange,
+      managementKey,
+    );
+    assert.deepEqual(
+      await apply(
+        manager,
+        commission,
+        scoped.version,
+        managementChange,
+        managementKey,
+      ),
+      adjusted,
+    );
+    assert.equal(
+      await sql(`select state.gross_total_amount||'|'||state.lecturer_net_total_amount||'|'||event.approval_mode
+        from private.assignment_financial_amendments state join private.assignment_amendments event on event.id=state.amendment_id
+        where state.amendment_id=${q(adjusted.amendment_id)}`),
+      "320.00|171.00|staff_correction",
+    );
+    assert.equal(
+      await sql(
+        `select to_jsonb(ledger) from private.claim_revenue_ledger ledger where claim_id=${q(commissionedClaim)}`,
+      ),
+      companyPrice,
+    );
+    await sql(
+      `delete from public.role_permissions where role='management' and permission='finance.manage'`,
+    );
+    assert.equal((await snapshot(manager, commission)).compensation_cap, null);
+    await assert.rejects(
+      apply(
+        manager,
+        commission,
+        scoped.version,
+        managementChange,
+        managementKey,
+      ),
       /42501/,
     );
+    await sql(
+      `insert into public.role_permissions(role,permission) values('management','finance.manage')`,
+    );
+    commercial = await snapshot(admin, commission);
     await assert.rejects(
       apply(admin, commission, commercial.version, { gross_total_amount: 400 }),
       /22023/,
@@ -391,6 +468,13 @@ await withTestDatabase(
       /22023/,
     );
     assert.deepEqual(await snapshot(admin, commission), billed);
+    const scopedBilled = await snapshot(manager, commission);
+    assert.equal(scopedBilled.compensation_cap, null);
+    assert.equal(scopedBilled.can_edit_compensation, false);
+    await assert.rejects(
+      apply(manager, commission, scopedBilled.version, { amount: 125 }),
+      /42501/,
+    );
     assert.equal(
       await sql(`select count(*) from private.accounting_customer_items
       where invoice_id=${q(invoice.id)} and claim_id=${q(commissionedClaim)}`),

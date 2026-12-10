@@ -566,6 +566,7 @@ export function RunForm({
   creator,
   academy = false,
   sourceSearch,
+  preferDirectAssignment = false,
   reloadCreator,
   companyOnly,
   focusTarget,
@@ -598,6 +599,7 @@ export function RunForm({
   };
   academy?: boolean;
   sourceSearch?: ReactNode;
+  preferDirectAssignment?: boolean;
   reloadCreator?: () => Promise<void>;
   companyOnly: boolean;
   focusTarget?: "schedule" | "organisation" | "delivery";
@@ -804,10 +806,6 @@ export function RunForm({
     ...lifecycleQuery(actor, linkedJob?.id ?? ""),
     enabled: Boolean(linkedJob) && online,
   });
-  const candidates = useQuery({
-    ...changeCandidatesQuery(actor),
-    enabled: linked && online,
-  });
   const linkedDetails =
     lifecycle.isSuccess && online ? lifecycle.data : undefined;
   const canEditCourseDetails =
@@ -815,8 +813,19 @@ export function RunForm({
   const canEditCompany =
     !linked || linkedDetails?.can_reassign_company === true;
   const canEditSchedule = !linked || linkedDetails?.can_edit_schedule === true;
+  const candidates = useQuery({
+    ...changeCandidatesQuery(actor),
+    // The exact direct editor does not need the platform-wide candidate list.
+    // Load candidates only for the existing coordinated amendment path.
+    enabled:
+      online &&
+      linked &&
+      !preferDirectAssignment &&
+      !canEditSchedule &&
+      (!linkedJob || lifecycle.isSuccess),
+  });
   const scheduleCandidates =
-    candidates.isSuccess && online
+    candidates.isEnabled && candidates.isSuccess
       ? candidates.data.filter(
           (candidate) =>
             candidate.schedule_editable &&
@@ -1216,20 +1225,20 @@ export function RunForm({
       }}
     >
       {linked && (
-        <Notice>
+        <div className="course-linked-edit">
           <p>
             {t(canEditSchedule ? "linkedRunEditableHelp" : "linkedRunHelp")}
           </p>
-          <ul className="course-linked-actions">
+          <div className="course-linked-actions">
             {linkedJobs.map((job) => (
-              <li key={job.id}>
-                <Link className="text-link" to={`/jobs/${job.id}`}>
+              <Button key={job.id} asChild variant="secondary">
+                <Link to={`/jobs/${job.id}`}>
                   {t("openLinkedJob", { title: job.title })}
                 </Link>
-              </li>
+              </Button>
             ))}
-          </ul>
-        </Notice>
+          </div>
+        </div>
       )}
       {!original && (
         <nav aria-label={creatorText("steps")} className="course-create-steps">

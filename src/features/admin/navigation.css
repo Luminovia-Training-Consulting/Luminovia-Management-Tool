@@ -1,4 +1,8 @@
 /* Keep the current administrative page near the top while all areas remain reachable. */
+.admin-danger-zone > h2 {
+  color: var(--status-danger-ink);
+}
+
 @media (760px < width < 1280px) {
   .section-navigation.admin-section-navigation:has(
       > a:nth-child(6):last-child

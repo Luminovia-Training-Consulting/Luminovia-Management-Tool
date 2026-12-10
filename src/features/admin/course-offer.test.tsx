@@ -49,6 +49,9 @@ const mock = vi.hoisted(() => ({
 vi.mock("../auth/auth-context", () => ({
   useAuth: () => ({ session: { user: { id: "admin-actor" } } }),
 }));
+vi.mock("../training-block-import/admin", () => ({
+  TrainingBlockImportPanel: () => <h2>Fictional import workspace</h2>,
+}));
 vi.mock("../operations/building-blocks", () => ({
   BuildingBlockReference: () => null,
 }));
@@ -288,6 +291,24 @@ beforeEach(async () => {
 afterEach(() => {
   cleanup();
   cache.clear();
+});
+
+it("opens teaching block import with both native permissions", async () => {
+  setup("/admin/assignments?view=training-import");
+  expect(
+    await screen.findByRole("heading", { name: "Fictional import workspace" }),
+  ).toBeVisible();
+});
+
+it("denies teaching block import without course management", async () => {
+  mock.permissions = ["jobs.manage"];
+  setup("/admin/assignments?view=training-import");
+  expect(await screen.findByRole("alert")).toHaveTextContent(
+    i18n.t("noAccess"),
+  );
+  expect(
+    screen.queryByRole("heading", { name: "Fictional import workspace" }),
+  ).not.toBeInTheDocument();
 });
 
 /** Render the subject with local provider/router fixtures and an isolated QueryClient. */

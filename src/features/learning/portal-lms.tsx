@@ -49,6 +49,7 @@ import {
   type CourseOverview,
 } from "./api";
 import type { CourseWorkspaceNavigation } from "./course-workspace-navigation-schema";
+import { useInternalLmsAvailability } from "./platform-lms-access";
 import { canOpenPortalMaterials, portalLmsAccess } from "./portal-audience";
 import "./portal-lms-i18n";
 import "./portal-lms.css";
@@ -633,9 +634,11 @@ export function PortalLms({ legacy }: { legacy?: "classLog" | "reviews" }) {
   const roles = useQuery(userRolesQuery(actor));
   const permissions = useQuery(permissionsQuery(actor));
   const access = portalLmsAccess(roles.data, permissions.data);
+  const lmsAvailable = useInternalLmsAvailability() !== false;
   const archive =
     legacy === "classLog" &&
     (params.has("session") || params.get("view") === "evidence");
+  if (!lmsAvailable) return <PageNotFound />;
   if (roles.isPending || permissions.isPending) return <Loading />;
   if (roles.isError)
     return isDatabasePermissionDenied(roles.error) ? (

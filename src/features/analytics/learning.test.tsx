@@ -20,16 +20,21 @@ import type {
   LearningAnalyticsReport,
 } from "./learning-schema";
 
-const { rpc, getSession, saveBlob, resolveMemberContext } = vi.hoisted(() => ({
-  rpc: vi.fn(),
-  getSession: vi.fn(),
-  saveBlob: vi.fn(),
-  resolveMemberContext: vi.fn(),
-}));
+const { rpc, getSession, saveBlob, resolveMemberContext, lmsAvailability } =
+  vi.hoisted(() => ({
+    rpc: vi.fn(),
+    getSession: vi.fn(),
+    saveBlob: vi.fn(),
+    resolveMemberContext: vi.fn(),
+    lmsAvailability: vi.fn(),
+  }));
 vi.mock("../../lib/supabase", () => ({
   db: () => ({ rpc, auth: { getSession } }),
 }));
 vi.mock("../../lib/blob-download", () => ({ saveBlob }));
+vi.mock("../learning/platform-lms-access", () => ({
+  useInternalLmsAvailability: lmsAvailability,
+}));
 vi.mock("../auth/auth-context", () => ({
   useAuth: () => ({ session: { user: { id: "fictional-course-admin" } } }),
 }));
@@ -130,6 +135,7 @@ function open(
 
 beforeEach(async () => {
   rpc.mockReset();
+  lmsAvailability.mockReturnValue(true);
   saveBlob.mockReset();
   resolveMemberContext.mockReset().mockResolvedValue({
     state: "company",
@@ -267,6 +273,16 @@ it("keeps historical rows visible without linking to an archived workspace or dr
       name: "Finished and upcoming courses by month",
     }),
   ).toBeNull();
+});
+
+it("keeps a direct analytics link inactive when the platform LMS is off", () => {
+  lmsAvailability.mockReturnValue(false);
+  open(access);
+  expect(
+    screen.getByRole("heading", { name: i18n.t("notFound") }),
+  ).toBeVisible();
+  expect(rpc).not.toHaveBeenCalled();
+  expect(resolveMemberContext).not.toHaveBeenCalled();
 });
 
 it("does not request a course report when the account has no reporting scope", async () => {

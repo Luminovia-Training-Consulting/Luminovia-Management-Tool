@@ -87,6 +87,7 @@ export const assignmentChangeSchema = z.object({
   commissioned: z.boolean().optional(),
   schedule_editable: z.boolean().optional(),
   shared_schedule_only: z.boolean().optional(),
+  lecturer_name: z.string().nullable().optional(),
   shared_commercial_editable: z.boolean().optional(),
   shared_schedule: sharedScheduleSchema.nullable().optional(),
   retire_session_id: uuid.nullable().optional(),

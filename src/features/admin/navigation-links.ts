@@ -40,6 +40,7 @@ export function administrationLinks(
   roles: readonly string[] | undefined,
   permissions: readonly string[] | undefined,
   active: boolean,
+  lmsAvailable = true,
 ) {
   const administrator =
     active && roles?.some((role) => role === "admin" || role === "owner");
@@ -54,7 +55,7 @@ export function administrationLinks(
     visible: boolean | undefined;
     area: AdministrationArea;
     end?: boolean;
-    placement?: "legacy" | "danger";
+    placement?: "danger";
   }[] = [
     {
       to: "/admin/assignments",
@@ -63,7 +64,21 @@ export function administrationLinks(
       visible: has("jobs.manage"),
       area: "operations",
       end: true,
-      placement: "legacy",
+    },
+    {
+      to: "/enquiries",
+      label: "adminCourseEnquiries",
+      description: "adminDestination_courseEnquiries",
+      visible: administrator || (management && has("organisations.manage")),
+      area: "operations",
+    },
+    {
+      to: "/workbench",
+      label: "adminCloseoutFollowups",
+      description: "adminDestination_closeoutFollowups",
+      visible: lmsAvailable && has("courses.manage"),
+      area: "operations",
+      end: true,
     },
     {
       to: "/control-center",
@@ -154,6 +169,13 @@ export function administrationLinks(
       area: "platform",
     },
     {
+      to: "/admin/platform/lms",
+      label: "adminPlatformLms",
+      description: "adminDestination_platformLms",
+      area: "platform",
+      visible: administrator,
+    },
+    {
       to: administrationAreas.files.to,
       label: administrationAreas.files.label,
       description: administrationAreas.files.description,
@@ -167,7 +189,6 @@ export function administrationLinks(
       description: "adminDestination_assignmentCustomerSettings",
       area: "platform",
       visible: has("jobs.manage"),
-      placement: "legacy",
     },
     {
       to: "/admin/audit",
@@ -192,6 +213,14 @@ export function administrationLinks(
       placement: "danger",
     },
     {
+      to: "/admin/deletions",
+      label: "adminDeletionOperations",
+      description: "adminDestination_deletionOperations",
+      area: "platform",
+      visible: administrator && has("users.manage"),
+      placement: "danger",
+    },
+    {
       to: "/admin/reset",
       label: "fullPlatformReset",
       description: "adminDestination_fullPlatformReset",
@@ -207,7 +236,7 @@ export function administrationLinks(
 export function isAssignmentRequest(params: URLSearchParams) {
   return (
     params.get("create") === "job" ||
-    params.get("view") === "jobs" ||
+    ["jobs", "training-import", "appeals"].includes(params.get("view") ?? "") ||
     params.has("courseRun")
   );
 }

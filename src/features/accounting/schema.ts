@@ -134,6 +134,7 @@ export const accountingAccessSchema = z.object({
   can_export_all_lecturers: z.boolean(),
   can_manage_customer_invoices: z.boolean(),
   can_export_customer: z.boolean(),
+  can_review_company_invoice_intakes: z.boolean().optional(),
 });
 const claimSchema = z.object({
   claim_id: uuid,

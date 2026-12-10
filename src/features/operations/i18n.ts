@@ -1040,6 +1040,10 @@ const pairs: Record<string, [string, string]> = {
     "Termine oder Honorar korrigieren",
     "Correct dates or compensation",
   ],
+  courseOrderRequestChange: [
+    "Änderung für {{title}} beantragen",
+    "Request a change to {{title}}",
+  ],
   courseOrderEditDraftFee: [
     "Honorar im Auftrag bearbeiten",
     "Edit assignment compensation",

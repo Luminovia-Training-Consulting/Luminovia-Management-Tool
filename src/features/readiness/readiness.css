@@ -135,7 +135,7 @@
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   gap: 0.65rem 0.85rem;
-  align-items: center;
+  align-items: start;
   padding: 1rem 0;
   border-bottom: 1px solid var(--line);
 }
@@ -178,7 +178,13 @@
   align-items: center;
   gap: 0.6rem;
   font-size: 0.8rem;
-  flex: 0 0 auto;
+  max-inline-size: min(100%, 16rem);
+  justify-content: flex-end;
+}
+
+.readiness-check-result .text-link {
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 
 .readiness-check-action {
@@ -302,7 +308,7 @@
   }
 }
 
-@media (max-width: 480px) {
+@media (max-width: 560px) {
   .readiness-checklist > ul > li {
     grid-template-columns: minmax(0, 1fr);
     align-items: start;
@@ -310,6 +316,7 @@
 
   .readiness-check-result {
     padding-left: 1.95rem;
+    justify-content: flex-start;
   }
 
   .readiness-status {
@@ -459,10 +466,24 @@
   outline-offset: 3px;
 }
 
+.readiness-checklist-toolbar,
 .readiness-checklist-filters {
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
   gap: 0.5rem;
+}
+
+.readiness-checklist-toolbar {
+  justify-content: space-between;
+  gap: 0.625rem 0.875rem;
+  margin-block: 0.875rem 0.25rem;
+}
+
+.readiness-checklist-toolbar .button {
+  min-block-size: 44px;
+  max-inline-size: 100%;
+  white-space: normal;
 }
 
 .readiness-preparation-date {

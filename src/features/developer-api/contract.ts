@@ -1078,6 +1078,18 @@ const jobSnapshotResult = object({
   assignment_id: nullableUuid,
   can_edit_compensation: boolean,
   can_edit_gross: boolean,
+  compensation_cap: {
+    anyOf: [
+      object({
+        amount: { type: "number", minimum: 0 },
+        total_amount: { type: "number", minimum: 0 },
+        currency: { type: "string", pattern: "^[A-Z]{3}$" },
+      }),
+      { type: "null" },
+    ],
+    description:
+      "Current accepted limit for the narrow management fee editor when applicable.",
+  },
   fields: object({
     ...z.toJSONSchema(jobPatchSchema, { io: "input" }).properties,
     status: { enum: ["draft", "published", "filled", "archived"] },

@@ -5,6 +5,10 @@ const labels = {
   json: ["Planung per JSON", "JSON planning"],
   lmsJson: ["LMS-Einstellungen per JSON", "LMS settings with JSON"],
   editJob: ["Auftrag bearbeiten", "Edit assignment"],
+  acceptedBudgetLimit: [
+    "Vereinbarter Höchstbetrag: {{amount}} je Einheit · {{total}} gesamt",
+    "Agreed limit: {{amount}} per unit · {{total}} total",
+  ],
   recordTitle: ["Datensatz per JSON bearbeiten", "Edit record with JSON"],
   calendarTitle: ["Kalender per JSON bearbeiten", "Edit calendar with JSON"],
   recordHelp: [

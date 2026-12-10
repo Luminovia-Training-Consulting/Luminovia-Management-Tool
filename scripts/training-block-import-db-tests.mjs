@@ -97,6 +97,8 @@ function fictionalPackage() {
 await withTestDatabase("training_block_import", async ({ sql, actor }) => {
   const [
     admin,
+    owner,
+    manager,
     first,
     competitor,
     parallel,
@@ -104,13 +106,14 @@ await withTestDatabase("training_block_import", async ({ sql, actor }) => {
     outsider,
     company,
     otherCompany,
-  ] = Array.from({ length: 8 }, () => randomUUID());
+  ] = Array.from({ length: 10 }, () => randomUUID());
   const lecturers = [first, competitor, parallel, unqualified];
   await sql(`
     insert into auth.users(id,email) values
-      ${[admin, ...lecturers, outsider].map((id, i) => `(${q(id)},'training-fixture-${i}@example.invalid')`).join(",")};
+      ${[admin, owner, manager, ...lecturers, outsider].map((id, i) => `(${q(id)},'training-fixture-${i}@example.invalid')`).join(",")};
     insert into public.user_roles(user_id,role) values
-      (${q(admin)},'admin'), ${lecturers.map((id) => `(${q(id)},'lecturer')`).join(",")}, (${q(outsider)},'participant');
+      (${q(admin)},'admin'),(${q(owner)},'owner'),(${q(manager)},'management'),
+      ${lecturers.map((id) => `(${q(id)},'lecturer')`).join(",")}, (${q(outsider)},'participant');
     insert into public.organisations(id,name) values
       (${q(company)},'Fictional teaching organisation'),(${q(otherCompany)},'Unrelated fictional organisation');
   `);
@@ -202,6 +205,10 @@ await withTestDatabase("training_block_import", async ({ sql, actor }) => {
   );
   assert.equal(review.blocks.filter((block) => block.provisional).length, 3);
   assert.ok(review.blocks.every((block) => block.decision === "new"));
+  for (const reviewer of [owner, manager]) {
+    const permitted = await preview(input, reviewer);
+    assert.deepEqual(permitted.blocks, review.blocks);
+  }
   assert.equal(await sql("select count(*) from public.jobs"), "1");
   await assert.rejects(preview(input, first), /42501/);
   await assert.rejects(

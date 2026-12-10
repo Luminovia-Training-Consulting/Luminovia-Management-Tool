@@ -34,7 +34,11 @@ import "../operations/course-json-transfer-i18n";
 import { portalInternalEdition } from "../../lib/installation-brand";
 import { userRolesQuery } from "../../lib/queries";
 import { DocumentAttachment } from "../files/document-attachment";
-import { courseWorkspaceNavigationQuery } from "../learning/api";
+import {
+  courseWorkspaceEntitlementQuery,
+  courseWorkspaceNavigationQuery,
+} from "../learning/api";
+import { useInternalLmsAvailability } from "../learning/platform-lms-access";
 import { isDatabasePermissionDenied } from "../../lib/database-errors";
 import { useOnline } from "../../lib/online";
 import { dateTime, zonedInstantForEdit } from "../../lib/dates";
@@ -541,9 +545,11 @@ function ReadinessRingControl({
 function MaterialPreparation({
   course,
   actor,
+  materialAccess,
 }: {
   course: CourseReadiness;
   actor: string;
+  materialAccess: boolean;
 }) {
   const { t, i18n } = useTranslation("readiness");
   if (!course.prepared_days?.length) return null;
@@ -579,11 +585,13 @@ function MaterialPreparation({
                 >
                   {t("confirmPrepared")}
                 </Action>
-                <TextLink
-                  to={`/courses/${course.id}/workspace#course-materials`}
-                >
-                  {t("openMaterials")}
-                </TextLink>
+                {materialAccess && (
+                  <TextLink
+                    to={`/courses/${course.id}/workspace#course-materials`}
+                  >
+                    {t("openMaterials")}
+                  </TextLink>
+                )}
               </div>
             ) : (
               <span>{t(day.prepared ? "prepared" : "missing")}</span>
@@ -651,10 +659,12 @@ function ExamDecision({
   run,
   actor,
   decision,
+  allowLms,
 }: {
   run: string;
   actor: string;
   decision: NonNullable<CourseReadiness["exam_decision"]>;
+  allowLms: boolean;
 }) {
   const { t } = useTranslation("readiness");
   const online = useOnline();
@@ -662,14 +672,15 @@ function ExamDecision({
     decision.state === "undecided" || decision.state === "required";
   const navigation = useQuery({
     ...courseWorkspaceNavigationQuery(actor, run),
-    enabled: online && needsDecision,
+    enabled: online && needsDecision && allowLms,
   });
   return (
     <div className="readiness-check-action">
       <p>{t(examStateText[decision.state])}</p>
       {needsDecision && (
         <div className="readiness-controls">
-          {online &&
+          {allowLms &&
+            online &&
             (navigation.isError ? (
               <ErrorState retry={() => void navigation.refetch()} />
             ) : !navigation.isFetchedAfterMount ? (
@@ -707,6 +718,19 @@ function CourseDetail({
 }) {
   const { t, i18n } = useTranslation(["readiness", "courseJsonTransfer"]);
   const online = useOnline();
+  const allowLms = useInternalLmsAvailability() !== false;
+  const ownMaterials = course.prepared_days?.some(
+    (day) => day.lecturer_id === actor,
+  );
+  const entitlement = useQuery({
+    ...courseWorkspaceEntitlementQuery(actor, course.id),
+    enabled: online && allowLms && Boolean(ownMaterials),
+  });
+  const materialAccess =
+    online &&
+    allowLms &&
+    entitlement.isSuccess &&
+    entitlement.data.lms_enabled === true;
   const canEditPlanning =
     online &&
     portalInternalEdition &&
@@ -814,10 +838,28 @@ function CourseDetail({
               {dateTime(deadline, i18n.language, course.time_zone)}
             </p>
           )}
-          {canEditPlanning &&
-            roles.isSuccess &&
-            hasCourseJsonTransferRole(roles.data) && (
-              <div className="readiness-controls">
+          <div className="readiness-checklist-toolbar">
+            <div
+              className="readiness-checklist-filters"
+              role="group"
+              aria-label={t("filterChecks")}
+            >
+              {checklistFilters.map((filter) => (
+                <Button
+                  key={filter}
+                  type="button"
+                  variant={checklistFilter === filter ? "default" : "secondary"}
+                  aria-pressed={checklistFilter === filter}
+                  aria-controls={checklistId}
+                  onClick={() => setChecklistFilter(filter)}
+                >
+                  {t(filter)}
+                </Button>
+              ))}
+            </div>
+            {canEditPlanning &&
+              roles.isSuccess &&
+              hasCourseJsonTransferRole(roles.data) && (
                 <Button asChild variant="secondary">
                   <Link
                     to={`/admin/platform/json?kind=course_readiness&id=${encodeURIComponent(course.id)}`}
@@ -825,25 +867,7 @@ function CourseDetail({
                     {t("courseJsonTransfer:readinessSettingsJson")}
                   </Link>
                 </Button>
-              </div>
-            )}
-          <div
-            className="readiness-checklist-filters"
-            role="group"
-            aria-label={t("filterChecks")}
-          >
-            {checklistFilters.map((filter) => (
-              <Button
-                key={filter}
-                type="button"
-                variant={checklistFilter === filter ? "default" : "secondary"}
-                aria-pressed={checklistFilter === filter}
-                aria-controls={checklistId}
-                onClick={() => setChecklistFilter(filter)}
-              >
-                {t(filter)}
-              </Button>
-            ))}
+              )}
           </div>
           {visibleChecks.length ? (
             <ul id={checklistId}>
@@ -901,7 +925,11 @@ function CourseDetail({
                     )}
                   </div>
                   {check.code === "instructions" && (
-                    <MaterialPreparation course={course} actor={actor} />
+                    <MaterialPreparation
+                      course={course}
+                      actor={actor}
+                      materialAccess={materialAccess}
+                    />
                   )}
                   {check.code === "sessions" &&
                     !check.complete &&
@@ -931,6 +959,7 @@ function CourseDetail({
                       run={course.id}
                       actor={actor}
                       decision={course.exam_decision}
+                      allowLms={allowLms}
                     />
                   )}
                   {check.code === "access" && (
@@ -1034,7 +1063,7 @@ function CourseDetail({
           </aside>
         )}
       </div>
-      {!embedded && (
+      {!embedded && course.settings.instructions.trim() && (
         <section
           className="panel readiness-instructions"
           aria-label={t("instructions")}
@@ -1044,11 +1073,8 @@ function CourseDetail({
               version: course.settings.instruction_version,
             })}
           </h2>
-          <p className="readiness-authored">
-            {course.settings.instructions || t("noInstructions")}
-          </p>
+          <p className="readiness-authored">{course.settings.instructions}</p>
           {course.can_acknowledge &&
-            course.settings.instructions.trim() &&
             (course.lecturers.find((lecturer) => lecturer.id === actor)
               ?.acknowledged ? (
               <p className="muted" role="status">

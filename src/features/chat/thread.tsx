@@ -478,6 +478,7 @@ export function ChatThread({
               key={`${actor}:${room.id}`}
               actor={actor}
               roomId={room.id}
+              zone={zone}
               compact
               canImport={canImportDrafts}
               onImport={() => {

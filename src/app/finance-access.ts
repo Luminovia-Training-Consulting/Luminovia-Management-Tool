@@ -23,11 +23,17 @@ export function financeWorkspaceAccess(
   const overview =
     management && (can("finance.manage") || can("finance.gross.read"));
   const analytics = management && (can("finance.manage") || can("jobs.manage"));
+  const incoming =
+    can("finance.gross.read") ||
+    (roles?.includes("management") === true &&
+      can("jobs.manage") &&
+      can("organisations.manage"));
 
   return {
     personal: {
       overview: teaching,
       accounting: teaching,
+      incoming: false,
       exports: teaching,
       analytics: teaching,
       learning: teaching,
@@ -35,6 +41,7 @@ export function financeWorkspaceAccess(
     company: {
       overview: false,
       accounting: company,
+      incoming: false,
       exports: company,
       analytics: company,
       learning: company,
@@ -42,6 +49,7 @@ export function financeWorkspaceAccess(
     staff: {
       overview,
       accounting: overview,
+      incoming,
       exports: overview,
       analytics,
       learning: management && (analytics || can("courses.manage")),

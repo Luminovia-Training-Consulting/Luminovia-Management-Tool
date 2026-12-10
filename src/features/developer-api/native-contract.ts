@@ -1,10 +1,13 @@
 /** Renders replay-verified browser RPC contracts for the download and explorer. */
 import catalogue from "../../../data/native-rpc.generated.json" with { type: "json" };
+import { chatArchiveOperationDocumentation } from "./chat-archive-operation-documentation.ts";
 import { chatOperationDocumentation } from "./chat-operation-documentation.ts";
 import { commercialOperationDocumentation } from "./commercial-operation-documentation.ts";
+import { companyInvoiceIntakeOperationDocumentation } from "./company-invoice-intake-operation-documentation.ts";
 import { courseContentOperationDocumentation } from "./course-content-operation-documentation.ts";
 import { knowledgeOperationDocumentation } from "./knowledge-operation-documentation.ts";
 import { operationsRpcDocumentation } from "./operations-rpc-documentation.ts";
+import { portalOperationsScopeDocumentation } from "./portal-operations-scope-documentation.ts";
 import { trainingBlockOperationDocumentation } from "./training-block-operation-documentation.ts";
 
 type RpcRequest = {
@@ -22,11 +25,14 @@ type RpcDocumentation = {
 };
 
 const operationDocumentation: Record<string, RpcDocumentation | undefined> = {
+  ...chatArchiveOperationDocumentation,
   ...chatOperationDocumentation,
   ...commercialOperationDocumentation,
+  ...companyInvoiceIntakeOperationDocumentation,
   ...courseContentOperationDocumentation,
   ...knowledgeOperationDocumentation,
   ...operationsRpcDocumentation,
+  ...portalOperationsScopeDocumentation,
   ...trainingBlockOperationDocumentation,
 };
 

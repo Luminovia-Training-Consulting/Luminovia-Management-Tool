@@ -1,0 +1,910 @@
+/** Company evidence is submitted separately from the authorized accounting decision. */
+import type { Session } from "@supabase/supabase-js";
+import { useId, useState } from "react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useTranslation } from "react-i18next";
+import { Download, Plus } from "lucide-react";
+import { z } from "zod";
+import {
+  ErrorState,
+  Field,
+  Loading,
+  Notice,
+  PageHeading,
+} from "../../components/common";
+import { Button } from "../../components/ui/button";
+import { Dialog } from "../../components/ui/dialog";
+import { saveBlob } from "../../lib/blob-download";
+import { dateTime, money } from "../../lib/dates";
+import { useOnline } from "../../lib/online";
+import { useRequestKey } from "../../lib/request-key";
+import { useAuth } from "../auth/auth-context";
+import { checkedMutationSession } from "../auth/mutation-session";
+import { matchesNativeSession } from "../auth/session-cache-boundary";
+import { downloadDocument, uploadDocument } from "../files/api";
+import { accountingKeys } from "./api";
+import { accountingAmount, accountingCents, accountingDecimal } from "./schema";
+import { CustomerInvoiceMetadata } from "./customer-invoice-metadata";
+import {
+  decideInvoiceIntake,
+  intakeAgreements,
+  intakeCompanies,
+  intakeReviewAccess,
+  invoiceIntakes,
+  submitInvoiceIntake,
+} from "./company-invoice-intake-api";
+import {
+  intakeStatuses,
+  type IntakeDecision,
+  type IntakeRow,
+  type IntakeStatus,
+} from "./company-invoice-intake-schema";
+import "./i18n";
+import "./company-invoice-intake-i18n";
+import "./accounting.css";
+
+/** Preserve state across a normal token refresh, but never across a native account change. */
+function useIntakeSession() {
+  const { session } = useAuth();
+  const [identity, setIdentity] = useState({ session, revision: 0 });
+  if (
+    session !== identity.session &&
+    (!identity.session || !matchesNativeSession(identity.session, session))
+  ) {
+    setIdentity({ session, revision: identity.revision + 1 });
+  }
+  return { session, key: `${session?.user.id}:${identity.revision}` };
+}
+
+const intakeKeys = (actor: string) =>
+  ["company-invoice-intake", actor] as const;
+
+function Amount({ value, currency }: { value: string; currency: string }) {
+  const { i18n } = useTranslation();
+  return money(Number(value), currency, i18n.language);
+}
+
+function InvoiceEvidence({
+  row,
+  session,
+}: {
+  row: IntakeRow;
+  session: Session;
+}) {
+  const { t } = useTranslation("companyInvoiceIntake");
+  const online = useOnline();
+  const [deliveryFailed, setDeliveryFailed] = useState(false);
+  const save = useMutation({
+    gcTime: 0,
+    networkMode: "always",
+    retry: false,
+    mutationFn: async () => {
+      if (!row.document_id || !row.document_version_id)
+        throw new Error("intake_pdf_missing");
+      const blob = await downloadDocument(
+        row.document_id,
+        row.document_version_id,
+        undefined,
+        session,
+      );
+      await checkedMutationSession(session.user.id, session);
+      return blob;
+    },
+  });
+  if (!row.document_id || !row.document_version_id) return null;
+  return (
+    <>
+      <Button
+        type="button"
+        variant="secondary"
+        disabled={!online || save.isPending}
+        onClick={() => {
+          setDeliveryFailed(false);
+          save.mutate(undefined, {
+            onSuccess(blob) {
+              try {
+                saveBlob(blob, row.pdf_name ?? "invoice.pdf");
+              } catch {
+                setDeliveryFailed(true);
+              } finally {
+                save.reset();
+              }
+            },
+          });
+        }}
+      >
+        <Download size={16} aria-hidden="true" />
+        {t("download")}
+      </Button>
+      {(save.isError || deliveryFailed) && (
+        <Notice kind="error">{t("downloadError")}</Notice>
+      )}
+    </>
+  );
+}
+
+function InvoiceDetails({ row }: { row: IntakeRow }) {
+  const { t } = useTranslation(["accounting", "companyInvoiceIntake"]);
+  return (
+    <dl className="accounting-settlement-values">
+      <dt>{t("issued")}</dt>
+      <dd>
+        <time dateTime={row.issued_on}>{row.issued_on}</time>
+      </dd>
+      <dt>{t("due")}</dt>
+      <dd>
+        <time dateTime={row.due_on}>{row.due_on}</time>
+      </dd>
+      <dt>{t("accepted")}</dt>
+      <dd>
+        <Amount value={row.accepted_amount} currency={row.currency} />
+      </dd>
+      <dt>{t("total")}</dt>
+      <dd>
+        <Amount value={row.total_amount} currency={row.currency} />
+      </dd>
+      {row.difference_reason && (
+        <>
+          <dt>{t("difference")}</dt>
+          <dd>{row.difference_reason}</dd>
+        </>
+      )}
+      {row.review_reason && (
+        <>
+          <dt>{t("companyInvoiceIntake:reviewReason")}</dt>
+          <dd>{row.review_reason}</dd>
+        </>
+      )}
+    </dl>
+  );
+}
+
+function InvoiceIntakeList({
+  items,
+  session,
+  onReview,
+}: {
+  items: IntakeRow[];
+  session: Session;
+  onReview?: (row: IntakeRow) => void;
+}) {
+  const { t, i18n } = useTranslation("companyInvoiceIntake");
+  const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  if (!items.length) return <p className="accounting-hint">{t("empty")}</p>;
+  return (
+    <>
+      {items.length === 100 && (
+        <p className="accounting-hint">{t("shownLimit")}</p>
+      )}
+      <div className="accounting-grid">
+        {items.map((row) => (
+          <article className="accounting-card" key={row.id}>
+            <h3>{row.number}</h3>
+            <p>
+              {row.organisation_name} · <strong>{t(row.status)}</strong>
+            </p>
+            <p className="accounting-hint">
+              {t("submittedOn", {
+                date: dateTime(row.submitted_at, i18n.language, zone),
+              })}
+              {row.reviewed_at && (
+                <>
+                  {" "}
+                  ·{" "}
+                  {t("reviewedOn", {
+                    date: dateTime(row.reviewed_at, i18n.language, zone),
+                  })}
+                </>
+              )}
+            </p>
+            <InvoiceDetails row={row} />
+            {onReview && row.status === "pending" ? (
+              <Button
+                type="button"
+                variant="secondary"
+                onClick={() => onReview(row)}
+              >
+                {t("reviewInvoice", { number: row.number })}
+              </Button>
+            ) : (
+              <InvoiceEvidence session={session} row={row} />
+            )}
+          </article>
+        ))}
+      </div>
+    </>
+  );
+}
+
+const formDefaults = {
+  number: "",
+  issued: "",
+  due: "",
+  total: "",
+  difference: "",
+};
+const issueDateSchema = z.iso.date();
+
+function SubmissionDialog({
+  company,
+  session,
+  sessionKey,
+  onClose,
+  onSubmitted,
+}: {
+  company: { id: string; name: string };
+  session: Session;
+  sessionKey: string;
+  onClose: () => void;
+  onSubmitted: () => void;
+}) {
+  const { t } = useTranslation(["companyInvoiceIntake", "accounting"]);
+  const online = useOnline();
+  const id = useId();
+  const client = useQueryClient();
+  const key = useRequestKey();
+  const [form, setForm] = useState(formDefaults);
+  const [chosenIds, setChosen] = useState<string[]>([]);
+  const [reviewed, setReviewed] = useState<string | null>(null);
+  const [loadingMetadata, setLoadingMetadata] = useState(false);
+  const agreements = useQuery({
+    queryKey: [
+      ...intakeKeys(session.user.id),
+      sessionKey,
+      "agreements",
+      company.id,
+    ],
+    queryFn: ({ signal }) => intakeAgreements(session, company.id, signal),
+    enabled: online,
+    retry: false,
+  });
+  const upload = useMutation({
+    gcTime: 0,
+    retry: false,
+    networkMode: "always",
+    mutationFn: async ({
+      file,
+      clientId,
+    }: {
+      file: File;
+      clientId: string;
+    }) => {
+      if (
+        file.type !== "application/pdf" &&
+        !file.name.toLowerCase().endsWith(".pdf")
+      )
+        throw new Error("invalid_pdf");
+      return uploadDocument(file, {
+        scope: "personal",
+        kind: "material",
+        ownerId: session.user.id,
+        clientId,
+        expectedActor: session.user.id,
+        expectedSession: session,
+      });
+    },
+  });
+  const document = upload.isSuccess ? upload.data : undefined;
+  const chosen = agreements.isSuccess
+    ? agreements.data.filter(({ claim_id }) => chosenIds.includes(claim_id))
+    : [];
+  const first = chosen[0];
+  const accepted = chosen.reduce(
+    (sum, item) => sum + accountingCents(item.accepted_charge),
+    0n,
+  );
+  const total = accountingDecimal.safeParse(form.total);
+  const valid =
+    first &&
+    chosen.length === chosenIds.length &&
+    chosen.length <= 50 &&
+    chosen.every(({ currency }) => currency === first.currency) &&
+    form.number.trim().length > 0 &&
+    !/\p{Cc}/u.test(form.number.trim()) &&
+    issueDateSchema.safeParse(form.issued).success &&
+    issueDateSchema.safeParse(form.due).success &&
+    form.issued <= form.due &&
+    total.success &&
+    accountingCents(total.data) > 0n &&
+    (accountingCents(total.data) === accepted ||
+      form.difference.trim().length >= 5);
+  const payload =
+    valid && document?.status === "clean" && document.current_version_id
+      ? {
+          claim_ids: [...chosenIds].sort(),
+          number: form.number.trim(),
+          issued_on: form.issued,
+          due_on: form.due,
+          currency: first.currency,
+          total_amount: form.total,
+          document_version_id: document.current_version_id,
+          difference_reason: form.difference.trim(),
+        }
+      : null;
+  // Refreshes to accepted charge evidence invalidate the user's confirmation.
+  const signature = payload
+    ? JSON.stringify({ payload, accepted: accountingAmount(accepted) })
+    : null;
+  const submission = useMutation({
+    gcTime: 0,
+    retry: false,
+    networkMode: "always",
+    mutationFn: async () => {
+      if (!payload || !signature || reviewed !== signature)
+        throw new Error("intake_unreviewed");
+      return submitInvoiceIntake(
+        session,
+        company.id,
+        payload,
+        key.forInput(signature),
+      );
+    },
+    onSuccess() {
+      void client.invalidateQueries({ queryKey: intakeKeys(session.user.id) });
+      onSubmitted();
+    },
+  });
+  const saving = submission.isPending || upload.isPending || loadingMetadata;
+  const set = (name: keyof typeof formDefaults, value: string) => {
+    setReviewed(null);
+    setForm((previous) => ({ ...previous, [name]: value }));
+  };
+  return (
+    <Dialog
+      open
+      wide
+      onOpenChange={onClose}
+      closeDisabled={saving}
+      title={t("newSubmission")}
+      description={t("newDescription", { company: company.name })}
+    >
+      <form
+        className="stack"
+        onSubmit={(event) => {
+          event.preventDefault();
+          submission.mutate();
+        }}
+      >
+        <CustomerInvoiceMetadata
+          disabled={saving}
+          onLoading={(active) => {
+            setLoadingMetadata(active);
+            if (active) setReviewed(null);
+          }}
+          onLoad={(metadata) =>
+            setForm({
+              number: metadata.number,
+              issued: metadata.issued_on,
+              due: metadata.due_on,
+              total: metadata.total_amount,
+              difference: metadata.difference_reason ?? "",
+            })
+          }
+        />
+        <Field id={`${id}-number`} label={t("accounting:number")}>
+          <input
+            value={form.number}
+            onChange={(event) => set("number", event.target.value)}
+            required
+            maxLength={80}
+            disabled={saving}
+          />
+        </Field>
+        <div className="form-row">
+          <Field id={`${id}-issued`} label={t("accounting:issued")}>
+            <input
+              type="date"
+              value={form.issued}
+              onChange={(event) => set("issued", event.target.value)}
+              required
+              disabled={saving}
+            />
+          </Field>
+          <Field id={`${id}-due`} label={t("accounting:due")}>
+            <input
+              type="date"
+              value={form.due}
+              onChange={(event) => set("due", event.target.value)}
+              required
+              disabled={saving}
+            />
+          </Field>
+        </div>
+        <Field
+          id={`${id}-total`}
+          label={t("accounting:total")}
+          hint={t("accounting:amount")}
+        >
+          <input
+            inputMode="decimal"
+            value={form.total}
+            onChange={(event) => set("total", event.target.value)}
+            required
+            disabled={saving}
+          />
+        </Field>
+        <fieldset className="accounting-claims" disabled={saving}>
+          <legend>{t("agreements")}</legend>
+          {agreements.isPending && online && <Loading />}
+          {agreements.isError && (
+            <ErrorState retry={() => void agreements.refetch()} />
+          )}
+          {agreements.isSuccess &&
+            (!agreements.data.length ? (
+              <p>{t("noCandidates")}</p>
+            ) : (
+              agreements.data.map((item) => {
+                const selected = chosenIds.includes(item.claim_id);
+                return (
+                  <label className="accounting-pick" key={item.claim_id}>
+                    <input
+                      type="checkbox"
+                      checked={selected}
+                      disabled={
+                        !selected &&
+                        (chosenIds.length >= 50 ||
+                          Boolean(first && first.currency !== item.currency))
+                      }
+                      onChange={(event) => {
+                        setReviewed(null);
+                        setChosen((previous) =>
+                          event.target.checked
+                            ? [...previous, item.claim_id]
+                            : previous.filter(
+                                (claim) => claim !== item.claim_id,
+                              ),
+                        );
+                      }}
+                    />
+                    <span>
+                      {item.title}
+                      <small>
+                        <Amount
+                          value={item.accepted_charge}
+                          currency={item.currency}
+                        />
+                      </small>
+                    </span>
+                  </label>
+                );
+              })
+            ))}
+          {agreements.data?.length === 200 && (
+            <p className="accounting-hint">{t("candidateLimit")}</p>
+          )}
+        </fieldset>
+        {first && (
+          <p>
+            {t("accounting:accepted")}{" "}
+            <strong>
+              <Amount
+                value={accountingAmount(accepted)}
+                currency={first.currency}
+              />
+            </strong>
+          </p>
+        )}
+        <Field
+          id={`${id}-difference`}
+          label={t("accounting:difference")}
+          hint={t("accounting:differenceHint")}
+        >
+          <textarea
+            value={form.difference}
+            maxLength={1000}
+            onChange={(event) => set("difference", event.target.value)}
+            disabled={saving}
+          />
+        </Field>
+        <Field id={`${id}-file`} label={t("pdf")}>
+          <input
+            type="file"
+            accept="application/pdf,.pdf"
+            disabled={saving || !online}
+            onChange={(event) => {
+              const file = event.target.files?.[0];
+              event.target.value = "";
+              if (!file) return;
+              setReviewed(null);
+              upload.mutate({ file, clientId: crypto.randomUUID() });
+            }}
+          />
+        </Field>
+        {upload.isPending && <Loading />}
+        {document && <p>{document.original_name}</p>}
+        {upload.isError && <Notice kind="error">{t("invalidPdf")}</Notice>}
+        {upload.isError && upload.variables && (
+          <Button
+            type="button"
+            variant="secondary"
+            disabled={!online}
+            onClick={() => {
+              if (upload.variables) upload.mutate(upload.variables);
+            }}
+          >
+            {t("accounting:refresh")}
+          </Button>
+        )}
+        <label className="accounting-pick accounting-review">
+          <input
+            type="checkbox"
+            checked={signature !== null && reviewed === signature}
+            disabled={saving || !signature}
+            onChange={(event) =>
+              setReviewed(event.target.checked ? signature : null)
+            }
+          />
+          <span>{t("accounting:confirmDocument")}</span>
+        </label>
+        {!online && <Notice kind="error">{t("accounting:offline")}</Notice>}
+        {submission.isError && (
+          <Notice kind="error">{t("submissionError")}</Notice>
+        )}
+        <div className="page-actions">
+          <Button
+            type="submit"
+            disabled={!online || saving || !signature || reviewed !== signature}
+          >
+            {t("submit")}
+          </Button>
+        </div>
+      </form>
+    </Dialog>
+  );
+}
+
+function CompanyIntakeWorkspace({
+  session,
+  sessionKey,
+}: {
+  session: Session;
+  sessionKey: string;
+}) {
+  const { t } = useTranslation("companyInvoiceIntake");
+  const online = useOnline();
+  const id = useId();
+  const [selected, setSelected] = useState("");
+  const [formOpen, setFormOpen] = useState(false);
+  const [savedCompany, setSavedCompany] = useState<string | null>(null);
+  const companies = useQuery({
+    queryKey: [...intakeKeys(session.user.id), sessionKey, "memberships"],
+    queryFn: ({ signal }) => intakeCompanies(session, signal),
+    enabled: online,
+    retry: false,
+  });
+  const company = companies.isSuccess
+    ? (companies.data.find(({ id }) => id === selected) ??
+      (companies.data.length === 1 ? companies.data[0] : undefined))
+    : undefined;
+  const rows = useQuery({
+    queryKey: [
+      ...intakeKeys(session.user.id),
+      sessionKey,
+      "company",
+      company?.id,
+    ],
+    queryFn: ({ signal }) => {
+      if (!company) throw new Error("intake_company_required");
+      return invoiceIntakes(session, company.id, null, signal);
+    },
+    enabled: online && Boolean(company),
+    retry: false,
+  });
+  if (!online) return null;
+  return (
+    <section
+      id="company-invoice-intake"
+      className="accounting-panel stack"
+      aria-labelledby={id}
+    >
+      <div>
+        <h2 id={id}>{t("submissions")}</h2>
+        <p>{t("submitBasis")}</p>
+      </div>
+      {companies.isPending && <Loading />}
+      {companies.isError && (
+        <ErrorState retry={() => void companies.refetch()} />
+      )}
+      {companies.isSuccess && companies.data.length === 0 && (
+        <p className="accounting-hint">{t("noCompanies")}</p>
+      )}
+      {Boolean(companies.data && companies.data.length > 1) && (
+        <Field id={`${id}-company`} label={t("company")}>
+          <select
+            value={company?.id ?? ""}
+            onChange={(event) => {
+              setFormOpen(false);
+              setSelected(event.target.value);
+            }}
+          >
+            <option value="">{t("chooseCompany")}</option>
+            {companies.data?.map((item) => (
+              <option key={item.id} value={item.id}>
+                {item.name}
+              </option>
+            ))}
+          </select>
+        </Field>
+      )}
+      {company && (
+        <>
+          <div className="page-actions">
+            <Button
+              type="button"
+              onClick={() => {
+                setSavedCompany(null);
+                setFormOpen(true);
+              }}
+            >
+              <Plus size={16} aria-hidden="true" /> {t("newSubmission")}
+            </Button>
+          </div>
+          {savedCompany === company.id && <Notice>{t("submitted")}</Notice>}
+          {rows.isPending && <Loading />}
+          {rows.isError && <ErrorState retry={() => void rows.refetch()} />}
+          {rows.isSuccess && (
+            <InvoiceIntakeList items={rows.data} session={session} />
+          )}
+          {formOpen && (
+            <SubmissionDialog
+              key={company.id}
+              company={company}
+              session={session}
+              sessionKey={sessionKey}
+              onClose={() => setFormOpen(false)}
+              onSubmitted={() => {
+                setSavedCompany(company.id);
+                setFormOpen(false);
+              }}
+            />
+          )}
+        </>
+      )}
+    </section>
+  );
+}
+
+export function CompanyInvoiceIntake() {
+  const { session, key } = useIntakeSession();
+  return session ? (
+    <CompanyIntakeWorkspace key={key} session={session} sessionKey={key} />
+  ) : null;
+}
+
+function ReviewDialog({
+  row,
+  session,
+  onClose,
+  onDecision,
+}: {
+  row: IntakeRow;
+  session: Session;
+  onClose: () => void;
+  onDecision: (status: IntakeStatus) => void;
+}) {
+  const { t } = useTranslation(["companyInvoiceIntake", "accounting"]);
+  const online = useOnline();
+  const id = useId();
+  const key = useRequestKey();
+  const [reason, setReason] = useState("");
+  const [confirmed, setConfirmed] = useState(false);
+  const review = useMutation({
+    gcTime: 0,
+    retry: false,
+    networkMode: "always",
+    mutationFn: (decision: IntakeDecision) => {
+      const note = reason.trim();
+      if (decision === "approve" && (!confirmed || !row.document_version_id))
+        throw new Error("intake_unreviewed");
+      if (
+        (decision === "reject" || row.total_amount !== row.accepted_amount) &&
+        note.length < 5
+      )
+        throw new Error("intake_review_reason");
+      return decideInvoiceIntake(
+        session,
+        row,
+        decision,
+        note,
+        key.forInput(JSON.stringify([row.id, row.version, decision, note])),
+      );
+    },
+    onSuccess: (decision) => onDecision(decision.status),
+  });
+  const blocked = !online || review.isPending;
+  const stale =
+    typeof review.error === "object" &&
+    review.error !== null &&
+    "code" in review.error &&
+    ["40001", "PT409"].includes(String(review.error.code));
+  return (
+    <Dialog
+      open
+      wide
+      onOpenChange={onClose}
+      closeDisabled={review.isPending}
+      title={t("reviewInvoice", { number: row.number })}
+      description={t("reviewDescription", {
+        number: row.number,
+        company: row.organisation_name,
+      })}
+    >
+      <div className="stack">
+        <InvoiceDetails row={row} />
+        {row.agreements.length ? (
+          <details>
+            <summary>
+              {t("reviewAgreements", { count: row.agreements.length })}
+            </summary>
+            <ul className="accounting-credit-notes">
+              {row.agreements.map((agreement) => (
+                <li key={agreement.claim_id}>
+                  {agreement.title} ·{" "}
+                  <Amount
+                    value={agreement.accepted_charge}
+                    currency={row.currency}
+                  />
+                </li>
+              ))}
+            </ul>
+          </details>
+        ) : null}
+        <div>
+          <InvoiceEvidence row={row} session={session} />
+        </div>
+        <label className="accounting-pick accounting-review">
+          <input
+            type="checkbox"
+            checked={confirmed}
+            disabled={blocked || !row.document_version_id}
+            onChange={(event) => setConfirmed(event.target.checked)}
+          />
+          <span>{t("reviewConfirmation")}</span>
+        </label>
+        <Field id={`${id}-reason`} label={t("reason")} hint={t("reasonHint")}>
+          <textarea
+            value={reason}
+            onChange={(event) => setReason(event.target.value)}
+            maxLength={1000}
+            disabled={blocked}
+          />
+        </Field>
+        {review.isError && (
+          <Notice kind="error">{t(stale ? "changed" : "reviewError")}</Notice>
+        )}
+        <div className="page-actions">
+          <Button
+            type="button"
+            disabled={
+              blocked ||
+              stale ||
+              !confirmed ||
+              (row.total_amount !== row.accepted_amount &&
+                reason.trim().length < 5)
+            }
+            onClick={() => review.mutate("approve")}
+          >
+            {t("approve")}
+          </Button>
+          <Button
+            type="button"
+            variant="secondary"
+            disabled={blocked || stale || reason.trim().length < 5}
+            onClick={() => review.mutate("reject")}
+          >
+            {t("reject")}
+          </Button>
+        </div>
+      </div>
+    </Dialog>
+  );
+}
+
+function InvoiceReviewWorkspace({
+  session,
+  sessionKey,
+}: {
+  session: Session;
+  sessionKey: string;
+}) {
+  const { t } = useTranslation(["companyInvoiceIntake", "accounting"]);
+  const online = useOnline();
+  const id = useId();
+  const client = useQueryClient();
+  const [status, setStatus] = useState<IntakeStatus | null>("pending");
+  const [selected, setSelected] = useState<IntakeRow | null>(null);
+  const [decision, setDecision] = useState<IntakeStatus | null>(null);
+  const access = useQuery({
+    queryKey: [...intakeKeys(session.user.id), sessionKey, "review-access"],
+    queryFn: ({ signal }) => intakeReviewAccess(session, signal),
+    enabled: online,
+    retry: false,
+  });
+  const allowed =
+    access.isSuccess && access.data.can_review_company_invoice_intakes;
+  const rows = useQuery({
+    queryKey: [...intakeKeys(session.user.id), sessionKey, "review", status],
+    queryFn: ({ signal }) => invoiceIntakes(session, null, status, signal),
+    enabled: online && allowed,
+    retry: false,
+  });
+  return (
+    <>
+      <PageHeading title={t("reviewTitle")} description={t("reviewBasis")} />
+      {!online && <Notice kind="error">{t("accounting:offline")}</Notice>}
+      {online && access.isPending && <Loading />}
+      {online && access.isError && (
+        <ErrorState retry={() => void access.refetch()} />
+      )}
+      {online && access.isSuccess && !allowed && (
+        <Notice kind="error">{t("reviewUnavailable")}</Notice>
+      )}
+      {online && allowed && (
+        <section
+          id="company-invoice-review"
+          className="accounting-panel stack"
+          aria-label={t("submissions")}
+        >
+          <Field id={`${id}-status`} label={t("status")}>
+            <select
+              value={status ?? ""}
+              onChange={(event) =>
+                setStatus((event.target.value || null) as IntakeStatus | null)
+              }
+            >
+              <option value="">{t("all")}</option>
+              {intakeStatuses.map((value) => (
+                <option value={value} key={value}>
+                  {t(value)}
+                </option>
+              ))}
+            </select>
+          </Field>
+          {decision && (
+            <Notice>
+              {t(decision === "approved" ? "approvedNotice" : "rejectedNotice")}
+            </Notice>
+          )}
+          {rows.isPending && <Loading />}
+          {rows.isError && <ErrorState retry={() => void rows.refetch()} />}
+          {rows.isSuccess && (
+            <InvoiceIntakeList
+              items={rows.data}
+              session={session}
+              onReview={setSelected}
+            />
+          )}
+          {selected && rows.isSuccess && (
+            <ReviewDialog
+              key={selected.id}
+              session={session}
+              row={selected}
+              onClose={() => {
+                setSelected(null);
+                void rows.refetch();
+              }}
+              onDecision={(value) => {
+                setDecision(value);
+                setSelected(null);
+                void client.invalidateQueries({
+                  queryKey: intakeKeys(session.user.id),
+                });
+                void client.invalidateQueries({
+                  queryKey: accountingKeys.all(session.user.id),
+                });
+              }}
+            />
+          )}
+        </section>
+      )}
+    </>
+  );
+}
+
+/** Dedicated navigation entry for a scoped reviewer without the general accounting register. */
+export function CompanyInvoiceReviewPage() {
+  const { session, key } = useIntakeSession();
+  return session ? (
+    <InvoiceReviewWorkspace key={key} session={session} sessionKey={key} />
+  ) : null;
+}

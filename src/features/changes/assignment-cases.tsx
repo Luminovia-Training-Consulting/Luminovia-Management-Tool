@@ -127,12 +127,20 @@ export function AssignmentCaseActions({
   canManage,
   candidates,
   startCancellation,
+  onChooseCover,
+  coverLoading,
+  coverFailed,
+  retryCover,
 }: {
   actor: string;
   canTeach: boolean;
   canManage: boolean;
   candidates: ChangeCandidate[];
   startCancellation?: () => void;
+  onChooseCover: () => void;
+  coverLoading: boolean;
+  coverFailed: boolean;
+  retryCover: () => void;
 }) {
   const { t } = useTranslation("changes");
   const [action, setAction] = useState<CaseAction>();
@@ -159,24 +167,30 @@ export function AssignmentCaseActions({
             type="button"
             variant={action === choice ? "default" : "secondary"}
             aria-expanded={action === choice}
-            onClick={() =>
+            onClick={() => {
+              if (choice === "cover" && choice !== action) onChooseCover();
               setAction((previous) =>
                 previous === choice ? undefined : choice,
-              )
-            }
+              );
+            }}
           >
             {t(`case_${choice}`)}
           </Button>
         ))}
       </div>
-      {action && (
-        <AssignmentCasePicker
-          key={action}
-          actor={actor}
-          action={action}
-          candidates={candidates}
-        />
-      )}
+      {action &&
+        (action === "cover" && coverFailed ? (
+          <ErrorState retry={retryCover} />
+        ) : action === "cover" && coverLoading ? (
+          <Loading />
+        ) : (
+          <AssignmentCasePicker
+            key={action}
+            actor={actor}
+            action={action}
+            candidates={candidates}
+          />
+        ))}
     </>
   );
 }

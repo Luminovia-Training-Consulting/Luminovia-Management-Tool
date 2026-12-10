@@ -32,7 +32,10 @@ const portal = [
     `/chats\\?room=${uuid}(?:&message=${uuid})?|/(?:chats/)?forum\\?thread=${uuid}`,
   ),
   exact(
-    `/announcements\\?revision=${uuid}|/delivery\\?session=${uuid}|/admin/assignments\\?view=appeals`,
+    `/announcements\\?revision=${uuid}|/delivery\\?session=${uuid}|/admin/assignments(?:\\?view=(?:appeals|jobs|training-import)|\\?create=job)?`,
+  ),
+  exact(
+    `/enquiries|/changes|/admin/(?:operations|assignment-customer|deletions|finance/incoming|platform/lms)|/workbench(?:\\?(?:task|escalation)=${uuid})?`,
   ),
   exact(
     `/lms\\?view=classes(?:&company=${uuid})?(?:&class=${uuid}(?:#company-class-roster)?)?`,

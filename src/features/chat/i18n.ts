@@ -21,9 +21,10 @@ const pairs: Record<string, [string, string]> = {
     "Chat export and import",
   ],
   transferDescription: [
-    "Lade bis zu 500 der neuesten sichtbaren Nachrichten als JSON herunter. Anhänge bleiben im Chat.",
-    "Download up to 500 of the latest visible messages as JSON. Attachments stay in the chat.",
+    "Lade sichtbare Nachrichten als JSON herunter oder verwalte private Chatarchive. Anhänge bleiben im Chat.",
+    "Download visible messages as JSON or manage private chat archives. Attachments stay in the chat.",
   ],
+  transferArchives: ["Chatarchive", "Chat archives"],
   transferDownload: ["Verlauf herunterladen", "Download history"],
   transferDownloadOlder: [
     "Ältere Nachrichten herunterladen",

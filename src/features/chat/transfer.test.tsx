@@ -310,3 +310,292 @@ it("disposes an in-flight dialog when the same room and actor get a new native s
   await act(async () => finish({ data: transcript(true), error: null }));
   expect(save).not.toHaveBeenCalled();
 });
+
+const archiveRoom = "1779e51f-a884-43e8-a4c1-30b1f15997d5";
+const savedArchiveId = "cc7d1fc9-bcab-42f3-9551-e7d28dbce9e9";
+const original = {
+  id: cursor,
+  sender_name: "Fiktive Dozentin",
+  created_at: timestamp,
+  edited_at: null,
+  body: "Fiktive archivierte Nachricht",
+  reply_to_id: null,
+  reactions: [{ emoji: "👍", count: 2 }],
+  attachment: {
+    name: "beispiel.pdf",
+    size_bytes: 83,
+    mime_type: "application/pdf",
+  },
+};
+const archive = {
+  format: "luminovia.chat.archive",
+  version: 1,
+  exported_at: timestamp,
+  room: { id: archiveRoom, kind: "dm", title: "Beispielkontakt" },
+  messages: [original],
+  proof: `chat-hmac-v1:${"c".repeat(64)}`,
+};
+const summary = {
+  id: savedArchiveId,
+  message_count: 1,
+  source: "portal",
+  source_exported_at: timestamp,
+  imported_at: timestamp,
+};
+
+function archiveFile(contents: unknown) {
+  const text = JSON.stringify(contents);
+  return withFileText(
+    new File([text], "beispiel.json", { type: "application/json" }),
+    text,
+  );
+}
+
+function withFileText(file: File, data: string) {
+  Object.defineProperty(file, "text", { value: async () => data });
+  return file;
+}
+
+async function openArchiveTools(
+  user: ReturnType<typeof userEvent.setup>,
+  roomId = archiveRoom,
+) {
+  const view = render(<ChatTransfer actor="actor-a" roomId={roomId} />);
+  await user.click(screen.getByRole("button", { name: "Chat-Export" }));
+  await user.click(screen.getByRole("button", { name: "Chatarchive" }));
+  await screen.findByRole("button", { name: "Chat-Archiv herunterladen" });
+  return view;
+}
+
+function blobText(blob: Blob) {
+  return new Promise<string>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = reject;
+    reader.onload = () => resolve(String(reader.result));
+    reader.readAsText(blob);
+  });
+}
+
+it("reimports the exported archive without sending and can show and remove the private copy", async () => {
+  const user = userEvent.setup();
+  let attempts = 0;
+  rpc.mockImplementation(async (name, args) => {
+    if (name === "export_chat_archive") return { data: archive, error: null };
+    if (name === "import_chat_archive") {
+      if (args.p_apply && ++attempts === 1)
+        return { data: null, error: { code: "08006" } };
+      return {
+        data: {
+          archive_id: args.p_apply ? savedArchiveId : null,
+          applied: args.p_apply,
+          duplicate: false,
+          message_count: 1,
+          source: "portal",
+          source_exported_at: timestamp,
+        },
+        error: null,
+      };
+    }
+    if (name === "list_chat_archives")
+      return { data: { items: [summary] }, error: null };
+    if (name === "read_chat_archive")
+      return {
+        data: {
+          archive: summary,
+          messages: [{ ...original, position: 1 }],
+          next_before_position: args.p_before_position === null ? 1 : null,
+        },
+        error: null,
+      };
+    if (name === "delete_chat_archive")
+      return { data: { deleted: true }, error: null };
+    throw new Error("unexpected_chat_write");
+  });
+  await openArchiveTools(user);
+  await user.click(
+    screen.getByRole("button", { name: "Chat-Archiv herunterladen" }),
+  );
+  await screen.findByText("Chat-Archiv heruntergeladen.");
+  const [[blob, name]] = save.mock.calls;
+  expect(name).toBe("luminovia-chat-archive-2026-12-09.json");
+  const text = await blobText(blob);
+  expect(JSON.parse(text)).toEqual(archive);
+  const savedFile = withFileText(
+    new File([blob], name, { type: "application/json" }),
+    text,
+  );
+  await user.upload(
+    screen.getByLabelText("JSON-Datei für das Chat-Archiv"),
+    savedFile,
+  );
+  const confirm = await screen.findByRole("button", {
+    name: "Privat im Archiv speichern",
+  });
+  const [preview] = rpc.mock.calls.filter(
+    ([operation]) => operation === "import_chat_archive",
+  );
+  expect(preview[1]).toMatchObject({
+    p_room_id: archiveRoom,
+    p_archive: archive,
+    p_apply: false,
+  });
+  await user.click(confirm);
+  await screen.findByText(
+    "Die Aktion konnte nicht bestätigt werden. Versuche es erneut.",
+  );
+  await user.click(confirm);
+  await screen.findByText("Privates Archiv gespeichert.");
+  expect(
+    rpc.mock.calls.filter(([operation]) => operation === "import_chat_archive"),
+  ).toEqual([
+    preview,
+    ["import_chat_archive", { ...preview[1], p_apply: true }],
+    ["import_chat_archive", { ...preview[1], p_apply: true }],
+  ]);
+  expect(
+    rpc.mock.calls.some(([operation]) => /send|draft/.test(operation)),
+  ).toBe(false);
+  await user.click(
+    screen.getByRole("button", { name: "Meine gespeicherten Archive" }),
+  );
+  await user.click(
+    await screen.findByRole("button", { name: /Archiv vom .+ öffnen/ }),
+  );
+  expect(await screen.findByText(original.body)).toBeVisible();
+  expect(
+    screen.getByText(`Archivierter Name: ${original.sender_name}`),
+  ).toBeVisible();
+  expect(screen.getByText("Anhang im Chat: beispiel.pdf")).toBeVisible();
+  expect(screen.queryByRole("link", { name: /beispiel.pdf/ })).toBeNull();
+  expect(
+    await screen.findByRole("heading", { name: /Archiv vom/ }),
+  ).toHaveFocus();
+  await user.click(
+    screen.getByRole("button", { name: "Ältere Archivnachrichten" }),
+  );
+  await screen.findByRole("button", { name: "Neueste Archivnachrichten" });
+  expect(rpc).toHaveBeenLastCalledWith("read_chat_archive", {
+    p_room_id: archiveRoom,
+    p_archive_id: savedArchiveId,
+    p_before_position: 1,
+  });
+  await user.click(
+    screen.getByRole("button", { name: "Privates Archiv entfernen" }),
+  );
+  expect(
+    rpc.mock.calls.some(([operation]) => operation === "delete_chat_archive"),
+  ).toBe(false);
+  await user.click(
+    screen.getByRole("button", { name: "Gespeichertes Archiv entfernen" }),
+  );
+  await screen.findByText("Privates Archiv entfernt.");
+  expect(screen.queryByText(original.body)).toBeNull();
+  expect(rpc).toHaveBeenLastCalledWith("delete_chat_archive", {
+    p_room_id: archiveRoom,
+    p_archive_id: savedArchiveId,
+  });
+});
+
+it("does not preview a different room's archive or a sendable draft", async () => {
+  const user = userEvent.setup();
+  await openArchiveTools(user);
+  const input = screen.getByLabelText("JSON-Datei für das Chat-Archiv");
+  await user.upload(
+    input,
+    archiveFile({ ...archive, room: { ...archive.room, id: cursor } }),
+  );
+  await screen.findByText(
+    "Die Datei ist leer, ungültig oder stammt aus einem anderen Chat.",
+  );
+  await user.upload(input, archiveFile(document));
+  await screen.findByText(
+    "Die Datei ist leer, ungültig oder stammt aus einem anderen Chat.",
+  );
+  expect(rpc).not.toHaveBeenCalled();
+});
+
+it("passes a legacy history page to the server for provenance review", async () => {
+  const user = userEvent.setup();
+  const legacy = {
+    ...transcript(false),
+    messages: [
+      {
+        sender_name: original.sender_name,
+        body: original.body,
+        created_at: timestamp,
+        edited_at: null,
+      },
+    ],
+  };
+  rpc.mockResolvedValue({
+    data: {
+      archive_id: null,
+      applied: false,
+      duplicate: false,
+      message_count: 1,
+      source: "legacy",
+      source_exported_at: timestamp,
+    },
+    error: null,
+  });
+  await openArchiveTools(user);
+  await user.upload(
+    screen.getByLabelText("JSON-Datei für das Chat-Archiv"),
+    archiveFile(legacy),
+  );
+  expect(await screen.findByText(/Herkunft der Datei ungeprüft/)).toBeVisible();
+  expect(rpc).toHaveBeenCalledExactlyOnceWith("import_chat_archive", {
+    p_room_id: archiveRoom,
+    p_archive: legacy,
+    p_request_id: expect.any(String),
+    p_apply: false,
+  });
+});
+
+it("does not release an archive download into a different authentication session", async () => {
+  const user = userEvent.setup();
+  rpc.mockImplementation(async () => {
+    auth.native = session("actor-a", otherSessionId);
+    return { data: archive, error: null };
+  });
+  await openArchiveTools(user);
+  await user.click(
+    screen.getByRole("button", { name: "Chat-Archiv herunterladen" }),
+  );
+  await screen.findByText(
+    "Du hast für diese Aktion keinen Zugriff auf den Chat.",
+  );
+  expect(save).not.toHaveBeenCalled();
+  expect(header).toHaveBeenCalledExactlyOnceWith(
+    "Authorization",
+    `Bearer ${initiating.access_token}`,
+  );
+});
+
+it("can reopen an already saved file whose archived messages have since expired", async () => {
+  const user = userEvent.setup();
+  rpc.mockImplementation(async (_name, args) => ({
+    data: {
+      archive_id: savedArchiveId,
+      applied: args.p_apply,
+      duplicate: true,
+      message_count: 0,
+      source: "portal",
+      source_exported_at: timestamp,
+    },
+    error: null,
+  }));
+  await openArchiveTools(user);
+  await user.upload(
+    screen.getByLabelText("JSON-Datei für das Chat-Archiv"),
+    archiveFile(archive),
+  );
+  expect(await screen.findByText("0 archivierte Nachrichten")).toBeVisible();
+  await user.click(
+    screen.getByRole("button", { name: "Privat im Archiv speichern" }),
+  );
+  await screen.findByText(
+    "Diese Datei ist bereits in deinem Archiv gespeichert.",
+  );
+  expect(rpc.mock.calls.map(([, args]) => args.p_apply)).toEqual([false, true]);
+});

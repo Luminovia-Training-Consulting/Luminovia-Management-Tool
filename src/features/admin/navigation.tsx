@@ -22,6 +22,7 @@ import {
   type AdministrationArea,
 } from "./navigation-links";
 import { useAuth } from "../auth/auth-context";
+import { useInternalLmsAvailability } from "../learning/platform-lms-access";
 import "../deletions/i18n";
 import {
   permissionsQuery,
@@ -55,6 +56,7 @@ export function AdminNavigation() {
   const permissions = useQuery(permissionsQuery(actor));
   const roles = useQuery(userRolesQuery(actor));
   const profile = useQuery(profileQuery(actor));
+  const lmsAvailable = useInternalLmsAvailability();
   const { pathname } = useLocation();
   const [params] = useSearchParams();
   const failed = permissions.isError || roles.isError || profile.isError;
@@ -62,6 +64,7 @@ export function AdminNavigation() {
     roles.data,
     permissions.data,
     profile.data?.active === true && !failed,
+    lmsAvailable !== false,
   );
   // Match the same decoded URL and path variants as the router that mounts the page.
   const matches = (path: string) => Boolean(matchRoutes([{ path }], pathname));
@@ -88,7 +91,7 @@ export function AdminNavigation() {
   };
   const legacyAssignment = overview && isAssignmentRequest(params);
   const areaLinks = Object.entries(administrationAreas).filter(([area]) =>
-    links.some((entry) => entry.area === area && entry.placement !== "legacy"),
+    links.some((entry) => entry.area === area),
   );
 
   // Mount administrative routes only for the capabilities used to advertise
@@ -111,10 +114,7 @@ export function AdminNavigation() {
         : current ||
           areaLinks.some(([, { to }]) => matches(to)) ||
           (matches("/admin/people") &&
-            links.some(({ to }) => to === "/people")) ||
-          (matches("/admin/deletions") &&
-            roles.data?.some((role) => role === "admin" || role === "owner") &&
-            links.some(({ to }) => to === "/admin/accounts"));
+            links.some(({ to }) => to === "/people"));
     if (!allowed) return <PageNotFound />;
   }
 
@@ -170,13 +170,9 @@ export function AdministrationSection({ area }: { area?: AdministrationArea }) {
   if (failed) return <ErrorState retry={retry} />;
   if (pending) return <Loading />;
   const items = area
-    ? links.filter((item) => item.area === area && item.placement !== "legacy")
+    ? links.filter((item) => item.area === area)
     : Object.entries(administrationAreas)
-        .filter(([key]) =>
-          links.some(
-            (item) => item.area === key && item.placement !== "legacy",
-          ),
-        )
+        .filter(([key]) => links.some((item) => item.area === key))
         .map(([, item]) => item);
   const danger = items.filter(
     (item) => "placement" in item && item.placement === "danger",
@@ -235,7 +231,10 @@ export function AdministrationSection({ area }: { area?: AdministrationArea }) {
       />
       {destinations.length > 0 && destinationList(title, destinations)}
       {danger.length > 0 && (
-        <section className="mt-8" aria-labelledby="admin-danger-heading">
+        <section
+          className="mt-8 admin-danger-zone"
+          aria-labelledby="admin-danger-heading"
+        >
           <h2 id="admin-danger-heading">{t("adminDangerZone")}</h2>
           {destinationList(t("adminDangerZone"), danger)}
         </section>

@@ -140,6 +140,16 @@ const AssignmentCustomerSettingsPage = lazy(() =>
     default: module.AssignmentCustomerSettingsPage,
   })),
 );
+const CompanyInvoiceReviewPage = lazy(() =>
+  import("../features/accounting/company-invoice-intake").then((module) => ({
+    default: module.CompanyInvoiceReviewPage,
+  })),
+);
+const PlatformLmsSettingsPage = lazy(() =>
+  import("../features/admin/platform-lms-settings").then((module) => ({
+    default: module.PlatformLmsSettings,
+  })),
+);
 const AdminMailPage = lazy(() =>
   import("../features/admin/mail").then((module) => ({
     default: module.AdminMailPage,
@@ -493,14 +503,9 @@ export default function PortalRoutes() {
             path="replacements"
             element={<Navigate to="/jobs" replace />}
           />
-          <Route element={<PortalAudience area="enquiries" />}>
-            <Route path="enquiries" element={<EnquiriesPage />} />
-            <Route path="enquiries/:id" element={<EnquiriesPage />} />
-          </Route>
           <Route element={<PortalAudience area="learning" />}>
             <Route path="learning" element={<LearningHubPage />} />
           </Route>
-          <Route path="workbench" element={<CourseCloseoutFollowupRoute />} />
           <Route
             path="timesheets"
             element={<Navigate to="/finance" replace />}
@@ -619,6 +624,11 @@ export default function PortalRoutes() {
             <Route path="control-center" element={<ControlCenterRoute />} />
             <Route path="topics" element={<TaxonomyPage />} />
             <Route path="contracts" element={<LegacyContractsRoute />} />
+            <Route element={<PortalAudience area="enquiries" />}>
+              <Route path="enquiries" element={<EnquiriesPage />} />
+              <Route path="enquiries/:id" element={<EnquiriesPage />} />
+            </Route>
+            <Route path="workbench" element={<CourseCloseoutFollowupRoute />} />
             <Route path="changes" element={<ChangeRequestsPage />} />
             <Route path="changes/:id" element={<ChangeRequestsPage />} />
             <Route path="admin">
@@ -636,6 +646,10 @@ export default function PortalRoutes() {
                 element={<AdministrationSection area="platform" />}
               />
               <Route path="platform/json" element={<PlatformJsonRoute />} />
+              <Route
+                path="platform/lms"
+                element={<PlatformLmsSettingsRoute />}
+              />
               <Route
                 path="platform/support"
                 element={<SupportDeskPage staff />}
@@ -660,6 +674,10 @@ export default function PortalRoutes() {
                 <Route
                   path="accounting"
                   element={<AccountingPage key="staff" scope="staff" />}
+                />
+                <Route
+                  path="incoming"
+                  element={<CompanyInvoiceReviewRoute />}
                 />
                 <Route
                   path="exports"
@@ -688,7 +706,7 @@ export default function PortalRoutes() {
                 path="contracts"
                 element={<ContractsPage key="staff" scope="staff" />}
               />
-              <Route path="mail" element={<AdminMailPage />} />
+              <Route path="mail" element={<AdminMailRoute />} />
               <Route
                 path="assignment-customer"
                 element={<AssignmentCustomerSettingsPage />}
@@ -742,6 +760,31 @@ function CourseCloseoutFollowupRoute() {
   ) : (
     <Notice>{t("offline")}</Notice>
   );
+}
+
+/** Use the current private permission scope before loading invoice review. */
+function CompanyInvoiceReviewRoute() {
+  const online = useOnline();
+  const { t } = useTranslation();
+  return online ? (
+    <CompanyInvoiceReviewPage />
+  ) : (
+    <Notice>{t("offline")}</Notice>
+  );
+}
+
+/** Platform LMS settings must always reflect the live installation. */
+function PlatformLmsSettingsRoute() {
+  const online = useOnline();
+  const { t } = useTranslation();
+  return online ? <PlatformLmsSettingsPage /> : <Notice>{t("offline")}</Notice>;
+}
+
+/** Mail administration requires a live connection for configuration and diagnostics. */
+function AdminMailRoute() {
+  const online = useOnline();
+  const { t } = useTranslation();
+  return online ? <AdminMailPage /> : <Notice>{t("offline")}</Notice>;
 }
 
 /** Keep the offline shell available without loading online-only management code. */

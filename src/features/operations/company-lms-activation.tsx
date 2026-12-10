@@ -6,6 +6,7 @@ import { useTranslation } from "react-i18next";
 import { companyLmsActivationSchema } from "./company-premium-schema";
 import { ErrorState, Loading, Notice } from "../../components/common";
 import { Button } from "../../components/ui/button";
+import { useInternalLmsAvailability } from "../learning/platform-lms-access";
 import { db } from "../../lib/supabase";
 import { useOnline, requireOnline } from "../../lib/online";
 import { isDatabasePermissionDenied } from "../../lib/database-errors";
@@ -31,6 +32,7 @@ export function CompanyLmsActivation({
   const { t } = useTranslation("operations");
   const heading = useId();
   const online = useOnline();
+  const lmsAvailable = useInternalLmsAvailability() !== false;
   const cache = useQueryClient();
   const queryKey = [
     "operations",
@@ -40,7 +42,7 @@ export function CompanyLmsActivation({
   ];
   const status = useQuery({
     queryKey,
-    enabled: online,
+    enabled: online && lmsAvailable,
     refetchOnMount: "always",
     queryFn: async () => {
       const { data, error } = await db().rpc("company_lms_activation", {
@@ -75,6 +77,7 @@ export function CompanyLmsActivation({
       void status.refetch();
     },
   });
+  if (!lmsAvailable) return null;
   const state = status.data;
   const denied = status.isError && isDatabasePermissionDenied(status.error);
   if (denied && !entitlement) return null;

@@ -30,6 +30,7 @@ import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import "../learning/i18n";
 import "./course-json-transfer-i18n";
 import { courseWorkspaceEntitlementQuery } from "../learning/api";
+import { useInternalLmsAvailability } from "../learning/platform-lms-access";
 import { ResourceComments } from "../comments/comments";
 import { CourseOrderOffer } from "./course-order-offer";
 import { CourseJsonViewButton } from "./course-json-view";
@@ -410,7 +411,6 @@ export function CoursesPage() {
   // Lecturers use the directories to enrich cards. Course content and access
   // still depend on the authorized runs and templates queries.
   const optionalRunDirectories = teachingCourseList && !companyViewer;
-  const canOpenMaterials = canOpenPortalMaterials(roles.data, permissions.data);
   const ownCompanies = useQuery({
     ...clientOrganisationsQuery(actor),
     enabled: scopeReady && Boolean(companyViewer),
@@ -423,6 +423,9 @@ export function CoursesPage() {
     );
   const client = useQueryClient();
   const online = useOnline();
+  const allowLms = useInternalLmsAvailability() !== false;
+  const canOpenMaterials =
+    allowLms && canOpenPortalMaterials(roles.data, permissions.data);
   const [search, setSearch] = useState("");
   const [planningOpen, setPlanningOpen] = useState(false);
   const searchField = useRef<HTMLInputElement>(null);
@@ -862,6 +865,25 @@ export function CoursesPage() {
     detail.course_sessions.length > 0 &&
     (detail.jobs?.length ?? 0) <= 1 &&
     !detail.jobs?.some(hasConfirmedAssignment);
+  const canCorrectLiveAssignment =
+    online &&
+    portalInternalEdition &&
+    canPrepareOffer &&
+    roles.isSuccess &&
+    hasCourseJsonTransferRole(roles.data);
+  // The direct transaction edits one confirmed assignment. Coordinated runs
+  // keep their per-assignment review in the staffing section.
+  const directAssignment = (run: CourseRun | null | undefined) => {
+    const job = run?.jobs?.length === 1 ? run.jobs[0] : undefined;
+    return canCorrectLiveAssignment &&
+      run &&
+      !run.archived_at &&
+      job &&
+      hasConfirmedAssignment(job)
+      ? job
+      : undefined;
+  };
+  const detailAssignment = directAssignment(detail);
   // Source-bound runs own a single native offer. Leave multi-offer courses on their regular path.
   const possibleTrainingBlockJob =
     detail?.jobs?.length === 1 ? detail.jobs[0].id : "";
@@ -892,6 +914,7 @@ export function CoursesPage() {
     runEdit !== undefined
       ? runEdit
       : runs.data?.find((run) => run.id === editId && !run.archived_at);
+  const editedAssignment = directAssignment(editedRun);
   const closeRunEditor = () => {
     setConfirmRunClose(false);
     setRunEdit(undefined);
@@ -920,8 +943,14 @@ export function CoursesPage() {
     }) > 0;
   const workspaceEntitlement = useQuery({
     ...courseWorkspaceEntitlementQuery(actor, detail?.id ?? ""),
-    enabled: Boolean(detail && !detail.archived_at),
+    enabled: online && Boolean(detail && !detail.archived_at),
   });
+  const showsCollaboration =
+    online &&
+    allowLms &&
+    !detail?.archived_at &&
+    workspaceEntitlement.isSuccess &&
+    workspaceEntitlement.data.lms_enabled === true;
   const templateId = params.get("template");
   const libraryDetail = companyLibrary.data?.find(
     (template) => template.id === templateId && canManageTemplate(template),
@@ -957,6 +986,19 @@ export function CoursesPage() {
   const reviewSchedule = (run: CourseRun) => {
     editRun(run, "schedule");
   };
+  function assignmentCorrection(jobId: string) {
+    return (
+      <Suspense fallback={<Loading />}>
+        <RecordPlanningTool
+          session={session!}
+          kind="job"
+          id={jobId}
+          showForm
+          label={t("courseOrderCorrectScheduleOrFee")}
+        />
+      </Suspense>
+    );
+  }
   const templateRunAction = t("createRunFromTemplate");
   const planRun = (templateId: string) => {
     // Keep the validated template in the URL until the first acknowledged save.
@@ -1632,6 +1674,7 @@ export function CoursesPage() {
                       }
                       canManageOffers={canPrepareOffer}
                       companyOnly={canImportCompanyJson}
+                      preferredOrganisationId={company}
                       routeOpen={courseJsonImportRoute}
                       onRouteClose={dismissJsonImportRoute}
                     />
@@ -2487,6 +2530,7 @@ export function CoursesPage() {
         )}
       </Dialog>
       <Dialog
+        wide
         open={mayOpenTemplateEditor && templateEdit !== undefined}
         onOpenChange={(open) => {
           if (!open) setTemplateEdit(undefined);
@@ -2613,6 +2657,7 @@ export function CoursesPage() {
         onClose={closeCreator}
       />
       <Dialog
+        wide
         open={
           mayOpenRunEditor &&
           (editedRun !== undefined || Boolean(calendarPlan && !creatorRoute))
@@ -2630,6 +2675,11 @@ export function CoursesPage() {
             : t("createRunDraftDescription")
         }
       >
+        {editedAssignment && (
+          <div className="course-editor-quick-actions">
+            {assignmentCorrection(editedAssignment.id)}
+          </div>
+        )}
         <Suspense fallback={<Loading />}>
           <RunForm
             key={
@@ -2660,6 +2710,7 @@ export function CoursesPage() {
                 : focusTarget
             }
             canPrepareOffer={canPrepareOffer}
+            preferDirectAssignment={Boolean(editedAssignment)}
             onBusy={setRunSaving}
             onEditDirtyChange={editedRun ? setRunEditDirty : undefined}
             onDone={(result, offerRun, savedId) => {
@@ -2939,80 +2990,39 @@ export function CoursesPage() {
                 {[detail.venue, detail.time_zone].filter(Boolean).join(" · ")}
               </span>
             </p>
-            <div className="page-actions course-record-actions">
-              {canEditDetail && (
-                <Button
-                  disabled={!online || readCompanyDraft.isPending}
-                  onClick={() => editRun(detail)}
-                >
-                  {t("edit")}
-                </Button>
-              )}
-              {online && canTransferJson && session && (
-                <CourseActionDisclosure
-                  label={t("courseJsonTransfer:courseData")}
-                >
-                  <Suspense fallback={null}>
-                    <CourseJsonExportTool
-                      key={detail.id}
-                      session={session}
-                      title={detailTemplate?.title ?? t("courses")}
-                      runId={detail.id}
-                    />
-                    <RecordPlanningTool
-                      session={session}
-                      kind="course_run"
-                      id={detail.id}
-                    />
-                  </Suspense>
-                </CourseActionDisclosure>
-              )}
-              {!canTransferJson && workspaceEntitlement.isSuccess && (
-                <CourseJsonViewButton run={detail.id} />
-              )}
-              {canEditDetail &&
-                detailTemplate &&
-                !detailTemplate.archived_at &&
-                canEditTemplate(detailTemplate) && (
+            <div className="course-record-actions">
+              <div className="course-record-primary">
+                {canEditDetail && (
                   <Button
-                    variant="secondary"
-                    disabled={!online}
-                    onClick={() => setTemplateEdit(detailTemplate)}
+                    disabled={!online || readCompanyDraft.isPending}
+                    onClick={() => editRun(detail)}
                   >
-                    {t("courseEditLinkedTemplate")}
+                    {t("edit")}
                   </Button>
                 )}
-              {manage ? (
-                <CourseActionDisclosure>
-                  {!trainingBlock &&
-                  detail.jobs?.length &&
-                  !detail.jobs.some(({ status }) => status === "draft") &&
-                  scheduledCourseSummary(detail.course_sessions, courseNow)
-                    .phase === "upcoming"
-                    ? marketplaceAction(detail, true)
-                    : null}
-                  {manageRunActions(detail, detailTemplate)}
-                </CourseActionDisclosure>
-              ) : canEditCompanyDraft ? (
-                <PermanentDeleteAction
-                  shortLabel
-                  kind="course_run"
-                  id={detail.id}
-                  label={detailTemplate?.title ?? t("courses")}
-                  linkedJobs={detail.jobs}
-                />
-              ) : null}
-            </div>
-            {companyViewer &&
-              readCompanyDraft.isError &&
-              readCompanyDraft.variables?.id === detail.id && (
-                <Notice kind="error">{t("companyDraftReadError")}</Notice>
-              )}
-            {!detail.archived_at && (
-              <div className="page-actions">
-                {workspaceEntitlement.isPending ? (
-                  <Loading />
-                ) : workspaceEntitlement.isSuccess ? (
+                {detailAssignment && assignmentCorrection(detailAssignment.id)}
+                {canEditDetailSchedule && (
+                  <Button
+                    variant="secondary"
+                    disabled={!online || readCompanyDraft.isPending}
+                    onClick={() => reviewSchedule(detail)}
+                  >
+                    {t("courseEditTeachingDates")}
+                  </Button>
+                )}
+                {canEditDetail &&
+                  detailTemplate &&
+                  !detailTemplate.archived_at &&
+                  canEditTemplate(detailTemplate) && (
+                    <Button
+                      variant="secondary"
+                      disabled={!online}
+                      onClick={() => setTemplateEdit(detailTemplate)}
+                    >
+                      {t("courseEditLinkedTemplate")}
+                    </Button>
+                  )}
+                {showsCollaboration && (
                   <>
                     <Button asChild variant="secondary">
                       <Link to={`/courses/${detail.id}/workspace`}>
@@ -3031,29 +3041,68 @@ export function CoursesPage() {
                           </Link>
                         </Button>
                       )}
-                    {!workspaceEntitlement.data.lms_enabled && (
-                      <span className="badge">
-                        {t("learning:premiumOffCourseBadge")}
-                      </span>
-                    )}
                   </>
-                ) : (
-                  <Notice>{t("workspaceUnavailable")}</Notice>
                 )}
               </div>
-            )}
+              <div className="course-record-tools">
+                {online && canTransferJson && session && (
+                  <CourseActionDisclosure
+                    label={t("courseJsonTransfer:courseData")}
+                  >
+                    <Suspense fallback={null}>
+                      <CourseJsonExportTool
+                        key={detail.id}
+                        session={session}
+                        title={detailTemplate?.title ?? t("courses")}
+                        runId={detail.id}
+                      />
+                      <RecordPlanningTool
+                        session={session}
+                        kind="course_run"
+                        id={detail.id}
+                      />
+                    </Suspense>
+                  </CourseActionDisclosure>
+                )}
+                {!canTransferJson && workspaceEntitlement.isSuccess && (
+                  <CourseJsonViewButton run={detail.id} />
+                )}
+                {(manage || canEditCompanyDraft) && (
+                  <CourseActionDisclosure>
+                    {manage ? (
+                      <>
+                        {!trainingBlock &&
+                        detail.jobs?.length &&
+                        !detail.jobs.some(({ status }) => status === "draft") &&
+                        scheduledCourseSummary(
+                          detail.course_sessions,
+                          courseNow,
+                        ).phase === "upcoming"
+                          ? marketplaceAction(detail, true)
+                          : null}
+                        {manageRunActions(detail, detailTemplate)}
+                      </>
+                    ) : (
+                      <PermanentDeleteAction
+                        shortLabel
+                        kind="course_run"
+                        id={detail.id}
+                        label={detailTemplate?.title ?? t("courses")}
+                        linkedJobs={detail.jobs}
+                      />
+                    )}
+                  </CourseActionDisclosure>
+                )}
+              </div>
+            </div>
+            {companyViewer &&
+              readCompanyDraft.isError &&
+              readCompanyDraft.variables?.id === detail.id && (
+                <Notice kind="error">{t("companyDraftReadError")}</Notice>
+              )}
             <div className="course-record-overview">
               <div className="course-record-schedule">
                 <h3>{t("courseTimeline")}</h3>
-                {canEditDetailSchedule && (
-                  <Button
-                    variant="secondary"
-                    disabled={!online || readCompanyDraft.isPending}
-                    onClick={() => reviewSchedule(detail)}
-                  >
-                    {t("courseEditTeachingDates")}
-                  </Button>
-                )}
                 <CourseTimeline
                   sessions={detail.course_sessions}
                   history={
@@ -3087,30 +3136,43 @@ export function CoursesPage() {
                   className="session-list"
                 />
               </div>
-              <details open className="course-description-panel">
-                <summary>{t("courseOrderCourseDetails")}</summary>
-                {detailTemplate?.description && (
-                  <p className="preserve-text">{detailTemplate.description}</p>
-                )}
-                <h3>{t("syllabus")}</h3>
-                <p className="preserve-text">
-                  {detailTemplate?.syllabus || "—"}
-                </p>
-                {detail.teaching_language && (
-                  <p>
-                    <strong>{t("teachingLanguage")}</strong>{" "}
-                    {t(
-                      detail.teaching_language === "de"
-                        ? "teachingLanguageGerman"
-                        : "teachingLanguageEnglish",
-                    )}
-                  </p>
-                )}
-                <h3>{t("prerequisites")}</h3>
-                <p className="preserve-text">
-                  {detailTemplate?.prerequisites || "—"}
-                </p>
-              </details>
+              {(detailTemplate?.description?.trim() ||
+                detailTemplate?.syllabus?.trim() ||
+                detailTemplate?.prerequisites?.trim() ||
+                detail.teaching_language) && (
+                <section className="course-description-panel">
+                  <h3>{t("courseOrderCourseDetails")}</h3>
+                  {detailTemplate?.description?.trim() && (
+                    <p className="preserve-text">
+                      {detailTemplate.description}
+                    </p>
+                  )}
+                  {detail.teaching_language && (
+                    <p>
+                      <strong>{t("teachingLanguage")}</strong>{" "}
+                      {t(
+                        detail.teaching_language === "de"
+                          ? "teachingLanguageGerman"
+                          : "teachingLanguageEnglish",
+                      )}
+                    </p>
+                  )}
+                  {detailTemplate?.syllabus?.trim() && (
+                    <details>
+                      <summary>{t("syllabus")}</summary>
+                      <p className="preserve-text">{detailTemplate.syllabus}</p>
+                    </details>
+                  )}
+                  {detailTemplate?.prerequisites?.trim() && (
+                    <details>
+                      <summary>{t("prerequisites")}</summary>
+                      <p className="preserve-text">
+                        {detailTemplate.prerequisites}
+                      </p>
+                    </details>
+                  )}
+                </section>
+              )}
             </div>
             {trainingBlock && (
               <Suspense fallback={null}>
@@ -3132,10 +3194,7 @@ export function CoursesPage() {
                   offer={job}
                   canManage={canPrepareOffer}
                   canCorrectAssignment={
-                    canPrepareOffer &&
-                    roles.isSuccess &&
-                    (roles.data.includes("admin") ||
-                      roles.data.includes("management"))
+                    canCorrectLiveAssignment && detailAssignment?.id !== job.id
                   }
                   teaching={hasTeachingRole(roles.data)}
                   archived={Boolean(detail.archived_at)}
@@ -3170,6 +3229,18 @@ export function CoursesPage() {
                   }
                 />
               ))}
+              {companyViewer &&
+                online &&
+                !detail.archived_at &&
+                detail.jobs?.filter(hasConfirmedAssignment).map((job) => (
+                  <Button key={job.id} asChild variant="secondary">
+                    <Link
+                      to={`/changes?job=${encodeURIComponent(job.id)}&new=1`}
+                    >
+                      {t("courseOrderRequestChange", { title: job.title })}
+                    </Link>
+                  </Button>
+                ))}
               {manage &&
                 !detail.jobs?.length &&
                 (detail.course_sessions.length > 0 ? (

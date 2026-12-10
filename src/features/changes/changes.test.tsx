@@ -187,6 +187,38 @@ afterEach(() => {
   clients.length = 0;
   vi.restoreAllMocks();
 });
+it("keeps existing cases readable when candidate discovery fails on demand", async () => {
+  const normal = state.rpc.getMockImplementation()!;
+  state.rpc.mockImplementation((name, args) =>
+    name === "changeable_assignments"
+      ? response(null, {
+          code: "57014",
+          message: "canceling statement due to statement timeout",
+        })
+      : normal(name, args),
+  );
+  mount("/changes");
+  const existing = await screen.findByRole("link", { name: source().title });
+  expect(existing).toBeVisible();
+  expect(
+    state.rpc.mock.calls.some(([name]) => name === "changeable_assignments"),
+  ).toBe(false);
+  await userEvent.click(
+    screen.getByRole("button", { name: "Änderungsantrag erstellen" }),
+  );
+  const form = await screen.findByRole("dialog", {
+    name: "Änderungsantrag erstellen",
+  });
+  await waitFor(() =>
+    expect(
+      state.rpc.mock.calls.some(([name]) => name === "changeable_assignments"),
+    ).toBe(true),
+  );
+  expect(form).toBeInTheDocument();
+  await userEvent.keyboard("{Escape}");
+  expect(existing).toBeVisible();
+});
+
 it("opens a course schedule proposal for the exact allowed claim and can dismiss it", async () => {
   const path = `/changes?claim=${claim}&new=1`;
   mount(path);

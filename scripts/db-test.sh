@@ -25,6 +25,8 @@ node scripts/staff-assignment-direct-edit-db-tests.mjs
 node scripts/course-catalogue-json-db-tests.mjs
 node scripts/calendar-json-commands-db-tests.mjs
 node scripts/company-assignment-change-db-tests.mjs
+node scripts/company-invoice-intake-db-tests.mjs
+node scripts/course-closeout-followups-db-tests.mjs
 node scripts/course-series-db-tests.mjs
 node scripts/academy-lms-packages-db-tests.mjs
 node scripts/course-bulk-archive-db-tests.mjs
@@ -42,6 +44,7 @@ node scripts/delivery-data-boundaries-db-tests.mjs
 node scripts/person-rating-db-tests.mjs
 node scripts/chat-retention-db-tests.mjs
 node scripts/chat-transfer-db-tests.mjs
+node scripts/chat-archive-db-tests.mjs
 node scripts/job-publication-window-db-tests.mjs
 node scripts/training-course-reuse-db-tests.mjs
 node scripts/training-block-import-db-tests.mjs
@@ -50,6 +53,7 @@ node scripts/partial-replacement-db-tests.mjs
 node scripts/company-lecturer-access-db-tests.mjs
 node scripts/company-employee-accounts-db-tests.mjs
 node scripts/company-lms-activation-db-tests.mjs
+node scripts/platform-lms-db-tests.mjs
 node scripts/sales-pipeline-retirement-db-tests.mjs
 node scripts/course-authoring-db-tests.mjs
 node scripts/academy-course-authoring-db-tests.mjs

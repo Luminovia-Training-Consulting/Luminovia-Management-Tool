@@ -114,6 +114,7 @@ const pairs: Record<string, [string, string]> = {
     "Internal assignment for company lecturers. Any payroll is handled outside the portal.",
   ],
   newRequest: ["Kurs anfragen", "Request a course"],
+  importCompanyCourse: ["Kurs per JSON importieren", "Import course from JSON"],
   requestHint: [
     "Diese Anfrage reserviert noch keine Lehrkraft. Luminovia prüft und veröffentlicht das Angebot separat.",
     "A request does not reserve a lecturer. Luminovia reviews and publishes the offer separately.",

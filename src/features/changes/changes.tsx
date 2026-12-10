@@ -1112,11 +1112,15 @@ export function ChangeRequestsPage() {
   const companyText = useTranslation("companyAssignmentChanges").t;
   const actor = session!.user.id;
   const history = params.get("view") === "history";
+  const initialClaim = params.get("claim") ?? undefined;
+  const initialJob = params.get("job");
+  const requestedDraft =
+    !id && params.get("new") === "1" && Boolean(initialClaim || initialJob);
+  const [edit, setEdit] = useState<AssignmentChange | null | undefined>();
+  const [savingDraft, setSavingDraft] = useState(false);
+  const [startingCancellation, setStartingCancellation] = useState(false);
+  const [needCaseCandidates, setNeedCaseCandidates] = useState(false);
   const changes = useQuery(changesQuery(actor, id));
-  const candidates = useQuery({
-    ...changeCandidatesQuery(actor),
-    enabled: !history || Boolean(id),
-  });
   const roles = useQuery({
     ...userRolesQuery(actor),
     enabled: !id && !history,
@@ -1125,23 +1129,24 @@ export function ChangeRequestsPage() {
     ...permissionsQuery(actor),
     enabled: !id && !history,
   });
-  const [edit, setEdit] = useState<AssignmentChange | null | undefined>();
-  const [savingDraft, setSavingDraft] = useState(false);
-  const [startingCancellation, setStartingCancellation] = useState(false);
-  if (changes.isError || (candidates.isEnabled && candidates.isError))
-    return (
-      <ErrorState
-        retry={() => {
-          void changes.refetch();
-          if (candidates.isEnabled) void candidates.refetch();
-        }}
-      />
-    );
-  if (changes.isPending || (candidates.isEnabled && candidates.isPending))
-    return <Loading />;
+  const candidates = useQuery({
+    ...changeCandidatesQuery(actor),
+    enabled:
+      online &&
+      (edit !== undefined ||
+        requestedDraft ||
+        needCaseCandidates ||
+        (changes.isSuccess &&
+          !id &&
+          !history &&
+          roles.data?.includes("client") === true)),
+  });
+  if (changes.isError)
+    return <ErrorState retry={() => void changes.refetch()} />;
+  if (changes.isPending) return <Loading />;
   const selected = id ? changes.data[0] : undefined;
   if (id && !selected) return <ErrorState />;
-  const options = candidates.data ?? [];
+  const options = candidates.isSuccess ? candidates.data : [];
   const companyOptions = options.filter(
     ({ company_change_editable }) => company_change_editable,
   );
@@ -1155,17 +1160,15 @@ export function ChangeRequestsPage() {
   const lecturerNames = new Map(
     options.map((candidate) => [candidate.claim_id, candidate.lecturer_name]),
   );
-  const selectedLecturer = selected && lecturerNames.get(selected.claim_id);
+  const selectedLecturer =
+    selected &&
+    (selected.lecturer_name ?? lecturerNames.get(selected.claim_id));
   const visibleChanges = changes.data.filter(
     (change) => finishedChanges.has(change.status) === history,
   );
   function selectView(showHistory: boolean) {
     setParams(showHistory ? { view: "history" } : {});
   }
-  const initialClaim = params.get("claim") ?? undefined;
-  const initialJob = params.get("job");
-  const requestedDraft =
-    !id && params.get("new") === "1" && Boolean(initialClaim || initialJob);
   const draftOptions =
     requestedDraft && initialJob
       ? legacyOptions.filter(({ current }) => current.job_id === initialJob)
@@ -1183,7 +1186,11 @@ export function ChangeRequestsPage() {
   const matchingCompany =
     requestedDraft && !matchingLegacy && companyDraftOptions.length > 0;
   const matchingCandidate = matchingLegacy || matchingCompany;
-  const draftOpen = edit !== undefined || (requestedDraft && matchingLegacy);
+  const draftOpen =
+    edit !== undefined ||
+    (requestedDraft &&
+      !matchingCompany &&
+      (!candidates.isSuccess || matchingLegacy));
   function closeDraft() {
     setEdit(undefined);
     setStartingCancellation(false);
@@ -1229,7 +1236,7 @@ export function ChangeRequestsPage() {
                 <Button
                   disabled={
                     !online ||
-                    !draftOptions.length ||
+                    (candidates.isSuccess && !draftOptions.length) ||
                     (requestedDraft && !matchingLegacy)
                   }
                   onClick={() => {
@@ -1251,7 +1258,7 @@ export function ChangeRequestsPage() {
         !selected.direct_schedule_correction && (
           <p className="muted">{t("scopeHint")}</p>
         )}
-      <div className="page-actions">
+      <div className="changes-desk-navigation">
         {selected ? (
           <Button asChild variant="ghost">
             <Link
@@ -1294,9 +1301,12 @@ export function ChangeRequestsPage() {
         </Button>
       </div>
       {!online && <Notice kind="error">{t("offline")}</Notice>}
-      {requestedDraft && !matchingCandidate && !draftOpen && (
-        <Notice kind="error">{t("assignmentUnavailable")}</Notice>
-      )}
+      {requestedDraft &&
+        candidates.isSuccess &&
+        !matchingCandidate &&
+        !draftOpen && (
+          <Notice kind="error">{t("assignmentUnavailable")}</Notice>
+        )}
       {selected ? (
         <div className="section-stack">
           <section className="panel changes-summary">
@@ -1524,79 +1534,88 @@ export function ChangeRequestsPage() {
       ) : (
         <>
           {!history && (
-            <AssignmentCaseActions
-              actor={actor}
-              canTeach={roles.isSuccess && hasTeachingRole(roles.data)}
-              canManage={
-                permissions.isSuccess &&
-                permissions.data.includes("jobs.manage")
-              }
-              candidates={options}
-              startCancellation={
-                online && cancellable.length
-                  ? () => {
-                      setStartingCancellation(true);
-                      setEdit(null);
-                    }
-                  : undefined
-              }
-            />
+            <div className="changes-desk-actions">
+              <AssignmentCaseActions
+                actor={actor}
+                canTeach={roles.isSuccess && hasTeachingRole(roles.data)}
+                canManage={
+                  permissions.isSuccess &&
+                  permissions.data.includes("jobs.manage")
+                }
+                candidates={options}
+                onChooseCover={() => setNeedCaseCandidates(true)}
+                coverLoading={candidates.isPending}
+                coverFailed={candidates.isError}
+                retryCover={() => void candidates.refetch()}
+                startCancellation={
+                  online && (!candidates.isSuccess || cancellable.length)
+                    ? () => {
+                        setStartingCancellation(true);
+                        setEdit(null);
+                      }
+                    : undefined
+                }
+              />
+            </div>
           )}
           {visibleChanges.length > 0 && (
             <div className="changes-cards">
-              {visibleChanges.map((change) => (
-                <article className="panel" key={change.id}>
-                  <div className="section-heading">
-                    <GitCompareArrows className="blue" aria-hidden="true" />
-                    {change.review_mode === "management" && (
-                      <small>{companyText("companyRequest")}</small>
-                    )}
-                    {change.proposed.cancel && (
-                      <small>{t("cancellationType")}</small>
-                    )}
-                    <span className={`badge changes-status-${change.status}`}>
-                      {t(
-                        change.awaiting_coordination
-                          ? "coordinationStatus"
-                          : change.status,
+              {visibleChanges.map((change) => {
+                const lecturer =
+                  change.lecturer_name ?? lecturerNames.get(change.claim_id);
+                return (
+                  <article className="panel" key={change.id}>
+                    <div className="section-heading">
+                      <GitCompareArrows className="blue" aria-hidden="true" />
+                      {change.review_mode === "management" && (
+                        <small>{companyText("companyRequest")}</small>
                       )}
-                    </span>
-                  </div>
-                  <h2>
-                    <Link to={`/changes/${change.id}`}>
-                      {change.original.title}
-                    </Link>
-                  </h2>
-                  {change.shared_schedule_only &&
-                    lecturerNames.get(change.claim_id) && (
+                      {change.proposed.cancel && (
+                        <small>{t("cancellationType")}</small>
+                      )}
+                      <span className={`badge changes-status-${change.status}`}>
+                        {t(
+                          change.awaiting_coordination
+                            ? "coordinationStatus"
+                            : change.status,
+                        )}
+                      </span>
+                    </div>
+                    <h2>
+                      <Link to={`/changes/${change.id}`}>
+                        {change.original.title}
+                      </Link>
+                    </h2>
+                    {change.shared_schedule_only && lecturer && (
                       <p className="muted">
                         {t("sharedLecturer", {
-                          name: lecturerNames.get(change.claim_id),
+                          name: lecturer,
                         })}
                       </p>
                     )}
-                  {change.shared_schedule && (
-                    <p className="muted">
-                      {t("sharedProgress", change.shared_schedule)}
-                    </p>
-                  )}
-                  <p className="changes-authored">{change.reason}</p>
-                  <div className="changes-controls">
-                    <TextLink to={`/changes/${change.id}`}>
-                      {t("open")}
-                    </TextLink>
-                    <TextLink to={`/jobs/${change.original.job_id}`}>
-                      {t("source")}
-                    </TextLink>
-                  </div>
-                </article>
-              ))}
+                    {change.shared_schedule && (
+                      <p className="muted">
+                        {t("sharedProgress", change.shared_schedule)}
+                      </p>
+                    )}
+                    <p className="changes-authored">{change.reason}</p>
+                    <div className="changes-controls">
+                      <TextLink to={`/changes/${change.id}`}>
+                        {t("open")}
+                      </TextLink>
+                      <TextLink to={`/jobs/${change.original.job_id}`}>
+                        {t("source")}
+                      </TextLink>
+                    </div>
+                  </article>
+                );
+              })}
             </div>
           )}
           {!visibleChanges.length && (
             <section className="panel">
               <p>{t(history ? "noPastAmendments" : "empty")}</p>
-              {!history && !options.length && (
+              {!history && candidates.isSuccess && !options.length && (
                 <p className="muted">{t("noAssignments")}</p>
               )}
             </section>
@@ -1611,6 +1630,7 @@ export function ChangeRequestsPage() {
       <Dialog
         open={draftOpen}
         closeDisabled={savingDraft}
+        wide
         onOpenChange={(open) => {
           if (!open) closeDraft();
         }}
@@ -1619,25 +1639,31 @@ export function ChangeRequestsPage() {
         )}
         description={t("intro")}
       >
-        {draftOpen && (
-          <ChangeForm
-            candidates={startingCancellation ? cancellable : draftOptions}
-            original={edit ?? undefined}
-            initialClaim={initialClaim}
-            initialCancel={startingCancellation}
-            canManageSchedule={
-              permissions.isSuccess && permissions.data.includes("jobs.manage")
-            }
-            onSavingChange={setSavingDraft}
-            onDone={(change) => {
-              if (change) {
-                setEdit(undefined);
-                setStartingCancellation(false);
-                void navigate(`/changes/${change}`);
-              } else closeDraft();
-            }}
-          />
-        )}
+        {draftOpen &&
+          (candidates.isError ? (
+            <ErrorState retry={() => void candidates.refetch()} />
+          ) : candidates.isPending ? (
+            <Loading />
+          ) : (
+            <ChangeForm
+              candidates={startingCancellation ? cancellable : draftOptions}
+              original={edit ?? undefined}
+              initialClaim={initialClaim}
+              initialCancel={startingCancellation}
+              canManageSchedule={
+                permissions.isSuccess &&
+                permissions.data.includes("jobs.manage")
+              }
+              onSavingChange={setSavingDraft}
+              onDone={(change) => {
+                if (change) {
+                  setEdit(undefined);
+                  setStartingCancellation(false);
+                  void navigate(`/changes/${change}`);
+                } else closeDraft();
+              }}
+            />
+          ))}
       </Dialog>
     </>
   );

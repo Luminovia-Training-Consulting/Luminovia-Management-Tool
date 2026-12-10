@@ -1,6 +1,11 @@
-import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import {
+  useInfiniteQuery,
+  useQuery,
+  useMutation,
+  useQueryClient,
+} from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
-import { Link, Navigate, useSearchParams } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import { z } from "zod";
 import { Button } from "../../components/ui/button";
 import {
@@ -10,6 +15,7 @@ import {
   PageHeading,
 } from "../../components/common";
 import { dateTime } from "../../lib/dates";
+import { isDatabasePermissionDenied } from "../../lib/database-errors";
 import { requireOnline, useOnline } from "../../lib/online";
 import { db } from "../../lib/supabase";
 import { useAuth } from "../auth/auth-context";
@@ -21,6 +27,110 @@ import {
 
 type Task = z.infer<typeof courseCloseoutFollowupSchema>;
 type State = Exclude<Task["state"], "cancelled">;
+
+const cursorSchema = z.object({
+  at: z.iso.datetime({ offset: true }),
+  id: z.uuid(),
+});
+const overviewSchema = z.object({
+  items: z
+    .array(
+      courseCloseoutFollowupSchema
+        .pick({ title: true, state: true, due_at: true, time_zone: true })
+        .extend({
+          id: z.uuid(),
+          course_title: z.string(),
+        }),
+    )
+    .max(30),
+  next_cursor: cursorSchema.nullable(),
+});
+
+/** Review authorised closeout tasks without loading unrelated workbench data. */
+function FollowupOverview() {
+  const { i18n, t } = useTranslation();
+  const german = i18n.language.startsWith("de");
+  const actor = useAuth().session!.user.id;
+  const query = useInfiniteQuery({
+    queryKey: ["course-closeout-followups", actor],
+    initialPageParam: null as z.infer<typeof cursorSchema> | null,
+    queryFn: async ({ signal, pageParam }) => {
+      const { data, error } = await db()
+        .rpc(
+          "course_closeout_followups",
+          {
+            p_before_at: pageParam?.at ?? null,
+            p_before_id: pageParam?.id ?? null,
+            p_limit: 30,
+          },
+          { get: true },
+        )
+        .abortSignal(signal);
+      if (error) throw error;
+      return overviewSchema.parse(data);
+    },
+    getNextPageParam: (page) => page.next_cursor ?? undefined,
+    retry: false,
+  });
+  return (
+    <>
+      <PageHeading
+        title={t("adminCloseoutFollowups")}
+        description={t("adminDestination_closeoutFollowups")}
+      />
+      {query.isPending ? (
+        <Loading />
+      ) : query.isError ? (
+        isDatabasePermissionDenied(query.error) ? (
+          <Notice kind="error">{t("noAccess")}</Notice>
+        ) : (
+          <ErrorState retry={() => void query.refetch()} />
+        )
+      ) : query.data.pages[0].items.length === 0 ? (
+        <p className="panel">
+          {german
+            ? "Zurzeit sind keine Aufgaben zum Kursabschluss offen."
+            : "There are no outstanding course closeout tasks."}
+        </p>
+      ) : (
+        <section
+          className="panel stack"
+          aria-label={t("adminCloseoutFollowups")}
+        >
+          <ul className="session-list">
+            {query.data.pages
+              .flatMap(({ items }) => items)
+              .map((item) => (
+                <li key={item.id}>
+                  <div>
+                    <Link to={`/workbench?task=${item.id}`}>{item.title}</Link>
+                    <p>
+                      {item.course_title} ·{" "}
+                      {closeoutCopy[german ? "de" : "en"][item.state]}
+                    </p>
+                    {item.due_at && (
+                      <small>
+                        {dateTime(item.due_at, i18n.language, item.time_zone)}
+                      </small>
+                    )}
+                  </div>
+                </li>
+              ))}
+          </ul>
+          {query.hasNextPage && (
+            <Button
+              variant="secondary"
+              disabled={query.isFetchingNextPage}
+              onClick={() => void query.fetchNextPage()}
+            >
+              {german ? "Weitere Aufgaben laden" : "Load more tasks"}
+            </Button>
+          )}
+        </section>
+      )}
+    </>
+  );
+}
 
 function Followup({
   taskId,
@@ -82,6 +192,10 @@ function Followup({
       void client.invalidateQueries({
         queryKey: escalation ? ["training-control"] : ["course-closeout"],
       });
+      if (!escalation)
+        void client.invalidateQueries({
+          queryKey: ["course-closeout-followups", actor],
+        });
     },
   });
 
@@ -100,6 +214,13 @@ function Followup({
     <>
       <PageHeading title={task.title} />
       <section className="panel stack">
+        {!escalation && (
+          <Link to="/workbench">
+            {de
+              ? "Zur Kursabschluss-Nachbereitung"
+              : "Back to course closeout follow-up"}
+          </Link>
+        )}
         <p>
           <strong>{labels[task.state]}</strong>
         </p>
@@ -173,6 +294,6 @@ export function CourseCloseoutFollowupRoute() {
       escalation={escalation}
     />
   ) : (
-    <Navigate to="/" replace />
+    <FollowupOverview />
   );
 }

@@ -6,6 +6,16 @@
   align-items: flex-start;
   gap: 0.65rem;
 }
+.changes-desk-navigation {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem;
+  margin-block: 0.9rem 1rem;
+}
+.changes-desk-actions {
+  margin-block-end: 1.15rem;
+}
 .changes-cards {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 19rem), 1fr));

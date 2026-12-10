@@ -31,6 +31,7 @@ import { clientRequestPath } from "../commercial/client-request-link";
 import { useOnline } from "../../lib/online";
 import { dateTime, zonedInstant } from "../../lib/dates";
 import { isDatabasePermissionDenied } from "../../lib/database-errors";
+import { useInternalLmsAvailability } from "./platform-lms-access";
 import { PageNotFound } from "../../components/page-not-found";
 import { Button } from "../../components/ui/button";
 import { Dialog } from "../../components/ui/dialog";
@@ -3161,6 +3162,8 @@ function CourseWorkspaceConnection({
 }) {
   const { t } = useTranslation("learning");
   const online = useOnline();
+  const lmsAvailable = useInternalLmsAvailability() !== false;
+  if (!academy && !lmsAvailable) return <PageNotFound />;
   return online ? (
     <ConnectedCourseWorkspace academy={academy} />
   ) : (

@@ -31,6 +31,17 @@ it.each([
   `/lms?view=classes&company=${id}&class=${assignment}#company-class-roster`,
   `/lms?view=participants&class=${assignment}&action=invite`,
   `/delivery?session=${id}`,
+  "/admin/operations",
+  "/admin/assignments",
+  "/admin/assignments?view=training-import",
+  "/admin/assignment-customer",
+  "/admin/deletions",
+  "/admin/finance/incoming",
+  "/admin/platform/lms",
+  "/enquiries",
+  "/changes",
+  "/workbench",
+  `/workbench?task=${id}`,
 ])("retains the internal record link only in the portal (%s)", (path) => {
   expect(portalSignInDestination(path)).toBe(path);
   expect(academySignInDestination(path)).toBeUndefined();
@@ -44,6 +55,7 @@ it.each([
   "/%2Fnotifications",
   "/auth/password",
   "/admin?create=job",
+  "/admin/assignments?view=training-import&returnTo=//foreign.example.invalid",
   `/finance?invoice=new&claim=${id}`,
   `/client?request=${id}&request=${assignment}`,
   `/admin/finance?reviewInvoice=${id}&reviewRequest=${assignment}`,

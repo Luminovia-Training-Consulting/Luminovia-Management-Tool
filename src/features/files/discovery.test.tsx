@@ -27,10 +27,14 @@ const state = vi.hoisted(() => ({
   exact: vi.fn(),
   upload: vi.fn(),
   online: true,
+  lmsAvailable: true,
   roles: ["lecturer"],
   permissions: [] as string[],
 }));
 const actor = "47000000-0000-4000-8000-000000000001";
+vi.mock("../learning/platform-lms-access", () => ({
+  useInternalLmsAvailability: () => state.lmsAvailable,
+}));
 vi.mock("../auth/auth-context", () => ({
   useAuth: () => ({
     session: { user: { id: "47000000-0000-4000-8000-000000000001" } },
@@ -118,6 +122,7 @@ const documents = Array.from({ length: 1001 }, (_, n) => ({
 const clients: QueryClient[] = [];
 beforeEach(async () => {
   state.online = true;
+  state.lmsAvailable = true;
   vi.spyOn(navigator, "onLine", "get").mockImplementation(() => state.online);
   state.roles = ["lecturer"];
   state.permissions = [];
@@ -224,6 +229,20 @@ it("keeps linked files in the operations catalogue and uses ordinary actor-scope
 it("keeps staff file discovery available without an unpermitted course materials shortcut", async () => {
   state.roles = ["management"];
   state.permissions = ["jobs.manage"];
+  state.rpc.mockReturnValue(
+    response({ items: [item()], has_more: false, next_cursor: null }),
+  );
+  mount(<FilesPage entry="operations" />, "/admin/files");
+  expect(await screen.findByText(item().original_name)).toBeVisible();
+  expect(
+    screen.queryByRole("link", { name: "Kursmaterialien öffnen" }),
+  ).toBeNull();
+});
+
+it("keeps the document catalogue while the platform LMS is off", async () => {
+  state.roles = ["admin"];
+  state.permissions = ["courses.manage"];
+  state.lmsAvailable = false;
   state.rpc.mockReturnValue(
     response({ items: [item()], has_more: false, next_cursor: null }),
   );

@@ -69,6 +69,7 @@ const state = vi.hoisted(() => ({
   from: vi.fn(),
   select: vi.fn(),
   online: true,
+  internalLms: true,
   series: null as unknown,
   tables: {} as Record<string, unknown[]>,
   metadata: {} as Record<
@@ -86,6 +87,9 @@ vi.mock("../auth/mutation-session", () => ({
   }),
 }));
 vi.mock("../accounts/api", () => ({ accountRequest: state.accountRequest }));
+vi.mock("../learning/platform-lms-access", () => ({
+  useInternalLmsAvailability: () => state.internalLms,
+}));
 vi.mock("../../lib/supabase", () => ({
   db: () => ({ rpc: state.rpc, from: state.from }),
 }));
@@ -292,6 +296,7 @@ function interval(dialog: HTMLElement, start: string, end: string, index = 1) {
 beforeEach(async () => {
   await i18n.changeLanguage("de");
   state.online = true;
+  state.internalLms = true;
   state.series = null;
   state.metadata = {};
   vi.spyOn(navigator, "onLine", "get").mockImplementation(() => state.online);
@@ -791,6 +796,8 @@ it("keeps lecturer courses and their details usable while supplemental directori
   await user.click(screen.getByRole("button", { name: "Kurs ansehen" }));
 
   const details = await screen.findByRole("dialog", { name: source.title });
+  expect(within(details).getByText(source.description)).toBeVisible();
+  await user.click(within(details).getByText("Lehrplan", { exact: true }));
   expect(within(details).getByText(source.syllabus)).toBeVisible();
   expect(
     within(details).queryByRole("button", { name: "Bearbeiten" }),
@@ -1409,9 +1416,14 @@ it("keeps a closed company starter closed when its outstanding template save com
   expect(screen.getByTestId("course-route")).toHaveTextContent(/^\/courses$/);
 });
 
-it.each([false, true])(
-  "links a company to the material uploader for its authorised course (Premium %s)",
-  async (premium) => {
+it.each([
+  [true, true, true],
+  [true, false, false],
+  [false, true, false],
+])(
+  "requires both installation (%s) and course (%s) LMS access for collaboration",
+  async (internalLms, premium, available) => {
+    state.internalLms = internalLms;
     const prior = state.rpc.getMockImplementation()!;
     state.rpc.mockImplementation(
       (name: string, args: Record<string, unknown>) =>
@@ -1426,9 +1438,28 @@ it.each([false, true])(
       runs: [{ ...run, organisation_id: companyId }],
       path: `/courses?run=${runId}`,
     });
-    expect(
-      await screen.findByRole("link", { name: "Kursmaterial hochladen" }),
-    ).toHaveAttribute("href", `/courses/${runId}/workspace#course-materials`);
+    const detail = within(
+      await screen.findByRole("dialog", { name: template.title }),
+    );
+    await detail.findByRole("button", {
+      name: "Kursansicht als JSON herunterladen",
+    });
+    if (available) {
+      expect(
+        detail.getByRole("link", { name: "Kursmaterial hochladen" }),
+      ).toHaveAttribute("href", `/courses/${runId}/workspace#course-materials`);
+      expect(
+        detail.getByRole("link", { name: "Kursmaterial und Zusammenarbeit" }),
+      ).toHaveAttribute("href", `/courses/${runId}/workspace`);
+    } else {
+      expect(
+        detail.queryByRole("link", { name: "Kursmaterial hochladen" }),
+      ).toBeNull();
+      expect(
+        detail.queryByRole("link", { name: "Kursmaterial und Zusammenarbeit" }),
+      ).toBeNull();
+      expect(detail.queryByText("Standard-LMS")).toBeNull();
+    }
   },
 );
 
@@ -2001,9 +2032,11 @@ it("opens the linked template and teaching dates directly from the course", asyn
   await user.click(
     order.getByRole("button", { name: "Kursvorlage bearbeiten" }),
   );
-  const templateForm = within(
-    await screen.findByRole("dialog", { name: "Bearbeiten" }),
-  );
+  const templateDialog = await screen.findByRole("dialog", {
+    name: "Bearbeiten",
+  });
+  expect(templateDialog).toHaveAttribute("data-wide");
+  const templateForm = within(templateDialog);
   expect(
     await templateForm.findByRole("textbox", { name: "Titel" }),
   ).toHaveValue(template.title);
@@ -2012,11 +2045,113 @@ it("opens the linked template and teaching dates directly from the course", asyn
   await user.click(
     order.getByRole("button", { name: "Unterrichtstermine bearbeiten" }),
   );
-  const runForm = within(
-    await screen.findByRole("dialog", { name: "Bearbeiten" }),
-  );
+  const runDialog = await screen.findByRole("dialog", { name: "Bearbeiten" });
+  expect(runDialog).toHaveAttribute("data-wide");
+  const runForm = within(runDialog);
   expect(await runForm.findByLabelText("Beginn 1")).toHaveValue(
     "2030-04-01T09:00",
+  );
+});
+
+it("corrects a linked confirmed order through its direct revision form without loading all candidates", async () => {
+  const respond = state.rpc.getMockImplementation()!;
+  const receipt = {
+    job_id: jobId,
+    version: 5,
+    assignment_id: claimId,
+    amendment_id: "c2200000-0000-4000-8000-000000000002",
+  };
+  state.rpc.mockImplementation((name: string) => {
+    if (name === "apply_job_direct_edit")
+      return { setHeader: async () => ({ data: receipt, error: null }) };
+    if (name !== "job_direct_edit_snapshot") return respond(name);
+    return {
+      setHeader: async () => ({
+        data: {
+          ...receipt,
+          version: 4,
+          can_edit_compensation: true,
+          can_edit_gross: false,
+          compensation_cap: { amount: 600, total_amount: 600, currency: "EUR" },
+          fields: {
+            title: job.title,
+            time_zone: run.time_zone,
+            currency: "EUR",
+            rate_unit: "fixed_total",
+            amount: 400,
+            total_amount: 400,
+            sessions: run.course_sessions.map(({ starts_at, ends_at }) => ({
+              starts_at,
+              ends_at,
+            })),
+          },
+        },
+        error: null,
+      }),
+    };
+  });
+  renderCourses({
+    permissions: ["courses.manage", "jobs.manage"],
+    roles: ["management"],
+    runs: [{ ...run, jobs: [{ ...job, status: "filled" }] }],
+    path: `/courses?run=${runId}`,
+  });
+  const user = userEvent.setup();
+  const order = within(
+    await screen.findByRole("dialog", { name: template.title }),
+  );
+  await user.click(order.getByRole("button", { name: "Bearbeiten" }));
+  let editing = within(
+    await screen.findByRole("dialog", { name: "Bearbeiten" }),
+  );
+  await user.click(
+    await editing.findByRole("button", {
+      name: "Termine oder Honorar korrigieren",
+    }),
+  );
+  editing = within(
+    await screen.findByRole("dialog", { name: "Auftrag bearbeiten" }),
+  );
+  const date = await editing.findByLabelText("Beginn 1");
+  expect(editing.getByText(/600,00\s*€/)).toBeVisible();
+  expect(editing.queryByLabelText("Unternehmenspreis gesamt")).toBeNull();
+  expect(date).toBeEnabled();
+  expect(date).toHaveValue("2030-04-01T09:00");
+  fireEvent.change(editing.getByLabelText("Honorar gesamt"), {
+    target: { value: "450" },
+  });
+  fireEvent.change(date, { target: { value: "2030-04-01T09:30" } });
+  expect(date).toHaveValue("2030-04-01T09:30");
+  await user.type(
+    editing.getByLabelText("Grund für den Verlauf"),
+    "Correct the agreed start",
+  );
+  await user.click(
+    editing.getByRole("button", { name: "Änderungen übernehmen" }),
+  );
+  await waitFor(() => {
+    expect(state.rpc).toHaveBeenCalledWith(
+      "apply_job_direct_edit",
+      expect.objectContaining({
+        p_job_id: jobId,
+        p_expected_version: 4,
+        p_reason: "Correct the agreed start",
+        p_payload: {
+          total_amount: 450,
+          sessions: [
+            {
+              starts_at: "2030-04-01T07:30:00.000Z",
+              ends_at: run.course_sessions[0].ends_at,
+            },
+          ],
+        },
+      }),
+    );
+  });
+  expect(state.rpc).not.toHaveBeenCalledWith("changeable_assignments");
+  expect(state.rpc).not.toHaveBeenCalledWith(
+    "save_assignment_change",
+    expect.anything(),
   );
 });
 
@@ -2096,6 +2231,9 @@ it("keeps the production correction links outside the company course scope", asy
   expect(
     order.queryByRole("button", { name: "Kursvorlage bearbeiten" }),
   ).not.toBeInTheDocument();
+  expect(
+    order.getByRole("link", { name: `Änderung für ${job.title} beantragen` }),
+  ).toHaveAttribute("href", `/changes?job=${job.id}&new=1`);
 });
 
 it("links an imported course to its source review and keeps native course dates", async () => {

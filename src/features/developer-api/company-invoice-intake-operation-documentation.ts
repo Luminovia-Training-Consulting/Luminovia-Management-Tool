@@ -1,0 +1,119 @@
+/** Internal native invoice intake does not grant access to the finance register. */
+import { z } from "zod";
+import {
+  intakeCandidatesSchema,
+  intakeListSchema,
+  intakePayloadSchema,
+  intakeRowSchema,
+  intakeStatuses,
+} from "../accounting/company-invoice-intake-schema.ts";
+
+const uuid = { type: "string", format: "uuid" };
+const envelope = z.toJSONSchema(intakePayloadSchema, { io: "input" });
+const result = z.toJSONSchema(intakeRowSchema);
+
+const reviewer =
+  "Requires an active internal account with finance.gross.read, or the management role with both jobs.manage and organisations.manage.";
+
+export const companyInvoiceIntakeOperationDocumentation = {
+  company_invoice_intake_candidates: {
+    summary: "List eligible agreements for a company invoice submission",
+    description:
+      "Requires the caller's current company membership in the named organisation. Returns the newest 200 eligible accepted agreements with their original currency and exact decimal-string charges. Approved invoices, pending submissions and incompatible staffing reservations exclude agreements from selection. Submission still checks every selected agreement.",
+    parameters: { p_organisation_id: uuid },
+    result: z.toJSONSchema(intakeCandidatesSchema),
+    errors: {
+      "403": "Current active membership in this company is required (42501).",
+    },
+  },
+  company_invoice_intakes: {
+    summary: "List company invoice submissions and review decisions",
+    description: `A current company member supplies its own organisation ID. A reviewer can omit that filter for the whole queue. ${reviewer} Returns up to 100 newest matching submissions, including status, version, original currency and accepted charges. Evidence references authorize no download on their own. Rejection releases the reserved agreements and PDF reference from the shared review projection. Review explanations are visible to the company.`,
+    parameters: {
+      p_organisation_id: {
+        type: ["string", "null"],
+        format: "uuid",
+        default: null,
+        description:
+          "Current members supply their company. Only authorized reviewers may omit the organisation filter.",
+      },
+      p_status: {
+        type: ["string", "null"],
+        enum: [...intakeStatuses, null],
+        default: null,
+        description: "Use null or omit for all visible review statuses.",
+      },
+    },
+    result: z.toJSONSchema(intakeListSchema),
+    errors: {
+      "400": "Unknown review status (22023).",
+      "403":
+        "The requested queue is outside the current company or reviewer authority (42501).",
+    },
+  },
+  submit_company_invoice_intake: {
+    summary: "Submit an exact company invoice PDF for review",
+    description:
+      "Requires current membership in the selected company. Submit a previously issued invoice, one to 50 distinct eligible accepted claim IDs from that company in one currency, and the exact clean single PDF version owned and uploaded by the caller. A file reserved by another workflow is ineligible. An identical request under the same caller and request ID returns its current receipt. Pending submission reserves those agreements without changing recorded balances.",
+    parameters: {
+      p_organisation_id: uuid,
+      p_request_id: {
+        ...uuid,
+        description: "Reuse for an identical submission under the same actor.",
+      },
+      p_payload: {
+        ...envelope,
+        properties: {
+          ...envelope.properties,
+          claim_ids: {
+            ...z.toJSONSchema(intakePayloadSchema.shape.claim_ids, {
+              io: "input",
+            }),
+            uniqueItems: true,
+          },
+        },
+      },
+    },
+    result,
+    errors: {
+      "400":
+        "Invalid dates, amount, currency, number, explanation or claim selection (22023).",
+      "403":
+        "Company membership, claim scope or PDF evidence is ineligible (42501).",
+      "409":
+        "The request ID, invoice number, reserved agreements or remaining eligible charge conflict (PT409).",
+    },
+  },
+  review_company_invoice_intake: {
+    summary: "Approve or reject one version of a submitted company invoice",
+    description: `${reviewer} Recheck the exact PDF and agreed charges before deciding. Approval uses the existing accounting writer and stores the reviewed invoice once. Rejection releases the reserved agreements and the shared PDF reference without posting accounting entries. An exact actor-scoped retry returns the prior decision. Current review capability does not enable unrelated finance operations.`,
+    parameters: {
+      p_intake_id: uuid,
+      p_expected_version: {
+        type: "integer",
+        minimum: 1,
+        description: "Version of the pending row the reviewer checked.",
+      },
+      p_action: { type: "string", enum: ["approve", "reject"] },
+      p_reason: {
+        type: "string",
+        maxLength: 1000,
+        description:
+          "Shown to the company. Use at least five characters for rejection or when the invoice differs from the accepted charge. Otherwise an empty string is allowed.",
+      },
+      p_request_id: {
+        ...uuid,
+        description:
+          "Reuse only for the exact decision on the same row and version.",
+      },
+    },
+    result,
+    errors: {
+      "400": "Invalid decision parameters or explanation (22023).",
+      "403":
+        "Current reviewer authority, submission scope or exact evidence is unavailable (42501).",
+      "409":
+        "The submission, destination company, billing state or request identity changed (PT409).",
+    },
+  },
+};

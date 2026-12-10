@@ -133,6 +133,14 @@ export const jobEditSnapshotSchema = z.object({
   assignment_id: uuid.nullable(),
   can_edit_compensation: z.boolean(),
   can_edit_gross: z.boolean(),
+  compensation_cap: z
+    .object({
+      amount: z.number().nonnegative(),
+      total_amount: z.number().nonnegative(),
+      currency: z.string().regex(/^[A-Z]{3}$/),
+    })
+    .nullable()
+    .optional(),
   fields: values,
 });
 export const jobEditReceiptSchema = z.object({

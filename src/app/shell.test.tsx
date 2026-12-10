@@ -253,6 +253,11 @@ function setup(
                   element={<LegacyAdministrationFiles />}
                 />
                 <Route path="admin/clients" element={<NavigationTarget />} />
+                <Route
+                  path="admin/assignments"
+                  element={<NavigationTarget />}
+                />
+                <Route path="admin/deletions" element={<NavigationTarget />} />
                 <Route path="changes" element={<NavigationTarget />} />
                 <Route path="changes/:id" element={<NavigationTarget />} />
                 <Route path="admin/contracts" element={<NavigationTarget />} />
@@ -604,6 +609,51 @@ it("hides the Control Center without its current management permission", () => {
       name: "Leitstand",
     }),
   ).not.toBeInTheDocument();
+});
+
+it("links course operations and protected administration tools from their regular sections", async () => {
+  access.roles = ["owner"];
+  access.permissions = [
+    "jobs.manage",
+    "courses.manage",
+    "organisations.manage",
+    "users.manage",
+  ];
+  const { user } = setup("/admin/operations", false);
+  const courseOperations = within(
+    screen.getByRole("navigation", { name: "Kursbetrieb" }),
+  );
+  expect(
+    courseOperations.getByRole("link", { name: /^Kursanfragen/ }),
+  ).toHaveAttribute("href", "/enquiries");
+  expect(
+    courseOperations.getByRole("link", {
+      name: /^Kursabschluss-Nachbereitung/,
+    }),
+  ).toHaveAttribute("href", "/workbench");
+  await user.click(
+    courseOperations.getByRole("link", { name: /^Kurse & Aufträge/ }),
+  );
+  expect(screen.getByLabelText("Fixture location")).toHaveTextContent(
+    "/admin/assignments",
+  );
+  await user.click(
+    within(screen.getByRole("navigation", { name: "Verwaltung" })).getByRole(
+      "link",
+      { name: /^Plattformbetrieb/ },
+    ),
+  );
+  expect(
+    screen.getByRole("link", { name: /^Unternehmenssichtbarkeit/ }),
+  ).toHaveAttribute("href", "/admin/assignment-customer");
+  expect(
+    screen.getByRole("link", { name: /^LMS-Verfügbarkeit/ }),
+  ).toHaveAttribute("href", "/admin/platform/lms");
+  const danger = screen.getByRole("region", { name: "Danger Zone" });
+  expect(danger).toHaveClass("admin-danger-zone");
+  expect(
+    within(danger).getByRole("link", { name: /^Löschverwaltung/ }),
+  ).toHaveAttribute("href", "/admin/deletions");
 });
 
 /** Observe real router transitions; the history action is outside the More disclosure. */

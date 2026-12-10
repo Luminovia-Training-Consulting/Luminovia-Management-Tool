@@ -1,3 +1,4 @@
+import { useInternalLmsAvailability } from "../learning/platform-lms-access";
 import { CompanyLmsActivation } from "./company-lms-activation";
 import { PermanentDeleteAction } from "../deletions/deletions";
 /**
@@ -341,7 +342,11 @@ function ClientWorkspace({
   const client = useQueryClient();
   const refresh = () => client.invalidateQueries({ queryKey: ["operations"] });
   const orgs = useQuery(orgQuery(actor));
-  const premiums = useQuery(companyPremiumSettingsQuery(actor));
+  const lmsAvailable = useInternalLmsAvailability() !== false;
+  const premiums = useQuery({
+    ...companyPremiumSettingsQuery(actor),
+    enabled: lmsAvailable,
+  });
   const [search, setSearch] = useState("");
   const [selected, setSelected] = useState<string>();
   const [orgEdit, setOrgEdit] = useState<Organisation | null | undefined>();
@@ -361,26 +366,28 @@ function ClientWorkspace({
   const contacts = useQuery(contactsQuery(actor, organisation?.id));
   const notes = useQuery(notesQuery(actor, organisation?.id));
   const editNotes = useQuery(notesQuery(actor, orgEdit?.id));
-  if (orgs.isPending || premiums.isPending) return <Loading />;
-  if (orgs.isError || premiums.isError)
+  if (orgs.isPending || (lmsAvailable && premiums.isPending))
+    return <Loading />;
+  if (orgs.isError || (lmsAvailable && premiums.isError))
     return (
       <ErrorState
         retry={() => {
           void orgs.refetch();
-          void premiums.refetch();
+          if (lmsAvailable) void premiums.refetch();
         }}
       />
     );
-  const premiumSetting = organisation
-    ? (premiums.data.find(
-        (setting) => setting.organisation_id === organisation.id,
-      ) ?? {
-        organisation_id: organisation.id,
-        enabled: false,
-        version: 0,
-        updated_at: null,
-      })
-    : null;
+  const premiumSetting =
+    lmsAvailable && organisation
+      ? (premiums.data?.find(
+          (setting) => setting.organisation_id === organisation.id,
+        ) ?? {
+          organisation_id: organisation.id,
+          enabled: false,
+          version: 0,
+          updated_at: null,
+        })
+      : null;
   return (
     <>
       <PageHeading
@@ -806,7 +813,7 @@ function ClientWorkspace({
           <OrganisationForm
             key={orgEdit?.id ?? "new"}
             original={orgEdit ?? undefined}
-            canEnablePremium={isAdmin}
+            canEnablePremium={isAdmin && lmsAvailable}
             notes={orgEdit ? (editNotes.data ?? "") : ""}
             onDone={(id) => {
               setOrgEdit(undefined);

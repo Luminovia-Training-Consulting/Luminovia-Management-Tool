@@ -5,6 +5,7 @@ import { DateTime } from "luxon";
 import { Field, Notice } from "../../components/common";
 import { Button } from "../../components/ui/button";
 import {
+  money as formatMoney,
   validScheduleIntervals,
   zonedInstantForScheduleEdit,
 } from "../../lib/dates";
@@ -57,7 +58,11 @@ export function AssignmentEditFields({
   const { t, i18n } = useTranslation("jsonPlanning");
   const prefix = useId();
   const fields = editableJobValues(snapshot);
-  const zone = typeof fields.time_zone === "string" ? fields.time_zone : "UTC";
+  // Confirmed orders retain their reviewed time zone in the read-only snapshot.
+  const zone =
+    jobPatchSchema.shape.time_zone.safeParse(snapshot.fields.time_zone).data ??
+    "UTC";
+  const compensationCap = snapshot.compensation_cap;
   const original = jobPatchSchema.shape.sessions.safeParse(fields.sessions);
   const existing = original.success ? (original.data ?? []) : [];
   const [values, setValues] = useState<Record<string, string>>({});
@@ -190,6 +195,22 @@ export function AssignmentEditFields({
           </Field>
         )}
       </div>
+      {compensationCap && (
+        <p className="muted">
+          {t("acceptedBudgetLimit", {
+            amount: formatMoney(
+              compensationCap.amount,
+              compensationCap.currency,
+              i18n.language,
+            ),
+            total: formatMoney(
+              compensationCap.total_amount,
+              compensationCap.currency,
+              i18n.language,
+            ),
+          })}
+        </p>
+      )}
       {original.success && original.data && (
         <fieldset className="json-planning-sessions">
           <legend>

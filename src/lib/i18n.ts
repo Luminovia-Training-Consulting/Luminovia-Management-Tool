@@ -64,6 +64,7 @@ const pairs: Record<string, [string, string]> = {
   financePersonalFees: ["Eigene Honorare", "Personal fees"],
   myFinance: ["Meine Finanzen", "My finances"],
   financeAccounting: ["Buchhaltung", "Accounting"],
+  financeIncomingInvoices: ["Rechnungseingang", "Incoming invoices"],
   financeExports: ["Exporte", "Exports"],
   companyFinance: ["Unternehmensfinanzen", "Company finances"],
   financePlatformLearning: [
@@ -286,6 +287,24 @@ const pairs: Record<string, [string, string]> = {
   editProfile: ["Profil bearbeiten", "Edit profile"],
   admin: ["Verwaltung", "Administration"],
   adminCoursesAssignments: ["Kurse & Aufträge", "Courses & assignments"],
+  adminCourseEnquiries: ["Kursanfragen", "Course enquiries"],
+  adminDestination_courseEnquiries: [
+    "Kursanfragen prüfen, zuordnen und in die Planung übernehmen.",
+    "Review and assign course enquiries and take them into planning.",
+  ],
+  adminCloseoutFollowups: [
+    "Kursabschluss-Nachbereitung",
+    "Course closeout follow-up",
+  ],
+  adminDestination_closeoutFollowups: [
+    "Offene Aufgaben zum Kursabschluss prüfen und bearbeiten.",
+    "Review and manage outstanding course closeout tasks.",
+  ],
+  adminDeletionOperations: ["Löschverwaltung", "Deletion management"],
+  adminDestination_deletionOperations: [
+    "Geprüfte Löschvorgänge verfolgen und ihren Umfang einsehen.",
+    "Track reviewed deletion operations and inspect their scope.",
+  ],
   adminOverview: ["Übersicht", "Overview"],
   adminOverviewDescription: [
     "Alle verfügbaren Verwaltungsaufgaben auf einen Blick.",
@@ -341,6 +360,11 @@ const pairs: Record<string, [string, string]> = {
     "The current assignment view could not be exported.",
   ],
   adminPlatformJson: ["JSON-Import und -Export", "JSON import and export"],
+  adminPlatformLms: ["LMS-Verfügbarkeit", "LMS availability"],
+  adminDestination_platformLms: [
+    "LMS-Funktionen für diese Plattform ein- oder ausschalten.",
+    "Turn LMS features on or off for this platform.",
+  ],
   adminPlatformJsonDescription: [
     "Datensätze und Vorlagen herunterladen, importieren und Änderungen prüfen.",
     "Download records and templates, import JSON and review planned changes.",

@@ -59,6 +59,7 @@ import {
   isParticipantOnly,
 } from "../features/auth/guest-navigation";
 import { hasJobStaffRole } from "../features/auth/internal-capabilities";
+import { useInternalLmsAvailability } from "../features/learning/platform-lms-access";
 import { portalLmsAccess } from "../features/learning/portal-audience";
 import { administrationLinks } from "../features/admin/navigation-links";
 import { useAuth } from "../features/auth/auth-context";
@@ -244,6 +245,7 @@ export function Shell() {
   }, [profileDenied, session]);
   const staff = roles.isSuccess && hasJobStaffRole(roles.data);
   const clientPortalAccess = roles.data?.includes("client") ?? false;
+  const lmsAvailable = useInternalLmsAvailability() !== false;
   const lms = portalLmsAccess(roles.data, permissions.data);
   const lmsNavItem = {
     to: "/lms",
@@ -264,7 +266,10 @@ export function Shell() {
     matchPath({ path: to, end: end ?? false }, location.pathname),
   );
   const navigation = participantOnly
-    ? [lmsNavItem, { to: "/notifications", icon: Bell, label: "notifications" }]
+    ? [
+        ...(lmsAvailable ? [lmsNavItem] : []),
+        { to: "/notifications", icon: Bell, label: "notifications" },
+      ]
     : guestOnly
       ? [
           { to: "/profile", icon: UserRound, label: "profile" },
@@ -287,7 +292,7 @@ export function Shell() {
                 ? "clientCourses"
                 : "myCourses",
           },
-          ...(lms.available ? [lmsNavItem] : []),
+          ...(lmsAvailable && lms.available ? [lmsNavItem] : []),
           ...(!administration.some(({ to }) => to === "/people")
             ? [{ to: "/people", icon: Users, label: "staffDirectory" }]
             : []),
@@ -345,7 +350,9 @@ export function Shell() {
       location.pathname,
     )
   )
-    return <Navigate to="/learning" replace />;
+    return (
+      <Navigate to={lmsAvailable ? "/learning" : "/notifications"} replace />
+    );
   if (online && !profileDenied && !profile.isError && !limitedAccount) {
     const companyJobDetail =
       clientPortalAccess &&

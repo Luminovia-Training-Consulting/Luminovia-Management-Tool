@@ -983,6 +983,9 @@ export function ClientPortalPage() {
     ["assigned", "requestAssigned"],
     ["cancelled", "requestCancelled"],
   ];
+  const courseImportParams = new URLSearchParams({ courseJson: "import" });
+  if (orgs.data?.some(({ id }) => id === organisation))
+    courseImportParams.set("company", organisation);
   return (
     <>
       <PageHeading
@@ -1009,6 +1012,13 @@ export function ClientPortalPage() {
         <Button asChild variant="secondary">
           <Link to="/courses">{common("myCourses")}</Link>
         </Button>
+        {access.data.can_request && online && Boolean(orgs.data?.length) && (
+          <Button asChild variant="secondary">
+            <Link to={`/courses?${courseImportParams}`}>
+              {t("importCompanyCourse")}
+            </Link>
+          </Button>
+        )}
         {access.data.can_request && (
           <Button asChild variant="secondary">
             <Link to="/changes">{common("assignmentChanges")}</Link>

@@ -7,7 +7,10 @@ import { isDatabasePermissionDenied } from "../../lib/database-errors";
 import { mergeCursorItems } from "../../lib/cursor-rows";
 import { canRetryNextPage } from "../../lib/paged-read";
 import { useRequestKey } from "../../lib/request-key";
-import { installationBrand } from "../../lib/installation-brand";
+import {
+  installationBrand,
+  portalInternalEdition,
+} from "../../lib/installation-brand";
 import { lazy, Suspense, useMemo, useState } from "react";
 import { z } from "zod";
 import {
@@ -70,6 +73,12 @@ const FinanceExportReports = lazy(() =>
 const FinanceAnalyticsExports = lazy(() =>
   import("../analytics/analytics").then(({ FinanceAnalyticsExports }) => ({
     default: FinanceAnalyticsExports,
+  })),
+);
+
+const CompanyInvoiceIntake = lazy(() =>
+  import("./company-invoice-intake").then(({ CompanyInvoiceIntake }) => ({
+    default: CompanyInvoiceIntake,
   })),
 );
 
@@ -747,6 +756,14 @@ export function AccountingPage({
           ) : undefined
         }
       />
+      {!exportsOnly &&
+        scope === "company" &&
+        portalInternalEdition &&
+        online && (
+          <Suspense fallback={<Loading />}>
+            <CompanyInvoiceIntake />
+          </Suspense>
+        )}
       {exportsOnly &&
         (scope === "company" ? (
           <CompanySpendingExports actor={actor} boundary={boundary} />

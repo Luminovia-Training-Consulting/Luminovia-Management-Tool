@@ -79,6 +79,7 @@ function open(path: string) {
             <Route index element={<h1>Platform overview</h1>} />
             <Route path="exports" element={<h1>Platform exports</h1>} />
             <Route path="accounting" element={<AccountingFixture />} />
+            <Route path="incoming" element={<h1>Company invoice review</h1>} />
             <Route path="analytics" element={<h1>Platform analytics</h1>} />
             <Route path="analytics/learning" element={<h1>LMS reports</h1>} />
           </Route>
@@ -217,6 +218,21 @@ it.each(["admin", "management"])(
     ).toBeVisible();
   },
 );
+
+it("offers narrow invoice review to management without broad Accounting", async () => {
+  state.roles = ["management"];
+  state.permissions = ["jobs.manage", "organisations.manage"];
+  open("/admin/finance/incoming");
+  expect(
+    await screen.findByRole("heading", { name: "Company invoice review" }),
+  ).toBeVisible();
+  expect(
+    screen.getByRole("link", { name: "financeIncomingInvoices" }),
+  ).toHaveAttribute("aria-current", "page");
+  expect(
+    screen.queryByRole("link", { name: "financeAccounting" }),
+  ).not.toBeInTheDocument();
+});
 
 it("opens the first permitted platform report for a dual-role manager with analytics access only", async () => {
   state.roles = ["management", "lecturer"];

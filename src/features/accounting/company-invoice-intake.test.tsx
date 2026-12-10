@@ -1,0 +1,352 @@
+/** Component regression for company selection, verified PDF and explicit review decisions. */
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import i18n from "../../lib/i18n";
+import {
+  CompanyInvoiceIntake,
+  CompanyInvoiceReviewPage,
+} from "./company-invoice-intake";
+
+const fake = vi.hoisted(() => ({
+  rpc: vi.fn(),
+  from: vi.fn(),
+  getSession: vi.fn(),
+  saveBlob: vi.fn(),
+  uploadDocument: vi.fn(),
+  downloadDocument: vi.fn(),
+  header: vi.fn(),
+  session: {
+    user: { id: "00000000-0000-4000-8000-000000000001" },
+    access_token: "fictional-company-authorization",
+  },
+}));
+vi.mock("../../lib/supabase", () => ({
+  db: () => ({
+    rpc: fake.rpc,
+    from: fake.from,
+    auth: { getSession: fake.getSession },
+  }),
+}));
+vi.mock("../../lib/blob-download", () => ({ saveBlob: fake.saveBlob }));
+vi.mock("../files/api", () => ({
+  uploadDocument: fake.uploadDocument,
+  downloadDocument: fake.downloadDocument,
+}));
+vi.mock("../auth/auth-context", () => ({
+  useAuth: () => ({ session: fake.session }),
+}));
+
+const company = "00000000-0000-4000-8000-000000000002";
+const unrelatedCompany = "00000000-0000-4000-8000-000000000003";
+const claim = "00000000-0000-4000-8000-000000000004";
+const job = "00000000-0000-4000-8000-000000000005";
+const documentId = "00000000-0000-4000-8000-000000000006";
+const versionId = "00000000-0000-4000-8000-000000000007";
+const request = "00000000-0000-4000-8000-000000000008";
+const invoice = "00000000-0000-4000-8000-000000000009";
+const row = {
+  id: request,
+  organisation_id: company,
+  organisation_name: "Fictional employer",
+  number: "INV-1",
+  issued_on: "2027-01-05",
+  due_on: "2027-02-05",
+  currency: "EUR",
+  total_amount: "120.00",
+  accepted_amount: "100.00",
+  difference_reason: "Fictional agreed copy difference",
+  review_reason: null,
+  document_id: documentId,
+  document_version_id: versionId,
+  pdf_name: "original.pdf",
+  status: "pending",
+  version: 3,
+  submitted_at: "2027-01-05T07:00:00+00:00",
+  reviewed_at: null,
+  invoice_id: null,
+  agreements: [
+    {
+      claim_id: claim,
+      job_id: job,
+      title: "Confirmed course",
+      accepted_charge: "100.00",
+    },
+  ],
+};
+
+function binding(data: unknown, error: unknown = null) {
+  const query = Object.assign(Promise.resolve({ data, error }), {
+    select: () => query,
+    eq: () => query,
+    is: () => query,
+    in: () => query,
+    abortSignal: () => query,
+    setHeader: (name: string, value: string) => {
+      fake.header(name, value);
+      return query;
+    },
+  });
+  return query;
+}
+
+beforeEach(async () => {
+  vi.clearAllMocks();
+  await i18n.changeLanguage("en");
+  fake.getSession.mockResolvedValue({
+    data: { session: fake.session },
+    error: null,
+  });
+  fake.from.mockImplementation(() => binding([{ organisation_id: company }]));
+  fake.uploadDocument.mockResolvedValue({
+    id: documentId,
+    current_version_id: versionId,
+    original_name: "original.pdf",
+    status: "clean",
+  });
+  fake.downloadDocument.mockResolvedValue(
+    new Blob(["fictional PDF bytes"], { type: "application/pdf" }),
+  );
+});
+afterEach(async () => {
+  cleanup();
+  await i18n.changeLanguage("de");
+});
+
+function renderWorkflow(page: "company" | "review") {
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+  render(
+    <QueryClientProvider client={client}>
+      {page === "company" ? (
+        <CompanyInvoiceIntake />
+      ) : (
+        <CompanyInvoiceReviewPage />
+      )}
+    </QueryClientProvider>,
+  );
+}
+
+it("uses only current company membership and stages a JSON invoice before submitting exact evidence and claims", async () => {
+  const user = userEvent.setup();
+  fake.rpc.mockImplementation((name: string) => {
+    if (name === "client_organisations")
+      return binding([
+        { id: company, name: "Fictional employer" },
+        { id: unrelatedCompany, name: "An unrelated employer" },
+      ]);
+    if (name === "company_invoice_intake_candidates")
+      return binding([
+        {
+          claim_id: claim,
+          job_id: job,
+          currency: "EUR",
+          title: "Confirmed course",
+          accepted_charge: "100.00",
+        },
+      ]);
+    if (name === "submit_company_invoice_intake")
+      return binding({ ...row, total_amount: "100.00", difference_reason: "" });
+    return binding([]);
+  });
+  renderWorkflow("company");
+  await user.click(
+    await screen.findByRole("button", { name: "Submit an invoice for review" }),
+  );
+  const dialog = within(screen.getByRole("dialog"));
+  expect(dialog.queryByText("An unrelated employer")).not.toBeInTheDocument();
+  const proposal = new File(["fictional"], "invoice.json", {
+    type: "application/json",
+  });
+  Object.defineProperty(proposal, "text", {
+    value: async () =>
+      JSON.stringify({
+        schema_version: "luminovia.invoice-metadata/1",
+        number: "INV-1",
+        issued_on: "2027-01-05",
+        due_on: "2027-02-05",
+        total_amount: "100.00",
+      }),
+  });
+  fireEvent.change(dialog.getByLabelText("Fill invoice details from JSON"), {
+    target: { files: [proposal] },
+  });
+  await waitFor(() =>
+    expect(dialog.getByLabelText("Invoice number")).toHaveValue("INV-1"),
+  );
+  await user.click(
+    await dialog.findByRole("checkbox", { name: /Confirmed course/ }),
+  );
+  const pdf = new File(["%PDF-1.6 fictional"], "original.pdf", {
+    type: "application/pdf",
+  });
+  await user.upload(dialog.getByLabelText("Invoice PDF"), pdf);
+  expect(await dialog.findByText("original.pdf")).toBeVisible();
+  const submit = dialog.getByRole("button", { name: "Submit invoice" });
+  expect(submit).toBeDisabled();
+  expect(
+    fake.rpc.mock.calls.some(
+      ([name]) => name === "submit_company_invoice_intake",
+    ),
+  ).toBe(false);
+  const confirmation = dialog.getByRole("checkbox", { name: /I checked.*PDF/ });
+  await user.click(confirmation);
+  await user.click(submit);
+  expect(
+    await screen.findByText("The invoice was submitted for review."),
+  ).toBeVisible();
+  expect(fake.rpc).toHaveBeenCalledWith("submit_company_invoice_intake", {
+    p_organisation_id: company,
+    p_request_id: expect.any(String),
+    p_payload: {
+      claim_ids: [claim],
+      number: "INV-1",
+      issued_on: "2027-01-05",
+      due_on: "2027-02-05",
+      total_amount: "100.00",
+      currency: "EUR",
+      document_version_id: versionId,
+      difference_reason: "",
+    },
+  });
+  expect(fake.uploadDocument).toHaveBeenCalledWith(
+    pdf,
+    expect.objectContaining({
+      expectedActor: fake.session.user.id,
+      expectedSession: fake.session,
+    }),
+  );
+  expect(fake.header).toHaveBeenCalledWith(
+    "Authorization",
+    "Bearer fictional-company-authorization",
+  );
+  expect(
+    fake.rpc.mock.calls.some(([name]) => name === "register_customer_invoice"),
+  ).toBe(false);
+});
+
+it("lets narrow management download the pinned PDF and approve the reviewed amount with a reason", async () => {
+  const user = userEvent.setup();
+  let pending = true;
+  fake.rpc.mockImplementation((name: string) => {
+    if (name === "accounting_access")
+      return binding({
+        can_review_company_invoice_intakes: true,
+        can_manage_customer_invoices: false,
+      });
+    if (name === "review_company_invoice_intake") {
+      pending = false;
+      return binding({
+        ...row,
+        status: "approved",
+        invoice_id: invoice,
+        version: 4,
+      });
+    }
+    return binding(pending ? [row] : []);
+  });
+  renderWorkflow("review");
+  await user.click(
+    await screen.findByRole("button", { name: "Review invoice INV-1" }),
+  );
+  const dialog = within(screen.getByRole("dialog"));
+  await user.click(
+    dialog.getByRole("button", { name: "Download invoice PDF" }),
+  );
+  await waitFor(() =>
+    expect(fake.saveBlob).toHaveBeenCalledWith(
+      expect.any(Blob),
+      "original.pdf",
+    ),
+  );
+  expect(fake.downloadDocument).toHaveBeenCalledWith(
+    documentId,
+    versionId,
+    undefined,
+    fake.session,
+  );
+  const approve = dialog.getByRole("button", { name: "Approve invoice" });
+  expect(approve).toBeDisabled();
+  await user.click(
+    dialog.getByRole("checkbox", {
+      name: "I checked the PDF against the invoice details.",
+    }),
+  );
+  expect(approve).toBeDisabled();
+  await user.type(
+    dialog.getByLabelText("Explanation"),
+    "The PDF matches the instructed amount.",
+  );
+  await user.click(approve);
+  expect(
+    await screen.findByText("The approved invoice was recorded in Accounting."),
+  ).toBeVisible();
+  expect(fake.rpc).toHaveBeenCalledWith("review_company_invoice_intake", {
+    p_intake_id: request,
+    p_expected_version: 3,
+    p_action: "approve",
+    p_reason: "The PDF matches the instructed amount.",
+    p_request_id: expect.any(String),
+  });
+  expect(fake.rpc).toHaveBeenCalledWith("company_invoice_intakes", {
+    p_organisation_id: null,
+    p_status: "pending",
+  });
+  expect(
+    fake.rpc.mock.calls.some(([name]) => name === "accounting_invoices"),
+  ).toBe(false);
+});
+
+it("does not fetch the queue when the server denies the narrower review capability", async () => {
+  fake.rpc.mockImplementation(() =>
+    binding({ can_review_company_invoice_intakes: false }),
+  );
+  renderWorkflow("review");
+  expect(
+    await screen.findByText("Your account cannot access invoice review."),
+  ).toBeVisible();
+  expect(fake.rpc).toHaveBeenCalledTimes(1);
+  expect(fake.rpc).toHaveBeenCalledWith("accounting_access", undefined);
+});
+
+it("keeps native account switches from authorizing a decision from the still-mounted dialog", async () => {
+  const user = userEvent.setup();
+  fake.rpc.mockImplementation((name: string) =>
+    name === "accounting_access"
+      ? binding({ can_review_company_invoice_intakes: true })
+      : binding([row]),
+  );
+  renderWorkflow("review");
+  await user.click(
+    await screen.findByRole("button", { name: "Review invoice INV-1" }),
+  );
+  const dialog = within(screen.getByRole("dialog"));
+  await user.type(
+    dialog.getByLabelText("Explanation"),
+    "Wrong invoice attachment.",
+  );
+  fake.getSession.mockResolvedValue({
+    data: {
+      session: { ...fake.session, access_token: "changed-authentication" },
+    },
+    error: null,
+  });
+  await user.click(dialog.getByRole("button", { name: "Reject submission" }));
+  expect(await dialog.findByRole("alert")).toHaveTextContent(
+    "The decision could not be saved",
+  );
+  expect(
+    fake.rpc.mock.calls.some(
+      ([name]) => name === "review_company_invoice_intake",
+    ),
+  ).toBe(false);
+});

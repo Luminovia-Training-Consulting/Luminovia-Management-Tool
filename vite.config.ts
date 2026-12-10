@@ -315,6 +315,8 @@ export default defineConfig(({ mode }) => {
             // The internal manifest uses the same source for both 512 px
             // purposes. Keep the old URL for existing clients without caching it twice.
             ...(internal ? ["icons/maskable-512.png"] : []),
+            // The internal mail administration route always checks live settings.
+            ...(internal ? ["**/mail-????????.{js,css}"] : []),
             "**/explorer-*.{js,css}",
             "**/portal-explorer-*.{js,css}",
             "**/academy-explorer-*.{js,css}",
@@ -367,6 +369,10 @@ export default defineConfig(({ mode }) => {
             "**/assignment-customer-settings-*.js",
             // Audit views and exports always require current server access.
             "**/audit-*.{js,css}",
+            // These private dialogs and settings always check current server permissions.
+            "**/company-invoice-intake-*.{js,css}",
+            "**/transfer-archive-*.{js,css}",
+            "**/platform-lms-settings-*.{js,css}",
             "**/revenue-forecast-*.js",
             // Selected-session cover validates live finance and availability.
             "**/partial-replacement-*.{js,css}",

@@ -77,12 +77,7 @@ import "../jobs/briefing-i18n";
 import "../taxonomy/i18n";
 import { selectableTopics } from "../taxonomy/selection";
 import { useAuth } from "../auth/auth-context";
-import {
-  permissionsQuery,
-  profileQuery,
-  topicsQuery,
-  userRolesQuery,
-} from "../../lib/queries";
+import { permissionsQuery, profileQuery, topicsQuery } from "../../lib/queries";
 import { db } from "../../lib/supabase";
 import { dateTime, money, validZone, zonedInstant } from "../../lib/dates";
 import { requireOnline, useOnline } from "../../lib/online";
@@ -1614,14 +1609,11 @@ export function AdminPage() {
   const permissions = useQuery(permissionsQuery(session!.user.id));
   const [params] = useSearchParams();
   const runId = params.get("courseRun") ?? "";
-  const roles = useQuery({
-    ...userRolesQuery(session!.user.id),
-    enabled: __PORTAL_INTERNAL_EDITION__,
-  });
   const canImport =
     __PORTAL_INTERNAL_EDITION__ &&
-    roles.isSuccess &&
-    roles.data.includes("admin");
+    permissions.isSuccess &&
+    permissions.data.includes("jobs.manage") &&
+    permissions.data.includes("courses.manage");
   const [draftPending, setDraftPending] = useState(false);
   const { blocker } = useDraftNavigation(draftPending);
   if (permissions.isPending) return <Loading />;
@@ -1683,8 +1675,6 @@ export function AdminPage() {
           <Suspense fallback={<Loading />}>
             <TrainingBlockImportPanel actor={session!.user.id} />
           </Suspense>
-        ) : __PORTAL_INTERNAL_EDITION__ && roles.isPending ? (
-          <Loading />
         ) : (
           <Notice kind="error">{t("noAccess")}</Notice>
         )
@@ -1706,7 +1696,7 @@ export function AdminPage() {
               </Link>
             </Button>
             <Button asChild>
-              <Link to="/admin?create=job">
+              <Link to="/admin/assignments?create=job">
                 {de ? "Auftrag anlegen" : "Create assignment"}
               </Link>
             </Button>
@@ -1753,12 +1743,12 @@ export function AdminPage() {
                 </Link>
               </Button>
               <Button asChild>
-                <Link to="/admin?view=jobs">
+                <Link to="/admin/assignments?view=jobs">
                   {de ? "Aufträge verwalten" : "Manage assignments"}
                 </Link>
               </Button>
               <Button asChild variant="secondary">
-                <Link to="/admin?create=job">
+                <Link to="/admin/assignments?create=job">
                   {de
                     ? "Eigenständigen Auftrag anlegen"
                     : "Create standalone assignment"}

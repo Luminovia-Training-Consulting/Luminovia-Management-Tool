@@ -263,6 +263,12 @@ describe("job detail labels from the actor-scoped lifecycle", () => {
   it.each(["admin", "management"])(
     "opens corrections scoped to the confirmed job for %s",
     async (role) => {
+      rpc.mockImplementation((name: string) => ({
+        abortSignal: async () => ({
+          data: name === "training_block_review" ? null : [],
+          error: null,
+        }),
+      }));
       setup(
         "/jobs/job-a",
         false,
@@ -270,11 +276,18 @@ describe("job detail labels from the actor-scoped lifecycle", () => {
         [role],
         ["jobs.manage"],
       );
+      const toolbar = within(
+        document.querySelector<HTMLElement>(".job-detail-toolbar")!,
+      );
+      await userEvent.click(
+        await toolbar.findByRole("button", { name: "Auftrag bearbeiten" }),
+      );
       expect(
-        await screen.findByRole("link", {
-          name: "Termine und Honorar korrigieren",
-        }),
-      ).toHaveAttribute("href", "/changes?job=job-a&new=1");
+        await screen.findByRole("dialog", { name: "Auftrag bearbeiten" }),
+      ).toBeVisible();
+      expect(
+        screen.queryByRole("link", { name: "Termine und Honorar korrigieren" }),
+      ).not.toBeInTheDocument();
     },
   );
 
@@ -288,7 +301,7 @@ describe("job detail labels from the actor-scoped lifecycle", () => {
     );
     await screen.findByRole("heading", { name: job.title });
     expect(
-      screen.queryByRole("link", { name: "Termine und Honorar korrigieren" }),
+      screen.queryByRole("button", { name: "Auftrag bearbeiten" }),
     ).not.toBeInTheDocument();
   });
 

@@ -8,6 +8,7 @@ import { ErrorState, Field, Loading, Notice } from "../../components/common";
 import { requireOnline, useOnline } from "../../lib/online";
 import { db } from "../../lib/supabase";
 import { isMeetingUrl, maxMeetingUrlLength } from "../learning/meeting-url";
+import { useInternalLmsAvailability } from "../learning/platform-lms-access";
 import {
   companyClassDirectoryQuery,
   companyClassDirectorySchema,
@@ -19,6 +20,7 @@ import "./company-lms.css";
 
 const messages = {
   heading: ["Standardkontakt und Klassen", "Default contact and classes"],
+  contactHeading: ["Standardkontakt", "Default contact"],
   intro: [
     "Kurse und Aufträge übernehmen den Standardkontakt des Unternehmens automatisch. Eine eigene Kurszuordnung hat Vorrang.",
     "Courses and assignments automatically use the company's default contact. A contact selected for a course takes precedence.",
@@ -85,6 +87,7 @@ export function CompanyDispatchSettings({
   organisations: Company[];
 }) {
   const word = useText();
+  const lmsAvailable = useInternalLmsAvailability() !== false;
   const id = useId();
   const [open, setOpen] = useState(false);
   const [selected, select] = useState("");
@@ -97,7 +100,7 @@ export function CompanyDispatchSettings({
       className="panel"
       onToggle={(event) => setOpen(event.currentTarget.open)}
     >
-      <summary>{word("heading")}</summary>
+      <summary>{word(lmsAvailable ? "heading" : "contactHeading")}</summary>
       {open && (
         <div className="form">
           {organisations.length > 1 && (
@@ -141,10 +144,14 @@ export function CompanyDispatchEditor({
   const word = useText();
   const { t } = useTranslation();
   const online = useOnline();
+  const lmsAvailable = useInternalLmsAvailability() !== false;
   const id = useId();
   const cache = useQueryClient();
   const directoryOptions = companyClassDirectoryQuery(actor, organisationId);
-  const directory = useQuery(directoryOptions);
+  const directory = useQuery({
+    ...directoryOptions,
+    enabled: !classesOnly || lmsAvailable,
+  });
   const [selectedContact, selectContact] = useState<string>();
   const [addingContact, setAddingContact] = useState(false);
   const [classDraft, editClass] = useState<{
@@ -189,6 +196,7 @@ export function CompanyDispatchEditor({
     },
   });
 
+  if (classesOnly && !lmsAvailable) return null;
   if (directory.isPending) return <Loading />;
   if (directory.isError)
     return <ErrorState retry={() => void directory.refetch()} />;
@@ -346,120 +354,127 @@ export function CompanyDispatchEditor({
           </div>
         </form>
       )}
-      <h3>{word("classes")}</h3>
-      {current.classes.length ? (
-        <ul className="form">
-          {current.classes.map((entry) => (
-            <li key={entry.id}>
-              <div className="section-heading company-class-row">
-                <div>
-                  <strong>{entry.name}</strong>
-                  <p className="muted break-all">
-                    {entry.meeting_url || word("noMeeting")}
-                  </p>
-                </div>
-                <div className="company-lms-links">
-                  {rosterLink && (
-                    <Button asChild variant="secondary">
-                      <Link
-                        to={rosterLink(entry.id)}
-                        aria-label={`${word("showRoster")}: ${entry.name}`}
+      {lmsAvailable && (
+        <>
+          <h3>{word("classes")}</h3>
+          {current.classes.length ? (
+            <ul className="form">
+              {current.classes.map((entry) => (
+                <li key={entry.id}>
+                  <div className="section-heading company-class-row">
+                    <div>
+                      <strong>{entry.name}</strong>
+                      <p className="muted break-all">
+                        {entry.meeting_url || word("noMeeting")}
+                      </p>
+                    </div>
+                    <div className="company-lms-links">
+                      {rosterLink && (
+                        <Button asChild variant="secondary">
+                          <Link
+                            to={rosterLink(entry.id)}
+                            aria-label={`${word("showRoster")}: ${entry.name}`}
+                          >
+                            {word("showRoster")}
+                          </Link>
+                        </Button>
+                      )}
+                      <Button
+                        variant="secondary"
+                        disabled={!canSave}
+                        aria-label={`${word("editClass")}: ${entry.name}`}
+                        onClick={() => {
+                          save.reset();
+                          setInvalidMeeting(false);
+                          editClass({
+                            id: entry.id,
+                            name: entry.name,
+                            meetingUrl: entry.meeting_url ?? "",
+                          });
+                        }}
                       >
-                        {word("showRoster")}
-                      </Link>
-                    </Button>
-                  )}
-                  <Button
-                    variant="secondary"
-                    disabled={!canSave}
-                    aria-label={`${word("editClass")}: ${entry.name}`}
-                    onClick={() => {
-                      save.reset();
-                      setInvalidMeeting(false);
-                      editClass({
-                        id: entry.id,
-                        name: entry.name,
-                        meetingUrl: entry.meeting_url ?? "",
-                      });
-                    }}
-                  >
-                    {word("editClass")}
-                  </Button>
-                </div>
-              </div>
-              <CompanyClassFeedback actor={actor} classId={entry.id} />
-            </li>
-          ))}
-        </ul>
-      ) : (
-        <p>{word("empty")}</p>
-      )}
-      {classDraft ? (
-        <form
-          className="form"
-          onSubmit={submitClass}
-          aria-label={word(classDraft.id ? "editClass" : "newClass")}
-        >
-          <Field id={`${id}-class-name`} label={word("className")}>
-            <input
-              id={`${id}-class-name`}
-              value={classDraft.name}
-              maxLength={100}
-              required
-              onChange={(event) =>
-                editClass({ ...classDraft, name: event.currentTarget.value })
-              }
-            />
-          </Field>
-          <Field id={`${id}-class-meeting`} label={word("meeting")}>
-            <input
-              id={`${id}-class-meeting`}
-              value={classDraft.meetingUrl}
-              type="url"
-              maxLength={maxMeetingUrlLength}
-              aria-invalid={invalidMeeting || undefined}
-              onChange={(event) => {
-                setInvalidMeeting(false);
-                editClass({
-                  ...classDraft,
-                  meetingUrl: event.currentTarget.value,
-                });
-              }}
-            />
-          </Field>
-          {invalidMeeting && (
-            <Notice kind="error">{word("invalidMeeting")}</Notice>
+                        {word("editClass")}
+                      </Button>
+                    </div>
+                  </div>
+                  <CompanyClassFeedback actor={actor} classId={entry.id} />
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p>{word("empty")}</p>
           )}
-          <div className="form-actions">
-            <Button
-              type="submit"
-              disabled={!canSave || !classDraft.name.trim()}
+          {classDraft ? (
+            <form
+              className="form"
+              onSubmit={submitClass}
+              aria-label={word(classDraft.id ? "editClass" : "newClass")}
             >
-              {t("save")}
-            </Button>
-            <Button
-              type="button"
-              variant="secondary"
-              disabled={!canSave}
-              onClick={() => editClass(undefined)}
-            >
-              {t("cancel")}
-            </Button>
-          </div>
-        </form>
-      ) : (
-        <div className="form-actions">
-          <Button
-            disabled={!canSave}
-            onClick={() => {
-              save.reset();
-              setInvalidMeeting(false);
-              editClass({ id: null, name: "", meetingUrl: "" });
-            }}
-          >
-            {word("newClass")}
-          </Button>
-        </div>
+              <Field id={`${id}-class-name`} label={word("className")}>
+                <input
+                  id={`${id}-class-name`}
+                  value={classDraft.name}
+                  maxLength={100}
+                  required
+                  onChange={(event) =>
+                    editClass({
+                      ...classDraft,
+                      name: event.currentTarget.value,
+                    })
+                  }
+                />
+              </Field>
+              <Field id={`${id}-class-meeting`} label={word("meeting")}>
+                <input
+                  id={`${id}-class-meeting`}
+                  value={classDraft.meetingUrl}
+                  type="url"
+                  maxLength={maxMeetingUrlLength}
+                  aria-invalid={invalidMeeting || undefined}
+                  onChange={(event) => {
+                    setInvalidMeeting(false);
+                    editClass({
+                      ...classDraft,
+                      meetingUrl: event.currentTarget.value,
+                    });
+                  }}
+                />
+              </Field>
+              {invalidMeeting && (
+                <Notice kind="error">{word("invalidMeeting")}</Notice>
+              )}
+              <div className="form-actions">
+                <Button
+                  type="submit"
+                  disabled={!canSave || !classDraft.name.trim()}
+                >
+                  {t("save")}
+                </Button>
+                <Button
+                  type="button"
+                  variant="secondary"
+                  disabled={!canSave}
+                  onClick={() => editClass(undefined)}
+                >
+                  {t("cancel")}
+                </Button>
+              </div>
+            </form>
+          ) : (
+            <div className="form-actions">
+              <Button
+                disabled={!canSave}
+                onClick={() => {
+                  save.reset();
+                  setInvalidMeeting(false);
+                  editClass({ id: null, name: "", meetingUrl: "" });
+                }}
+              >
+                {word("newClass")}
+              </Button>
+            </div>
+          )}
+        </>
       )}
       {save.isError && <Notice kind="error">{word("error")}</Notice>}
       {save.isSuccess && <Notice>{word("saved")}</Notice>}

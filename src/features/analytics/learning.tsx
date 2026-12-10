@@ -14,6 +14,8 @@ import {
   Notice,
   PageHeading,
 } from "../../components/common";
+import { useInternalLmsAvailability } from "../learning/platform-lms-access";
+import { PageNotFound } from "../../components/page-not-found";
 import { useOnline } from "../../lib/online";
 import { useAuth } from "../auth/auth-context";
 import { companyLmsMemberContextQuery } from "../operations/company-lms-member-context";
@@ -677,11 +679,13 @@ export function LearningAnalyticsPage({
   const { t } = useTranslation("learningAnalytics");
   const actor = useAuth().session?.user.id ?? "";
   const online = useOnline();
+  const lmsAvailable = useInternalLmsAvailability() !== false;
   const access = useQuery({
     ...learningAnalyticsAccessQuery(actor),
-    enabled: Boolean(actor && online),
+    enabled: Boolean(actor && online && lmsAvailable),
     refetchOnMount: "always",
   });
+  if (!lmsAvailable) return <PageNotFound />;
   return (
     <div className="portal-analytics">
       <PageHeading title={t("title")} description={t("description")} />

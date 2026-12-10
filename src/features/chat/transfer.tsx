@@ -1,52 +1,32 @@
 /** Room-scoped JSON download and explicit review of new message drafts. */
 import type { Session } from "@supabase/supabase-js";
 import { Download, FileJson } from "lucide-react";
-import { useId, useLayoutEffect, useRef, useState } from "react";
+import {
+  lazy,
+  Suspense,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import { useTranslation } from "react-i18next";
 import { z } from "zod";
 import { Field, Notice } from "../../components/common";
 import { Button } from "../../components/ui/button";
 import { Dialog } from "../../components/ui/dialog";
-import { saveBlob } from "../../lib/blob-download";
 import { isDatabasePermissionDenied } from "../../lib/database-errors";
 import { requireOnline, useOnline } from "../../lib/online";
 import { useRequestKey } from "../../lib/request-key";
 import { useAuth } from "../auth/auth-context";
 import { checkedMutationSession } from "../auth/mutation-session";
 import { matchesNativeSession } from "../auth/session-cache-boundary";
+import { saveChatJson, transferRpc } from "./transfer-api";
+import { chatTranscript } from "./transfer-history-schema";
 import "./i18n";
 import "./transfer.css";
 
 const maximumDraftBytes = 165000;
-const instant = z.iso.datetime({ offset: true });
-const chatTranscript = z.strictObject({
-  format: z.literal("luminovia.chat.history"),
-  version: z.literal(1),
-  exported_at: instant,
-  room: z.strictObject({
-    kind: z.enum([
-      "dm",
-      "general",
-      "topic",
-      "lecturer_course",
-      "participant_course",
-    ]),
-    title: z.string(),
-  }),
-  has_older_messages: z.boolean(),
-  next_before_at: instant.nullable(),
-  next_before_id: z.uuid().nullable(),
-  messages: z
-    .array(
-      z.strictObject({
-        sender_name: z.string(),
-        body: z.string(),
-        created_at: instant,
-        edited_at: instant.nullable(),
-      }),
-    )
-    .max(500),
-});
+const ChatArchives = lazy(() => import("./transfer-archive"));
 const chatDraftDocument = z.strictObject({
   format: z.literal("luminovia.chat.message-drafts"),
   version: z.literal(1),
@@ -89,18 +69,11 @@ function transferError(error: unknown): TransferError {
   return "transferFailure";
 }
 
-/** Deliver validated JSON directly as a browser file under a fixed local name. */
-function saveChatJson(data: unknown, name: string) {
-  saveBlob(
-    new Blob([JSON.stringify(data, null, 2)], { type: "application/json" }),
-    name,
-  );
-}
-
 type ChatTransferProps = {
   actor: string;
   roomId: string;
   compact?: boolean;
+  zone?: string;
   canImport?: boolean;
   onImport?: () => void;
 };
@@ -126,33 +99,12 @@ export function ChatTransfer(props: ChatTransferProps) {
   );
 }
 
-/** Explicit native bearer pinning covers the gap before Auth events reach React.
- * A response can only be released to the native session that initiated it. */
-async function transferRpc(
-  name: "export_chat_history" | "import_chat_message_drafts",
-  parameters: Record<string, unknown>,
-  initial: Session,
-  signal: AbortSignal,
-) {
-  const actor = initial.user.id;
-  const { client, session } = await checkedMutationSession(actor, initial);
-  signal.throwIfAborted();
-  const { data, error } = await client
-    .rpc(name, parameters)
-    .setHeader("Authorization", `Bearer ${session.access_token}`)
-    .abortSignal(signal);
-  signal.throwIfAborted();
-  await checkedMutationSession(actor, initial);
-  signal.throwIfAborted();
-  if (error) throw error;
-  return data;
-}
-
 /** Keep private draft text and export continuation inside one session's dialog. */
 function ChatTransferDialog({
   roomId,
   session,
   compact = false,
+  zone = Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC",
   canImport = false,
   onImport,
 }: ChatTransferProps & { session: Session }) {
@@ -160,7 +112,9 @@ function ChatTransferDialog({
   const title = t(canImport ? "transferTitleWithImport" : "transferTitle");
   const online = useOnline();
   const fileId = useId();
+  const archiveId = useId();
   const [open, setOpen] = useState(false);
+  const [archivesOpen, setArchivesOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [draft, setDraft] = useState<BoundDraft | null>(null);
   const [reviewed, setReviewed] = useState(false);
@@ -313,6 +267,7 @@ function ChatTransferDialog({
         onOpenChange={(next) => {
           setOpen(next);
           if (!next) {
+            setArchivesOpen(false);
             setDraft(null);
             setReviewed(false);
             setContinuation(null);
@@ -323,6 +278,7 @@ function ChatTransferDialog({
         title={title}
         description={t("transferDescription")}
         closeDisabled={busy}
+        wide={archivesOpen}
       >
         <div className="chat-transfer-actions">
           <Button
@@ -332,6 +288,16 @@ function ChatTransferDialog({
             onClick={() => void run(download)}
           >
             <Download size={17} aria-hidden="true" /> {t("transferDownload")}
+          </Button>
+          <Button
+            type="button"
+            variant="secondary"
+            aria-expanded={archivesOpen}
+            aria-controls={archiveId}
+            disabled={!online || busy}
+            onClick={() => setArchivesOpen((current) => !current)}
+          >
+            <FileJson size={17} aria-hidden="true" /> {t("transferArchives")}
           </Button>
           {continuation && (
             <Button
@@ -352,6 +318,15 @@ function ChatTransferDialog({
                 count: result.count,
               })}
             </Notice>
+          )}
+        </div>
+        <div id={archiveId} hidden={!archivesOpen}>
+          {open && online && archivesOpen && (
+            <div className="chat-transfer-import">
+              <Suspense fallback={<p role="status">{t("transferPending")}</p>}>
+                <ChatArchives roomId={roomId} session={session} zone={zone} />
+              </Suspense>
+            </div>
           )}
         </div>
         {canImport && (

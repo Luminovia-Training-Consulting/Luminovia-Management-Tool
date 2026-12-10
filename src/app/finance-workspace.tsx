@@ -11,6 +11,7 @@ import { ErrorState, Loading } from "../components/common";
 import { PageNotFound } from "../components/page-not-found";
 import { useAuth } from "../features/auth/auth-context";
 import { learningAnalyticsAccessQuery } from "../features/analytics/learning-api";
+import { useInternalLmsAvailability } from "../features/learning/platform-lms-access";
 import "../features/analytics/learning-i18n";
 import { portalInternalEdition } from "../lib/installation-brand";
 import { useOnline } from "../lib/online";
@@ -34,6 +35,7 @@ const tabs = [
     key: "accounting",
     label: "financeAccounting",
   },
+  { suffix: "/incoming", key: "incoming", label: "financeIncomingInvoices" },
   {
     suffix: "/analytics",
     key: "analytics",
@@ -50,8 +52,12 @@ export function FinanceWorkspace({ scope }: { scope: FinanceScope }) {
   const roles = useQuery(userRolesQuery(actor));
   const permissions = useQuery(permissionsQuery(actor));
   const online = useOnline();
+  const lmsAvailable = useInternalLmsAvailability() !== false;
   const access = financeWorkspaceAccess(roles.data, permissions.data);
-  const current = access[scope];
+  const current = {
+    ...access[scope],
+    learning: lmsAvailable && access[scope].learning,
+  };
   const learning = useQuery({
     ...learningAnalyticsAccessQuery(actor),
     enabled:
@@ -112,7 +118,10 @@ export function FinanceWorkspace({ scope }: { scope: FinanceScope }) {
     const fallback = suffix
       ? section &&
         (["staff", "company"] as const).find((area) => access[area][section])
-      : access.staff.overview || access.staff.analytics || access.staff.learning
+      : access.staff.overview ||
+          access.staff.analytics ||
+          access.staff.incoming ||
+          access.staff.learning
         ? "staff"
         : access.company.accounting
           ? "company"
@@ -165,9 +174,14 @@ export function FinanceWorkspace({ scope }: { scope: FinanceScope }) {
     ? financeRoots.staff
     : access.staff.analytics
       ? financeRoots.staff + "/analytics"
-      : undefined;
+      : access.staff.incoming
+        ? financeRoots.staff + "/incoming"
+        : undefined;
   const learningOnlyPath =
-    access.staff.learning && learning.isSuccess && learning.data.staff
+    lmsAvailable &&
+    access.staff.learning &&
+    learning.isSuccess &&
+    learning.data.staff
       ? financeRoots.staff + "/analytics/learning"
       : undefined;
   const staffPath = platformFinancePath ?? learningOnlyPath;

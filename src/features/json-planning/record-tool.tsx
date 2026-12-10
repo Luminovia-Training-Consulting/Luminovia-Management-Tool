@@ -4,7 +4,7 @@ import { useId, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router-dom";
-import { Braces } from "lucide-react";
+import { Braces, PencilLine } from "lucide-react";
 import { z, ZodError } from "zod";
 import { Field, Notice } from "../../components/common";
 import { Button } from "../../components/ui/button";
@@ -206,7 +206,11 @@ function RecordDialog({
         variant="secondary"
         onClick={() => changeOpen(true)}
       >
-        <Braces size={16} aria-hidden="true" />
+        {showForm ? (
+          <PencilLine size={16} aria-hidden="true" />
+        ) : (
+          <Braces size={16} aria-hidden="true" />
+        )}
         {label ??
           t(showForm ? "editJob" : kind === "company_lms" ? "lmsJson" : "json")}
       </Button>

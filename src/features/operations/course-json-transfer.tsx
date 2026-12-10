@@ -37,6 +37,7 @@ type ImportProps = {
   }[];
   canManageOffers: boolean;
   companyOnly?: boolean;
+  preferredOrganisationId?: string;
   routeOpen?: boolean;
   onRouteClose?: () => void;
 };
@@ -90,6 +91,7 @@ function CourseJsonImportDialog({
   organisations,
   canManageOffers,
   companyOnly = false,
+  preferredOrganisationId,
   routeOpen,
   onRouteClose,
 }: ImportProps) {
@@ -174,9 +176,13 @@ function CourseJsonImportDialog({
     : [];
   const suggestedCompany =
     matchingCompanies.length === 1 ? matchingCompanies[0] : undefined;
+  const companyDestination = companyOnly
+    ? (activeCompanies.find(({ id }) => id === preferredOrganisationId) ??
+      (activeCompanies.length === 1 ? activeCompanies[0] : undefined))
+    : undefined;
   const selectedCompany = attempt
     ? (attempt.organisationId ?? withoutCompany)
-    : destination || suggestedCompany?.id || "";
+    : destination || companyDestination?.id || suggestedCompany?.id || "";
   const courseFile = files.some(
     ({ audience }) => !["job_before", "job_after"].includes(audience),
   );
