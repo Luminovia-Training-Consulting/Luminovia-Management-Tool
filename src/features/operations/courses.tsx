@@ -470,6 +470,7 @@ export function CoursesPage() {
   const [search, setSearch] = useState("");
   const [planningOpen, setPlanningOpen] = useState(false);
   const searchField = useRef<HTMLInputElement>(null);
+  const planningToggle = useRef<HTMLButtonElement>(null);
   const deferredSearch = useDeferredValue(search);
   const needle = useMemo(
     () => deferredSearch.trim().toLowerCase(),
@@ -509,8 +510,9 @@ export function CoursesPage() {
   const courseJsonImportRoute =
     (canTransferJson || canImportCompanyJson) &&
     params.get("courseJson") === "import";
-  const showPlanning = planningOpen;
+  const showPlanning = planningOpen || courseJsonImportRoute;
 
+  /** Remove the direct import link and return keyboard focus to the planning control. */
   function dismissJsonImportRoute() {
     setParams(
       (current) => {
@@ -520,6 +522,7 @@ export function CoursesPage() {
       },
       { replace: true },
     );
+    requestAnimationFrame(() => planningToggle.current?.focus());
   }
   const creatorText = useTranslation("courseCreator").t;
   const creatorRoute = params.get("creator");
@@ -1754,7 +1757,9 @@ export function CoursesPage() {
   const canImportSpreadsheet = manage || Boolean(spreadsheetOrganisation);
   const canOpenPlanning =
     manage || Boolean(templateCompanyId) || canImportCompanyJson;
-  const planningLabel = t(manage ? "planningImport" : "coursePlanning");
+  const planningLabel = t(
+    manage || canImportCompanyJson ? "planningImport" : "coursePlanning",
+  );
   const activeFilters =
     Number(phase !== "all") +
     (manage
@@ -1865,25 +1870,9 @@ export function CoursesPage() {
                   </Link>
                 </Button>
               )}
-              {online &&
-                (canTransferJson || canImportCompanyJson) &&
-                session && (
-                  <Suspense fallback={null}>
-                    <CourseJsonImportTool
-                      session={session}
-                      organisations={
-                        manage ? planningOrganisations : companyOrganisations
-                      }
-                      canManageOffers={canPrepareOffer}
-                      companyOnly={canImportCompanyJson}
-                      preferredOrganisationId={company}
-                      routeOpen={courseJsonImportRoute}
-                      onRouteClose={dismissJsonImportRoute}
-                    />
-                  </Suspense>
-                )}
               {canOpenPlanning && (
                 <Button
+                  ref={planningToggle}
                   type="button"
                   variant="secondary"
                   aria-expanded={showPlanning}
@@ -1940,6 +1929,25 @@ export function CoursesPage() {
                     </Field>
                   )}
                 <div className="course-tools-actions">
+                  {online &&
+                    (canTransferJson || canImportCompanyJson) &&
+                    session && (
+                      <Suspense fallback={null}>
+                        <CourseJsonImportTool
+                          session={session}
+                          organisations={
+                            manage
+                              ? planningOrganisations
+                              : companyOrganisations
+                          }
+                          canManageOffers={canPrepareOffer}
+                          companyOnly={canImportCompanyJson}
+                          preferredOrganisationId={company}
+                          routeOpen={courseJsonImportRoute}
+                          onRouteClose={dismissJsonImportRoute}
+                        />
+                      </Suspense>
+                    )}
                   {manage && tab === "runs" && (
                     <Button
                       variant="secondary"

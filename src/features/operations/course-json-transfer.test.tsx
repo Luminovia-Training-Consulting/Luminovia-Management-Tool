@@ -75,7 +75,7 @@ function mount(children: React.ReactNode) {
 }
 
 function selectJson() {
-  fireEvent.change(screen.getByLabelText("Choose JSON files"), {
+  fireEvent.change(screen.getByLabelText("Choose JSON or ZIP files"), {
     target: {
       files: [new File(["{}"], "course.json", { type: "application/json" })],
     },
@@ -469,7 +469,7 @@ const batchSuccess = {
 
 /** Feed the browser's multiple selection without changing the existing single-file cases. */
 function selectBatch(...names: string[]) {
-  const input = screen.getByLabelText("Choose JSON files");
+  const input = screen.getByLabelText("Choose JSON or ZIP files");
   expect(input).toHaveAttribute("multiple");
   fireEvent.change(input, {
     target: {

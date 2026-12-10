@@ -13,7 +13,7 @@ import {
 const MiB = 1024 * 1024;
 const maximumMaterialBytes = 10 * MiB;
 const maximumTotalMaterialBytes = 24 * MiB;
-const maximumPackageBytes = 34 * MiB;
+export const maximumCourseJsonPackageBytes = 34 * MiB;
 const maximumMaterials = 10;
 const id = z.uuid();
 const instant = z.iso.datetime({ offset: true });
@@ -802,20 +802,42 @@ export async function courseJsonSha256(bytes: Uint8Array<ArrayBuffer>) {
   );
 }
 
-/** Verify all file lengths and hashes before the upload or creation workflows can start. */
-export async function readCourseJsonPackage(file: File) {
-  if (file.size === 0 || file.size > maximumPackageBytes)
-    throw new CourseJsonValidationError([
-      { path: "$", message: "Expected a JSON file of up to 34 MiB." },
-    ]);
-  let value: unknown;
+/** Parse course JSON before checking the schema and any embedded file hashes. */
+function decodeCourseJson(text: string): unknown {
   try {
-    value = JSON.parse(await file.text());
+    return JSON.parse(text);
   } catch {
     throw new CourseJsonValidationError([
       { path: "$", message: "The file must contain valid JSON." },
     ]);
   }
+}
+
+/** Validate an individual JSON file selected in the picker. */
+export async function readCourseJsonPackage(file: File) {
+  if (file.size === 0 || file.size > maximumCourseJsonPackageBytes)
+    throw new CourseJsonValidationError([
+      { path: "$", message: "Expected a JSON file of up to 34 MiB." },
+    ]);
+  const text = await file.text().catch(() => "");
+  return verifyCourseJsonPackage(decodeCourseJson(text));
+}
+
+/** Only native packages in a ZIP proceed to validation. Archives can carry schema and planning reports. */
+export async function readArchivedCourseJsonPackage(bytes: Uint8Array) {
+  const value = decodeCourseJson(new TextDecoder().decode(bytes));
+  if (
+    typeof value !== "object" ||
+    value === null ||
+    !("format" in value) ||
+    value.format !== "luminovia.course"
+  )
+    return null;
+  return verifyCourseJsonPackage(value);
+}
+
+/** Verify all file lengths and hashes before the upload or creation workflows can start. */
+async function verifyCourseJsonPackage(value: unknown) {
   const parsed = parseCourseJson(value);
   for (const [index, material] of (parsed.materials ?? []).entries()) {
     if (

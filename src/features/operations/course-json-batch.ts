@@ -1,15 +1,80 @@
 /** Review portable course packages together while retaining one native transaction and receipt per file. */
 import { z } from "zod";
+import { consumePackageEntry } from "../learning/course-package-archive";
 import {
   companyCourseJsonRejection,
   courseJsonSha256,
   isCourseJsonJobFile,
+  maximumCourseJsonPackageBytes,
+  readArchivedCourseJsonPackage,
   readCourseJsonPackage,
   type CourseJsonPackage,
 } from "./course-json-package";
 
 export const maxCourseJsonBatchFiles = 120;
 export const maxCourseJsonBatchBytes = 128 * 1024 * 1024;
+const maxArchiveEntries = 600;
+class CourseJsonBatchLimitError extends Error {}
+
+export class CourseJsonArchiveError extends Error {
+  constructor(readonly filename: string | null) {
+    super(
+      filename ? "course_json_archive_invalid" : "course_json_archive_empty",
+    );
+  }
+}
+
+/** Read only JSON entries. Bound directory work and decompressed bytes before each allocation. */
+async function* archiveJsonEntries(
+  file: File,
+  reserve: (bytes: number) => void,
+  signal?: AbortSignal,
+) {
+  const { BlobReader, ZipReader } = await import("@zip.js/zip.js");
+  const zip = new ZipReader(new BlobReader(file), { useWebWorkers: false });
+  const paths = new Set<string>();
+  let count = 0;
+  try {
+    for await (const entry of zip.getEntriesGenerator()) {
+      signal?.throwIfAborted();
+      if (++count > maxArchiveEntries)
+        throw new CourseJsonArchiveError(file.name);
+      if (entry.directory || !/\.json$/i.test(entry.filename)) continue;
+      const path = entry.filename.normalize("NFC");
+      const segments = path.split("/");
+      if (segments.includes("__MACOSX")) continue;
+      if (
+        path.includes("\\") ||
+        /^[a-z]:/i.test(path) ||
+        segments.some(
+          (segment) => !segment || segment === "." || segment === "..",
+        ) ||
+        paths.has(path.toLowerCase()) ||
+        entry.encrypted ||
+        ![0, 8].includes(entry.compressionMethod) ||
+        !Number.isSafeInteger(entry.uncompressedSize) ||
+        entry.uncompressedSize < 0 ||
+        entry.uncompressedSize > maximumCourseJsonPackageBytes
+      )
+        throw new CourseJsonArchiveError(file.name);
+      paths.add(path.toLowerCase());
+      reserve(entry.uncompressedSize);
+      const bytes = new Uint8Array(entry.uncompressedSize);
+      await consumePackageEntry(entry, bytes, signal);
+      yield { name: `${file.name} / ${path}`, bytes };
+    }
+  } catch (error) {
+    signal?.throwIfAborted();
+    if (
+      error instanceof CourseJsonArchiveError ||
+      error instanceof CourseJsonBatchLimitError
+    )
+      throw error;
+    throw new CourseJsonArchiveError(file.name);
+  } finally {
+    await zip.close();
+  }
+}
 
 type BatchFile = { key: string; name: string };
 
@@ -93,21 +158,37 @@ export async function readCourseJsonBatch(
 ): Promise<CourseJsonBatchEntry[]> {
   signal?.throwIfAborted();
   if (files.length > maxCourseJsonBatchFiles)
-    throw new Error("course_json_batch_file_count");
+    throw new CourseJsonBatchLimitError("course_json_batch_file_count");
   if (
     files.reduce((bytes, file) => bytes + file.size, 0) >
     maxCourseJsonBatchBytes
   )
-    throw new Error("course_json_batch_bytes");
+    throw new CourseJsonBatchLimitError("course_json_batch_bytes");
 
   const firstFiles = new Map<string, string>();
   const entries: CourseJsonBatchEntry[] = [];
   const encoder = new TextEncoder();
-  for (const [index, file] of files.entries()) {
-    signal?.throwIfAborted();
-    const identity = { key: String(index), name: file.name };
+  let count = 0;
+  let size = 0;
+  let hasArchive = false;
+
+  function reserve(bytes: number) {
+    if (++count > maxCourseJsonBatchFiles)
+      throw new CourseJsonBatchLimitError("course_json_batch_file_count");
+    size += bytes;
+    if (size > maxCourseJsonBatchBytes)
+      throw new CourseJsonBatchLimitError("course_json_batch_bytes");
+  }
+
+  async function review(
+    name: string,
+    read: () => Promise<CourseJsonPackage | null>,
+  ) {
+    const identity = { key: String(entries.length), name };
     try {
-      const packageData = await readCourseJsonPackage(file);
+      const packageData = await read();
+      signal?.throwIfAborted();
+      if (!packageData) return;
       const hash = await courseJsonSha256(
         encoder.encode(JSON.stringify(normalizedCourseJson(packageData))),
       );
@@ -115,14 +196,32 @@ export async function readCourseJsonBatch(
       if (firstFilename !== undefined) {
         entries.push({ ...identity, status: "duplicate", firstFilename });
       } else {
-        firstFiles.set(hash, file.name);
+        firstFiles.set(hash, name);
         entries.push({ ...identity, status: "ready", packageData });
       }
     } catch (error) {
+      signal?.throwIfAborted();
       entries.push({ ...identity, status: "invalid", error });
     }
   }
+
+  for (const file of files) {
+    signal?.throwIfAborted();
+    if (/\.zip$/i.test(file.name)) {
+      hasArchive = true;
+      for await (const { name, bytes } of archiveJsonEntries(
+        file,
+        reserve,
+        signal,
+      ))
+        await review(name, () => readArchivedCourseJsonPackage(bytes));
+    } else {
+      reserve(file.size);
+      await review(file.name, () => readCourseJsonPackage(file));
+    }
+  }
   signal?.throwIfAborted();
+  if (hasArchive && !entries.length) throw new CourseJsonArchiveError(null);
   return entries;
 }
 

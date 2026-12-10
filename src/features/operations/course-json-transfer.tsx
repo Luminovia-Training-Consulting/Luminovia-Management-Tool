@@ -397,7 +397,7 @@ function CourseJsonImportDialog({
             <Field label={t("chooseFile")} id={`${prefix}-file`}>
               <input
                 type="file"
-                accept=".json,application/json"
+                accept=".json,.zip,application/json,application/zip,application/x-zip-compressed"
                 multiple
                 disabled={busy || batchStarted || Boolean(attempt)}
                 onChange={(event) => {
@@ -406,7 +406,7 @@ function CourseJsonImportDialog({
                   // Allow choosing the same file again after correcting it.
                   event.currentTarget.value = "";
                   reset();
-                  if (files.length === 1) {
+                  if (files.length === 1 && !/\.zip$/i.test(files[0].name)) {
                     readFile.mutate(files[0]);
                   } else {
                     void reviewBatch(files);

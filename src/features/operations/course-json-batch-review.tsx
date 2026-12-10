@@ -17,6 +17,7 @@ import { money } from "../../lib/dates";
 import { requireOnline, useOnline } from "../../lib/online";
 import {
   applyCourseJsonBatch,
+  CourseJsonArchiveError,
   createCourseJsonBatchPlan,
   maxCourseJsonBatchBytes,
   maxCourseJsonBatchFiles,
@@ -268,7 +269,7 @@ export function CourseJsonBatchReview({
     matches: ExistingMatches | null;
   }>();
   const [matchRetry, setMatchRetry] = useState(0);
-  const [readError, setReadError] = useState(false);
+  const [readError, setReadError] = useState<{ archive?: string | null }>();
   const [runError, setRunError] = useState(false);
   const [running, setRunning] = useState(false);
   const activeRun = useRef<AbortController | null>(null);
@@ -280,8 +281,13 @@ export function CourseJsonBatchReview({
       try {
         const reviewed = await readCourseJsonBatch(files, reader.signal);
         if (!reader.signal.aborted) setEntries(reviewed);
-      } catch {
-        if (!reader.signal.aborted) setReadError(true);
+      } catch (error) {
+        if (!reader.signal.aborted)
+          setReadError(
+            error instanceof CourseJsonArchiveError
+              ? { archive: error.filename }
+              : {},
+          );
       } finally {
         if (!reader.signal.aborted) onBusyChange(false);
       }
@@ -575,10 +581,14 @@ export function CourseJsonBatchReview({
   if (readError)
     return (
       <Notice kind="error">
-        {t("batchReadError", {
-          files: maxCourseJsonBatchFiles,
-          megabytes: maxCourseJsonBatchBytes / 1024 / 1024,
-        })}
+        {readError.archive === undefined
+          ? t("batchReadError", {
+              files: maxCourseJsonBatchFiles,
+              megabytes: maxCourseJsonBatchBytes / 1024 / 1024,
+            })
+          : readError.archive
+            ? t("archiveInvalid", { filename: readError.archive })
+            : t("archiveEmpty")}
       </Notice>
     );
   if (!entries)

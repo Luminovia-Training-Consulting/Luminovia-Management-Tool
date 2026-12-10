@@ -1,6 +1,7 @@
 // @vitest-environment node
 /** Validate collection parsing and the browser's use of stable native request identities. */
 import { describe, expect, it, vi } from "vitest";
+import { TextReader, Uint8ArrayWriter, ZipWriter } from "@zip.js/zip.js";
 import { z } from "zod";
 import {
   applyCourseJsonBatch,
@@ -32,6 +33,14 @@ function file(name: string, payload: unknown) {
   return new File([JSON.stringify(payload)], name, {
     type: "application/json",
   });
+}
+
+/** Build actual nested ZIP bytes without relying on filename extensions in the reader fixtures. */
+async function archive(name: string, entries: Record<string, string>) {
+  const zip = new ZipWriter(new Uint8ArrayWriter(), { useWebWorkers: false });
+  for (const [path, content] of Object.entries(entries))
+    await zip.add(path, new TextReader(content));
+  return new File([await zip.close()], name);
 }
 
 async function offers() {
@@ -122,6 +131,64 @@ describe("batch portable course JSON preview", () => {
     const previews = await readCourseJsonBatch(files);
     expect(previews.filter(({ status }) => status === "ready")).toHaveLength(
       105,
+    );
+  });
+
+  it("expands a nested ZIP and deduplicates its course JSON against separately chosen files", async () => {
+    const bundle = await archive("Planung.ZIP", {
+      "Ausschreibungen/Kurs.json": JSON.stringify(template("Fiktiver Kurs")),
+      "Planung/Kurs.json": JSON.stringify(template("Zweiter Kurs")),
+      "Prüfung/schema.json": JSON.stringify({
+        $schema: "https://json-schema.org/draft/2020-12/schema",
+      }),
+      "Prüfung/Abgleich.csv": "Fiktiver Prüfbericht",
+      "Planung/Defekt.json": "{",
+    });
+    const entries = await readCourseJsonBatch([
+      file("Einzeln.json", template("Fiktiver Kurs")),
+      bundle,
+    ]);
+    expect(entries).toMatchObject([
+      { name: "Einzeln.json", status: "ready" },
+      {
+        name: "Planung.ZIP / Ausschreibungen/Kurs.json",
+        status: "duplicate",
+        firstFilename: "Einzeln.json",
+      },
+      {
+        name: "Planung.ZIP / Planung/Kurs.json",
+        status: "ready",
+        packageData: { course: { title: "Zweiter Kurs" } },
+      },
+      { name: "Planung.ZIP / Planung/Defekt.json", status: "invalid" },
+    ]);
+  });
+
+  it("reports unusable and damaged ZIP archives separately", async () => {
+    const report = await archive("Bericht.zip", {
+      "Plan.json": '{"format":"luminovia.platform.plan"}',
+    });
+    await expect(readCourseJsonBatch([report])).rejects.toThrow(
+      "course_json_archive_empty",
+    );
+    const invalid = new File(["this is not a ZIP"], "Defekt.zip");
+    await expect(readCourseJsonBatch([invalid])).rejects.toMatchObject({
+      filename: "Defekt.zip",
+    });
+  });
+
+  it("stops after the JSON selection limit even inside a ZIP", async () => {
+    const bundle = await archive(
+      "Zu viele.zip",
+      Object.fromEntries(
+        Array.from({ length: maxCourseJsonBatchFiles + 1 }, (_, index) => [
+          `Berichte/${index}.json`,
+          "{}",
+        ]),
+      ),
+    );
+    await expect(readCourseJsonBatch([bundle])).rejects.toThrow(
+      "course_json_batch_file_count",
     );
   });
 

@@ -661,7 +661,7 @@ it("hides course tools when the account has no available actions", async () => {
   expect(screen.queryByRole("link", { name: "Meine Kurse" })).toBeNull();
 });
 
-it("keeps JSON import in the course tools and closes an exact import link without opening planning", async () => {
+it("keeps the import bookmark and returns to the collapsed planning section when closed", async () => {
   renderCourses({
     roles: ["management"],
     path: "/courses?tab=templates&courseJson=import",
@@ -679,8 +679,8 @@ it("keeps JSON import in the course tools and closes an exact import link withou
     screen.getByRole("button", { name: "Planung und Import" }),
   ).toHaveAttribute("aria-expanded", "false");
   expect(
-    screen.getByRole("button", { name: "JSON importieren" }),
-  ).toBeVisible();
+    screen.queryByRole("button", { name: "JSON importieren" }),
+  ).not.toBeInTheDocument();
 });
 
 it("keeps the reviewed company draft revision until the editor is closed and opened again", async () => {
@@ -1595,7 +1595,9 @@ it("resumes an unpublished company draft started from an authorised company temp
   await waitFor(() => expect(dialog).not.toBeInTheDocument(), {
     timeout: 5000,
   });
-  await userEvent.click(screen.getByRole("button", { name: "Kursplanung" }));
+  await userEvent.click(
+    screen.getByRole("button", { name: "Planung und Import" }),
+  );
   await userEvent.click(await screen.findByText("Gespeicherte Kursentwürfe"));
   await userEvent.click(
     await screen.findByRole(
@@ -4453,7 +4455,7 @@ it("keeps visible runs across company memberships without scanning unrelated met
     ),
   );
   await user.keyboard("{Escape}");
-  await user.click(screen.getByRole("button", { name: "Kursplanung" }));
+  await user.click(screen.getByRole("button", { name: "Planung und Import" }));
   expect(
     await screen.findByRole("button", { name: "Kursserie planen" }),
   ).toBeVisible();
@@ -4488,7 +4490,7 @@ it.each(["lecturer", "participant"])(
 );
 
 it("keeps planning and imports beside the catalogue and its empty draft library hidden", async () => {
-  const client = renderCourses();
+  const client = renderCourses({ roles: ["management"] });
   const user = userEvent.setup();
   const name = "Kursentwürfe mit einem Termin importieren";
   expect(screen.getByRole("button", { name: "Kurs anlegen" })).toBeVisible();
@@ -4496,9 +4498,19 @@ it("keeps planning and imports beside the catalogue and its empty draft library 
     name: "Planung und Import",
     expanded: false,
   });
+  expect(screen.queryByRole("button", { name: "JSON importieren" })).toBeNull();
   await user.click(toggle);
   expect(toggle).toHaveAttribute("aria-expanded", "true");
   const tools = screen.getByRole("region", { name: "Planung und Import" });
+  await user.click(
+    await within(tools).findByRole("button", { name: "JSON importieren" }),
+  );
+  const jsonDialog = screen.getByRole("dialog", { name: "JSON importieren" });
+  expect(
+    within(jsonDialog).getByLabelText("JSON- oder ZIP-Dateien auswählen"),
+  ).toHaveAttribute("accept", expect.stringContaining(".zip"));
+  await user.keyboard("{Escape}");
+  expect(screen.queryByRole("dialog", { name: "JSON importieren" })).toBeNull();
   await waitFor(() =>
     expect(client.getQueryData(["course-creator-drafts", actor, ""])).toEqual(
       [],
@@ -4561,7 +4573,7 @@ it("imports a company CSV draft after selecting its company and correcting a tem
   });
   const user = userEvent.setup();
   const name = "Kursentwürfe mit einem Termin importieren";
-  await user.click(screen.getByRole("button", { name: "Kursplanung" }));
+  await user.click(screen.getByRole("button", { name: "Planung und Import" }));
   expect(screen.queryByRole("button", { name })).toBeNull();
   await user.selectOptions(
     screen.getByLabelText("Unternehmen für die Kursplanung"),
@@ -4622,7 +4634,7 @@ it("previews an XLSX template and imports it with the viewer's selected company 
   });
   const user = userEvent.setup();
   const name = "Kursvorlagen importieren";
-  await user.click(screen.getByRole("button", { name: "Kursplanung" }));
+  await user.click(screen.getByRole("button", { name: "Planung und Import" }));
   await user.click(await screen.findByRole("button", { name }));
   const dialog = screen.getByRole("dialog", { name });
   const workbook = await spreadsheetXlsxTemplate(

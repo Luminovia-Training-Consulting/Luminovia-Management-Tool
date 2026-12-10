@@ -21,8 +21,8 @@ const labels = {
     "Download course template as JSON",
   ],
   companyImportDescription: [
-    "Importiere eine Kursvorlage oder einen Kursentwurf für dein Unternehmen. Ein Auftrag wird zur Prüfung eingereicht.",
-    "Import a template or course draft for your company. An assignment request is submitted for review.",
+    "Wähle JSON-Dateien oder ein ZIP mit Kursdaten für dein Unternehmen. Ein Auftrag wird zur Prüfung eingereicht.",
+    "Choose JSON files or a ZIP with course data for your company. An assignment request is submitted for review.",
   ],
   companyPrivateOptions: [
     "Firmenimporte enthalten nur Kursdaten. Dateien und Durchführung verwaltest du im Kursraum.",
@@ -55,10 +55,18 @@ const labels = {
   openCompanyRequest: ["Auftragsanfrage ansehen", "Open assignment request"],
   importTitle: ["JSON importieren", "Import JSON"],
   importDescription: [
-    "Wähle eine oder mehrere Luminovia-JSON-Dateien und prüfe Inhalt und Ziel vor dem Import.",
-    "Choose one or more Luminovia JSON files and review their contents and destinations before importing.",
+    "Wähle JSON-Dateien oder ein ZIP und prüfe Inhalt und Ziel vor dem Import.",
+    "Choose JSON files or a ZIP and review their contents and destinations before importing.",
   ],
-  chooseFile: ["JSON-Dateien auswählen", "Choose JSON files"],
+  chooseFile: ["JSON- oder ZIP-Dateien auswählen", "Choose JSON or ZIP files"],
+  archiveInvalid: [
+    "Das ZIP „{{filename}}“ konnte nicht gelesen werden. Wähle ein unverschlüsseltes ZIP mit gültigen JSON-Dateien bis 34 MiB je Datei.",
+    "The ZIP “{{filename}}” could not be read. Choose an unencrypted ZIP with valid JSON files up to 34 MiB each.",
+  ],
+  archiveEmpty: [
+    "In der Auswahl wurden keine importierbaren Kurs-JSON-Dateien gefunden.",
+    "No importable course JSON files were found in the selection.",
+  ],
   batchReview: ["Import prüfen", "Review batch import"],
   batchReviewHelp: [
     "Prüfe für jede Datei den Inhalt und das Ziel. Du kannst alle fertigen Dateien gemeinsam importieren.",
