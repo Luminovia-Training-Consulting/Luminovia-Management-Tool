@@ -1,5 +1,7 @@
 /** Review portable course packages together while retaining one native transaction and receipt per file. */
 import { z } from "zod";
+import { parseInstantPoint } from "../../lib/dates";
+import type { CourseJsonExistingCandidate } from "./course-json-batch-existing";
 import { consumePackageEntry } from "../learning/course-package-archive";
 import {
   companyCourseJsonRejection,
@@ -99,6 +101,7 @@ type BatchScope = "staff" | "company";
 export type CourseJsonBatchSelection = BatchDestination & {
   entry: CourseJsonBatchReadyEntry;
   createCopy?: boolean;
+  parallelBaseKey?: string;
 };
 
 export type CourseJsonBatchAttempt = Readonly<
@@ -107,6 +110,7 @@ export type CourseJsonBatchAttempt = Readonly<
       packageData: CourseJsonPackage;
       requestId: string;
       createCopy?: boolean;
+      parallelBaseKey?: string;
     }
 >;
 
@@ -254,6 +258,49 @@ function checkSelection(
     throw new Error("course_json_assignment_requires_publication");
 }
 
+/** Connect rows that share any native matching identity, retaining preview order. */
+export function courseJsonParallelGroups(
+  rows: readonly {
+    key: string;
+    candidates: readonly CourseJsonExistingCandidate[];
+  }[],
+): string[][] {
+  const roots = new Map<string, string>();
+  const identityOwners = new Map<string, string>();
+  function root(key: string): string {
+    const parent = roots.get(key);
+    if (!parent || parent === key) return key;
+    const ancestor = root(parent);
+    roots.set(key, ancestor);
+    return ancestor;
+  }
+  for (const { key, candidates } of rows) {
+    for (const { kind, organisation_id, title, sessions } of candidates) {
+      const ranges = sessions.map(({ starts_at, ends_at }) => [
+        parseInstantPoint(starts_at),
+        parseInstantPoint(ends_at),
+      ]);
+      const identity = JSON.stringify([
+        kind,
+        organisation_id,
+        title.trim().toLowerCase(),
+        ranges.map((range) => JSON.stringify(range)).sort(),
+      ]);
+      const owner = identityOwners.get(identity);
+      if (owner === undefined) identityOwners.set(identity, key);
+      else roots.set(root(key), root(owner));
+    }
+  }
+  const groups = new Map<string, string[]>();
+  for (const { key } of rows) {
+    const group = root(key);
+    const members = groups.get(group);
+    if (members) members.push(key);
+    else groups.set(group, [key]);
+  }
+  return [...groups.values()].filter((members) => members.length > 1);
+}
+
 /** The native receipt binds a stable per-account request ID to the reviewed file and destination. */
 export async function createCourseJsonBatchPlan(
   selections: readonly CourseJsonBatchSelection[],
@@ -273,7 +320,13 @@ export async function createCourseJsonBatchPlan(
       publish,
       assign,
       createCopy = false,
+      parallelBaseKey,
     } = selection;
+    if (
+      parallelBaseKey !== undefined &&
+      (!createCopy || !selectedKeys.has(parallelBaseKey))
+    )
+      throw new Error("course_json_parallel_plan_invalid");
     const packageData = structuredClone(
       normalizedCourseJson(entry.packageData),
     );
@@ -296,6 +349,7 @@ export async function createCourseJsonBatchPlan(
         packageData,
         ...destination,
         createCopy,
+        ...(parallelBaseKey === undefined ? {} : { parallelBaseKey }),
         requestId: await batchRequestId(
           actor,
           scope,
@@ -319,6 +373,7 @@ export async function applyCourseJsonBatch<T>(
   options?: {
     signal?: AbortSignal;
     onOutcome?: (outcome: CourseJsonBatchOutcome<T>) => void;
+    importedKeys?: readonly string[];
   },
 ): Promise<CourseJsonBatchOutcome<T>[]> {
   if (
@@ -326,12 +381,19 @@ export async function applyCourseJsonBatch<T>(
   )
     throw new Error("course_json_batch_duplicate_attempt");
   const outcomes: CourseJsonBatchOutcome<T>[] = [];
+  const importedKeys = new Set(options?.importedKeys);
   for (const attempt of attempts) {
     if (options?.signal?.aborted) break;
     const { key, name } = attempt;
     let outcome: CourseJsonBatchOutcome<T>;
     try {
+      if (
+        attempt.parallelBaseKey !== undefined &&
+        !importedKeys.has(attempt.parallelBaseKey)
+      )
+        throw new Error("course_json_parallel_base_not_imported");
       const receipt = await importer(attempt, options?.signal);
+      importedKeys.add(key);
       outcome = { key, name, status: "imported", receipt };
     } catch (error) {
       outcome = { key, name, status: "failed", error };

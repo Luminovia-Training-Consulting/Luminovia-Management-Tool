@@ -18,6 +18,7 @@ import { requireOnline, useOnline } from "../../lib/online";
 import {
   applyCourseJsonBatch,
   CourseJsonArchiveError,
+  courseJsonParallelGroups,
   createCourseJsonBatchPlan,
   maxCourseJsonBatchBytes,
   maxCourseJsonBatchFiles,
@@ -105,7 +106,13 @@ function reviewDestination(
 
 /** An unconfirmed response is retryable with the original request identity. */
 function isRetryable(outcome: Outcome | undefined) {
-  return outcome?.status === "failed" && !getCourseJsonRejection(outcome.error);
+  if (outcome?.status !== "failed") return false;
+  const rejection = getCourseJsonRejection(outcome.error);
+  return (
+    !rejection ||
+    rejection === "batchParallelBasePending" ||
+    rejection === "batchRequestLimit"
+  );
 }
 
 /** Receipt links mirror the single-file dialog and close the import before navigating. */
@@ -201,6 +208,7 @@ export function CourseJsonBatchReview({
   const [expandedKey, setExpandedKey] = useState<string>();
   const [plan, setPlan] = useState<Record<string, CourseJsonBatchAttempt>>({});
   const [outcomes, setOutcomes] = useState<Record<string, Outcome>>({});
+  const [parallelApproval, setParallelApproval] = useState<string>();
   const [additionalCopies, setAdditionalCopies] = useState<
     Record<string, string>
   >({});
@@ -351,7 +359,7 @@ export function CourseJsonBatchReview({
       ),
     [candidateRows, observedMatches],
   );
-  const available = candidateRows.filter(({ entry }) => {
+  const availableBeforeParallel = candidateRows.filter(({ entry }) => {
     const existing = matchedRows.get(entry.key);
     return (
       observedMatches !== undefined &&
@@ -361,6 +369,35 @@ export function CourseJsonBatchReview({
         additionalCopies[entry.key] === existing.confirmation)
     );
   });
+
+  const availableByKey = new Map(
+    availableBeforeParallel.map((row) => [row.entry.key, row]),
+  );
+  const parallelGroups = courseJsonParallelGroups(
+    availableBeforeParallel.map(({ entry, candidates }) => ({
+      key: entry.key,
+      candidates,
+    })),
+  );
+  const parallelKeys = new Set(parallelGroups.flat());
+  const parallelFingerprint = JSON.stringify(
+    parallelGroups.map((group) =>
+      group.map((key) => {
+        const row = availableByKey.get(key)!;
+        return [
+          key,
+          matchedRows.get(key)?.confirmation,
+          row.entry.packageData.offer?.assignee?.display_name,
+        ];
+      }),
+    ),
+  );
+  const parallelApproved = parallelApproval === parallelFingerprint;
+  const available = parallelApproved
+    ? availableBeforeParallel
+    : availableBeforeParallel.filter(
+        ({ entry }) => !parallelKeys.has(entry.key),
+      );
 
   // Match once per exact destination snapshot. Superseded responses cannot authorize any import.
   useEffect(() => {
@@ -490,6 +527,9 @@ export function CourseJsonBatchReview({
         },
         {
           signal: operation.signal,
+          importedKeys: Object.values(outcomes)
+            .filter((entry) => entry.status === "imported")
+            .map(({ key }) => key),
           onOutcome: (outcome) => {
             if (outcome.status === "imported") succeeded.push(outcome.receipt);
             if (!operation.signal.aborted)
@@ -515,19 +555,34 @@ export function CourseJsonBatchReview({
   /** Run one staff publishing action or one draft/company action for the reviewed, valid rows. */
   function importAvailable(publish: boolean) {
     const selected = publish ? withPublish : draftable;
+    const selectedKeys = new Set(selected.map(({ entry }) => entry.key));
+    const parallelBases = new Map<string, string>();
+    if (parallelApproved)
+      for (const group of parallelGroups) {
+        const [base, ...copies] = group.filter((key) => selectedKeys.has(key));
+        if (base !== undefined)
+          for (const copy of copies) parallelBases.set(copy, base);
+      }
     void run({
-      selections: selected.map(({ entry, review }) => ({
-        entry,
-        organisationId:
-          review.destination === withoutCompany ? null : review.destination,
-        publish: publish && mayPublish && Boolean(entry.packageData.offer),
-        assign:
-          publish && mayPublish && Boolean(entry.packageData.offer?.assignee),
-        createCopy:
+      selections: selected.map(({ entry, review }) => {
+        const existingCopy =
           Boolean(additionalCopies[entry.key]) &&
           additionalCopies[entry.key] ===
-            matchedRows.get(entry.key)?.confirmation,
-      })),
+            matchedRows.get(entry.key)?.confirmation;
+        const parallelBaseKey = existingCopy
+          ? undefined
+          : parallelBases.get(entry.key);
+        return {
+          entry,
+          organisationId:
+            review.destination === withoutCompany ? null : review.destination,
+          publish: publish && mayPublish && Boolean(entry.packageData.offer),
+          assign:
+            publish && mayPublish && Boolean(entry.packageData.offer?.assignee),
+          createCopy: existingCopy || parallelBaseKey !== undefined,
+          parallelBaseKey,
+        };
+      }),
     });
   }
 
@@ -739,6 +794,39 @@ export function CourseJsonBatchReview({
                 {t("batchApplyLecturer")}
               </Button>
             </div>
+          </div>
+        )}
+        {parallelGroups.length > 0 && (
+          <div className="course-json-batch-matches">
+            <p>{t("batchParallelGroups", { count: parallelGroups.length })}</p>
+            <ul className="course-json-list">
+              {parallelGroups.map((group) => (
+                <li key={group[0]}>
+                  {group
+                    .map((key) => {
+                      const { entry } = availableByKey.get(key)!;
+                      const who =
+                        entry.packageData.offer?.assignee?.display_name ??
+                        entry.name;
+                      return `${entry.packageData.offer?.title ?? entry.packageData.course.title} · ${who}`;
+                    })
+                    .join(" / ")}
+                </li>
+              ))}
+            </ul>
+            <label className="course-json-check">
+              <input
+                type="checkbox"
+                checked={parallelApproved}
+                disabled={running}
+                onChange={(event) =>
+                  setParallelApproval(
+                    event.target.checked ? parallelFingerprint : undefined,
+                  )
+                }
+              />
+              <span>{t("batchConfirmParallelGroups")}</span>
+            </label>
           </div>
         )}
         {runError && <Notice kind="error">{t("importError")}</Notice>}
@@ -989,7 +1077,8 @@ export function CourseJsonBatchReview({
                       {t(rejection ?? "importError")}
                     </p>
                   )}
-                  {rejection === "batchExistingConflict" && (
+                  {(rejection === "batchExistingConflict" ||
+                    rejection === "batchParallelBasePending") && (
                     <Button
                       type="button"
                       variant="secondary"

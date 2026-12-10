@@ -416,6 +416,14 @@ await withTestDatabase("company_course_json", async ({ actor, sql }) => {
     /42501|22023|55000/,
   );
 
+  // A company import still shares the standard customer quota. Replays return the original receipt.
+  await sql(`insert into private.client_course_requests(organisation_id, requested_by, client_id, payload)
+    select organisation_id, requested_by, gen_random_uuid(), payload
+    from private.client_course_requests cross join generate_series(1, 18)
+    where id=${q(order.client_request_id)}`);
+  await assert.rejects(() => save(customer, company, offerPackage), /54000/);
+  assert.deepEqual(await save(customer, company, offerPackage, orderRequest), order);
+
   // The permanent deletion path remains the reviewed native workflow. An
   // unrelated company cannot preview it, and publication excludes the run.
   await rpc(

@@ -106,6 +106,11 @@ export function getCourseJsonTimingIssue({ run, offer }: CourseJsonPackage) {
 /** Map confirmed native refusals so an unchanged retry never presents them as an uncertain response. */
 export function getCourseJsonRejection(error: unknown) {
   if (
+    error instanceof Error &&
+    error.message === "course_json_parallel_base_not_imported"
+  )
+    return "batchParallelBasePending";
+  if (
     typeof error !== "object" ||
     !error ||
     !("code" in error) ||
@@ -114,6 +119,8 @@ export function getCourseJsonRejection(error: unknown) {
     return undefined;
   if (error.code === "PT409" && error.message === "course_json_existing_match")
     return "batchExistingConflict";
+  if (error.code === "54000" && error.message === "Request rate limit reached")
+    return "batchRequestLimit";
   if (error.code !== "22023") return undefined;
   switch (error.message) {
     case "course_json_recorded_terms_invalid":

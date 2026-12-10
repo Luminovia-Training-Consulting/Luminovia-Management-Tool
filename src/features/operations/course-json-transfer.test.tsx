@@ -700,6 +700,51 @@ it("runs publication once for valid files and retains each retry identity and kn
   expect(await screen.findByText(/3 imported/)).toBeVisible();
 });
 
+it("asks for one review of parallel files and only requests a copy after the first import", async () => {
+  read.mockImplementation(async (file: File) => ({
+    ...packageData,
+    offer: {
+      ...packageData.offer,
+      assignee: {
+        display_name:
+          file.name === "group-a.json" ? "First Lecturer" : "Second Lecturer",
+      },
+    },
+  }));
+  api.importCourseJsonPackage.mockResolvedValue(batchSuccess);
+  mount(
+    <CourseJsonImportTool
+      session={session}
+      organisations={[batchCompany]}
+      canManageOffers
+    />,
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Import JSON" }));
+  selectBatch("group-a.json", "group-b.json");
+  const confirm = await screen.findByRole("checkbox", {
+    name: "The listed files are separate parallel groups",
+  });
+  expect(
+    screen.queryByRole("button", { name: "Import and assign lecturers" }),
+  ).toBeNull();
+  fireEvent.click(confirm);
+  fireEvent.click(
+    screen.getByRole("button", { name: "Import and assign lecturers" }),
+  );
+  await waitFor(() =>
+    expect(api.importCourseJsonPackage).toHaveBeenCalledTimes(2),
+  );
+  expect(
+    api.importCourseJsonPackage.mock.calls.map(([input]) => ({
+      createCopy: input.createCopy,
+      lecturer: input.packageData.offer.assignee.display_name,
+    })),
+  ).toEqual([
+    { createCopy: false, lecturer: "First Lecturer" },
+    { createCopy: true, lecturer: "Second Lecturer" },
+  ]);
+});
+
 it("skips a matching target until the operator explicitly opts into another copy", async () => {
   read.mockImplementation(async (file: File) => ({
     ...packageData,

@@ -115,6 +115,22 @@ const labels = {
     "Ein Bestandsauftrag benötigt mindestens einen bereits begonnenen Termin.",
     "An existing assignment record needs at least one session that has already started.",
   ],
+  batchParallelGroups: [
+    "{{count}} Gruppen in dieser Auswahl haben denselben Namen, dasselbe Zielunternehmen und dieselben Termine. Prüfe, ob es getrennte Durchführungen sind.",
+    "{{count}} groups in this selection have the same name, destination company and dates. Check whether they represent separate deliveries.",
+  ],
+  batchConfirmParallelGroups: [
+    "Die aufgeführten Dateien sind getrennte Parallelgruppen",
+    "The listed files are separate parallel groups",
+  ],
+  batchParallelBasePending: [
+    "Der erste Auftrag dieser Parallelgruppe wurde noch nicht bestätigt. Prüfe den Treffer oder wiederhole den Import nach der Bestätigung.",
+    "The first assignment in this parallel group has not been confirmed. Review the match or retry after confirmation.",
+  ],
+  batchRequestLimit: [
+    "Das stündliche Auftragslimit ist erreicht. Bereits importierte Aufträge bleiben gespeichert. Wiederhole die offenen Importe später.",
+    "The hourly assignment limit was reached. Completed imports remain saved. Retry the pending imports later.",
+  ],
   batchCompanyTarget: [
     "Zielunternehmen für mehrere Dateien",
     "Destination company for multiple files",

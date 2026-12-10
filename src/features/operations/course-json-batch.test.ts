@@ -5,6 +5,7 @@ import { TextReader, Uint8ArrayWriter, ZipWriter } from "@zip.js/zip.js";
 import { z } from "zod";
 import {
   applyCourseJsonBatch,
+  courseJsonParallelGroups,
   createCourseJsonBatchPlan,
   maxCourseJsonBatchBytes,
   maxCourseJsonBatchFiles,
@@ -348,6 +349,96 @@ describe("batch native import requests", () => {
     expect(importer.mock.calls.map(([attempt]) => attempt.requestId)).toEqual([
       copy.requestId,
       copy.requestId,
+    ]);
+  });
+
+  it("groups only candidates with the same destination, title and full schedule", () => {
+    const kind = "course_run" as const;
+    const sessions = [
+      { starts_at: "2030-10-10T08:00:00Z", ends_at: "2030-10-10T10:00:00Z" },
+    ];
+    const first = {
+      key: "a:course_run",
+      kind,
+      organisation_id: company,
+      title: " Kurs ",
+      sessions,
+    };
+    const second = {
+      ...first,
+      key: "b:course_run",
+      title: "kurs",
+      sessions: [
+        {
+          starts_at: "2030-10-10T10:00:00+02:00",
+          ends_at: "2030-10-10T12:00:00+02:00",
+        },
+      ],
+    };
+    expect(
+      courseJsonParallelGroups([
+        { key: "a", candidates: [first] },
+        { key: "b", candidates: [second] },
+        {
+          key: "other-company",
+          candidates: [{ ...second, organisation_id: otherCompany }],
+        },
+        {
+          key: "other-schedule",
+          candidates: [
+            {
+              ...second,
+              sessions: [
+                ...sessions,
+                {
+                  starts_at: "2030-10-11T08:00:00Z",
+                  ends_at: "2030-10-11T10:00:00Z",
+                },
+              ],
+            },
+          ],
+        },
+      ]),
+    ).toEqual([["a", "b"]]);
+  });
+
+  it("waits for the first parallel delivery and only replays the reviewed copy after confirmation", async () => {
+    const [base, sibling] = await offers();
+    const reviewedCopy = {
+      ...selection(sibling),
+      createCopy: true,
+      parallelBaseKey: base.key,
+    };
+    await expect(
+      createCourseJsonBatchPlan([reviewedCopy, selection(base)], actor),
+    ).rejects.toThrow("course_json_parallel_plan_invalid");
+    const attempts = await createCourseJsonBatchPlan(
+      [selection(base), reviewedCopy],
+      actor,
+    );
+    const importer = vi
+      .fn()
+      .mockRejectedValueOnce(new Error("No reply"))
+      .mockResolvedValue({});
+    const [failure, pending] = await applyCourseJsonBatch(attempts, importer);
+    expect(failure.status).toBe("failed");
+    expect(pending).toMatchObject({
+      status: "failed",
+      error: new Error("course_json_parallel_base_not_imported"),
+    });
+    expect(importer).toHaveBeenCalledTimes(1);
+    await expect(
+      applyCourseJsonBatch(attempts.slice(0, 1), importer),
+    ).resolves.toMatchObject([{ status: "imported" }]);
+    await expect(
+      applyCourseJsonBatch(attempts.slice(1), importer, {
+        importedKeys: [base.key],
+      }),
+    ).resolves.toMatchObject([{ status: "imported" }]);
+    expect(importer.mock.calls.map(([attempt]) => attempt.requestId)).toEqual([
+      attempts[0].requestId,
+      attempts[0].requestId,
+      attempts[1].requestId,
     ]);
   });
 

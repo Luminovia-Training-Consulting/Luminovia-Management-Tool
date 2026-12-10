@@ -299,5 +299,25 @@ await withTestDatabase("course_json_offers", async ({ sql, actor }) => {
   const inProgress = await load(ongoing, { publish: true });
   assert.equal(await state(inProgress.job_id), "filled");
   assert.equal(await sql(`select count(*) from public.job_sessions where job_id=${q(inProgress.job_id)}`), "2");
+  // Both administrative roles can complete a staff batch beyond the customer quota.
+  await sql(`insert into private.client_course_requests(organisation_id, requested_by, client_id, payload)
+    select ${q(company)}, actor_id, gen_random_uuid(), '{}'::jsonb
+    from unnest(array[${q(admin)}::uuid,${q(manager)}::uuid]) actor_ids(actor_id)
+    cross join generate_series(1, 20)`);
+  const publishBatchOffer = (who, month, request) => {
+    const offer = coursePackage(month, { pricing: paid.offer.pricing });
+    return rpc(who, `import_course_json_batch_item(${q(request)},${q(company)},${q(JSON.stringify(offer))}::jsonb,true,false)`);
+  };
+  const batchRequest = randomUUID();
+  const batchOffer = await publishBatchOffer(admin, "10", batchRequest);
+  assert.equal(await state(batchOffer.job_id), "published");
+  const managerBatchOffer = await publishBatchOffer(manager, "11", randomUUID());
+  assert.equal(await state(managerBatchOffer.job_id), "published");
+  await sql(`insert into private.client_course_requests(organisation_id, requested_by, client_id, payload)
+    select ${q(company)}, ${q(admin)}, gen_random_uuid(), '{}'::jsonb
+    from generate_series(1, 120 - (select count(*)::integer from private.client_course_requests where requested_by=${q(admin)}))`);
+  await assert.rejects(() => publishBatchOffer(admin, "12", randomUUID()), /54000/);
+  assert.deepEqual(await publishBatchOffer(admin, "10", batchRequest), batchOffer);
+
   console.log("Portable offers, private pricing, native publication and recorded staffing verified.");
 });
