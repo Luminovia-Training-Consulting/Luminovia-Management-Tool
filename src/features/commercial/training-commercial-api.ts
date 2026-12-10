@@ -1,8 +1,6 @@
 /** DTOs for protected offer pricing and the lecturer's own accepted amounts. */
 import { z } from "zod";
-import { DateTime } from "luxon";
 import { db } from "../../lib/supabase";
-import { elapsedRateQuote } from "./scheduled-rate";
 
 import {
   trainingCommercialPresetSchema,
@@ -83,44 +81,4 @@ export async function trainingAssignmentCompensation(claimId: string) {
   );
   if (error) throw error;
   return trainingAssignmentCompensationSchema.nullable().parse(data);
-}
-
-/** Price the initial form value with integer cents from the reviewed schedule. */
-export function presetBaseTotal(
-  preset: Pick<CommercialPreset, "base_rate" | "rate_unit"> & {
-    configuration: Pick<CommercialPreset["configuration"], "unit_minutes">;
-  },
-  sessions: readonly { starts_at: string; ends_at: string }[],
-  zone: string,
-) {
-  if (!preset.base_rate || !preset.rate_unit) return null;
-  const [whole, fractional = ""] = preset.base_rate.split(".");
-  const cents = BigInt(whole) * 100n + BigInt(fractional.padEnd(2, "0"));
-  if (preset.rate_unit === "fixed_total") return Number(cents) / 100;
-  if (preset.rate_unit === "per_day") {
-    const localDays = new Set<string>();
-    for (const { starts_at, ends_at } of sessions) {
-      const first = DateTime.fromISO(starts_at, { zone }).startOf("day");
-      const last = DateTime.fromISO(ends_at, { zone })
-        .minus({ milliseconds: 1 })
-        .startOf("day");
-      if (
-        !first.isValid ||
-        !last.isValid ||
-        last.diff(first, "days").days > 366
-      )
-        return null;
-      for (let day = first; day <= last; day = day.plus({ days: 1 })) {
-        localDays.add(day.toISODate()!);
-      }
-    }
-    return Number(cents * BigInt(localDays.size)) / 100;
-  }
-  return (
-    elapsedRateQuote(
-      cents,
-      sessions,
-      preset.rate_unit === "per_hour" ? 60 : preset.configuration.unit_minutes,
-    )?.total ?? null
-  );
 }

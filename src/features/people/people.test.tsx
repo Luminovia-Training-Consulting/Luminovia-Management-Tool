@@ -5,7 +5,9 @@ import {
   render,
   screen,
   waitFor,
+  within,
 } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
@@ -260,6 +262,40 @@ it("uses the active chat contact cache for a verified person", async () => {
       screen.queryByRole("link", { name: "Send message" }),
     ).not.toBeInTheDocument(),
   );
+});
+
+it("keeps staff JSON planning in a secondary action on the lecturer profile", async () => {
+  fixture.roles.mockResolvedValue(["management"]);
+  fixture.rpc.mockImplementation(async (name: string) => ({
+    data: name === "person_profile" ? person : [],
+    error: null,
+  }));
+  const { client, show } = setup("/people/target");
+  client.setQueryData(["chat-contacts", "viewer"], [{ id: "target" }]);
+  show();
+  const moreActions = await screen.findByText("More actions", {
+    selector: "summary",
+  });
+  const disclosure = moreActions.closest("details")!;
+  const message = screen.getByRole("link", { name: "Send message" });
+  expect(disclosure).not.toContainElement(message);
+  expect(
+    screen.queryByRole("button", { name: "JSON planning" }),
+  ).not.toBeInTheDocument();
+
+  const user = userEvent.setup();
+  await user.click(moreActions);
+  expect(
+    await within(disclosure).findByRole("button", { name: "JSON planning" }),
+  ).toBeVisible();
+  expect(message).toBeVisible();
+
+  fixture.roles.mockResolvedValue(["client"]);
+  await act(() =>
+    client.invalidateQueries({ queryKey: ["user-roles", "viewer"] }),
+  );
+  await waitFor(() => expect(disclosure).not.toBeInTheDocument());
+  expect(message).toBeVisible();
 });
 
 it.each([

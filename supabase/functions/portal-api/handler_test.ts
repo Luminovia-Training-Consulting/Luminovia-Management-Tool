@@ -22,6 +22,7 @@ function fixture(
   const handle = createPortalHttpHandler({
     backend,
     publicKey: key,
+    serviceKey: "fixture-scoped-worker-key",
     origins: [origin, "https://portal.example.invalid"],
     operations: {
       example_read: "GET",
@@ -42,6 +43,93 @@ function fixture(
   });
   return { handle, calls };
 }
+
+Deno.test("opaque planning bearer reaches only the service dispatcher as a digest", async () => {
+  const { handle, calls } = fixture(() =>
+    Response.json({ items: [], next_cursor: null })
+  );
+  const secret = "00".repeat(32);
+  const password = `Bearer lvp_${actor}_${secret}`;
+  const url = new URL(example + "/token_planning_targets");
+  url.searchParams.set("input", JSON.stringify({ p_kind: "course_run" }));
+  const response = await handle(
+    new Request(url, { headers: { authorization: password, apikey: "spoof" } }),
+  );
+  assertEquals(response.status, 200);
+  assertEquals(response.headers.get("cache-control"), "no-store, private");
+  assertEquals(await response.json(), { items: [], next_cursor: null });
+  assertEquals(calls.length, 1);
+  assertEquals(calls[0].url, backend + "/rest/v1/rpc/use_account_api_token");
+  assertEquals(
+    calls[0].headers.get("authorization"),
+    "Bearer fixture-scoped-worker-key",
+  );
+  const argumentsSent = await calls[0].json();
+  assertEquals(argumentsSent.p_id, actor);
+  assertEquals(argumentsSent.p_operation, "token_planning_targets");
+  assertEquals(argumentsSent.p_input, { p_kind: "course_run" });
+  assertEquals(
+    argumentsSent.p_secret_hash,
+    "60e05bd1b195af2f94112fa7197a5c88289058840ce7c6df9693756bc6250f55",
+  );
+});
+
+Deno.test("native bearers and machine credentials cannot cross transports or enter browser sessions", async () => {
+  const { handle, calls } = fixture();
+  const authorization = `Bearer lvp_${actor}_${"01".repeat(32)}`;
+  const machine = example + "/token_planning_targets";
+  const wrongCredential = await handle(
+    new Request(machine, { headers: { authorization: bearer } }),
+  );
+  const wrongEndpoint = await handle(
+    new Request(example + "/example_read", { headers: { authorization } }),
+  );
+  const browser = await handle(
+    new Request(machine, { headers: { authorization, origin } }),
+  );
+  const method = await handle(
+    new Request(machine, { method: "PATCH", headers: { authorization } }),
+  );
+  assertEquals([
+    wrongCredential.status,
+    wrongEndpoint.status,
+    browser.status,
+    method.status,
+  ], [401, 401, 403, 405]);
+  assertEquals(calls.length, 0);
+});
+
+Deno.test("committed SQL failure envelopes retain status and redact provider details", async () => {
+  const headers = {
+    authorization: `Bearer lvp_${actor}_${"01".repeat(32)}`,
+    "content-type": "application/json",
+  };
+  for (
+    const [code, status] of [["PT401", 401], ["PT403", 403], ["PT429", 429], [
+      "40001",
+      409,
+    ], ["22023", 400]] as const
+  ) {
+    const { handle, calls } = fixture(() =>
+      Response.json({ error: code, message: "fixture detail" })
+    );
+    const response = await handle(
+      new Request(example + "/token_planning_plan", {
+        method: "PATCH",
+        body: "{}",
+        headers,
+      }),
+    );
+    assertEquals(response.status, status);
+    assertEquals(await response.json(), { code });
+    assertEquals(
+      response.headers.get("retry-after"),
+      status === 429 ? "60" : null,
+    );
+    assertEquals(calls.length, 1);
+    assertEquals((await calls[0].json()).p_operation, "token_planning_plan");
+  }
+});
 
 Deno.test("GET, PUT, PATCH and DELETE preserve caller authorization and arguments in the native RPC", async () => {
   const args = {

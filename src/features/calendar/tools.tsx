@@ -1,6 +1,7 @@
 /** Keep calendar utilities in one place and retain in-progress forms when switching tools. */
 import { type ReactNode, useId, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { MoreActions } from "../../components/more-actions";
 import { Button } from "../../components/ui/button";
 import { CalendarColorPreferences } from "./calendar-colors";
 import { CalendarDisplayZone } from "./display-zone";
@@ -87,30 +88,32 @@ export function CalendarTools({
       <summary>{t("calendarTools")}</summary>
       {used && (
         <div className="calendar-tools-content">
-          <div
-            className="calendar-tool-switcher"
-            role="group"
-            aria-label={t("calendarTools")}
-          >
-            {panes.map((pane) => (
-              <Button
-                key={pane}
-                id={`${id}-${pane}-control`}
-                type="button"
-                variant="secondary"
-                aria-pressed={selected === pane}
-                aria-controls={`${id}-${pane}`}
-                onClick={() => {
-                  setSelected(pane);
-                  setVisited((current) =>
-                    current.includes(pane) ? current : [...current, pane],
-                  );
-                }}
-              >
-                {labels[pane]}
-              </Button>
-            ))}
-            {jsonAction}
+          <div className="calendar-tools-navigation">
+            <div
+              className="calendar-tool-switcher"
+              role="group"
+              aria-label={t("calendarTools")}
+            >
+              {panes.map((pane) => (
+                <Button
+                  key={pane}
+                  id={`${id}-${pane}-control`}
+                  type="button"
+                  variant="secondary"
+                  aria-pressed={selected === pane}
+                  aria-controls={`${id}-${pane}`}
+                  onClick={() => {
+                    setSelected(pane);
+                    setVisited((current) =>
+                      current.includes(pane) ? current : [...current, pane],
+                    );
+                  }}
+                >
+                  {labels[pane]}
+                </Button>
+              ))}
+            </div>
+            {jsonAction && <MoreActions>{jsonAction}</MoreActions>}
           </div>
           {panes.map((pane) => (
             <section

@@ -10,6 +10,7 @@ import {
 interface PortalHttpDependencies {
   backend: string;
   publicKey: string;
+  serviceKey?: string;
   origins: readonly string[];
   operations: Readonly<Record<string, PortalHttpMethod>>;
   putTargets: Readonly<Record<string, string>>;
@@ -23,6 +24,34 @@ const upstreamErrorLimit = 16 * 1024;
 const nativeCodePattern = /^(?:[A-Z0-9]{5}|PGRST[0-9]{3})$/;
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const pathPattern = /^\/(?:functions\/v1\/)?portal-api\/v1\/([a-z][a-z0-9_]*)$/;
+const accountTokenMethods = {
+  token_planning_targets: "GET",
+  token_planning_plan: "PATCH",
+} as const;
+const accountTokenPattern =
+  /^Bearer lvp_([0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12})_([0-9a-f]{64})$/;
+
+/** Hash opaque credentials before they reach PostgREST or database diagnostics. */
+async function tokenDigest(secret: string) {
+  const buffer = await crypto.subtle.digest(
+    "SHA-256",
+    new TextEncoder().encode(secret),
+  );
+  return Array.from(
+    new Uint8Array(buffer),
+    (byte) => byte.toString(16).padStart(2, "0"),
+  ).join("");
+}
+
+/** A scoped native failure commits the token's rate budget before being translated to HTTP. */
+function accountTokenErrorStatus(code: string) {
+  if (/^PT[45]\d{2}$/.test(code)) return Number(code.slice(2));
+  if (code === "42501") return 403;
+  if (code === "P0002") return 404;
+  if (code === "40001" || code === "23505") return 409;
+  if (code.startsWith("22") || code.startsWith("23")) return 400;
+  return 500;
+}
 
 async function argumentsFor(
   request: Request,
@@ -77,7 +106,7 @@ async function upstreamErrorCode(
   }
 }
 
-/** Serve the documented aliases using only the current caller's native RPC authority. */
+/** Send native sessions and restricted account credentials through separate authorization paths. */
 export function createPortalHttpHandler(deps: PortalHttpDependencies) {
   const transport = deps.transport ?? fetch;
   const backend = deps.backend.replace(/\/+$/, "");
@@ -116,10 +145,15 @@ export function createPortalHttpHandler(deps: PortalHttpDependencies) {
     const url = new URL(request.url);
     const operation = pathPattern.exec(url.pathname)?.[1];
     if (!operation) return respondError(404, "not_found");
+    const tokenMethod = Object.hasOwn(accountTokenMethods, operation)
+      ? accountTokenMethods[operation as keyof typeof accountTokenMethods]
+      : undefined;
     const actions = Object.hasOwn(portalHttpActions, operation)
       ? portalHttpActions[operation]
       : undefined;
-    const allowed = actions
+    const allowed = tokenMethod
+      ? [tokenMethod]
+      : actions
       ? Object.keys(actions)
       : Object.hasOwn(deps.operations, operation)
       ? [deps.operations[operation]]
@@ -128,6 +162,9 @@ export function createPortalHttpHandler(deps: PortalHttpDependencies) {
     // Operation names enter diagnostics only after matching the server's registry.
     const error = (status: number, code: string) =>
       respondError(status, code, operation);
+    if (tokenMethod && origin !== null) {
+      return error(403, "browser_origin_denied");
+    }
     const method = request.method as PortalHttpMethod;
     const allow = [...allowed, "OPTIONS"].join(", ");
     headers.set("Allow", allow);
@@ -141,6 +178,10 @@ export function createPortalHttpHandler(deps: PortalHttpDependencies) {
 
     const bearer = request.headers.get("authorization");
     if (!bearer || !/^Bearer [^\s,]+$/i.test(bearer)) {
+      return error(401, "authentication_required");
+    }
+    const accountToken = tokenMethod ? accountTokenPattern.exec(bearer) : null;
+    if (tokenMethod ? !accountToken : /^Bearer lvp_/i.test(bearer)) {
       return error(401, "authentication_required");
     }
     let input: Awaited<ReturnType<typeof argumentsFor>>;
@@ -189,41 +230,58 @@ export function createPortalHttpHandler(deps: PortalHttpDependencies) {
       }
     }
 
-    const upstreamHeaders = {
-      apikey: deps.publicKey,
-      Authorization: bearer,
-      Accept: "application/json",
-    };
     try {
-      if (!backend || !deps.publicKey) return error(503, "service_unavailable");
-      const identity = await transport(`${backend}/auth/v1/user`, {
-        headers: upstreamHeaders,
-        redirect: "error",
-        signal: AbortSignal.timeout(8_000),
-      });
-      if ([400, 401, 403].includes(identity.status)) {
-        await identity.body?.cancel();
-        return error(401, "authentication_required");
-      }
-      if (!identity.ok) {
-        await identity.body?.cancel();
-        return error(503, "service_unavailable");
-      }
-      const user: unknown = await identity.json();
-      if (
-        !user || typeof user !== "object" || !("id" in user) ||
-        typeof user.id !== "string" || !uuid.test(user.id)
-      ) {
-        return error(401, "authentication_required");
+      const key = accountToken ? deps.serviceKey : deps.publicKey;
+      if (!backend || !key) return error(503, "service_unavailable");
+      const upstreamHeaders = {
+        apikey: key,
+        Authorization: accountToken ? `Bearer ${key}` : bearer,
+        Accept: "application/json",
+      };
+      let rpc = operation;
+      let body = input.body;
+      if (accountToken) {
+        // The service credential reaches exactly one RPC. PostgreSQL verifies the token
+        // and dispatches its own allowlist inside the same transaction.
+        rpc = "use_account_api_token";
+        const dispatch = JSON.stringify({
+          p_id: accountToken[1],
+          p_secret_hash: await tokenDigest(accountToken[2]),
+          p_operation: operation,
+        });
+        // The validated input is already a complete JSON object. Preserve its
+        // exact numeric literals for PostgreSQL, as with native session calls.
+        body = `${dispatch.slice(0, -1)},"p_input":${input.body}}`;
+      } else {
+        const identity = await transport(`${backend}/auth/v1/user`, {
+          headers: upstreamHeaders,
+          redirect: "error",
+          signal: AbortSignal.timeout(8_000),
+        });
+        if ([400, 401, 403].includes(identity.status)) {
+          await identity.body?.cancel();
+          return error(401, "authentication_required");
+        }
+        if (!identity.ok) {
+          await identity.body?.cancel();
+          return error(503, "service_unavailable");
+        }
+        const user: unknown = await identity.json();
+        if (
+          !user || typeof user !== "object" || !("id" in user) ||
+          typeof user.id !== "string" || !uuid.test(user.id)
+        ) {
+          return error(401, "authentication_required");
+        }
       }
 
-      const result = await transport(`${backend}/rest/v1/rpc/${operation}`, {
+      const result = await transport(`${backend}/rest/v1/rpc/${rpc}`, {
         method: "POST",
         headers: {
           ...upstreamHeaders,
           "Content-Type": "application/json",
         },
-        body: input.body,
+        body,
         redirect: "error",
         signal: AbortSignal.timeout(45_000),
       });
@@ -243,6 +301,7 @@ export function createPortalHttpHandler(deps: PortalHttpDependencies) {
         const status = result.status === 500 && code === "40001"
           ? 409
           : result.status;
+        if (accountToken && status === 429) headers.set("Retry-After", "60");
         diagnostic?.(status >= 500 ? "error" : "warn", "rpc_rejected", {
           operation,
           status,
@@ -251,6 +310,27 @@ export function createPortalHttpHandler(deps: PortalHttpDependencies) {
           status,
           headers,
         });
+      }
+      if (accountToken) {
+        const payload: unknown = await result.json();
+        if (!payload || typeof payload !== "object" || Array.isArray(payload)) {
+          return error(502, "upstream_unavailable");
+        }
+        if ("error" in payload) {
+          const code = payload.error;
+          if (typeof code !== "string" || !nativeCodePattern.test(code)) {
+            return error(502, "upstream_unavailable");
+          }
+          const status = accountTokenErrorStatus(code);
+          if (status === 429) headers.set("Retry-After", "60");
+          diagnostic?.(status >= 500 ? "error" : "warn", "rpc_rejected", {
+            operation,
+            status,
+          });
+          return Response.json({ code }, { status, headers });
+        }
+        diagnostic?.("info", "rpc_completed", { operation, status: 200 });
+        return Response.json(payload, { headers });
       }
       diagnostic?.("info", "rpc_completed", {
         operation,

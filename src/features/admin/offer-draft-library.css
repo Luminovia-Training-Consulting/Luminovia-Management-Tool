@@ -87,7 +87,7 @@
 }
 
 .offer-editor .offer-pricing-fields {
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
   align-items: start;
 }
 
@@ -98,6 +98,10 @@
   gap: var(--flow-gap);
   min-inline-size: 0;
   border-inline-start: 3px solid var(--brand);
+}
+
+.offer-editor-in-dialog {
+  border: 0;
 }
 
 .offer-editor-guided > :is(h2, .notice, .offer-creation-navigation) {
@@ -176,6 +180,41 @@
 
 .offer-creation-step > :is(p, .field, .notice) {
   margin-block: 0;
+}
+
+.offer-editor-guided .offer-creation-group {
+  display: grid;
+  min-inline-size: 0;
+  gap: 1rem;
+  margin: 0;
+  padding: clamp(0.75rem, 2vw, 1.25rem);
+}
+
+.offer-creation-group > :is(p, .field),
+.offer-creation-step .form-row > .field {
+  margin: 0;
+}
+
+.offer-editor-guided .course-offer-schedule {
+  display: grid;
+  gap: 0.75rem;
+  margin: 0;
+}
+
+.course-offer-schedule-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem 1rem;
+}
+
+.course-offer-schedule-header h3 {
+  margin: 0;
+}
+
+.offer-creation-schedule > .button {
+  justify-self: start;
 }
 
 .offer-creation-schedule {

@@ -311,6 +311,22 @@ function CompanyCourseSource({
   );
 }
 
+/** Close the action disclosure without losing the keyboard's position. */
+function closeCourseActions(disclosure: HTMLDetailsElement) {
+  disclosure.open = false;
+  disclosure.querySelector("summary")?.focus();
+}
+
+/** Radix captures Escape before React's bubbling handler inside a modal. */
+function dismissRecordActionsOnEscape(event: KeyboardEvent) {
+  const disclosure =
+    event.target instanceof Element &&
+    event.target.closest(".course-record-tools .course-card-more[open]");
+  if (!(disclosure instanceof HTMLDetailsElement)) return;
+  event.preventDefault();
+  closeCourseActions(disclosure);
+}
+
 function CourseActionDisclosure({
   children,
   label,
@@ -334,8 +350,7 @@ function CourseActionDisclosure({
           return;
         event.preventDefault();
         event.stopPropagation();
-        disclosure.open = false;
-        disclosure.querySelector("summary")?.focus();
+        closeCourseActions(disclosure);
       }}
     >
       <summary className="button button-ghost">
@@ -346,6 +361,35 @@ function CourseActionDisclosure({
         {children}
       </div>
     </details>
+  );
+}
+
+/** Record tools share one native disclosure, with data transfer kept together. */
+function CourseRecordMoreActions({
+  dataActions,
+  children,
+}: {
+  dataActions?: ReactNode;
+  children?: ReactNode;
+}) {
+  const { t } = useTranslation("courseJsonTransfer");
+  if (!dataActions && !children) return null;
+  return (
+    <div className="course-record-tools">
+      <CourseActionDisclosure>
+        {dataActions && (
+          <div
+            className="course-record-data-actions"
+            role="group"
+            aria-label={t("courseData")}
+          >
+            <p>{t("courseData")}</p>
+            <div className="operations-actions">{dataActions}</div>
+          </div>
+        )}
+        {children && <div className="operations-actions">{children}</div>}
+      </CourseActionDisclosure>
+    </div>
   );
 }
 
@@ -1022,6 +1066,9 @@ export function CoursesPage() {
       (allowLms || !canTransferJson) &&
       Boolean(detail && !detail.archived_at),
   });
+  const staffJsonSession = online && canTransferJson ? session : null;
+  const canExportCourseView =
+    !canTransferJson && workspaceEntitlement.isSuccess;
   const showsCollaboration =
     online &&
     allowLms &&
@@ -2522,6 +2569,7 @@ export function CoursesPage() {
           </div>
         )}
       <Dialog
+        wide
         open={mayOpenSeries && seriesTemplate !== undefined && !offerRunId}
         closeDisabled={seriesBusy}
         onOpenChange={(open) => {
@@ -2640,6 +2688,7 @@ export function CoursesPage() {
         </Suspense>
       </Dialog>
       <Dialog
+        wide
         open={Boolean(creatorId)}
         onOpenChange={(open) => {
           if (open || runSaving) return;
@@ -2840,6 +2889,7 @@ export function CoursesPage() {
         onOpenChange={(open) => {
           if (!open) setCourseView({ tab: "templates" }, true);
         }}
+        onEscapeKeyDown={dismissRecordActionsOnEscape}
         title={templateDetail?.title ?? t("template")}
         description={t("template")}
         wide
@@ -2847,73 +2897,75 @@ export function CoursesPage() {
         {templateDetail && (
           <div className="course-record-detail" key={templateDetail.id}>
             {canManageTemplate(templateDetail) && (
-              <div className="form-actions">
-                <Button
-                  disabled={!online || Boolean(templateDetail.archived_at)}
-                  onClick={() => planRun(templateDetail.id)}
-                >
-                  {templateRunAction}
-                </Button>
-                {canEditTemplate(templateDetail) && (
+              <div className="course-record-actions">
+                <div className="course-record-primary">
                   <Button
-                    variant="secondary"
-                    disabled={!online}
-                    onClick={() => {
-                      setTab("templates");
-                      setTemplateEdit(templateDetail);
-                    }}
+                    disabled={!online || Boolean(templateDetail.archived_at)}
+                    onClick={() => planRun(templateDetail.id)}
                   >
-                    {t("edit")}
+                    {templateRunAction}
                   </Button>
-                )}
-                {online && canTransferJson && session && (
-                  <CourseActionDisclosure
-                    label={t("courseJsonTransfer:courseData")}
-                  >
-                    <Suspense fallback={null}>
-                      <CourseJsonExportTool
-                        key={templateDetail.id}
-                        session={session}
-                        title={templateDetail.title}
+                  {canEditTemplate(templateDetail) && (
+                    <Button
+                      variant="secondary"
+                      disabled={!online}
+                      onClick={() => {
+                        setTab("templates");
+                        setTemplateEdit(templateDetail);
+                      }}
+                    >
+                      {t("edit")}
+                    </Button>
+                  )}
+                </div>
+                <CourseRecordMoreActions
+                  dataActions={
+                    staffJsonSession ? (
+                      <Suspense fallback={null}>
+                        <CourseJsonExportTool
+                          key={templateDetail.id}
+                          session={staffJsonSession}
+                          title={templateDetail.title}
+                          templateId={templateDetail.id}
+                        />
+                        <RecordPlanningTool
+                          session={staffJsonSession}
+                          kind="course_template"
+                          id={templateDetail.id}
+                        />
+                      </Suspense>
+                    ) : !manage &&
+                      companyViewer &&
+                      templateDetail.owner_organisation_id ? (
+                      <CourseJsonViewButton
                         templateId={templateDetail.id}
+                        organisationId={templateDetail.owner_organisation_id}
                       />
-                      <RecordPlanningTool
-                        session={session}
-                        kind="course_template"
-                        id={templateDetail.id}
-                      />
-                    </Suspense>
-                  </CourseActionDisclosure>
-                )}
-                {!manage &&
-                  companyViewer &&
-                  templateDetail.owner_organisation_id && (
-                    <CourseJsonViewButton
-                      templateId={templateDetail.id}
-                      organisationId={templateDetail.owner_organisation_id}
+                    ) : null
+                  }
+                >
+                  {(manage || companyViewer) && (
+                    <PermanentDeleteAction
+                      shortLabel
+                      kind="course_template"
+                      id={templateDetail.id}
+                      label={templateDetail.title}
+                      linkedRuns={templateRunLinks.map((run) => {
+                        const first = run.course_sessions[0];
+                        return {
+                          id: run.id,
+                          title: first
+                            ? dateTime(
+                                first.starts_at,
+                                i18n.language,
+                                run.time_zone,
+                              )
+                            : t("courseRunWithoutSessions"),
+                        };
+                      })}
                     />
                   )}
-                {(manage || companyViewer) && (
-                  <PermanentDeleteAction
-                    shortLabel
-                    kind="course_template"
-                    id={templateDetail.id}
-                    label={templateDetail.title}
-                    linkedRuns={templateRunLinks.map((run) => {
-                      const first = run.course_sessions[0];
-                      return {
-                        id: run.id,
-                        title: first
-                          ? dateTime(
-                              first.starts_at,
-                              i18n.language,
-                              run.time_zone,
-                            )
-                          : t("courseRunWithoutSessions"),
-                      };
-                    })}
-                  />
-                )}
+                </CourseRecordMoreActions>
               </div>
             )}
             {(templateDetail.description.trim() ||
@@ -2954,6 +3006,7 @@ export function CoursesPage() {
         )}
       </Dialog>
       <Dialog
+        wide={copy?.type === "run"}
         open={Boolean(copy)}
         onOpenChange={(open) => {
           if (!open) setCopy(undefined);
@@ -3001,6 +3054,7 @@ export function CoursesPage() {
         )}
       </Dialog>
       <Dialog
+        wide
         open={Boolean(offerRunId)}
         closeDisabled={offerSaving}
         onOpenChange={(open) => {
@@ -3051,6 +3105,7 @@ export function CoursesPage() {
         onOpenChange={(open) => {
           if (!open) setCourseView({}, true);
         }}
+        onEscapeKeyDown={dismissRecordActionsOnEscape}
         title={detailTemplate?.title ?? t("courses")}
         description={t(
           detail?.jobs?.length ? "courseOrderHeading" : "courseOverviewHeading",
@@ -3195,69 +3250,59 @@ export function CoursesPage() {
                   </>
                 )}
               </div>
-              <div className="course-record-tools">
-                {online && canTransferJson && session && (
-                  <CourseActionDisclosure
-                    label={t("courseJsonTransfer:courseData")}
-                  >
+              <CourseRecordMoreActions
+                dataActions={
+                  staffJsonSession ? (
                     <Suspense fallback={null}>
                       <CourseJsonExportTool
                         key={detail.id}
-                        session={session}
+                        session={staffJsonSession}
                         title={detailTemplate?.title ?? t("courses")}
                         runId={detail.id}
                       />
                       <RecordPlanningTool
-                        session={session}
+                        session={staffJsonSession}
                         kind="course_run"
                         id={detail.id}
                       />
                     </Suspense>
-                  </CourseActionDisclosure>
-                )}
-                {!canTransferJson &&
-                  (companyPortableOrganisationId ? (
-                    <CourseActionDisclosure
-                      label={t("courseJsonTransfer:courseData")}
-                    >
-                      <CourseJsonViewButton
-                        run={detail.id}
-                        organisationId={companyPortableOrganisationId}
-                      />
-                      {workspaceEntitlement.isSuccess && (
+                  ) : !canTransferJson &&
+                    (companyPortableOrganisationId || canExportCourseView) ? (
+                    <>
+                      {companyPortableOrganisationId && (
+                        <CourseJsonViewButton
+                          run={detail.id}
+                          organisationId={companyPortableOrganisationId}
+                        />
+                      )}
+                      {canExportCourseView && (
                         <CourseJsonViewButton run={detail.id} />
                       )}
-                    </CourseActionDisclosure>
-                  ) : workspaceEntitlement.isSuccess ? (
-                    <CourseJsonViewButton run={detail.id} />
-                  ) : null)}
-                {(manage || canEditCompanyDraft) && (
-                  <CourseActionDisclosure>
-                    {manage ? (
-                      <>
-                        {!trainingBlock &&
-                        detail.jobs?.length &&
-                        !detail.jobs.some(({ status }) => status === "draft") &&
-                        scheduledCourseSummary(
-                          detail.course_sessions,
-                          courseNow,
-                        ).phase === "upcoming"
-                          ? marketplaceAction(detail, true)
-                          : null}
-                        {manageRunActions(detail, detailTemplate)}
-                      </>
-                    ) : (
-                      <PermanentDeleteAction
-                        shortLabel
-                        kind="course_run"
-                        id={detail.id}
-                        label={detailTemplate?.title ?? t("courses")}
-                        linkedJobs={detail.jobs}
-                      />
-                    )}
-                  </CourseActionDisclosure>
-                )}
-              </div>
+                    </>
+                  ) : null
+                }
+              >
+                {manage ? (
+                  <>
+                    {!trainingBlock &&
+                    detail.jobs?.length &&
+                    !detail.jobs.some(({ status }) => status === "draft") &&
+                    scheduledCourseSummary(detail.course_sessions, courseNow)
+                      .phase === "upcoming"
+                      ? marketplaceAction(detail, true)
+                      : null}
+                    {manageRunActions(detail, detailTemplate)}
+                  </>
+                ) : canEditCompanyDraft ? (
+                  <PermanentDeleteAction
+                    shortLabel
+                    kind="course_run"
+                    id={detail.id}
+                    label={detailTemplate?.title ?? t("courses")}
+                    linkedJobs={detail.jobs}
+                  />
+                ) : null}
+              </CourseRecordMoreActions>
             </div>
             {companyViewer &&
               readCompanyDraft.isError &&

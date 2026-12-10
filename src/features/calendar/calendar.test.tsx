@@ -349,7 +349,7 @@ afterEach(() => {
   state.loadEvents.mockReset();
   vi.clearAllMocks();
 });
-it("puts calendar navigation first and preserves a flat set of tools across locale changes", async () => {
+it("keeps calendar tools separate from secondary JSON actions across locale changes", async () => {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
@@ -378,15 +378,16 @@ it("puts calendar navigation first and preserves a flat set of tools across loca
     name: "Kalenderfunktionen",
   });
   expect(tools).toHaveAttribute("open", "");
-  expect(tools.querySelectorAll("details")).toHaveLength(0);
+  expect(within(group).getAllByRole("button")).toHaveLength(5);
+  const moreActions = within(tools).getByText("Weitere Aktionen", {
+    selector: "summary",
+  });
+  expect(group).not.toContainElement(moreActions);
   expect(
-    await within(group).findByRole(
-      "button",
-      { name: "Kalender per JSON bearbeiten" },
-      { timeout: 5000 },
-    ),
-  ).toHaveAttribute("aria-haspopup", "dialog");
-  expect(within(group).getAllByRole("button")).toHaveLength(6);
+    within(tools).queryByRole("button", {
+      name: "Kalender per JSON bearbeiten",
+    }),
+  ).not.toBeInTheDocument();
   expect(
     within(group).getByRole("button", { name: "Anzeige" }),
   ).toHaveAttribute("aria-pressed", "true");
@@ -416,6 +417,9 @@ it("puts calendar navigation first and preserves a flat set of tools across loca
   expect(
     within(tools).getByRole("button", { name: "Export calendar file" }),
   ).toHaveAttribute("aria-pressed", "true");
+  expect(
+    within(tools).getByText("More actions", { selector: "summary" }),
+  ).toBeVisible();
   expect(tools).toHaveAttribute("open", "");
   await user.click(within(tools).getByRole("button", { name: "Display" }));
   expect(
@@ -466,15 +470,20 @@ it.each([
     ).not.toBeInTheDocument();
 
     await user.click(summary);
+    await user.click(
+      within(tools).getByRole("button", { name: "Kurskalender öffnen" }),
+    );
+    const moreActions = within(tools).getByText("Weitere Aktionen", {
+      selector: "summary",
+    });
+    await user.click(moreActions);
     const action = await within(tools).findByRole(
       "button",
       { name: json },
       { timeout: 5000 },
     );
     expect(screen.getAllByRole("button", { name: json })).toEqual([action]);
-    await user.click(
-      within(tools).getByRole("button", { name: "Kurskalender öffnen" }),
-    );
+    expect(action).toHaveAttribute("aria-haspopup", "dialog");
     await user.click(action);
 
     const dialog = await screen.findByRole("dialog", { name: json });
@@ -494,8 +503,13 @@ it.each([
       ).not.toBeInTheDocument();
       expect(action).toHaveFocus();
     });
+    await user.keyboard("{Escape}");
+    expect(moreActions).toHaveFocus();
+    expect(action).not.toBeVisible();
+    expect(tools).toHaveAttribute("open");
     client.clear();
   },
+  10000,
 );
 
 it("keeps a populated grid stable when the search input changes without changing its filter", async () => {

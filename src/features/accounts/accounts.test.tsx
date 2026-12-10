@@ -24,6 +24,7 @@ import { accountRoles } from "./api";
 
 const fake = vi.hoisted(() => ({
   adminCatalog: false,
+  currentRoles: [] as string[],
   capabilities: [] as string[],
   companyAccess: false,
   directoryFilter: vi.fn(),
@@ -62,7 +63,9 @@ vi.mock("../../lib/supabase", () => ({
             data:
               table === "organisations"
                 ? [{ id: "company-a", name: "Fictional conversion company" }]
-                : [],
+                : table === "user_roles"
+                  ? fake.currentRoles.map((role) => ({ role }))
+                  : [],
             error: null,
           }).then(resolve),
       };
@@ -91,6 +94,7 @@ beforeEach(() => {
     },
   });
   fake.adminCatalog = false;
+  fake.currentRoles = [];
   fake.capabilities = [];
   fake.companyAccess = false;
   fake.directoryFilter.mockClear();
@@ -162,6 +166,75 @@ afterEach(async () => {
   });
 });
 describe("Account administration", () => {
+  it("shows account API controls only to an administrator and loads the selected target on demand", async () => {
+    fake.capabilities = ["users.manage"];
+    fake.currentRoles = ["management"];
+    const user = userEvent.setup();
+    page();
+    await user.click(await screen.findByRole("button", { name: "Anna" }));
+    expect(
+      screen.queryByRole("button", { name: "Mein API-Zugriff" }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "API-Zugriff" }),
+    ).not.toBeInTheDocument();
+    expect(fake.rpc).not.toHaveBeenCalledWith(
+      "account_api_access",
+      expect.anything(),
+    );
+  });
+
+  it("uses separate account identities for the selected target and the administrator's shortcut", async () => {
+    fake.capabilities = ["users.manage"];
+    fake.currentRoles = ["admin"];
+    const original = fake.rpc.getMockImplementation()!;
+    fake.rpc.mockImplementation((name: string) =>
+      name === "account_api_access"
+        ? {
+            abortSignal: async () => ({
+              data: { eligible: false, scopes: [], tokens: [] },
+              error: null,
+            }),
+          }
+        : original(name),
+    );
+    const user = userEvent.setup();
+    page();
+    const ownShortcut = await screen.findByRole("button", {
+      name: "Mein API-Zugriff",
+    });
+    await user.click(await screen.findByRole("button", { name: "Anna" }));
+    const details = screen.getByRole("dialog", { name: "Kontodetails" });
+    expect(fake.rpc).not.toHaveBeenCalledWith(
+      "account_api_access",
+      expect.anything(),
+    );
+    await user.click(
+      within(details).getByRole("button", { name: "API-Zugriff" }),
+    );
+    expect(
+      await within(details).findByText(
+        /Dieses Konto kann aktuell keine neuen API-Tokens/,
+      ),
+    ).toBeInTheDocument();
+    expect(fake.rpc).toHaveBeenCalledWith("account_api_access", {
+      p_user_id: "teacher-id",
+    });
+    expect(
+      within(details).queryByRole("button", { name: "Token erstellen" }),
+    ).not.toBeInTheDocument();
+    await user.keyboard("{Escape}");
+    await user.click(ownShortcut);
+    expect(
+      await screen.findByText(
+        /Dieses Konto kann aktuell keine neuen API-Tokens/,
+      ),
+    ).toBeInTheDocument();
+    expect(fake.rpc).toHaveBeenCalledWith("account_api_access", {
+      p_user_id: "own-actor",
+    });
+  });
+
   it("opens the person-bound contracts dialog in the selected lecturer's account details", async () => {
     fake.capabilities = ["users.manage", "contracts.manage"];
     const previous = fake.rpc.getMockImplementation()!;

@@ -8,6 +8,7 @@ import {
   portalHttpPutVersions,
 } from "../../../supabase/functions/_shared/portal-http-methods";
 import { internalInstallationBrand } from "../../lib/installation-brand";
+import { accountPlanningTokenPaths } from "./account-api-token-contract";
 import { portalOpenApi } from "./contract";
 import { isDocumentedRequest } from "./test/internal-explorer";
 import {
@@ -53,8 +54,10 @@ describe("Portal HTTP aliases", () => {
           .map((name) => aliasPrefix + name)
           .sort();
         const methods = new Set<string>();
-        const aliases = Object.entries(paths).filter(([path]) =>
-          path.startsWith(aliasPrefix),
+        const aliases = Object.entries(paths).filter(
+          ([path]) =>
+            path.startsWith(aliasPrefix) &&
+            !Object.hasOwn(accountPlanningTokenPaths, path),
         );
 
         expect(aliases.map(([path]) => path).sort()).toEqual(expected);
@@ -82,6 +85,36 @@ describe("Portal HTTP aliases", () => {
       }
     },
   );
+
+  it("publishes the two machine routes and the one-time issuer only in the Internal download", () => {
+    const internal = portalOpenApi(backend, true);
+    const dedicatedPaths: Record<
+      string,
+      Record<string, unknown>
+    > = portalOpenApi(backend, true, academy).paths;
+    for (const [path, methods] of Object.entries(accountPlanningTokenPaths)) {
+      expect(internal.paths[path]).toEqual(methods);
+      for (const operation of Object.values(methods)) {
+        expect(operation.security).toEqual([{ accountPlanningToken: [] }]);
+      }
+      expect(portalOpenApi(backend, false).paths[path]).toBeUndefined();
+      expect(dedicatedPaths[path]).toBeUndefined();
+    }
+    const issuer = rpcPrefix + "issue_account_api_token";
+    expect(portalOpenApi(backend, false).paths[issuer]).toBeUndefined();
+    expect(internal.paths[issuer].post).toMatchObject({
+      responses: {
+        "200": {
+          content: {
+            "application/json": {
+              schema: { properties: { credential: { format: "password" } } },
+            },
+          },
+        },
+      },
+    });
+    expect(internal.paths[rpcPrefix + "use_account_api_token"]).toBeUndefined();
+  });
 
   it.each([
     { auth: true, code: "40001", status: 409, body: { code: "40001" } },

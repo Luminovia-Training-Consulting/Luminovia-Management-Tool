@@ -45,6 +45,7 @@ import { TakeoverExemption } from "./takeover-exemption";
 import { ManagedProfileEditor } from "./managed-profile-editor";
 import { useManagedProfileBusy } from "./managed-profile-api";
 import { PersonContractAction } from "./person-contract-action";
+import { AccountApiAccessPanel } from "./account-api-access";
 import "./i18n";
 import "./accounts.css";
 
@@ -56,13 +57,14 @@ const ownEditableRoles: readonly AccountRole[] = [
   "client",
 ];
 
-/** Keep the profile editor, expertise and contracts within the selected account. */
+/** Keep profile, expertise and API access within the selected account. */
 function AccountProfileDialog({
   person,
   actorId,
   canVerify,
   canManageContracts,
   canManageExemptions,
+  canManageApiAccess,
   companySettings,
   accessAction,
   close,
@@ -72,31 +74,36 @@ function AccountProfileDialog({
   canVerify: boolean;
   canManageContracts: boolean;
   canManageExemptions: boolean;
+  canManageApiAccess: boolean;
   companySettings?: ReactNode;
   accessAction?: ReactNode;
   close: () => void;
 }) {
   const { t } = useTranslation("accounts");
-  const [view, setView] = useState<"profile" | "expertise">("profile");
+  const [view, setView] = useState<"profile" | "expertise" | "api">("profile");
+  const [apiBusy, setApiBusy] = useState(false);
   const [openedExpertise, setOpenedExpertise] = useState(false);
   const profileBusy = useManagedProfileBusy(actorId, person.id);
   const own = person.id === actorId;
   const showExpertise = canVerify && view === "expertise";
+  const showApi = canManageApiAccess && view === "api";
+  const detailsBusy = profileBusy || (showApi && apiBusy);
   return (
     <Dialog
       open
-      closeDisabled={profileBusy}
+      closeDisabled={detailsBusy}
       onOpenChange={(open) => {
         if (!open) close();
       }}
       title={t("accountDetails")}
+      wide={showApi}
       description={
         person.display_name
           ? `${person.display_name} · ${person.email}`
           : person.email
       }
     >
-      {canVerify && (
+      {(canVerify || canManageApiAccess) && (
         <div
           className="page-actions"
           role="group"
@@ -105,27 +112,40 @@ function AccountProfileDialog({
           <Button
             type="button"
             variant="navigation"
-            disabled={profileBusy}
-            aria-pressed={!showExpertise}
+            disabled={detailsBusy}
+            aria-pressed={!showExpertise && !showApi}
             onClick={() => setView("profile")}
           >
             {t("profileTab")}
           </Button>
-          <Button
-            type="button"
-            variant="navigation"
-            disabled={profileBusy}
-            aria-pressed={showExpertise}
-            onClick={() => {
-              setOpenedExpertise(true);
-              setView("expertise");
-            }}
-          >
-            {t("expertiseTab")}
-          </Button>
+          {canVerify && (
+            <Button
+              type="button"
+              variant="navigation"
+              disabled={detailsBusy}
+              aria-pressed={showExpertise}
+              onClick={() => {
+                setOpenedExpertise(true);
+                setView("expertise");
+              }}
+            >
+              {t("expertiseTab")}
+            </Button>
+          )}
+          {canManageApiAccess && (
+            <Button
+              type="button"
+              variant="navigation"
+              disabled={detailsBusy}
+              aria-pressed={showApi}
+              onClick={() => setView("api")}
+            >
+              {t("apiAccessTab")}
+            </Button>
+          )}
         </div>
       )}
-      {(canManageContracts || accessAction) && (
+      {!showApi && (canManageContracts || accessAction) && (
         <fieldset
           className="page-actions account-profile-actions"
           disabled={profileBusy}
@@ -140,7 +160,7 @@ function AccountProfileDialog({
           )}
         </fieldset>
       )}
-      <div hidden={showExpertise}>
+      <div hidden={showExpertise || showApi}>
         {!own && person.can_change_active ? (
           <ManagedProfileEditor actor={actorId} id={person.id} close={close} />
         ) : (
@@ -152,12 +172,20 @@ function AccountProfileDialog({
         )}
       </div>
       {!showExpertise &&
+        !showApi &&
         canManageExemptions &&
         person.active &&
         person.roles.some(
           (role) => role === "lecturer" || role === "senior_lecturer",
         ) && <TakeoverExemption kind="lecturer" id={person.id} />}
-      {companySettings}
+      {!showApi && companySettings}
+      {showApi && (
+        <AccountApiAccessPanel
+          actorId={actorId}
+          userId={person.id}
+          onBusyChange={setApiBusy}
+        />
+      )}
       {canVerify && openedExpertise && (
         <div hidden={!showExpertise}>
           {!own && <LecturerCompensation userId={person.id} />}
@@ -176,6 +204,7 @@ function AccountsDirectory({
   canManageContracts,
   canManageCompanies,
   canManageExemptions,
+  canManageApiAccess,
 }: {
   actorId: string;
   canAssign: boolean;
@@ -183,6 +212,7 @@ function AccountsDirectory({
   canManageContracts: boolean;
   canManageCompanies: boolean;
   canManageExemptions: boolean;
+  canManageApiAccess: boolean;
 }) {
   const { t } = useTranslation("accounts");
   const common = useTranslation().t;
@@ -194,6 +224,8 @@ function AccountsDirectory({
   const [selectedProfile, setOpenAccount] = useState<AccountPerson | null>(
     null,
   );
+  const [ownApiOpen, setOwnApiOpen] = useState(false);
+  const [ownApiBusy, setOwnApiBusy] = useState(false);
   const requestedUser = z
     .uuid()
     .safeParse(params.get("user"))
@@ -566,6 +598,11 @@ function AccountsDirectory({
               {t("backToAccountSearch")}
             </Button>
           )}
+          {canManageApiAccess && (
+            <Button variant="secondary" onClick={() => setOwnApiOpen(true)}>
+              {t("apiOwnAccess")}
+            </Button>
+          )}
           {canAssign && (
             <Button
               disabled={!online || !catalog.isSuccess}
@@ -704,12 +741,29 @@ function AccountsDirectory({
             />
           )}
       </Dialog>
+      {canManageApiAccess && ownApiOpen && (
+        <Dialog
+          open
+          closeDisabled={ownApiBusy}
+          onOpenChange={setOwnApiOpen}
+          title={t("apiOwnAccess")}
+          description={t("apiConnectionHint")}
+          wide
+        >
+          <AccountApiAccessPanel
+            actorId={actorId}
+            userId={actorId}
+            onBusyChange={setOwnApiBusy}
+          />
+        </Dialog>
+      )}
       {openAccount && (
         <AccountProfileDialog
           key={openAccount.id}
           person={openAccount}
           actorId={actorId}
           canManageExemptions={canManageExemptions}
+          canManageApiAccess={canManageApiAccess}
           canVerify={
             canVerify &&
             openAccount.roles.some(
@@ -905,6 +959,7 @@ export function AccountsPage() {
           actorId={session!.user.id}
           canAssign={permissions.data.includes("users.roles.manage")}
           canManageExemptions={roles.data?.includes("admin") ?? false}
+          canManageApiAccess={roles.isSuccess && roles.data.includes("admin")}
           canVerify={permissions.data.includes("qualifications.verify")}
           canManageContracts={permissions.data.includes("contracts.manage")}
           canManageCompanies={permissions.data.includes("organisations.manage")}

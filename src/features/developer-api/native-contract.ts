@@ -1,5 +1,6 @@
 /** Renders replay-verified browser RPC contracts for the download and explorer. */
 import catalogue from "../../../data/native-rpc.generated.json" with { type: "json" };
+import { accountApiTokenDocumentation } from "./account-api-token-contract.ts";
 import { chatArchiveOperationDocumentation } from "./chat-archive-operation-documentation.ts";
 import { chatOperationDocumentation } from "./chat-operation-documentation.ts";
 import { commercialOperationDocumentation } from "./commercial-operation-documentation.ts";
@@ -25,6 +26,7 @@ type RpcDocumentation = {
 };
 
 const operationDocumentation: Record<string, RpcDocumentation | undefined> = {
+  ...accountApiTokenDocumentation,
   ...chatArchiveOperationDocumentation,
   ...chatOperationDocumentation,
   ...commercialOperationDocumentation,
@@ -55,6 +57,7 @@ const documentOnly = new Set([
   "company_accounting_webhook_subscribe",
   "company_course_webhook_subscribe",
   "issue_company_integration_key",
+  "issue_account_api_token",
   "issue_scoped_company_integration_key",
   "my_push_devices",
   "register_push_device",

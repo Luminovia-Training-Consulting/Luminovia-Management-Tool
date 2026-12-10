@@ -13,6 +13,7 @@ import { PersonManagementActions } from "../accounts/person-actions";
 import { Avatar } from "../profile/avatar";
 import { chatContactsQuery } from "../chat/api";
 import { LoadMore } from "../../components/load-more";
+import { MoreActions } from "../../components/more-actions";
 import { PersonRatingButton } from "./person-rating";
 import { PersonContact } from "./person-contact";
 import { LuminoviaTeachingTime } from "./luminovia-teaching-time";
@@ -375,15 +376,6 @@ function BookedPersonProfile({ id }: { id: string }) {
         />
         <PersonManagementActions id={id} name={details.display_name} />
         {portalInternalEdition &&
-          online &&
-          session &&
-          roles.isSuccess &&
-          hasCourseJsonTransferRole(roles.data) && (
-            <Suspense fallback={null}>
-              <RecordPlanningTool session={session} kind="lecturer" id={id} />
-            </Suspense>
-          )}
-        {portalInternalEdition &&
           id !== actor &&
           roles.isSuccess &&
           roles.data.includes("client") && (
@@ -405,6 +397,17 @@ function BookedPersonProfile({ id }: { id: string }) {
                 {t("message")}
               </Link>
             </Button>
+          )}
+        {portalInternalEdition &&
+          online &&
+          session &&
+          roles.isSuccess &&
+          hasCourseJsonTransferRole(roles.data) && (
+            <MoreActions key={`planning-${id}`}>
+              <Suspense fallback={<Loading />}>
+                <RecordPlanningTool session={session} kind="lecturer" id={id} />
+              </Suspense>
+            </MoreActions>
           )}
       </div>
 

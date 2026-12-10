@@ -122,4 +122,46 @@ await withApiFixture(async ({actor, checked, defer, service, url, recoveryEndpoi
     assert.equal(putState.status, 405);
     assert.equal(putState.headers.get("allow"), "PATCH, OPTIONS");
     console.log("Verified live scoped GET, POST, PUT, PATCH and DELETE through ordinary local Auth.");
+
+    // Machine credentials stay on the scoped worker route from real Auth
+    // management through PostgREST, without printing the issued secret.
+    const administrator = await actor("http-token-admin", "admin");
+    const planner = await actor("http-token-planner", "management");
+    const adminHeaders = await testActorHeaders(administrator, recoveryEndpoints.appOrigin);
+    const plannerHeaders = await testActorHeaders(planner, recoveryEndpoints.appOrigin);
+    const rpc = (name, headers, args) => request("POST", `/rest/v1/rpc/${name}`, headers, args);
+    const target = {p_user_id: planner.id};
+    const overview = await expectJson(rpc("account_api_access", adminHeaders, target), 200);
+    assert.deepEqual(overview, {eligible: true, scopes: [], tokens: []});
+    assert.equal((await rpc("account_api_access", plannerHeaders, target)).status, 403);
+    await expectJson(rpc("set_account_api_access", adminHeaders, {
+        ...target, p_scopes: ["planning.read"], p_expected_scopes: [],
+    }), 200);
+    const issued = await expectJson(rpc("issue_account_api_token", adminHeaders, {
+        ...target, p_label: "Fictional planning read", p_scopes: ["planning.read"], p_days: 1,
+    }), 200);
+    assert.ok(/^lvp_[0-9a-f-]{36}_[0-9a-f]{64}$/.test(issued.credential), "A one-time token was issued");
+    const machine = {Authorization: `Bearer ${issued.credential}`};
+    const targets = prefix + "token_planning_targets";
+    const options = {p_kind: "course_run", p_limit: 2};
+    const page = await expectJson(request("GET", targets, machine, options), 200);
+    assert.ok(Array.isArray(page.items) && page.items.length <= 2);
+    assert.equal((await request("GET", profile, machine)).status, 401);
+    assert.equal((await request("GET", targets, {...machine, Origin: recoveryEndpoints.appOrigin}, options)).status, 403);
+    const nativeProbe = await rpc("use_account_api_token", plannerHeaders, {
+        p_id: issued.token.id, p_secret_hash: "0".repeat(64), p_operation: "token_planning_targets", p_input: options,
+    });
+    assert.equal(nativeProbe.status, 403);
+    const updates = {
+        p_document: {format: "luminovia.platform.plan", version: 1, operations: [
+            {key: "job", kind: "job", action: "update", id: randomUUID(), revision: "unused", values: {}},
+        ]},
+        p_request_id: randomUUID(), p_apply: false,
+    };
+    assert.equal((await request("PATCH", prefix + "token_planning_plan", machine, updates)).status, 403);
+    await expectJson(rpc("revoke_account_api_token", adminHeaders, {
+        ...target, p_token_id: issued.token.id,
+    }), 200);
+    assert.equal((await request("GET", targets, machine, options)).status, 401);
+    console.log("Verified native account token issuance, scoped HTTP reads, denial and revocation.");
 });

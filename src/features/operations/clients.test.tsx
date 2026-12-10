@@ -3,10 +3,11 @@
  * Controlled UI data do not establish native business-contact access.
  */
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MemoryRouter } from "react-router-dom";
 import userEvent from "@testing-library/user-event";
+import { internalLmsAvailabilityKey } from "../learning/platform-lms-access";
 import { ClientsPage } from "./clients";
 
 vi.mock("../auth/auth-context", () => ({
@@ -14,6 +15,13 @@ vi.mock("../auth/auth-context", () => ({
 }));
 const { from, rpc } = vi.hoisted(() => ({ from: vi.fn(), rpc: vi.fn() }));
 vi.mock("../../lib/supabase", () => ({ db: () => ({ from, rpc }) }));
+const { readPlanningRecord } = vi.hoisted(() => ({
+  readPlanningRecord: vi.fn(),
+}));
+vi.mock("../json-planning/api", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../json-planning/api")>()),
+  readPlanningRecord,
+}));
 vi.mock("../deletions/deletions", () => ({
   PermanentDeleteAction: ({
     kind,
@@ -252,6 +260,159 @@ describe("private client directory capability boundary", () => {
     expect(
       screen.queryByRole("heading", { name: organisations[0].name }),
     ).not.toBeInTheDocument();
+    client.clear();
+  });
+});
+
+const planningCompanies = [
+  {
+    id: "5cd43eaf-3b01-4641-8cee-c66b34ff6f94",
+    name: "Fiktive Akademie",
+    archived_at: null,
+  },
+  {
+    id: "6d69add3-3114-418e-952f-afabd4c7b068",
+    name: "Fiktives Archiv",
+    archived_at: "2026-11-02T00:00:00Z",
+  },
+].map((company) => ({
+  ...company,
+  country: null,
+  time_zone: "Europe/Berlin",
+  city: "",
+  industry: "",
+  tags: [],
+}));
+
+function renderPlanningCompany(role: string, lmsAvailable: boolean) {
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false, staleTime: Infinity } },
+  });
+  client.setQueryData(internalLmsAvailabilityKey, lmsAvailable);
+  client.setQueryData(
+    ["permissions", "actor"],
+    ["organisations.manage", "courses.manage"],
+  );
+  client.setQueryData(["user-roles", "actor"], [role]);
+  client.setQueryData(["operations", "company-premium", "actor"], []);
+  client.setQueryData(
+    ["operations", "organisations", "actor"],
+    planningCompanies,
+  );
+  for (const { id } of planningCompanies) {
+    client.setQueryData(["operations", "contacts", "actor", id], []);
+    client.setQueryData(["operations", "notes", "actor", id], "");
+  }
+  const reply = { data: [], error: null };
+  rpc.mockImplementation(() =>
+    Object.assign(Promise.resolve(reply), {
+      abortSignal: () => Promise.resolve(reply),
+    }),
+  );
+  readPlanningRecord.mockImplementation(async (_session, kind, id) => ({
+    kind,
+    data: { id, revision: 1, editable: [], values: {} },
+  }));
+  render(
+    <QueryClientProvider client={client}>
+      <MemoryRouter>
+        <ClientsPage />
+      </MemoryRouter>
+    </QueryClientProvider>,
+  );
+  return client;
+}
+
+describe("company planning actions", () => {
+  it.each(["admin", "management"])(
+    "opens both scoped JSON tools for %s and restores focus on Escape",
+    async (role) => {
+      const client = renderPlanningCompany(role, true);
+      const user = userEvent.setup();
+      const trigger = screen.getByText("Weitere Aktionen");
+      expect(
+        screen.queryByRole("button", { name: "Planung per JSON" }),
+      ).not.toBeInTheDocument();
+      expect(
+        screen.getByRole("button", { name: "Organisation bearbeiten" }),
+      ).toBeVisible();
+      expect(readPlanningRecord).not.toHaveBeenCalled();
+      await user.click(trigger);
+      const companyJson = await screen.findByRole("button", {
+        name: "Planung per JSON",
+      });
+      const lmsJson = screen.getByRole("button", {
+        name: "LMS-Einstellungen per JSON",
+      });
+      expect(readPlanningRecord).not.toHaveBeenCalled();
+      for (const [button, kind] of [
+        [companyJson, "company"],
+        [lmsJson, "company_lms"],
+      ] as const) {
+        await user.click(button);
+        expect(
+          await screen.findByRole("dialog", {
+            name: "Datensatz per JSON bearbeiten",
+          }),
+        ).toBeVisible();
+        await waitFor(() =>
+          expect(readPlanningRecord).toHaveBeenLastCalledWith(
+            { user: { id: "actor" } },
+            kind,
+            planningCompanies[0].id,
+          ),
+        );
+        await user.keyboard("{Escape}");
+        await waitFor(() => expect(button).toHaveFocus());
+        expect(trigger.closest("details")).toHaveAttribute("open");
+      }
+      await user.keyboard("{Escape}");
+      expect(trigger.closest("details")).not.toHaveAttribute("open");
+      expect(trigger).toHaveFocus();
+      expect(readPlanningRecord).toHaveBeenCalledTimes(2);
+      client.clear();
+    },
+  );
+
+  it("keeps JSON planning but hides LMS settings when the platform LMS is off or the company is archived", async () => {
+    const client = renderPlanningCompany("management", false);
+    const user = userEvent.setup();
+    await user.click(screen.getByText("Weitere Aktionen"));
+    expect(
+      await screen.findByRole("button", { name: "Planung per JSON" }),
+    ).toBeVisible();
+    expect(
+      screen.queryByRole("button", { name: "LMS-Einstellungen per JSON" }),
+    ).not.toBeInTheDocument();
+
+    await act(async () => {
+      client.setQueryData(internalLmsAvailabilityKey, true);
+    });
+    expect(
+      await screen.findByRole("button", { name: "LMS-Einstellungen per JSON" }),
+    ).toBeVisible();
+    await user.click(screen.getByRole("button", { name: /Fiktives Archiv/ }));
+    expect(
+      screen.queryByRole("button", { name: "Planung per JSON" }),
+    ).not.toBeInTheDocument();
+    await user.click(screen.getByText("Weitere Aktionen"));
+    expect(
+      await screen.findByRole("button", { name: "Planung per JSON" }),
+    ).toBeVisible();
+    expect(
+      screen.queryByRole("button", { name: "LMS-Einstellungen per JSON" }),
+    ).not.toBeInTheDocument();
+    expect(readPlanningRecord).not.toHaveBeenCalled();
+    client.clear();
+  });
+
+  it("does not offer planning actions to a non-staff role with company directory access", () => {
+    const client = renderPlanningCompany("client", true);
+    expect(
+      screen.getByRole("heading", { name: planningCompanies[0].name }),
+    ).toBeVisible();
+    expect(screen.queryByText("Weitere Aktionen")).not.toBeInTheDocument();
+    expect(readPlanningRecord).not.toHaveBeenCalled();
     client.clear();
   });
 });

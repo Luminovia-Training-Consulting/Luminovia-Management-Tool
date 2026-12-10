@@ -23,9 +23,7 @@ import { DateTime } from "luxon";
 import {
   ArrowLeft,
   ArrowRight,
-  Braces,
   Check,
-  ChevronDown,
   CircleAlert,
   ClipboardCheck,
   RefreshCw,
@@ -50,7 +48,7 @@ import { ProgressRing } from "../../components/progress-ring";
 import { courseCardAccents } from "../../components/course-card-accent";
 import "../../components/course-card.css";
 import { ResultFilter } from "../../components/result-filter";
-import { useDismissibleDisclosure } from "../../components/use-dismissible-disclosure";
+import { MoreActions } from "../../components/more-actions";
 import {
   ErrorState,
   Field,
@@ -276,25 +274,31 @@ function SettingsForm({
   });
   return (
     <form noValidate onSubmit={handleSubmit((values) => save.mutate(values))}>
-      <Field
-        id="readiness-meeting"
-        label={t("meeting")}
-        error={Boolean(errors.meeting_url)}
-      >
-        <input id="readiness-meeting" type="url" {...register("meeting_url")} />
-      </Field>
-      <Field
-        id="readiness-deadline"
-        label={t("deadline")}
-        hint={t("deadlineHint", { zone: course.time_zone })}
-        error={Boolean(errors.preparation_deadline) || timeError}
-      >
-        <input
+      <div className="readiness-settings-grid">
+        <Field
+          id="readiness-meeting"
+          label={t("meeting")}
+          error={Boolean(errors.meeting_url)}
+        >
+          <input
+            id="readiness-meeting"
+            type="url"
+            {...register("meeting_url")}
+          />
+        </Field>
+        <Field
           id="readiness-deadline"
-          type="datetime-local"
-          {...register("preparation_deadline")}
-        />
-      </Field>
+          label={t("deadline")}
+          hint={t("deadlineHint", { zone: course.time_zone })}
+          error={Boolean(errors.preparation_deadline) || timeError}
+        >
+          <input
+            id="readiness-deadline"
+            type="datetime-local"
+            {...register("preparation_deadline")}
+          />
+        </Field>
+      </div>
       <Field
         id="readiness-instructions"
         label={t("instructions")}
@@ -773,7 +777,6 @@ function CourseDetail({
   const checklistId = useId();
   const checklistHeading = useRef<HTMLHeadingElement>(null);
   const { hash, key } = useLocation();
-  const { attributes: dataDisclosure } = useDismissibleDisclosure(key);
   useEffect(() => {
     if (embedded && hash === "#course-preparation") {
       checklistHeading.current?.focus();
@@ -888,22 +891,15 @@ function CourseDetail({
             {canEditPlanning &&
               roles.isSuccess &&
               hasCourseJsonTransferRole(roles.data) && (
-                <details className="readiness-data-tools" {...dataDisclosure}>
-                  <summary className="button button-secondary">
-                    <Braces size={16} aria-hidden="true" />
-                    {t("dataTools")}
-                    <ChevronDown size={16} aria-hidden="true" />
-                  </summary>
-                  <div className="readiness-data-actions">
-                    <Button asChild variant="secondary">
-                      <Link
-                        to={`/admin/platform/json?kind=course_readiness&id=${encodeURIComponent(course.id)}`}
-                      >
-                        {t("courseJsonTransfer:readinessSettingsJson")}
-                      </Link>
-                    </Button>
-                  </div>
-                </details>
+                <MoreActions key={key}>
+                  <Button asChild variant="secondary">
+                    <Link
+                      to={`/admin/platform/json?kind=course_readiness&id=${encodeURIComponent(course.id)}`}
+                    >
+                      {t("courseJsonTransfer:readinessSettingsJson")}
+                    </Link>
+                  </Button>
+                </MoreActions>
               )}
           </div>
           {visibleChecks.length ? (
@@ -1219,6 +1215,7 @@ function CourseDetail({
         }}
         title={t("settings")}
         description={t("policyHint")}
+        wide
       >
         {settingsEdit && (
           <SettingsForm

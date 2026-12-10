@@ -16,6 +16,7 @@ import {
   useEffect,
   useId,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
 } from "react";
@@ -35,7 +36,11 @@ import { Plus, Trash2 } from "lucide-react";
 import { DateTime } from "luxon";
 import { CourseCommissionField, RoleFeePreview } from "../commercial/pricing";
 
-import { presetBaseTotal } from "../commercial/training-commercial-api";
+import {
+  trainingCommercialPresets,
+  trainingCommercialPresetsKey,
+} from "../commercial/training-commercial-api";
+import { scheduledRateQuote } from "../commercial/scheduled-rate";
 import {
   commissionAccessQuery,
   commissionKeys,
@@ -78,7 +83,7 @@ import { selectableTopics } from "../taxonomy/selection";
 import { useAuth } from "../auth/auth-context";
 import { permissionsQuery, profileQuery, topicsQuery } from "../../lib/queries";
 import { db } from "../../lib/supabase";
-import { dateTime, money, validZone, zonedInstant } from "../../lib/dates";
+import { dateTimeRange, money, validZone, zonedInstant } from "../../lib/dates";
 import { requireOnline, useOnline } from "../../lib/online";
 import { Button } from "../../components/ui/button";
 import {
@@ -157,19 +162,11 @@ function JobForm({
   // Keep the reviewed source stable while editing money. A background refetch
   // must not silently replace the schedule or bypass the server revision check.
   const [courseRun] = useState(initialSource);
-  const [templateBudgetTotal] = useState(() => {
-    const budget = courseRun?.planningBudget;
-    if (!budget || !courseRun) return null;
-    return presetBaseTotal(
-      {
-        base_rate: budget.amount.toFixed(2),
-        rate_unit: budget.rate_unit ?? "fixed_total",
-        configuration: { unit_minutes: templateTeachingUnitMinutes },
-      },
-      courseRun.sessions,
-      courseRun.time_zone,
-    );
-  });
+  const planningBudget = courseRun?.planningBudget;
+  const templateBudgetTotal =
+    (planningBudget?.rate_unit ?? "fixed_total") === "fixed_total"
+      ? planningBudget?.amount
+      : undefined;
   const [step, setStep] = useState<OfferStep>(
     courseRun?.startAtCompensation ? "compensationStep" : "detailsStep",
   );
@@ -224,9 +221,32 @@ function JobForm({
   // reviewed basis. New drafts record the explicit default before autosave.
   const authorisedShare =
     fullFinance || scopedPricing ? commission || defaultShare : "";
-  const [appliedPreset, setAppliedPreset] = useState(
-    draft?.restored?.preset ?? null,
-  );
+  const [appliedPreset, setAppliedPreset] = useState<
+    | (NonNullable<OfferDraftSnapshot["preset"]> & {
+        configuration?: { unit_minutes: number };
+      })
+    | null
+  >(draft?.restored?.preset ?? null);
+  const presetOrganisation = courseRun?.organisation_id;
+  const restoredPresets = useQuery({
+    queryKey: trainingCommercialPresetsKey(actor, presetOrganisation ?? ""),
+    queryFn: () => trainingCommercialPresets(presetOrganisation!),
+    enabled: Boolean(
+      fullFinance &&
+      presetOrganisation &&
+      appliedPreset &&
+      !appliedPreset.configuration,
+    ),
+    retry: false,
+  });
+  const presetUnitMinutes = appliedPreset
+    ? (appliedPreset.configuration?.unit_minutes ??
+      restoredPresets.data?.find(
+        ({ id, revision }) =>
+          id === appliedPreset.id && revision === appliedPreset.revision,
+      )?.configuration.unit_minutes ??
+      null)
+    : templateTeachingUnitMinutes;
   const [reviewedSource, setReviewedSource] = useState(
     draft?.restored?.source_revision ?? courseRun?.source_revision ?? null,
   );
@@ -293,6 +313,35 @@ function JobForm({
   const [publishedDraft, setPublishedDraft] = useState(false);
   const [reviewOnSave, setReviewOnSave] = useState(false);
   const [createdId, setCreatedId] = useState<string | null>(null);
+  const validateOffer = zodResolver(
+    courseRun
+      ? schema.extend({
+          description: courseTemplateFormSchema.shape.description,
+          amount: internalOnly
+            ? z.union([z.number(), z.nan()])
+            : schema.shape.amount,
+          total_amount: internalOnly
+            ? z.union([z.number(), z.nan()])
+            : schema.shape.total_amount,
+        })
+      : schema.extend({ terms: schema.shape.terms.min(1) }),
+  );
+  function withSchedulePrice(values: Values): Values {
+    if (internalOnly) return values;
+    if (values.rate_unit === "fixed_total")
+      return { ...values, amount: values.total_amount };
+    const sessions =
+      courseRun?.sessions ??
+      resolveJobSessions(values.sessions, values.time_zone);
+    const quote = scheduledRateQuote(
+      values.amount,
+      values.rate_unit,
+      sessions,
+      values.time_zone,
+      presetUnitMinutes,
+    );
+    return { ...values, total_amount: quote?.total ?? Number.NaN };
+  }
   const {
     register,
     handleSubmit,
@@ -306,19 +355,8 @@ function JobForm({
     formState: { errors },
   } = useForm<Values>({
     shouldFocusError: false,
-    resolver: zodResolver(
-      courseRun
-        ? schema.extend({
-            description: courseTemplateFormSchema.shape.description,
-            amount: internalOnly
-              ? z.union([z.number(), z.nan()])
-              : schema.shape.amount,
-            total_amount: internalOnly
-              ? z.union([z.number(), z.nan()])
-              : schema.shape.total_amount,
-          })
-        : schema.extend({ terms: schema.shape.terms.min(1) }),
-    ),
+    resolver: (values, context, options) =>
+      validateOffer(withSchedulePrice(values), context, options),
     defaultValues: draft?.restored
       ? {
           ...draft.restored.values,
@@ -375,7 +413,7 @@ function JobForm({
   const rateUnit = useWatch({ control, name: "rate_unit" });
   const showUnitRate = rateUnit !== "fixed_total";
   const watchedRate = useWatch({ control, name: "amount" });
-  const watchedTotal = useWatch({ control, name: "total_amount" });
+  const flatTotal = useWatch({ control, name: "total_amount" });
   const watchedCurrency = useWatch({ control, name: "currency" });
   const selectedTopicIds = useWatch({ control, name: "topic_ids" });
   const valuesTimeZone = useWatch({ control, name: "time_zone" });
@@ -385,6 +423,24 @@ function JobForm({
     name: "sessions",
     disabled: !!courseRun,
   });
+  const pricingSessions = useMemo(
+    () =>
+      courseRun?.sessions ?? resolveJobSessions(sessionInputs, valuesTimeZone),
+    [courseRun, sessionInputs, valuesTimeZone],
+  );
+  const scheduledPrice =
+    rateUnit !== "fixed_total" && !internalOnly
+      ? scheduledRateQuote(
+          watchedRate,
+          rateUnit,
+          pricingSessions,
+          valuesTimeZone,
+          presetUnitMinutes,
+        )
+      : null;
+  const watchedTotal = showUnitRate
+    ? (scheduledPrice?.total ?? Number.NaN)
+    : flatTotal;
   const companyZone = courseRun
     ? courseCompanyZone.data
     : organisations.data?.find(
@@ -420,19 +476,29 @@ function JobForm({
   });
   // Watch the unfinished form, including incomplete numeric and date fields.
   useWatch({ control, disabled: !draft });
-  function currentSnapshot(): OfferDraftSnapshot {
-    const values = getValues();
+  function currentSnapshot(values?: Values): OfferDraftSnapshot {
+    const form = values ?? getValues();
+    const amount =
+      form.rate_unit === "fixed_total" ? form.total_amount : form.amount;
+    // Restored presets briefly need their exact stored configuration. Keep
+    // the provisional amount while resolving it instead of saving a blank draft.
+    const total =
+      values?.total_amount ??
+      (rateUnit === "per_teaching_unit" &&
+      appliedPreset &&
+      !appliedPreset.configuration &&
+      restoredPresets.isPending
+        ? form.total_amount
+        : watchedTotal);
     return {
       values: {
-        ...values,
-        claim_deadline: suggestedDeadline ?? values.claim_deadline,
+        ...form,
+        claim_deadline: suggestedDeadline ?? form.claim_deadline,
         claim_deadline_time_zone: validZone(deadlineZone)
           ? deadlineZone
           : undefined,
-        amount: Number.isFinite(values.amount) ? values.amount : null,
-        total_amount: Number.isFinite(values.total_amount)
-          ? values.total_amount
-          : null,
+        amount: Number.isFinite(amount) ? amount : null,
+        total_amount: Number.isFinite(total) ? total : null,
         capacity: 1,
       },
       commission: authorisedShare,
@@ -522,7 +588,7 @@ function JobForm({
               }),
         };
         if (draft) {
-          const receipt = await draft.write(currentSnapshot(), {
+          const receipt = await draft.write(currentSnapshot(values), {
             offer: payload,
             commission: percent,
             preset_id: !internalOnly && fullFinance ? appliedPreset?.id : null,
@@ -568,7 +634,7 @@ function JobForm({
         ? { ...base, gross_amount: amount, gross_total_amount: total_amount }
         : { ...base, amount, total_amount };
       if (draft) {
-        const receipt = await draft.write(currentSnapshot(), {
+        const receipt = await draft.write(currentSnapshot(values), {
           offer: payload,
           commission: percent,
           capacity: 1,
@@ -745,17 +811,9 @@ function JobForm({
                   shouldDirty: true,
                   shouldValidate: true,
                 });
-                const initialTotal = presetBaseTotal(
-                  selected,
-                  courseRun.sessions,
-                  courseRun.time_zone,
-                );
-                if (
-                  selected.base_rate &&
-                  selected.rate_unit &&
-                  initialTotal !== null
-                ) {
-                  setValue("amount", Number(selected.base_rate), {
+                if (selected.base_rate && selected.rate_unit) {
+                  const amount = Number(selected.base_rate);
+                  setValue("amount", amount, {
                     shouldDirty: true,
                     shouldValidate: true,
                   });
@@ -763,10 +821,8 @@ function JobForm({
                     shouldDirty: true,
                     shouldValidate: true,
                   });
-                  setValue("total_amount", initialTotal, {
-                    shouldDirty: true,
-                    shouldValidate: true,
-                  });
+                  if (selected.rate_unit === "fixed_total")
+                    setValue("total_amount", amount, { shouldDirty: true });
                 }
               }}
             />
@@ -775,19 +831,6 @@ function JobForm({
             <Notice kind="error">{trainingPriceText("changedCurrency")}</Notice>
           )}
         </>
-      )}
-      {(fullFinance || scopedPricing) && (
-        <CourseCommissionField
-          id="job-course-commission"
-          value={commission}
-          onChange={(value) => {
-            setCommission(value);
-            if (!courseRun) setDone(false);
-          }}
-          netWhenBlank={!fullFinance}
-          defaultShare={defaultOfferShare}
-          disabled={create.isPending}
-        />
       )}
       {courseRun?.planningBudget && (
         <p className="muted">
@@ -807,9 +850,8 @@ function JobForm({
             id="job-unit"
             {...register("rate_unit", {
               onChange: (event) => {
-                if (event.target.value === "fixed_total")
-                  setValue("amount", getValues("total_amount"));
-                else setValue("amount", Number.NaN, { shouldDirty: true });
+                if (event.target.value !== "fixed_total")
+                  setValue("amount", Number.NaN, { shouldDirty: true });
               },
             })}
           >
@@ -846,47 +888,82 @@ function JobForm({
               step="0.01"
               {...register("amount", {
                 valueAsNumber: true,
-                onChange: (event) => {
-                  if (getValues("rate_unit") === "fixed_total")
-                    setValue("total_amount", event.target.valueAsNumber);
-                },
               })}
             />
           </Field>
         )}
-        <Field
-          id="job-total"
-          label={gross ? priceText("grossTotal") : t("total")}
-          error={Boolean(errors.total_amount)}
-          hint={
-            errors.total_amount
-              ? courseText("validCompensation")
-              : showUnitRate
-                ? courseText("agreedTotal")
-                : undefined
-          }
-        >
-          <input
+        {!showUnitRate && (
+          <Field
             id="job-total"
-            type="number"
-            min="0"
-            max="1000000"
-            step="0.01"
-            {...register("total_amount", {
-              valueAsNumber: true,
-              onChange: (event) => {
-                if (getValues("rate_unit") === "fixed_total")
-                  setValue("amount", event.target.valueAsNumber);
-              },
-            })}
+            label={gross ? priceText("grossTotal") : t("total")}
+            error={Boolean(errors.total_amount)}
+            hint={
+              errors.total_amount ? courseText("validCompensation") : undefined
+            }
+          >
+            <input
+              id="job-total"
+              type="number"
+              min="0"
+              max="1000000"
+              step="0.01"
+              {...register("total_amount", { valueAsNumber: true })}
+            />
+          </Field>
+        )}
+        {(fullFinance || scopedPricing) && (
+          <CourseCommissionField
+            id="job-course-commission"
+            value={commission}
+            onChange={(value) => {
+              setCommission(value);
+              if (!courseRun) setDone(false);
+            }}
+            netWhenBlank={!fullFinance}
+            defaultShare={defaultOfferShare}
+            disabled={create.isPending}
           />
-        </Field>
+        )}
       </div>
+      {showUnitRate && (
+        <p className="muted" aria-live="polite">
+          {scheduledPrice &&
+          schema.shape.total_amount.safeParse(scheduledPrice.total).success
+            ? courseText("calculatedPrice", {
+                amount: money(
+                  scheduledPrice.total,
+                  watchedCurrency,
+                  i18n.language,
+                ),
+                rate: money(watchedRate, watchedCurrency, i18n.language),
+                quantity: scheduledPrice.quantity.toLocaleString(
+                  i18n.language,
+                  { maximumFractionDigits: 4 },
+                ),
+                basis: courseText(`quantity_${rateUnit}`, {
+                  count: scheduledPrice.quantity,
+                  minutes: presetUnitMinutes,
+                }),
+              })
+            : errors.total_amount &&
+                Number.isFinite(watchedRate) &&
+                !errors.amount
+              ? courseText(
+                  scheduledPrice
+                    ? "validCompensation"
+                    : rateUnit === "per_teaching_unit" &&
+                        presetUnitMinutes === null
+                      ? "missingPricingPreset"
+                      : "missingPricingSchedule",
+                )
+              : courseText("scheduledPriceHint")}
+        </p>
+      )}
       {gross && (
         <>
           <RoleFeePreview
             gross={Number(watchedTotal)}
-            grossRate={watchedRate}
+            grossRate={showUnitRate ? watchedRate : undefined}
             access={pricing.data}
             currency={watchedCurrency}
             platformPercent={percent}
@@ -900,7 +977,7 @@ function JobForm({
   );
   return (
     <form
-      className="panel admin-form offer-editor offer-editor-guided"
+      className={`admin-form offer-editor offer-editor-guided ${courseRun?.returnToCourse ? "offer-editor-in-dialog" : "panel"}`}
       noValidate
       onSubmit={(event) => {
         if (step !== "reviewStep") {
@@ -918,7 +995,9 @@ function JobForm({
         )(event);
       }}
     >
-      <h2>{courseRun ? courseText("fromCourse") : t("createJob")}</h2>
+      <h2 className={courseRun?.returnToCourse ? "sr-only" : undefined}>
+        {courseRun ? courseText("fromCourse") : t("createJob")}
+      </h2>
       {staleDraft && (
         <Notice kind="error">
           {courseText("sourceChanged")}{" "}
@@ -1059,7 +1138,7 @@ function JobForm({
                   </Field>
                 </div>
                 <fieldset
-                  className="offer-creation-schedule"
+                  className="offer-creation-group offer-creation-schedule"
                   ref={schedule}
                   tabIndex={-1}
                   aria-describedby={
@@ -1137,44 +1216,38 @@ function JobForm({
               <>
                 <p className="muted">{courseText("guidedSourceHelp")}</p>
                 <section className="course-offer-schedule">
-                  <h3>{courseText("schedule")}</h3>
+                  <header className="course-offer-schedule-header">
+                    <h3>{courseText("schedule")}</h3>
+                    <Button asChild variant="secondary">
+                      <Link to={`/courses?run=${courseRun.course_run_id}`}>
+                        {courseText("plan")}
+                      </Link>
+                    </Button>
+                  </header>
                   <SessionScroll label={courseText("schedule")}>
                     <ol className="session-list">
                       {courseRun.sessions.map((row) => (
                         <li key={row.source_course_session_id}>
                           <div>
                             <strong>
-                              {dateTime(
+                              {dateTimeRange(
                                 row.starts_at,
-                                i18n.language,
-                                courseRun.time_zone,
-                              )}
-                            </strong>
-                            <span>
-                              {dateTime(
                                 row.ends_at,
                                 i18n.language,
                                 courseRun.time_zone,
                               )}
-                            </span>
+                            </strong>
                           </div>
                         </li>
                       ))}
                     </ol>
                   </SessionScroll>
-                  <div className="form-actions">
-                    <Button asChild variant="secondary">
-                      <Link to={`/courses?run=${courseRun.course_run_id}`}>
-                        {courseText("plan")}
-                      </Link>
-                    </Button>
-                  </div>
                 </section>
                 <BuildingBlockReference templateId={courseRun.template_id} />
               </>
             )}
             {courseRun && (
-              <fieldset>
+              <fieldset className="offer-creation-group">
                 <legend>{courseText("listingHeading")}</legend>
                 <Field
                   id="job-title"
@@ -1249,7 +1322,7 @@ function JobForm({
           "compensationStep",
           <>
             {(hasCompanyRoster || internalOfferBlocked) && (
-              <fieldset className="offer-setup">
+              <fieldset className="offer-creation-group offer-setup">
                 <legend>{courseText("offerSetup")}</legend>
                 {hasCompanyRoster && (
                   <div className="offer-audience">
@@ -1286,7 +1359,7 @@ function JobForm({
             )}
             {pricingFields &&
               (courseRun ? (
-                <fieldset>
+                <fieldset className="offer-creation-group">
                   <legend>
                     {courseText(gross ? "grossPricing" : "lecturerPricing")}
                   </legend>

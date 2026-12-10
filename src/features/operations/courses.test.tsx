@@ -273,6 +273,7 @@ function renderCourses({
 async function newRun(useExistingTemplate = true) {
   await userEvent.click(screen.getByRole("button", { name: "Kurs anlegen" }));
   const dialog = screen.getByRole("dialog", { name: "Kurs anlegen" });
+  expect(dialog).toHaveAttribute("data-wide", "true");
   if (useExistingTemplate)
     await userEvent.selectOptions(
       within(dialog).getByLabelText("Kursvorlage"),
@@ -1478,9 +1479,17 @@ it.each([
     const detail = within(
       await screen.findByRole("dialog", { name: template.title }),
     );
-    await detail.findByRole("button", {
-      name: "Kursansicht als JSON herunterladen",
-    });
+    await userEvent.click(
+      detail.getByText("Weitere Aktionen", { selector: "summary" }),
+    );
+    const data = within(
+      detail.getByRole("group", { name: "Kursdaten (JSON)" }),
+    );
+    expect(
+      await data.findByRole("button", {
+        name: "Kursansicht als JSON herunterladen",
+      }),
+    ).toBeVisible();
     if (available) {
       expect(
         detail.getByRole("link", { name: "Kursmaterial hochladen" }),
@@ -2115,7 +2124,7 @@ it("starts a linked assignment directly from the course card", async () => {
   await userEvent.click(create);
   expect(
     screen.getByRole("dialog", { name: "Auftrag erstellen" }),
-  ).toBeVisible();
+  ).toHaveAttribute("data-wide", "true");
 });
 
 it("offers scheduling instead of creating an assignment when the course has no dates", async () => {
@@ -2249,7 +2258,7 @@ it("corrects a linked confirmed order through its direct revision form without l
   const order = within(
     await screen.findByRole("dialog", { name: template.title }),
   );
-  const correction = order.getByRole("button", {
+  const correction = await order.findByRole("button", {
     name: "Termine oder Honorar korrigieren",
   });
   const courseEditorAction = order.getByRole("button", {
@@ -2416,12 +2425,16 @@ it.each([true, false])(
     expect(
       order.queryByRole("button", { name: "Kursvorlage bearbeiten" }),
     ).not.toBeInTheDocument();
-    await userEvent.click(
-      order.getByText("Kursdaten (JSON)", { selector: "summary" }),
-    );
+    const more = order.getByText("Weitere Aktionen", { selector: "summary" });
     expect(
-      order.getByRole("button", { name: "Kurs für Import exportieren" }),
+      order.getAllByText("Weitere Aktionen", { selector: "summary" }),
+    ).toHaveLength(1);
+    await userEvent.click(more);
+    const data = within(order.getByRole("group", { name: "Kursdaten (JSON)" }));
+    expect(
+      data.getByRole("button", { name: "Kurs für Import exportieren" }),
     ).toBeVisible();
+    expect(data.queryByRole("button", { name: "Planung per JSON" })).toBeNull();
     const action = order.queryByRole("link", {
       name: `Änderung für ${job.title} beantragen`,
     });
@@ -2459,7 +2472,10 @@ it("keeps company amendments scoped when a company contact teaches another compa
   ).toBeNull();
   expect(order.queryByRole("link", { name: "Auftrag ansehen" })).toBeNull();
   expect(
-    order.queryByText("Kursdaten (JSON)", { selector: "summary" }),
+    order.queryByRole("button", {
+      name: "Kurs für Import exportieren",
+      hidden: true,
+    }),
   ).toBeNull();
   expect(state.rpc).not.toHaveBeenCalledWith(
     "company_course_assignments",
@@ -3206,6 +3222,51 @@ it("opens a wide template preview with readable sections and reads linked course
     expect.stringContaining("course_sessions(id,starts_at,ends_at)"),
   );
 });
+
+it.each([
+  { role: "admin", path: `/courses?run=${runId}` },
+  { role: "management", path: `/courses?tab=templates&template=${templateId}` },
+])(
+  "groups staff data and secondary actions in one keyboard-accessible detail disclosure ($role)",
+  async ({ role, path }) => {
+    const user = userEvent.setup();
+    state.accountRequest.mockResolvedValue({
+      can_admin: true,
+      kinds: ["course_run", "course_template"],
+    });
+    renderCourses({ path, roles: [role], runs: [run] });
+    const dialog = within(
+      await screen.findByRole("dialog", { name: template.title }),
+    );
+    const more = dialog.getByText("Weitere Aktionen", { selector: "summary" });
+    expect(
+      dialog.getAllByText("Weitere Aktionen", { selector: "summary" }),
+    ).toHaveLength(1);
+    expect(
+      dialog.queryByText("Kursdaten (JSON)", { selector: "summary" }),
+    ).toBeNull();
+    await user.click(more);
+    const data = within(
+      dialog.getByRole("group", { name: "Kursdaten (JSON)" }),
+    );
+    const exportButton = await data.findByRole("button", {
+      name: "JSON exportieren",
+    });
+    expect(exportButton).toBeVisible();
+    expect(
+      data.getByRole("button", { name: "Planung per JSON" }),
+    ).toBeVisible();
+    expect(
+      await dialog.findByRole("button", { name: `Löschen: ${template.title}` }),
+    ).toBeVisible();
+    expect(data.queryByRole("button", { name: /Löschen/ })).toBeNull();
+    exportButton.focus();
+    await user.keyboard("{Escape}");
+    expect(more).toHaveFocus();
+    expect(exportButton).not.toBeVisible();
+    expect(dialog.getByRole("button", { name: "Schließen" })).toBeVisible();
+  },
+);
 
 it("opens a direct course edit from templates even with an empty catalogue cache", async () => {
   renderCourses({
@@ -4235,6 +4296,14 @@ it("opens a company template without fetching course pages, taxonomy or the orga
 
   const details = await screen.findByRole("dialog", { name: source.title });
   const dialog = within(details);
+  const more = dialog.getByText("Weitere Aktionen", { selector: "summary" });
+  await userEvent.click(more);
+  const data = within(dialog.getByRole("group", { name: "Kursdaten (JSON)" }));
+  expect(
+    data.getByRole("button", { name: "Kursvorlage als JSON herunterladen" }),
+  ).toBeVisible();
+  expect(data.queryByRole("button", { name: "Planung per JSON" })).toBeNull();
+  await userEvent.click(more);
   expect(dialog.getByText(source.syllabus)).not.toBeVisible();
   await userEvent.click(dialog.getByText("Lehrplan", { exact: true }));
   expect(dialog.getByText(source.syllabus)).toBeVisible();

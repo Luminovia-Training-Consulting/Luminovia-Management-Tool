@@ -394,6 +394,11 @@ Deno.serve({onError}, async (req: Request) => {
             : pathname === "/company-integration/enrolments"
                 ? "POST"
                 : null;
+    // Opaque account tokens are verified inside the planning dispatcher. Keep
+    // native JWT verification on every other Portal HTTP operation.
+    const accountPlanningTokenMethod =
+        (pathname === "/portal-api/v1/token_planning_targets" && req.method === "GET") ||
+        (pathname === "/portal-api/v1/token_planning_plan" && req.method === "PATCH");
     // Reject unsupported methods on these exact capability routes before JWT
     // verification. Valid methods still use the worker's scoped key checks.
     if (companyIntegrationMethod && req.method !== companyIntegrationMethod) {
@@ -406,7 +411,7 @@ Deno.serve({onError}, async (req: Request) => {
             },
         });
     }
-    if (req.method !== "OPTIONS" && VERIFY_JWT && !capabilityFeed && !publicLtiKeys && !ltiToolService && !credentialExchange && !companyIntegrationMethod && !academyPwaAsset) {
+    if (req.method !== "OPTIONS" && VERIFY_JWT && !capabilityFeed && !publicLtiKeys && !ltiToolService && !credentialExchange && !companyIntegrationMethod && !accountPlanningTokenMethod && !academyPwaAsset) {
         const token = getAuthToken(req);
         if (typeof token !== "string") {
             return getAuthErrorResponse(token);

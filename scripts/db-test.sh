@@ -8,6 +8,7 @@ node scripts/lecturer-expenses-db-tests.mjs
 node scripts/assignment-finance-export-db-tests.mjs
 node scripts/course-creator-db-tests.mjs
 node scripts/platform-json-plan-db-tests.mjs
+node scripts/account-api-tokens-db-tests.mjs
 node scripts/platform-json-catalogue-db-tests.mjs
 node scripts/platform-json-learning-db-tests.mjs
 node scripts/platform-json-settings-db-tests.mjs

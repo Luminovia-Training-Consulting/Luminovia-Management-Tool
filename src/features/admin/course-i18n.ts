@@ -19,7 +19,19 @@ const en = {
   reviewPublication: "Review publication",
   guidedSourceHelp:
     "The company and sessions come from the course. You can edit the marketplace listing below.",
-  agreedTotal: "Enter the agreed total for all scheduled sessions.",
+  calculatedPrice:
+    "Calculated total {{amount}} · {{quantity}} {{basis}} × {{rate}}",
+  scheduledPriceHint:
+    "The total is calculated from the unit price and scheduled sessions.",
+  missingPricingSchedule:
+    "Add valid start and end times to calculate the total, or select a fixed price.",
+  missingPricingPreset:
+    "Reapply the company preset or remove it to calculate the teaching units.",
+  quantity_per_day_one: "teaching day",
+  quantity_per_day_other: "teaching days",
+  quantity_per_hour_one: "hour",
+  quantity_per_hour_other: "hours",
+  quantity_per_teaching_unit: "teaching units ({{minutes}} min)",
   validCompensation: "Enter an amount between 0 and 1,000,000.",
   templateBudget:
     "Template budget: {{amount}} {{basis}}. You can edit the price for this assignment below.",
@@ -112,8 +124,19 @@ const de: typeof en = {
   reviewPublication: "Veröffentlichung prüfen",
   guidedSourceHelp:
     "Unternehmen und Termine stammen aus dem Kurs. Den Anzeigentext für die Stellenbörse kannst du hier bearbeiten.",
-  agreedTotal:
-    "Trage den vereinbarten Gesamtbetrag für alle geplanten Termine ein.",
+  calculatedPrice:
+    "Berechneter Gesamtbetrag {{amount}} · {{quantity}} {{basis}} × {{rate}}",
+  scheduledPriceHint:
+    "Der Gesamtbetrag ergibt sich aus dem Einheitspreis und den geplanten Terminen.",
+  missingPricingSchedule:
+    "Ergänze gültige Beginn- und Endzeiten oder wähle einen Pauschalpreis.",
+  missingPricingPreset:
+    "Übernimm die Kundenvorlage erneut oder entferne sie, damit die Unterrichtseinheiten berechnet werden können.",
+  quantity_per_day_one: "Unterrichtstag",
+  quantity_per_day_other: "Unterrichtstage",
+  quantity_per_hour_one: "Stunde",
+  quantity_per_hour_other: "Stunden",
+  quantity_per_teaching_unit: "UE ({{minutes}} Min.)",
   validCompensation: "Gib einen Betrag zwischen 0 und 1.000.000 ein.",
   templateBudget:
     "Budget aus der Vorlage: {{amount}} {{basis}}. Den Preis für diesen Auftrag kannst du hier ändern.",

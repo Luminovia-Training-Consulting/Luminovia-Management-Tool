@@ -5,14 +5,22 @@ import { PermanentDeleteAction } from "../deletions/deletions";
  * Customer directory with authorized contacts, internal notes and organization settings. Shared
  * metadata and private business fields keep their separate table permissions.
  */
-import { lazy, Suspense, useRef, useState } from "react";
+import { lazy, Suspense, useId, useRef, useState } from "react";
+import type { Session } from "@supabase/supabase-js";
 import { useForm, useWatch } from "react-hook-form";
 import { z } from "zod";
 import { Link } from "react-router-dom";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
-import { ArrowRight, Building2, Mail, Phone, Plus } from "lucide-react";
+import {
+  ArrowRight,
+  Building2,
+  ChevronDown,
+  Mail,
+  Phone,
+  Plus,
+} from "lucide-react";
 import "./i18n";
 import "./styles.css";
 import { useAuth } from "../auth/auth-context";
@@ -301,13 +309,77 @@ function ContactForm({
   );
 }
 
-/** Compose organization details, permitted contacts and separately stored internal notes. */
 const RecordPlanningTool = lazy(() =>
   import("../json-planning/record-tool").then(({ RecordPlanningTool }) => ({
     default: RecordPlanningTool,
   })),
 );
 
+function CompanyPlanningActions({
+  session,
+  companyId,
+  canPlanLms,
+}: {
+  session: Session;
+  companyId: string;
+  canPlanLms: boolean;
+}) {
+  const { t } = useTranslation("operations");
+  const panelId = useId();
+  const trigger = useRef<HTMLElement>(null);
+  const [open, setOpen] = useState(false);
+  return (
+    <details
+      className="company-planning-actions"
+      onToggle={({ currentTarget }) => setOpen(currentTarget.open)}
+      onKeyDown={(event) => {
+        // The separate JSON dialog handles Escape and restores its own focus.
+        const disclosure = event.currentTarget;
+        if (
+          event.key !== "Escape" ||
+          event.defaultPrevented ||
+          !disclosure.open ||
+          !(event.target instanceof Node) ||
+          !disclosure.contains(event.target)
+        )
+          return;
+        event.preventDefault();
+        event.stopPropagation();
+        disclosure.open = false;
+        trigger.current?.focus();
+      }}
+    >
+      <summary
+        className="button button-ghost"
+        ref={trigger}
+        aria-controls={panelId}
+      >
+        {t("courseMoreActions")}
+        <ChevronDown size={16} aria-hidden="true" />
+      </summary>
+      <div id={panelId} className="operations-actions company-planning-options">
+        {open && (
+          <Suspense fallback={<Loading />}>
+            <RecordPlanningTool
+              session={session}
+              kind="company"
+              id={companyId}
+            />
+            {canPlanLms && (
+              <RecordPlanningTool
+                session={session}
+                kind="company_lms"
+                id={companyId}
+              />
+            )}
+          </Suspense>
+        )}
+      </div>
+    </details>
+  );
+}
+
+/** Compose organization details, permitted contacts and separately stored internal notes. */
 function ClientWorkspace({
   actor,
   isAdmin,
@@ -342,7 +414,8 @@ function ClientWorkspace({
   const client = useQueryClient();
   const refresh = () => client.invalidateQueries({ queryKey: ["operations"] });
   const orgs = useQuery(orgQuery(actor));
-  const lmsAvailable = useInternalLmsAvailability() !== false;
+  const lmsAvailability = useInternalLmsAvailability();
+  const lmsAvailable = lmsAvailability !== false;
   const premiums = useQuery({
     ...companyPremiumSettingsQuery(actor),
     enabled: lmsAvailable,
@@ -514,24 +587,8 @@ function ClientWorkspace({
               {(organisation.tags.length > 0 ||
                 canManageCourses ||
                 canManageContracts ||
-                canTransferJson) && (
+                (online && canTransferJson && session)) && (
                 <div className="company-header-actions">
-                  {online && canTransferJson && session && (
-                    <Suspense fallback={null}>
-                      <RecordPlanningTool
-                        session={session}
-                        kind="company"
-                        id={organisation.id}
-                      />
-                      {!organisation.archived_at && (
-                        <RecordPlanningTool
-                          session={session}
-                          kind="company_lms"
-                          id={organisation.id}
-                        />
-                      )}
-                    </Suspense>
-                  )}
                   {canManageContracts && (
                     <CompanyContracts
                       key={organisation.id}
@@ -559,6 +616,15 @@ function ClientWorkspace({
                         <ArrowRight size={16} aria-hidden="true" />
                       </Link>
                     </Button>
+                  )}
+                  {online && canTransferJson && session && (
+                    <CompanyPlanningActions
+                      session={session}
+                      companyId={organisation.id}
+                      canPlanLms={
+                        lmsAvailability === true && !organisation.archived_at
+                      }
+                    />
                   )}
                 </div>
               )}

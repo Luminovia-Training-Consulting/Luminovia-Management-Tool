@@ -14,6 +14,7 @@ export function Dialog({
   title,
   description,
   returnFocusTo,
+  onEscapeKeyDown,
   closeDisabled,
   wide,
   children,
@@ -23,6 +24,7 @@ export function Dialog({
   title: string;
   description: string;
   returnFocusTo?: HTMLElement | null;
+  onEscapeKeyDown?: (event: KeyboardEvent) => void;
   closeDisabled?: boolean;
   wide?: boolean;
   children: ReactNode;
@@ -41,6 +43,7 @@ export function Dialog({
         <DialogPrimitive.Content
           className="dialog-content"
           data-wide={wide || undefined}
+          onEscapeKeyDown={onEscapeKeyDown}
           onOpenAutoFocus={() => {
             const focused = document.activeElement;
             opener.current = focused instanceof HTMLElement ? focused : null;

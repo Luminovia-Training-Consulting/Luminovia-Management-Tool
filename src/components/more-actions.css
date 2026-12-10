@@ -1,0 +1,32 @@
+/* Actions wrap within the disclosure so narrow toolbars keep their primary controls visible. */
+.more-actions {
+  min-inline-size: 0;
+  max-inline-size: 100%;
+}
+
+.more-actions > summary {
+  width: fit-content;
+  list-style: none;
+  cursor: pointer;
+}
+
+.more-actions > summary::-webkit-details-marker {
+  display: none;
+}
+
+.more-actions[open] > summary svg {
+  transform: rotate(180deg);
+}
+
+.more-actions-content {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-block-start: 0.5rem;
+}
+
+.more-actions .button {
+  max-inline-size: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}

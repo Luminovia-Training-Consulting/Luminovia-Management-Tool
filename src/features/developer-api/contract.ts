@@ -44,6 +44,7 @@ import {
 import { knowledgeDocument, knowledgeSchemas } from "./knowledge-contract.ts";
 import { sessionPaths } from "./session-contract.ts";
 import { humanAuthPaths } from "./human-auth-contract.ts";
+import { accountPlanningTokenPaths } from "./account-api-token-contract.ts";
 import {
   companyCourseIndexPath,
   companyCourseOperationPaths,
@@ -7809,6 +7810,7 @@ function internalOpenApi(
       companyAccountingWebhookCreate,
     "/functions/v1/company-integration": companyCourseIndexPath,
     ...companyCourseOperationPaths,
+    ...accountPlanningTokenPaths,
   };
   return internalDocument(
     backend,
@@ -7826,6 +7828,12 @@ function internalOpenApi(
           type: "http",
           scheme: "bearer",
           description: "Dedicated company integration key for server use.",
+        },
+        accountPlanningToken: {
+          type: "http",
+          scheme: "bearer",
+          description:
+            "Scoped account planning token for the two server-to-server planning routes.",
         },
       },
       webhooks: {
@@ -7849,6 +7857,11 @@ function internalDocument(
         description: string;
       };
       integrationKey: { type: string; scheme: string; description: string };
+      accountPlanningToken: {
+        type: string;
+        scheme: string;
+        description: string;
+      };
     };
     webhooks: {
       companyCourseEvent: typeof companyCourseWebhook;

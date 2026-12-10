@@ -460,7 +460,7 @@ enabled = true
 verify_jwt = false
 
 [functions.portal-api]
-# The handler verifies the current caller through Auth before invoking PostgREST.
+# The handler verifies native sessions through Auth and routes account API tokens to the scoped database dispatcher.
 verify_jwt = false
 
 [functions.learning-lti]

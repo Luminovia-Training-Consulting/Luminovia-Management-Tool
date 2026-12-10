@@ -416,7 +416,15 @@
   min-inline-size: 0;
 }
 
-.calendar-tool-switcher .button,
+.calendar-tools-navigation {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.calendar-tools-navigation .button,
 .calendar-tool-scope .button {
   min-block-size: 44px;
   max-inline-size: 100%;

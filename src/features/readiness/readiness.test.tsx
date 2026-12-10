@@ -293,16 +293,15 @@ it("keeps the exact management JSON action in a keyboard disclosure outside the 
   });
   const open = within(filters).getByRole("button", { name: "Offen" });
   await user.click(open);
-  const tools = await screen.findByText("JSON-Werkzeuge", {
+  const tools = await screen.findByText("Weitere Aktionen", {
     selector: "summary",
   });
-  expect(within(filters).queryByText("JSON-Werkzeuge")).toBeNull();
+  expect(within(filters).queryByText("Weitere Aktionen")).toBeNull();
   expect(
-    screen.getByText("Vorbereitung per JSON bearbeiten", { selector: "a" }),
-  ).not.toBeVisible();
-  tools.focus();
-  await user.keyboard("{Enter}");
-  const json = screen.getByRole("link", {
+    screen.queryByRole("link", { name: "Vorbereitung per JSON bearbeiten" }),
+  ).not.toBeInTheDocument();
+  await user.click(tools);
+  const json = await screen.findByRole("link", {
     name: "Vorbereitung per JSON bearbeiten",
   });
   expect(json).toHaveAttribute(
@@ -323,7 +322,7 @@ it("keeps the preparation JSON editor out of the company checklist", async () =>
   mount();
   await screen.findByRole("heading", { name: data[0].title });
   expect(
-    screen.queryByText("JSON-Werkzeuge", { selector: "summary" }),
+    screen.queryByText("Weitere Aktionen", { selector: "summary" }),
   ).toBeNull();
   expect(
     screen.queryByRole("link", { name: "Vorbereitung per JSON bearbeiten" }),
@@ -954,6 +953,7 @@ it("keeps an edited settings draft through language switching and converts its n
   await user.click(
     await screen.findByRole("button", { name: "Konfiguration bearbeiten" }),
   );
+  expect(screen.getByRole("dialog")).toHaveAttribute("data-wide", "true");
   await user.clear(screen.getByRole("textbox", { name: "Kurshinweise" }));
   await user.type(
     screen.getByRole("textbox", { name: "Kurshinweise" }),

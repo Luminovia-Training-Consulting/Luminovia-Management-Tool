@@ -450,11 +450,16 @@ it("asks for the price of a new course assignment and keeps its fixed total inde
   await user.selectOptions(unit, "per_day");
   const dailyPrice = pricing.getByLabelText(unitPriceLabel);
   expect(dailyPrice).toHaveValue(null);
+  expect(pricing.queryByLabelText("Voller Auftragspreis gesamt")).toBeNull();
   fireEvent.change(dailyPrice, { target: { value: "350" } });
-  expect(total).toHaveValue(1120.45);
+  expect(
+    pricing.getByText(/Berechneter Gesamtbetrag 350,00.*1 Unterrichtstag/),
+  ).toBeVisible();
   await user.selectOptions(unit, "fixed_total");
   expect(pricing.queryByLabelText(unitPriceLabel)).toBeNull();
-  expect(total).toHaveValue(1120.45);
+  expect(pricing.getByLabelText("Voller Auftragspreis gesamt")).toHaveValue(
+    1120.45,
+  );
 
   await user.click(screen.getByRole("button", { name: "Weiter" }));
   await user.click(
@@ -476,12 +481,17 @@ it("asks for the price of a new course assignment and keeps its fixed total inde
 });
 
 it.each([
-  { unit: "per_hour" as const, amount: 100.05, total: 600.3 },
-  { unit: "per_day" as const, amount: 125.01, total: 125.01 },
-  { unit: "per_teaching_unit" as const, amount: 19.99, total: 159.92 },
+  { unit: "per_hour" as const, amount: 100.05, total: 600.3, label: "600,30" },
+  { unit: "per_day" as const, amount: 125.01, total: 125.01, label: "125,01" },
+  {
+    unit: "per_teaching_unit" as const,
+    amount: 19.99,
+    total: 159.92,
+    label: "159,92",
+  },
 ])(
   "prefills $unit from the reviewed schedule and defaults an unconfigured share to 50%",
-  async ({ unit, amount, total }) => {
+  async ({ unit, amount, total, label }) => {
     mock.policyConfigured = false;
     mock.planningBudget = { amount, currency: "CHF", rate_unit: unit };
     const user = userEvent.setup();
@@ -494,9 +504,10 @@ it.each([
     expect(
       pricing.getByLabelText("Voller Auftragspreis je Einheit"),
     ).toHaveValue(amount);
-    expect(pricing.getByLabelText("Voller Auftragspreis gesamt")).toHaveValue(
-      total,
-    );
+    expect(pricing.queryByLabelText("Voller Auftragspreis gesamt")).toBeNull();
+    expect(
+      pricing.getByText(`Berechneter Gesamtbetrag`, { exact: false }),
+    ).toHaveTextContent(label);
     expect(pricing.getByLabelText("Währung")).toHaveValue("CHF");
     const share = pricing.getByLabelText(
       "Plattformanteil für diesen Auftrag (%)",
@@ -523,6 +534,70 @@ it.each([
     );
   },
 );
+
+it("creates an offer from a teaching-unit price without a total input", async () => {
+  const user = userEvent.setup();
+  mock.source!.sessions[0].ends_at = "2038-06-07T08:30:00Z";
+  setup(`/courses?offer=${source.course_run_id}`);
+  await nextStep(user);
+  const pricing = within(
+    screen.getByRole("group", { name: "Kundenpreis und Dozierendenhonorar" }),
+  );
+  await user.selectOptions(
+    pricing.getByLabelText("Einheit"),
+    "per_teaching_unit",
+  );
+  fireEvent.change(pricing.getByLabelText("Voller Auftragspreis je Einheit"), {
+    target: { value: "50.01" },
+  });
+  expect(pricing.queryByLabelText("Voller Auftragspreis gesamt")).toBeNull();
+  expect(pricing.getByText(/Berechneter Gesamtbetrag/)).toHaveTextContent(
+    "100,02",
+  );
+  expect(pricing.getByText(/Berechneter Gesamtbetrag/)).toHaveTextContent(
+    "2 UE (45 Min.)",
+  );
+  await nextStep(user);
+  await user.click(
+    screen.getByRole("button", { name: "Auftragsentwurf speichern" }),
+  );
+  await waitFor(() =>
+    expect(mock.rpc).toHaveBeenCalledWith(
+      "create_course_run_job",
+      expect.objectContaining({
+        p_payload: expect.objectContaining({
+          gross_amount: 50.01,
+          gross_total_amount: 100.02,
+        }),
+      }),
+    ),
+  );
+});
+
+it("keeps a unit-priced offer at compensation when the course has no attributable time", async () => {
+  const user = userEvent.setup();
+  mock.source!.sessions[0].ends_at = source.sessions[0].starts_at;
+  setup(`/courses?offer=${source.course_run_id}`);
+  await nextStep(user);
+  const pricing = within(
+    screen.getByRole("group", { name: "Kundenpreis und Dozierendenhonorar" }),
+  );
+  await user.selectOptions(pricing.getByLabelText("Einheit"), "per_hour");
+  fireEvent.change(pricing.getByLabelText("Voller Auftragspreis je Einheit"), {
+    target: { value: "50" },
+  });
+  await nextStep(user);
+  expect(
+    pricing.getByText(/Ergänze gültige Beginn- und Endzeiten/),
+  ).toBeVisible();
+  expect(
+    screen.queryByRole("button", { name: "Auftragsentwurf speichern" }),
+  ).not.toBeInTheDocument();
+  expect(mock.rpc).not.toHaveBeenCalledWith(
+    "create_course_run_job",
+    expect.anything(),
+  );
+});
 
 it("creates two per-position allocations sharing the trusted schedule and a single request identity", async () => {
   mock.planningBudget = { amount: 1250.45, currency: "AUD" };
@@ -1272,7 +1347,7 @@ it("copies customer pricing only on explicit application and submits the exact p
               revision: 3,
               base_rate: "50.01",
               rate_unit: "per_teaching_unit",
-              configuration: { unit_minutes: 45, components: [] },
+              configuration: { unit_minutes: 30, components: [] },
             },
           ],
           error: null,
@@ -1297,7 +1372,10 @@ it("copies customer pricing only on explicit application and submits the exact p
   await user.click(
     screen.getByRole("button", { name: "Kundenvorlage übernehmen" }),
   );
-  expect(total).toHaveValue(400.08);
+  expect(total).not.toBeInTheDocument();
+  expect(screen.getByText(/Berechneter Gesamtbetrag/)).toHaveTextContent(
+    "600,12",
+  );
   expect(screen.getByLabelText("Währung")).toHaveValue("CHF");
   expect(screen.getByLabelText("Einheit")).toHaveValue("per_teaching_unit");
   await nextStep(user);
@@ -1314,7 +1392,7 @@ it("copies customer pricing only on explicit application and submits the exact p
         p_payload: expect.objectContaining({
           currency: "CHF",
           gross_amount: 50.01,
-          gross_total_amount: 400.08,
+          gross_total_amount: 600.12,
           status: "draft",
         }),
       }),

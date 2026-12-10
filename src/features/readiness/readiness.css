@@ -546,9 +546,22 @@
 }
 
 .readiness-checklist-toolbar {
+  align-items: flex-start;
   justify-content: space-between;
   gap: 0.625rem 0.875rem;
   margin-block: 0.875rem 0.25rem;
+}
+
+.readiness-settings-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr));
+  column-gap: 1rem;
+  align-items: start;
+}
+
+.readiness-settings-grid > .field,
+.readiness-settings-grid input {
+  min-inline-size: 0;
 }
 
 .readiness-checklist-toolbar .button {
@@ -556,31 +569,6 @@
   max-inline-size: 100%;
   white-space: normal;
   overflow-wrap: anywhere;
-}
-
-.readiness-data-tools {
-  min-inline-size: 0;
-  max-inline-size: 100%;
-}
-
-.readiness-data-tools > summary {
-  width: fit-content;
-  list-style: none;
-  cursor: pointer;
-}
-
-.readiness-data-tools > summary::-webkit-details-marker {
-  display: none;
-}
-
-.readiness-data-tools[open] > summary svg:last-child {
-  transform: rotate(180deg);
-}
-
-.readiness-data-actions {
-  display: flex;
-  flex-wrap: wrap;
-  margin-block-start: 0.5rem;
 }
 
 .readiness-preparation-date {
@@ -627,7 +615,7 @@
     inline-size: 100%;
   }
 
-  .readiness-data-tools[open] {
+  .readiness-checklist-toolbar > .more-actions[open] {
     flex-basis: 100%;
   }
 }

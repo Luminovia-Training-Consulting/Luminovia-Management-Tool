@@ -95,6 +95,7 @@ const pairs: Record<string, [string, string]> = {
   chats: ["Chat", "Chat"],
   myFiles: ["Meine Dateien", "My files"],
   more: ["Mehr", "More"],
+  moreActions: ["Weitere Aktionen", "More actions"],
   wiki: ["Wiki", "Wiki"],
   forum: ["Forum", "Forum"],
   notificationChat: ["Neue Chat-Nachricht", "New chat message"],
