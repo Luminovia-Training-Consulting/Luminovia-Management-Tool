@@ -168,7 +168,17 @@ test("calendar secret links and explicit minimal offline schedule survive reload
             ),
         ).toBe(true);
         const switcher = tools.locator(".calendar-tool-switcher");
-        await expect(switcher.getByRole("button")).toHaveCount(5);
+        // The five pane selectors and the JSON dialog share one row, but they are different controls.
+        await expect(switcher.locator("button[aria-pressed][aria-controls]")).toHaveCount(5);
+        const jsonCalendar = switcher.getByRole("button", {name: "Kalender per JSON bearbeiten", exact: true});
+        await expect(jsonCalendar).toHaveAttribute("aria-haspopup", "dialog");
+        await jsonCalendar.click();
+        const jsonDialog = page.getByRole("dialog", {name: "Kalender per JSON bearbeiten", exact: true});
+        const jsonScope = jsonDialog.getByRole("combobox", {name: "Kalenderbereich", exact: true});
+        await expect(jsonScope).toHaveValue("personal");
+        await expect(jsonScope.getByRole("option", {name: "Plattformtermine", exact: true})).toHaveCount(0);
+        await page.keyboard.press("Escape");
+        await expect(jsonDialog).toHaveCount(0);
         await expect(tools.locator("details")).toHaveCount(0);
         const subscribe = switcher.getByRole("button", {name: "Kalender abonnieren", exact: true});
         await subscribe.focus();

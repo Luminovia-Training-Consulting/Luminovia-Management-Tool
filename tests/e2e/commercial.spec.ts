@@ -495,19 +495,30 @@ test("executed PDF receipt, original-currency earnings, invoice review and recor
         .locator("article")
         .filter({has: page.getByRole("heading", {name: number, exact: true})});
     await expect(invoice.getByText("Eingereicht", {exact: true})).toBeVisible();
-    const csvDownload = page.waitForEvent("download");
-    await page
-        .getByRole("button", {name: "Rechnungen als CSV", exact: true})
-        .click();
-    const csv = await csvDownload;
-    expect((await readFile((await csv.path())!)).toString("utf8")).toContain(
-        `"'${number}"`,
-    );
     await a11y(page);
     await page.screenshot({
         path: `.local/screenshots/${testInfo.project.name}-finance.png`,
         fullPage: true,
     });
+    const invoiceSearch = page.getByRole("searchbox", {
+        name: "Rechnungen durchsuchen",
+        exact: true,
+    });
+    await invoiceSearch.fill(number);
+    await page
+        .getByRole("link", {name: "Exporte", exact: true})
+        .and(page.locator('a[href="/finance/exports#finance-lists"]'))
+        .click();
+    await expect(page).toHaveURL(/\/finance\/exports#finance-lists$/);
+    await expect(invoiceSearch).toHaveValue(number);
+    const [csv] = await Promise.all([
+        page.waitForEvent("download"),
+        page.getByRole("button", {name: "Rechnungen als CSV", exact: true}).click(),
+    ]);
+    expect(await csv.failure()).toBeNull();
+    expect((await readFile((await csv.path())!)).toString("utf8")).toContain(
+        `"'${number}"`,
+    );
     await adminPage.goto("/admin/finance");
     const reviewCard = adminPage.locator("article").filter({
         has: adminPage.getByRole("heading", {name: number, exact: true}),

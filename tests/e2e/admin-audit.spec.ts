@@ -183,17 +183,23 @@ test("administrators and management can inspect redacted activity with role-appr
         await reader.goto("/admin/audit");
         await expectAuditNotFound(reader, label, secret);
         await filterTrigger.click();
+        const apply = page.getByRole("button", {name: "Apply filters", exact: true});
+        await expect(apply).toBeVisible();
+        // Offline navigation removes the online-only audit reader and its previously visible data.
         await context.setOffline(true);
         try {
-            await expect(
-                page.getByRole("button", {name: "Apply filters", exact: true}),
-            ).toBeDisabled();
-            await expect(
-                page.getByRole("button", {name: "Refresh", exact: true}),
-            ).toBeDisabled();
+            await expect(page.getByRole("main").getByText(
+                "You are offline. A connection is required for current data and changes.",
+                {exact: true},
+            )).toBeVisible();
+            await expect(apply).toHaveCount(0);
+            await expect(page.getByRole("button", {name: "Refresh", exact: true})).toHaveCount(0);
+            await expect(page.getByRole("article", {includeHidden: true})).toHaveCount(0);
+            await expect(page.getByText(label, {exact: true})).toHaveCount(0);
         } finally {
             await context.setOffline(false);
         }
+        await expect(page.getByRole("heading", {name: "Activity log", exact: true})).toBeVisible();
         await checked(
             service.from("user_roles").delete().eq("user_id", administrator.id),
         );

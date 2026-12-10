@@ -132,6 +132,17 @@ test("customer invoice PDF, credit evidence, payment totals and exports stay pri
   );
   await adminLogin(page, owner);
   await page.goto("/accounting");
+  await expect(page).toHaveURL(/\/admin\/finance\/accounting$/);
+  const financeNavigation = page.getByRole("navigation", {
+    name: "Plattformfinanzen",
+    exact: true,
+  });
+  const openAdminExports = async () => {
+    await financeNavigation
+      .getByRole("link", { name: "Exporte", exact: true })
+      .click();
+    await expect(page).toHaveURL(/\/admin\/finance\/exports$/);
+  };
   const toolbar = page.locator(".accounting-toolbar");
   await expect(
     toolbar.getByRole("combobox", { name: "Rechnungsquelle" }),
@@ -158,7 +169,7 @@ test("customer invoice PDF, credit evidence, payment totals and exports stay pri
     );
     return controls;
   });
-  expect(layout).toHaveLength(3);
+  expect(layout).toHaveLength(2);
   expect(layout.every(({ height, fits }) => fits && height >= 44)).toBe(true);
   if (isMobile) {
     for (const button of layout.slice(1))
@@ -340,6 +351,13 @@ test("customer invoice PDF, credit evidence, payment totals and exports stay pri
     .getByRole("button", { name: "Schließen", exact: true })
     .click();
 
+  await expect(
+    page.getByRole("button", { name: "JSON-Export erstellen", exact: true }),
+  ).toHaveCount(0);
+  await openAdminExports();
+  await page
+    .getByLabel("Rechnungsquelle", { exact: true })
+    .selectOption("customer");
   await card
     .getByRole("checkbox", {
       name: `Rechnung ${number} auswählen`,
@@ -369,6 +387,13 @@ test("customer invoice PDF, credit evidence, payment totals and exports stay pri
   expect(csv).toContain(`"'${number}"`);
   expect(csv).toContain('"\'+FICTIONAL-REMITTANCE"');
 
+  await financeNavigation
+    .getByRole("link", { name: "Buchhaltung", exact: true })
+    .click();
+  await expect(page).toHaveURL(/\/admin\/finance\/accounting$/);
+  await page
+    .getByLabel("Rechnungsquelle", { exact: true })
+    .selectOption("customer");
   await card
     .getByRole("button", { name: "Zahlung dokumentieren", exact: true })
     .click();
@@ -417,6 +442,7 @@ test("customer invoice PDF, credit evidence, payment totals and exports stay pri
     .getByRole("button", { name: "Schließen", exact: true })
     .click();
 
+  await openAdminExports();
   const journalButton = page.getByRole("button", {
     name: "Abrechnungsjournal",
     exact: true,
@@ -510,6 +536,7 @@ test("customer invoice PDF, credit evidence, payment totals and exports stay pri
     const clientPage = await context.newPage();
     await login(clientPage, customer.email);
     await clientPage.goto("/accounting");
+    await expect(clientPage).toHaveURL(/\/client\/finance\/accounting$/);
     await clientPage
       .getByLabel("Rechnungsquelle", { exact: true })
       .selectOption("customer");
@@ -598,7 +625,7 @@ test("customer invoice PDF, credit evidence, payment totals and exports stay pri
     await expect(
       clientPage.getByRole("heading", {
         level: 1,
-        name: "Accounting exports",
+        name: "Accounting",
         exact: true,
       }),
     ).toBeVisible();
@@ -618,6 +645,36 @@ test("customer invoice PDF, credit evidence, payment totals and exports stay pri
     await clientPage.screenshot({
       path: `docs/screenshots/${testInfo.project.name}-accounting-dark-en.png`,
       fullPage: true,
+    });
+    await clientPage
+      .getByRole("navigation", { name: "Company finances", exact: true })
+      .getByRole("link", { name: "Exports", exact: true })
+      .click();
+    await expect(clientPage).toHaveURL(/\/client\/finance\/exports$/);
+    await expect(
+      clientPage.getByRole("button", {
+        name: "Settlement journal",
+        exact: true,
+      }),
+    ).toHaveCount(0);
+    await clientCard
+      .getByRole("checkbox", { name: `Select invoice ${number}`, exact: true })
+      .check();
+    const [companyDownload] = await Promise.all([
+      clientPage.waitForEvent("download", { timeout: 20000 }),
+      clientPage
+        .getByRole("button", { name: "Create JSON export", exact: true })
+        .click(),
+    ]);
+    const companyJson = JSON.parse(
+      (await contents(companyDownload)).toString("utf8"),
+    );
+    expect(companyJson.invoices).toHaveLength(1);
+    expect(companyJson.invoices[0]).toMatchObject({
+      id: document.id,
+      accepted_charge_total: null,
+      difference_reason: null,
+      assignments: [{ claim_id: null }],
     });
     await checked(
       service

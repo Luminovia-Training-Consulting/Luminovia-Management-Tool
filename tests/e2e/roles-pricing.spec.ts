@@ -154,6 +154,12 @@ test("management assigns only subordinate roles while only administration sees a
         await expect(
             page.getByRole("region", {name: "Vergütungsregeln", exact: true}),
         ).toHaveCount(0);
+        // The bookmarked import and its example use current management rights.
+        await page.goto("/admin/assignments?view=training-import");
+        await expect(page.getByRole("button", {
+            name: "JSON-Vorlage herunterladen",
+            exact: true,
+        })).toBeVisible();
         await page.goto("/admin/accounts");
         await selectPortalPreference(page, "language", "en");
         await expect(

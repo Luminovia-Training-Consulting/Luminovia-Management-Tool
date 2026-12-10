@@ -143,6 +143,17 @@ await withTestDatabase("company_course_json", async ({ actor, sql }) => {
     () => draftSnapshot(foreign, company, created.course_run_id),
     /42501/,
   );
+  // An unrelated company is denied even when its edit lacks a revision and
+  // it supplies its own organisation in place of the draft's real owner.
+  await assert.rejects(
+    () =>
+      rpc(
+        foreign,
+        "save_course_run",
+        `${q(created.course_run_id)},${q(JSON.stringify({ ...update, organisation_id: otherCompany }))}::jsonb`,
+      ),
+    /42501/,
+  );
   await assert.rejects(
     () =>
       rpc(

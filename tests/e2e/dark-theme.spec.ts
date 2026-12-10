@@ -38,7 +38,8 @@ test("dark workspace maintains contrast and a usable layout across the main scre
     ["/calendar", /Kalender/],
     ["/chats", /Chat/],
     ["/files", /Datei/],
-    ["/finance/accounting", /Buchhaltungsexporte/],
+    ["/admin/finance/accounting", /^Buchhaltung$/],
+    ["/admin/finance/exports", /^Exporte$/],
     ["/profile", /Profil/],
   ] as const) {
     if (path !== "/") await page.goto(path);

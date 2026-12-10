@@ -141,9 +141,12 @@ test("staff save the default quiz grading scale and release a grade to the enrol
 
   await login(page, manager.email);
   await page.goto(workspace);
-  await selectPortalPreference(page, "theme", "light");
   const staffGradebook = page.getByRole("region", title);
   await expect(staffGradebook.getByRole("heading", title)).toBeVisible();
+  // Wait for the course deep link to take focus before opening the dismissible account menu.
+  await expect(page.locator("#course-gradebook")).toBeFocused();
+  await selectPortalPreference(page, "theme", "light");
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
   await expect(staffGradebook.getByRole("combobox")).toHaveValue("percentage");
   const learnerRow = staffGradebook.getByRole("listitem").filter({
     has: page.getByRole("heading", { name: learner.name, exact: true }),

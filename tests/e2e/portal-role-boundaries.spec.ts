@@ -341,9 +341,29 @@ for (const role of actors) {
           await expect(page).toHaveURL(/\/client\/finance\/accounting$/);
           await expect(
             page.getByRole("heading", {
-              name: /^(Buchhaltungsexporte|Accounting exports)$/i,
+              level: 1,
+              name: /^(Buchhaltung|Accounting)$/i,
             }),
           ).toBeVisible();
+          await expect(
+            page.getByRole("button", { name: submitInvoice }),
+          ).toHaveCount(0);
+          const companyFinance = page.getByRole("main").getByRole("navigation", {
+            name: /^(Unternehmensfinanzen|Company finances)$/i,
+          });
+          await companyFinance
+            .getByRole("link", { name: /^(Exporte|Exports)$/i })
+            .click();
+          await expect(page).toHaveURL(/\/client\/finance\/exports$/);
+          await expect(
+            page.getByRole("heading", {
+              level: 1,
+              name: /^(Exporte|Exports)$/i,
+            }),
+          ).toBeVisible();
+          const source = page.getByLabel(/^(Rechnungsquelle|Invoice source)$/i);
+          await expect(source).toHaveValue("customer");
+          await expect(source.locator("option")).toHaveCount(1);
           await expect(
             page.getByRole("button", { name: submitInvoice }),
           ).toHaveCount(0);

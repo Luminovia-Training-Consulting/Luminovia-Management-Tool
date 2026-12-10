@@ -150,9 +150,23 @@ test("administration navigation keeps shared workflows together on desktop and m
     await sections.getByRole("link", {name: /^Kursbetrieb(?: |$)/}).click();
     await expect(page.getByRole("link", {name: /^Themen & Tools(?: |$)/})).toHaveAttribute("href", "/topics");
     await expect(administrationContent.getByRole("link", {name: /^Verträge(?: |$)/})).toHaveCount(0);
-    await expect(administrationContent.getByRole("link", {name: /^Kurse und Aufträge(?: |$)/})).toHaveCount(0);
+    const courseOperations = page.getByRole("navigation", {name: "Kursbetrieb", exact: true});
+    await expect(courseOperations.getByRole("link", {name: /^Kursanfragen/})).toHaveAttribute("href", "/enquiries");
+    await expect(courseOperations.getByRole("link", {name: /^Kursabschluss-Nachbereitung/})).toHaveAttribute("href", "/workbench");
+    await courseOperations.getByRole("link", {name: /^Kurse & Aufträge/}).click();
+    await expect(page.getByRole("heading", {name: "Kurse & Aufträge verwalten", exact: true})).toBeVisible();
+    await expect(page.getByRole("link", {name: "Einsprüche prüfen", exact: true})).toHaveAttribute("href", "/admin/assignments?view=appeals");
+    await expect(page.getByRole("link", {name: "Aufträge verwalten", exact: true})).toHaveAttribute("href", "/admin/assignments?view=jobs");
+    await expect(page.getByRole("link", {name: "Eigenständigen Auftrag anlegen", exact: true})).toHaveAttribute("href", "/admin/assignments?create=job");
+    await page.getByRole("link", {name: "Unterrichtsblöcke importieren", exact: true}).click();
+    await expect(page).toHaveURL(/\/admin\/assignments\?view=training-import$/);
+    await expect(page.getByRole("button", {name: "JSON-Vorlage herunterladen", exact: true})).toBeVisible();
     await sections.getByRole("link", {name: /^Plattformbetrieb(?: |$)/}).click();
     await expect(page.getByRole("link", {name: /^Leitstand(?: |$)/})).toHaveAttribute("href", "/control-center");
+    await expect(page.getByRole("link", {name: /^Unternehmenssichtbarkeit/})).toHaveAttribute("href", "/admin/assignment-customer");
+    const danger = page.getByRole("region", {name: "Danger Zone"});
+    await expect(danger).toHaveClass("admin-danger-zone");
+    await expect(danger.getByRole("link", {name: /^Löschverwaltung/})).toHaveAttribute("href", "/admin/deletions");
     await page.getByRole("link", {name: /^Leitstand(?: |$)/}).click();
     const confirmedFinances = page.getByRole("region", {name: "Finanzen bestätigter Aufträge", exact: true});
     await expect(confirmedFinances.getByRole("columnheader", {name: "Vereinbarte Dozentenkosten"})).toBeVisible();
@@ -172,6 +186,7 @@ test("administration navigation keeps shared workflows together on desktop and m
     await sections.getByRole("link", {name: /^Kursbetrieb(?: |$)/}).click();
     await page.getByRole("link", {name: /^Auftragsänderungen(?: |$)/}).click();
     await expect(page).toHaveURL(/\/changes$/);
+    await expect(page.getByRole("heading", {name: "Änderungsanträge", exact: true})).toBeVisible();
 });
 
 test("section controls remain usable and file search clears its icon on desktop and mobile", async ({page}, testInfo) => {
@@ -366,13 +381,20 @@ test("dual-role finance keeps personal and platform reports separate", async ({p
         await finance.getByRole("link", {name: /^Analysen(?: |$)/}).click();
         expect((await staffReport).postDataJSON()).toMatchObject({p_scope: "staff"});
         await expect(page.getByLabel("Ansicht", {exact: true})).toHaveCount(0);
-        await finance.getByRole("link", {name: /^Buchhaltung und Exporte(?: |$)/}).click();
+        await finance.getByRole("link", {name: "Exporte", exact: true}).click();
+        await expect(page).toHaveURL(/\/admin\/finance\/exports$/);
+        await expect(page.getByRole("heading", {level: 1, name: "Exporte", exact: true})).toBeVisible();
         const source = page.getByLabel("Rechnungsquelle", {exact: true});
         await expect(source).toHaveValue("lecturer_all");
         await expect(source.locator('option[value="own"]')).toHaveCount(0);
         await scopes.getByRole("link", {name: "Eigene Honorare", exact: true}).click();
         await expect(page).toHaveURL(/\/finance$/);
         await expect(page.getByRole("heading", {name: "Meine Finanzen", exact: true})).toBeVisible();
+        const personalFinance = page.getByRole("main").getByRole("navigation", {name: "Meine Finanzen", exact: true});
+        await personalFinance.getByRole("link", {name: "Exporte", exact: true}).click();
+        await expect(page).toHaveURL(/\/finance\/exports$/);
+        await expect(page.getByRole("heading", {level: 1, name: "Exporte", exact: true})).toBeVisible();
+        await expect(source).toHaveCount(0);
     } finally {
         await checked(control.auth.admin.deleteUser(manager.id));
     }

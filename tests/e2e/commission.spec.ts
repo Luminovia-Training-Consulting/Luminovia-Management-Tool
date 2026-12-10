@@ -516,9 +516,11 @@ test("client full-fee request becomes a net-only lecturer assignment with immuta
         const labelFilter = teacherPage.getByLabel("Rechnungslabels", {exact: true});
         await labelFilter.selectOption("Commission");
         await labelFilter.press("Escape");
-        await teacherPage
-            .getByLabel("Rechnungen durchsuchen", {exact: true})
-            .fill(number);
+        const invoiceSearch = teacherPage.getByRole("searchbox", {
+            name: "Rechnungen durchsuchen",
+            exact: true,
+        });
+        await invoiceSearch.fill(number);
         await expect(invoice).toBeVisible();
         const invoiceRows = await teacherApi.rpc("invoice_records", {
             p_all: false,
@@ -529,19 +531,27 @@ test("client full-fee request becomes a net-only lecturer assignment with immuta
         );
         expect(Number(record.total_amount)).toBe(310);
         expect(record.labels).toEqual(["=Review", "Commission", "QA"]);
-        const csvEvent = teacherPage.waitForEvent("download");
-        await teacherPage
-            .getByRole("button", {name: "Rechnungen als CSV", exact: true})
-            .click();
-        const csv = await csvEvent;
-        expect((await readFile((await csv.path())!)).toString()).toContain(
-            '"\'=Review | Commission | QA"',
-        );
         await a11y(teacherPage);
         await teacherPage.screenshot({
             path: `.local/screenshots/${testInfo.project.name}-lecturer-net-invoice.png`,
             fullPage: true,
         });
+        await teacherPage
+            .getByRole("link", {name: "Exporte", exact: true})
+            .and(teacherPage.locator('a[href="/finance/exports#finance-lists"]'))
+            .click();
+        await expect(teacherPage).toHaveURL(/\/finance\/exports#finance-lists$/);
+        await expect(invoiceSearch).toHaveValue(number);
+        await teacherPage.locator("summary").filter({hasText: "Rechnungen filtern"}).click();
+        await expect(labelFilter).toHaveValue("Commission");
+        const [csv] = await Promise.all([
+            teacherPage.waitForEvent("download"),
+            teacherPage.getByRole("button", {name: "Rechnungen als CSV", exact: true}).click(),
+        ]);
+        expect(await csv.failure()).toBeNull();
+        const contents = (await readFile((await csv.path())!)).toString("utf8");
+        expect(contents).toContain(`"${number}"`);
+        expect(contents).toContain('"\'=Review | Commission | QA"');
         await ownerPage.goto("/admin/finance");
         // Follow the same invoice when payment changes its position in the list.
         await ownerPage.getByRole("searchbox", {name: "Rechnungen durchsuchen", exact: true}).fill(number);
