@@ -148,6 +148,12 @@ await withTestDatabase(
         (row) => row.claim_id === replacement,
       ),
     );
+    const candidates = await rpc(
+      finance,
+      "accounting_customer_claims_page",
+      [q(draft.title)],
+    );
+    assert.deepEqual(candidates.items, []);
     await assert.rejects(
       rpc(
         finance,

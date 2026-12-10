@@ -591,5 +591,86 @@ await withTestDatabase("accounting", async ({ sql, actor }) => {
       await assert.rejects(ownExport(teacher, "own", [id]), /22023/);
     },
   );
+  await check(
+    "Staff agreement search is bounded, literal, permission-scoped and keeps the legacy projection",
+    async () => {
+      // A deliberately tied acceptance timestamp proves that the UUID cursor
+      // reaches every matching row exactly once, including deep in the ledger.
+      const fullyReleased = await claim("EUR");
+      await sql(`
+        insert into private.emergency_assignment_days(job_id,source_claim_id,teaching_date,released_count,released_gross)
+        values (${q(accepted.job)},${q(fullyReleased.id)},'2040-04-04',1,200.03),
+          (${q(foreignAccepted.job)},${q(euro.id)},'2040-04-04',1,75.03);
+        insert into public.user_roles(user_id,role) values(${q(manager)},'management');
+        with fixture as materialized (
+          select n, gen_random_uuid() job, gen_random_uuid() claim, gen_random_uuid() request
+          from generate_series(1,1200) n
+        ), jobs as (
+          insert into public.jobs(id,title,customer_name,delivery_type,status,amount,total_amount,currency,rate_unit,terms)
+          select job,
+            case when n=1200 then 'Fictional 100% complete_!' else 'Fictional high-volume agreement ' || n end,
+            'Fictional bulk company','online','filled',100.01,100.01,'AUD','fixed_total','Fictional accepted terms'
+          from fixture returning id
+        ), claims as (
+          insert into public.job_claims(id,job_id,lecturer_id,idempotency_key,amount,total_amount,currency,rate_unit,terms,terms_version)
+          select fixture.claim,jobs.id,${q(teacher)},fixture.request,100.01,100.01,'AUD','fixed_total','Fictional terms',1
+          from fixture join jobs on jobs.id=fixture.job returning id,job_id
+        )
+        insert into private.claim_revenue_ledger(claim_id,job_id,organisation_id,lecturer_id,gross_amount,gross_total_amount,platform_percent,platform_total_amount,lecturer_net_amount,lecturer_net_total_amount,currency,accepted_at)
+        select id,job_id,${q(org)},${q(teacher)},200.03,200.03,50,100.02,100.01,100.01,'AUD','2040-04-04T10:00Z'
+        from claims;
+      `);
+      const endpoint = "accounting_customer_claims_page";
+      const list = (search = "", at = "null", id = "null", limit = 40) =>
+        rpc(dualRole, endpoint, [q(search), at, id, limit]);
+      const first = await list();
+      assert.equal(first.items.length, 40);
+      assert.equal(first.has_more, true);
+      const old = await rpc(dualRole, "accounting_customer_claims");
+      assert.ok(old.length >= 1200);
+      assert.equal(old.some(({ claim_id }) => claim_id === accepted.id), false);
+      const oldById = new Map(old.map((entry) => [entry.claim_id, entry]));
+      for (const { accepted_at, ...legacyShape } of first.items) {
+        assert.match(accepted_at, /^2040-04-04T10:00:00/);
+        assert.deepEqual(oldById.get(legacyShape.claim_id), legacyShape);
+      }
+      const fixtureIds = [];
+      for (let cursor = null; ;) {
+        const page = await list(
+          " HIGH-VOLUME AGREEMENT ",
+          cursor ? q(cursor.accepted_at) : "null",
+          cursor ? q(cursor.claim_id) : "null",
+          80,
+        );
+        assert.ok(page.items.length <= 80);
+        fixtureIds.push(...page.items.map(({ claim_id }) => claim_id));
+        if (!page.has_more) break;
+        cursor = page.items.at(-1);
+      }
+      assert.equal(fixtureIds.length, 1199);
+      assert.equal(new Set(fixtureIds).size, 1199);
+      assert.deepEqual(fixtureIds, [...fixtureIds].sort().reverse());
+      assert.equal((await list("100% COMPLETE_!")).items.length, 1);
+      assert.equal((await list("%_!")).items.length, 0);
+      assert.ok((await list("Fictional accounting customer")).items.length > 0);
+      const older = await list("accounting block");
+      assert.ok(older.items.every(({ claim_id }) => claim_id !== fullyReleased.id));
+      assert.equal(older.items.find(({ claim_id }) => claim_id === euro.id).accepted_charge, "200.03");
+      for (const who of [teacher, manager, outsider])
+        await assert.rejects(rpc(who, endpoint), /42501/);
+      await assert.rejects(list("a".repeat(101)), /22023/);
+      await assert.rejects(list("", q(first.items[0].accepted_at)), /22023/);
+      await assert.rejects(list("", q("infinity"), q(first.items[0].claim_id)), /22023/);
+      await assert.rejects(list("", "null", "null", 81), /22023/);
+      assert.equal(
+        await sql(`select has_function_privilege('anon','public.${endpoint}(text,timestamptz,uuid,integer)','execute')`),
+        "f",
+      );
+      const pageBytes = Buffer.byteLength(JSON.stringify(first));
+      const legacyBytes = Buffer.byteLength(JSON.stringify(old));
+      assert.ok(pageBytes * 20 < legacyBytes);
+      console.log(`Fixture payload: ${first.items.length} agreements / ${pageBytes} bytes paged versus ${old.length} / ${legacyBytes} bytes legacy`);
+    },
+  );
   console.log(`PASS ${checks} real accounting PostgreSQL groups`);
 });

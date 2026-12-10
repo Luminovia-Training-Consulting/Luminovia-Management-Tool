@@ -90,6 +90,37 @@ it("describes the redacted customer while leaving the offer available", async ()
   expect(screen.getByRole("link", { name: job.title })).toBeVisible();
 });
 
+it("renders the server's first local date and total session count on a compact offer", async () => {
+  await i18n.changeLanguage("de");
+  render(
+    <MemoryRouter>
+      <JobCard
+        job={{
+          id: job.id,
+          title: job.title,
+          description: "Fiktive Beschreibung",
+          customer_name: "",
+          customer_hidden: true,
+          delivery_type: "online",
+          location: "",
+          time_zone: "Europe/Berlin",
+          status: "published",
+          total_amount: 250,
+          currency: "EUR",
+          first_starts_at: "2027-03-29T06:00:00Z",
+          session_count: 24,
+        }}
+      />
+    </MemoryRouter>,
+  );
+  expect(screen.getByText(/08:00/)).toBeVisible();
+  expect(screen.getByText(/24 Termine/)).toBeVisible();
+  expect(screen.getByRole("link", { name: job.title })).toHaveAttribute(
+    "href",
+    `/jobs/${job.id}`,
+  );
+});
+
 it("shows the reviewed teaching dates and actual day count across Berlin's time change", async () => {
   await i18n.changeLanguage("de");
   render(

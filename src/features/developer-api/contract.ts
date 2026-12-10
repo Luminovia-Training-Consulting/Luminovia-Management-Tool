@@ -321,6 +321,7 @@ import {
   assignmentCalendarMetadataSchema,
   cursorSchema,
   discoveryPageSchema,
+  jobCardPageSchema,
   jobDashboardSchema,
   jobFilterFieldsSchema,
   jobFiltersSchema,
@@ -2618,16 +2619,17 @@ const nativePaths = {
     "native_job_discovery",
     "Jobs",
     "Browse currently visible job offers",
-    "Requires an active lecturer or job-management permission. Open upcoming offers are the default. Use include_history for permitted past offers. Date filters use the supplied IANA time zone. Select one currency for price sorting/filtering and one fee unit for rate sorting/filtering. Return the entire next_cursor unchanged with the same filters. A changed quoting role or policy invalidates it.",
+    "Requires an active lecturer or job-management permission. Open upcoming offers are the default. Use include_history for permitted past offers. Date filters use the supplied IANA time zone. Select one currency for price sorting/filtering and one fee unit for rate sorting/filtering. Use p_projection=card for an excerpt, first session and session count with the current authorized total fee. Omit it for the original complete offer records. Both projections use the same search and cursor, and job_detail returns the exact schedule and terms. Return the entire next_cursor unchanged with the same filters. A changed quoting role or policy invalidates it.",
     {
       p_filters: jobDiscoveryFilters,
       p_cursor: z.toJSONSchema(
         cursorSchema.safeExtend({ text: z.string().max(200) }).nullable(),
       ),
       p_limit: { type: "integer", minimum: 1, maximum: 100, default: 50 },
+      p_projection: { type: "string", enum: ["card"] },
     },
-    z.toJSONSchema(discoveryPageSchema),
-    ["p_filters", "p_cursor", "p_limit"],
+    z.toJSONSchema(z.union([discoveryPageSchema, jobCardPageSchema])),
+    ["p_filters", "p_cursor", "p_limit", "p_projection"],
   ),
   "/rest/v1/rpc/job_detail": rpc(
     "native_job_detail",

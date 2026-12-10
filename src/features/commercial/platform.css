@@ -142,6 +142,15 @@
   margin: 1.6rem 0 2rem;
 }
 
+.platform-revenue-disclosure > summary {
+  cursor: pointer;
+  font-weight: 650;
+}
+
+.platform-revenue-disclosure > .platform-revenue {
+  margin: 1rem 0 0;
+}
+
 /* Show client requests with original sessions/prices and confirmed status. */
 .platform-request-card {
   padding: 1.3rem;

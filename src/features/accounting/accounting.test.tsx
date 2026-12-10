@@ -44,6 +44,12 @@ vi.mock("../files/api", () => ({
   uploadDocument: upload,
   saveDownload: vi.fn(),
 }));
+const acceptedAt = "2026-11-30T12:15:00Z";
+const agreementPage = (items: readonly object[], hasMore = false) => ({
+  items: items.map((item) => ({ ...item, accepted_at: acceptedAt })),
+  has_more: hasMore,
+});
+
 /** Seed only the current actor's cache; no mocked business mutation is accepted
  * as evidence that a server-side invoice or export was created. */
 function show(
@@ -78,10 +84,10 @@ function show(
         pageParams: [null],
       },
     );
-  client.setQueryData(
-    [...accountingKeys.all("teacher"), "customer-claims"],
-    [],
-  );
+  client.setQueryData([...accountingKeys.customerClaims("teacher"), ""], {
+    pages: [agreementPage([])],
+    pageParams: [null],
+  });
   const page = () => (
     <QueryClientProvider client={client}>
       <MemoryRouter>
@@ -525,10 +531,10 @@ async function reviewedForm() {
   await i18n.changeLanguage("en");
   const view = show(true),
     user = userEvent.setup();
-  view.client.setQueryData(
-    [...accountingKeys.all("teacher"), "customer-claims"],
-    reviewClaims,
-  );
+  view.client.setQueryData([...accountingKeys.customerClaims("teacher"), ""], {
+    pages: [agreementPage(reviewClaims)],
+    pageParams: [null],
+  });
   upload.mockImplementation(async (file: File) => ({
     id: "a6000000-0000-4000-8000-000000000004",
     current_version_id: file.name.includes("replacement")
@@ -694,16 +700,30 @@ it.each([
   },
 );
 
-it("removes a reviewed declaration when its selected agreement is no longer available", async () => {
-  const { client, declaration } = await reviewedForm();
-  await act(async () => {
-    client.setQueryData(
-      [...accountingKeys.all("teacher"), "customer-claims"],
-      reviewClaims.slice(1),
-    );
+it("requires a fresh declaration when the authoritative write rejects a stale selected agreement", async () => {
+  const { user, declaration } = await reviewedForm();
+  rpc.mockImplementation((name: string) => {
+    if (name === "register_customer_invoice")
+      return Promise.resolve({
+        data: null,
+        error: { code: "PT409", message: "customer_staffing_already_billed" },
+      });
+    if (name === "accounting_customer_claims_page")
+      return {
+        abortSignal: async () => ({ data: agreementPage([]), error: null }),
+      };
+    throw new Error(`Unexpected fixture RPC ${name}`);
   });
-  await waitFor(() => expect(declaration).not.toBeChecked());
-  expect(screen.getByRole("button", { name: "Record invoice" })).toBeDisabled();
+  const save = screen.getByRole("button", { name: "Record invoice" });
+  await user.click(save);
+  await screen.findByText(
+    "A customer invoice has already been recorded for this assignment.",
+  );
+  expect(declaration).not.toBeChecked();
+  expect(save).toBeDisabled();
+  expect(
+    screen.queryByText("Operation confirmed by the server."),
+  ).not.toBeInTheDocument();
 });
 
 it("preserves reviewed drafts and the same request key across language/token refresh and unchanged response-loss retries", async () => {
@@ -728,11 +748,31 @@ it("preserves reviewed drafts and the same request key across language/token ref
   expect(rpc.mock.calls[1][1]).toEqual(original);
 });
 
-it("keeps selected agreements available while searching the customer invoice form", async () => {
+it("loads more agreements and keeps the selected claim across server searches", async () => {
   await i18n.changeLanguage("en");
   const user = userEvent.setup();
   const { client } = show(true);
-  client.setQueryData(accountingKeys.customerClaims("teacher"), reviewClaims);
+  const externalClaim = {
+    ...reviewClaims[1],
+    organisation_id: "a6000000-0000-4000-8000-000000000099",
+    organisation_name: "Another fictional company",
+  };
+  client.setQueryData([...accountingKeys.customerClaims("teacher"), ""], {
+    pages: [agreementPage([reviewClaims[0]], true)],
+    pageParams: [null],
+  });
+  rpc.mockImplementation((name: string, args: { p_search: string }) => {
+    if (name !== "accounting_customer_claims_page")
+      throw new Error(`Unexpected fixture RPC ${name}`);
+    const match =
+      args.p_search === "" || args.p_search === "Another fictional company";
+    return {
+      abortSignal: async () => ({
+        data: agreementPage(match ? [externalClaim] : []),
+        error: null,
+      }),
+    };
+  });
   await user.click(
     screen.getByRole("button", {
       name: "Record an external invoice to a company",
@@ -741,25 +781,45 @@ it("keeps selected agreements available while searching the customer invoice for
   const first = screen.getByRole("checkbox", {
     name: /Fictional reviewed agreement A/,
   });
-  const second = screen.getByRole("checkbox", {
+  await user.click(first);
+  await user.click(
+    screen.getByRole("button", { name: "Load more agreements" }),
+  );
+  const second = await screen.findByRole("checkbox", {
     name: /Fictional reviewed agreement B/,
+  });
+  expect(second).toBeDisabled();
+  expect(rpc).toHaveBeenCalledWith("accounting_customer_claims_page", {
+    p_search: "",
+    p_before_at: acceptedAt,
+    p_before_id: reviewClaims[0].claim_id,
+    p_limit: 40,
   });
   const search = screen.getByRole("searchbox", {
     name: "Search agreements by assignment or company",
   });
-  await user.click(first);
-  await user.type(search, "different company");
-  expect(first).toBeChecked();
-  expect(second).not.toBeInTheDocument();
-  expect(screen.getByText(/One agreement selected/)).toBeVisible();
-  await user.click(first);
-  expect(screen.getByText("No matching agreements found.")).toBeVisible();
-  await user.clear(search);
+  await user.type(search, "Another fictional company{Enter}");
+  await waitFor(() => {
+    expect(rpc).toHaveBeenCalledWith("accounting_customer_claims_page", {
+      p_search: "Another fictional company",
+      p_before_at: null,
+      p_before_id: null,
+      p_limit: 40,
+    });
+  });
   expect(
-    screen.getByRole("checkbox", {
+    screen.getByRole("checkbox", { name: /Fictional reviewed agreement A/ }),
+  ).toBeChecked();
+  expect(
+    await screen.findByRole("checkbox", {
       name: /Fictional reviewed agreement B/,
     }),
-  ).toBeVisible();
+  ).toBeDisabled();
+  expect(screen.getByText(/One agreement selected/)).toBeVisible();
+  expect(rpc).not.toHaveBeenCalledWith(
+    "register_customer_invoice",
+    expect.anything(),
+  );
 });
 
 it("corrects a payment from the fresh invoice history and closes on the confirmed receipt", async () => {

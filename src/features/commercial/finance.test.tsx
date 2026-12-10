@@ -64,6 +64,8 @@ let corrections: InvoiceSeriesCorrection[];
 let correctionOptions: InvoiceSeriesCorrectionOptions | null;
 let invoices: InvoiceRecord[];
 let access: CommercialAccess;
+let invoiceReadError: Error | null;
+let earningsReadError: Error | null;
 
 /** Return an actor-owned accepted fee in its original currency. */
 function earning(id: string, currency: "EUR" | "AUD" = "EUR"): EarningRecord {
@@ -129,6 +131,8 @@ beforeEach(async () => {
   corrections = [];
   correctionOptions = null;
   invoices = [invoice()];
+  invoiceReadError = null;
+  earningsReadError = null;
   state.rpc.mockReset();
   state.mutate
     .mockReset()
@@ -155,7 +159,7 @@ beforeEach(async () => {
         error: null,
       });
     if (name === "finance_earnings")
-      return Promise.resolve({ data: earnings, error: null });
+      return Promise.resolve({ data: earnings, error: earningsReadError });
     // The lazy outlook read must not consume a mocked response for a finance write.
     if (name === "finance_forecast") {
       const { p_from, p_until, p_pipeline_probability } = payload as {
@@ -202,7 +206,7 @@ beforeEach(async () => {
       return {
         abortSignal: async () => ({
           data: invoices.slice(start, start + cursor.p_page_limit),
-          error: null,
+          error: invoiceReadError,
         }),
       };
     }
@@ -274,6 +278,51 @@ function view(
   );
   return client;
 }
+
+it("keeps available earnings usable and retries only the failed invoice list", async () => {
+  invoiceReadError = new Error("Temporary invoice read failure");
+  view();
+  const list = within(
+    (await screen.findByRole("heading", { name: "Rechnungen" })).closest(
+      "section",
+    )!,
+  );
+  const earnings = within(
+    screen
+      .getByRole("heading", { name: "Vereinbarte Honorare" })
+      .closest("section")!,
+  );
+  expect(
+    await earnings.findByText("Fictional course eur-a", { exact: true }),
+  ).toBeVisible();
+  expect(await list.findByRole("alert")).toBeVisible();
+  invoiceReadError = null;
+  await userEvent.click(list.getByRole("button", { name: i18n.t("retry") }));
+  expect(
+    await list.findByRole("heading", { name: "FICTIONAL-001" }),
+  ).toBeVisible();
+  expect(calls("finance_earnings")).toHaveLength(1);
+  expect(calls("invoice_records")).toHaveLength(2);
+});
+
+it("keeps the invoice list visible when earnings fail independently", async () => {
+  earningsReadError = new Error("Temporary earnings read failure");
+  view();
+  const list = within(
+    (await screen.findByRole("heading", { name: "Rechnungen" })).closest(
+      "section",
+    )!,
+  );
+  const earnings = within(
+    screen
+      .getByRole("heading", { name: "Vereinbarte Honorare" })
+      .closest("section")!,
+  );
+  expect(
+    await list.findByRole("heading", { name: "FICTIONAL-001" }),
+  ).toBeVisible();
+  expect(await earnings.findByRole("alert")).toBeVisible();
+});
 
 it("opens the exact staff invoice beyond the first page for a manager who also teaches", async () => {
   const target = "d0226e87-5623-48fb-ac25-d32bf4427afa";

@@ -28,7 +28,11 @@ import { useRequestKey } from "../../lib/request-key";
 import { useAuth } from "../auth/auth-context";
 import { checkedMutationSession } from "../auth/mutation-session";
 import { matchesNativeSession } from "../auth/session-cache-boundary";
-import { downloadDocument, uploadDocument } from "../files/api";
+import {
+  downloadDocument,
+  type PortalDocument,
+  uploadDocument,
+} from "../files/api";
 import { accountingKeys } from "./api";
 import { accountingAmount, accountingCents, accountingDecimal } from "./schema";
 import { CustomerInvoiceMetadata } from "./customer-invoice-metadata";
@@ -344,6 +348,7 @@ function SubmissionDialog({
   const [agreementSearch, setAgreementSearch] = useState("");
   const [reviewed, setReviewed] = useState<string | null>(null);
   const [loadingMetadata, setLoadingMetadata] = useState(false);
+  const [verifiedPdf, setVerifiedPdf] = useState<PortalDocument>();
   const agreements = useQuery({
     queryKey: [
       ...intakeKeys(session.user.id),
@@ -380,8 +385,10 @@ function SubmissionDialog({
         expectedSession: session,
       });
     },
+    onSuccess: setVerifiedPdf,
   });
-  const document = upload.isSuccess ? upload.data : undefined;
+  // A new upload must finish or be abandoned explicitly before any prior PDF is usable.
+  const document = upload.isPending || upload.isError ? undefined : verifiedPdf;
   const available = agreements.isSuccess ? agreements.data : [];
   const chosenKeys = new Set(chosenIds);
   const chosen = available.filter(({ claim_id }) => chosenKeys.has(claim_id));
@@ -670,16 +677,30 @@ function SubmissionDialog({
         {document && <p>{document.original_name}</p>}
         {upload.isError && <Notice kind="error">{t("invalidPdf")}</Notice>}
         {upload.isError && upload.variables && (
-          <Button
-            type="button"
-            variant="secondary"
-            disabled={!online}
-            onClick={() => {
-              if (upload.variables) upload.mutate(upload.variables);
-            }}
-          >
-            {t("accounting:refresh")}
-          </Button>
+          <div className="page-actions">
+            <Button
+              type="button"
+              variant="secondary"
+              disabled={!online}
+              onClick={() => {
+                if (upload.variables) upload.mutate(upload.variables);
+              }}
+            >
+              {t("retryPdf")}
+            </Button>
+            {verifiedPdf && (
+              <Button
+                type="button"
+                variant="secondary"
+                onClick={() => {
+                  setReviewed(null);
+                  upload.reset();
+                }}
+              >
+                {t("reusePdf")}
+              </Button>
+            )}
+          </div>
         )}
         <label className="accounting-pick accounting-review">
           <input

@@ -67,6 +67,8 @@ const job = (n = 1) => ({
   capacity_basis: "single_position",
   created_at: "2040-01-01T00:00:00Z",
   job_sessions: [],
+  first_starts_at: null,
+  session_count: 0,
   job_requirements: [],
   confirmed_count: 0,
   open_positions: 1,

@@ -381,7 +381,8 @@ function ChangeForm({
           };
       // Unchanged inputs retain exact instants even if the local editor
       // displays whole minutes. The server rechecks linked-course eligibility.
-      if (scheduleEditable && !values.cancel) {
+      // Cancellation belongs to the general proposal and is hidden in correction mode.
+      if (scheduleEditable && (scheduleCorrectionMode || !values.cancel)) {
         const initial = defaults(source).sessions;
         changes.sessions = values.sessions.map((item) => {
           // Fields retain their original row index even after another row is removed.

@@ -2,6 +2,7 @@
 import { z } from "zod";
 import {
   accountingAccessSchema,
+  accountingClaimPageSchema,
   accountingClaimsSchema,
   accountingCurrency,
   accountingDecimal,
@@ -114,6 +115,17 @@ export const accountingPaths = {
     "Requires finance.gross.read. Lists uninvoiced accepted customer agreements in their original currencies. A replacement for a fully released and already invoiced assignment is excluded.",
     noArguments,
     accountingClaimsSchema,
+  ),
+  "/rest/v1/rpc/accounting_customer_claims_page": accountingOperation(
+    "accounting_customer_claims_page",
+    "Requires finance.gross.read. Returns at most 80 eligible, uninvoiced customer agreements in their original currencies. The optional search matches the literal text in the assignment title or company name. With the same search, pass the last item's accepted_at and claim_id as both cursor fields for the next page when has_more is true.",
+    z.strictObject({
+      p_search: z.string().trim().max(100).default(""),
+      p_before_at: instant.nullable().optional(),
+      p_before_id: id.nullable().optional(),
+      p_limit: z.int().min(1).max(80).default(40),
+    }),
+    accountingClaimPageSchema,
   ),
   "/rest/v1/rpc/accounting_invoices": accountingOperation(
     "accounting_invoices",

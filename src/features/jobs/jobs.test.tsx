@@ -122,12 +122,17 @@ function setup(
       new URL(route, "https://example.invalid").searchParams,
     );
     if (!parsed.success) throw new Error("Invalid fixture filters");
+    const card = {
+      ...offer,
+      first_starts_at: offer.job_sessions[0]?.starts_at ?? null,
+      session_count: offer.job_sessions.length,
+    };
     client.setQueryData(
       jobDiscoveryQuery("lecturer-a", parsed.data, "lecturer").queryKey,
       {
         pages: [
           {
-            items: parsed.data.from ? [] : [offer],
+            items: parsed.data.from ? [] : [card],
             has_more: false,
             next_cursor: null,
             as_of: new Date().toISOString(),
@@ -1132,4 +1137,93 @@ it("shows current assigned times without displaying released offer dates as pers
   expect(document.querySelector(".session-list")).not.toHaveTextContent(
     "01.01.2027",
   );
+});
+
+it("keeps offer dates and terms out of an unverified allocation and recovers the exact assignment on retry", async () => {
+  const user = userEvent.setup();
+  const confirmed: Claim = {
+    id: "confirmed-claim",
+    job_id: job.id,
+    lecturer_id: "lecturer-a",
+    status: "confirmed",
+    amount: 2715.44,
+    currency: "EUR",
+    rate_unit: "fixed_total",
+    total_amount: 2715.44,
+    terms: "Accepted fictional terms",
+    terms_version: 1,
+    created_at: job.created_at,
+    assignment_sessions: [
+      {
+        ...job.job_sessions[1],
+        claim_id: "confirmed-claim",
+        released_at: null,
+      },
+    ],
+  };
+  let endRead: (value: { data: null; error: Error }) => void = () => {};
+  const stalled = new Promise((resolve) => {
+    endRead = resolve;
+  });
+  const exact = {
+    select: () => exact,
+    is: () => exact,
+    eq: () => exact,
+    abortSignal: () => exact,
+    maybeSingle: vi
+      .fn()
+      .mockReturnValueOnce(stalled)
+      .mockResolvedValueOnce({ data: confirmed, error: null }),
+  };
+  from.mockImplementation((table: string) =>
+    table === "job_claims" ? exact : undefined,
+  );
+  const client = setup("/jobs/job-a", false, {
+    status: "filled",
+    confirmed_count: 1,
+    terms: "Current marketplace terms",
+  });
+  const key = ownJobClaimQuery("lecturer-a", job.id).queryKey;
+  await act(async () => {
+    void client.refetchQueries({ queryKey: key, exact: true });
+  });
+
+  const pending = await screen.findByRole("group", {
+    name: "Meine Auftragsdaten",
+  });
+  const section = within(pending);
+  expect(section.getByRole("status")).toHaveTextContent("Wird geladen");
+  expect(
+    screen.queryByText("Current marketplace terms"),
+  ).not.toBeInTheDocument();
+  expect(document.querySelector(".session-list")).not.toBeInTheDocument();
+
+  await act(async () => endRead({ data: null, error: new Error("timeout") }));
+  const error = await section.findByRole("alert");
+  expect(
+    screen.queryByText("Current marketplace terms"),
+  ).not.toBeInTheDocument();
+  expect(screen.queryByRole("complementary")).not.toBeInTheDocument();
+  expect(document.querySelector(".session-list")).not.toBeInTheDocument();
+
+  await user.click(
+    within(error).getByRole("button", { name: "Erneut versuchen" }),
+  );
+  expect(exact.maybeSingle).toHaveBeenCalledTimes(2);
+  expect(await screen.findByText("Accepted fictional terms")).toBeVisible();
+  expect(screen.getByText(/2\.715,44\s*€/)).toBeVisible();
+  expect(document.querySelector(".session-list")).toHaveTextContent(
+    "10.01.2027",
+  );
+  expect(document.querySelector(".session-list")).not.toHaveTextContent(
+    "01.01.2027",
+  );
+  expect(screen.getByRole("link", { name: "Zum Kalender" })).toHaveAttribute(
+    "href",
+    `/calendar?assignment=${job.id}`,
+  );
+  expect(
+    screen.getByRole("link", { name: "Abrechnung öffnen" }),
+  ).toHaveAttribute("href", `/finance?claim=${confirmed.id}`);
+  client.clear();
 });

@@ -8,7 +8,7 @@ import {
   assignmentCalendarMetadataSchema,
   type AssignmentCalendarMetadata,
   defaultJobFilters,
-  discoveryPageSchema,
+  jobCardPageSchema,
   jobDashboardSchema,
   jobFilterFieldsSchema,
   jobFiltersSchema,
@@ -85,18 +85,19 @@ export const jobDiscoveryQuery = (
   infiniteQueryOptions({
     // Known role transitions reset infinite pages; SQL also binds opaque cursors
     // to fresh role/policy context for changes the browser has not observed.
-    queryKey: ["jobs", "discovery", actor, filters, quoteContext],
+    queryKey: ["jobs", "discovery", actor, filters, quoteContext, "card"],
     initialPageParam: null as JobCursor | null,
     queryFn: async ({ pageParam, signal }) => {
       const { data, error, status } = await db()
         .rpc("job_discovery", {
+          p_projection: "card",
           p_filters: filters,
           p_cursor: pageParam,
           p_limit: 50,
         })
         .abortSignal(signal);
       if (error) throwPagedReadError(error, status);
-      return discoveryPageSchema.parse(data);
+      return jobCardPageSchema.parse(data);
     },
     getNextPageParam: (page) =>
       page.has_more ? (page.next_cursor ?? undefined) : undefined,

@@ -13,6 +13,7 @@ import {
   jobDiscoveryQuery,
   jobFiltersSchema,
 } from "./discovery-api";
+import { jobCardPageSchema } from "./discovery-schema";
 
 const rpc = vi.hoisted(() => vi.fn());
 vi.mock("../../lib/supabase", () => ({ db: () => ({ rpc }) }));
@@ -165,6 +166,62 @@ describe("discovery data contracts", () => {
       success: true,
       data: filters,
     });
+  });
+
+  it("requests compact cards and keeps their schedule count without detailed terms", async () => {
+    const item = {
+      id: "d7000000-0000-4000-8000-000000000001",
+      title: "Fictional compact offer",
+      description: "Short excerpt",
+      customer_name: "",
+      customer_hidden: true,
+      delivery_type: "onsite",
+      location: "",
+      time_zone: "Europe/Berlin",
+      status: "published",
+      total_amount: null,
+      currency: "EUR",
+      first_starts_at: "2060-01-02T10:00:00Z",
+      session_count: 7,
+    };
+    const page = {
+      items: [item],
+      has_more: false,
+      next_cursor: null,
+      as_of: "2040-01-01T10:00:00Z",
+      filters: defaultJobFilters,
+    };
+    const response = { data: page, error: null };
+    rpc.mockReset().mockReturnValue({ abortSignal: async () => response });
+    const client = new QueryClient();
+    try {
+      const { pages } = await client.fetchInfiniteQuery(
+        jobDiscoveryQuery("actor", defaultJobFilters, "lecturer"),
+      );
+      expect(pages).toEqual([page]);
+      expect(rpc).toHaveBeenCalledExactlyOnceWith("job_discovery", {
+        p_projection: "card",
+        p_filters: defaultJobFilters,
+        p_cursor: null,
+        p_limit: 50,
+      });
+      expect(pages[0].items[0]).not.toHaveProperty("terms");
+      expect(discoveryPageSchema.safeParse(page).success).toBe(false);
+      expect(
+        jobCardPageSchema.safeParse({
+          ...page,
+          items: [{ ...item, description: `${"📚".repeat(480)}…` }],
+        }).success,
+      ).toBe(true);
+      expect(
+        jobCardPageSchema.safeParse({
+          ...page,
+          items: [{ ...item, session_count: -1 }],
+        }).success,
+      ).toBe(false);
+    } finally {
+      client.clear();
+    }
   });
   it("defaults the open marketplace to upcoming offers without historical records", () => {
     expect(jobFiltersSchema.parse({})).toMatchObject({

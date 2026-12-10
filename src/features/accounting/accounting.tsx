@@ -11,7 +11,7 @@ import {
   installationBrand,
   portalInternalEdition,
 } from "../../lib/installation-brand";
-import { lazy, Suspense, useMemo, useState } from "react";
+import { lazy, Suspense, useEffect, useMemo, useState } from "react";
 import { z } from "zod";
 import {
   useInfiniteQuery,
@@ -56,7 +56,7 @@ import {
   type AccountingInvoice,
   type AccountingSource,
 } from "./api";
-import { accountingDecimal } from "./schema";
+import { accountingDecimal, type AccountingClaim } from "./schema";
 import { CustomerCreditNotes } from "./credit-notes";
 import { CustomerInvoiceMetadata } from "./customer-invoice-metadata";
 import { CustomerSettlementPanel } from "./customer-settlement";
@@ -98,9 +98,22 @@ function CustomerInvoiceForm({
   const { t } = useTranslation("accounting");
   const online = useOnline();
   const client = useQueryClient();
-  const claims = useQuery(customerClaimsQuery(actor, true));
-  const [selected, setSelected] = useState<string[]>([]);
+  const [chosen, setChosen] = useState<AccountingClaim[]>([]);
   const [claimSearch, setClaimSearch] = useState("");
+  const [search, setSearch] = useState("");
+  const searchInput = claimSearch.trim();
+  // Avoid running a ledger search for every keypress. Changing the query key
+  // aborts a superseded request and starts a new cursor sequence.
+  useEffect(() => {
+    const timeout = window.setTimeout(() => setSearch(searchInput), 250);
+    return () => window.clearTimeout(timeout);
+  }, [searchInput]);
+  const claims = useInfiniteQuery(customerClaimsQuery(actor, search));
+  const searchPending = search !== searchInput || claims.isPending;
+  const retryNext = canRetryNextPage(claims);
+  const claimsFailed = claims.isError && !retryNext;
+  const loadNextClaims = () =>
+    void claims.fetchNextPage({ cancelRefetch: false });
   const [document, setDocument] = useState<PortalDocument | null>(null);
   const [form, setForm] = useState({
     number: "",
@@ -113,16 +126,22 @@ function CustomerInvoiceForm({
   const [importingMetadata, setImportingMetadata] = useState(false);
   const key = useRequestKey(),
     uploadKey = useRequestKey();
-  const selectedIds = useMemo(() => new Set(selected), [selected]);
-  const chosen = claims.data?.filter((c) => selectedIds.has(c.claim_id)) ?? [];
-  const search = claimSearch.trim().toLocaleLowerCase();
-  const visibleClaims = claims.data?.filter(
-    (claim) =>
-      selectedIds.has(claim.claim_id) ||
-      `${claim.title} ${claim.organisation_name}`
-        .toLocaleLowerCase()
-        .includes(search),
+  const selectedIds = useMemo(
+    () => new Set(chosen.map(({ claim_id }) => claim_id)),
+    [chosen],
   );
+  const pages = searchPending || claimsFailed ? undefined : claims.data?.pages;
+  const visibleClaims = useMemo(() => {
+    const displayed = new Map<string, AccountingClaim>();
+    for (const page of pages ?? [])
+      for (const claim of page.items) displayed.set(claim.claim_id, claim);
+    // Keep an explicit selection independent of the current search window.
+    // The writer rechecks each selected agreement and amount under its lock.
+    for (const claim of chosen) {
+      if (!displayed.has(claim.claim_id)) displayed.set(claim.claim_id, claim);
+    }
+    return [...displayed.values()];
+  }, [chosen, pages]);
   const first = chosen[0];
   const accepted = chosen.reduce(
     (sum, c) => sum + accountingCents(c.accepted_charge),
@@ -146,9 +165,8 @@ function CustomerInvoiceForm({
   const review =
     document?.status === "clean" &&
     validInvoiceData &&
-    selected.length > 0 &&
-    selected.length <= 50 &&
-    chosen.length === selected.length
+    chosen.length > 0 &&
+    chosen.length <= 50
       ? JSON.stringify({
           number: form.number.trim(),
           issued_on: form.issued,
@@ -203,7 +221,7 @@ function CustomerInvoiceForm({
       if (!document || !checked || !first || !exactTotal)
         throw new Error("accounting_invalid");
       const payload = {
-        claim_ids: selected,
+        claim_ids: chosen.map(({ claim_id }) => claim_id),
         number: form.number.trim(),
         issued_on: form.issued,
         due_on: form.due,
@@ -234,6 +252,15 @@ function CustomerInvoiceForm({
     },
     onError: (error) => {
       if (isDatabasePermissionDenied(error)) onDenied();
+      if (
+        error.message === "customer_staffing_already_billed" ||
+        error.message === "A customer agreement already has an invoice"
+      ) {
+        setReviewed(null);
+        void client.invalidateQueries({
+          queryKey: accountingKeys.customerClaims(actor),
+        });
+      }
     },
   });
   const busy =
@@ -244,8 +271,8 @@ function CustomerInvoiceForm({
     setReviewed(null);
     setForm((current) => ({ ...current, [name]: value }));
   };
-  if (claims.isPending) return <Loading />;
-  if (claims.isError) return <ErrorState retry={() => void claims.refetch()} />;
+  if (isDatabasePermissionDenied(claims.error))
+    return <ErrorState retry={() => void claims.refetch()} />;
   return (
     <form
       onSubmit={(event) => {
@@ -271,58 +298,83 @@ function CustomerInvoiceForm({
           });
         }}
       />
-      {claims.data.length > 0 && (
-        <Field id="customer-invoice-agreement-search" label={t("claimSearch")}>
-          <input
-            id="customer-invoice-agreement-search"
-            type="search"
-            value={claimSearch}
-            onChange={(event) => setClaimSearch(event.target.value)}
-          />
-        </Field>
-      )}
-      <fieldset className="accounting-claims">
+      <Field id="customer-invoice-agreement-search" label={t("claimSearch")}>
+        <input
+          id="customer-invoice-agreement-search"
+          type="search"
+          value={claimSearch}
+          maxLength={100}
+          onChange={(event) => setClaimSearch(event.target.value)}
+          onKeyDown={(event) => {
+            if (event.key === "Enter") {
+              event.preventDefault();
+              setSearch(searchInput);
+            }
+          }}
+        />
+      </Field>
+      <fieldset className="accounting-claims" aria-busy={searchPending}>
         <legend>{t("claims")}</legend>
-        {!claims.data.length ? (
-          <p>{t("noClaims")}</p>
-        ) : !visibleClaims?.length ? (
-          <p>{t("noClaimsMatch")}</p>
-        ) : (
-          visibleClaims.map((c) => (
-            <label className="accounting-pick" key={c.claim_id}>
-              <input
-                type="checkbox"
-                checked={selectedIds.has(c.claim_id)}
-                disabled={
-                  busy ||
-                  (!selectedIds.has(c.claim_id) &&
-                    Boolean(first) &&
-                    (c.currency !== first.currency ||
-                      c.organisation_id !== first.organisation_id ||
-                      selected.length >= 50))
-                }
-                onChange={(event) => {
-                  setReviewed(null);
-                  setSelected((ids) =>
-                    event.target.checked
-                      ? [...ids, c.claim_id]
-                      : ids.filter((id) => id !== c.claim_id),
-                  );
-                }}
-              />
-              <span>
-                {c.title}
-                <small>
-                  {c.organisation_name} · {c.accepted_charge} {c.currency}
-                </small>
-              </span>
-            </label>
-          ))
+        {searchPending ? (
+          <Loading />
+        ) : claimsFailed ? (
+          <ErrorState retry={() => void claims.refetch()} />
+        ) : null}
+        {!searchPending && !claimsFailed && !visibleClaims.length && (
+          <p>{t(search ? "noClaimsMatch" : "noClaims")}</p>
         )}
+        {visibleClaims.map((c) => (
+          <label className="accounting-pick" key={c.claim_id}>
+            <input
+              type="checkbox"
+              checked={selectedIds.has(c.claim_id)}
+              disabled={
+                busy ||
+                (!selectedIds.has(c.claim_id) &&
+                  Boolean(first) &&
+                  (c.currency !== first.currency ||
+                    c.organisation_id !== first.organisation_id ||
+                    chosen.length >= 50))
+              }
+              onChange={(event) => {
+                setReviewed(null);
+                setChosen((agreements) =>
+                  event.target.checked
+                    ? [...agreements, c]
+                    : agreements.filter(
+                        ({ claim_id }) => claim_id !== c.claim_id,
+                      ),
+                );
+              }}
+            />
+            <span>
+              {c.title}
+              <small>
+                {c.organisation_name} · {c.accepted_charge} {c.currency}
+              </small>
+            </span>
+          </label>
+        ))}
       </fieldset>
+      {!searchPending &&
+        (retryNext ? (
+          <NextPageError
+            retry={loadNextClaims}
+            disabled={busy || claims.isFetching}
+          />
+        ) : !claimsFailed && claims.hasNextPage ? (
+          <Button
+            type="button"
+            variant="secondary"
+            disabled={busy || claims.isFetching}
+            onClick={loadNextClaims}
+          >
+            {t("moreClaims")}
+          </Button>
+        ) : null)}
       {first && (
         <p>
-          {t("claimsChosen", { count: selected.length })} · {t("accepted")}{" "}
+          {t("claimsChosen", { count: chosen.length })} · {t("accepted")}{" "}
           <strong>
             {accountingAmount(accepted)} {first.currency}
           </strong>

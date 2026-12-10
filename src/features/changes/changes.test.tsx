@@ -1555,13 +1555,14 @@ it("keeps a fee-only draft out of ordinary lecturer approval and labels direct a
   expect(screen.queryByText("Zustimmung Dozent:in:")).not.toBeInTheDocument();
 });
 
-it("saves a standalone date correction with exact intervals and their original count", async () => {
+it("saves exact dates after switching from a cancellation proposal to a standalone correction", async () => {
   const user = userEvent.setup();
   candidates[0].can_direct_schedule_correct = true;
   mount(`/changes?claim=${claim}&new=1`);
   const mode = await screen.findByRole("combobox", {
     name: "Art der Änderung",
   });
+  await user.click(screen.getByLabelText("Vollständigen Auftrag stornieren"));
   await user.selectOptions(mode, "schedule");
   const dialog = within(screen.getByRole("dialog"));
   expect(

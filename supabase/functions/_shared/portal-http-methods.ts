@@ -17,6 +17,7 @@ export const portalHttpMethods: Readonly<Record<string, PortalHttpMethod>> = {
   academy_timetable: "GET",
   accounting_access: "GET",
   accounting_customer_claims: "GET",
+  accounting_customer_claims_page: "GET",
   accounting_customer_credit_notes: "GET",
   accounting_company_settlement: "GET",
   accounting_customer_settlement: "GET",

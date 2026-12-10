@@ -137,6 +137,34 @@ export const jobSchema = z.object({
   confirmed_count: z.number().int().nonnegative(),
   open_positions: z.number().int().nonnegative(),
 });
+/** Marketplace cards carry an excerpt and schedule bounds, with the exact terms on detail. */
+const jobCardSchema = jobSchema
+  .pick({
+    id: true,
+    title: true,
+    customer_name: true,
+    customer_hidden: true,
+    delivery_type: true,
+    delivery_summary: true,
+    location: true,
+    time_zone: true,
+    status: true,
+    company_internal: true,
+    total_amount: true,
+    currency: true,
+    urgent_reopened_at: true,
+  })
+  .extend({
+    // PostgreSQL's excerpt limit counts Unicode characters, including emoji.
+    description: z
+      .string()
+      .refine((value) => [...value].length <= 481)
+      .meta({ maxLength: 481 }),
+    first_starts_at: instant.nullable(),
+    session_count: z.number().int().nonnegative(),
+  });
+export type MarketplaceJobCard = z.infer<typeof jobCardSchema>;
+
 export const cursorSchema = z
   .object({
     id: z.uuid(),
@@ -147,25 +175,29 @@ export const cursorSchema = z
   })
   .strict();
 export type JobCursor = z.infer<typeof cursorSchema>;
-export const discoveryPageSchema = z
-  .object({
-    items: z.array(jobSchema).max(100),
-    has_more: z.boolean(),
-    next_cursor: cursorSchema.nullable(),
-    as_of: instant,
-    filters: jobFiltersSchema,
-  })
-  .superRefine((page, ctx) => {
-    if (
-      page.has_more !== Boolean(page.next_cursor) ||
-      (page.has_more && !page.items.length)
-    )
-      ctx.addIssue({
-        code: "custom",
-        path: ["next_cursor"],
-        message: "Inconsistent discovery pagination",
-      });
-  });
+function discoveryPage<Item extends z.ZodType>(item: Item) {
+  return z
+    .object({
+      items: z.array(item).max(100),
+      has_more: z.boolean(),
+      next_cursor: cursorSchema.nullable(),
+      as_of: instant,
+      filters: jobFiltersSchema,
+    })
+    .superRefine((page, ctx) => {
+      if (
+        page.has_more !== Boolean(page.next_cursor) ||
+        (page.has_more && !page.items.length)
+      )
+        ctx.addIssue({
+          code: "custom",
+          path: ["next_cursor"],
+          message: "Inconsistent discovery pagination",
+        });
+    });
+}
+export const discoveryPageSchema = discoveryPage(jobSchema);
+export const jobCardPageSchema = discoveryPage(jobCardSchema);
 export const savedViewSchema = z.object({
   id: z.uuid(),
   name: z.string().min(1).max(80),

@@ -1864,7 +1864,7 @@ export function FinancePage({
             <ExpensesPanel actor={actor} zone={zone} manager={manager} />
           </Suspense>
         )}
-        {scope === "staff" && <RevenuePanel />}
+        {scope === "staff" && <RevenuePanel collapsible />}
         {mayRead && trendQuery.isSuccess && (
           <FinanceTrendChart
             earnings={earnings.data}
@@ -1909,31 +1909,26 @@ export function FinancePage({
           {t("originalCurrency")} {t("invoiceBasis")}
         </p>
       </div>
-      {access.isPending ||
-      roles.isPending ||
-      (mayRead && (earnings.isPending || invoices.isPending)) ? (
+      {access.isPending || (scope === "personal" && roles.isPending) ? (
         <Loading />
-      ) : access.isError || earnings.isError || invoices.isError ? (
+      ) : access.isError || (scope === "personal" && roles.isError) ? (
         <ErrorState
           retry={() => {
-            void access.refetch();
-            void earnings.refetch();
-            void invoices.refetch();
+            if (access.isError) void access.refetch();
+            if (roles.isError) void roles.refetch();
           }}
         />
-      ) : mayRead && earnings.isSuccess && invoices.isSuccess ? (
+      ) : mayRead ? (
         <>
-          {summaries.length === 0 && (
-            <div className="panel commercial-empty">
-              <Wallet size={34} />
-              <p>{t("noEarnings")}</p>
-            </div>
-          )}
           <section className="panel commercial-section">
             <div className="commercial-section-heading">
               <h2>{t("earnings")}</h2>
             </div>
-            {earnings.data.length ? (
+            {earnings.isPending ? (
+              <Loading />
+            ) : earnings.isError ? (
+              <ErrorState retry={() => void earnings.refetch()} />
+            ) : earnings.data.length ? (
               <EarningsTable
                 actor={actor}
                 rows={earnings.data}
@@ -1993,8 +1988,12 @@ export function FinancePage({
                 </Link>
               </Button>
             </div>
-            {invoiceFilters}
-            {visibleInvoices.length ? (
+            {invoices.isSuccess && invoiceFilters}
+            {invoices.isPending ? (
+              <Loading />
+            ) : invoices.isError ? (
+              <ErrorState retry={() => void invoices.refetch()} />
+            ) : visibleInvoices.length ? (
               <FinanceRows
                 filterKey={JSON.stringify([
                   needle,

@@ -46,6 +46,7 @@ node scripts/chat-retention-db-tests.mjs
 node scripts/chat-transfer-db-tests.mjs
 node scripts/chat-archive-db-tests.mjs
 node scripts/job-publication-window-db-tests.mjs
+node scripts/compact-marketplace-db-tests.mjs
 node scripts/training-course-reuse-db-tests.mjs
 node scripts/training-block-import-db-tests.mjs
 node scripts/jobs-capacity-db-tests.mjs

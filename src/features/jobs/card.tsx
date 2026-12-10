@@ -7,6 +7,7 @@ import type { Job } from "../../lib/types";
 import { dateTime, dateTimeRange, money } from "../../lib/dates";
 import type { TrainingBlockOffer } from "../training-block-import/api";
 import { trainingBlockDepartment } from "../training-block-import/review-labels";
+import type { MarketplaceJobCard } from "./discovery-schema";
 import "./lifecycle-i18n";
 import "./sick-day-i18n";
 import "./card.css";
@@ -18,7 +19,7 @@ export const JobCard = memo(function JobCard({
   index = 0,
   trainingBlock,
 }: {
-  job: Job;
+  job: Job | MarketplaceJobCard;
   index?: number;
   trainingBlock?: TrainingBlockOffer;
 }) {
@@ -32,16 +33,18 @@ export const JobCard = memo(function JobCard({
         .filter(Boolean)
         .join(" · ")
     : job.location;
-  const first = job.job_sessions.reduce<
-    Job["job_sessions"][number] | undefined
-  >(
-    (earliest, session) =>
-      !earliest ||
-      Date.parse(session.starts_at) < Date.parse(earliest.starts_at)
-        ? session
-        : earliest,
-    undefined,
-  );
+  const first =
+    "first_starts_at" in job
+      ? job.first_starts_at
+      : job.job_sessions.reduce<string | null>(
+          (earliest, session) =>
+            !earliest || Date.parse(session.starts_at) < Date.parse(earliest)
+              ? session.starts_at
+              : earliest,
+          null,
+        );
+  const sessions =
+    "session_count" in job ? job.session_count : job.job_sessions.length;
   return (
     <article className={`job-card accent-${index % 4}`}>
       <div className="job-card-top">
@@ -90,7 +93,7 @@ export const JobCard = memo(function JobCard({
                 job.time_zone,
               )
             : first
-              ? dateTime(first.starts_at, i18n.language, job.time_zone)
+              ? dateTime(first, i18n.language, job.time_zone)
               : "—"}
         </span>
         <span>
@@ -113,7 +116,7 @@ export const JobCard = memo(function JobCard({
               ? i18n.language.startsWith("de")
                 ? `${trainingBlock.session_count} Unterrichtstage`
                 : `${trainingBlock.session_count} teaching days`
-              : t("sessionCount", { count: job.job_sessions.length })}
+              : t("sessionCount", { count: sessions })}
           </small>
         </div>
         <span className="round-link" aria-hidden="true">

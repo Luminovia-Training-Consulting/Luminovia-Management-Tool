@@ -359,6 +359,16 @@ export function JobDetail() {
     !companyDispatchOnly && teaching && ownClaim?.status === "confirmed"
       ? ownClaim
       : null;
+  // An offer can be visible before the actor's confirmed allocation arrives.
+  // Hold dates and agreed terms until that exact read can distinguish the two.
+  const verifyingAllocation =
+    !companyDispatchOnly &&
+    (!roles.isSuccess || teaching || administrator || !!claimDetail.data) &&
+    (job.status === "filled" ||
+      job.confirmed_count > 0 ||
+      !!claimDetail.data) &&
+    (!claimDetail.isSuccess || (!ownClaim && claimDetail.isFetching));
+  const showTermsPanel = !companyDispatchOnly && !verifyingAllocation;
   const zone =
     trainingBlock || companyDispatchOnly
       ? job.time_zone
@@ -384,10 +394,18 @@ export function JobDetail() {
     ownClaim?.status === "confirmed"
       ? ownClaim.assignment_sessions.filter(({ released_at }) => !released_at)
       : undefined;
-  const sessionLabel = t(assignedSessions ? "assignedSessions" : "sessions");
-  const sessions = [...(assignedSessions ?? job.job_sessions)].sort(
-    (a, b) => Date.parse(a.starts_at) - Date.parse(b.starts_at),
+  const sessionLabel = t(
+    verifyingAllocation
+      ? "jobRelated:assignmentData"
+      : assignedSessions
+        ? "assignedSessions"
+        : "sessions",
   );
+  const sessions = verifyingAllocation
+    ? []
+    : [...(assignedSessions ?? job.job_sessions)].sort(
+        (a, b) => Date.parse(a.starts_at) - Date.parse(b.starts_at),
+      );
   const period =
     sessions.length > 1
       ? dateTimeRange(
@@ -505,21 +523,19 @@ export function JobDetail() {
             </details>
           )}
         </div>
-        {!companyDispatchOnly &&
-          !personalAssignment &&
-          !claimDetail.isPending && (
-            <JobWithdrawalPanel
-              key={job.id}
-              jobId={job.id}
-              zone={job.time_zone}
-            />
-          )}
+        {showTermsPanel && !personalAssignment && !claimDetail.isPending && (
+          <JobWithdrawalPanel
+            key={job.id}
+            jobId={job.id}
+            zone={job.time_zone}
+          />
+        )}
       </div>
       <div
         className={
-          companyDispatchOnly
-            ? "job-detail-content"
-            : "job-detail-content detail-layout"
+          showTermsPanel
+            ? "job-detail-content detail-layout"
+            : "job-detail-content"
         }
       >
         <div className="section-stack job-detail-sections">
@@ -562,11 +578,23 @@ export function JobDetail() {
                 </p>
               </>
             )}
-            <h2>{sessionLabel}</h2>
-            <p className="muted">
-              {t("timezone")}: {zone}
-              {zone !== job.time_zone && ` · ${job.time_zone}`}
-            </p>
+            <h2 id="job-schedule-heading">{sessionLabel}</h2>
+            {verifyingAllocation ? (
+              <div role="group" aria-labelledby="job-schedule-heading">
+                {!online ? (
+                  <Notice>{t("offline")}</Notice>
+                ) : claimDetail.isError && !claimDetail.isFetching ? (
+                  <ErrorState retry={() => void claimDetail.refetch()} />
+                ) : (
+                  <Loading />
+                )}
+              </div>
+            ) : (
+              <p className="muted">
+                {t("timezone")}: {zone}
+                {zone !== job.time_zone && ` · ${job.time_zone}`}
+              </p>
+            )}
             {sessions.length > 0 && (
               <SessionScroll label={sessionLabel}>
                 <ol className="session-list">
@@ -726,7 +754,7 @@ export function JobDetail() {
               </Suspense>
             )}
         </div>
-        {!companyDispatchOnly && (
+        {showTermsPanel && (
           <aside className="claim-panel panel">
             {job.company_internal ? (
               <p>

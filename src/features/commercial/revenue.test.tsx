@@ -48,6 +48,41 @@ it("never renders or fetches gross report data for an actor without that capabil
   expect(rpc).not.toHaveBeenCalled();
 });
 
+it("keeps the authorised overview report idle until its disclosure is opened", async () => {
+  await i18n.changeLanguage("de");
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false, staleTime: Infinity } },
+  });
+  client.setQueryData(commissionKeys.access("lecturer"), {
+    can_manage_gross: true,
+  });
+  const request = {
+    order: () => request,
+    range: () => request,
+    abortSignal: async () => ({ data: [], error: null }),
+  };
+  rpc.mockReturnValueOnce(request);
+  render(
+    <QueryClientProvider client={client}>
+      <MemoryRouter>
+        <RevenuePanel collapsible />
+      </MemoryRouter>
+    </QueryClientProvider>,
+  );
+  const control = screen.getByText("Auftragsvolumen & Plattformerlöse", {
+    selector: "summary",
+  });
+  expect(rpc).not.toHaveBeenCalled();
+  await userEvent.click(control);
+  expect(
+    await screen.findByRole("button", { name: "Aufteilung als CSV" }),
+  ).toBeVisible();
+  expect(rpc).toHaveBeenCalledExactlyOnceWith("commission_report", {
+    p_organisation_id: null,
+  });
+  client.clear();
+});
+
 it("limits rendered revenue, searches past the first batch and restarts the list after filtering", async () => {
   await i18n.changeLanguage("de");
   const client = new QueryClient({

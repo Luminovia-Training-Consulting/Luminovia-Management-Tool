@@ -6,6 +6,7 @@ const pairs = {
   courseTools: ["Kurs & Chat", "Course & chat"],
   assignmentChats: ["Auftragschat", "Assignment chat"],
   personalAssignment: ["Mein Auftrag", "My assignment"],
+  assignmentData: ["Meine Auftragsdaten", "My assignment details"],
   assignmentBilling: ["Abrechnung öffnen", "Open billing"],
   lecturer_course: ["Dozierenden-Chat öffnen", "Open lecturer chat"],
   participant_course: ["Teilnehmenden-Chat öffnen", "Open participant chat"],

@@ -132,6 +132,24 @@ await withApiFixture(
         } while (cursor);
         assert.deepEqual(found, [...ids].reverse());
         assert.equal(new Set(found).size, 1057);
+        const cards = await checked(
+            teacher.client.rpc("job_discovery", {
+                p_projection: "card", p_filters: filters, p_limit: 2,
+            }),
+            "Read the explicit compact overload through PostgREST",
+        );
+        verifyResponse("job_discovery", cards);
+        assert.deepEqual(cards.items.map(({id}) => id), found.slice(0, 2));
+        assert.ok(cards.items.every((item) => item.session_count === 1 &&
+            item.customer_hidden && !("terms" in item) && !("job_sessions" in item)));
+        const afterCards = await checked(
+            teacher.client.rpc("job_discovery", {
+                p_filters: filters, p_cursor: cards.next_cursor, p_limit: 2,
+            }),
+            "Keep legacy native paging compatible with a compact cursor",
+        );
+        assert.deepEqual(afterCards.items.map(({id}) => id), found.slice(2, 4));
+        assert.ok(afterCards.items.every((item) => item.job_sessions.length === 1 && item.terms));
         const detail = await checked(
             teacher.client.rpc("job_detail", {p_job_id: ids[0]}),
             "Read exact old page-omitted job",

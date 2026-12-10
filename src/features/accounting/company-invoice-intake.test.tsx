@@ -221,6 +221,23 @@ it("uses only current company membership and stages a JSON invoice before submit
   ).toBe(false);
   const confirmation = dialog.getByRole("checkbox", { name: /I checked.*PDF/ });
   await user.click(confirmation);
+  expect(submit).toBeEnabled();
+  fake.uploadDocument.mockRejectedValueOnce(new Error("upload_failed"));
+  await user.upload(
+    dialog.getByLabelText("Invoice PDF"),
+    new File(["A fictional file that failed validation"], "replacement.pdf", {
+      type: "application/pdf",
+    }),
+  );
+  const restore = await dialog.findByRole("button", {
+    name: "Use the previous verified PDF",
+  });
+  expect(submit).toBeDisabled();
+  await user.click(restore);
+  expect(dialog.getByText("original.pdf")).toBeVisible();
+  expect(confirmation).not.toBeChecked();
+  expect(submit).toBeDisabled();
+  await user.click(confirmation);
   await user.click(submit);
   expect(
     await screen.findByText("The invoice was submitted for review."),
@@ -246,6 +263,7 @@ it("uses only current company membership and stages a JSON invoice before submit
       expectedSession: fake.session,
     }),
   );
+  expect(fake.uploadDocument).toHaveBeenCalledTimes(2);
   expect(fake.header).toHaveBeenCalledWith(
     "Authorization",
     "Bearer fictional-company-authorization",

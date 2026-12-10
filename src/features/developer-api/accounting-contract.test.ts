@@ -98,6 +98,39 @@ describe("accounting OpenAPI contracts", () => {
     }
   });
 
+  it("documents bounded literal customer agreement search without replacing the legacy RPC", () => {
+    const page = "/rest/v1/rpc/accounting_customer_claims_page";
+    const legacy = "/rest/v1/rpc/accounting_customer_claims";
+    const agreement = {
+      claim_id: id,
+      job_id: id,
+      organisation_id: id,
+      title: "Fictional 10% assignment",
+      organisation_name: "Fictional company",
+      accepted_charge: "200.03",
+      currency: "AUD",
+    };
+    expect(
+      input(page).safeParse({
+        p_search: "%_!",
+        p_before_at: instant,
+        p_before_id: id,
+        p_limit: 80,
+      }).success,
+    ).toBe(true);
+    expect(input(page).safeParse({ p_limit: 81 }).success).toBe(false);
+    expect(
+      result(page).safeParse({
+        items: [{ ...agreement, accepted_at: instant }],
+        has_more: false,
+      }).success,
+    ).toBe(true);
+    expect(
+      result(page).safeParse({ items: [agreement], has_more: false }).success,
+    ).toBe(false);
+    expect(result(legacy).safeParse([agreement]).success).toBe(true);
+  });
+
   it("describes dated settlement journals, exact reversal totals and the result size limit", () => {
     const path = "/rest/v1/rpc/accounting_settlement_journal";
     expect(

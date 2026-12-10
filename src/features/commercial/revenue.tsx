@@ -23,17 +23,42 @@ import {
 import "./platform-i18n";
 import "./platform.css";
 
-/** Load permitted revenue projections and preserve visibly unknown historical gross amounts. */
-export function RevenuePanel() {
-  const { t, i18n } = useTranslation("platform");
-  const common = useTranslation().t;
+/** Load the detailed report only after the user opens it in the finance overview. */
+export function RevenuePanel({
+  collapsible = false,
+}: {
+  collapsible?: boolean;
+}) {
+  const { t } = useTranslation("platform");
   const { session } = useAuth();
   const actor = session!.user.id;
   const access = useQuery(commissionAccessQuery(actor));
-  const report = useQuery({
-    ...commissionReportQuery(actor),
-    enabled: Boolean(access.data?.can_manage_gross),
-  });
+  const [open, setOpen] = useState(false);
+  if (!access.isSuccess || !access.data.can_manage_gross) return null;
+  if (!collapsible) return <RevenueReport actor={actor} />;
+  return (
+    <details
+      className="panel platform-revenue-disclosure"
+      open={open}
+      onToggle={(event) => setOpen(event.currentTarget.open)}
+    >
+      <summary>{t("revenue")}</summary>
+      {open && <RevenueReport actor={actor} showTitle={false} />}
+    </details>
+  );
+}
+
+/** Show authorised revenue and preserve visibly unknown historical gross amounts. */
+function RevenueReport({
+  actor,
+  showTitle = true,
+}: {
+  actor: string;
+  showTitle?: boolean;
+}) {
+  const { t, i18n } = useTranslation("platform");
+  const common = useTranslation().t;
+  const report = useQuery(commissionReportQuery(actor));
   const [search, setSearch] = useState("");
   const [currency, setCurrency] = useState("");
   const language = i18n.language;
@@ -56,7 +81,6 @@ export function RevenuePanel() {
     }),
     [rows],
   );
-  if (!access.data?.can_manage_gross) return null;
   if (report.isPending) return <Loading />;
   if (report.isError) return <ErrorState retry={() => void report.refetch()} />;
   const activeFilters =
@@ -65,7 +89,7 @@ export function RevenuePanel() {
     <section className="platform-revenue">
       <div className="commercial-section-heading">
         <div>
-          <h2>{t("revenue")}</h2>
+          {showTitle && <h2>{t("revenue")}</h2>}
           <p className="muted commercial-small">{t("revenueHint")}</p>
           {hasAccepted && (
             <p className="muted commercial-small">{t("acceptedImmutable")}</p>

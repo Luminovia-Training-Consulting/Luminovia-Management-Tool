@@ -455,6 +455,9 @@ export default defineConfig(({ mode }) => {
       setupFiles: "./src/test/setup.ts",
       include: ["src/**/*.test.{ts,tsx}"],
       clearMocks: true,
+      // Keep each test file isolated without starting a separate Node process.
+      pool: "threads",
+      isolate: true,
       ...(process.env.CI !== "true" && { maxWorkers: 2 }),
       coverage: {
         provider: "v8",

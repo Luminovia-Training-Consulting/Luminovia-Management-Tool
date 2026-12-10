@@ -72,6 +72,11 @@ const copy = {
     "Die PDF konnte nicht zur Prüfung übernommen werden. Wähle eine gültige Rechnungs-PDF.",
     "The PDF could not be accepted for review. Select a valid invoice PDF.",
   ],
+  retryPdf: ["PDF-Upload erneut versuchen", "Retry PDF upload"],
+  reusePdf: [
+    "Bisherige geprüfte PDF verwenden",
+    "Use the previous verified PDF",
+  ],
   submit: ["Rechnung einreichen", "Submit invoice"],
   submitted: [
     "Die Rechnung wurde zur Prüfung eingereicht.",

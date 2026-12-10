@@ -9,7 +9,7 @@ import { throwPagedReadError } from "../../lib/paged-read";
 
 import {
   accountingAccessSchema,
-  accountingClaimsSchema,
+  accountingClaimPageSchema,
   accountingExportSchema,
   accountingPageSchema,
   accountingReceiptSchema,
@@ -56,23 +56,36 @@ export const accountingAccessQuery = (actor: string) =>
     },
     staleTime: 1000,
   });
-/** Only current gross-finance users request uninvoiced immutable agreements. */
-export const customerClaimsQuery = (actor: string, enabled: boolean) =>
-  queryOptions({
-    queryKey: accountingKeys.customerClaims(actor),
-    queryFn: async ({ signal }) => {
-      const { data, error } = await db()
-        .rpc("accounting_customer_claims")
-        .abortSignal(signal);
-      if (error) throw error;
-      return accountingClaimsSchema.parse(data);
-    },
-    enabled,
-  });
 interface Cursor {
   at: string;
   id: string;
 }
+
+/** Query one abortable search page for the current gross-finance actor. */
+export const customerClaimsQuery = (actor: string, search: string) =>
+  infiniteQueryOptions({
+    queryKey: [...accountingKeys.customerClaims(actor), search],
+    initialPageParam: null as Cursor | null,
+    queryFn: async ({ pageParam, signal }) => {
+      const { data, error, status } = await db()
+        .rpc("accounting_customer_claims_page", {
+          p_search: search,
+          p_before_at: pageParam?.at ?? null,
+          p_before_id: pageParam?.id ?? null,
+          p_limit: 40,
+        })
+        .abortSignal(signal);
+      if (error) throwPagedReadError(error, status);
+      return accountingClaimPageSchema.parse(data);
+    },
+    getNextPageParam: (page) => {
+      const last = page.items.at(-1);
+      return page.has_more && last
+        ? { at: last.accepted_at, id: last.claim_id }
+        : undefined;
+    },
+    staleTime: 10000,
+  });
 function nextInvoiceCursor(page: {
   has_more: boolean;
   items: readonly { id: string; created_at: string }[];

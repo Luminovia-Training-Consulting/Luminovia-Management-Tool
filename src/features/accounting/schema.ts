@@ -149,6 +149,12 @@ export type AccountingInvoice = z.infer<typeof accountingInvoiceSchema>;
 export type AccountingExport = z.infer<typeof accountingExportSchema>;
 export type AccountingSource = AccountingExport["source"];
 export const accountingClaimsSchema = z.array(claimSchema);
+export type AccountingClaim = z.infer<typeof claimSchema>;
+/** A page carries the server's acceptance timestamp for an exact next cursor. */
+export const accountingClaimPageSchema = z.object({
+  items: z.array(claimSchema.extend({ accepted_at: instant })).max(80),
+  has_more: z.boolean(),
+});
 export const accountingReceiptSchema = z.object({ id: uuid });
 
 const issueDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);

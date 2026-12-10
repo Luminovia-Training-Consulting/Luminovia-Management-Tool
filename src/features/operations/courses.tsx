@@ -382,9 +382,9 @@ export function CoursesPage() {
   const { session } = useAuth();
   const actor = session!.user.id;
   const permissions = useQuery(permissionsQuery(actor));
-  const manage = permissions.data?.includes("courses.manage") ?? false;
+  const manage = permissions.data?.includes("courses.manage") === true;
   const canPrepareOffer =
-    manage && (permissions.data?.includes("jobs.manage") ?? false);
+    manage && permissions.data?.includes("jobs.manage") === true;
   const roles = useQuery(userRolesQuery(actor));
   const scopeReady = permissions.isSuccess && roles.isSuccess;
   const canTransferJson =
@@ -400,7 +400,7 @@ export function CoursesPage() {
     roles.data?.length === 1 &&
     !permissions.data?.includes("jobs.manage") &&
     !permissions.data?.includes("organisations.manage");
-  const teachingCourseList = !manage && hasTeachingRole(roles.data);
+  const teachingCourseList = !manage && hasTeachingRole(roles.data) === true;
   // Lecturers use the directories to enrich cards. Course content and access
   // still depend on the authorized runs and templates queries.
   const optionalRunDirectories = teachingCourseList && !companyViewer;
@@ -423,7 +423,11 @@ export function CoursesPage() {
   const [search, setSearch] = useState("");
   const [planningOpen, setPlanningOpen] = useState(false);
   const searchField = useRef<HTMLInputElement>(null);
-  const needle = useDeferredValue(search).trim().toLowerCase();
+  const deferredSearch = useDeferredValue(search);
+  const needle = useMemo(
+    () => deferredSearch.trim().toLowerCase(),
+    [deferredSearch],
+  );
   const [phase, setPhase] = useState<CoursePhaseSelection>("all");
   const [runStatus, setRunStatus] = useState("all");
   const [publishedOffer, setPublishedOffer] = useState<{
@@ -568,9 +572,13 @@ export function CoursesPage() {
     retry: false,
   });
   const waitingForLinkedRun = readLinkedRun && linkedRun.isPending;
-  const linkedRunData = linkedRun.isSuccess
-    ? linkedRun.data.find(({ id }) => id === linkedRunId)
-    : undefined;
+  const linkedRunData = useMemo(
+    () =>
+      linkedRun.isSuccess
+        ? linkedRun.data.find(({ id }) => id === linkedRunId)
+        : undefined,
+    [linkedRun.data, linkedRun.isSuccess, linkedRunId],
+  );
   // A read-only bookmark owns its exact projection. Start the larger
   // directories when the reader returns to the list or opens a planning form.
   const viewingLinkedRun = Boolean(
