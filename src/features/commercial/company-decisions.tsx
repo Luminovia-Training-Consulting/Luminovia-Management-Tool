@@ -76,13 +76,23 @@ export function CompanyDecisions({
       });
       if (error) throw error;
     },
-    onSuccess: async () => {
-      await Promise.all([
-        client.invalidateQueries({ queryKey }),
-        client.invalidateQueries({ queryKey: commissionKeys.requests(actor) }),
-        client.invalidateQueries({ queryKey: commissionKeys.spend(actor) }),
-      ]);
+    onSuccess: async (_result, { decision }) => {
       setRejected(null);
+      const refresh = [client.invalidateQueries({ queryKey })];
+      if (decision === "rejected") {
+        refresh.push(
+          client.invalidateQueries({
+            queryKey: commissionKeys.rejectedLecturers(actor, job),
+          }),
+        );
+        void client.invalidateQueries({
+          queryKey: commissionKeys.requests(actor),
+        });
+        void client.invalidateQueries({
+          queryKey: commissionKeys.spend(actor),
+        });
+      }
+      await Promise.all(refresh);
     },
   });
   if (decisions.isPending) return <p>{t("companyDecisionLoading")}</p>;

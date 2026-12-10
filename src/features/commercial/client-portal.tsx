@@ -163,7 +163,7 @@ function RequestForm({
   organisations: ClientOrganisation[];
   selectedOrganisation: string;
   zone: string;
-  onDone: () => void;
+  onDone: (requestId: string, organisationId: string) => void;
 }) {
   const { t } = useTranslation("platform");
   const { t: common, i18n } = useTranslation();
@@ -316,21 +316,31 @@ function RequestForm({
           p_client_id: retryId,
         })
         .setHeader("Authorization", `Bearer ${dispatch.session.access_token}`);
-      if (error || !data) throw error ?? new Error("unconfirmed");
+      const requestId = parseClientRequestId(data);
+      if (error || !requestId) throw error ?? new Error("unconfirmed");
+      return requestId;
     },
-    onSuccess: async () => {
-      await Promise.all([
-        client.invalidateQueries({ queryKey: commissionKeys.requests(actor) }),
-        client.invalidateQueries({ queryKey: commissionKeys.spend(actor) }),
-      ]);
-      onDone();
+    onSuccess: () => {
+      // The exact receipt opens immediately. Returning to the overview reloads its lists.
+      void client.invalidateQueries({
+        queryKey: commissionKeys.requests(actor),
+        refetchType: "none",
+      });
+      void client.invalidateQueries({
+        queryKey: commissionKeys.spend(actor),
+        refetchType: "none",
+      });
     },
   });
   return (
     <form
       className="platform-request-form"
       noValidate
-      onSubmit={form.handleSubmit((values) => save.mutate(values))}
+      onSubmit={form.handleSubmit((values) =>
+        save.mutate(values, {
+          onSuccess: (requestId) => onDone(requestId, values.organisation),
+        }),
+      )}
     >
       <Field
         id="request-org"
@@ -1278,7 +1288,10 @@ export function ClientPortalPage() {
             organisations={orgs.data}
             selectedOrganisation={organisation}
             zone={profile.data?.time_zone ?? "Europe/Berlin"}
-            onDone={() => setWriting(false)}
+            onDone={(requestId, organisationId) => {
+              setWriting(false);
+              setParams({ company: organisationId, request: requestId });
+            }}
           />
         )}
       </Dialog>

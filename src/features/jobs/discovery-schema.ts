@@ -222,6 +222,13 @@ export const jobDashboardSchema = z.object({
         id: z.uuid(),
         starts_at: instant,
         ends_at: instant,
+        accepted_fee: z
+          .object({ total_amount: z.number(), currency: z.enum(currencyCodes) })
+          .nullable()
+          .optional()
+          .describe(
+            "Current own accepted net fee, including confirmed amendments. Null for company-internal billing.",
+          ),
         job: z.object({
           id: z.uuid(),
           title: z.string(),

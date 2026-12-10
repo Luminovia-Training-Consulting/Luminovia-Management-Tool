@@ -8,6 +8,11 @@ const pairs = {
   personalAssignment: ["Mein Auftrag", "My assignment"],
   assignmentData: ["Meine Auftragsdaten", "My assignment details"],
   assignmentBilling: ["Abrechnung öffnen", "Open billing"],
+  offerDiscussion: ["Fragen zum Angebot", "Questions about the offer"],
+  checkingAvailability: [
+    "Deine Zuordnung und dein Kalender werden geprüft …",
+    "Checking your assignment and calendar …",
+  ],
   lecturer_course: ["Dozierenden-Chat öffnen", "Open lecturer chat"],
   participant_course: ["Teilnehmenden-Chat öffnen", "Open participant chat"],
   unavailable: [

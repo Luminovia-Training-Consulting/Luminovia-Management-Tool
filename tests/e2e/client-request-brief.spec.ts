@@ -124,7 +124,10 @@ test("customer records teaching units, revises the brief, shares scanned bytes a
             })
             .click();
         await expect(dialog).toBeHidden();
-        const card = requests
+        await expect(page).toHaveURL(
+            new RegExp(`/client\\?company=${org}&request=[a-f0-9-]+$`),
+        );
+        const card = page
             .getByRole("article")
             .filter({has: page.getByRole("heading", {name: title, exact: true})});
         await card

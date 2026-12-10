@@ -765,6 +765,7 @@ export function JobDiscovery() {
                   job={job}
                   index={index}
                   trainingBlock={trainingByJob.get(job.id)}
+                  marketplaceSearch={search}
                 />
               ))}
             </div>

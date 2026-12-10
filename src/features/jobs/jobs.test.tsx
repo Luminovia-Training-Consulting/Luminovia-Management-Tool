@@ -15,6 +15,7 @@ import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import i18n from "../../lib/i18n";
+import { portalInternalEdition } from "../../lib/installation-brand";
 import { JobDetail } from "./jobs";
 import { JobDiscovery } from "./discovery";
 import {
@@ -96,6 +97,7 @@ function setup(
   > = {},
   roles = ["lecturer"],
   permissions: string[] = [],
+  prepare?: (client: QueryClient) => void,
 ) {
   const offer = { ...job, ...overrides };
   const client = new QueryClient({
@@ -154,20 +156,147 @@ function setup(
       calendarAssignmentsQuery("lecturer-a", offered.window).queryKey,
       [],
     );
+  prepare?.(client);
   render(
     <QueryClientProvider client={client}>
       <MemoryRouter initialEntries={[route]}>
         <Routes>
-          <Route
-            path={list ? "/jobs" : "/jobs/:id"}
-            element={list ? <JobDiscovery /> : <JobDetail />}
-          />
+          <Route path="/jobs" element={<JobDiscovery />} />
+          <Route path="/jobs/:id" element={<JobDetail />} />
         </Routes>
       </MemoryRouter>
     </QueryClientProvider>,
   );
   return client;
 }
+
+it("returns from an offer to the same committed marketplace filters", async () => {
+  const route = "/jobs?q=Python&currency=EUR&delivery=online";
+  const client = setup(route, true);
+  const user = userEvent.setup();
+  await user.click(screen.getByRole("link", { name: job.title }));
+  const back = await screen.findByRole("link", { name: /zurück/i });
+  expect(back).toHaveAttribute("href", route);
+  await user.click(back);
+  expect(
+    await screen.findByRole("searchbox", { name: "Suchtext" }),
+  ).toHaveValue("Python");
+  expect(screen.getByRole("link", { name: job.title })).toBeVisible();
+  client.clear();
+});
+
+it("checks the calendar during the exact eligibility reads while keeping the claim gated", async () => {
+  let releaseAllocation = () => {};
+  let releaseImport = () => {};
+  let releaseCalendar = () => {};
+  const allocation = new Promise((resolve) => {
+    releaseAllocation = () => resolve({ data: null, error: null });
+  });
+  const imported = new Promise((resolve) => {
+    releaseImport = () => resolve({ data: null, error: null });
+  });
+  const calendar = new Promise((resolve) => {
+    releaseCalendar = () => resolve({ data: [], error: null });
+  });
+  const exact = {
+    select: () => exact,
+    is: () => exact,
+    eq: () => exact,
+    abortSignal: () => exact,
+    maybeSingle: vi.fn(() => allocation),
+  };
+  const intervals = {
+    select: () => intervals,
+    eq: () => intervals,
+    lt: () => intervals,
+    gt: () => intervals,
+    is: () => intervals,
+    order: () => intervals,
+    range: () => intervals,
+    abortSignal: vi.fn(() => calendar),
+  };
+  from.mockImplementation((table: string) => {
+    if (table === "job_claims") return exact;
+    if (table === "assignment_sessions") return intervals;
+  });
+  rpc.mockImplementation((name: string) => ({
+    abortSignal: () =>
+      name === "training_block_review"
+        ? imported
+        : Promise.resolve({ data: [], error: null }),
+  }));
+  const client = setup("/jobs/job-a", false, {}, ["lecturer"], [], (cache) => {
+    const window = jobSessionWindow(job.job_sessions)!.window;
+    for (const queryKey of [
+      ownJobClaimQuery("lecturer-a", job.id).queryKey,
+      calendarAssignmentsQuery("lecturer-a", window).queryKey,
+      ["training-blocks", "review", "lecturer-a", job.id],
+    ])
+      cache.removeQueries({ queryKey, exact: true });
+  });
+  // Unlike the old waterfall, all reads have started before any can finish.
+  await waitFor(() => expect(intervals.abortSignal).toHaveBeenCalledOnce());
+  expect(exact.maybeSingle).toHaveBeenCalledOnce();
+  if (portalInternalEdition)
+    expect(rpc).toHaveBeenCalledWith("training_block_review", {
+      p_job_id: job.id,
+    });
+  await act(async () => releaseImport());
+  const claim = await screen.findByRole("button", {
+    name: "Auftrag übernehmen",
+  });
+  await userEvent.click(
+    screen.getByRole("checkbox", { name: "Konditionen akzeptieren" }),
+  );
+  const progress = screen.getByText(
+    /Zuordnung und dein Kalender werden geprüft/,
+  );
+  expect(progress).toBeVisible();
+  expect(claim).toBeDisabled();
+  await act(async () => releaseCalendar());
+  expect(progress).toBeVisible();
+  expect(claim).toBeDisabled();
+  await act(async () => releaseAllocation());
+  await waitFor(() => expect(claim).toBeEnabled());
+  expect(progress).not.toBeInTheDocument();
+  expect(rpc).not.toHaveBeenCalledWith("claim_job", expect.anything());
+  client.clear();
+});
+
+it("starts offer discussion reads on opening and keeps the draft after closing", async () => {
+  rpc.mockImplementation((name: string) => ({
+    abortSignal: async () => ({
+      data:
+        name === "comment_context"
+          ? { can_post: true, can_moderate: false }
+          : [],
+      error: null,
+    }),
+  }));
+  const client = setup();
+  const user = userEvent.setup();
+  const summary = screen.getByText("Fragen zum Angebot");
+  const scope = { p_kind: "job", p_id: job.id };
+  expect(rpc).not.toHaveBeenCalledWith("comment_context", scope);
+  expect(rpc).not.toHaveBeenCalledWith(
+    "resource_comments",
+    expect.objectContaining(scope),
+  );
+  await user.click(summary);
+  const draft = await screen.findByRole("textbox", { name: "Dein Kommentar" });
+  await user.type(draft, "Fiktive Rückfrage");
+  expect(rpc).toHaveBeenCalledWith("comment_context", scope);
+  expect(rpc).toHaveBeenCalledWith(
+    "resource_comments",
+    expect.objectContaining(scope),
+  );
+  await user.click(summary);
+  expect(draft).not.toBeVisible();
+  await user.click(summary);
+  expect(draft).toBeVisible();
+  expect(draft).toHaveValue("Fiktive Rückfrage");
+  client.clear();
+});
 
 it.each([1, 2])(
   "shows a separate delivery period only when it summarizes multiple dates (%i)",

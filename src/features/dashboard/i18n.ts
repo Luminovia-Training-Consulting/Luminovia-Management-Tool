@@ -131,6 +131,7 @@ const pairs: Record<string, [string, string]> = {
     "Alle freigegebenen Kursunterlagen öffnen",
     "Open all shared course materials",
   ],
+  openTeachingCourse: ["Kurs ansehen", "View course"],
   moreJobDocuments: [
     "Weitere Auftragsunterlagen öffnen",
     "Open remaining assignment files",

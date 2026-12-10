@@ -113,3 +113,16 @@ export const invoiceHistoryOverviewSchema = z.strictObject({
     )
     .max(currencyCodes.length * 12),
 });
+
+/** Only CSV source fields are returned. Keep the original amount as decimal text. */
+export const financeEarningsExportSchema = z.array(
+  z.strictObject({
+    title: z.string(),
+    lecturer_name: z.string(),
+    customer_name: z.string(),
+    starts_at: retainedInstant.nullable(),
+    total_amount: z.string().regex(/^-?[0-9]+(\.[0-9]+)?$/),
+    currency,
+    stage: z.enum(["expected", "review", "completed", "invoiced", "paid"]),
+  }),
+);

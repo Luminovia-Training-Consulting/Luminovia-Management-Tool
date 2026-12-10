@@ -42,6 +42,7 @@ const state = vi.hoisted(() => ({
   upload: vi.fn(),
   download: vi.fn(),
   exportCsv: vi.fn(),
+  getSession: vi.fn(),
 }));
 const authFixture = vi.hoisted(() => ({
   user: { id: "fictional-lecturer" },
@@ -55,9 +56,7 @@ const authFixture = vi.hoisted(() => ({
 vi.mock("../../lib/supabase", () => ({
   db: () => ({
     rpc: state.rpc,
-    auth: {
-      getSession: async () => ({ data: { session: authFixture }, error: null }),
-    },
+    auth: { getSession: state.getSession },
   }),
 }));
 vi.mock("../auth/auth-context", () => ({
@@ -163,6 +162,10 @@ beforeEach(async () => {
   });
   state.download.mockReset().mockResolvedValue(undefined);
   state.exportCsv.mockReset();
+  state.getSession.mockReset().mockResolvedValue({
+    data: { session: authFixture },
+    error: null,
+  });
   state.rpc.mockImplementation((name: string, payload?: unknown) => {
     if (name === "commercial_access")
       return Promise.resolve({ data: access, error: null });
@@ -177,6 +180,31 @@ beforeEach(async () => {
       });
     if (name === "finance_earnings")
       return Promise.resolve({ data: earnings, error: earningsReadError });
+    if (name === "finance_earnings_export")
+      return {
+        abortSignal: async () => ({
+          data: earnings.map(
+            ({
+              title,
+              lecturer_name,
+              customer_name,
+              starts_at,
+              total_amount,
+              currency,
+              stage,
+            }) => ({
+              title,
+              lecturer_name,
+              customer_name,
+              starts_at,
+              total_amount: Number(total_amount).toFixed(2),
+              currency,
+              stage,
+            }),
+          ),
+          error: earningsReadError,
+        }),
+      };
     // The lazy outlook read must not consume a mocked response for a finance write.
     if (name === "finance_forecast") {
       const { p_from, p_until, p_pipeline_probability } = payload as {
@@ -731,6 +759,107 @@ it("limits mounted invoices while searches and exports span the REST response ca
     expect.arrayContaining([expect.arrayContaining(["FICT-INVOICE-1001"])]),
   );
   expect(state.exportCsv.mock.calls[1][1]).toHaveLength(1_002);
+});
+
+it("prepares the complete earnings CSV only when the user requests it", async () => {
+  earnings = Array.from({ length: 1201 }, (_, index) => ({
+    ...earning(`export-${index + 1}`),
+    total_amount: 120.09,
+    currency: "CHF",
+  }));
+  view(["/finance/exports"]);
+  await screen.findByRole("heading", { name: "Rechnungsliste" });
+  expect(calls("finance_earnings")).toHaveLength(0);
+  expect(calls("finance_earnings_export")).toHaveLength(0);
+  await userEvent.click(
+    screen.getByRole("button", { name: "Honorare als CSV" }),
+  );
+  await waitFor(() => expect(state.exportCsv).toHaveBeenCalledOnce());
+  expect(calls("finance_earnings")).toHaveLength(0);
+  expect(calls("finance_earnings_export")).toEqual([
+    ["finance_earnings_export", { p_all: false }],
+  ]);
+  const [name, rows] = state.exportCsv.mock.calls[0];
+  expect(name).toBe("luminovia-earnings.csv");
+  expect(rows).toHaveLength(1202);
+  expect(rows.at(-1)).toEqual(
+    expect.arrayContaining(["Fictional course export-1201", "120.09", "CHF"]),
+  );
+});
+
+function deferEarningsExport() {
+  const prior = state.rpc.getMockImplementation()!;
+  let signal: AbortSignal | undefined;
+  let release!: () => void;
+  const response = new Promise((resolve) => {
+    release = () =>
+      resolve({
+        data: [
+          {
+            title: "Fictional pending export receipt",
+            lecturer_name: "Fictional Rowan",
+            customer_name: "Fictional training customer",
+            starts_at: "2030-05-06T08:00:00Z",
+            total_amount: "120.09",
+            currency: "EUR",
+            stage: "completed",
+          },
+        ],
+        error: null,
+      });
+  });
+  state.rpc.mockImplementation((name: string, args: unknown) =>
+    name === "finance_earnings_export"
+      ? {
+          abortSignal: (current: AbortSignal) => {
+            signal = current;
+            return response;
+          },
+        }
+      : prior(name, args),
+  );
+  return { signal: () => signal, release };
+}
+
+it("does not deliver earnings after a native session changes during the read", async () => {
+  const pending = deferEarningsExport();
+  view(["/finance/exports"]);
+  await userEvent.click(
+    await screen.findByRole("button", { name: "Honorare als CSV" }),
+  );
+  await waitFor(() => expect(pending.signal()).toBeDefined());
+  state.getSession.mockResolvedValue({
+    data: {
+      session: {
+        ...authFixture,
+        access_token: `header.${btoa(
+          JSON.stringify({
+            session_id: "36b7b302-bb4d-45d7-be45-b11d880be210",
+            aal: "aal1",
+          }),
+        )}.fixture`,
+      },
+    },
+    error: null,
+  });
+  await act(async () => pending.release());
+  expect(
+    await screen.findByText(/Honorarexport konnte nicht abgeschlossen werden/),
+  ).toBeVisible();
+  expect(state.exportCsv).not.toHaveBeenCalled();
+});
+
+it("aborts an in-progress earnings export when leaving the route", async () => {
+  const pending = deferEarningsExport();
+  view(["/finance/exports"]);
+  await userEvent.click(
+    await screen.findByRole("button", { name: "Honorare als CSV" }),
+  );
+  await waitFor(() => expect(pending.signal()).toBeDefined());
+  cleanup();
+  expect(pending.signal()?.aborted).toBe(true);
+  await act(async () => pending.release());
+  expect(state.exportCsv).not.toHaveBeenCalled();
 });
 
 it("keeps invoice search and recovery visible when advanced filters are closed", async () => {

@@ -57,6 +57,7 @@ const invoice = {
   credit_note_reference: null,
 };
 const lookup = "/rest/v1/rpc/accounting_invoices";
+const search = "/rest/v1/rpc/accounting_invoice_search";
 const register = "/rest/v1/rpc/register_customer_invoice";
 const create = "/rest/v1/rpc/create_accounting_export";
 const reverse = "/rest/v1/rpc/reverse_customer_invoice_payment";
@@ -76,6 +77,29 @@ const result = (path: keyof typeof accountingPaths) =>
   );
 
 describe("accounting OpenAPI contracts", () => {
+  it("binds the literal search and stable cursor to an explicit current accounting scope", () => {
+    expect(
+      input(search).safeParse({
+        p_source: "company",
+        p_search: "%_",
+        p_before_at: instant,
+        p_before_id: id,
+      }).success,
+    ).toBe(true);
+    expect(input(search).safeParse({ p_search: "%_" }).success).toBe(false);
+    expect(
+      input(search).safeParse({
+        p_source: "company",
+        p_search: "a".repeat(101),
+      }).success,
+    ).toBe(false);
+    expect(
+      result(search).safeParse({
+        items: [{ ...invoice, created_at: instant }],
+        has_more: false,
+      }).success,
+    ).toBe(true);
+  });
   it("publishes the same scoped operations in the internal download and explorer", () => {
     const internalExplorer = portalOpenApi(base, false);
     const internalDownload = portalOpenApi(base, true);

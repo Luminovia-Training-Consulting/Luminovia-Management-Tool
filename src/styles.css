@@ -3897,6 +3897,17 @@ tr + tr td {
   flex-shrink: 0;
 }
 
+/* Direct heading actions can fill a row and wrap without extending past it. */
+.page-heading > .button {
+  min-inline-size: 0;
+  max-inline-size: 100%;
+  overflow-wrap: anywhere;
+}
+
+.page-heading > .button > svg {
+  flex-shrink: 0;
+}
+
 .page-heading h1 {
   line-height: 1.2;
   overflow-wrap: anywhere;

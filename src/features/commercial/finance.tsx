@@ -96,6 +96,7 @@ import {
   MyInvoiceSeries,
 } from "./invoice-series";
 import { FinanceTrendChart } from "./finance-trend";
+import { FinanceEarningsExport } from "./finance-earnings-export";
 import { InvoiceLabels } from "./invoice-labels";
 import { RevenuePanel } from "./revenue";
 import { CompanyFinanceReviews } from "./company-finance-reviews";
@@ -1237,7 +1238,7 @@ export function FinancePage({
   const effectiveAll = manager;
   const earnings = useQuery({
     ...earningsQuery(actor, effectiveAll),
-    enabled: mayRead && !linkedRecord,
+    enabled: mayRead && !linkedRecord && !exportsOnly,
   });
   const exactInvoice = useQuery({
     ...invoiceRecordQuery(actor, effectiveAll, linkedInvoice ?? ""),
@@ -1640,45 +1641,12 @@ export function FinancePage({
             />
           </Suspense>
         )}
-        {earnings.isError ? (
-          <ErrorState retry={() => void earnings.refetch()} />
-        ) : earnings.isSuccess ? (
-          <div>
-            <Button
-              variant="secondary"
-              disabled={!online || !earnings.data.length}
-              onClick={() =>
-                downloadCsv("luminovia-earnings.csv", [
-                  [
-                    t("assignment"),
-                    t("lecturer"),
-                    t("client"),
-                    t("dates"),
-                    t("total"),
-                    "ISO 4217",
-                    t("status"),
-                  ],
-                  ...earnings.data.map((row) => [
-                    row.title,
-                    row.lecturer_name,
-                    row.customer_name,
-                    row.starts_at,
-                    row.total_amount,
-                    row.currency,
-                    row.stage === "review"
-                      ? t("invoiceReviewStage")
-                      : t(row.stage),
-                  ]),
-                ])
-              }
-            >
-              <Download size={16} />
-              {t("exportEarnings")}
-            </Button>
-          </div>
-        ) : (
-          <Loading />
-        )}
+        <FinanceEarningsExport
+          key={`${actor}:${boundary}:${effectiveAll}`}
+          actor={actor}
+          boundary={boundary}
+          all={effectiveAll}
+        />
         <div className="section-stack">
           <h3>{t("invoiceListExportTitle")}</h3>
           {invoiceFilters}

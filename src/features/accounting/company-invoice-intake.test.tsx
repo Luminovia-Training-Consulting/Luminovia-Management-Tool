@@ -473,6 +473,8 @@ it("lets narrow management download the pinned PDF and approve the reviewed amou
     await screen.findByRole("button", { name: "Review invoice INV-1" }),
   );
   const dialog = within(screen.getByRole("dialog"));
+  expect(dialog.getByText("original.pdf")).toBeVisible();
+  expect(fake.downloadDocument).not.toHaveBeenCalled();
   await user.click(
     dialog.getByRole("button", { name: "Download invoice PDF" }),
   );
@@ -518,9 +520,86 @@ it("lets narrow management download the pinned PDF and approve the reviewed amou
     p_before_id: null,
   });
   expect(
+    fake.rpc.mock.calls.filter(([name]) => name === "company_invoice_intakes"),
+  ).toHaveLength(1);
+  expect(
+    screen.queryByRole("button", { name: "Review invoice INV-1" }),
+  ).not.toBeInTheDocument();
+  expect(
     fake.rpc.mock.calls.some(([name]) => name === "accounting_invoices"),
   ).toBe(false);
 });
+
+it.each([
+  { view: "pending", keepRejected: false },
+  { view: "", keepRejected: true },
+])(
+  "shows the committed rejection in the $view queue and keeps its continuation",
+  async ({ view, keepRejected }) => {
+    const older = { ...row, id: invoice, number: "INV-OLDER" };
+    let pageReads = 0;
+    fake.rpc.mockImplementation(
+      (name: string, args?: { p_before_id?: string | null }) => {
+        if (name === "accounting_access")
+          return binding({ can_review_company_invoice_intakes: true });
+        if (name === "review_company_invoice_intake")
+          return binding({
+            ...row,
+            status: "rejected",
+            version: 4,
+            review_reason: "This PDF does not match the invoice.",
+            document_id: null,
+            document_version_id: null,
+            pdf_name: null,
+          });
+        pageReads += 1;
+        return args?.p_before_id
+          ? intakePage([older])
+          : binding({
+              items: [row],
+              next_cursor: { submitted_at: row.submitted_at, id: row.id },
+            });
+      },
+    );
+    const user = userEvent.setup();
+    renderWorkflow("review");
+    const status = await screen.findByRole("combobox", {
+      name: "Review status",
+    });
+    if (view === "") await user.selectOptions(status, view);
+    const open = await screen.findByRole("button", {
+      name: "Review invoice INV-1",
+    });
+    const before = pageReads;
+    await user.click(open);
+    const dialog = within(screen.getByRole("dialog"));
+    await user.type(
+      dialog.getByLabelText("Explanation", { exact: true }),
+      "This PDF does not match the invoice.",
+    );
+    await user.click(dialog.getByRole("button", { name: "Reject submission" }));
+    expect(
+      await screen.findByText("The submission was rejected."),
+    ).toBeVisible();
+    expect(open).not.toBeInTheDocument();
+    expect(pageReads).toBe(before);
+    if (keepRejected) {
+      expect(
+        screen.getByText("This PDF does not match the invoice."),
+      ).toBeVisible();
+      expect(
+        screen.queryByRole("button", { name: "Download invoice PDF" }),
+      ).not.toBeInTheDocument();
+    }
+    await user.click(
+      screen.getByRole("button", { name: "Load more submissions" }),
+    );
+    expect(
+      await screen.findByRole("heading", { name: older.number }),
+    ).toBeVisible();
+    expect(pageReads).toBe(before + 1);
+  },
+);
 
 it("does not fetch the queue when the server denies the narrower review capability", async () => {
   fake.rpc.mockImplementation(() =>

@@ -138,6 +138,18 @@ export const accountingPaths = {
     }),
     accountingPageSchema,
   ),
+  "/rest/v1/rpc/accounting_invoice_search": accountingOperation(
+    "accounting_invoice_search",
+    "Searches invoices in the same scope as accounting_invoices before building the page. The term matches the literal invoice number or, for a customer invoice, the company name. Use the same source and search with both cursor fields for subsequent pages.",
+    z.strictObject({
+      p_source: accountingRequestSourceSchema,
+      p_search: z.string().trim().max(100).default(""),
+      p_before_at: instant.nullable().optional(),
+      p_before_id: id.nullable().optional(),
+      p_limit: z.int().min(1).max(100).default(40),
+    }),
+    accountingPageSchema,
+  ),
   "/rest/v1/rpc/accounting_export": accountingOperation(
     "accounting_export",
     "Reads an immutable export created by the current account. Every source invoice and the original disclosure level must still be authorised.",

@@ -267,6 +267,14 @@ const pairs: Record<string, [string, string]> = {
     "This review request is currently unavailable.",
   ],
   exportEarnings: ["Honorare als CSV", "Export earnings CSV"],
+  earningsExportLoading: [
+    "Honorarexport wird vorbereitet",
+    "Preparing earnings export",
+  ],
+  earningsExportFailed: [
+    "Der Honorarexport konnte nicht abgeschlossen werden. Versuche es erneut.",
+    "The earnings export could not be completed. Try again.",
+  ],
   exportInvoices: ["Rechnungen als CSV", "Export invoices CSV"],
   financeReportExports: [
     "Finanzberichte exportieren",

@@ -11,7 +11,7 @@ import {
   installationBrand,
   portalInternalEdition,
 } from "../../lib/installation-brand";
-import { lazy, Suspense, useEffect, useMemo, useState } from "react";
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { z } from "zod";
 import {
   useInfiniteQuery,
@@ -489,6 +489,16 @@ function CustomerInvoiceForm({
  * and rechecks its current outstanding balance before committing. */
 type PaymentInvoice = Pick<AccountingInvoice, "id" | "number" | "payments">;
 
+/** Normalize ordinary whole amounts and decimal comma inputs without rounding. */
+function paymentDecimal(input: string) {
+  const parsed = /^(0|[1-9][0-9]{0,9})(?:[.,]([0-9]{1,2}))?$/.exec(
+    input.trim(),
+  );
+  if (!parsed) return undefined;
+  const [, whole, decimal = ""] = parsed;
+  return accountingDecimal.safeParse(`${whole}.${decimal.padEnd(2, "0")}`).data;
+}
+
 function CustomerPaymentForm({
   invoice,
   actor,
@@ -537,9 +547,7 @@ function CustomerPaymentForm({
         payload.p_reason = explanation;
       } else {
         const instant = zonedInstant(at, "UTC");
-        const decimal = accountingDecimal.safeParse(
-          amount.trim().replace(",", "."),
-        ).data;
+        const decimal = paymentDecimal(amount);
         const cents = decimal ? accountingCents(decimal) : 0n;
         if (
           !instant ||
@@ -589,6 +597,7 @@ function CustomerPaymentForm({
     return <Loading />;
   if (settlement.isError || !result?.can_manage)
     return <ErrorState retry={() => void settlement.refetch()} />;
+  const currentBalance = accountingCents(result.outstanding_total);
   return (
     <div>
       <p className="accounting-payment-summary">
@@ -625,11 +634,22 @@ function CustomerPaymentForm({
                       id="customer-payment-amount"
                       value={amount}
                       inputMode="decimal"
-                      pattern="(0|[1-9][0-9]{0,9})[.,][0-9]{2}"
+                      pattern="(0|[1-9][0-9]{0,9})([.,][0-9]{1,2})?"
                       required
                       disabled={busy}
                       onChange={(event) => setAmount(event.target.value)}
                     />
+                    {currentBalance > 0n &&
+                      currentBalance <= remainingReceipt && (
+                        <Button
+                          type="button"
+                          variant="secondary"
+                          disabled={busy}
+                          onClick={() => setAmount(result.outstanding_total)}
+                        >
+                          {t("useOutstandingAmount")}
+                        </Button>
+                      )}
                   </Field>
                   <Field id="customer-payment-at" label={t("paymentAt")}>
                     <input
@@ -811,6 +831,16 @@ export function AccountingPage({
   // the same account has fetched platform finance data in another route.
   const requestSource = scope === "company" ? "company" : source;
   const sourceAllowed = access.isSuccess && sources.includes(source);
+  const [invoiceSearch, setInvoiceSearch] = useState("");
+  const [appliedSearch, setAppliedSearch] = useState("");
+  const searchInput = invoiceSearch.trim();
+  const searchPending = appliedSearch !== searchInput;
+  const searchField = useRef<HTMLInputElement>(null);
+  // Keep the search window and cursor bound to the committed term.
+  useEffect(() => {
+    const timer = window.setTimeout(() => setAppliedSearch(searchInput), 250);
+    return () => window.clearTimeout(timer);
+  }, [searchInput]);
   const [selected, setSelected] = useState<string[]>([]);
   const [register, setRegister] = useState(false);
   const [registerPending, setRegisterPending] = useState(false);
@@ -836,16 +866,21 @@ export function AccountingPage({
   const [downloadFailed, setDownloadFailed] = useState(false);
   const [denied, setDenied] = useState(false);
   const invoices = useInfiniteQuery({
-    ...accountingInvoicesQuery(actor, requestSource),
-    enabled: sourceAllowed && !requestedInvoice,
+    ...accountingInvoicesQuery(actor, requestSource, appliedSearch),
+    enabled: sourceAllowed && !requestedInvoice && !searchPending,
   });
   const retryNext = canRetryNextPage(invoices);
   const invoicesFailed = invoices.isError && !retryNext;
   const invoicesDenied =
-    !requestedInvoice && isDatabasePermissionDenied(invoices.error);
+    sourceAllowed &&
+    !requestedInvoice &&
+    !searchPending &&
+    isDatabasePermissionDenied(invoices.error);
   if (invoicesDenied && !denied) setDenied(true);
   const pages =
-    sourceAllowed && !invoicesFailed ? invoices.data?.pages : undefined;
+    sourceAllowed && !invoicesFailed && !searchPending
+      ? invoices.data?.pages
+      : undefined;
   const rows = useMemo(() => mergeCursorItems(pages), [pages]);
   const loadNextPage = () =>
     void invoices.fetchNextPage({ cancelRefetch: false });
@@ -1102,15 +1137,59 @@ export function AccountingPage({
           </p>
         </Notice>
       )}
-      <div className="accounting-grid">
+      {!requestedInvoice && sourceAllowed && (
+        <div className="accounting-invoice-filter">
+          <Field
+            id="accounting-invoice-search"
+            label={t(
+              source === "customer"
+                ? "searchCustomerInvoices"
+                : "searchInvoices",
+            )}
+          >
+            <input
+              ref={searchField}
+              id="accounting-invoice-search"
+              type="search"
+              maxLength={100}
+              value={invoiceSearch}
+              onChange={(event) => setInvoiceSearch(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key === "Enter") setAppliedSearch(searchInput);
+              }}
+            />
+          </Field>
+          {invoiceSearch && (
+            <Button
+              type="button"
+              variant="secondary"
+              onClick={() => {
+                setInvoiceSearch("");
+                setAppliedSearch("");
+                searchField.current?.focus();
+              }}
+            >
+              {t("clearInvoiceSearch")}
+            </Button>
+          )}
+        </div>
+      )}
+      <div
+        className="accounting-grid"
+        aria-busy={
+          !requestedInvoice &&
+          sourceAllowed &&
+          (searchPending || invoices.isPending)
+        }
+      >
         {requestedInvoice ? null : !sourceAllowed ? (
           <ErrorState retry={() => void access.refetch()} />
-        ) : invoices.isPending ? (
+        ) : searchPending || invoices.isPending ? (
           <Loading />
         ) : invoicesFailed ? (
           <ErrorState retry={() => void invoices.refetch()} />
         ) : !rows.length ? (
-          <p>{t("empty")}</p>
+          <p>{t(appliedSearch ? "emptyInvoiceSearch" : "empty")}</p>
         ) : (
           rows.map((i) => (
             <article className="accounting-card" key={i.id}>
@@ -1233,6 +1312,7 @@ export function AccountingPage({
       </div>
       {!requestedInvoice &&
         sourceAllowed &&
+        !searchPending &&
         (retryNext ? (
           <NextPageError
             retry={loadNextPage}

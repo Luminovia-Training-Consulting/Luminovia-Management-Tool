@@ -249,6 +249,10 @@ test("client full-fee request becomes a net-only lecturer assignment with immuta
         await expect(
             request.getByText("Eingereicht", {exact: true}),
         ).toBeVisible();
+        await expect(page).toHaveURL(
+            new RegExp(`/client\\?company=${org.data!.id}&request=[a-f0-9-]+$`),
+        );
+        await page.getByRole("button", {name: "Alle Anfragen anzeigen"}).click();
         const requestList = page.getByRole("region", {name: "Kursanfragen"});
         const requestFilters = requestList.locator(".company-request-tools summary");
         await requestFilters.click();

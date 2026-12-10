@@ -59,6 +59,7 @@ const companies = [
   { id: "4c022cca-fe1a-4472-b4b2-fad7408cb5a2", name: "Fiktive Akademie" },
   { id: "622e5b34-4ed1-420b-be28-530be8e9fdb9", name: "Fiktives Lernteam" },
 ];
+const createdRequestId = "1b21da2f-8412-4c02-9494-83d6480fbd22";
 let queryClient: QueryClient;
 
 function response(data: unknown) {
@@ -101,7 +102,7 @@ beforeEach(async () => {
           members: [{ id: "lecturer", display_name: "Testperson" }],
         });
       case "create_client_request_with_brief":
-        return response("request");
+        return response(createdRequestId);
       default:
         return response([]);
     }
@@ -336,7 +337,7 @@ it.each(["ac335df0-065b-40cb-82da-55213ab642b0", "invalid-company"])(
   },
 );
 
-it("starts from the selected company and submits the entered rate and currency", async () => {
+it("saves the entered rate for the selected company and opens the exact request despite list filters", async () => {
   const user = userEvent.setup();
   openPortal();
   const requests = within(
@@ -345,6 +346,10 @@ it("starts from the selected company and submits the entered rate and currency",
   expect(
     requests.getByRole("searchbox", { name: "Anfragen suchen" }),
   ).toBeVisible();
+  await user.type(
+    requests.getByRole("searchbox", { name: "Anfragen suchen" }),
+    "Anderer Kurs",
+  );
   const filter = requests.getByText("Filter", { exact: true });
   expect(filter.closest("details")).not.toHaveAttribute("open");
   await user.click(filter);
@@ -394,19 +399,33 @@ it("starts from the selected company and submits the entered rate and currency",
 
   let finish!: () => void;
   const receipt = new Promise((resolve) => {
-    finish = () => resolve({ data: "request", error: null });
+    finish = () => resolve({ data: createdRequestId, error: null });
   });
   const defaults = mock.rpc.getMockImplementation();
-  mock.rpc.mockImplementation((name, args) =>
-    name === "create_client_request_with_brief"
-      ? Object.assign(receipt, {
-          setHeader: (name: string, value: string) => {
-            mock.setHeader(name, value);
-            return receipt;
-          },
-        })
-      : defaults?.(name, args),
-  );
+  mock.rpc.mockImplementation((name, args) => {
+    if (name === "create_client_request_with_brief") {
+      return Object.assign(receipt, {
+        setHeader: (name: string, value: string) => {
+          mock.setHeader(name, value);
+          return receipt;
+        },
+      });
+    }
+    if (name === "client_requests" && args?.p_request_id === createdRequestId) {
+      return response([
+        {
+          ...linkedEnquiry,
+          id: createdRequestId,
+          organisation_id: companies[1].id,
+          organisation_name: companies[1].name,
+          title: "Fiktiver Python-Kurs",
+          status: "submitted",
+          job_id: null,
+        },
+      ]);
+    }
+    return defaults?.(name, args);
+  });
   await user.click(submit);
   await waitFor(() =>
     expect(mock.rpc).toHaveBeenCalledWith(
@@ -431,10 +450,24 @@ it("starts from the selected company and submits the entered rate and currency",
   );
   await user.keyboard("{Escape}");
   expect(screen.getByRole("dialog")).toBeVisible();
+  const callsBeforeReceipt = mock.rpc.mock.calls.length;
   await act(async () => finish());
   await waitFor(() =>
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument(),
   );
+  expect(
+    await screen.findByRole("heading", { name: "Fiktiver Python-Kurs" }),
+  ).toBeVisible();
+  expect(screen.getByText("Eingereicht")).toBeVisible();
+  expect(
+    screen.getByRole("button", { name: "Alle Anfragen anzeigen" }),
+  ).toBeVisible();
+  expect(mock.rpc.mock.calls.slice(callsBeforeReceipt)).toEqual([
+    [
+      "client_requests",
+      { p_organisation_id: companies[1].id, p_request_id: createdRequestId },
+    ],
+  ]);
 });
 
 it("requires a company choice across memberships and omits pricing for company-only teaching", async () => {

@@ -192,7 +192,14 @@ function TeachingCourseContext({
           })}
         </p>
       )}
-      <Link to={materials}>{t("openCourseMaterials")}</Link>
+      <div className="page-actions">
+        <Link to={`/courses?run=${session.course_run_id}`}>
+          {t("openTeachingCourse")}
+        </Link>
+        {session.course_materials_available !== false && (
+          <Link to={materials}>{t("openCourseMaterials")}</Link>
+        )}
+      </div>
     </div>
   );
 }
@@ -247,6 +254,9 @@ export function TeachingDayWidget({
       : Infinity,
     refreshDay,
   );
+  // Keep the chronological sessions. Files and the private checklist belong
+  // to the accepted assignment and only need one instance in the day's list.
+  const displayedClaims = new Set<string>();
   return (
     <section
       className="panel dashboard-widget dashboard-teaching-day"
@@ -278,6 +288,8 @@ export function TeachingDayWidget({
           ) : (
             <ol className="dashboard-preview-list teaching-day-sessions">
               {query.data.sessions.map((session) => {
+                const firstForClaim = !displayedClaims.has(session.claim_id);
+                displayedClaims.add(session.claim_id);
                 const link =
                   session.delivery_type === "online"
                     ? teachingLink(session.location)
@@ -306,34 +318,38 @@ export function TeachingDayWidget({
                     ) : (
                       session.location && <p>{session.location}</p>
                     )}
-                    <TeachingCourseContext session={session} />
-                    <h3>{t("courseDocuments")}</h3>
-                    {session.documents.length ? (
-                      <ul>
-                        {session.documents.map((file) => (
-                          <li key={file.id}>
-                            <strong>{file.name}</strong>
-                            <DownloadButton
-                              kind="document"
-                              id={file.id}
-                              name={file.name}
-                              label={t("learning:materialDownload", {
-                                name: file.name,
-                              })}
-                            />
-                          </li>
-                        ))}
-                      </ul>
-                    ) : (
-                      <p className="muted">{t("noCourseDocuments")}</p>
+                    {firstForClaim && (
+                      <>
+                        <TeachingCourseContext session={session} />
+                        <h3>{t("courseDocuments")}</h3>
+                        {session.documents.length ? (
+                          <ul>
+                            {session.documents.map((file) => (
+                              <li key={file.id}>
+                                <strong>{file.name}</strong>
+                                <DownloadButton
+                                  kind="document"
+                                  id={file.id}
+                                  name={file.name}
+                                  label={t("learning:materialDownload", {
+                                    name: file.name,
+                                  })}
+                                />
+                              </li>
+                            ))}
+                          </ul>
+                        ) : (
+                          <p className="muted">{t("noCourseDocuments")}</p>
+                        )}
+                        {(session.document_count ?? session.documents.length) >
+                          session.documents.length && (
+                          <Link to={`/jobs/${session.job_id}#job-documents`}>
+                            {t("moreJobDocuments")}
+                          </Link>
+                        )}
+                        <Preparation actor={actor} session={session} />
+                      </>
                     )}
-                    {(session.document_count ?? session.documents.length) >
-                      session.documents.length && (
-                      <Link to={`/jobs/${session.job_id}#job-documents`}>
-                        {t("moreJobDocuments")}
-                      </Link>
-                    )}
-                    <Preparation actor={actor} session={session} />
                   </li>
                 );
               })}

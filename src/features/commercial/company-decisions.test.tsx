@@ -31,23 +31,43 @@ afterEach(() => {
   fake.rpc.mockReset();
 });
 
-it("shows the deadline and submits rejection only after explicit confirmation", async () => {
+it("updates the exact rejection list after confirmation and makes a rejected lecturer eligible again on request", async () => {
   await i18n.changeLanguage("de");
-  fake.rpc.mockImplementation((name: string) =>
-    name === "company_lecturer_decisions"
-      ? response([
-          {
-            claim_id: "claim-a",
-            lecturer_name: "Alex Example",
-            status: "pending",
-            deadline: "2030-01-01T12:00:00Z",
-            can_reject: true,
-          },
-        ])
-      : response([]),
-  );
+  const person = { claim_id: "claim-a", lecturer_name: "Alex Example" };
+  let declined = false;
+  let restored = false;
+  fake.rpc.mockImplementation((name: string) => {
+    switch (name) {
+      case "company_lecturer_decisions":
+        return response(
+          declined
+            ? []
+            : [
+                {
+                  ...person,
+                  status: "pending",
+                  deadline: "2030-01-01T12:00:00Z",
+                  can_reject: true,
+                },
+              ],
+        );
+      case "company_rejected_lecturers":
+        return response(declined && !restored ? [person] : []);
+      case "decide_company_lecturer":
+        declined = true;
+        return response(null);
+      case "release_company_rejection":
+        restored = true;
+        return response(null);
+      default:
+        return response([]);
+    }
+  });
   const client = new QueryClient({
-    defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+    defaultOptions: {
+      queries: { retry: false, staleTime: Infinity },
+      mutations: { retry: false },
+    },
   });
   const user = userEvent.setup();
   render(
@@ -59,6 +79,15 @@ it("shows the deadline and submits rejection only after explicit confirmation", 
   expect(
     screen.getByText(/Ohne Entscheidung automatisch bestätigt/),
   ).toBeInTheDocument();
+  await waitFor(() =>
+    expect(
+      client.getQueryState(["company-rejected-lecturers", "company", "job"])
+        ?.status,
+    ).toBe("success"),
+  );
+  expect(
+    screen.queryByRole("heading", { name: "Abgelehnte Dozierende" }),
+  ).not.toBeInTheDocument();
   await user.click(screen.getByRole("button", { name: "Ablehnen" }));
   expect(fake.rpc).not.toHaveBeenCalledWith(
     "decide_company_lecturer",
@@ -72,6 +101,24 @@ it("shows the deadline and submits rejection only after explicit confirmation", 
       p_decision: "rejected",
     }),
   );
+  expect(
+    await screen.findByRole("heading", { name: "Abgelehnte Dozierende" }),
+  ).toBeVisible();
+  const lift = screen.getByRole("button", { name: "Ablehnung aufheben" });
+  await user.click(lift);
+  expect(fake.rpc).not.toHaveBeenCalledWith(
+    "release_company_rejection",
+    expect.anything(),
+  );
+  await user.click(
+    within(screen.getByRole("dialog")).getByRole("button", {
+      name: "Ablehnung verbindlich aufheben",
+    }),
+  );
+  await waitFor(() => expect(lift).not.toBeInTheDocument());
+  expect(fake.rpc).toHaveBeenCalledWith("release_company_rejection", {
+    p_claim: person.claim_id,
+  });
   client.clear();
 });
 

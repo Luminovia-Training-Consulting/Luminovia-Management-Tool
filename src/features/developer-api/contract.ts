@@ -145,6 +145,7 @@ import {
 import { companyLecturerBlockPaths } from "./company-lecturer-block-contract.ts";
 import {
   contractRecordsSchema,
+  financeEarningsExportSchema,
   invoiceHistoryCursorSchema,
   invoiceHistoryFiltersSchema,
   invoiceHistoryOverviewSchema,
@@ -2796,6 +2797,15 @@ const nativePaths = {
     "Active callers receive only their own records by default. Asking for all records requires contracts.manage or contracts.read. Historic drafts can have no file version or checksum. A receipt timestamp records acknowledgement of the file, while downloading its PDF remains separately authorised.",
     { p_all: { type: ["boolean", "null"], default: false } },
     z.toJSONSchema(contractRecordsSchema),
+    ["p_all"],
+  ),
+  "/rest/v1/rpc/finance_earnings_export": rpc(
+    "readFinanceEarningsExport",
+    "Finance",
+    "Read complete earnings for a requested CSV export",
+    "Reads all eligible earnings within the caller's current own or finance.manage scope, in the same order as finance_earnings. The compact response is one JSON array, including all authorised records even when the ordinary table response exceeds the Data API row cap. Amounts are exact decimal strings in their original currency.",
+    { p_all: { type: "boolean", default: false } },
+    z.toJSONSchema(financeEarningsExportSchema),
     ["p_all"],
   ),
   "/rest/v1/rpc/invoice_records": {

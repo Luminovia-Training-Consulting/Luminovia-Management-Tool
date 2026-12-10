@@ -8,6 +8,7 @@ import { infiniteQueryOptions, queryOptions } from "@tanstack/react-query";
 import { z } from "zod";
 import { throwPagedReadError } from "../../lib/paged-read";
 import {
+  financeEarningsExportSchema,
   invoiceHistoryCursorSchema,
   invoiceHistoryFiltersSchema,
   invoiceHistoryOverviewSchema,
@@ -111,6 +112,16 @@ export const earningsQuery = (actor: string, all: boolean) =>
       return (data ?? []) as EarningRecord[];
     },
   });
+/** Fetch the full authorised CSV projection only for an explicit export. */
+export async function collectEarningsExport(all: boolean, signal: AbortSignal) {
+  signal.throwIfAborted();
+  const { data, error } = await db()
+    .rpc("finance_earnings_export", { p_all: all })
+    .abortSignal(signal);
+  if (error) throw error;
+  return financeEarningsExportSchema.parse(data);
+}
+
 /** Read only the caller's cancelled/partial accepted blocks that require a finance review. */
 export const invoiceReviewCandidatesQuery = (actor: string) =>
   queryOptions({

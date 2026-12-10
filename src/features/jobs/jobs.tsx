@@ -31,7 +31,7 @@ import {
   userRolesQuery,
 } from "../../lib/queries";
 import { lazy, Suspense, useMemo, useRef, useState } from "react";
-import { Link, NavLink, useParams } from "react-router-dom";
+import { Link, useLocation, useParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { CalendarDays, CheckCircle2, ChevronLeft, MapPin } from "lucide-react";
@@ -111,17 +111,27 @@ const TrainingAssignmentCompensation = lazy(() =>
   })),
 );
 
-/** Return from a job detail view to the job list. */
+/** Restore marketplace filters while keeping company and direct-link fallbacks. */
 function BackLink({
   companyDispatchOnly = false,
 }: { companyDispatchOnly?: boolean } = {}) {
   const { t } = useTranslation();
+  const search: unknown = useLocation().state?.marketplaceSearch;
+  const destination = companyDispatchOnly
+    ? "/client"
+    : {
+        pathname: "/jobs",
+        search:
+          typeof search === "string"
+            ? new URLSearchParams(search).toString()
+            : "",
+      };
   return (
     <Button variant="ghost" asChild>
-      <NavLink to={companyDispatchOnly ? "/client" : "/jobs"}>
+      <Link to={destination}>
         <ChevronLeft size={18} />
         {t("back")}
-      </NavLink>
+      </Link>
     </Button>
   );
 }
@@ -187,6 +197,7 @@ export function JobDetail() {
   const [openedAssignmentData, setOpenedAssignmentData] = useState(false);
   const [openedPersonalActions, setOpenedPersonalActions] = useState(false);
   const [assignmentChangesOpen, setAssignmentChangesOpen] = useState(false);
+  const [openedOfferDiscussion, setOpenedOfferDiscussion] = useState(false);
   const [accepted, setAccepted] = useState<string | null>(null);
   // Network uncertainty preserves the same operation; only a confirmed claim
   // later receives a fresh identity for a genuine reopening.
@@ -243,6 +254,9 @@ export function JobDetail() {
     () => jobSessionWindow(job?.job_sessions),
     [job?.job_sessions],
   );
+  // An actor-scoped calendar read needs only the visible offer window and a
+  // current claim capability. Start it beside the two eligibility reads, while
+  // still requiring their confirmed results before the user can claim.
   const assignments = useQuery({
     ...calendarAssignmentsQuery(
       session!.user.id,
@@ -250,9 +264,11 @@ export function JobDetail() {
     ),
     enabled:
       canReadFullJob &&
-      claimDetail.isSuccess &&
-      allowsClaim &&
-      !ownClaim &&
+      online &&
+      canClaim &&
+      !claimDetail.data &&
+      !claimDetail.isError &&
+      (allowsClaim || (checkImportedBlock && importedBlock.isPending)) &&
       job.status === "published" &&
       !!offered,
   });
@@ -336,6 +352,10 @@ export function JobDetail() {
       </>
     );
   const companyDispatchOnly = job.dispatch_only === true;
+  const isMarketplaceOffer =
+    job.status === "published" &&
+    !ownClaim &&
+    !permissions.data?.includes("jobs.manage");
   const canManageStaffJob =
     canReadFullJob &&
     __PORTAL_INTERNAL_EDITION__ &&
@@ -709,11 +729,7 @@ export function JobDetail() {
               <JobBriefing
                 jobId={job.id}
                 archived={job.status === "archived"}
-                deferred={
-                  job.status === "published" &&
-                  !ownClaim &&
-                  !permissions.data?.includes("jobs.manage")
-                }
+                deferred={isMarketplaceOffer}
                 managementHint={
                   permissions.data?.includes("jobs.manage") ?? false
                 }
@@ -724,7 +740,23 @@ export function JobDetail() {
                   canManage={permissions.data?.includes("jobs.manage") ?? false}
                 />
               )}
-              <ResourceComments kind="job" resourceId={job.id} />
+              {isMarketplaceOffer || openedOfferDiscussion ? (
+                <details
+                  className="panel job-detail-disclosure job-data-tools job-offer-discussion"
+                  onToggle={({ currentTarget }) => {
+                    // Keep the thread mounted after opening so closing the
+                    // disclosure preserves the draft and pending replies.
+                    if (currentTarget.open) setOpenedOfferDiscussion(true);
+                  }}
+                >
+                  <summary>{t("jobRelated:offerDiscussion")}</summary>
+                  {openedOfferDiscussion && (
+                    <ResourceComments kind="job" resourceId={job.id} />
+                  )}
+                </details>
+              ) : (
+                <ResourceComments kind="job" resourceId={job.id} />
+              )}
               {ownClaim && (
                 <details
                   className="panel job-detail-disclosure job-data-tools"
@@ -817,6 +849,14 @@ export function JobDetail() {
                 {assignmentConflict && (
                   <Notice kind="error">{t("claim_conflict")}</Notice>
                 )}
+                {online &&
+                  !availabilityCheckFailed &&
+                  (claimDetail.isPending ||
+                    (assignments.isPending && assignments.isFetching)) && (
+                    <p className="muted" role="status">
+                      {t("jobRelated:checkingAvailability")}
+                    </p>
+                  )}
                 {availabilityCheckFailed && (
                   <Notice kind="error">
                     <p>{t("claimAvailabilityUnavailable")}</p>

@@ -771,6 +771,35 @@ describe("role-aware dashboard previews", () => {
       )?.args,
     ).toEqual(["job_id", [jobs[0].id, jobs[2].id].sort()]);
   });
+  it("uses the current projected own fee and skips the raw claim request", async () => {
+    const jobs = [
+      { id: crypto.randomUUID(), title: "Fictional corrected class" },
+      { id: crypto.randomUUID(), title: "Fictional unavailable fee" },
+    ];
+    (
+      fake.rpcData.job_dashboard as { next_assignments: unknown[] }
+    ).next_assignments = jobs.map((job, index) => ({
+      id: crypto.randomUUID(),
+      starts_at: ahead(index + 1),
+      ends_at: ahead(index + 1.1),
+      job,
+      accepted_fee:
+        index === 0 ? { total_amount: 187.25, currency: "EUR" } : null,
+    }));
+    fake.tables.job_claims = [
+      { job_id: jobs[0].id, total_amount: 120, currency: "EUR" },
+    ];
+    setup();
+    const next = within(
+      await screen.findByRole("region", { name: "Meine nächsten Einsätze" }),
+    );
+    expect(await next.findByText(/187,25/)).toBeVisible();
+    expect(next.getByText("Nicht verfügbar")).toBeVisible();
+    expect(next.queryByText(/120,00/)).toBeNull();
+    expect(
+      fake.calls.filter(({ table }) => table === "job_claims"),
+    ).toHaveLength(0);
+  });
   it("displays four quick links with a direct personal finance shortcut for a lecturer", async () => {
     setup();
     const quickLinks = within(

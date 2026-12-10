@@ -193,6 +193,46 @@ describe("personal dashboard", () => {
     expect(parsed.shared_preparation).toBeNull();
     expect(parsed.course_resources).toEqual([]);
   });
+  it("keeps both teaching times but shows assignment actions only once and respects a paused course workspace", async () => {
+    const payload = day();
+    const run = "27e70a15-c7e3-4234-ad6b-d810610be31b";
+    Object.assign(payload.sessions[0], {
+      course_run_id: run,
+      course_materials_available: false,
+    });
+    payload.sessions.push({
+      ...payload.sessions[0],
+      id: "cb3c83b2-c8d5-4755-a562-afc069e49878",
+      starts_at: "2026-11-16T13:00:00Z",
+      ends_at: "2026-11-16T15:00:00Z",
+      location: "https://example.invalid/afternoon",
+    });
+    fake.responses.teaching_day = payload;
+    mount(<TeachingDayWidget actor="actor-a" />);
+    expect(
+      await screen.findByRole("link", { name: "Kurs ansehen" }),
+    ).toHaveAttribute("href", `/courses?run=${run}`);
+    expect(
+      screen.getAllByRole("link", { name: "Fictional Linux course" }),
+    ).toHaveLength(2);
+    expect(
+      screen.getAllByRole("checkbox", {
+        name: "Unterlagen geprüft und vorbereitet",
+      }),
+    ).toHaveLength(1);
+    expect(
+      screen.getAllByRole("button", {
+        name: "Fictional handout.pdf herunterladen",
+      }),
+    ).toHaveLength(1);
+    expect(
+      screen.queryByRole("link", {
+        name: "Alle freigegebenen Kursunterlagen öffnen",
+      }),
+    ).toBeNull();
+    expect(screen.getByText(/09:00/)).toBeVisible();
+    expect(screen.getByText(/14:00/)).toBeVisible();
+  });
   it("loads saved hidden cards and persists reordered draft only after server confirmation", async () => {
     const user = userEvent.setup();
     fake.responses.dashboard_preferences = {

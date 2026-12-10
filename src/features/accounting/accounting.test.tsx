@@ -116,6 +116,7 @@ function show(
 afterEach(async () => {
   cleanup();
   vi.clearAllMocks();
+  rpc.mockReset();
   getSession.mockReset();
   auth.session.access_token = "fictional-initial";
   Object.defineProperty(navigator, "onLine", {
@@ -271,6 +272,94 @@ const pagedInvoice = {
   },
   credit_note_reference: null,
 };
+
+it("searches the whole company scope with matching cursors and keeps explicit export selections", async () => {
+  const companyInvoice = {
+    ...pagedInvoice,
+    kind: "customer_invoice",
+    status: "registered",
+    organisation_id: "a6000000-0000-4000-8000-000000000003",
+    organisation_name: "Fictional %_ company",
+  };
+  const found = {
+    ...companyInvoice,
+    number: "FICTIONAL-MATCH",
+    id: "a6000000-0000-4000-8000-000000000007",
+    created_at: "2026-10-25T10:00:00.123456+00:00",
+  };
+  rpc.mockImplementation((name: string, page?: { p_before_id?: string }) => {
+    if (name === "commission_access")
+      return Promise.resolve({ data: { can_request: false }, error: null });
+    expect(name).toBe("accounting_invoice_search");
+    const older = {
+      ...found,
+      id: "a6000000-0000-4000-8000-000000000006",
+      number: "FICTIONAL-OLDER-MATCH",
+    };
+    return {
+      abortSignal: async () => ({
+        data: page?.p_before_id
+          ? { items: [older], has_more: false }
+          : { items: [found], has_more: true },
+        error: null,
+      }),
+    };
+  });
+  const { client } = show(true, true, false, true);
+  client.setQueryData(accountingKeys.invoices("teacher", "company"), {
+    pages: [{ items: [companyInvoice], has_more: true }],
+    pageParams: [null],
+  });
+  const searchCalls = () =>
+    rpc.mock.calls.filter(([name]) => name === "accounting_invoice_search");
+  const user = userEvent.setup();
+  await user.click(
+    await screen.findByRole("checkbox", {
+      name: new RegExp(companyInvoice.number),
+    }),
+  );
+  const search = screen.getByRole("searchbox", {
+    name: "Rechnungsnummer oder Unternehmen suchen",
+  });
+  await user.type(search, " %_ {Enter}");
+  expect(
+    await screen.findByRole("heading", { name: found.number }),
+  ).toBeVisible();
+  expect(searchCalls()).toHaveLength(1);
+  expect(searchCalls()[0]?.[1]).toEqual({
+    p_source: "company",
+    p_search: "%_",
+    p_before_at: null,
+    p_before_id: null,
+    p_limit: 40,
+  });
+  expect(screen.queryByText(companyInvoice.number)).toBeNull();
+  expect(screen.getByText("1 ausgewählt")).toBeVisible();
+  await user.click(
+    screen.getByRole("button", { name: "Weitere Rechnungen laden" }),
+  );
+  expect(
+    await screen.findByRole("heading", { name: "FICTIONAL-OLDER-MATCH" }),
+  ).toBeVisible();
+  expect(searchCalls()).toHaveLength(2);
+  expect(searchCalls()[1]?.[1]).toEqual({
+    p_source: "company",
+    p_search: "%_",
+    p_before_at: found.created_at,
+    p_before_id: found.id,
+    p_limit: 40,
+  });
+  await user.click(
+    screen.getByRole("button", { name: "Rechnungssuche zurücksetzen" }),
+  );
+  expect(search).toHaveFocus();
+  expect(search).toHaveValue("");
+  expect(
+    await screen.findByRole("checkbox", {
+      name: new RegExp(companyInvoice.number),
+    }),
+  ).toBeChecked();
+});
 
 const snapshot = {
   schema_version: "luminovia.accounting/1",
@@ -902,10 +991,13 @@ it("opens an overdue customer invoice directly with its PDF and payment workflow
   );
   const payment = screen.getByRole("dialog", { name: "Zahlung dokumentieren" });
   expect(await within(payment).findByText(number)).toBeVisible();
-  await user.type(
-    within(payment).getByLabelText("Betrag (z. B. 100.01)"),
-    "20.00",
+  const amount = within(payment).getByLabelText("Betrag (z. B. 100.01)");
+  await user.click(
+    within(payment).getByRole("button", { name: "Offenen Betrag übernehmen" }),
   );
+  expect(amount).toHaveValue("100.00");
+  await user.clear(amount);
+  await user.type(amount, "20");
   fireEvent.change(
     within(payment).getByLabelText("Tatsächlicher Zahlungszeitpunkt (UTC)"),
     {

@@ -63,6 +63,7 @@ export const teachingDaySchema = z.object({
           .max(20),
         document_count: z.number().int().nonnegative().optional(),
         course_run_id: z.string().uuid().nullable().default(null),
+        course_materials_available: z.boolean().optional(),
         course_contact: z
           .object({ name: z.string(), email: z.string(), phone: z.string() })
           .nullable()

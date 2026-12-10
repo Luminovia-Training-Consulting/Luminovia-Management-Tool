@@ -18,10 +18,12 @@ export const JobCard = memo(function JobCard({
   job,
   index = 0,
   trainingBlock,
+  marketplaceSearch,
 }: {
   job: Job | MarketplaceJobCard;
   index?: number;
   trainingBlock?: TrainingBlockOffer;
+  marketplaceSearch?: string;
 }) {
   const { t, i18n } = useTranslation();
   const lifeText = useTranslation("jobLifecycle").t;
@@ -66,7 +68,10 @@ export const JobCard = memo(function JobCard({
         </p>
       )}
       <h2>
-        <Link to={`/jobs/${job.id}`}>
+        <Link
+          to={`/jobs/${job.id}`}
+          state={marketplaceSearch ? { marketplaceSearch } : undefined}
+        >
           {trainingBlock?.code
             ? `${trainingBlock.code} · ${job.title}`
             : job.title}

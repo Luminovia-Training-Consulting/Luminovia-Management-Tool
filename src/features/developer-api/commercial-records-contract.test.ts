@@ -28,7 +28,8 @@ const response = (
     | "invoice_records"
     | "invoice_payments"
     | "invoice_history"
-    | "invoice_history_overview",
+    | "invoice_history_overview"
+    | "finance_earnings_export",
 ) =>
   z.fromJSONSchema(
     responses(true, name)["200"].content["application/json"].schema,
@@ -185,6 +186,29 @@ describe("restricted contract and finance record schemas", () => {
         totals: [{ ...totals, paid: 23.45 }],
         months: [],
       }).success,
+    ).toBe(false);
+  });
+
+  it("documents a compact complete original-currency earnings export", () => {
+    const row = {
+      title: "Fictional assignment",
+      lecturer_name: "Fictional lecturer",
+      customer_name: "Fictional customer",
+      starts_at: null,
+      total_amount: "120.09",
+      currency: "CHF",
+      stage: "review",
+    };
+    const schema = response("finance_earnings_export");
+    expect(
+      schema.safeParse(Array.from({ length: 1201 }, () => row)).success,
+    ).toBe(true);
+    expect(schema.safeParse([{ ...row, total_amount: 120.09 }]).success).toBe(
+      false,
+    );
+    expect(
+      schema.safeParse([{ ...row, invoice_review_note: "Private review" }])
+        .success,
     ).toBe(false);
   });
 

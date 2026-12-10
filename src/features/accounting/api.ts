@@ -99,19 +99,26 @@ function nextInvoiceCursor(page: {
 export const accountingInvoicesQuery = (
   actor: string,
   source: AccountingRequestSource,
+  search = "",
 ) =>
   infiniteQueryOptions({
-    queryKey: accountingKeys.invoices(actor, source),
+    queryKey: search
+      ? [...accountingKeys.invoices(actor, source), search]
+      : accountingKeys.invoices(actor, source),
     initialPageParam: null as Cursor | null,
     queryFn: async ({ pageParam, signal }) => {
-      const { data, error, status } = await db()
-        .rpc("accounting_invoices", {
-          p_source: source,
-          p_before_at: pageParam?.at ?? null,
-          p_before_id: pageParam?.id ?? null,
-          p_limit: 40,
-        })
-        .abortSignal(signal);
+      const page = {
+        p_source: source,
+        p_before_at: pageParam?.at ?? null,
+        p_before_id: pageParam?.id ?? null,
+        p_limit: 40,
+      };
+      // The unfiltered API stays available to earlier clients and cache users.
+      // Search scopes and paginates on the server before reading invoice evidence.
+      const request = search
+        ? db().rpc("accounting_invoice_search", { ...page, p_search: search })
+        : db().rpc("accounting_invoices", page);
+      const { data, error, status } = await request.abortSignal(signal);
       if (error) throwPagedReadError(error, status);
       return accountingPageSchema.parse(data);
     },

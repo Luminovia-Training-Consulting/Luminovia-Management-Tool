@@ -6,6 +6,7 @@ import { requireOnline, useOnline } from "../../lib/online";
 import { Button } from "../../components/ui/button";
 import { Dialog } from "../../components/ui/dialog";
 import { Notice } from "../../components/common";
+import { commissionKeys } from "./commission-api";
 
 interface RejectedLecturer {
   claim_id: string;
@@ -25,7 +26,7 @@ export function CompanyRejectedLecturers({
   const online = useOnline();
   const cache = useQueryClient();
   const [selected, setSelected] = useState<RejectedLecturer | null>(null);
-  const key = ["company-rejected-lecturers", actor, job] as const;
+  const key = commissionKeys.rejectedLecturers(actor, job);
   const query = useQuery({
     queryKey: key,
     queryFn: async () => {

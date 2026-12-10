@@ -297,6 +297,18 @@
   gap: 0.75rem;
 }
 
+.job-offer-discussion > .resource-comments {
+  margin: 0;
+  padding: 0.5rem 0 1rem;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+.job-offer-discussion > .resource-comments > h2:first-child {
+  margin-block-start: 0;
+}
+
 .job-data-tools .notice {
   flex-basis: 100%;
   margin: 0;

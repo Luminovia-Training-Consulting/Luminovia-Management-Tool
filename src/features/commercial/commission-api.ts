@@ -100,6 +100,8 @@ export const commissionKeys = {
   access: (actor: string) => ["commission-access", actor] as const,
   organisations: (actor: string) => ["client-organisations", actor] as const,
   requests: (actor: string) => ["client-requests", actor] as const,
+  rejectedLecturers: (actor: string, job: string) =>
+    ["company-rejected-lecturers", actor, job] as const,
   report: (actor: string) => ["commission-report", actor] as const,
   spend: (actor: string) => ["client-spend", actor] as const,
   monthlySpending: (actor: string, organisation: string | null) =>

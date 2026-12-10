@@ -87,7 +87,10 @@ export function NextAssignments({
     )
     .slice(0, 3);
   const feeJobs = assignments
-    .filter(({ job }) => !job.company_internal)
+    .filter(
+      ({ job, accepted_fee }) =>
+        !job.company_internal && accepted_fee === undefined,
+    )
     .map(({ job }) => job.id)
     .sort();
   const fees = useQuery(dashboardAssignmentFeesQuery(actor, feeJobs));
@@ -103,10 +106,13 @@ export function NextAssignments({
       {assignments.length ? (
         <>
           <ol className="dashboard-preview-list">
-            {assignments.map(({ id, job, starts_at }) => {
-              const claim = fees.isSuccess
-                ? fees.data.find(({ job_id }) => job_id === job.id)
-                : undefined;
+            {assignments.map(({ id, job, starts_at, accepted_fee }) => {
+              // Omission is the older wire shape. An explicit null in the
+              // current preview never falls back to a raw accepted snapshot.
+              const claim =
+                accepted_fee === undefined && fees.isSuccess
+                  ? fees.data.find(({ job_id }) => job_id === job.id)
+                  : accepted_fee;
               const fee = claim
                 ? money(claim.total_amount, claim.currency, i18n.language)
                 : "–";
@@ -120,7 +126,7 @@ export function NextAssignments({
                     <p className="dashboard-assignment-fee muted">
                       {t("internalAssignmentBilling")}
                     </p>
-                  ) : !fees.isPending ? (
+                  ) : accepted_fee !== undefined || !fees.isPending ? (
                     <dl className="dashboard-assignment-fee">
                       <dt>{t("assignmentFee")}</dt>
                       <dd>

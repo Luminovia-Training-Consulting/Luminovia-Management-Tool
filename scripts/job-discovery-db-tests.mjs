@@ -694,6 +694,9 @@ await withTestDatabase("job_discovery", async ({sql, actor}) => {
                 title: "Fictional internal assignment",
                 company_internal: true,
             });
+            assert.deepEqual(rows.find(({job}) => job.id === long).accepted_fee, {total_amount:600,currency:"EUR"});
+            assert.deepEqual(rows.find(({job}) => job.id === later).accepted_fee, {total_amount:50,currency:"EUR"});
+            assert.equal(rows.find(({job}) => job.id === internal).accepted_fee, null);
             assert.deepEqual((await snapshot(peer)).next_assignments, []);
             assert.deepEqual((await snapshot(manager)).next_assignments, []);
         },

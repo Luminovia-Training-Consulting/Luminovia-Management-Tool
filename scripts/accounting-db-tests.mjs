@@ -17,6 +17,10 @@ await withTestDatabase("accounting", async ({ sql, actor }) => {
     JSON.parse(
       await actor(who, `select public.${name}(${args.join(",")})`, aal),
     );
+  const searchInvoices = (who, source, term = "", { before, limit = 40, aal = "aal1" } = {}) =>
+    rpc(who, "accounting_invoice_search", [
+      q(source), q(term), before ? q(before.created_at) : "null", before ? q(before.id) : "null", limit,
+    ], aal);
   let checks = 0;
   const check = async (name, run) => {
     await run();
@@ -110,6 +114,33 @@ await withTestDatabase("accounting", async ({ sql, actor }) => {
       );
     },
   );
+  await check("Invoice search validates its parameters and keeps own and staff scopes", async () => {
+    const empty = { items: [], has_more: false };
+    const own = await rpc(teacher, "accounting_invoices");
+    const staff = await rpc(manager, "accounting_invoices", [q("lecturer_all")]);
+    assert.deepEqual(await searchInvoices(teacher, "own"), own);
+    assert.deepEqual(await searchInvoices(teacher, "own", " FICTIONAL-001 "), own);
+    assert.deepEqual(await searchInvoices(manager, "lecturer_all", "=fictional"), staff);
+    assert.deepEqual(await searchInvoices(teacher, "own", "Fictional accounting customer"), empty);
+    assert.deepEqual(await searchInvoices(peer, "own", "FICTIONAL-001"), empty);
+    await assert.rejects(searchInvoices(teacher, "lecturer_all", "FICTIONAL-001"), /42501/);
+    for (const args of [
+      [q("unknown"), q("")],
+      [q("own"), "null"],
+      [q("own"), q("x".repeat(101))],
+      [q("own"), q(""), q(own.items[0].created_at)],
+      [q("own"), q(""), q("infinity"), q(invoice)],
+      [q("own"), q(""), "null", "null", 0],
+      [q("own"), q(""), "null", "null", 101],
+    ]) await assert.rejects(rpc(teacher, "accounting_invoice_search", args), /22023/);
+    for (const role of ["anon", "service_role", "authenticated"]) {
+      for (const schema of ["private", "public"]) {
+        assert.equal(await sql(
+          `select has_function_privilege(${q(role)},'${schema}.accounting_invoice_search(text,text,timestamptz,uuid,integer)','execute')`,
+        ), role === "authenticated" ? "t" : "f");
+      }
+    }
+  });
   let snapshot;
   await check(
     "Immutable exact-decimal snapshot, content deduplication and idempotent response-loss retry",
@@ -432,6 +463,7 @@ await withTestDatabase("accounting", async ({ sql, actor }) => {
       await sql(
         `update public.profiles set active=false where id=${q(teacher)}`,
       );
+      await assert.rejects(searchInvoices(teacher, "own", "=FICTIONAL"), /42501/);
       await assert.rejects(
         rpc(teacher, "accounting_export", [q(snapshot.id)]),
         /42501/,
@@ -481,6 +513,15 @@ await withTestDatabase("accounting", async ({ sql, actor }) => {
       assert.equal(staffInvoice.accepted_charge_total, "200.03");
       assert.equal(staffInvoice.difference_reason, difference);
       assert.equal(staffInvoice.assignments[0].claim_id, ownClaim.id);
+      assert.deepEqual(await searchInvoices(dualRole, "company", " FICTIONAL ACCOUNTING CUSTOMER ", { aal: "aal2" }), company);
+      assert.deepEqual(await searchInvoices(dualRole, "company", "company-foreign", { aal: "aal2" }), { items: [], has_more: false });
+      assert.deepEqual(await searchInvoices(dualRole, "customer", "ISOLATED CUSTOMER", { aal: "aal2" }), {
+        items: staff.items.filter(({ id }) => id === foreign),
+        has_more: false,
+      });
+      const outsiderSearch = await searchInvoices(outsider, "company", "COMPANY-FOREIGN");
+      assert.deepEqual(outsiderSearch.items.map(({ id }) => id), [foreign]);
+      assert.equal(outsiderSearch.items[0].accepted_charge_total, null);
       assert.deepEqual(
         (await rpc(admin, "accounting_invoices", [q("company")], "aal2")).items,
         [],
@@ -556,6 +597,7 @@ await withTestDatabase("accounting", async ({ sql, actor }) => {
 
       await sql(`update public.client_organisation_memberships set removed_at=now() where user_id=${q(dualRole)} and organisation_id=${q(org)}`);
       assert.deepEqual((await read("accounting_invoices", [q("company")])).items, []);
+      assert.deepEqual(await searchInvoices(dualRole, "company", "accounting customer", { aal: "aal2" }), { items: [], has_more: false });
       await assert.rejects(exportFor("company", [own], key), /42501/);
       await assert.rejects(read("accounting_export", [q(snapshot.id)]), /42501/);
       await assert.rejects(read("accounting_company_settlement", [q(own)]), /42501/);
@@ -680,5 +722,65 @@ await withTestDatabase("accounting", async ({ sql, actor }) => {
       console.log(`Fixture payload: ${first.items.length} agreements / ${pageBytes} bytes paged versus ${old.length} / ${legacyBytes} bytes legacy`);
     },
   );
+  await check("Invoice search reaches older literal matches and preserves full-precision page boundaries", async () => {
+    const target = randomUUID();
+    const peerFile = await pdf(peer, "invoice");
+    const tiedAt = "2042-06-05T08:30:00.123456Z";
+    const olderAt = "2042-06-05T08:30:00.123455Z";
+    await sql(`
+      insert into public.invoices(id,user_id,number,issued_on,due_on,currency,total_amount,document_version_id,client_id,created_at)
+      select ('64000000-0000-4000-8000-' || lpad(n::text,12,'0'))::uuid,${q(teacher)},
+        'Fictional high-volume invoice ' || n,'2001-01-01','2001-02-01','AUD',100.01,${q(file.version)},gen_random_uuid(),${q(tiedAt)}
+      from generate_series(1,1200) n;
+      insert into public.invoices(id,user_id,number,issued_on,due_on,currency,total_amount,document_version_id,client_id,created_at)
+      values (${q(target)},${q(teacher)},'Fictional 100% complete_! target','2001-01-01','2001-02-01','AUD',100.01,${q(file.version)},gen_random_uuid(),${q(olderAt)}),
+        (gen_random_uuid(),${q(peer)},'Fictional 100% complete_! target','2001-01-01','2001-02-01','AUD',100.01,${q(peerFile.version)},gen_random_uuid(),${q(tiedAt)});
+    `);
+    const start = performance.now();
+    const old = await rpc(teacher, "accounting_invoices");
+    const legacyElapsed = performance.now() - start;
+    const searchStart = performance.now();
+    const exact = await searchInvoices(teacher, "own", " 100% COMPLETE_! ");
+    const searchElapsed = performance.now() - searchStart;
+    assert.ok(old.items.every(({ id }) => id !== target));
+    assert.equal(old.items.length, 40);
+    assert.equal(old.has_more, true);
+    assert.deepEqual(exact.items.map(({ id }) => id), [target]);
+    assert.equal(exact.has_more, false);
+    assert.deepEqual(await searchInvoices(teacher, "own", "%_!"), { items: [], has_more: false });
+    assert.deepEqual(await searchInvoices(teacher, "own"), old);
+    const first = await searchInvoices(teacher, "own", "high-volume invoice", { limit: 100 });
+    const next = await searchInvoices(teacher, "own", "high-volume invoice", { before: first.items.at(-1), limit: 100 });
+    for (const [page, high] of [[first, 1200], [next, 1100]]) {
+      assert.equal(page.has_more, true);
+      assert.deepEqual(page.items.map(({ id }) => Number(id.slice(-12))), Array.from({ length: 100 }, (_, i) => high - i));
+      assert.ok(page.items.every(({ created_at }) => /^2042-06-05T08:30:00\.123456/.test(created_at)));
+    }
+    const older = await searchInvoices(teacher, "own", "", {
+      before: { created_at: first.items[0].created_at, id: "64000000-0000-4000-8000-000000000001" },
+      limit: 1,
+    });
+    assert.deepEqual(older.items, exact.items);
+    assert.equal(older.has_more, true);
+    const legacyBytes = Buffer.byteLength(JSON.stringify(old));
+    const searchBytes = Buffer.byteLength(JSON.stringify(exact));
+    assert.ok(searchBytes * 20 < legacyBytes);
+    console.log(`Fixture invoice page: ${old.items.length}/1201 own fixture rows, ${legacyBytes} bytes in ${legacyElapsed.toFixed(1)} ms unfiltered, exact older search ${searchBytes} bytes in ${searchElapsed.toFixed(1)} ms`);
+  });
+  await check("An unreadable sentinel does not affect a page but still fails when selected", async () => {
+    const badEvidence = await pdf(teacher, "invoice");
+    const good = randomUUID();
+    await sql(`
+      update public.document_versions set sha256=null where id=${q(badEvidence.version)};
+      insert into public.invoices(id,user_id,number,issued_on,due_on,currency,total_amount,document_version_id,client_id,created_at)
+      values (${q(good)},${q(teacher)},'Fictional sentinel first','2001-01-01','2001-02-01','AUD',100.01,${q(file.version)},gen_random_uuid(),'2045-01-01T10:00:00.000002Z'),
+        (gen_random_uuid(),${q(teacher)},'Fictional sentinel bad','2001-01-01','2001-02-01','AUD',100.01,${q(badEvidence.version)},gen_random_uuid(),'2045-01-01T10:00:00.000001Z');
+    `);
+    const first = await searchInvoices(teacher, "own", "fictional sentinel", { limit: 1 });
+    assert.deepEqual(first.items.map(({ id }) => id), [good]);
+    assert.equal(first.has_more, true);
+    assert.deepEqual(await rpc(teacher, "accounting_invoices", [q("own"), "null", "null", 1]), first);
+    await assert.rejects(searchInvoices(teacher, "own", "fictional sentinel", { before: first.items[0], limit: 1 }), /22023/);
+  });
   console.log(`PASS ${checks} real accounting PostgreSQL groups`);
 });

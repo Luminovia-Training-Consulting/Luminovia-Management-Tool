@@ -90,15 +90,16 @@ function useIntakePages(
   status: IntakeStatus | null,
   enabled: boolean,
 ) {
+  const queryKey = [
+    ...intakeKeys(session.user.id),
+    sessionKey,
+    "history",
+    company === null ? "review" : "company",
+    company,
+    status,
+  ] as const;
   const query = useInfiniteQuery({
-    queryKey: [
-      ...intakeKeys(session.user.id),
-      sessionKey,
-      "history",
-      company === null ? "review" : "company",
-      company,
-      status,
-    ],
+    queryKey,
     initialPageParam: null as IntakeCursor | null,
     queryFn: ({ pageParam, signal }) => {
       if (company === undefined) throw new Error("intake_company_required");
@@ -112,7 +113,7 @@ function useIntakePages(
   const failed = query.isError && !retryNext;
   const pages = failed ? undefined : query.data?.pages;
   const items = useMemo(() => mergeCursorItems(pages), [pages]);
-  return { query, retryNext, failed, items };
+  return { queryKey, query, retryNext, failed, items };
 }
 
 function Amount({ value, currency }: { value: string; currency: string }) {
@@ -249,7 +250,9 @@ function InvoiceIntakeList({
   }, [items, query.isFetching, query.isSuccess]);
   if (query.isPending) return <Loading />;
   if (failed) return <ErrorState retry={() => void query.refetch()} />;
-  if (!items.length) return <p className="accounting-hint">{t("empty")}</p>;
+  const canLoadMore = query.hasNextPage || retryNext;
+  if (!items.length && !canLoadMore)
+    return <p className="accounting-hint">{t("empty")}</p>;
   return (
     <>
       <div className="accounting-grid" ref={list}>
@@ -290,7 +293,7 @@ function InvoiceIntakeList({
           </article>
         ))}
       </div>
-      {(query.hasNextPage || retryNext) && (
+      {canLoadMore && (
         <div className="page-actions">
           <Button
             type="button"
@@ -891,7 +894,7 @@ function ReviewDialog({
   session: Session;
   onClose: () => void;
   onRefresh: () => void;
-  onDecision: (status: IntakeStatus) => void;
+  onDecision: (row: IntakeRow) => void;
 }) {
   const { t } = useTranslation(["companyInvoiceIntake", "accounting"]);
   const online = useOnline();
@@ -920,7 +923,7 @@ function ReviewDialog({
         key.forInput(JSON.stringify([row.id, row.version, decision, note])),
       );
     },
-    onSuccess: (decision) => onDecision(decision.status),
+    onSuccess: onDecision,
   });
   const blocked = !online || review.isPending;
   const stale = isIntakeConflict(review.error);
@@ -957,6 +960,9 @@ function ReviewDialog({
           </details>
         ) : null}
         <div>
+          {row.document_id && row.document_version_id && row.pdf_name && (
+            <p className="accounting-hint">{row.pdf_name}</p>
+          )}
           <InvoiceEvidence row={row} session={session} />
         </div>
         <label className="accounting-pick accounting-review">
@@ -1060,6 +1066,46 @@ function InvoiceReviewWorkspace({
     setSelected(null);
     void history.query.refetch({ cancelRefetch: false });
   };
+  function recordDecision(receipt: IntakeRow) {
+    setDecision(receipt.status);
+    setSelected(null);
+    const state = client.getQueryState(history.queryKey);
+    if (state?.status === "success" && state.fetchStatus === "idle") {
+      // The confirmed row keeps its submitted-at cursor even when the status filter removes it.
+      client.setQueryData<NonNullable<typeof history.query.data>>(
+        history.queryKey,
+        (previous) =>
+          previous && {
+            ...previous,
+            pages: previous.pages.map((page) => ({
+              ...page,
+              items: page.items.flatMap((row) => {
+                if (row.id !== receipt.id || row.version > receipt.version)
+                  return [row];
+                return status === null || status === receipt.status
+                  ? [receipt]
+                  : [];
+              }),
+            })),
+          },
+      );
+    } else {
+      // An in-flight page might predate the decision. Re-read only the current queue.
+      void client.invalidateQueries({
+        queryKey: history.queryKey,
+        exact: true,
+      });
+    }
+    void client.invalidateQueries({
+      queryKey: intakeKeys(session.user.id),
+      type: "inactive",
+      refetchType: "none",
+    });
+    if (receipt.status === "approved")
+      void client.invalidateQueries({
+        queryKey: accountingKeys.all(session.user.id),
+      });
+  }
   return (
     <>
       <PageHeading title={t("reviewTitle")} description={t("reviewBasis")} />
@@ -1128,16 +1174,7 @@ function InvoiceReviewWorkspace({
               row={selected}
               onClose={() => setSelected(null)}
               onRefresh={refresh}
-              onDecision={(value) => {
-                setDecision(value);
-                setSelected(null);
-                void client.invalidateQueries({
-                  queryKey: intakeKeys(session.user.id),
-                });
-                void client.invalidateQueries({
-                  queryKey: accountingKeys.all(session.user.id),
-                });
-              }}
+              onDecision={recordDecision}
             />
           )}
         </section>

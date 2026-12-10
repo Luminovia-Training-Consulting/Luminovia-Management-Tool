@@ -212,6 +212,14 @@ await withTestDatabase(
       await sql(`select private.effective_assignment(${q(claim)})->>'amount'`),
       "125",
     );
+    const upcoming = (await rpc(teacher, "job_dashboard", [])).next_assignments;
+    assert.deepEqual(
+      upcoming.find(({ job: entry }) => entry.id === job)?.accepted_fee,
+      { total_amount: 125, currency: draft.currency },
+    );
+    const staffUpcoming = (await rpc(admin, "job_dashboard", []))
+      .next_assignments;
+    assert.ok(staffUpcoming.every(({ job: entry }) => entry.id !== job));
     assert.equal(
       await sql(`select status||'|'||staff_direct||'|'||(lecturer_approved_at is null)
     from private.assignment_change_requests where claim_id=${q(claim)}`),

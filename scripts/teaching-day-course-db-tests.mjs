@@ -44,6 +44,7 @@ await withTestDatabase("teaching_day_course", async ({sql, actor}) => {
         async () => {
             const d = (await day()).sessions[0];
             assert.equal(d.course_run_id, run);
+            assert.equal(d.course_materials_available, true);
             assert.equal(d.course_contact?.name, "Explicit course contact");
             assert.deepEqual(d.shared_preparation, {done: 1, total: 2});
             assert.equal(d.preparation.contact_ready, false);
@@ -95,6 +96,15 @@ await withTestDatabase("teaching_day_course", async ({sql, actor}) => {
         assert.equal(d.course_resources.length, 10);
         assert.equal(d.course_resource_count, 12);
         assert.ok(d.course_resources.every((resource) => resource.category === "material"));
+        await sql("update private.platform_lms_settings set enabled=false");
+        try {
+            const paused = (await day()).sessions[0];
+            assert.equal(paused.course_run_id, run);
+            assert.equal(paused.course_materials_available, false);
+            assert.equal(paused.course_resources.length, 0);
+        } finally {
+            await sql("update private.platform_lms_settings set enabled=true");
+        }
         await sql(`insert into private.company_premium_settings(organisation_id,enabled,version)
             values(${q(org)},true,1) on conflict(organisation_id) do update set enabled=true,version=1`);
     });
