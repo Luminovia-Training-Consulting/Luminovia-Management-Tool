@@ -2,10 +2,12 @@
 import { z } from "zod";
 import { currencyCodes } from "../../lib/currencies.ts";
 import { validScheduleIntervals, validZone } from "../../lib/dates.ts";
+import { scheduledRateQuote } from "../commercial/scheduled-rate.ts";
 import { trainingComponentSchema } from "../commercial/training-commercial-types.ts";
 import {
   courseOfferRateUnitSchema,
   courseTemplatePlanningBudgetSchema,
+  templateTeachingUnitMinutes,
 } from "./course-building-block-schema.ts";
 
 const MiB = 1024 * 1024;
@@ -225,7 +227,11 @@ const offer = z
       .strictObject({
         basis: z.enum(["gross", "net"]),
         amount: positiveMoney,
-        total_amount: positiveMoney,
+        total_amount: positiveMoney
+          .optional()
+          .describe(
+            "Required for fixed_total and must equal amount. For a day, hour or teaching-unit rate, omit it to calculate the total from the schedule. Use at most six fractional timestamp digits for calculated totals. Exports include the recorded total.",
+          ),
         currency: z.enum(currencyCodes),
         rate_unit: courseOfferRateUnitSchema,
         platform_percent: z
@@ -301,6 +307,67 @@ const offer = z
         message: "A fixed total must match its rate.",
       });
   });
+type CourseJsonOfferSchedule = {
+  run?: z.infer<typeof run> | null;
+  offer?: z.infer<typeof offer> | null;
+};
+
+const courseJsonPriceIssueText = {
+  invalidPriceQuantity:
+    "Provide a positive scheduled quantity and match each unpaid break to one exact session. Use at most six fractional digits in timestamps.",
+  invalidPriceTotal:
+    "The calculated total must be between 0.01 and 9999999999.99 in the selected currency.",
+} as const;
+
+type CourseJsonPriceIssue = keyof typeof courseJsonPriceIssueText;
+type CourseJsonOfferTotal =
+  | {
+      total: number;
+      currency: (typeof currencyCodes)[number];
+      derived: boolean;
+    }
+  | { issue: CourseJsonPriceIssue }
+  | undefined;
+
+/** Preview the same scheduled total the native importer derives. Keep authored amounts for replay and export. */
+export function courseJsonOfferTotal({
+  offer,
+  run,
+}: CourseJsonOfferSchedule): CourseJsonOfferTotal {
+  const pricing = offer?.pricing;
+  if (!pricing) return undefined;
+  const { amount, currency, rate_unit, total_amount } = pricing;
+  if (total_amount !== undefined)
+    return { total: total_amount, currency, derived: false };
+  if (!run || rate_unit === "fixed_total")
+    return { issue: "invalidPriceQuantity" };
+  const training = offer?.training_components;
+  const hasSubMicroseconds = ({
+    starts_at,
+    ends_at,
+  }: z.infer<typeof portableSession>) =>
+    /\.\d{7}/.test(starts_at) || /\.\d{7}/.test(ends_at);
+  if (
+    run.sessions.some(hasSubMicroseconds) ||
+    training?.unpaid_breaks.some(hasSubMicroseconds)
+  )
+    return { issue: "invalidPriceQuantity" };
+  const unitMinutes =
+    training?.configuration.unit_minutes ?? templateTeachingUnitMinutes;
+  const quote = scheduledRateQuote(
+    amount,
+    rate_unit,
+    run.sessions,
+    run.time_zone,
+    unitMinutes,
+    training?.unpaid_breaks,
+  );
+  if (!quote) return { issue: "invalidPriceQuantity" };
+  if (!positiveMoney.safeParse(quote.total).success)
+    return { issue: "invalidPriceTotal" };
+  return { total: quote.total, currency, derived: true };
+}
+
 const materialAccess = {
   audience: z.enum([
     "staff",
@@ -411,6 +478,22 @@ function checkPortableLinks(
       message:
         "An independent assignment venue requires a linked on-site course.",
     });
+  if (
+    input.run &&
+    input.offer?.pricing &&
+    input.offer.pricing.rate_unit !== "fixed_total" &&
+    input.offer.pricing.total_amount === undefined
+  ) {
+    const computed = courseJsonOfferTotal(input);
+    if (computed && "issue" in computed) {
+      context.addIssue({
+        code: "custom",
+        path: ["offer", "pricing", "total_amount"],
+        message: courseJsonPriceIssueText[computed.issue],
+        params: { courseJsonPriceIssue: computed.issue },
+      });
+    }
+  }
   for (const [index, material] of (input.materials ?? []).entries()) {
     const jobFile = isCourseJsonJobFile(material.audience);
     const invalid = jobFile
@@ -486,6 +569,21 @@ export function courseJsonPortableSchema() {
                     ],
                   },
                 },
+              },
+            },
+          },
+        },
+      },
+      {
+        properties: {
+          offer: {
+            properties: {
+              pricing: {
+                if: {
+                  type: "object",
+                  properties: { rate_unit: { const: "fixed_total" } },
+                },
+                then: { required: ["total_amount"] },
               },
             },
           },
@@ -569,7 +667,15 @@ export const courseJsonExportResponseSchema = z
       .max(maximumMaterials)
       .optional(),
   })
-  .superRefine(checkPortableLinks);
+  .superRefine((input, context) => {
+    checkPortableLinks(input, context);
+    if (input.offer?.pricing && input.offer.pricing.total_amount === undefined)
+      context.addIssue({
+        code: "custom",
+        path: ["offer", "pricing", "total_amount"],
+        message: "A priced export includes its recorded total.",
+      });
+  });
 
 export const courseJsonImportPayloadSchema = z
   .strictObject({
@@ -631,11 +737,17 @@ export function companyCourseJsonRejection({
     return "companyOfferCourseOptions";
 }
 
+type CourseJsonValidationIssue = {
+  path: string;
+  message: string;
+  pricingIssue?: CourseJsonPriceIssue;
+};
+
 /** Report the location of invalid entries without copying user-authored values into errors. */
 export class CourseJsonValidationError extends Error {
-  readonly issues: { path: string; message: string }[];
+  readonly issues: CourseJsonValidationIssue[];
 
-  constructor(issues: { path: string; message: string }[]) {
+  constructor(issues: CourseJsonValidationIssue[]) {
     super("invalid_course_json");
     this.issues = issues;
   }
@@ -645,10 +757,20 @@ function parseCourseJson(value: unknown): CourseJsonPackage {
   const result = courseJsonPackageSchema.safeParse(value);
   if (result.success) return result.data;
   throw new CourseJsonValidationError(
-    result.error.issues.map(({ path, message }) => ({
-      path: path.map(String).join(".") || "$",
-      message,
-    })),
+    result.error.issues.map((issue) => {
+      const pricingIssue =
+        issue.code === "custom"
+          ? issue.params?.courseJsonPriceIssue
+          : undefined;
+      return {
+        path: issue.path.map(String).join(".") || "$",
+        message: issue.message,
+        ...(pricingIssue === "invalidPriceQuantity" ||
+        pricingIssue === "invalidPriceTotal"
+          ? { pricingIssue }
+          : {}),
+      };
+    }),
   );
 }
 

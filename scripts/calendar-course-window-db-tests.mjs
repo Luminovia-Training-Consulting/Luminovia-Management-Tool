@@ -90,6 +90,25 @@ await withTestDatabase("calendar_course_window", async ({ sql, actor }) => {
         .course_templates,
       null,
     );
+  const exclusiveTemplate = randomUUID();
+  await sql(`insert into public.course_templates(id, title)
+    values (${q(exclusiveTemplate)}, 'Fictional template used by one company');
+    insert into public.course_runs(template_id, organisation_id)
+    select ${q(exclusiveTemplate)}, organisation_id from public.course_runs where id=${q(fixture.ownRun)}`);
+  const ownedTemplate = () =>
+    actor(
+      client,
+      `select id from public.course_templates where id=${q(exclusiveTemplate)}`,
+    );
+  assert.equal(await ownedTemplate(), exclusiveTemplate);
+  await sql(`insert into public.course_runs(template_id, organisation_id)
+    values (${q(exclusiveTemplate)}, null)`);
+  if (internal)
+    assert.equal(
+      await ownedTemplate(),
+      "",
+      "A run without a company prevents exclusive shared-template access",
+    );
   console.log(
     "PASS Course calendar preserves half-open overlap, nullable metadata and the previous scoped rows across cursor pages",
   );
@@ -112,8 +131,23 @@ await withTestDatabase("calendar_course_window", async ({ sql, actor }) => {
     [],
     "Session access alone cannot disclose a course customer",
   );
+  await sql(`insert into public.client_organisation_memberships(user_id, organisation_id)
+    select ${q(client)}, organisation_id from public.course_runs where id=${q(fixture.otherRun)}`);
+  assert.deepEqual(
+    (await page(client)).items.map(({ id }) => id),
+    internal ? [] : [...fixture.companyIds, fixture.otherRun].sort(),
+    "An internal company-only calendar keeps the single-tenant catalogue rule",
+  );
+  await sql(`delete from public.client_organisation_memberships
+    where user_id=${q(client)} and organisation_id=(select organisation_id from public.course_runs where id=${q(fixture.otherRun)})`);
   await sql(fixture.revoke);
   assert.deepEqual(await page(client), { items: [], next_after: null });
+  await sql(`insert into public.user_roles(user_id, role) values (${q(client)}, 'admin')`);
+  assert.deepEqual(
+    await page(client),
+    first,
+    "A company role does not narrow the actor's independent administrative access",
+  );
 
   await assert.rejects(
     actor(admin, `select public.calendar_course_runs(${to},${from})`),

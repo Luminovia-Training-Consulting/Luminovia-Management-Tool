@@ -41,6 +41,7 @@ export function getCourseJsonTimingIssue({ run, offer }: CourseJsonPackage) {
   return undefined;
 }
 
+/** Map confirmed native refusals so an unchanged retry never presents them as an uncertain response. */
 export function getCourseJsonRejection(error: unknown) {
   if (
     typeof error !== "object" ||
@@ -59,6 +60,10 @@ export function getCourseJsonRejection(error: unknown) {
       return "invalidDeadline";
     case "course_json_offer_schedule_invalid":
       return "invalidOfferSchedule";
+    case "course_json_price_quantity_invalid":
+      return "invalidPriceQuantity";
+    case "course_json_price_total_invalid":
+      return "invalidPriceTotal";
     case "course_json_offer_location_invalid":
       return "invalidOfferLocation";
     case "course_json_training_gross_required":

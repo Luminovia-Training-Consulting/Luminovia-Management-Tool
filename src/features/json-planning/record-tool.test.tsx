@@ -18,6 +18,8 @@ import i18n from "../../lib/i18n";
 import { RecordPlanningTool } from "./record-tool";
 import {
   calendarCommandsSchema,
+  editableJobValues,
+  jobEditSnapshotSchema,
   readRecordPackage,
   type JsonRecordKind,
 } from "./contracts";
@@ -80,6 +82,38 @@ beforeEach(async () => {
 afterEach(cleanup);
 
 describe("JSON planning examples", () => {
+  it("includes fixed-day pricing for an eligible unaccepted offer and accepts exact cents", () => {
+    const snapshot = jobEditSnapshotSchema.parse({
+      job_id: id,
+      version: 3,
+      assignment_id: null,
+      can_edit_compensation: false,
+      can_edit_gross: false,
+      fields: {
+        title: "Fictional offer",
+        platform_share_per_teaching_day: null,
+      },
+    });
+    expect(editableJobValues(snapshot)).toHaveProperty(
+      "platform_share_per_teaching_day",
+      null,
+    );
+    expect(
+      editableJobValues({ ...snapshot, assignment_id: id }),
+    ).not.toHaveProperty("platform_share_per_teaching_day");
+    const change = {
+      ...planningExample("job"),
+      changes: { platform_share_per_teaching_day: 111.11 },
+    };
+    expect(readRecordPackage(change).changes).toEqual(change.changes);
+    expect(() =>
+      readRecordPackage({
+        ...change,
+        changes: { platform_share_per_teaching_day: 111.111 },
+      }),
+    ).toThrow();
+  });
+
   it.each<JsonRecordKind>([
     "job",
     "company",

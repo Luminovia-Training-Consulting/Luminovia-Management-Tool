@@ -750,3 +750,68 @@ it("returns a concurrent existing match to review without retrying a confirmed r
   );
   expect(api.importCourseJsonPackage).toHaveBeenCalledTimes(2);
 });
+
+const rateOnlyOffer = {
+  ...packageData,
+  offer: {
+    ...packageData.offer,
+    audience: "marketplace",
+    assignee: null,
+    terms: "Fictional terms",
+    pricing: {
+      basis: "gross",
+      amount: 125.01,
+      currency: "EUR",
+      rate_unit: "per_hour",
+    },
+  },
+};
+
+it("shows the calculated single-file amount and lets the server derive it on import", async () => {
+  read.mockResolvedValue(rateOnlyOffer);
+  api.importCourseJsonPackage.mockResolvedValue(batchSuccess);
+  mount(
+    <CourseJsonImportTool
+      session={session}
+      organisations={[batchCompany]}
+      canManageOffers
+    />,
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Import JSON" }));
+  selectJson();
+  expect(
+    await screen.findByText("Total calculated from sessions"),
+  ).toBeVisible();
+  expect(screen.getByText("€250.02")).toBeVisible();
+  fireEvent.click(screen.getByRole("checkbox", { name: /I reviewed/i }));
+  fireEvent.click(screen.getByRole("button", { name: "Import as draft" }));
+  await waitFor(() =>
+    expect(api.importCourseJsonPackage).toHaveBeenCalledTimes(1),
+  );
+  expect(
+    api.importCourseJsonPackage.mock.calls[0][0].packageData.offer.pricing,
+  ).not.toHaveProperty("total_amount");
+});
+
+it("shows a derived total for each prepared file without expanding the batch rows", async () => {
+  read.mockImplementation(async (file: File) => ({
+    ...rateOnlyOffer,
+    course: { title: file.name },
+  }));
+  mount(
+    <CourseJsonImportTool
+      session={session}
+      organisations={[batchCompany]}
+      canManageOffers
+    />,
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Import JSON" }));
+  selectBatch("rate-a.json", "rate-b.json");
+  const row = await screen.findByRole("listitem", { name: "rate-b.json" });
+  expect(
+    within(row).getByText("Total calculated from sessions · €250.02"),
+  ).toBeVisible();
+  expect(
+    within(row).getByRole("button", { name: "Review file details" }),
+  ).toHaveAttribute("aria-expanded", "false");
+});

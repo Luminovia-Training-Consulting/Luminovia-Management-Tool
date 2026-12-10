@@ -660,6 +660,7 @@
                       "multipleOf": 0.01
                     },
                     "total_amount": {
+                      "description": "Required for fixed_total and must equal amount. For a day, hour or teaching-unit rate, omit it to calculate the total from the schedule. Use at most six fractional timestamp digits for calculated totals. Exports include the recorded total.",
                       "type": "number",
                       "minimum": 0.01,
                       "maximum": 9999999999.99,
@@ -700,7 +701,6 @@
                   "required": [
                     "basis",
                     "amount",
-                    "total_amount",
                     "currency",
                     "rate_unit"
                   ],
@@ -838,6 +838,29 @@
                     "platform_share_per_teaching_day"
                   ]
                 }
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "properties": {
+        "offer": {
+          "properties": {
+            "pricing": {
+              "if": {
+                "type": "object",
+                "properties": {
+                  "rate_unit": {
+                    "const": "fixed_total"
+                  }
+                }
+              },
+              "then": {
+                "required": [
+                  "total_amount"
+                ]
               }
             }
           }

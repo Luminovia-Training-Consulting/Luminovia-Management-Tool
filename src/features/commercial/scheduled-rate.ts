@@ -1,6 +1,6 @@
 /** Price elapsed scheduled time in integer cents, rounding once for the full block. */
 import { DateTime } from "luxon";
-import { compareInstantPoints, parseInstantPoint } from "../../lib/dates";
+import { compareInstantPoints, parseInstantPoint } from "../../lib/dates.ts";
 import type { SessionWindow } from "../jobs/session-schedule";
 
 /** Count distinct teaching dates in the course's local time zone. */
@@ -40,22 +40,55 @@ export function countTeachingDays(
   return count;
 }
 
+type UnpaidBreak = SessionWindow & { minutes: number };
+const microsecondsPerMinute = 60_000_000n;
+
+/** Resolve a half-open interval to an exact duration and a key shared by equivalent UTC offsets. */
+function priceInterval({ starts_at, ends_at }: SessionWindow) {
+  const start = parseInstantPoint(starts_at);
+  const end = parseInstantPoint(ends_at);
+  if (!start || !end) return null;
+  const duration =
+    (BigInt(end.millis) - BigInt(start.millis)) * 1000n +
+    BigInt(end.fraction - start.fraction);
+  return duration > 0n
+    ? {
+        duration,
+        key: `${start.millis}:${start.fraction}/${end.millis}:${end.fraction}`,
+      }
+    : null;
+}
+
+/** Derive one quote from elapsed teaching time, deducting each reviewed session break once. */
 export function elapsedRateQuote(
   rateCents: bigint,
   sessions: readonly SessionWindow[],
   unitMinutes: number,
+  unpaidBreaks: readonly UnpaidBreak[] = [],
 ) {
-  let elapsed = 0n;
-  for (const { starts_at, ends_at } of sessions) {
-    const start = parseInstantPoint(starts_at);
-    const end = parseInstantPoint(ends_at);
-    if (!start || !end) return null;
-    const duration =
-      (BigInt(end.millis) - BigInt(start.millis)) * 1000n +
-      BigInt(end.fraction - start.fraction);
-    if (duration <= 0n) return null;
-    elapsed += duration;
+  const breaksByInterval = new Map<string, bigint>();
+  for (const entry of unpaidBreaks) {
+    const interval = priceInterval(entry);
+    if (
+      !interval ||
+      breaksByInterval.has(interval.key) ||
+      !Number.isSafeInteger(entry.minutes) ||
+      entry.minutes < 0 ||
+      entry.minutes > 999999
+    )
+      return null;
+    const unpaid = BigInt(entry.minutes) * microsecondsPerMinute;
+    if (unpaid > interval.duration) return null;
+    breaksByInterval.set(interval.key, unpaid);
   }
+  let elapsed = 0n;
+  for (const session of sessions) {
+    const interval = priceInterval(session);
+    if (!interval) return null;
+    elapsed += interval.duration - (breaksByInterval.get(interval.key) ?? 0n);
+    breaksByInterval.delete(interval.key);
+  }
+  if (breaksByInterval.size) return null;
   const unitDuration = unitMinutes * 60_000;
   if (elapsed <= 0n || !Number.isSafeInteger(unitDuration) || unitDuration <= 0)
     return null;
@@ -74,6 +107,7 @@ export function scheduledRateQuote(
   sessions: readonly SessionWindow[] | null,
   zone: string,
   teachingUnitMinutes: number | null,
+  unpaidBreaks?: readonly UnpaidBreak[],
 ) {
   const cents = Math.round(amount * 100);
   if (
@@ -87,7 +121,7 @@ export function scheduledRateQuote(
     const unitMinutes = basis === "per_hour" ? 60 : teachingUnitMinutes;
     return unitMinutes === null
       ? null
-      : elapsedRateQuote(BigInt(cents), sessions, unitMinutes);
+      : elapsedRateQuote(BigInt(cents), sessions, unitMinutes, unpaidBreaks);
   }
 
   const quantity = countTeachingDays(sessions, zone);

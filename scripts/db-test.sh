@@ -22,7 +22,9 @@ node scripts/course-json-batch-existing-db-tests.mjs
 node scripts/course-json-offer-db-tests.mjs
 node scripts/course-json-offer-location-db-tests.mjs
 node scripts/course-json-compensation-db-tests.mjs
+node scripts/course-json-rate-totals-db-tests.mjs
 node scripts/fixed-daily-platform-db-tests.mjs
+node scripts/daily-platform-plan-db-tests.mjs
 node scripts/company-course-json-db-tests.mjs
 node scripts/staff-assignment-direct-edit-db-tests.mjs
 node scripts/course-catalogue-json-db-tests.mjs

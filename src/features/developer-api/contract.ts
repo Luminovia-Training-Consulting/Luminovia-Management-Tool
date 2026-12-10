@@ -1100,16 +1100,21 @@ const jobSnapshotResult = object({
     description:
       "Current accepted limit for the narrow management fee editor when applicable.",
   },
-  fields: object({
-    ...z.toJSONSchema(jobPatchSchema, { io: "input" }).properties,
-    status: { enum: ["draft", "published", "filled", "archived"] },
-    amount: { type: ["number", "null"] },
-    total_amount: { type: ["number", "null"] },
-    gross_amount: { type: ["number", "null"] },
-    gross_total_amount: { type: ["number", "null"] },
-    sessions: { ...planningSessions, minItems: 0 },
-    topic_ids: { type: "array", items: uuid },
-  }),
+  fields: {
+    ...object({
+      ...z.toJSONSchema(jobPatchSchema, { io: "input" }).properties,
+      status: { enum: ["draft", "published", "filled", "archived"] },
+      amount: { type: ["number", "null"] },
+      total_amount: { type: ["number", "null"] },
+      gross_amount: { type: ["number", "null"] },
+      gross_total_amount: { type: ["number", "null"] },
+      sessions: { ...planningSessions, minItems: 0 },
+      topic_ids: { type: "array", items: uuid },
+    }),
+    required: Object.keys(jobPatchSchema.shape).filter(
+      (field) => field !== "platform_share_per_teaching_day",
+    ),
+  },
 });
 const catalogueJsonApply = rpc(
   "native_course_catalogue_json_apply",
@@ -2420,7 +2425,7 @@ const nativePaths = {
     "native_company_import_course_json",
     "Courses",
     "Import into the signed-in company's course planning",
-    "Creates a template, an unpublished course or an eligible standalone teaching request only for an active company of the current authorised account. A submitted teaching request has a gross company budget and goes through the normal Finance and Management review. Proposed terms are retained for review. Restarting an interrupted request uses the same ID and package.",
+    "Creates a template, an unpublished course or an eligible standalone teaching request only for an active company of the current authorised account. A submitted teaching request has a gross company budget and goes through the normal Finance and Management review. A unit-price package can omit total_amount and use the exact scheduled quantity. Proposed terms are retained for review. Restarting an interrupted request uses the same ID and package.",
     {
       ...idempotency,
       p_organisation_id: uuid,
@@ -2438,7 +2443,7 @@ const nativePaths = {
     "native_import_course_json",
     "Courses",
     "Create a course or job from reviewed JSON",
-    "Requires current internal admin or management access with courses.manage. Offers also require jobs.manage and a selected active destination company. Commercial fields follow current finance permissions. Marketplace offers require pricing and terms. Unbilled company staffing requires a linked course. Use offer.location for a distinct public venue of a linked on-site assignment. Gross offers can carry finance-authorised training_components with exact scheduled intervals. Prepare attachments through the authenticated file gateway and submit their exact validated destination version IDs and SHA-256 hashes under materials. Use the same reviewed material ordering on retries. Assignment imports require future sessions. Publication uses the current marketplace and assignment eligibility rules. An explicitly supplied offer.assignee.display_name must resolve to one active lecturer. Repeat the same destination, payload and publication choice with the original request ID to recover its receipt after an interrupted response.",
+    "Requires current internal admin or management access with courses.manage. Offers also require jobs.manage and a selected active destination company. Commercial fields follow current finance permissions. Marketplace offers require pricing and terms. For per-day, hourly or per-lesson pricing, an omitted total_amount is calculated from the reviewed schedule. Flat rates require the explicit total. Unbilled company staffing requires a linked course. Use offer.location for a distinct public venue of a linked on-site assignment. Gross offers can carry finance-authorised training_components with exact scheduled intervals. Prepare attachments through the authenticated file gateway and submit their exact validated destination version IDs and SHA-256 hashes under materials. Use the same reviewed material ordering on retries. Assignment imports require future sessions. Publication uses the current marketplace and assignment eligibility rules. An explicitly supplied offer.assignee.display_name must resolve to one active lecturer. Repeat the same destination, payload and publication choice with the original request ID to recover its receipt after an interrupted response.",
     {
       ...idempotency,
       p_organisation_id: {
@@ -2455,51 +2460,62 @@ const nativePaths = {
     },
     z.toJSONSchema(courseJsonImportReceiptSchema),
   ),
-  "/rest/v1/rpc/course_json_batch_existing": rpc(
-    "native_course_json_batch_existing",
-    "Courses",
-    "Find exact matches for a course JSON batch",
-    "For a reviewed destination company, returns IDs and labels with the same title and complete schedule. An authorised staff account can compare courses, templates and assignments; a company account can compare its own eligible records and requests. ISO session timestamps require explicit offsets. Parallel matches are separate records.",
-    {
-      p_items: {
-        type: "array",
-        maxItems: 240,
-        items: object({
-          key: { type: "string", pattern: "^[a-zA-Z0-9:_-]{1,120}$" },
-          kind: { enum: ["course_template", "course_run", "job"] },
-          organisation_id: nullableUuid,
-          title: { ...text, minLength: 1, maxLength: 200 },
-          sessions: {
+  "/rest/v1/rpc/course_json_batch_existing": {
+    post: {
+      ...rpc(
+        "native_course_json_batch_existing",
+        "Courses",
+        "Find exact matches for a course JSON batch",
+        "For a reviewed destination company, returns IDs and labels with the same title and complete schedule. An authorised staff account can compare courses, templates and assignments; a company account can compare its own eligible records and requests. ISO session timestamps require explicit offsets. Parallel matches are separate records.",
+        {
+          p_items: {
             type: "array",
-            maxItems: 60,
+            maxItems: 240,
             items: object({
-              starts_at: sessionInstant,
-              ends_at: sessionInstant,
+              key: { type: "string", pattern: "^[a-zA-Z0-9:_-]{1,120}$" },
+              kind: { enum: ["course_template", "course_run", "job"] },
+              organisation_id: nullableUuid,
+              title: { ...text, minLength: 1, maxLength: 200 },
+              sessions: {
+                type: "array",
+                maxItems: 60,
+                items: object({
+                  starts_at: sessionInstant,
+                  ends_at: sessionInstant,
+                }),
+              },
             }),
           },
-        }),
-      },
-    },
-    {
-      type: "object",
-      additionalProperties: {
-        type: "array",
-        maxItems: 8,
-        items: object({
-          id: uuid,
-          label: text,
-          kind: {
-            enum: ["course_template", "course_run", "job", "client_request"],
+        },
+        {
+          type: "object",
+          additionalProperties: {
+            type: "array",
+            maxItems: 8,
+            items: object({
+              id: uuid,
+              label: text,
+              kind: {
+                enum: [
+                  "course_template",
+                  "course_run",
+                  "job",
+                  "client_request",
+                ],
+              },
+            }),
           },
-        }),
-      },
+        },
+      ).post,
+      "x-portal-request-body-only":
+        "Batch titles and complete intervals belong in the request body.",
     },
-  ),
+  },
   "/rest/v1/rpc/import_course_json_batch_item": rpc(
     "native_import_course_json_batch_item",
     "Courses",
     "Import one reviewed course or assignment from a batch",
-    "Uses current course, publishing and assignment authority. An exact existing match returns a conflict. Supply p_create_copy only when the operator explicitly wants a new copy. Retries reuse their original request UUID and reviewed package. Each successful item commits independently.",
+    "Uses current course, publishing and assignment authority. The server calculates an omitted total_amount on unit-priced offers. An exact existing match returns a conflict. Supply p_create_copy only when the operator explicitly wants a new copy. Retries reuse their original request UUID and reviewed package. Each successful item commits independently.",
     {
       ...idempotency,
       p_organisation_id: nullableUuid,
@@ -2583,7 +2599,7 @@ const nativePaths = {
     "native_job_direct_edit_snapshot",
     "Jobs",
     "Read the editable assignment or offer snapshot",
-    "Requires internal administrator or management access with jobs.manage. The current version is required for writes. The assignment_id identifies the confirmed assignment when present. can_edit_compensation indicates whether net amounts are writable. can_edit_gross applies only to appropriately authorised pre-acceptance offers with no claim history. The server redacts monetary fields outside the current finance scope.",
+    "Requires internal administrator or management access with jobs.manage. The current version is required for writes. The assignment_id identifies the confirmed assignment when present. can_edit_compensation indicates whether net amounts are writable. can_edit_gross applies only to appropriately authorised pre-acceptance offers with no claim history. The daily platform share field is present when the current account has authority to edit that pricing rule. The server redacts monetary fields outside the current finance scope.",
     { p_job_id: uuid },
     jobSnapshotResult,
   ),
@@ -2591,7 +2607,7 @@ const nativePaths = {
     "native_apply_job_direct_edit",
     "Jobs",
     "Apply a reviewed staff edit to an assignment or offer",
-    "Requires internal administrator or management access with jobs.manage, the current job version and an audit reason. Accepted individual assignments use the existing amendment record and permit authorised lecturer net adjustments subject to agreement, billing and schedule safeguards. Accepted gross prices, currency, contract requirements and qualifications remain protected. Unaccepted commissioned offers can change gross only with current finance authority and no claim history. Editing your own booked assignment or a coordinated group uses its existing workflow. Retry with the original request ID, reason and unchanged patch.",
+    "Requires internal administrator or management access with jobs.manage, the current job version and an audit reason. Accepted individual assignments use the existing amendment record and permit authorised lecturer net adjustments subject to agreement, billing and schedule safeguards. Accepted gross prices, currency, contract requirements and qualifications remain protected. Eligible unaccepted commissioned offers support an explicit daily platform share in the current currency. Scope is checked again on every edit. Editing your own booked assignment or a coordinated group uses its existing workflow. Retry with the original request ID, reason and unchanged patch.",
     {
       p_job_id: uuid,
       p_expected_version: requiredRevision,

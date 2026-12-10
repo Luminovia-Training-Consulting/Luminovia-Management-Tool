@@ -66,17 +66,27 @@ await withTestDatabase("api_surface", async ({sql}) => {
         const {paths} = portalOpenApi("https://fixture.example.invalid", true, {
             ...internalInstallationBrand, edition,
         });
+        // A course batch carries private titles and a bounded collection of
+        // complete schedules. Its native read accepts a JSON request body.
+        const bodyOnly = stable.filter((name) =>
+            Boolean(paths[rpcPrefix + name]?.post?.["x-portal-request-body-only"]));
+        assert.deepEqual(bodyOnly.sort(), edition === "internal" ? ["course_json_batch_existing"] : []);
+        for (const name of bodyOnly) {
+            assert.ok(!paths[rpcPrefix + name].get && !paths[aliasPrefix + name]?.get,
+                `${edition} POST-only ${name} must not add its batch data to a query string`);
+        }
         const missing = stable.filter((name) => {
             const path = paths[rpcPrefix + name];
             return path?.post?.requestBody &&
                 !path.post["x-portal-document-only"] &&
                 !path.post.deprecated &&
+                !bodyOnly.includes(name) &&
                 !path.get &&
                 !paths[aliasPrefix + name]?.get;
         });
         assert.deepEqual(missing.sort(), [], `${edition} documented stable RPCs need a GET route`);
     }
-    console.log("PASS Every active read-only advertised RPC has GET in all supported editions");
+    console.log("PASS Active read-only RPCs have GET or an explicitly reviewed POST request body");
 
     assertRpcArgumentShapes(catalogue, references);
     const verifiedPayloads = references.filter(({argumentShapes}) => argumentShapes.some(Boolean));

@@ -53,6 +53,10 @@ await withTestDatabase("course_batch_existing", async ({ sql, actor }) => {
     await assert.rejects(query(manager,[run,run]),/22023/);
     await assert.rejects(query(manager,[{...run,sessions:[{...sessions[0],starts_at:"2029-03-26T09:00:00"}]}]),/22023/);
     await assert.rejects(query(manager,Array.from({length:241},(_, i) => ({...run,key:`item-${i}`}))),/22023/);
+    await assert.rejects(actor(manager,`set local request.method='GET';
+        select public.course_json_batch_existing(${q(JSON.stringify([run]))}::jsonb);`),/PT405/);
+    assert.deepEqual(JSON.parse(await actor(manager,`set local request.method='POST';
+        select public.course_json_batch_existing(${q(JSON.stringify([run]))}::jsonb);`)),{[run.key]:staff[run.key]});
     assert.equal(await sql("select has_function_privilege('anon','public.course_json_batch_existing(jsonb)','EXECUTE')"),"f");
     console.log("PASS Batch preview matches complete schedules and retains parallel groups while enforcing current company/role isolation");
 

@@ -67,6 +67,7 @@ export const platformResources: readonly Resource[] = [
       "total_amount",
       "gross_amount",
       "gross_total_amount",
+      "platform_share_per_teaching_day",
       "rate_unit",
       "currency",
       "requires_contract",

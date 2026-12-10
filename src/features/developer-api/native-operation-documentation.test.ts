@@ -69,7 +69,7 @@ describe("internal operation documentation", () => {
     expect(new Set(definitions.map(([name]) => name)).size).toBe(
       definitions.length,
     );
-    expect(definitions).toHaveLength(83);
+    expect(definitions).toHaveLength(84);
     for (const includeNonInteractive of [true, false]) {
       const document = portalOpenApi(backend, includeNonInteractive);
       const generic = Object.entries(document.paths).filter(([, methods]) =>
@@ -235,6 +235,35 @@ describe("internal operation documentation", () => {
       publish.safeParse({ p_request_id: id, p_platform_percent: 25.125 })
         .success,
     ).toBe(false);
+  });
+
+  it("documents exact per-day platform pricing separately from a percentage", () => {
+    const name = "set_job_commission_daily";
+    const schema = input(name);
+    const offerPrice = {
+      p_job_id: id,
+      p_gross_amount: 40,
+      p_gross_total_amount: 960,
+    };
+    const dailyPrice = (amount: number) => ({
+      ...offerPrice,
+      p_platform_share_per_teaching_day: amount,
+    });
+    expect(schema.safeParse(offerPrice).success).toBe(false);
+    expect(schema.safeParse(dailyPrice(17.33)).success).toBe(true);
+    expect(schema.safeParse(dailyPrice(0)).success).toBe(true);
+    expect(schema.safeParse(dailyPrice(-0.01)).success).toBe(false);
+    expect(schema.safeParse(dailyPrice(17.333)).success).toBe(false);
+    expect(
+      schema.safeParse({ ...dailyPrice(17.33), p_platform_percent: 50 })
+        .success,
+    ).toBe(false);
+
+    const { responses, description } = operation(name);
+    expect(description).toContain("Sessions on the same local date count once");
+    expect(responses["204"].content).toBeUndefined();
+    expect(responses["400"].description).toContain("teaching days");
+    expect(responses["403"].description).toContain("Current pricing authority");
   });
 
   it("documents the versioned course-content payloads and participant boundary", () => {

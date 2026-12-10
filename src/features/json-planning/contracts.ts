@@ -54,6 +54,11 @@ export const jobPatchSchema = z
     total_amount: money,
     gross_amount: money,
     gross_total_amount: money,
+    platform_share_per_teaching_day: money
+      .nullable()
+      .describe(
+        "Exact platform amount per local teaching day on an eligible unaccepted offer. A null value from a percentage-priced snapshot leaves that mode in place.",
+      ),
     currency: z.enum(currencyCodes),
     rate_unit: rate,
     sessions: intervals,
@@ -177,6 +182,7 @@ export function editableJobValues(snapshot: JsonJobSnapshot) {
     "delivery_type",
     "requires_contract",
     "topic_ids",
+    "platform_share_per_teaching_day",
   ];
   return Object.fromEntries(
     Object.entries(snapshot.fields).filter(([key, value]) => {

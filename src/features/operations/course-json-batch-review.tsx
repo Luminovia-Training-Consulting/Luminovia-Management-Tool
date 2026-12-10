@@ -13,6 +13,7 @@ import { useTranslation } from "react-i18next";
 import { Link } from "react-router-dom";
 import { Field, Notice } from "../../components/common";
 import { Button } from "../../components/ui/button";
+import { money } from "../../lib/dates";
 import { requireOnline, useOnline } from "../../lib/online";
 import {
   applyCourseJsonBatch,
@@ -40,6 +41,7 @@ import {
 import {
   CourseJsonValidationError,
   companyCourseJsonRejection,
+  courseJsonOfferTotal,
   type CourseJsonPackage,
 } from "./course-json-package";
 
@@ -248,7 +250,8 @@ export function CourseJsonBatchReview({
   onReset: () => void;
   onNavigate: () => void;
 }) {
-  const { t } = useTranslation("courseJsonTransfer");
+  const { t, i18n } = useTranslation("courseJsonTransfer");
+  const locale = i18n.resolvedLanguage ?? i18n.language;
   const client = useQueryClient();
   const online = useOnline();
   const prefix = useId();
@@ -300,12 +303,14 @@ export function CourseJsonBatchReview({
       (entries ?? []).map((entry) => {
         if (entry.status !== "ready") return { entry, review: undefined };
         const { offer } = entry.packageData;
+        const total = courseJsonOfferTotal(entry.packageData);
         const companyRejection = companyOnly
           ? companyCourseJsonRejection(entry.packageData)
           : undefined;
         const rejection =
           companyRejection ??
           getCourseJsonTimingIssue(entry.packageData) ??
+          (total && "issue" in total ? total.issue : undefined) ??
           (offer && !companyOnly && !canManageOffers
             ? "needsOfferPermission"
             : undefined);
@@ -325,6 +330,7 @@ export function CourseJsonBatchReview({
             ),
             rejection,
             publishIssue,
+            total,
           },
         };
       }),
@@ -713,9 +719,10 @@ export function CourseJsonBatchReview({
                       <ul className="course-json-list">
                         {entry.error.issues
                           .slice(0, 3)
-                          .map(({ path, message }, index) => (
+                          .map(({ path, message, pricingIssue }, index) => (
                             <li key={index}>
-                              <code>{path}</code> {message}
+                              <code>{path}</code>{" "}
+                              {pricingIssue ? t(pricingIssue) : message}
                             </li>
                           ))}
                       </ul>
@@ -728,6 +735,17 @@ export function CourseJsonBatchReview({
                     {entry.packageData.offer?.title ??
                       entry.packageData.course.title}
                   </p>
+                  {review.total && "total" in review.total && (
+                    <p>
+                      {t(
+                        review.total.derived
+                          ? "scheduledTotalAmount"
+                          : "totalAmount",
+                      )}{" "}
+                      ·{" "}
+                      {money(review.total.total, review.total.currency, locale)}
+                    </p>
+                  )}
                   {entry.packageData.offer?.assignee && mayPublish && (
                     <p>
                       {t("batchFileAssignee", {

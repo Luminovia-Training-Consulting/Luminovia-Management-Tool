@@ -9,6 +9,8 @@ import {
   courseJsonExample,
   courseJsonExampleFilenames,
   courseJsonExampleKinds,
+  courseJsonExportResponseSchema,
+  courseJsonOfferTotal,
   courseJsonPackageSchema,
   courseJsonPortableSchema,
   decodeCourseJsonBytes,
@@ -23,6 +25,32 @@ function jsonFile(payload: unknown) {
   return new File([JSON.stringify(payload)], "beispiel.json", {
     type: "application/json",
   });
+}
+
+/** Start with the export-shaped example and omit just the total the import can calculate. */
+function unitPricedPackage(
+  rate_unit: "per_day" | "per_hour" | "per_teaching_unit",
+  amount: number,
+) {
+  const base = courseJsonExample("marketplace");
+  return {
+    ...base,
+    run: {
+      ...base.run!,
+      sessions: [
+        { starts_at: "2030-10-10T08:00:00Z", ends_at: "2030-10-10T10:00:00Z" },
+      ],
+    },
+    offer: {
+      ...base.offer!,
+      pricing: {
+        ...base.offer!.pricing!,
+        amount,
+        rate_unit,
+        total_amount: undefined,
+      },
+    },
+  };
 }
 
 describe("portable course JSON", () => {
@@ -79,6 +107,165 @@ describe("portable course JSON", () => {
       expect(reopened.offer?.pricing?.platform_percent).toBeUndefined();
     },
   );
+
+  it("calculates one price per distinct local teaching date, excluding exact end-midnight", async () => {
+    const packageData = unitPricedPackage("per_day", 125.01);
+    packageData.run.time_zone = "Europe/Berlin";
+    packageData.run.sessions = [
+      { starts_at: "2030-10-10T20:00:00Z", ends_at: "2030-10-10T22:00:00Z" },
+      { starts_at: "2030-10-11T08:00:00Z", ends_at: "2030-10-11T10:00:00Z" },
+      { starts_at: "2030-10-11T11:00:00Z", ends_at: "2030-10-11T12:00:00Z" },
+    ];
+    const read = await readCourseJsonPackage(jsonFile(packageData));
+    expect(read.offer?.pricing).not.toHaveProperty("total_amount");
+    expect(courseJsonOfferTotal(read)).toMatchObject({
+      total: 250.02,
+      derived: true,
+    });
+    packageData.run.sessions = [
+      {
+        starts_at: "2030-10-10T21:59:59.999999Z",
+        ends_at: "2030-10-10T22:00:00.000001Z",
+      },
+    ];
+    expect(
+      courseJsonOfferTotal(courseJsonPackageSchema.parse(packageData)),
+    ).toMatchObject({ total: 250.02 });
+  });
+
+  it("uses elapsed hours across a DST change and rounds the full quote once", () => {
+    const packageData = unitPricedPackage("per_hour", 100.01);
+    packageData.run.sessions = [
+      {
+        starts_at: "2030-03-31T01:30:00+01:00",
+        ends_at: "2030-03-31T04:00:00+02:00",
+      },
+    ];
+    expect(
+      courseJsonOfferTotal(courseJsonPackageSchema.parse(packageData)),
+    ).toMatchObject({ total: 150.02 });
+  });
+
+  it("uses 45-minute units by default and respects exact breaks and configured unit minutes", () => {
+    const packageData = unitPricedPackage("per_teaching_unit", 10.01);
+    expect(
+      courseJsonOfferTotal(courseJsonPackageSchema.parse(packageData)),
+    ).toMatchObject({ total: 26.69 });
+    const withPlan = {
+      ...packageData,
+      offer: {
+        ...packageData.offer,
+        training_components: {
+          configuration: {
+            ...courseJsonExample("priced").offer!.training_components!
+              .configuration,
+            unit_minutes: 30,
+          },
+          unpaid_breaks: [
+            {
+              starts_at: "2030-10-10T10:00:00+02:00",
+              ends_at: "2030-10-10T12:00:00+02:00",
+              minutes: 15,
+            },
+          ],
+          physical_sessions: [],
+        },
+      },
+    };
+    expect(
+      courseJsonOfferTotal(courseJsonPackageSchema.parse(withPlan)),
+    ).toMatchObject({ total: 35.04 });
+    expect(
+      courseJsonOfferTotal(
+        courseJsonPackageSchema.parse({
+          ...withPlan,
+          offer: {
+            ...withPlan.offer,
+            pricing: { ...withPlan.offer.pricing, rate_unit: "per_hour" },
+          },
+        }),
+      ),
+    ).toMatchObject({ total: 17.52 });
+    const misplaced = structuredClone(withPlan);
+    misplaced.offer.training_components.unpaid_breaks[0].ends_at =
+      "2030-10-10T12:00:01+02:00";
+    expect(courseJsonPackageSchema.safeParse(misplaced).success).toBe(false);
+    const duplicate = structuredClone(withPlan);
+    duplicate.offer.training_components.unpaid_breaks.push({
+      ...withPlan.run.sessions[0],
+      minutes: 5,
+    });
+    expect(courseJsonPackageSchema.safeParse(duplicate).success).toBe(false);
+    withPlan.offer.training_components.unpaid_breaks[0].minutes = 120;
+    expect(courseJsonPackageSchema.safeParse(withPlan).success).toBe(false);
+  });
+
+  it("rejects unpriceable derived fields and keeps exact authored and exported totals", async () => {
+    const derived = unitPricedPackage("per_hour", 0.01);
+    derived.run.sessions[0].ends_at = "2030-10-10T08:00:00.000001Z";
+    await expect(
+      readCourseJsonPackage(jsonFile(derived)),
+    ).rejects.toMatchObject({
+      issues: [
+        expect.objectContaining({
+          path: "offer.pricing.total_amount",
+          pricingIssue: "invalidPriceTotal",
+        }),
+      ],
+    });
+    const excessive = unitPricedPackage("per_day", 9999999999.99);
+    excessive.run.sessions[0].ends_at = "2030-10-11T10:00:00Z";
+    expect(courseJsonPackageSchema.safeParse(excessive).success).toBe(false);
+    const tooPrecise = unitPricedPackage("per_hour", 100);
+    tooPrecise.run.sessions[0].starts_at = "2030-10-10T08:00:00.0000001Z";
+    await expect(
+      readCourseJsonPackage(jsonFile(tooPrecise)),
+    ).rejects.toMatchObject({
+      issues: [
+        expect.objectContaining({
+          path: "offer.pricing.total_amount",
+          pricingIssue: "invalidPriceQuantity",
+        }),
+      ],
+    });
+    const recorded = {
+      ...tooPrecise,
+      offer: {
+        ...tooPrecise.offer,
+        pricing: { ...tooPrecise.offer.pricing, total_amount: 250 },
+      },
+    };
+    expect(
+      courseJsonOfferTotal(courseJsonPackageSchema.parse(recorded)),
+    ).toMatchObject({ total: 250, derived: false });
+    expect(
+      courseJsonExportResponseSchema.parse(recorded).offer?.pricing
+        ?.total_amount,
+    ).toBe(250);
+    const omitted = unitPricedPackage("per_hour", 100);
+    expect(courseJsonPackageSchema.safeParse(omitted).success).toBe(true);
+    expect(courseJsonExportResponseSchema.safeParse(omitted).success).toBe(
+      false,
+    );
+    expect(
+      courseJsonPackageSchema.safeParse({
+        ...omitted,
+        offer: {
+          ...omitted.offer,
+          pricing: { ...omitted.offer.pricing, total_amount: null },
+        },
+      }).success,
+    ).toBe(false);
+    expect(
+      courseJsonPackageSchema.safeParse({
+        ...omitted,
+        offer: {
+          ...omitted.offer,
+          pricing: { ...omitted.offer.pricing, rate_unit: "fixed_total" },
+        },
+      }).success,
+    ).toBe(false);
+  });
 
   it("rejects adjusted material bytes even when metadata and length are valid", async () => {
     const payload = courseJsonExample("course");

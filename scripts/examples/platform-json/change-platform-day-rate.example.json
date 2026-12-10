@@ -1,0 +1,17 @@
+{
+  "format": "luminovia.platform.plan",
+  "version": 1,
+  "operations": [
+    {
+      "key": "platform-share",
+      "kind": "job",
+      "action": "update",
+      "id": "32561f3d-af00-4779-bbef-ba75504d263a",
+      "revision": "3",
+      "values": {
+        "platform_share_per_teaching_day": 111.11,
+        "reason": "Geprüften Plattformbetrag je Unterrichtstag hinterlegen."
+      }
+    }
+  ]
+}

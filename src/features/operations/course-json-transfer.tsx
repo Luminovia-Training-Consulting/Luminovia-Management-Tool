@@ -25,6 +25,7 @@ import {
   CourseJsonValidationError,
   companyCourseJsonRejection,
   courseJsonExampleKinds,
+  courseJsonOfferTotal,
   readCourseJsonPackage,
   type CourseJsonExampleKind,
   type CourseJsonPackage,
@@ -199,9 +200,11 @@ function CourseJsonImportDialog({
     run?.delivery?.defaults.venue_name ||
     run?.delivery?.overrides?.some(({ config }) => config.venue_name);
   const knownRejection = getCourseJsonRejection(applyPackage.error);
-  const timingIssue =
+  const total = source ? courseJsonOfferTotal(source.packageData) : undefined;
+  const reviewIssue =
     source && !attempt
-      ? getCourseJsonTimingIssue(source.packageData)
+      ? (getCourseJsonTimingIssue(source.packageData) ??
+        (total && "issue" in total ? total.issue : undefined))
       : undefined;
   const companyRequired = Boolean(
     companyOnly || offer || destinationVenue || courseFile,
@@ -221,7 +224,7 @@ function CourseJsonImportDialog({
     canImportOffer &&
     !companyRejection &&
     !knownRejection &&
-    !timingIssue &&
+    !reviewIssue &&
     (Boolean(attempt) || (destinationValid && (!publish || offerReady)));
   const submitLabel =
     companyOnly && offer
@@ -504,9 +507,10 @@ function CourseJsonImportDialog({
                     <ul>
                       {readFile.error.issues
                         .slice(0, 5)
-                        .map(({ path, message }, index) => (
+                        .map(({ path, message, pricingIssue }, index) => (
                           <li key={index}>
-                            <code>{path}</code> {message}
+                            <code>{path}</code>{" "}
+                            {pricingIssue ? t(pricingIssue) : message}
                           </li>
                         ))}
                     </ul>
@@ -516,7 +520,7 @@ function CourseJsonImportDialog({
             {source && (
               <>
                 <CourseJsonPreview {...source} />
-                {timingIssue && <Notice kind="error">{t(timingIssue)}</Notice>}
+                {reviewIssue && <Notice kind="error">{t(reviewIssue)}</Notice>}
                 {companyRejection && (
                   <Notice kind="error">{t(companyRejection)}</Notice>
                 )}
@@ -584,7 +588,7 @@ function CourseJsonImportDialog({
                         busy ||
                         Boolean(attempt) ||
                         !offerReady ||
-                        Boolean(timingIssue)
+                        Boolean(reviewIssue)
                       }
                     />
                     <span>
@@ -669,6 +673,7 @@ function CourseJsonPreview({
   const locale = i18n.resolvedLanguage ?? i18n.language;
   const { course, offer, run, materials = [] } = packageData;
   const pricing = offer?.pricing;
+  const total = courseJsonOfferTotal(packageData);
   const budget = course.planning_budget;
   const usesCourse = offer?.linked_course !== false;
   const examRequired = run?.exam_required ?? course.exam_required;
@@ -849,14 +854,20 @@ function CourseJsonPreview({
                     {t(pricing.rate_unit)}
                   </dd>
                 </div>
-                {pricing.rate_unit !== "fixed_total" && (
-                  <div>
-                    <dt>{t("totalAmount")}</dt>
-                    <dd>
-                      {money(pricing.total_amount, pricing.currency, locale)}
-                    </dd>
-                  </div>
-                )}
+                {pricing.rate_unit !== "fixed_total" &&
+                  total &&
+                  "total" in total && (
+                    <div>
+                      <dt>
+                        {t(
+                          total.derived
+                            ? "scheduledTotalAmount"
+                            : "totalAmount",
+                        )}
+                      </dt>
+                      <dd>{money(total.total, total.currency, locale)}</dd>
+                    </div>
+                  )}
               </>
             )}
           </dl>

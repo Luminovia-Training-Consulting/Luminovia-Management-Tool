@@ -225,6 +225,18 @@ const labels = {
   budget: ["Planungsbudget", "Planning budget"],
   amount: ["Betrag", "Amount"],
   totalAmount: ["Gesamtbetrag", "Total amount"],
+  scheduledTotalAmount: [
+    "Gesamtbetrag aus Terminen",
+    "Total calculated from sessions",
+  ],
+  invalidPriceQuantity: [
+    "Die Abrechnungsmenge muss größer als null sein. Pausen müssen genau zu einem Termin passen. Zeitangaben dürfen höchstens sechs Nachkommastellen enthalten.",
+    "The billable quantity must be greater than zero. Match each break to one exact session. Use at most six fractional digits in timestamps.",
+  ],
+  invalidPriceTotal: [
+    "Der berechnete Gesamtbetrag muss zwischen 0,01 und 9.999.999.999,99 in der gewählten Währung liegen.",
+    "The calculated total must be between 0.01 and 9,999,999,999.99 in the selected currency.",
+  ],
   gross: ["Auftragspreis", "Assignment price"],
   net: ["Dozierendenhonorar", "Lecturer fee"],
   per_day: ["Pro Tag", "Per day"],
