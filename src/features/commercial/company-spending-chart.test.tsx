@@ -4,6 +4,8 @@ import userEvent from "@testing-library/user-event";
 import { DateTime } from "luxon";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MemoryRouter } from "react-router-dom";
+import i18n from "../../lib/i18n";
+import "../accounting/i18n";
 import {
   CompanySpendingChart,
   CompanySpendingDownload,
@@ -41,14 +43,8 @@ vi.mock("../../lib/supabase", () => ({
     },
   }),
 }));
-vi.mock("react-i18next", () => ({
-  useTranslation: () => ({
-    t: (key: string, options?: { count?: number }) =>
-      key === "acceptedAssignmentsCount" ? `${options?.count} accepted` : key,
-    i18n: { language: "en" },
-  }),
-}));
-beforeEach(() => {
+beforeEach(async () => {
+  await i18n.changeLanguage("en");
   exportFixture.read.mockReset();
   exportFixture.download.mockReset();
   exportFixture.access.mockReset().mockResolvedValue({
@@ -67,7 +63,10 @@ beforeEach(() => {
     error: null,
   });
 });
-afterEach(cleanup);
+afterEach(async () => {
+  cleanup();
+  await i18n.changeLanguage("de");
+});
 
 it("renders twelve company-local months and separate original currencies", () => {
   const month = DateTime.now()
@@ -96,18 +95,20 @@ it("renders twelve company-local months and separate original currencies", () =>
   ];
   render(<CompanySpendingChart rows={rows} />);
   expect(
-    screen.getByRole("heading", { name: "monthlyAcceptedSpending" }),
+    screen.getByRole("heading", { name: "Accepted assignment fees by month" }),
   ).toBeInTheDocument();
   expect(screen.getAllByRole("progressbar")).toHaveLength(24);
-  expect(screen.getByText("2 accepted")).toBeInTheDocument();
-  expect(screen.getByText("1 accepted")).toBeInTheDocument();
+  expect(screen.getByText("2 accepted assignments")).toBeInTheDocument();
+  expect(screen.getByText("1 accepted assignment")).toBeInTheDocument();
   expect(screen.getByText("Fictional Academy · EUR")).toBeInTheDocument();
   expect(screen.getByText("Fictional Academy · AUD")).toBeInTheDocument();
 });
 
 it("shows a truthful empty state without inventing a zero-cost assignment", () => {
   render(<CompanySpendingChart rows={[]} />);
-  expect(screen.getByText("noAcceptedSpending")).toBeInTheDocument();
+  expect(
+    screen.getByText("No accepted assignments with a known gross fee yet."),
+  ).toBeInTheDocument();
   expect(screen.queryByRole("progressbar")).not.toBeInTheDocument();
 });
 
@@ -121,7 +122,7 @@ it("keeps a company export link scoped and rejects an unlisted company on the ex
       />
     </MemoryRouter>,
   );
-  expect(screen.getByRole("link", { name: "financeExports" })).toHaveAttribute(
+  expect(screen.getByRole("link", { name: "Exports" })).toHaveAttribute(
     "href",
     "/client/finance/exports?company=own#company-spending",
   );
@@ -136,10 +137,10 @@ it("keeps a company export link scoped and rejects an unlisted company on the ex
     </QueryClientProvider>,
   );
   expect(await screen.findByRole("alert")).toHaveTextContent(
-    "spendingCompanyUnavailable",
+    "This company is unavailable for the spending export.",
   );
   expect(
-    screen.queryByRole("button", { name: "companySpendingExport" }),
+    screen.queryByRole("button", { name: "Download fees as CSV" }),
   ).toBeNull();
   expect(
     screen.queryByRole("option", { name: "Fictional staff-only company" }),
@@ -174,7 +175,7 @@ it("keeps the active company CSV available with an additional platform finance r
     </QueryClientProvider>,
   );
   await userEvent.click(
-    await screen.findByRole("button", { name: "companySpendingExport" }),
+    await screen.findByRole("button", { name: "Download fees as CSV" }),
   );
   expect(exportFixture.memberships).toHaveBeenCalledWith("actor");
   expect(exportFixture.directory).toHaveBeenCalledWith("actor", ["own"]);
@@ -217,7 +218,7 @@ it("exports fresh accepted fees with only scoped period and currency fields", as
     />,
   );
   await user.click(
-    screen.getByRole("button", { name: "companySpendingExport" }),
+    screen.getByRole("button", { name: "Download fees as CSV" }),
   );
   await waitFor(() => expect(exportFixture.download).toHaveBeenCalledTimes(1));
   expect(exportFixture.read).toHaveBeenCalledWith(
@@ -227,12 +228,7 @@ it("exports fresh accepted fees with only scoped period and currency fields", as
   expect(exportFixture.download).toHaveBeenCalledWith(
     "company-accepted-fees.csv",
     [
-      [
-        "companySpendingExportOrganisation",
-        "companySpendingExportMonth",
-        "companySpendingExportCurrency",
-        "confirmedSpend",
-      ],
+      ["Company", "Month", "Currency", "Confirmed assignment spend"],
       ["Fictional Academy", current.toFormat("yyyy-MM"), "EUR", 125.25],
     ],
   );
@@ -256,7 +252,7 @@ it("cancels the obsolete export when the selected company changes", async () => 
     />,
   );
   await user.click(
-    screen.getByRole("button", { name: "companySpendingExport" }),
+    screen.getByRole("button", { name: "Download fees as CSV" }),
   );
   expect(exportFixture.read).toHaveBeenCalledWith(
     "previous",
@@ -278,5 +274,7 @@ it("cancels the obsolete export when the selected company changes", async () => 
   });
   expect(exportFixture.download).not.toHaveBeenCalled();
   expect(exportFixture.auth).not.toHaveBeenCalled();
-  expect(screen.queryByText("noAcceptedSpending")).toBeNull();
+  expect(
+    screen.queryByText("No accepted assignments with a known gross fee yet."),
+  ).toBeNull();
 });

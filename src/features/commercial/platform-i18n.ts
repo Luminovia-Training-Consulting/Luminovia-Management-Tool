@@ -300,6 +300,10 @@ const pairs: Record<string, [string, string]> = {
     "{{count}} angenommene Aufträge",
     "{{count}} accepted assignments",
   ],
+  acceptedAssignmentsCount_one: [
+    "{{count}} angenommener Auftrag",
+    "{{count}} accepted assignment",
+  ],
   teachers: ["Zugewiesene Lehrkräfte", "Assigned lecturers"],
   revenue: [
     "Auftragsvolumen & Plattformerlöse",

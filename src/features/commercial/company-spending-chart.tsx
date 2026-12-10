@@ -18,6 +18,7 @@ import {
   readCompanyMonthlySpending,
 } from "./commission-api";
 import "./commercial.css";
+import "./platform-i18n";
 
 type SpendingScope = {
   actor: string;
